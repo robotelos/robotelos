@@ -5,7 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: delete the rollout of an agent in one environment (undeploy)
 
-> Status: PROPOSED for the delete part; the explicit revoke (section 4, issue #62) is BUILT in this change: field `revoked`, apply rules, `RevokeAgentRollout`, CLI `revoke rollout`, MCP tool `revoke_agent_rollout` and the UI action "Stop serving" (not yet merged). Rollout delete is not built. Owner decisions taken 2026-12-04 (section 7). Facts below were read from `main` at 8a75b267; items marked UNKNOWN were not verified.
+> Status: TARGET | 2026-12-15 | Built: revoke (#62, PR #89). Delete: do not build before the live kind check
+
+Status line of 2026-12-04, kept as "Status when written": PROPOSED for the delete part; the explicit revoke (section 4, issue #62) is BUILT in this change: field `revoked`, apply rules, `RevokeAgentRollout`, CLI `revoke rollout`, MCP tool `revoke_agent_rollout` and the UI action "Stop serving" (not yet merged). Rollout delete is not built. Owner decisions taken 2026-12-04 (section 7). Facts below were read from `main` at 8a75b267; items marked UNKNOWN were not verified.
+
+Update 2026-12-15: the revoke is merged (PR #89, commit f180aefd, an ancestor of `main` at 8f708137). The delete part (issue #63) is decided by the owner on 2026-12-15 (section 7, decisions 5 to 11) and is TARGET. It is gated: it is not built before the live kind check of section 3. The 2026-12-15 facts were read from `main` at 8f708137.
 
 ## 1. Why
 
@@ -24,7 +28,7 @@ One new operation, `DeleteAgentRollout`, on the service `AgentRollouts`:
 - `expected_generation` optional, as in apply: a rollout that has moved on is `ABORTED` (VERSION_CONFLICT). No `force` (nothing to override: the state check is the guard).
 - Idempotent: deleting a rollout that does not exist returns `NOT_FOUND`, as `GetAgentRollout` does. The CLI and the test treat `NOT_FOUND` after a delete as done.
 - Permission: `PermDeploymentsManage`, the same as a revoke (the heavier action).
-- In one transaction: delete the rows of `agent_rollout_observations` and `agent_rollout_revisions` of this agent and environment, then the row of `agent_rollouts`; write the outbox event `rollout.deleted` and an audit record `rollout.delete` with the agent, the environment, the last generation and the version it last served. The audit record and the event are the lasting trace.
+- In one transaction: delete the rows of `agent_rollout_observations`, `agent_rollout_connections` (added 2026-12-15) and `agent_rollout_revisions` of this agent and environment, then the row of `agent_rollouts`; write an outbox event and an audit record (the 2026-12-04 proposal named them `rollout.deleted` and `rollout.delete`; superseded on 2026-12-15 by decision 9 in section 7: the build design fixes the names) with the agent, the environment, the last generation and the version it last served. The audit record and the event are the lasting trace.
 - Promotions: `promotion_requests` reference releases of the agent too. A promotion that names a release of this agent in this environment's pipeline is not touched by deleting a rollout. `DeleteAgent` keeps refusing while a promotion request exists. Deleting promotions is not part of this slice (section 6).
 - `DeleteAgent` is unchanged. After the rollout rows of every environment are gone, and no promotion names the agent, `DeleteAgent` already deletes releases and versions (lifecycle.go:230-242). Prompts and models are freed once no release names them.
 
@@ -32,10 +36,39 @@ One new operation, `DeleteAgentRollout`, on the service `AgentRollouts`:
 
 `db/AGENTS.md` (lines 19-22) forbids deleting data except the ADR 0031 purge and the revision retention, and the ADR names rollout history as retention-only. This design needs an exception for the rows of one rollout, deleted only while `REVOKED`, with the audit record as the trace. It also needs grants: `robotelos_app` has no `DELETE` on `agent_rollouts` today (grants were read only in part, so this is UNKNOWN for `agent_rollout_revisions` and the observations beyond the retention and fleet grants). The migration adds the narrowest grant that works and a pgTAP test that proves a role without it cannot delete. The ADR change: ADR 0018 gets a decision "a revoked rollout can be deleted with its history", ADR 0031 gets a line that this is not the purge.
 
+#### Update 2026-12-15: the rows, the grants and the policies (read on `main` at 8f708137)
+
+The owner granted the exception on 2026-12-15 (section 7, decision 5). It is recorded in `db/AGENTS.md`, ADR 0018 and ADR 0031.
+
+- **Rows deleted.** All rows of the one rollout (account, agent, environment), in one transaction:
+  - the row of `agent_rollouts`;
+  - every row of `agent_rollout_revisions`, also a revision that a promotion names. `promotion_requests.deployment_id` has no foreign key (`db/control/migrations/20261117100001_control_plane_resources.sql:664`), so the delete is not refused by the database; the promotion keeps an id that no longer resolves. Today the reconciler never deletes such a revision (`runtime/controlplane/internal/reconcile/reconcile.go:119`, `NOT EXISTS (... p.deployment_id = d.id)` in `PruneRevisions`). The build must reconcile the two rules and test what a promotion shows after its revision is gone.
+  - every row of `agent_rollout_observations`;
+  - every row of `agent_rollout_connections` (`db/control/migrations/20261118380000_deployment_connections.sql:12-36`). Its primary key is `(account_id, agent_id, environment_id, generation, slot, server_id)` and holds no rollout id. A rollout applied again under the same agent and environment starts at generation 1 again (`runtime/controlplane/deploy/deploy.go:398`, column default `generation ... DEFAULT 1`), so leftover rows would collide on that key.
+- **Grants.** The Control API runs as `robotelos_app` (`runtime/controlplane/deploy/deploy.go:34-35`). That role has no `DELETE` on any of the four tables today:
+  - `agent_rollouts` (created as `active_agent_versions`): `SELECT, INSERT, UPDATE` (`20261117100001_control_plane_resources.sql:922`);
+  - `agent_rollout_revisions` (created as `deployments`): `SELECT, INSERT` (line 921); `DELETE` only for `robotelos_control` (`20261118280000_revision_retention.sql:9`);
+  - `agent_rollout_observations` (created as `agent_deployment_status`): `SELECT` (line 923); `DELETE` only for `robotelos_fleet` (`20261118310000_fleet_delete_observations.sql:11`);
+  - `agent_rollout_connections`: `SELECT, INSERT` (`20261118380000_deployment_connections.sql:77`).
+  The tables were renamed by `20261118210000_rollout_table_names.sql`, which keeps grants and policies.
+- **Policies.** The first three tables have the policy `account_isolation ... FOR ALL TO robotelos_app` (`20261117100001_control_plane_resources.sql:853`), so a `DELETE` grant is enough there. `agent_rollout_connections` has per-command policies for `robotelos_app`, `FOR SELECT` and `FOR INSERT` only (`20261118380000_deployment_connections.sql:62-69`). Under forced row-level security a `DELETE` there removes nothing without a new `FOR DELETE` policy.
+- **Where it is built.** A new forward-only migration with the `DELETE` grants for `robotelos_app`, the `FOR DELETE` policy on `agent_rollout_connections` and a pgTAP test. It belongs in the build pull request of issue #63, not in this design change.
+
 ## 3. What happens in the fleet and the gateway
 
 - A revoked rollout is already unloaded and reported by the fleet. The data-database row of `serving_releases` is already `REVOKED` (written by the release writer, which has no `DELETE`). Deleting the control-plane row changes neither: the gateway keeps refusing the agent.
 - UNKNOWN: what the fleet agent does when a rollout vanishes from its snapshot, and whether it leaves its observation row behind (the fleet has `DELETE` on observations). The test below checks it on the live install before the code relies on it.
+
+### Gate: the live kind check (decided 2026-12-15)
+
+The delete is not built before this check has run on a live kind install and its result is written here. The check answers:
+
+1. What the fleet agent does when the rollout row disappears from its snapshot. Does it keep serving, unload, log an error, or write an observation row again after the delete?
+2. Applying the same rollout again after a delete (open question, section 7, decision 11). The new row starts at generation 1 (`runtime/controlplane/deploy/deploy.go:398`). The data-plane pointer moves forward only within an epoch (`db/data/migrations/20261118230000_pointer_epoch.sql:22-37`): a lower generation is refused unless the control epoch changed. So a fresh generation 1 may never reach the data plane while the old pointer row stays at a higher generation.
+3. A promotion that is pending, or in state `applying`, when the rollout is deleted. The reconciler settles an `applying` promotion by joining its revision (`runtime/controlplane/internal/reconcile/reconcile.go:559-571`). After the delete that join finds no row, so the promotion may stay `applying` for ever.
+4. How the fleet is told that a rollout is gone (event routing). The reconciler names fleets for `deployment.changed` (`reconcile.go:317`) and for no other rollout event (`reconcile.go:348`). The check shows which event, if any, makes the fleet notice the delete; the build design then fixes the event and audit names.
+
+Until the check is done, every answer above is UNKNOWN.
 
 ## 4. Parity
 
@@ -67,8 +100,8 @@ The UI's rollout page reads with a raw `fetch` (`deployments/_lib/api.ts`), whic
 ## 5. Tests, first
 
 0. Explicit revoke: apply without `spec.version` is `INVALID_ARGUMENT` and leaves the rollout unchanged; apply with `revoked: true` sets `REVOKED` and generation+1, a repeat changes nothing, none existing is `NOT_FOUND`; `RevokeAgentRollout` does the same through the verb, with `ABORTED` on a stale `expected_generation`, a refusal without `PermDeploymentsManage`, and no promotion gate in prod; `get -o yaml` of a revoked rollout shows version, `revoked: true` and `status.state: REVOKED`, and applying that output again changes nothing; applying `revoked: false` serves again; the old `RevokeDeployment` route is gone; every test and manifest that revoked by an empty spec (for example `platformcmds_integration_test.go:233`) uses the field or the verb.
-1. Service tests (`deploy`, with the PostgreSQL integration tests): deleting an `ACTIVE` rollout is refused and nothing is removed; a stale `expected_generation` is `ABORTED`; deleting a `REVOKED` rollout removes the rollout, its revisions and its observations and writes the audit record and the event; a second delete is `NOT_FOUND`; another account's agent is `NOT_FOUND`; a caller without `PermDeploymentsManage` is refused; a rollout of another environment of the same agent is untouched; a promotion naming the agent still blocks `DeleteAgent`.
-2. pgTAP: the grant, and that a role without it cannot delete from `agent_rollouts`.
+1. Service tests (`deploy`, with the PostgreSQL integration tests): deleting an `ACTIVE` rollout is refused and nothing is removed; a stale `expected_generation` is `ABORTED`; deleting a `REVOKED` rollout removes the rollout, its revisions, its observations and its rows in `agent_rollout_connections` (added 2026-12-15) and writes the audit record and the event; a second delete is `NOT_FOUND`; another account's agent is `NOT_FOUND`; a caller without `PermDeploymentsManage` is refused; a rollout of another environment of the same agent is untouched; a promotion naming the agent still blocks `DeleteAgent`.
+2. pgTAP: the grant, and that a role without it cannot delete from `agent_rollouts`. Added 2026-12-15: the `DELETE` grants for `robotelos_app` on all four tables, and the `FOR DELETE` policy on `agent_rollout_connections` (the account's own rows are deleted; another account's rows are not).
 3. Chain: after revoke and delete of every rollout, `DeleteAgent` succeeds, then `DeletePrompt` and `DeleteModel` succeed (they are refused while a release uses them).
 4. CLI, MCP and SDK: one test each for the new verb or tool, and one that the CLI help lists them (parity).
 5. UI: a unit test for the action state (offered only when `REVOKED`) and the e2e spec against the real stack.
@@ -88,6 +121,18 @@ The UI's rollout page reads with a raw `fetch` (`deployments/_lib/api.ts`), whic
 3. **Promotions:** they keep blocking `DeleteAgent`; their deletion is a separate decision.
 4. **Audit detail:** the last generation and the version served.
 
+### Decisions of 2026-12-15 (owner, issue #63)
+
+5. **Named data exception.** A `REVOKED` rollout may be deleted together with all its rows: the rollout row, its revisions (also those a promotion names through `deployment_id`), its observations and its connections (section 2, update 2026-12-15). The rule of the reconciler that protects a revision a promotion names (`reconcile.go:119`) must be reconciled with this in the build.
+6. **New database privilege.** `robotelos_app` gets `DELETE` on `agent_rollouts`, `agent_rollout_revisions`, `agent_rollout_observations` and `agent_rollout_connections`, and `agent_rollout_connections` gets a `FOR DELETE` policy. A new forward-only migration and a pgTAP test, in the build pull request, not in this one.
+7. **Gate.** What the fleet does when a rollout row disappears is UNKNOWN (section 3). It is verified on a live kind install before the build.
+8. **Scope.** The whole chain of the install test is in scope: revoke, delete the rollout, delete the agent, delete the prompt, delete the model. Issue #64 depends on #63.
+9. **Answers.** A second delete of a rollout that is already deleted answers `NOT_FOUND` (idempotent). A rollout that is not revoked answers `FAILED_PRECONDITION`. The delete is audited and writes an outbox event. The audit and event names are not fixed here; the build design fixes them. Reason: the reconciler tells fleets only about `deployment.changed` among the rollout events (`runtime/controlplane/internal/reconcile/reconcile.go:317`); any other event type reaches no fleet (`reconcile.go:348`). So a new type such as `rollout.deleted` would reach no fleet. How the fleet is told is part of the live kind check (section 3).
+10. **ADR 0031, point 4.** A deleted rollout no longer protects its last three releases.
+11. **Open, not decided.** Applying the same rollout again after a delete, and a promotion pending or `applying` at delete time. Both are part of the live kind check (section 3).
+
 ## 8. What is not verified
 
-The fleet agent's behaviour when a rollout disappears (section 3). Whether the `deleting_agent` setting used by `DeleteAgent` (lifecycle.go:223) interacts with the guard triggers for releases in a way that blocks the chain of test 3. The remaining grants on rollout tables. How the UI renders a danger confirm. Linux.
+Status of 2026-12-15: the grants and policies of section 2 were read in the migrations, not run. Still not verified: everything under "Gate" in section 3, including how the fleet is told that a rollout is gone (event routing: only `deployment.changed` reaches a fleet, `reconcile.go:317` and `:348`). The audit and event names are open until the build design; the deploy service writes names with the prefix `deployment.` today, for example `deployment.changed`.
+
+Text of 2026-12-04: the fleet agent's behaviour when a rollout disappears (section 3). Whether the `deleting_agent` setting used by `DeleteAgent` (lifecycle.go:223) interacts with the guard triggers for releases in a way that blocks the chain of test 3. The remaining grants on rollout tables. How the UI renders a danger confirm. Linux.
