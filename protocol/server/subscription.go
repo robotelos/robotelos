@@ -39,6 +39,7 @@ type subscription struct {
 
 	mu         sync.Mutex // protects what follows; taken after the feed's lock, never before
 	live       bool
+	memberAt   uint64 // the highest journal position at which the participant was read as a member
 	removed    bool
 	queue      []store.StoredEvent
 	queueBytes int
@@ -118,12 +119,25 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 	return true
 }
 
-// hasUnseenRemoval checks whether a removal is beyond the live position already
-// established by this subscription. The caller holds the feed lock.
+// seenAsMember records that the journal showed the participant as a member at a position. A
+// removal up to there is history: it was followed by a rejoin.
+func (sub *subscription) seenAsMember(head uint64) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	sub.memberAt = max(sub.memberAt, head)
+}
+
+// hasUnseenRemoval checks whether a removal is beyond the position at which the participant is
+// known to be a member: where the journal was last read, or, while live, the last event the feed
+// offered. The caller holds the feed lock.
 func (sub *subscription) hasUnseenRemoval(seq uint64) bool {
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
-	return seq > sub.qtail
+	known := sub.memberAt
+	if sub.live {
+		known = max(known, sub.qtail)
+	}
+	return seq > known
 }
 
 // remove ends the subscription because its participant is no longer a member.
@@ -249,6 +263,7 @@ func (sub *subscription) pull(ctx context.Context) bool {
 				removed = true // left or removed: nothing more is delivered
 				return nil
 			}
+			sub.seenAsMember(r.Head()) // before the read ends: the feed may already be handling a removal
 			batch = r.Range(sub.sent, feedFetch)
 			return nil
 		})
