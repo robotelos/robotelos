@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: IMS ISC relay
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/testdata/ims-isc-relay/**'
+      - '.github/workflows/ims-isc-relay.yml'
+      - 'scripts/test-ims-core-bootstrap.sh'
+      - 'scripts/test-ims-cx-profiles.py'
+      - 'scripts/test-ims-register.xml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    name: ISC relay and live core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: emiago/sipgo
+          ref: 2b7047b9adb800cb5c5dd554144df9adde38f91c
+          path: .ims-relay-sipgo
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Validate the Go ISC lab relay with the pinned SIP parser
+        working-directory: .ims-relay-sipgo
+        run: |
+          go get github.com/gobwas/ws@v1.5.0
+          mkdir -p cmd/robotelos-isc-relay
+          cp ../scripts/testdata/ims-isc-relay/*.go cmd/robotelos-isc-relay/
+          go test -race -v ./cmd/robotelos-isc-relay
+          go vet ./cmd/robotelos-isc-relay
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/robotelos-isc-relay" ./cmd/robotelos-isc-relay
+      - name: Verify the iFC and ISC signaling matrix on the pinned core
+        run: |
+          export ROBOTELOS_IMS_AS_BINARY="$RUNNER_TEMP/robotelos-isc-relay"
+          bash scripts/test-ims-core-bootstrap.sh isc

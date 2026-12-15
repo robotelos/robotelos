@@ -7,11 +7,13 @@ on:
   pull_request:
     paths:
       - 'scripts/test-ims-core-bootstrap.sh'
+      - 'scripts/test-ims-cx-profiles.py'
+      - 'scripts/test-ims-register.xml'
       - '.github/workflows/ims-core-bootstrap.yml'
   workflow_dispatch:
     inputs:
       boot:
-        description: Build and boot the pinned Kamailio control plane
+        description: Build the pinned IMS lab and verify Cx profiles and IMS AKA registration through the P-CSCF
         type: boolean
         default: true
 
@@ -30,4 +32,4 @@ jobs:
       - if: github.event_name == 'workflow_dispatch' && !inputs.boot
         run: bash scripts/test-ims-core-bootstrap.sh config
       - if: github.event_name == 'pull_request' || inputs.boot
-        run: bash scripts/test-ims-core-bootstrap.sh boot
+        run: bash scripts/test-ims-core-bootstrap.sh access
