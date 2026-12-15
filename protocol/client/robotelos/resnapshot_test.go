@@ -167,6 +167,19 @@ func share(t *testing.T) *shared {
 	return shareFor(t, 0)
 }
 
+// lateReceipts delays every response by a millisecond. The server fans a message out before the
+// sender has its receipt, so a test that does not wait for a sender can end under it.
+type lateReceipts struct{ transport.Conn }
+
+func (l lateReceipts) Recv(ctx context.Context) ([]byte, error) {
+	raw, err := l.Conn.Recv(ctx)
+	var env protocol.Envelope
+	if err == nil && json.Unmarshal(raw, &env) == nil && env.Kind() == "response" {
+		time.Sleep(time.Millisecond)
+	}
+	return raw, err
+}
+
 // shareFor is share with conversations that end after segment, if it is not zero.
 func shareFor(t *testing.T, segment time.Duration) *shared {
 	t.Helper()
@@ -182,7 +195,12 @@ func shareFor(t *testing.T, segment time.Duration) *shared {
 	if err := conv.Invite(env.Context(), bob.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	b, err := env.Connect(bob).Join(env.Context(), conv.ID())
+	bc, err := robotelos.FromConn(env.Context(), lateReceipts{pipeTo(env, bob)}, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bc.Close() })
+	b, err := bc.Join(env.Context(), conv.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,13 +231,26 @@ func (s *shared) backlog(t *testing.T, text string) {
 	s.gate.set(func(g *gate) { g.hold = false })
 }
 
+// background runs f in a goroutine and has the test wait for it, also when the test fails earlier:
+// otherwise the test can end, and with it the context of f, while f still waits for a receipt. Only
+// the test goroutine reports the error.
+func background(t *testing.T, f func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- f() }()
+	t.Cleanup(func() {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 // asks has Alice ask, with Bob writing the reply a second later, and wants Ask to return want.
 func (s *shared) asks(t *testing.T, want string) {
 	t.Helper()
-	time.AfterFunc(time.Second, func() {
-		if err := s.bob.Send(s.env.Context(), "reply"); err != nil {
-			t.Error(err)
-		}
+	background(t, func() error {
+		time.Sleep(time.Second)
+		return s.bob.Send(s.env.Context(), "reply")
 	})
 	ctx, cancel := context.WithTimeout(s.env.Context(), 5*time.Second)
 	defer cancel()
@@ -372,9 +403,10 @@ func TestAskReturnsAReplyInALaterSuccessor(t *testing.T) {
 					t.Fatal(err)
 				}
 				old := s.conv.ID()
-				time.AfterFunc(segment, func() {
+				background(t, func() error {
+					time.Sleep(segment)
 					if err := other.Send(s.env.Context(), "moves on"); err != nil {
-						t.Error(err)
+						return err
 					}
 					time.Sleep(time.Second) // Alice has followed
 					if snapshot {
@@ -382,11 +414,9 @@ func TestAskReturnsAReplyInALaterSuccessor(t *testing.T) {
 					}
 					// Alice's own message comes first: Ask goes on to the reply, and drops nothing on the way.
 					if err := other.Send(s.env.Context(), "still here"); err != nil {
-						t.Error(err)
+						return err
 					}
-					if err := s.bob.Send(s.env.Context(), "reply"); err != nil {
-						t.Error(err)
-					}
+					return s.bob.Send(s.env.Context(), "reply")
 				})
 				m, err := s.conv.Ask(s.env.Context(), "question")
 				if err != nil || m.Text != "reply" {
@@ -511,10 +541,10 @@ func TestWhatTheServerCannotReadIsSkipped(t *testing.T) {
 				s := share(t)
 				s.r.onRead = func(_ int, res *protocol.ReadAfterResult) *protocol.Error { *res = answer; return nil }
 				s.missed(t, "gone")
-				go func() { // once Next has nothing left but to wait
+				background(t, func() error { // once Next has nothing left but to wait
 					synctest.Wait()
-					send(s.env.Context(), t, s.bob, "after")
-				}()
+					return s.bob.Send(s.env.Context(), "after")
+				})
 				next(t, s.conv, "after")
 				if n := s.r.readCount(); n != 1 {
 					t.Fatalf("%d reads, want 1", n)

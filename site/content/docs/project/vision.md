@@ -1,19 +1,36 @@
 ---
 title: "Vision"
-description: "Where Robotelos is going: agents that carry a customer's goal across channels, keep approvals precise, and never hide what is still uncertain."
+description: "Engineering purposeful autonomy: the open-source platform vision, strategic goals, and product guarantees."
 weight: 1
 ---
 
+# Engineering purposeful autonomy
 
-## The problem
+Robotelos enables organizations to build, deploy, manage and operate AI agents that pursue goals, adapt to changing circumstances and reliably achieve meaningful outcomes.
 
-Agents increasingly act for people: they book, buy, change and answer on their behalf. Three things break down when that happens in ordinary chat tools:
+The vision is an open-source, infrastructure-independent platform for the entire agent lifecycle: development, evaluation, deployment, operation and continuous improvement. Agents are not just stateless chatbots. They can pursue durable goals, carry ongoing responsibilities and respond proactively to authorized events and schedules, even when no user is connected.
 
-- **Work is lost with the chat.** A booking started on the phone disappears when the conversation moves to the laptop, or when the connection drops.
-- **Approval is vague.** "Okay, go ahead" is not a reliable yes for a payment or a booking that has changed since it was shown.
-- **Outcomes are guessed.** When an external system does not answer, a retry can book twice, and nobody knows what really happened.
+Inspired by autonomous robotics, Robotelos combines AI reasoning with deterministic software: semantic capabilities, hierarchical task planning, reactive execution and evidence-based outcome verification. Models help understand intent and handle uncertainty; software controls what may run, when it may run and how results are recorded.
 
-Robotelos is meant to fix those three problems, so that a person can trust an agent with real actions. The story is told in [Why Robotelos](/docs/overview/why-robotelos/).
+A unified Control Plane and distributed Data Planes let organizations retain control of their agents, data, models, capabilities and customer experiences. Kubernetes is a supported deployment option, not the domain model or a required foundation for every workload. The target spans cloud, on-premises, edge and standalone environments.
+
+Native multimodal interaction connects text, real-time voice, files and artifacts, and interactive generative UI across devices and channels. The work, its authority and its progress persist independently of any client or process.
+
+## Strategic product pillars
+
+| Pillar | Intended outcome |
+|---|---|
+| Agent lifecycle management | Organizations develop, evaluate, deploy, manage and operate agents through a unified platform. |
+| Purposeful autonomy | Agents pursue finite goals and authorized ongoing responsibilities; progress is verified against the outcome. |
+| Hybrid intelligence | Robotics-inspired planning and reactive execution reduce avoidable dependence on model reasoning. |
+| Durable execution | Accepted work survives interruptions; uncertain effects are resolved from evidence. |
+| Native multimodal interaction | Text, voice, files and generative UI share durable interaction state. |
+| Distributed, portable infrastructure | Organizations choose their providers and hosting, without mandatory Kubernetes for every workload. |
+| Governed autonomy | Users and organizations retain authority, security, auditability and control. |
+
+## Objectives and evidence
+
+The [requirements wiki](https://arc.robotelos.dev/goals/) records measurable objectives, their beneficiaries, baselines and horizons. In addition to existing durability, synchronization, tenant isolation, voice and self-hosting objectives, the direction includes outcome achievement, proactive concerns, lifecycle productivity, cost-efficient scale, extensibility and continuous evaluation. Numerical targets are agreed after baselines and release priorities are established.
 
 ## What Robotelos should guarantee
 
@@ -24,28 +41,9 @@ Robotelos is meant to fix those three problems, so that a person can trust an ag
 5. **Cancelling means a defined scope.** "Cancel everything for this evening" stops what has not started, checks what is in progress, and reverses what can be reversed, in the right order. The person sees what was cancelled, what is still active, and what carries a fee.
 6. **Authority is explicit.** An assistant that recommends a restaurant does not get permission to spend the person's money. Who may act, and for whom, is always recorded.
 
-## How the pieces fit
+## Delivery direction
 
-| Layer | What it does |
-|---|---|
-| Conversations and the gateway | Carry messages, commands and updates to every device, in order |
-| Approvals | Ask for and record an exact yes or no |
-| Goals and tasks | Turn a goal into tasks, plan them and track progress |
-| Durable execution | Keep each action running through failures, and check uncertain results |
-| Customer-facing agents | Use tools and other agents within limits the person has set |
-| Production hosting | Run agents in different places, such as a company's own cloud |
-
-## Phases
-
-The work is organized into phases. Each phase must prove its guarantees before the next one builds on it.
-
-| Phase | Goal | What it proves |
-|---|---|---|
-| 0 | Evidence and decisions | What the existing system already does, and which choices are settled |
-| 1 | Stable foundations | The main building blocks work together, and older data still reads correctly |
-| 2 | A durable first version | A task survives a crash and needs approval before its external action |
-| 3 | Cancellation and synced channels | Several tasks can be cancelled together, and all devices stay in step. This is the first version we would call usable. |
-| 4 | Production hosting and integrations | Agents run in the places customers need, and connect to outside systems |
+Build on the current durable conversational foundation, then extend goal supervision and authorized proactive activation, multimodal interaction, evaluation and portable deployment incrementally. Existing ADRs and release quality gates remain authoritative; these strategic goals are not a release schedule. See [current status](/docs/overview/status/) and the [architecture wiki](https://arc.robotelos.dev/).
 
 ## What we are not promising
 
