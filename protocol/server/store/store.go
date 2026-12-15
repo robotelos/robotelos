@@ -195,7 +195,9 @@ type PendingApproval struct {
 	SurfaceID     string
 }
 
-// Reader is read access to one conversation.
+// Reader is read access to one conversation. Everything one View reads, Head, Member, Members and
+// Range among it, comes from one snapshot: a member at Head is one by every event up to Head. The
+// server's removal fence relies on it.
 type Reader interface {
 	// SegmentEnded reports whether the conversation has reached the end of its
 	// segment (ADR 0004): it takes no new messages and continues in a successor.

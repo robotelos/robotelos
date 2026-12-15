@@ -9,6 +9,8 @@ Voice is built from the root Go module. `go test ./voice/...` covers the non-nat
 Build and test the LiveKit media adapter with `-tags voice_native` and the native audio libraries.
 The gateway uses the conversation protocol client to reach the data plane.
 
+For [epic #449](https://github.com/robotelos/robotelos/issues/449), the in-process `Gateway.StartNative` entry point accepts a prepared audio transport and an authorized conversation. The caller supplies the participation context and enforces input authority and output audience. The gateway handles speech and closes the transport and conversation connection when the session ends. This entry point has no SIP or RTP adapter wired to it yet.
+
 | Package | What it is | Native libraries |
 |---|---|---|
 | `voice` | `Session`, the turn builder and the three interfaces: `Transport` (the call), `STT`, `TTS` | none |

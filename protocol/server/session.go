@@ -589,7 +589,7 @@ func (se *session) subscribe(env protocol.Envelope) error {
 	if err := se.reply(env.ID, res, nil); err != nil {
 		return err
 	}
-	se.startSub(in.ConversationID, start, res.UpToDate)
+	se.startSub(in.ConversationID, start, d.head, res.UpToDate)
 	return nil
 }
 
@@ -600,7 +600,9 @@ func (se *session) admitRequest(id string) bool {
 	return !ok || admitter.AdmitRequest(id)
 }
 
-func (se *session) startSub(convID string, next uint64, upToDate bool) {
+// startSub starts a subscription that sends what follows next. memberAt is the position of the
+// journal at which the participant was read as a member, which a resumed cursor can be far behind.
+func (se *session) startSub(convID string, next, memberAt uint64, upToDate bool) {
 	ctx, cancel := context.WithCancel(se.ctx)
 	generation := &subscriptionGeneration{cancel: cancel}
 	se.mu.Lock()
@@ -620,7 +622,9 @@ func (se *session) startSub(convID string, next uint64, upToDate bool) {
 		defer se.s.listeners.remove(convID, li)
 		defer se.s.metrics.Gauge(context.Background(), se.s.metrics.SubscriptionsActive, -1)
 		defer cancel()
-		newSubscription(se, convID, next, upToDate).run(ctx)
+		sub := newSubscription(se, convID, next, upToDate)
+		sub.seenAsMember(memberAt)
+		sub.run(ctx)
 	}()
 }
 
