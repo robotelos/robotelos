@@ -5,10 +5,10 @@
 # Maturity badges refer to keys in data/maturity.yaml.
 
 hero:
-  eyebrow: "Open-Source-Infrastruktur für zielgesteuerte Agenten"
-  title_lead: "Zielgesteuerte Agenten."
-  title_accent: "Dauerhaft. Vernetzt."
-  lead: "Robotelos überträgt die Art, wie Roboter Ziele verfolgen, auf KI-Agenten: Aufgaben planen, handeln, prüfen, was tatsächlich passiert ist, nachsteuern. Die Arbeit läuft weiter, auch über Unterbrechungen, Geräte und verteilte Umgebungen hinweg."
+  eyebrow: "Open-Source-Plattform für KI-Agenten"
+  title_lead: "Engineering"
+  title_accent: "purposeful autonomy."
+  lead: "Entwickeln, deployen, verwalten und betreiben Sie KI-Agenten, die Ziele verfolgen und zuverlässig zu Ende führen. Inspiriert von autonomer Robotik entsteht eine portable Plattform für dauerhafte, proaktive Agenten und multimodale Erlebnisse."
   name_note: { term: "Robotelos", text: "Robotik + telos (τέλος), das altgriechische Wort für Ziel oder Zweck. Aus der Robotik stammen Pläne, Aufgaben, Verhalten und beobachtete Ergebnisse; telos gibt ihnen eine Richtung." }
   primary: { label: "Los geht's", url: "docs/getting-started/quickstart/" }
   secondary: { label: "Plattform erkunden", url: "platform/" }
@@ -23,7 +23,7 @@ personas:
       question: "Zuverlässige KI-Anwendungen, ohne verteilte Infrastruktur neu zu bauen."
       cta: { label: "Ersten Agent bauen", url: "docs/getting-started/quickstart/" }
     - who: "Platform Engineers und SREs"
-      question: "Agenten in jedem Cluster betreiben, von der Cloud bis zum Edge."
+      question: "Agenten auf eigener Infrastruktur betreiben, von der Cloud bis zum Edge."
       cta: { label: "Fleets ansehen", url: "platform/#fleets" }
     - who: "Enterprise- und Solution-Architekten"
       question: "Wie Robotelos neben Ihren Modellen, Tools und Agenten passt."
@@ -44,7 +44,7 @@ why:
   paragraphs:
     - "Einen KI-Agenten zu erstellen wird immer einfacher. Ihn zuverlässig in der realen Welt zu betreiben, bleibt ein Problem verteilter Systeme."
     - "Verbindungen brechen ab. Prozesse fallen aus. Nutzer wechseln das Gerät. Aufgaben dauern. Freigaben kommen später. Ein Buchungsdienst antwortet genau im falschen Moment nicht mehr."
-    - "Robotelos bündelt diese Aufgaben, damit Sie intelligente Anwendungen bauen können, statt für jeden Agenten dieselbe Infrastruktur neu zu entwickeln."
+    - "Die nächste Generation von Agenten soll Ziele und laufende Verantwortlichkeiten auch ohne neue Chatnachricht verfolgen. Robotelos vereint Agenten-Lebenszyklus, dauerhafte Ausführung, kontrollierte Autonomie und multimodale Interaktion."
   # Scroll-expanding film band above this section. Leave src empty to show the poster only;
   # set src (H.264 MP4, 1080p, under 10 MB, in static/) and poster to play a real film.
   video:
@@ -60,7 +60,7 @@ why:
 activities:
   kicker: "Plattform"
   title: "Ein Fundament. Vom ersten Agent bis zur verteilten Infrastruktur."
-  lead: "Vier Dinge braucht jeder Agent in Produktion. Robotelos erledigt sie an einem Ort, sodass der zweite Agent so einfach ist wie der erste."
+  lead: "Entwickeln und evaluieren, deployen und ausführen, vernetzen und betreiben: eine offene Grundlage für den gesamten Agenten-Lebenszyklus."
   focal: run
   items:
     - key: build
@@ -274,7 +274,7 @@ developers:
 
 closing:
   title: "Einmal definieren. Überall ausführen. Überall interagieren."
-  lead: "Bauen Sie mit Robotelos die nächste Generation dauerhafter, vernetzter KI-Agenten."
+  lead: "Entwickeln Sie die nächste Generation zielorientierter, dauerhafter und proaktiver KI-Agenten. Ihre Agenten. Ihre Infrastruktur. Ihre Modelle. Ihre Kontrolle."
   cta: { label: "Los geht's", url: "docs/getting-started/quickstart/" }
 
 # Small labels around the homepage sections. Words in {braces} are placeholders and must stay.

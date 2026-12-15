@@ -1,6 +1,6 @@
 ---
 title: "Plattform"
-description: "Agent-Runtime, dauerhafte Ausführung, Orchestrierung, Echtzeit-Interaktion und die Control Plane von Robotelos."
+description: "Agenten-Lebenszyklus, dauerhafte Ausführung, zielorientierte Autonomie, multimodale Interaktion und portable Bereitstellung."
 type: platform
 params:
   ui:
@@ -8,4 +8,4 @@ params:
     breadcrumb_disable: true
 ---
 
-Robotelos vereint dauerhafte Ausführung, Echtzeit-Interaktion, zielorientierte Orchestrierung und eine deklarative Control Plane in einem portablen Stack.
+Robotelos vereint Agenten-Lebenszyklus, dauerhafte Ausführung, zielorientierte Orchestrierung und multimodale Interaktion. Proaktive Autonomie und infrastrukturell unabhängige verwaltete Bereitstellung gehören zum Zielbild.
