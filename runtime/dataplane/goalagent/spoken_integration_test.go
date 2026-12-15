@@ -6,6 +6,7 @@
 package goalagent
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -407,5 +408,136 @@ func TestAYesThatIsNotInTheConversationFailsTheTurn(t *testing.T) {
 	}
 	if n := len(w.questions(t)); n != 1 || narr.CallsWithKind(narrator.KindSpokenYesGaveUp) != 0 || w.decisions(t, engine.DecisionApprove) != 0 {
 		t.Errorf("a lost yes changed something: %d questions, told %d times", n, narr.CallsWithKind(narrator.KindSpokenYesGaveUp))
+	}
+}
+
+// questionTexts are the texts of the questions, in order.
+func (w *spokenWorld) questionTexts(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, e := range w.questions(t) {
+		var mc protocol.MessageContent
+		if err := json.Unmarshal(e.Content, &mc); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, protocol.MessageText(mc.Parts))
+	}
+	return out
+}
+
+// nothingChanged checks that a turn that failed asked nothing again and recorded nothing.
+func (w *spokenWorld) nothingChanged(t *testing.T) {
+	t.Helper()
+	if n := len(w.questions(t)); n != 1 {
+		t.Errorf("%d questions, want only the first", n)
+	}
+	if n := w.decisions(t, engine.DecisionApprove); n != 0 {
+		t.Errorf("%d approvals were recorded", n)
+	}
+}
+
+// A question that cannot be read cannot be asked again: the turn fails, and nothing is posted or recorded.
+func TestAnUnreadableQuestionIsNotAskedAgain(t *testing.T) {
+	w := approvalWaiting(t)
+	if _, err := w.admin.ExecContext(t.Context(), `UPDATE robotelos_engine_waits SET payload = '[]' WHERE wait_id = $1`, w.waitID); err != nil {
+		t.Fatal(err)
+	}
+	narr := scenarios.NewScriptedNarrator()
+	_, err := spokenAgent(w, narr).Reply(t.Context(), w.say(t, message(t, "yes", protocol.ModalityVoice)))
+	if err == nil || !strings.Contains(err.Error(), "read the approval question") {
+		t.Fatalf("Reply = %v, want the question that cannot be read", err)
+	}
+	w.nothingChanged(t)
+	if n := len(askedAgainWith(narr)); n != 0 {
+		t.Errorf("the narrator was asked %d times to write a question it was not given", n)
+	}
+}
+
+// The question asked again has no fixed sentence: when no model can write it the turn fails, and a retry of the same turn asks it.
+func TestAQuestionNoModelCanWriteFailsTheTurnAndIsAskedOnRetry(t *testing.T) {
+	w := approvalWaiting(t)
+	narr := scenarios.NewScriptedNarrator().FailFor(narrator.KindApprovalAskedAgain)
+	turn := w.say(t, message(t, "yes", protocol.ModalityVoice))
+	_, err := spokenAgent(w, narr).Reply(t.Context(), turn)
+	if err == nil || !strings.Contains(err.Error(), "write the approval question again") {
+		t.Fatalf("Reply = %v, want the question that could not be written", err)
+	}
+	w.nothingChanged(t)
+	narr.Heal(narrator.KindApprovalAskedAgain)
+	if _, err := spokenAgent(w, narr).Reply(t.Context(), turn); err != nil {
+		t.Fatalf("the retry: %v", err)
+	}
+	if n := len(w.questions(t)); n != 2 {
+		t.Errorf("%d questions after the retry, want the question and one more", n)
+	}
+}
+
+// postingNarrator lets another attempt of the turn post the question asked again while this one is still writing it.
+type postingNarrator struct {
+	*scenarios.ScriptedNarrator
+	post func()
+}
+
+func (p postingNarrator) Generate(ctx context.Context, req narrator.Request) (json.RawMessage, error) {
+	out, err := p.ScriptedNarrator.Generate(ctx, req)
+	p.post()
+	return out, err
+}
+
+// Two attempts of one turn that write the question at once post it once: the one that commits second finds it and adds nothing.
+func TestTheQuestionAskedAgainIsPostedOnceWhenTwoAttemptsWriteIt(t *testing.T) {
+	w := approvalWaiting(t)
+	const first = "Nothing was approved yet: the other attempt asked."
+	posted := false
+	narr := postingNarrator{ScriptedNarrator: scenarios.NewScriptedNarrator(), post: func() {
+		if posted {
+			return
+		}
+		posted = true
+		w.append(t, "par_agent", protocol.Event{EventID: reaskEventID(w.waitID, 0), Type: protocol.TypeMessage, Content: mustRaw(t, protocol.MessageContent{
+			Parts: []protocol.Part{protocol.TextPart(first)}, Agent: &protocol.AgentRef{AgentID: "concierge"}, AsksApproval: true,
+		})})
+	}}
+	a := spokenAgent(w, narr.ScriptedNarrator)
+	a.Narrator = &narrator.Narrator{Model: narr}
+	if _, err := a.Reply(t.Context(), w.say(t, message(t, "yes", protocol.ModalityVoice))); err != nil {
+		t.Fatalf("Reply: %v", err)
+	}
+	texts := w.questionTexts(t)
+	if len(texts) != 2 || texts[1] != first {
+		t.Errorf("questions %q, want the question and the one the other attempt posted", texts)
+	}
+}
+
+// An agent that is no longer in the conversation cannot ask the question again: the turn fails, and nothing is posted or recorded.
+func TestAnAgentThatLeftDoesNotAskAgain(t *testing.T) {
+	w := approvalWaiting(t)
+	agent := "par_agent"
+	w.append(t, "par_owner", protocol.Event{EventID: "evt_agent_leaves", Type: protocol.TypeParticipant, StateKey: &agent, Content: mustRaw(t, protocol.ParticipantContent{
+		Kind: "agent", Role: "participant", Membership: "leave", Verification: "authenticated", Agent: &protocol.AgentRef{AgentID: "concierge"},
+	})})
+	narr := scenarios.NewScriptedNarrator()
+	_, err := spokenAgent(w, narr).Reply(t.Context(), w.say(t, message(t, "yes", protocol.ModalityVoice)))
+	if err == nil || !strings.Contains(err.Error(), "post the approval question again") || !strings.Contains(err.Error(), "not in the conversation") {
+		t.Fatalf("Reply = %v, want the agent that is not in the conversation", err)
+	}
+	w.nothingChanged(t)
+}
+
+// Who started the work must be known before a spoken yes is judged: a run whose request cannot be read fails the turn, and nothing is
+// asked again or recorded.
+func TestAWorkWhoseStarterCannotBeReadFailsASpokenYes(t *testing.T) {
+	w := approvalWaiting(t)
+	if _, err := w.admin.ExecContext(t.Context(), `UPDATE robotelos_engine_runs SET request = '{"origin":7}' WHERE run_id = $1`, w.runID); err != nil {
+		t.Fatal(err)
+	}
+	narr := scenarios.NewScriptedNarrator()
+	_, err := spokenAgent(w, narr).Reply(t.Context(), w.say(t, message(t, "yes", protocol.ModalityVoice)))
+	if err == nil || !strings.Contains(err.Error(), "look up who started the work") {
+		t.Fatalf("Reply = %v, want the starter that could not be looked up", err)
+	}
+	w.nothingChanged(t)
+	if n := len(askedAgainWith(narr)); n != 0 {
+		t.Errorf("the question was written again %d times", n)
 	}
 }
