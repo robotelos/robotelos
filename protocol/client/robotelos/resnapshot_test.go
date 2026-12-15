@@ -33,6 +33,7 @@ type restarter struct {
 	onRead      func(n int, res *protocol.ReadAfterResult) *protocol.Error
 	onSubscribe func(n int, res *protocol.SubscribeResult) (resnapshot bool)
 	requests    map[string]protocol.Request // by id
+	noFrames    bool                        // receipts do not say where the events of the command are
 	reads       int
 	subscribes  int
 	queued      []byte
@@ -110,6 +111,11 @@ func (r *restarter) pass(raw []byte) []byte {
 		var fp protocol.FramesPush
 		_ = json.Unmarshal(env.Body, &fp)
 		return resnapshotPush(fp.ConversationID)
+	case env.Kind() == "response" && env.Error == nil && r.requests[env.ID].Op == protocol.OpCommand && r.noFrames:
+		var rcp protocol.Receipt
+		_ = json.Unmarshal(env.Result, &rcp)
+		rcp.Frames = nil
+		return respond(rcp, nil)
 	case env.Kind() == "response" && env.Error == nil && r.requests[env.ID].Op == protocol.OpReadAfter:
 		r.reads++
 		if r.onRead != nil {
@@ -158,7 +164,16 @@ type shared struct {
 
 func share(t *testing.T) *shared {
 	t.Helper()
-	env := protocoltest.Start(t, protocoltest.WithConfig(unlimited))
+	return shareFor(t, 0)
+}
+
+// shareFor is share with conversations that end after segment, if it is not zero.
+func shareFor(t *testing.T, segment time.Duration) *shared {
+	t.Helper()
+	env := protocoltest.Start(t, protocoltest.WithConfig(func(c *server.Config) {
+		c.CommandRate = -1
+		c.Store = memstore.New().WithSegmentCap(segment)
+	}))
 	c, g, r := restartable(t, env, alice)
 	conv, err := c.StartGroup(env.Context(), "shared")
 	if err != nil {
@@ -182,6 +197,35 @@ func (s *shared) missed(t *testing.T, texts ...string) {
 	s.r.loseUntil(`"text":"` + texts[len(texts)-1] + `"`)
 	send(s.env.Context(), t, s.bob, texts...)
 	synctest.Wait()
+}
+
+// backlog has CatchUp take this message, which Next has yet to return.
+func (s *shared) backlog(t *testing.T, text string) {
+	t.Helper()
+	s.gate.set(func(g *gate) { g.hold = true })
+	send(s.env.Context(), t, s.bob, "first")
+	next(t, s.conv, "first") // not caught up
+	send(s.env.Context(), t, s.bob, text)
+	synctest.Wait()
+	if err := catchUp(t, s.conv, 0); !errors.Is(err, robotelos.ErrNotCaughtUp) {
+		t.Fatalf("setup: %v", err)
+	}
+	s.gate.set(func(g *gate) { g.hold = false })
+}
+
+// asks has Alice ask, with Bob writing the reply a second later, and wants Ask to return want.
+func (s *shared) asks(t *testing.T, want string) {
+	t.Helper()
+	time.AfterFunc(time.Second, func() {
+		if err := s.bob.Send(s.env.Context(), "reply"); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(s.env.Context(), 5*time.Second)
+	defer cancel()
+	if m, err := s.conv.Ask(ctx, "question"); err != nil || m.Text != want || m.Mine {
+		t.Fatalf("Ask returned %+v %v, want %q", m, err, want)
+	}
 }
 
 func numbered(prefix string, n int) []string {
@@ -231,6 +275,125 @@ func TestAskDoesNotTakeAnOlderMessageOfTheNewSnapshotForTheReply(t *testing.T) {
 		send(s.env.Context(), t, s.bob, "late answer")
 		next(t, s.conv, "late answer")
 	})
+}
+
+// Bob wrote something that Alice has not taken when she asks. Wherever it waits for her, it is
+// not the reply to a question that came after it.
+func TestAskPassesOverWhatWasWrittenBeforeTheQuestion(t *testing.T) {
+	for name, older := range map[string]func(*testing.T, *shared){
+		"queued": func(t *testing.T, s *shared) {
+			t.Helper()
+			send(s.env.Context(), t, s.bob, "older")
+			synctest.Wait()
+		},
+		"taken by CatchUp": func(t *testing.T, s *shared) {
+			t.Helper()
+			s.backlog(t, "older")
+		},
+		"skipped by a new snapshot": func(t *testing.T, s *shared) {
+			t.Helper()
+			s.missed(t, "older")
+		},
+		"skipped by a new snapshot at the question": func(t *testing.T, s *shared) {
+			t.Helper()
+			s.r.loseUntil(`"text":"question"`)
+			send(s.env.Context(), t, s.bob, "older")
+			synctest.Wait()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := share(t)
+				older(t, s)
+				s.asks(t, "reply")
+				send(s.env.Context(), t, s.bob, "after")
+				next(t, s.conv, "after")
+			})
+		})
+	}
+}
+
+// A server that does not say where the question is leaves nothing to compare with: no message is
+// passed over, so that a reply never is.
+func TestAskWithoutThePositionOfTheQuestionPassesNothingOver(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := share(t)
+		s.backlog(t, "older")
+		s.r.noFrames = true
+		s.asks(t, "older")
+		next(t, s.conv, "question", "reply")
+	})
+}
+
+// What Alice had yet to take of a conversation that has ended is from before a question in its
+// successor, whoever moved her there.
+func TestAskInASuccessorPassesOverItsPredecessor(t *testing.T) {
+	const segment = 10 * time.Second
+	for _, movedBefore := range []bool{true, false} {
+		t.Run(fmt.Sprintf("moved before: %t", movedBefore), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := shareFor(t, segment)
+				s.r.onRead = func(int, *protocol.ReadAfterResult) *protocol.Error {
+					return &protocol.Error{Code: protocol.CodeInternal, Message: "broken"}
+				}
+				s.backlog(t, "older")
+				s.missed(t, "also older")
+				if err := catchUp(t, s.conv, time.Second); err == nil {
+					t.Fatal("setup: the read did not fail")
+				}
+				s.r.onRead = nil
+				old := s.conv.ID()
+				time.Sleep(segment)
+				if movedBefore {
+					sent := make(chan error, 1)
+					go func() { sent <- s.conv.Send(s.env.Context(), "moves on") }()
+					if err := <-sent; err != nil || s.conv.ID() == old {
+						t.Fatalf("setup: not moved: %v", err)
+					}
+				}
+				s.asks(t, "reply")
+				if s.conv.ID() == old {
+					t.Fatal("setup: the conversation did not end")
+				}
+			})
+		})
+	}
+}
+
+// The conversation ends after the question, and the reply is written in the successor.
+func TestAskReturnsAReplyInALaterSuccessor(t *testing.T) {
+	const segment = 10 * time.Second
+	for _, snapshot := range []bool{false, true} {
+		t.Run(fmt.Sprintf("skipped by a new snapshot: %t", snapshot), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := shareFor(t, segment)
+				other, err := s.env.Connect(alice).Open(s.env.Context(), s.conv.ID())
+				if err != nil {
+					t.Fatal(err)
+				}
+				old := s.conv.ID()
+				time.AfterFunc(segment, func() {
+					if err := other.Send(s.env.Context(), "moves on"); err != nil {
+						t.Error(err)
+					}
+					time.Sleep(time.Second) // Alice has followed
+					if snapshot {
+						s.r.loseUntil(`"text":"reply"`)
+					}
+					if err := s.bob.Send(s.env.Context(), "reply"); err != nil {
+						t.Error(err)
+					}
+				})
+				m, err := s.conv.Ask(s.env.Context(), "question")
+				if err != nil || m.Text != "reply" {
+					t.Fatalf("Ask returned %+v %v, want the reply", m, err)
+				}
+				if s.conv.ID() == old {
+					t.Fatal("setup: the conversation did not end")
+				}
+			})
+		})
+	}
 }
 
 // More was missed than one page holds. Next returns all of it once and in order, before what

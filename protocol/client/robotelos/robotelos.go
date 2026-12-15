@@ -21,10 +21,12 @@
 package robotelos
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -320,7 +322,7 @@ func (v *Conversation) ID() string { return v.convID() }
 // when the agent has answered. A transient failure is retried with the same
 // command id, so the message is never posted twice.
 func (v *Conversation) Send(ctx context.Context, text string, opts ...SendOption) error {
-	err := v.send(ctx, text, opts)
+	_, err := v.send(ctx, text, opts)
 	return err
 }
 
@@ -335,7 +337,8 @@ func Mention(participantIDs ...string) SendOption {
 	return func(o *sendOptions) { o.mentions = append(o.mentions, participantIDs...) }
 }
 
-func (v *Conversation) send(ctx context.Context, text string, opts []SendOption) error {
+// send is Send, returning the receipt of the accepted message.
+func (v *Conversation) send(ctx context.Context, text string, opts []SendOption) (protocol.Receipt, error) {
 	var o sendOptions
 	for _, f := range opts {
 		f(&o)
@@ -352,34 +355,62 @@ func (v *Conversation) send(ctx context.Context, text string, opts []SendOption)
 			return e
 		})
 		if err != nil {
-			return fmt.Errorf("robotelos: send: %w", err)
+			return protocol.Receipt{}, fmt.Errorf("robotelos: send: %w", err)
 		}
 		if next, ended := client.Successor(rcp); ended && hop < 3 {
 			if err := v.follow(ctx, next); err != nil {
-				return err
+				return protocol.Receipt{}, err
 			}
 			continue
 		}
 		if err := accepted(rcp); err != nil {
-			return fmt.Errorf("robotelos: send: %w", err)
+			return protocol.Receipt{}, fmt.Errorf("robotelos: send: %w", err)
 		}
-		return nil
+		return rcp, nil
+	}
+}
+
+// position is where the first event of an accepted command is, and false when the receipt does
+// not say.
+func position(r protocol.Receipt) (protocol.FrameRef, bool) {
+	if len(r.Frames) == 0 {
+		return protocol.FrameRef{}, false
+	}
+	return slices.MinFunc(r.Frames, func(a, b protocol.FrameRef) int { return cmp.Compare(a.Sequence, b.Sequence) }), true
+}
+
+// dropOtherThan drops what Next has yet to return of any conversation but the one with this
+// projection.
+func (v *Conversation) dropOtherThan(projectionID string) {
+	v.pending = slices.DeleteFunc(v.pending, func(f protocol.Frame) bool { return f.Cursor.ProjectionID != projectionID })
+	if v.missed != nil && v.missed.from.ProjectionID != projectionID {
+		v.missed = nil
 	}
 }
 
 // Ask sends text and returns the first message or outcome that somebody else
-// writes after it. If the agent first needs an approval, Ask does not wait for
-// it to be answered: use Send, Next and Approve for that.
+// writes after it. Older messages that you have not taken yet are passed over,
+// and Next does not return them later; Projection has those the view holds. If
+// the agent first needs an approval, Ask does not wait for it to be answered:
+// use Send, Next and Approve for that.
 func (v *Conversation) Ask(ctx context.Context, text string, opts ...SendOption) (client.Message, error) {
-	if err := v.send(ctx, text, opts); err != nil {
+	rcp, err := v.send(ctx, text, opts)
+	if err != nil {
 		return client.Message{}, err
 	}
+	question, known := position(rcp)
+	if known {
+		// What is left of a predecessor was taken before the question was sent. Only now: what
+		// comes from a later successor is written after the question.
+		v.dropOtherThan(question.ProjectionID)
+	}
 	for {
-		m, err := v.Next(ctx)
+		m, at, err := v.next(ctx)
 		if err != nil {
 			return client.Message{}, err
 		}
-		if !m.Mine {
+		older := known && at.ProjectionID == question.ProjectionID && at.Sequence <= question.Sequence
+		if !m.Mine && !older {
 			return m, nil
 		}
 	}
@@ -391,17 +422,23 @@ func (v *Conversation) Ask(ctx context.Context, text string, opts ...SendOption)
 // fell too far behind (Open the conversation again to resume). The messages it returns never carry
 // heard state; a later marker does not update one already returned. Projection is the source of truth.
 func (v *Conversation) Next(ctx context.Context) (client.Message, error) {
+	m, _, err := v.next(ctx)
+	return m, err
+}
+
+// next is Next, returning also the position of the message.
+func (v *Conversation) next(ctx context.Context) (client.Message, protocol.Cursor, error) {
 	for {
 		f, err := v.take(ctx)
 		if err != nil {
-			return client.Message{}, err
+			return client.Message{}, protocol.Cursor{}, err
 		}
 		if f.Event.Type == protocol.TypeConversation {
 			// The server marks an ended conversation with its successor: carry on there.
 			var cc protocol.ConversationContent
 			if json.Unmarshal(f.Event.Content, &cc) == nil && cc.Successor != "" {
 				if err := v.follow(ctx, cc.Successor); err != nil {
-					return client.Message{}, err
+					return client.Message{}, protocol.Cursor{}, err
 				}
 			}
 			continue
@@ -411,7 +448,7 @@ func (v *Conversation) Next(ctx context.Context) (client.Message, error) {
 		}
 		// From the frame, not looked up in the view: after a new snapshot the view no longer
 		// holds every message that CatchUp has taken.
-		return v.currentSub().Message(v.c.principal, f.Event), nil
+		return v.currentSub().Message(v.c.principal, f.Event), f.Cursor, nil
 	}
 }
 

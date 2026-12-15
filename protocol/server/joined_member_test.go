@@ -351,6 +351,41 @@ func TestALeaveAndRejoinInOneBatchEndsACatchingUpSubscription(t *testing.T) {
 	})
 }
 
+// Bob is removed by the event right after what his pull has read, while the first of two frames is
+// being sent. The second is not sent.
+func TestALeaveRightAfterTheReadOfAPullStopsItsUnsentFrames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newLagRig(t)
+		r.joinBob()
+		prior := r.subscribeBob(nil).View()
+		if err := r.bob.Unsubscribe(t.Context(), r.conv); err != nil {
+			t.Fatal(err)
+		}
+		r.say(r.alice, r.conv, 2)
+		synctest.Wait()
+		r.srv.limits.MaxMessageBytes = 1024 // a push for every frame
+		var conn *slowConn
+		r.bob, conn = r.dialSlow(Principal{ID: "par_b", Account: "acct"})
+		release := r.store.holdPull()
+		f := follow(t.Context(), r.subscribeBob(&prior))
+		synctest.Wait()
+		conn.slow.Store(true)
+		read := r.head()
+		release()
+		synctest.Wait() // the pull has read up to the head and its first send is blocked
+		r.member(r.alice, "par_b", "leave")
+		if at := r.membershipAt("leave"); at != read+1 {
+			t.Fatalf("setup: the leave is at %d, want %d", at, read+1)
+		}
+		synctest.Wait()
+		close(conn.release)
+		synctest.Wait()
+		if err := f.stopped(); !errors.Is(err, client.ErrResnapshot) || f.count() != 1 {
+			t.Fatalf("%d frames and then %v, want the one that was being sent and a resnapshot", f.count(), err)
+		}
+	})
+}
+
 // The feed read the removal before the subscription was there to be told: the read of the pull
 // finds it, and no frame is sent.
 func TestARemovalTheFeedReadBeforeTheSubscriptionIsFoundByThePull(t *testing.T) {
