@@ -114,7 +114,9 @@ at a time) and `robotelos_engine` (the engine, across accounts) read.
 names; the engine and admission read their account's rows only), the nullable columns `effective_revision`,
 `candidate_effective_revision`, `revision_generation` and `revision_epoch` on `serving_releases` (a revision is usable only
 while `revision_generation = generation` and `revision_epoch = control_epoch`; the forward-only trigger allows one fill of
-them at the generation a pointer holds), `effective_revision` on `conversation_releases`, and `effective_revision_marks`
+them at the generation a pointer holds; the trigger `serving_releases_revision_guard` lets a write set the stamp only to the
+position the pointer holds after it, with stored documents of its own releases, agent and environment, and a new epoch
+clears a stamp left unchanged), `effective_revision` on `conversation_releases`, and `effective_revision_marks`
 (insert only, the first usable revision per agent and environment, set by a trigger on `serving_releases`; only the writer
 has a right on it). Apply it before the binaries that use it. pgTAP: `tests/data/effective-revisions.test.sql`.
 

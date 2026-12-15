@@ -47,8 +47,15 @@ the pair. A conversation pinned to a release must later call exactly the connect
    `revision_epoch`; a reader uses a revision only while `revision_generation = generation` and
    `revision_epoch = control_epoch`, so a pointer moved by an older writer, which does not touch these columns, has no
    usable revision. At the generation a pointer holds, the revisions may be filled once (ACTIVE pointer with an epoch,
-   nothing else changed, the candidate revision exactly when there is a candidate). `conversation_releases` carries the
-   revision of a pin. `effective_revision_marks` holds, insert only, the first usable revision of each agent and
+   nothing else changed, the candidate revision exactly when there is a candidate). Every insert and update keeps the
+   stamp pair (`revision_generation`, `revision_epoch`) NULL, as it was in both columns, or sets it to exactly the
+   pointer's own (`generation`, `control_epoch`); a stamp ahead, or an old generation next to a new epoch, is refused,
+   because it would become usable once an older writer moves the pointer there with another release. The two stamps are
+   set together, never on a pointer without an epoch, and only with a stable revision; a pointer without a revision
+   keeps neither a stamp nor a candidate revision. A write that stamps names stored documents whose `agent`,
+   `environment` and `releaseDigest` (and the candidate document's `releaseDigest`) are the pointer's own. A new epoch
+   clears a stamp the write leaves unchanged, so a return to the old epoch cannot revive it. `conversation_releases`
+   carries the revision of a pin. `effective_revision_marks` holds, insert only, the first usable revision of each agent and
    environment; a trigger on `serving_releases` sets it, and only the release writer may read it. That mark is what
    owner decision 2 rests on.
 

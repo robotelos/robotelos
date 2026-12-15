@@ -8,7 +8,9 @@
 --     so it can be hashed again on read. A row is immutable and names the account it is stored under.
 --   * serving_releases gains the revision of each slot and the generation and epoch it was written for. A reader uses
 --     a revision only while revision_generation = generation AND revision_epoch = control_epoch: an older writer that
---     moves the pointer without touching these columns leaves them behind, so its pointer has no usable revision.
+--     moves the pointer without touching these columns leaves them behind, so its pointer has no usable revision. A
+--     write may set the stamp only to the position the pointer holds after it, with stored documents of this pointer's
+--     releases, agent and environment (serving_releases_revision_guard), so no stamp can wait ahead for a later move.
 --   * conversation_releases gains the revision a conversation was pinned with.
 --   * effective_revision_marks: the first usable revision of an agent in an environment, set once by the database. It
 --     is how a fleet knows, also after a restart, that it stored a revision there (ADR 0049, owner decision 2).
@@ -93,7 +95,9 @@ ALTER TABLE serving_releases ADD CONSTRAINT serving_releases_candidate_effective
 -- revisions. A fill is allowed only on an ACTIVE pointer with an epoch, changes no other column (updated_at is set by
 -- this function), happens only while the pointer has no usable revision, writes the stable revision and the candidate
 -- revision exactly when there is a candidate, and stamps the pointer's own generation and epoch. A higher generation
--- or a new epoch may replace anything, as before; a revocation leaves the revisions as they are.
+-- or a new epoch may replace anything, as before; a revocation leaves the revisions as they are. A new epoch clears a
+-- stamp the write leaves as it was, so that a later return to the old epoch at the same generation cannot revive it.
+-- What a stamp may say is checked by serving_releases_revision_guard below.
 CREATE OR REPLACE FUNCTION serving_releases_forward_only() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -104,6 +108,11 @@ BEGIN
         RAISE EXCEPTION 'a pointer cannot change what it points for' USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
     IF NEW.control_epoch IS NOT NULL AND NEW.control_epoch IS DISTINCT FROM OLD.control_epoch THEN
+        IF NEW.revision_generation IS NOT DISTINCT FROM OLD.revision_generation
+           AND NEW.revision_epoch IS NOT DISTINCT FROM OLD.revision_epoch THEN
+            NEW.revision_generation = NULL;
+            NEW.revision_epoch = NULL;
+        END IF;
         NEW.updated_at = now();
         RETURN NEW;
     END IF;
@@ -150,6 +159,93 @@ BEGIN
         USING ERRCODE = 'object_not_in_prerequisite_state';
 END
 $$;
+
+-- What a revision stamp may say, on every insert and update. The trigger fires after serving_releases_forward (BEFORE
+-- triggers run by name), so it sees the row as that trigger left it. Every refusal is a check violation (23514).
+--   * The stamp pair (revision_generation, revision_epoch) after the write is NULL, the pair the row held (both columns
+--     unchanged), or exactly the pointer's own (generation, control_epoch). It is judged as a pair: a stamp ahead of
+--     the pointer, or one column of an old stamp next to the new position, would become usable as soon as a writer that
+--     does not touch the revision columns moves the pointer there, with another release.
+--   * Both stamps are set or both are NULL, and a pointer without an epoch carries none.
+--   * A stamp that is set or changed needs a stable revision; a pointer without one carries neither a stamp nor a
+--     candidate revision.
+--   * A write that sets a stamp names stored documents of this pointer: the stable document names its agent, its
+--     environment and its release digest, the candidate document its candidate digest, and the candidate revision is
+--     set exactly when there is a candidate. A missing document is refused here, before the foreign key would be.
+-- The documents are read with the rights of the writing role (robotelos_release_writer reads every account's); a
+-- document the role cannot read counts as missing. Not SECURITY DEFINER; the search_path is fixed.
+CREATE OR REPLACE FUNCTION serving_releases_revision_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path FROM CURRENT
+    AS $$
+DECLARE
+    stamped boolean;
+    doc jsonb;
+BEGIN
+    IF (NEW.revision_generation IS NULL) <> (NEW.revision_epoch IS NULL) THEN
+        RAISE EXCEPTION 'a revision stamp sets its generation and its epoch together' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.revision_generation IS NOT NULL AND NEW.control_epoch IS NULL THEN
+        RAISE EXCEPTION 'a pointer without an epoch carries no revision stamp' USING ERRCODE = 'check_violation';
+    END IF;
+    -- stamped: this write sets the stamp pair (an insert with one, or an update that changes either column).
+    stamped := NEW.revision_generation IS NOT NULL;
+    IF stamped AND TG_OP = 'UPDATE' THEN
+        stamped := NEW.revision_generation IS DISTINCT FROM OLD.revision_generation
+                   OR NEW.revision_epoch IS DISTINCT FROM OLD.revision_epoch;
+    END IF;
+    IF stamped AND (NEW.revision_generation <> NEW.generation OR NEW.revision_epoch <> NEW.control_epoch) THEN
+        RAISE EXCEPTION 'a revision stamp names the position the pointer holds (generation %, epoch %), not generation %, epoch %',
+            NEW.generation, NEW.control_epoch, NEW.revision_generation, NEW.revision_epoch
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF stamped AND NEW.effective_revision IS NULL THEN
+        RAISE EXCEPTION 'a revision stamp needs a revision' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.effective_revision IS NULL
+       AND (NEW.revision_generation IS NOT NULL OR NEW.candidate_effective_revision IS NOT NULL) THEN
+        RAISE EXCEPTION 'a pointer without a revision carries neither a stamp nor a candidate revision'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF NOT stamped THEN
+        RETURN NEW;
+    END IF;
+    IF (NEW.candidate_effective_revision IS NULL) <> (NEW.candidate_release_id IS NULL) THEN
+        RAISE EXCEPTION 'a stamped pointer carries a candidate revision exactly when it has a candidate'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT r.document::jsonb INTO doc FROM effective_revisions r
+     WHERE r.account_id = NEW.account_id AND r.revision = NEW.effective_revision;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'the revision % is not stored', NEW.effective_revision USING ERRCODE = 'check_violation';
+    END IF;
+    IF doc ->> 'releaseDigest' IS DISTINCT FROM NEW.digest
+       OR doc ->> 'agent' IS DISTINCT FROM NEW.agent_id::text
+       OR doc ->> 'environment' IS DISTINCT FROM NEW.environment THEN
+        RAISE EXCEPTION 'the revision % is not the revision of this pointer''s release, agent and environment', NEW.effective_revision
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.candidate_effective_revision IS NOT NULL THEN
+        SELECT r.document::jsonb INTO doc FROM effective_revisions r
+         WHERE r.account_id = NEW.account_id AND r.revision = NEW.candidate_effective_revision;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'the candidate revision % is not stored', NEW.candidate_effective_revision
+                USING ERRCODE = 'check_violation';
+        END IF;
+        IF doc ->> 'releaseDigest' IS DISTINCT FROM NEW.candidate_digest
+           OR doc ->> 'agent' IS DISTINCT FROM NEW.agent_id::text
+           OR doc ->> 'environment' IS DISTINCT FROM NEW.environment THEN
+            RAISE EXCEPTION 'the candidate revision % is not the revision of this pointer''s candidate, agent and environment',
+                NEW.candidate_effective_revision USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+DROP TRIGGER IF EXISTS serving_releases_revision_guard ON serving_releases;
+CREATE TRIGGER serving_releases_revision_guard BEFORE INSERT OR UPDATE ON serving_releases
+    FOR EACH ROW EXECUTE FUNCTION serving_releases_revision_guard();
 
 -- The conversation pin carries its revision ---------------------------------------------------
 
