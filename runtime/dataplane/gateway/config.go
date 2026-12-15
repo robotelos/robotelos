@@ -265,34 +265,23 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	if strings.EqualFold(cfg.GRPCAddr, "off") {
 		cfg.GRPCAddr = ""
 	}
-	if v := getenv("ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE"); v != "" {
+	// boolean reads a boolean setting (ADR 0047, decision 1): surrounding spaces are trimmed, unset or empty is off, and a
+	// value strconv.ParseBool refuses is a problem named by the variable.
+	boolean := func(key string) bool {
+		v := strings.TrimSpace(getenv(key))
+		if v == "" {
+			return false
+		}
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE must be true or false")
+			problems = append(problems, fmt.Sprintf("%s must be true or false, got %q", key, v))
 		}
-		cfg.AllowUnsafeDatabaseRole = b
+		return b
 	}
-	if v := getenv("ROBOTELOS_GATEWAY_INSPECT"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_INSPECT must be true or false")
-		}
-		cfg.Inspect = b
-	}
-	if v := getenv("ROBOTELOS_GATEWAY_A2A"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_A2A must be true or false")
-		}
-		cfg.A2A = b
-	}
-	if v := getenv("ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			problems = append(problems, "ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE must be true or false")
-		}
-		cfg.DiagAllowRemote = b
-	}
+	cfg.AllowUnsafeDatabaseRole = boolean("ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE")
+	cfg.Inspect = boolean("ROBOTELOS_GATEWAY_INSPECT")
+	cfg.A2A = boolean("ROBOTELOS_GATEWAY_A2A")
+	cfg.DiagAllowRemote = boolean("ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE")
 	cfg.MaxConnectionsPerPrincipal = limit("ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL")
 	cfg.MaxSubscriptionsPerConnection = limit("ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION")
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES")); v != "" {

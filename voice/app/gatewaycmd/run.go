@@ -16,12 +16,16 @@
 //	ROBOTELOS_URL                                          the Robotelos server, for example http://host.docker.internal:8787
 //	ROBOTELOS_TRANSPORT                                    ws, grpc or sse, to use exactly that transport at ROBOTELOS_URL (default: discover)
 //	LISTEN                                              address of the control API (default 127.0.0.1:8090; ":8090" inside the container)
-//	GATEWAY_TOKEN                                       shared secret callers present as a bearer token (required; GATEWAY_INSECURE=true only for a closed local experiment)
+//	GATEWAY_TOKEN                                       shared secret callers present as a bearer token (required unless GATEWAY_INSECURE)
+//	GATEWAY_INSECURE                                    true, 1, t or TRUE: no GATEWAY_TOKEN, for a closed local experiment only (no loopback check);
+//	                                                    default false; a value strconv.ParseBool refuses, such as yes, stops the start (exit 2)
 //	ROBOTELOS_ALLOWED_URLS                                 comma separated Robotelos addresses a request may name in robotelos_url (default: none)
 //	VOICE_PROVIDER                                      livekit-inference (default) or speaches, the local provider (SPEACHES_URL, see package provider)
 //	STT_MODEL, TTS_MODEL, TTS_VOICE                     defaults of the provider (deepgram/nova-3, cartesia/sonic-2, or the Speaches models)
 //	QUIET_MS                                            silence that ends a turn (default 900)
 //	BARGE_IN                                            on or off (default): hold the agent's speech so that it can be interrupted
+//
+// An error in this configuration exits 2 (ADR 0045, decision 5); a failure after it, such as LISTEN in use, exits 1.
 package gatewaycmd
 
 import (
@@ -43,6 +47,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/protocol/transport"
 	"github.com/robotelos/robotelos/voice"
+	"github.com/robotelos/robotelos/voice/envconfig"
 	"github.com/robotelos/robotelos/voice/gateway"
 	"github.com/robotelos/robotelos/voice/livekit"
 	"github.com/robotelos/robotelos/voice/provider"
@@ -55,12 +60,18 @@ func env(name, def string) string {
 	return def
 }
 
-// Run serves the gateway until SIGINT or SIGTERM, configured by the environment.
+// Run serves the gateway until SIGINT or SIGTERM, configured by the environment. An error in the configuration, found
+// before the gateway listens, is an envconfig.Error (exit status 2); envconfig.ExitStatus maps the result.
 func Run(log *slog.Logger) error {
 	lkURL, key, secret, robotelosURL := os.Getenv("LIVEKIT_URL"), os.Getenv("LIVEKIT_API_KEY"), os.Getenv("LIVEKIT_API_SECRET"), os.Getenv("ROBOTELOS_URL")
+	// The insecure switch is parsed first and whether or not a token is set (ADR 0047, decision 1).
+	token, err := envconfig.TokenOrInsecure(os.Getenv, "GATEWAY_TOKEN", "GATEWAY_INSECURE", "the control API starts calls and hands out room tokens")
+	if err != nil {
+		return err
+	}
 	for name, v := range map[string]string{"LIVEKIT_URL": lkURL, "LIVEKIT_API_KEY": key, "LIVEKIT_API_SECRET": secret} {
 		if v == "" {
-			return fmt.Errorf("%s is required", name)
+			return envconfig.Errorf("%s is required", name)
 		}
 	}
 	quiet := voice.DefaultQuiet
@@ -69,16 +80,12 @@ func Run(log *slog.Logger) error {
 	}
 	bargeIn, err := gateway.ParseBargeIn(os.Getenv("BARGE_IN"))
 	if err != nil {
-		return err
-	}
-	token := os.Getenv("GATEWAY_TOKEN")
-	if token == "" && os.Getenv("GATEWAY_INSECURE") != "true" {
-		return errors.New("GATEWAY_TOKEN is required: the control API starts calls and hands out room tokens; set GATEWAY_INSECURE=true only for a closed local experiment")
+		return envconfig.Wrap(err)
 	}
 	allowed := splitList(os.Getenv("ROBOTELOS_ALLOWED_URLS"))
 	sp, err := provider.FromEnv(os.Getenv, key, secret)
 	if err != nil {
-		return err
+		return envconfig.Wrap(err)
 	}
 	g := gateway.New(gateway.Config{
 		LiveKitURL: lkURL, PublicLiveKitURL: env("LIVEKIT_PUBLIC_URL", lkURL), APIKey: key, APISecret: secret,

@@ -78,7 +78,7 @@ material. Model settings continue to come from the environment.
 | `ROBOTELOS_GATEWAY_ENVIRONMENT` | unset | `local`, `dev`, `stg` or `prod`: the environment the gateway states in `/.well-known/robotelos`. Unset says nothing. `robotelos test run` treats a gateway that says nothing as production and does not run against it (since B5b). Any other value stops the start |
 | `ROBOTELOS_GATEWAY_EFFECTS` | unset | `sandbox` (the effects of the agents are simulated) or `real`, stated in `/.well-known/robotelos`. Unset says nothing. Any other value stops the start |
 | `ROBOTELOS_GATEWAY_MOCK_AGENT_DELAY` | `0` | artificial reply delay |
-| `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | only for local experiments |
+| `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | only for local experiments. Read with `strconv.ParseBool` after surrounding spaces are trimmed (also `1`, `TRUE`, ` true `); empty or only spaces is the default; any other value, such as `yes`, stops the start with exit 2. The same holds for `ROBOTELOS_GATEWAY_INSPECT`, `ROBOTELOS_GATEWAY_A2A` and `ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE` (ADR 0047, issue #482; a value with spaces around it was refused before) |
 
 ## Telemetry
 

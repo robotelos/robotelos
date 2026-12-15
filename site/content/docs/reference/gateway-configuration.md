@@ -31,6 +31,8 @@ The gateway reads its configuration from the environment at startup and validate
 | `ROBOTELOS_GATEWAY_MOCK_AGENT_DELAY` | `0` | Artificial reply delay of the mock agent |
 | `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | Allows an application role that can bypass row level security. Only for local experiments |
 
+The four boolean settings (`ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE`, `ROBOTELOS_GATEWAY_INSPECT`, `ROBOTELOS_GATEWAY_A2A`, `ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE`) are read with Go's `strconv.ParseBool` after surrounding spaces are trimmed (ADR 0047, decision 1): `1`, `t`, `T`, `TRUE`, `true`, `True` and `0`, `f`, `F`, `FALSE`, `false`, `False`. Unset, empty or only spaces keeps the default `false`. Any other value, such as `yes`, stops the start with exit code `2`. Changed by #482: a value with spaces around it, such as ` true `, was refused before and is accepted now.
+
 The two SSE settings and the process queue limit had other names before; the old names have no alias. If one is still set, the gateway does not start, exits with code `2` and names the new name. See the [upgrade note](/docs/specification/migration/#gateway-settings-renamed).
 
 ## Startup checks

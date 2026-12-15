@@ -649,3 +649,33 @@ func TestDatabaseURLsCarryTheLockBoundOfTheEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// ADR 0047, decision 1 (issue #482): the four boolean settings are trimmed before strconv.ParseBool; unset, empty or
+// only spaces keeps the default (off); a value that does not parse is refused by the name of the variable.
+func TestBooleanSettingsAreTrimmedAndEmptyMeansTheDefault(t *testing.T) {
+	read := map[string]func(Config) bool{
+		"ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE": func(c Config) bool { return c.AllowUnsafeDatabaseRole },
+		"ROBOTELOS_GATEWAY_INSPECT":                    func(c Config) bool { return c.Inspect },
+		"ROBOTELOS_GATEWAY_A2A":                        func(c Config) bool { return c.A2A },
+		"ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE":          func(c Config) bool { return c.DiagAllowRemote },
+	}
+	for name, get := range read {
+		for v, want := range map[string]bool{" true ": true, "\tTRUE": true, "1 ": true, " t": true, " false ": false, " 0": false, "   ": false, "": false} {
+			m := valid()
+			if name == "ROBOTELOS_GATEWAY_A2A" {
+				m = a2aEnv() // A2A switched on needs its data URL, environment and public URL
+			}
+			m[name] = v
+			if cfg, err := LoadConfig(env(m)); err != nil || get(cfg) != want {
+				t.Errorf("%s=%q: %v, %v; want %v", name, v, get(cfg), err, want)
+			}
+		}
+		for _, v := range []string{"yes", " yes ", "TRUE1", "on"} {
+			m := valid()
+			m[name] = v
+			if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%q: err = %v; want a refusal that names the variable", name, v, err)
+			}
+		}
+	}
+}

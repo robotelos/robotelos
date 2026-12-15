@@ -14,7 +14,9 @@
 //	LIVEKIT_INFERENCE_URL                 the inference gateway (default: LiveKit Cloud's)
 //	GATEWAY_URL, GATEWAY_TOKEN            the voice gateway's control API and its token
 //	LISTEN                                address of the caller's API (default 127.0.0.1:8091)
-//	CALLER_TOKEN                          bearer token callers of this API present (required; CALLER_INSECURE=true only for a closed local experiment)
+//	CALLER_TOKEN                          bearer token callers of this API present (required unless CALLER_INSECURE)
+//	CALLER_INSECURE                       true, 1, t or TRUE: no CALLER_TOKEN, for a closed local experiment only (no loopback check);
+//	                                      default false; a value strconv.ParseBool refuses, such as yes, stops the start (exit 2)
 //	VOICE_PROVIDER, SPEACHES_URL          the speech provider, as for the gateway (package provider)
 //	TTS_MODEL, TTS_VOICE                  defaults of the provider
 //	CALLER_RECORDING                      "on" allows a start request to record its call (default off; any other value but "off" is an error)
@@ -33,6 +35,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/voice/caller"
+	"github.com/robotelos/robotelos/voice/envconfig"
 	"github.com/robotelos/robotelos/voice/livekit"
 	"github.com/robotelos/robotelos/voice/provider"
 )
@@ -46,30 +49,33 @@ func env(name, def string) string {
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(log); err != nil {
+	err := run(log)
+	if err != nil {
 		log.Error("voice-caller failed", "error", err)
-		os.Exit(1)
 	}
+	// 2 for an error in the configuration, found before the caller listens; 1 for a failure after that (ADR 0045, decision 5).
+	os.Exit(envconfig.ExitStatus(err))
 }
 
 func run(log *slog.Logger) error {
 	key, secret, gw := os.Getenv("LIVEKIT_API_KEY"), os.Getenv("LIVEKIT_API_SECRET"), os.Getenv("GATEWAY_URL")
+	// The insecure switch is parsed first and whether or not a token is set (ADR 0047, decision 1).
+	token, err := envconfig.TokenOrInsecure(os.Getenv, "CALLER_TOKEN", "CALLER_INSECURE", "the API starts calls into the system under test")
+	if err != nil {
+		return err
+	}
 	for name, v := range map[string]string{"LIVEKIT_API_KEY": key, "LIVEKIT_API_SECRET": secret, "GATEWAY_URL": gw} {
 		if v == "" {
-			return fmt.Errorf("%s is required", name)
+			return envconfig.Errorf("%s is required", name)
 		}
-	}
-	token := os.Getenv("CALLER_TOKEN")
-	if token == "" && os.Getenv("CALLER_INSECURE") != "true" {
-		return errors.New("CALLER_TOKEN is required: the API starts calls into the system under test; set CALLER_INSECURE=true only for a closed local experiment")
 	}
 	sp, err := provider.FromEnv(os.Getenv, key, secret)
 	if err != nil {
-		return err
+		return envconfig.Wrap(err)
 	}
 	recording, err := caller.ParseRecordingSwitch(os.Getenv("CALLER_RECORDING"))
 	if err != nil {
-		return err
+		return envconfig.Wrap(err)
 	}
 	tts := sp.TTS
 	if script := os.Getenv("CALLER_SCRIPT_URL"); script != "" {
