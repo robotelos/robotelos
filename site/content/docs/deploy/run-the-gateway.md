@@ -45,6 +45,8 @@ export ROBOTELOS_GATEWAY_TOKENS_FILE="$HOME/.config/robotelos/tokens.json"
 
 The full list of variables and their defaults is in the [gateway configuration reference](/docs/reference/gateway-configuration/).
 
+To accept the conversation tokens of a control plane instead, set `ROBOTELOS_GATEWAY_JWT_JWKS_URL`, `ROBOTELOS_GATEWAY_JWT_ISSUER` and `ROBOTELOS_GATEWAY_JWT_AUDIENCE`, and name the gateway's environment and fleet with `ROBOTELOS_GATEWAY_ENVIRONMENT` (`dev`, `stg` or `prod`) and `ROBOTELOS_GATEWAY_FLEET_ID` (the fleet's UUID). A token is accepted only when its audience is `<audience>:<environment>:<fleet id>`. A `prod` gateway accepts only the published keys, never a token file or a shared secret.
+
 ## 4. Start it
 
 ```bash

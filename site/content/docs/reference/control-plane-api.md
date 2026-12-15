@@ -44,7 +44,7 @@ For diagnosis, `ROBOTELOS_CONTROLPLANE_DIAG_ADDR` (for example `127.0.0.1:6060`)
 | `RevokeAccountInvitation` | `DELETE /api/v1/accounts/{account_id}/invitations/{invitation_id}` | Withdraw an invitation |
 | `GetInvitation` | `GET /api/v1/invitations/{token}` | Look up an invitation |
 | `AcceptInvitation` | `POST /api/v1/invitations/{token}/accept` | Join the account |
-| `IssueConversationToken` | `POST /api/v1/accounts/{account_id}/conversation-token` | A short-lived credential for the conversation gateway |
+| `IssueConversationToken` | `POST /api/v1/accounts/{account_id}/conversation-token` | A short-lived credential for the gateway of one environment of one fleet. The JSON body names `environment` (`dev`, `stg` or `prod`, required) and `fleetId` (optional when only one active fleet granted to the account serves the environment). The token's audience is `<base>:<environment>:<fleet id>`. The MCP tool `issue_conversation_token` takes `environment` and `fleet_id` |
 
 ## Agents
 

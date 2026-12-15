@@ -52,6 +52,8 @@ type Config struct {
 	ProtocolSigner      conversationaccess.Signer
 	ProtocolJWTIssuer   string
 	ProtocolJWTAudience string
+	// ProtocolFleets resolves the fleet a conversation token is for. Without it no conversation token is issued.
+	ProtocolFleets conversationaccess.FleetResolver
 	// Extensions add services (agents, deployments, ...) to the Control API.
 	Extensions []Extension
 	// Bearer verifies an access token and names its user, for the routes of an extension that accept one (the credential
@@ -139,7 +141,7 @@ func newHandler(ctx context.Context, cfg Config, store scs.Store, accountService
 
 	mux := http.NewServeMux()
 	conversationTokens, err := conversationaccess.New(accountService, conversationaccess.Config{
-		Signer: cfg.ProtocolSigner, Secret: cfg.ProtocolJWTSecret, Issuer: cfg.ProtocolJWTIssuer, Audience: cfg.ProtocolJWTAudience,
+		Signer: cfg.ProtocolSigner, Secret: cfg.ProtocolJWTSecret, Fleets: cfg.ProtocolFleets, Issuer: cfg.ProtocolJWTIssuer, Audience: cfg.ProtocolJWTAudience,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("configure conversation access: %w", err)

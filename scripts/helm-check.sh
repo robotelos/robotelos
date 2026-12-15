@@ -145,27 +145,48 @@ done
 pass "the development realm has Keycloak's scopes, the MCP scopes and the registration policy"
 # Chat: the control plane signs conversation tokens with its own key and publishes the public half; the gateway
 # of a data plane verifies them with it, on a database of its own, and only the UI reaches the gateway.
-web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.gatewayURL=http://robotelos-gateway.robotelos-data.svc:8787)"
+web="$(helm template robotelos-control "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.gatewayURL=http://robotelos-gateway.robotelos-data.svc:8787 \
+  --set ui.gatewayEnvironment=dev --set ui.gatewayFleetID=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f)"
 for want in 'name: ROBOTELOS_WEB_PROTOCOL_JWT_KEY_FILE' 'name: robotelos-token-signing' \
-  'name: ROBOTELOS_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'kubernetes.io/metadata.name: robotelos-data'; do
+  'name: ROBOTELOS_PROTOCOL_URL, value: "http://robotelos-gateway.robotelos-data.svc:8787"' 'name: ROBOTELOS_PROTOCOL_ENVIRONMENT, value: "dev"' 'name: ROBOTELOS_PROTOCOL_FLEET_ID, value: "6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f"' 'kubernetes.io/metadata.name: robotelos-data'; do
   has "${web}" "${want}" || fail "the control plane is not ready for chat: no ${want}"
 done
 has "${web}" 'name: ROBOTELOS_WEB_PROTOCOL_JWT_SECRET_FILE' && fail "conversation tokens are still signed with a shared secret"
+for missing in "--set ui.gatewayFleetID=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f" "--set ui.gatewayEnvironment=dev" "--set ui.gatewayEnvironment=local --set ui.gatewayFleetID=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f"; do
+  # shellcheck disable=SC2086 # the options are split on purpose
+  helm template x "${control}" "${control_args[@]}" --set ui.enabled=true --set ui.gatewayURL=http://gw:8787 ${missing} >/dev/null 2>&1 \
+    && fail "the UI renders with a gateway but without its environment and fleet (${missing})"
+done
 pass "the control plane signs conversation tokens with a key, and the UI knows the gateway"
 signing="$(helm template robotelos-control "${control}" "${control_args[@]}" -s templates/secrets.yaml | awk '/name: robotelos-token-signing/{f=1} f && /signing-key:/{print $2; exit}')"
 printf '%s' "${signing}" | base64 -d | openssl ec -noout -text 2>/dev/null | grep -q 'prime256v1' \
   || fail "the signing key is not a PEM ECDSA P-256 private key, which the control plane requires"
 pass "the generated signing key is an ECDSA P-256 key"
 
-gw_args=("${data_args[@]}" --set gateway.enabled=true --set gateway.jwksURL=http://robotelos-controlplane.robotelos-control.svc:8090/.well-known/jwks.json)
+gw_fleet=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f
+gw_args=("${data_args[@]}" --set gateway.enabled=true --set gateway.jwksURL=http://robotelos-controlplane.robotelos-control.svc:8090/.well-known/jwks.json \
+  --set gateway.environment=dev --set gateway.fleetID="${gw_fleet}")
 gw="$(helm template robotelos-data "${data}" "${gw_args[@]}")"
 for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: ROBOTELOS_DATAPLANE_ROLES, value: gateway' \
   'name: ROBOTELOS_GATEWAY_AGENT, value: "mock"' 'name: ROBOTELOS_GATEWAY_JWT_JWKS_URL' 'name: ROBOTELOS_GATEWAY_JWT_ISSUER, value: robotelos-control' \
-  'name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: robotelos-gateway' 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' \
+  'name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: robotelos-gateway' 'name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: "dev"' "name: ROBOTELOS_GATEWAY_FLEET_ID, value: \"${gw_fleet}\"" 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' \
   'kubernetes.io/metadata.name: robotelos-control' 'app: robotelos-ui'; do
   has "${gw}" "${want}" || fail "the gateway is incomplete: no ${want}"
 done
 pass "the data plane chart renders the gateway, its database and the rule that admits the UI"
+# A conversation token names the environment and the fleet of its gateway: the chart renders no gateway without both.
+gw_refuses() { # message, helm template arguments...
+  local want="$1" out; shift
+  if out="$(helm template x "${data}" "$@" 2>&1)"; then fail "the gateway renders although: ${want}"; fi
+  has "${out}" "${want}" || fail "the gateway is refused without the message '${want}': ${out}"
+}
+gw_bare=("${data_args[@]}" --set gateway.enabled=true --set gateway.jwksURL=http://cp.example/jwks.json)
+gw_refuses 'gateway.environment is required' "${gw_bare[@]}" --set gateway.fleetID="${gw_fleet}"
+gw_refuses 'gateway.environment is required' "${gw_bare[@]}" --set gateway.fleetID="${gw_fleet}" --set gateway.environment=local
+gw_refuses 'gateway.fleetID is required' "${gw_bare[@]}" --set gateway.environment=dev
+gw_refuses 'gateway.fleetID is required' "${gw_bare[@]}" --set gateway.environment=dev --set gateway.fleetID=nonprod-1
+gw_refuses 'gateway.fleetID is required' "${gw_bare[@]}" --set gateway.environment=dev --set gateway.fleetID=6F1C2B9E-3A1D-4C55-9D0E-1A2B3C4D5E6F
+pass "the gateway needs gateway.environment (dev, stg or prod) and gateway.fleetID (a lower-case UUID)"
 has "${gw}" 'ROBOTELOS_SSE_OWNER|serviceName: robotelos-gateway-peers' && fail "an unrouted single replica has peer routing configuration"
 routed_gw="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set gateway.replicas=2 -s templates/gateway.yaml)"
 for want in '^kind: StatefulSet$' 'replicas: 2' 'serviceName: robotelos-gateway-peers' \
@@ -474,7 +495,7 @@ pass "with intake.enabled the intake runs development-only with its own login, a
 has "${c}" 'robotelos-intake' && fail "without intakeNamespace the control plane chart admits the intake"
 web8090() { awk 'function flush() { if (r ~ /port: 8090/) printf "%s", r; r="" } /^ *#/ { next } /^    - (from|ports):/ { flush(); next } { r = r $0 "\n" } END { flush() }' <<<"$1"; }
 cpol="$(helm template robotelos-control "${control}" "${control_args[@]}" --set webAPI.nodePortEnabled=false --set intakeNamespace=robotelos-data \
-  --set ui.enabled=true --set ui.gatewayURL=http://robotelos-gateway.robotelos-data.svc:8787 -s templates/networkpolicy.yaml)"
+  --set ui.enabled=true --set ui.gatewayURL=http://robotelos-gateway.robotelos-data.svc:8787 --set ui.gatewayEnvironment=dev --set ui.gatewayFleetID=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f -s templates/networkpolicy.yaml)"
 want_8090='        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: robotelos-data}}
           podSelector: {matchLabels: {app: robotelos-gateway}}
       ports:
@@ -766,7 +787,7 @@ pass "with profiling.enabled the engine serves pprof on loopback only, to the sa
 # Released agents in the gateway (docs/architecture/design-released-agents-answer-chat.md): off by default. With an
 # environment, the gateway reads the data database as svc_gateway, whose URL comes from the secret, never from the chart.
 for rendered in "${gw}" "${eng}" "${rs}"; do
-  has "${rendered}" 'ROBOTELOS_GATEWAY_DATA_URL|ROBOTELOS_GATEWAY_ENVIRONMENT|wait-for-data-database|checksum/released-agents' && fail "without gateway.releasedAgents.environment the chart renders a part of released agents"
+  has "${rendered}" 'ROBOTELOS_GATEWAY_DATA_URL|wait-for-data-database|checksum/released-agents' && fail "without gateway.releasedAgents.environment the chart renders a part of released agents"
 done
 ra_args=("${eng_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=dev)
 refuses() { # message, helm template arguments...
@@ -778,6 +799,7 @@ refuses 'gateway.releasedAgents.environment needs releaseStore.dev' "${eng_args[
 refuses 'gateway.releasedAgents.environment needs engine.enabled' "${gw_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=dev
 refuses 'gateway.releasedAgents.environment cannot be used with engine.envFrom' "${ra_args[@]}" --set 'engine.envFrom[0].secretRef.name=engine-settings'
 refuses 'gateway.releasedAgents.environment cannot be used with gateway.externalConfig' "${ra_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings'
+refuses 'gateway.releasedAgents.environment must equal gateway.environment' "${ra_args[@]}" --set gateway.releasedAgents.environment=stg
 ra="$(helm template robotelos-data "${data}" "${ra_args[@]}")"
 ra_gw="$(helm template robotelos-data "${data}" "${ra_args[@]}" -s templates/gateway.yaml)"
 has "${ra_gw}" 'name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: "dev"' || fail "gateway.releasedAgents.environment does not reach the gateway"
@@ -793,7 +815,7 @@ has "${ra}" '^kind: Secret' && fail "released agents add a Secret to the chart"
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${ra}" || fail "released agents do not render valid Kubernetes"
 helm lint "${data}" "${ra_args[@]}" >/dev/null || fail "robotelos-data does not lint with released agents"
 sum_ra() { grep -E 'checksum/released-agents' <<<"$1" || true; }
-other="$(helm template robotelos-data "${data}" "${eng_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=stg -s templates/gateway.yaml)"
+other="$(helm template robotelos-data "${data}" "${eng_args[@]}" --set releaseStore.dev=true --set gateway.releasedAgents.environment=stg --set gateway.environment=stg -s templates/gateway.yaml)"
 [ -n "$(sum_ra "${ra_gw}")" ] && [ "$(sum_ra "${ra_gw}")" != "$(sum_ra "${other}")" ] || fail "the checksum of the pod does not follow gateway.releasedAgents.environment"
 pass "released agents are off by default; set, the gateway reads the data database from the secret and waits for its newest migration"
 
@@ -930,9 +952,16 @@ pass "controlPlane.namespace moves the in-cluster address, a given address wins,
 dev_args=("${control_args[@]}" --set devFleet.enabled=true --set "devFleet.credentialHash=${hash}")
 cdev="$(helm template robotelos-control "${control}" "${dev_args[@]}" 2>&1)" || fail "the control chart does not render with devFleet.enabled=true: ${cdev}"
 printf '%s\n' "${cdev}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the control chart with devFleet.enabled=true renders invalid Kubernetes"
-has "${cdev}" "psql -v fleet_name=\"dev\" -v fleet_class=\"nonprod\" -v fleet_hash=\"${hash}\" -f /bootstrap/fleet.sql" \
+has "${cdev}" "psql -v fleet_id=\"\" -v fleet_name=\"dev\" -v fleet_class=\"nonprod\" -v fleet_hash=\"${hash}\" -f /bootstrap/fleet.sql" \
   || fail "devFleet.enabled=true does not register the fleet dev of class nonprod with the data chart's hash"
-has "${cdev}" 'psql -v fleet_name="nonprod" -v fleet_class="nonprod" -v fleet_hash="00"' || fail "devFleet.enabled=true drops the fleets that are listed"
+has "${cdev}" 'psql -v fleet_id="" -v fleet_name="nonprod" -v fleet_class="nonprod" -v fleet_hash="00"' || fail "devFleet.enabled=true drops the fleets that are listed"
+# A fleet id on both sides: the control chart registers the fleet with the id its gateway names (gateway.fleetID).
+cid="$(helm template robotelos-control "${control}" "${dev_args[@]}" --set devFleet.id=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f --set "fleets[0].id=7f3d1a6b-2c4e-4d8f-8b9a-1e2f3a4b5c6d")"
+has "${cid}" 'psql -v fleet_id="6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f" -v fleet_name="dev"' || fail "devFleet.id does not reach the registration of the fleet dev"
+has "${cid}" 'psql -v fleet_id="7f3d1a6b-2c4e-4d8f-8b9a-1e2f3a4b5c6d" -v fleet_name="nonprod"' || fail "fleets[].id does not reach the registration of its fleet"
+helm template x "${control}" "${dev_args[@]}" --set devFleet.id=dev-1 >/dev/null 2>&1 && fail "devFleet.id renders although it is not a UUID"
+helm template x "${control}" "${dev_args[@]}" --set "fleets[0].id=NONPROD" >/dev/null 2>&1 && fail "fleets[].id renders although it is not a UUID"
+pass "fleets[].id and devFleet.id register a fleet with the id its gateway names, and only a lower-case UUID"
 cadev="$(awk '/^---/{f=0} /^  name: robotelos-fleet-ca$/{f=1} f' <<<"${cdev}")"
 has "${cadev}" '^  namespace: robotelos-data$' || fail "the fleet CA is not copied into devFleet.dataNamespace"
 for not in 'tls.key' 'tls.crt' 'credential'; do has "${cadev}" "${not}" && fail "the copied fleet CA holds ${not}"; done

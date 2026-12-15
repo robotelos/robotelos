@@ -17,6 +17,11 @@ import { readFileSync } from "node:fs";
 const secretFile = process.env.ROBOTELOS_E2E_PROTOCOL_JWT_SECRET_FILE;
 const issuer = process.env.ROBOTELOS_E2E_PROTOCOL_JWT_ISSUER ?? "robotelos-control";
 const audience = process.env.ROBOTELOS_E2E_PROTOCOL_JWT_AUDIENCE ?? "robotelos-gateway";
+/** The environment and the fleet of the gateway: a token is accepted only with both in its audience. playwright.config.ts gives
+ * the same values to the Next.js server (ROBOTELOS_PROTOCOL_ENVIRONMENT, ROBOTELOS_PROTOCOL_FLEET_ID) and scripts/ui-e2e.ps1 to
+ * the gateway. */
+export const gatewayEnvironment = process.env.ROBOTELOS_E2E_PROTOCOL_ENVIRONMENT ?? "dev";
+export const gatewayFleetId = process.env.ROBOTELOS_E2E_PROTOCOL_FLEET_ID ?? "00000000-0000-4000-8000-00000000e2e0";
 
 /** Whether the gateway of scripts/ui-e2e.ps1 is there to talk to. */
 export const gatewayAvailable = Boolean(secretFile && process.env.ROBOTELOS_E2E_PROTOCOL_PORT);
@@ -26,13 +31,14 @@ export const gatewayMissing =
 
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
 
-/** mint signs a conversation token as the control plane does: the participant, the account, the issuer, the audience and an expiry. */
+/** mint signs a conversation token as the control plane does: the participant, the account, the issuer, the audience of the
+ * gateway's environment and fleet, and an expiry. */
 export function mint(participant: string, account: string, ttlSeconds = 3600): { accessToken: string; expiresAt: string; participantId: string; accountId: string } {
   if (!secretFile) throw new Error(gatewayMissing);
   const secret = readFileSync(secretFile, "utf8").trim(); // the control plane and the gateway trim the file too
   const iat = Math.floor(Date.now() / 1000);
   const exp = iat + ttlSeconds;
-  const signing = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ iss: issuer, aud: audience, sub: participant, account, name: participant, iat, exp })}`;
+  const signing = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ iss: issuer, aud: `${audience}:${gatewayEnvironment}:${gatewayFleetId}`, sub: participant, account, name: participant, iat, exp })}`;
   const accessToken = `${signing}.${createHmac("sha256", secret).update(signing).digest("base64url")}`;
   return { accessToken, expiresAt: new Date(exp * 1000).toISOString(), participantId: participant, accountId: account };
 }

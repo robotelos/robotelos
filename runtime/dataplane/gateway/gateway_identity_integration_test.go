@@ -35,7 +35,7 @@ func endUserToken(t *testing.T, account, tier string) string {
 		return base64.RawURLEncoding.EncodeToString(b)
 	}
 	claims := map[string]any{
-		"sub": "una", "account": account, "iss": "https://idp", "aud": "robotelos", "tier": tier,
+		"sub": "una", "account": account, "iss": "https://idp", "aud": "robotelos:dev:" + gatewayFleet, "tier": tier,
 		"exp": float64(time.Now().Add(time.Hour).Unix()),
 	}
 	signed := enc(map[string]string{"alg": "HS256", "typ": "JWT"}) + "." + enc(claims)
@@ -52,6 +52,7 @@ func identityConfig(t *testing.T, sd pgtest.Schema) Config {
 		t.Fatal(err)
 	}
 	cfg.JWTIssuer, cfg.JWTAudience = "https://idp", "robotelos"
+	cfg.Environment, cfg.FleetID = "dev", gatewayFleet
 	cfg.JWTLabelClaims = []string{"tier"}
 	return cfg
 }

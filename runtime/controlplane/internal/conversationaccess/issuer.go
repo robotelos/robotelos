@@ -14,11 +14,26 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/accounts"
+	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
-// ErrNotConfigured means neither a signer nor a shared secret of at least 32 bytes is configured.
+// ErrNotConfigured means neither a signer nor a shared secret of at least 32 bytes is configured, or no fleet resolver.
 var ErrNotConfigured = errors.New("conversation access is not configured")
+
+var (
+	// ErrInvalidRequest means the environment is not dev, stg or prod, or the fleet id is not a UUID.
+	ErrInvalidRequest = errors.New("invalid conversation token request")
+	// ErrEnvironmentUnavailable means the environment is not one of the account's enabled environments.
+	ErrEnvironmentUnavailable = errors.New("the environment is not one of the account's enabled environments")
+	// ErrFleetNotFound means no active fleet granted to the account serves the environment with this id. An unknown,
+	// foreign, disabled or wrong-class fleet looks alike.
+	ErrFleetNotFound = errors.New("no active fleet of this account serves the environment")
+	// ErrFleetAmbiguous means no fleet was named and more than one fleet serves the environment.
+	ErrFleetAmbiguous = errors.New("more than one fleet serves the environment; name the fleet")
+	// ErrProductionNeedsSigner means the control plane signs with a shared secret only, which a production token never uses.
+	ErrProductionNeedsSigner = errors.New("production conversation tokens need an asymmetric signing key")
+)
 
 const tokenLifetime = 5 * time.Minute
 
@@ -33,12 +48,35 @@ type Signer interface {
 	Sign(claims any) (string, error)
 }
 
+// FleetResolver names the fleet a token is for. It returns the id of the active fleet granted to the account that serves the
+// environment: the one named by fleetID, or, when fleetID is empty, the only such fleet. It returns ErrEnvironmentUnavailable,
+// ErrFleetNotFound or ErrFleetAmbiguous when there is none or more than one.
+type FleetResolver interface {
+	ResolveFleet(ctx context.Context, accountID, environment, fleetID string) (string, error)
+}
+
+// Request names the account, the environment (dev, stg or prod) and optionally the fleet the token is for.
+type Request struct {
+	AccountID   string
+	Environment string
+	FleetID     string
+}
+
+// Audience is the audience of a token for one environment of one fleet: the base audience, the environment and the fleet
+// id. A gateway composes the same value from its own settings, so a token is accepted only where it was meant to be.
+func Audience(base, environment, fleetID string) string {
+	return base + ":" + environment + ":" + fleetID
+}
+
 // Config holds the signing key and the claims the gateway verifies. A Signer is preferred; the shared Secret (HS256)
 // remains for deployments that have not migrated, and is never used when a Signer is set.
 type Config struct {
-	Signer   Signer
-	Secret   []byte
-	Issuer   string
+	Signer Signer
+	Secret []byte
+	// Fleets resolves the fleet of a token. Without it Issue reports ErrNotConfigured.
+	Fleets FleetResolver
+	Issuer string
+	// Audience is the base audience; a token carries Audience(base, environment, fleet).
 	Audience string
 	// Now is replaceable in tests; it defaults to the wall clock.
 	Now func() time.Time
@@ -77,14 +115,29 @@ func New(selector AccountSelector, config Config) (*Issuer, error) {
 	return &Issuer{selector: selector, config: config}, nil
 }
 
-// Issue returns a token for the caller in the account, only when the caller is a member.
-func (i *Issuer) Issue(ctx context.Context, principal apiidentity.Principal, accountID string) (Token, error) {
-	if i.config.Signer == nil && len(i.config.Secret) < 32 {
+// Issue returns a token for the caller in the account, only when the caller is a member, for one environment of one fleet:
+// the environment must be enabled for the account and the fleet active, granted to the account and of the class that serves
+// the environment. The token's audience names both, so no other gateway accepts it.
+func (i *Issuer) Issue(ctx context.Context, principal apiidentity.Principal, request Request) (Token, error) {
+	if !validEnvironment(request.Environment) {
+		return Token{}, fmt.Errorf("%w: the environment must be dev, stg or prod", ErrInvalidRequest)
+	}
+	if request.FleetID != "" && !core.IsUUID(request.FleetID) {
+		return Token{}, fmt.Errorf("%w: the fleet must be given by its id", ErrInvalidRequest)
+	}
+	if (i.config.Signer == nil && len(i.config.Secret) < 32) || i.config.Fleets == nil {
 		return Token{}, ErrNotConfigured
 	}
-	account, err := i.selector.SelectableAccount(ctx, principal.UserID, accountID)
+	if request.Environment == "prod" && i.config.Signer == nil {
+		return Token{}, ErrProductionNeedsSigner
+	}
+	account, err := i.selector.SelectableAccount(ctx, principal.UserID, request.AccountID)
 	if err != nil {
 		return Token{}, fmt.Errorf("authorize conversation access: %w", err)
+	}
+	fleetID, err := i.config.Fleets.ResolveFleet(ctx, account.ID, request.Environment, strings.ToLower(request.FleetID))
+	if err != nil {
+		return Token{}, fmt.Errorf("resolve the fleet of a conversation token: %w", err)
 	}
 	participantID := principal.UserID
 	if !strings.HasPrefix(participantID, "par_") {
@@ -97,7 +150,7 @@ func (i *Issuer) Issue(ctx context.Context, principal apiidentity.Principal, acc
 	now := i.config.Now().UTC()
 	expiresAt := now.Add(tokenLifetime)
 	claims := protocolTokenClaims{
-		Issuer: i.config.Issuer, Audience: i.config.Audience, Subject: participantID,
+		Issuer: i.config.Issuer, Audience: Audience(i.config.Audience, request.Environment, fleetID), Subject: participantID,
 		Account: account.ID, Name: displayName, Role: account.AccountRole, IssuedAt: now.Unix(), ExpiresAt: expiresAt.Unix(),
 	}
 	token, err := i.sign(claims)
@@ -115,4 +168,8 @@ func (i *Issuer) sign(claims protocolTokenClaims) (string, error) {
 		return i.config.Signer.Sign(claims)
 	}
 	return signProtocolToken(i.config.Secret, claims)
+}
+
+func validEnvironment(environment string) bool {
+	return environment == "dev" || environment == "stg" || environment == "prod"
 }
