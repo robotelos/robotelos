@@ -92,6 +92,23 @@ try {
     "INSERT INTO robotelos_external_identities (issuer, subject, user_id, email, email_verified) VALUES ('http://127.0.0.1:8081/realms/robotelos', '$alexId', '$alexId', 'alex@example.test', true) ON CONFLICT (issuer, subject) DO NOTHING;"
   $seedIdentitySql | docker @compose exec -T postgres psql -U robotelos -d robotelos -v ON_ERROR_STOP=1 | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'local admin identity seed failed' }
+  # The fleet of the gateway below. A conversation token names the environment (dev) and this fleet, and the control plane
+  # issues one only for an active fleet granted to the account. The tests create Projects as they go, so in this test
+  # database (and only here) a trigger grants the fleet to every account, the existing ones and the new ones.
+  $fleetId = '00000000-0000-4000-8000-00000000e2e0'
+  $fleetSql = @"
+INSERT INTO fleets (id, name, fleet_class) VALUES ('$fleetId', 'ui-e2e', 'nonprod') ON CONFLICT (id) DO NOTHING;
+INSERT INTO fleet_account_grants (fleet_id, account_id) SELECT '$fleetId', id FROM accounts ON CONFLICT DO NOTHING;
+CREATE OR REPLACE FUNCTION ui_e2e_grant_fleet() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS `$`$
+BEGIN
+  INSERT INTO fleet_account_grants (fleet_id, account_id) VALUES ('$fleetId', NEW.id) ON CONFLICT DO NOTHING;
+  RETURN NEW;
+END `$`$;
+DROP TRIGGER IF EXISTS ui_e2e_grant_fleet ON accounts;
+CREATE TRIGGER ui_e2e_grant_fleet AFTER INSERT ON accounts FOR EACH ROW EXECUTE FUNCTION ui_e2e_grant_fleet();
+"@
+  $fleetSql | docker @compose exec -T postgres psql -U robotelos -d robotelos -v ON_ERROR_STOP=1 | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw 'the fleet of the gateway could not be seeded' }
 
   Write-Host '== starting the control plane'
   $exe = Join-Path $work $(if ($IsWindows -or $env:OS -eq 'Windows_NT') { 'controlplane.exe' } else { 'controlplane' })
@@ -172,6 +189,9 @@ try {
   $env:ROBOTELOS_GATEWAY_JWT_SECRET_FILE = $jwtKey
   $env:ROBOTELOS_GATEWAY_JWT_ISSUER = $env:ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER
   $env:ROBOTELOS_GATEWAY_JWT_AUDIENCE = $env:ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE
+  # A token is accepted only for this gateway's environment and fleet (HS256 is allowed in dev, never in prod).
+  $env:ROBOTELOS_GATEWAY_ENVIRONMENT = 'dev'
+  $env:ROBOTELOS_GATEWAY_FLEET_ID = $fleetId
   $env:ROBOTELOS_GATEWAY_HTTP_ADDR = "127.0.0.1:$protocolPort"
   $env:ROBOTELOS_GATEWAY_GRPC_ADDR = 'off'
   $protoLog = Join-Path $work 'gateway.log'
@@ -212,6 +232,9 @@ try {
   $env:ROBOTELOS_E2E_PROTOCOL_JWT_SECRET_FILE = $jwtKey
   $env:ROBOTELOS_E2E_PROTOCOL_JWT_ISSUER = $env:ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER
   $env:ROBOTELOS_E2E_PROTOCOL_JWT_AUDIENCE = $env:ROBOTELOS_WEB_PROTOCOL_JWT_AUDIENCE
+  # The gateway's environment and fleet: the Next.js server asks for tokens for them, the tests sign with them.
+  $env:ROBOTELOS_E2E_PROTOCOL_ENVIRONMENT = 'dev'
+  $env:ROBOTELOS_E2E_PROTOCOL_FLEET_ID = $fleetId
   # The live playground needs the mock agent configured. The `gateway` project has a test of the page with no agent to talk
   # to, which only runs without it: set ROBOTELOS_E2E_NO_CONFIGURED_AGENTS=1 for a run of that project alone.
   if (-not $env:ROBOTELOS_E2E_NO_CONFIGURED_AGENTS) { $env:NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS = '[{"id":"mock","name":"Mock agent"}]' }

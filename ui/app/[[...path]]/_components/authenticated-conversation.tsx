@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ControlApiError } from "@robotelos/control-api";
+import { ConversationTargetUnavailableError, issueConversationToken } from "../../../lib/conversation-token";
 import { commandID, type Event, RoboCoPClient } from "../_lib/robocop-client";
 import { WorkspacePageHeader, WorkspaceShell, type WorkspaceAccount, type WorkspaceUser } from "./workspace-shell";
 
@@ -71,18 +73,17 @@ export function AuthenticatedConversation() {
         if (!selection.ok) throw new Error("The Project could not be selected.");
       }
 
+      // Through the generated client, for the environment and the fleet of the gateway behind /robocop.
       const requestToken = async (): Promise<TokenResponse> => {
-        const response = await fetch(`/api/v1/accounts/${encodeURIComponent(selected.id)}/conversation-token`, {
-          method: "POST",
-          credentials: "same-origin",
-        });
-        if (!response.ok) {
-          const problem = await response.json().catch(() => ({})) as { message?: string };
-          throw new Error(response.status === 400 && problem.message === "conversation access is not configured"
-            ? "Conversation access is not configured on the Go API."
-            : "Conversation access could not be authorized.");
+        try {
+          return await issueConversationToken(selected.id);
+        } catch (error) {
+          if (error instanceof ControlApiError && error.status === 400 && error.message === "conversation access is not configured") {
+            throw new Error("Conversation access is not configured on the Go API.");
+          }
+          if (error instanceof ConversationTargetUnavailableError) throw error;
+          throw new Error("Conversation access could not be authorized.");
         }
-        return await response.json() as TokenResponse;
       };
       const getToken = async () => (await requestToken()).accessToken;
 

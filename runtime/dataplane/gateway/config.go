@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol"
@@ -68,7 +70,12 @@ type Config struct {
 	JWTSecretFile  string
 	JWTJWKSURL     string
 	JWTIssuer      string
-	JWTAudience    string
+	// JWTAudience is the base audience. The gateway accepts only tokens whose audience is
+	// "<JWTAudience>:<Environment>:<FleetID>", so a token issued for another environment or fleet is refused here.
+	JWTAudience string
+	// FleetID is the id (UUID) of the fleet this gateway belongs to. JWT authentication needs it and an
+	// Environment of dev, stg or prod.
+	FleetID string
 
 	Workers         int           // agent turns at once in this process
 	TurnLease       time.Duration // how long a worker owns a turn without a heartbeat
@@ -252,6 +259,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		JWTJWKSURL:        getenv("ROBOTELOS_GATEWAY_JWT_JWKS_URL"),
 		JWTIssuer:         getenv("ROBOTELOS_GATEWAY_JWT_ISSUER"),
 		JWTAudience:       getenv("ROBOTELOS_GATEWAY_JWT_AUDIENCE"),
+		FleetID:           getenv("ROBOTELOS_GATEWAY_FLEET_ID"),
 		Workers:           integer("ROBOTELOS_GATEWAY_WORKERS", 8),
 		TurnLease:         duration("ROBOTELOS_GATEWAY_TURN_LEASE", 30*time.Second),
 		MaxTurnAttempts:   integer("ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS", 3),
@@ -399,6 +407,30 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	if hasJWT && (cfg.JWTIssuer == "" || cfg.JWTAudience == "") {
 		problems = append(problems, "ROBOTELOS_GATEWAY_JWT_ISSUER and ROBOTELOS_GATEWAY_JWT_AUDIENCE are required with JWT authentication")
 	}
+	if cfg.FleetID != "" {
+		id, err := canonicalFleetID(cfg.FleetID)
+		if err != nil {
+			problems = append(problems, "ROBOTELOS_GATEWAY_FLEET_ID must be the fleet's id (a UUID)")
+		}
+		cfg.FleetID = id
+	}
+	if hasJWT {
+		// A token names the environment and the fleet it is for; a gateway without both could only accept every token.
+		if !jwtEnvironment(cfg.Environment) {
+			problems = append(problems, "JWT authentication needs ROBOTELOS_GATEWAY_ENVIRONMENT to be dev, stg or prod: a token names the environment it is for")
+		}
+		if cfg.FleetID == "" {
+			problems = append(problems, "JWT authentication needs ROBOTELOS_GATEWAY_FLEET_ID: a token names the fleet it is for")
+		}
+	}
+	if cfg.Environment == protocol.EnvironmentProd {
+		if cfg.JWTSecretFile != "" {
+			problems = append(problems, "a prod gateway verifies only published keys: set ROBOTELOS_GATEWAY_JWT_JWKS_URL, not ROBOTELOS_GATEWAY_JWT_SECRET_FILE")
+		}
+		if cfg.TokensFile != "" {
+			problems = append(problems, "a prod gateway does not accept development tokens: unset ROBOTELOS_GATEWAY_TOKENS_FILE")
+		}
+	}
 	problems = loadShutdown(getenv, &cfg, problems)
 	if len(problems) > 0 {
 		return Config{}, errors.New("gateway configuration: " + strings.Join(problems, "; "))
@@ -469,9 +501,21 @@ func (c Config) Authenticator() (auth.Authenticator, error) {
 	return auth.Chain(providers...), nil
 }
 
-// jwt builds the JWT authenticator of the configuration.
+// jwt builds the JWT authenticator of the configuration. Its audience names the environment and the fleet of this
+// gateway; without either it is not built, so no gateway falls back to the bare base audience.
 func (c Config) jwt() (auth.Authenticator, error) {
-	jc := auth.JWTConfig{JWKSURL: c.JWTJWKSURL, Issuer: c.JWTIssuer, Audience: c.JWTAudience, LabelClaims: c.JWTLabelClaims}
+	if !jwtEnvironment(c.Environment) {
+		return nil, errors.New("gateway: JWT authentication needs the environment dev, stg or prod")
+	}
+	fleetID, err := canonicalFleetID(c.FleetID)
+	if err != nil || fleetID != c.FleetID {
+		return nil, errors.New("gateway: JWT authentication needs the fleet id (a UUID in canonical form)")
+	}
+	if c.Environment == protocol.EnvironmentProd && c.JWTSecretFile != "" {
+		return nil, errors.New("gateway: a prod gateway verifies only published keys, not a shared secret")
+	}
+	audience := c.JWTAudience + ":" + c.Environment + ":" + fleetID
+	jc := auth.JWTConfig{JWKSURL: c.JWTJWKSURL, Issuer: c.JWTIssuer, Audience: audience, LabelClaims: c.JWTLabelClaims}
 	if c.JWTSecretFile != "" {
 		secret, err := os.ReadFile(c.JWTSecretFile)
 		if err != nil {
@@ -489,4 +533,22 @@ func (c Config) IdentityAuthenticator() (auth.Authenticator, error) {
 		return nil, nil
 	}
 	return c.jwt()
+}
+
+// jwtEnvironment reports whether a token can be issued for the environment: local has no control plane environment.
+func jwtEnvironment(environment string) bool {
+	return environment == protocol.EnvironmentDev || environment == protocol.EnvironmentStg || environment == protocol.EnvironmentProd
+}
+
+// canonicalFleetID returns the fleet id in the lower-case form the control plane writes into a token's audience. Only the
+// plain 36-character form is accepted.
+func canonicalFleetID(id string) (string, error) {
+	if len(id) != 36 {
+		return "", errors.New("not a UUID")
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return "", fmt.Errorf("not a UUID: %w", err)
+	}
+	return parsed.String(), nil
 }

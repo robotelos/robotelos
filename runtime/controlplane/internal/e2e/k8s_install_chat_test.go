@@ -25,7 +25,8 @@ func engineInstalled(t *testing.T) bool {
 	return installKubectl(t, installControlContext, "-n", installDataNS, "get", "deploy", "robotelos-engine", "--ignore-not-found", "-o", "name") != ""
 }
 
-// installConversationToken signs a person in and returns the conversation token the control plane issues for the first account.
+// installConversationToken signs a person in and returns the conversation token the control plane issues for the first account,
+// for dev on the only nonprod fleet the install grants it (the gateway checks both in the audience).
 func installConversationToken(t *testing.T, ui string) string {
 	t.Helper()
 	s := signIn(t, ui, "admin@robotelos.ai")
@@ -41,7 +42,7 @@ func installConversationToken(t *testing.T, ui string) string {
 	var issued struct {
 		Token string `json:"accessToken"`
 	}
-	s.must(http.MethodPost, "/api/v1/accounts/"+url.PathEscape(accounts.Accounts[0].ID)+"/conversation-token", map[string]any{}, &issued)
+	s.must(http.MethodPost, "/api/v1/accounts/"+url.PathEscape(accounts.Accounts[0].ID)+"/conversation-token", map[string]any{"environment": "dev"}, &issued)
 	if issued.Token == "" {
 		t.Fatal("the control plane issued no conversation token")
 	}

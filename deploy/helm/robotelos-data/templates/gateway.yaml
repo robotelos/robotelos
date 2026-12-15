@@ -3,8 +3,15 @@
 {{- if .Values.gateway.enabled }}
 {{- $peerRouting := or .Values.gateway.ssePeerRouting (gt (int .Values.gateway.replicas) 1) }}
 {{- if and .Values.gateway.externalConfig (not .Values.gateway.envFrom) }}{{ fail "gateway.envFrom must provide external service settings" }}{{ end }}
+{{- if not .Values.gateway.externalConfig }}
+{{- /* A conversation token names the environment and the fleet of the gateway it is for: its audience is
+     <tokenAudience>:<environment>:<fleetID>, and the gateway refuses to start without both. */}}
+{{- if not (has (toString .Values.gateway.environment) (list "dev" "stg" "prod")) }}{{ fail "gateway.environment is required: dev, stg or prod, the environment of this gateway; a conversation token names it" }}{{ end }}
+{{- if not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" (toString .Values.gateway.fleetID)) }}{{ fail "gateway.fleetID is required: this fleet's id, the lower-case UUID the control plane knows it by; a conversation token names it" }}{{ end }}
+{{- end }}
 {{- $ra := .Values.gateway.releasedAgents.environment }}
 {{- if $ra }}
+{{- if ne (toString $ra) (toString .Values.gateway.environment) }}{{ fail "gateway.releasedAgents.environment must equal gateway.environment: the gateway serves one environment" }}{{ end }}
 {{- if not .Values.releaseStore.dev }}{{ fail "gateway.releasedAgents.environment needs releaseStore.dev: released agents are read from the data database, which only releaseStore.dev creates in the development PostgreSQL" }}{{ end }}
 {{- if not .Values.engine.enabled }}{{ fail "gateway.releasedAgents.environment needs engine.enabled: released agents run with the models the engine settings name" }}{{ end }}
 {{- if .Values.engine.envFrom }}{{ fail "gateway.releasedAgents.environment cannot be used with engine.envFrom: the gateway would serve the mock agent, which the gateway refuses with a data database URL" }}{{ end }}
@@ -135,11 +142,12 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: app-url}}
             - name: ROBOTELOS_GATEWAY_WORKER_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: worker-url}}
-            {{- with $ra }}
+            {{- if $ra }}
             - name: ROBOTELOS_GATEWAY_DATA_URL
-              valueFrom: {secretKeyRef: {name: {{ $.Values.gateway.databaseSecret }}, key: data-url}}
-            - {name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: {{ . | quote }}}
+              valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: data-url}}
             {{- end }}
+            - {name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: {{ .Values.gateway.environment | quote }}}
+            - {name: ROBOTELOS_GATEWAY_FLEET_ID, value: {{ .Values.gateway.fleetID | quote }}}
             - {name: ROBOTELOS_GATEWAY_JWT_JWKS_URL, value: {{ required "gateway.jwksURL is required: where the control plane publishes the public key of its conversation tokens" .Values.gateway.jwksURL | quote }}}
             - {name: ROBOTELOS_GATEWAY_JWT_ISSUER, value: {{ .Values.gateway.tokenIssuer }}}
             - {name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: {{ .Values.gateway.tokenAudience }}}

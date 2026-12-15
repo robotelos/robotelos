@@ -389,7 +389,11 @@ export interface paths {
         put?: never;
         /**
          * IssueConversationToken returns a short-lived bearer credential for the
-         *     conversation gateway. The caller must be a member of the account.
+         *     conversation gateway of one environment of one fleet. The caller must be a
+         *     member of the account, the environment enabled for it, and the fleet active,
+         *     granted to the account and of the class that serves the environment. The
+         *     token's audience names the environment and the fleet, so no other gateway
+         *     accepts it.
          */
         post: operations["Accounts_IssueConversationToken"];
         delete?: never;
@@ -1698,6 +1702,16 @@ export interface components {
         AccountsIssueApiTokenBody: {
             /** @description The scopes the token carries, each of the form resource:action (for example agents:read). At least one; no wildcard. */
             scopes?: string[];
+        };
+        AccountsIssueConversationTokenBody: {
+            /** @description The environment of the gateway: dev, stg or prod. */
+            environment?: string;
+            /**
+             * @description The id (UUID) of the fleet whose gateway will verify the token. When it is
+             *     empty the only active fleet granted to the account that serves the
+             *     environment is chosen; with more than one the request is refused.
+             */
+            fleetId?: string;
         };
         AgentRolloutsAdvanceAgentRolloutBody: {
             /**
@@ -4591,7 +4605,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountsIssueConversationTokenBody"];
+            };
+        };
         responses: {
             /** @description A successful response. */
             200: {

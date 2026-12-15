@@ -245,6 +245,7 @@ func TestJWTConfigurationIsValidated(t *testing.T) {
 		t.Fatalf("JWT needs an issuer and an audience: %v", err)
 	}
 	m["ROBOTELOS_GATEWAY_JWT_ISSUER"], m["ROBOTELOS_GATEWAY_JWT_AUDIENCE"] = "https://idp.example.com", "robotelos"
+	m["ROBOTELOS_GATEWAY_ENVIRONMENT"], m["ROBOTELOS_GATEWAY_FLEET_ID"] = "dev", gatewayFleet
 	if _, err := LoadConfig(env(m)); err != nil {
 		t.Fatalf("a complete JWT configuration is valid: %v", err)
 	}
@@ -264,7 +265,7 @@ func TestAuthenticatorAcceptsBothKindsOfToken(t *testing.T) {
 	if err := os.WriteFile(tokens, []byte(`{"tokens":{"dev-token-1":{"id":"par_dev","account":"acct_dev"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a, err := (Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a", TokensFile: tokens}).Authenticator()
+	a, err := (Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a", Environment: "dev", FleetID: gatewayFleet, TokensFile: tokens}).Authenticator()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,6 +441,7 @@ func TestTheEndUserIdentityNeedsJWTAuthenticationAndNamedClaims(t *testing.T) {
 	}
 	m["ROBOTELOS_GATEWAY_JWT_JWKS_URL"] = "https://idp.example.com/jwks"
 	m["ROBOTELOS_GATEWAY_JWT_ISSUER"], m["ROBOTELOS_GATEWAY_JWT_AUDIENCE"] = "https://idp.example.com", "robotelos"
+	m["ROBOTELOS_GATEWAY_ENVIRONMENT"], m["ROBOTELOS_GATEWAY_FLEET_ID"] = "dev", gatewayFleet
 	cfg, err := LoadConfig(env(m))
 	if err != nil {
 		t.Fatal(err)
@@ -459,7 +461,7 @@ func TestIdentityAuthenticationIsOffUnlessClaimsAreNamed(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("0123456789abcdef0123456789abcdef\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base := Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a"}
+	base := Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a", Environment: "dev", FleetID: gatewayFleet}
 	if id, err := base.IdentityAuthenticator(); err != nil || id != nil {
 		t.Fatalf("without label claims: %v, %v; want none", id, err)
 	}
