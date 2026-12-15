@@ -5,17 +5,17 @@
 
 hero:
   eyebrow: "Plattform"
-  title: "Verteilte Infrastruktur für dauerhafte, vernetzte Agenten"
-  lead: "Robotelos ist die Infrastruktur, um KI-Agenten über Anwendungen, Protokolle und Umgebungen hinweg zu bauen, auszuführen, zu vernetzen und zu betreiben."
+  title: "Die Open-Source-Plattform für zielorientierte KI-Agenten"
+  lead: "Entwickeln, evaluieren, deployen, verwalten und betreiben Sie intelligente Agenten auf eigener Infrastruktur. Unser Ziel vereint dauerhafte Ausführung, von Robotik inspirierte Orchestrierung, proaktive Autonomie und multimodale Echtzeit-Interaktion."
 
 overview:
   title: "Was Robotelos bietet"
   lead: "Vier Aufgaben, die Agent-Anwendungen meist selbst neu bauen, in einer offenen Plattform mit klaren Grenzen dazwischen."
   points:
     - { title: "Dauerhafte Ausführung", text: "Angenommene Arbeit wird festgehalten, bevor sie handelt, und läuft nach einem Neustart weiter.", url: "#durable" }
-    - { title: "Zielorientierte Orchestrierung", text: "Modelle schlagen vor; Code validiert, plant und verifiziert.", url: "#orchestrate" }
-    - { title: "Interaktion in Echtzeit", text: "Eine Unterhaltung, von jedem Client verfolgt und an jeder Stelle fortsetzbar.", url: "#connect" }
-    - { title: "Control Plane und Fleets", text: "Zentral definieren; in jedem Cluster ausführen, bis zum Edge.", url: "#fleets" }
+    - { title: "Zielorientierte Orchestrierung", text: "Modelle schlagen vor, Code validiert und verifiziert. Dauerhafte Ziele und proaktive Verantwortlichkeiten sind die Zielrichtung.", url: "#orchestrate" }
+    - { title: "Interaktion in Echtzeit", text: "Gemeinsamer Interaktionszustand über Geräte hinweg; native Text-, Sprach-, Datei- und generative UI-Interaktion sind das Ziel.", url: "#connect" }
+    - { title: "Control Plane und Fleets", text: "Agenten-Lebenszyklus zentral verwalten und auf eigener Infrastruktur deployen.", url: "#fleets" }
   maturity_title: "Was heute verfügbar ist"
   maturity_lead: "Robotelos entwickelt sich schnell. Hier steht, was Sie heute nutzen können, was Sie ausprobieren können und was als Nächstes kommt."
 
@@ -40,14 +40,14 @@ sections:
   - id: orchestrate
     kicker: "Zielorientierte Orchestrierung"
     title: "Von Anweisungen zu Ergebnissen."
-    lead: "Nutzen Sie KI dort, wo Intelligenz gebraucht wird. Nutzen Sie Software dort, wo sich Entscheidungen deterministisch treffen lassen."
+    lead: "Inspiriert von autonomer Robotik: KI versteht und schlussfolgert, deterministische Software validiert, führt aus und verifiziert. Das Ziel sind Agenten, die auch autorisierte laufende Verantwortlichkeiten verfolgen."
     story: "\"Dinner mit Anna\" wird zu einem Ziel mit Aufgaben: einen Tisch finden, ein Taxi buchen, Anna Bescheid geben. Das Modell schlägt den Plan vor, Code prüft ihn, ein Behavior Tree führt ihn aus."
     points:
       - { lead: "Goal Manager.", text: "Merkt sich jedes Ziel, prüft, ob es erreicht ist, und lässt es warten, weiterlaufen oder enden." }
       - { lead: "Task Planner.", text: "Das Modell schlägt einen Plan in einem festen Format vor. Code prüft Datumsangaben und Werte gegen Ihre Anfrage, bevor er zum Plan wird." }
       - { lead: "Behavior Tree.", text: "Entscheidet, welcher Schritt jetzt läuft und welcher wartet, allein anhand festgehaltener Ergebnisse." }
       - { lead: "Offene Fragen.", text: "Freigaben und fehlende Eingaben sind an die genaue Aktion gebunden und verfallen." }
-    caveat: "Pläne sind heute klein, bis zu drei geplante Schritte. Als Nächstes: eine ReAct-Strategie mit denselben Schutzmechanismen, damit Sie beide an derselben Arbeit vergleichen können."
+    caveat: "Zielorientierte Orchestrierung ist experimentell. Umfassendere Zielüberwachung, autorisierte Ereignis- und Zeitplan-Trigger sowie laufende Verantwortlichkeiten sind Ziel-Funktionen."
     maturity: [goal-orchestration, react-strategy, capability-resources]
     illustration: "goal-orchestration"
     alt: "Die Absicht eines Nutzers wird zu einem Ziel, einem validierten Plan, freigegebenen Aktionen und einem verifizierten Ergebnis"
@@ -56,7 +56,7 @@ sections:
       - { label: "Freigaben", url: "docs/concepts/approvals/" }
   - id: connect
     kicker: "Interaktion in Echtzeit"
-    title: "Eine Unterhaltung. Jeder verbundene Client."
+    title: "Ein Interaktionszustand. Jeder verbundene Client."
     lead: "Ein Client-Bildschirm ist eine Projektion des gemeinsamen Zustands, nie eine eigenständige Instanz."
     story: "Auf dem Laptop starten, auf dem Smartphone freigeben, auf der Uhr nachsehen. Jeder Client erhält jedes Event sofort und zeigt denselben Zustand."
     points:
@@ -64,7 +64,7 @@ sections:
       - { lead: "Ein nummerierter Stream.", text: "Ein Client, der sich neu verbindet, setzt dort fort, wo er aufgehört hat, oder holt einen frischen Snapshot." }
       - { lead: "Gefahrlos erneut sendbar.", text: "Jeder Befehl hat eine ID und erhält eine Quittung, daher ist ein erneutes Senden nach einer abgebrochenen Verbindung harmlos." }
       - { lead: "Freigaben als Karten.", text: "Interaktive A2UI-Karten. Nur die erste gültige Antwort zählt; eine veraltete wird abgelehnt." }
-    caveat: "Als Nächstes: Echtzeit-Audio und -Video über das Protokoll sowie Adapter für A2A und AG-UI."
+    caveat: "Text-Synchronisation und A2UI-Freigaben sind verfügbar. Echtzeit-Sprache, Dateien und umfassendere generative UI gehören zum multimodalen Zielbild."
     maturity: [conversation-protocol, multi-client, approvals, a2ui-surfaces, voice]
     illustration: "multi-client-sync"
     alt: "Web-, Mobil- und Sprach-Clients folgen einem maßgeblichen Unterhaltungs-Stream"
@@ -74,8 +74,8 @@ sections:
       - { label: "Spezifikation", url: "docs/specification/" }
   - id: fleets
     kicker: "Control Plane und Fleets, bis zum Edge"
-    title: "Zentral definieren. Am Edge ausführen."
-    lead: "Eine Control Plane entscheidet, was laufen soll. Jede Fleet ist ein Cluster Ihrer Wahl (eine Cloud-Region, Ihr Rechenzentrum oder ein Standort hinter einer Firewall) mit eigener Runtime, eigener Datenbank und eigenem Fleet Agent."
+    title: "Zentral definieren. Dort ausführen, wo Sie es brauchen."
+    lead: "Eine Control Plane verwaltet den Soll-Zustand der Agenten. Eine Fleet verfügt über eigene Runtime, Datenbank und Fleet Agent. Kubernetes ist das aktuelle Backend für verwaltete Fleets; Cloud, On-Premises, Edge und Standalone sind Zielprofile."
     story: "Dieselbe Agent-Version erreicht eine Cloud-Region und einen Fabrik-Edge-Standort. Verliert der Edge seine Verbindung, arbeitet er weiter, lädt dann die neueste Version und holt auf."
     points:
       - { lead: "Unterhaltungen bleiben lokal.", text: "Gateway, Engine und Datenbank laufen neben den Menschen und Systemen, denen sie dienen. Nur Management-Verkehr erreicht die Control Plane." }
@@ -83,7 +83,7 @@ sections:
       - { lead: "Offline ist normal.", text: "Reißt die Verbindung ab, führt die Fleet ihr Release weiter aus. Kehrt sie zurück, holt der Agent auf. Getestet mit Partitionen, verlustbehafteten Verbindungen und beendeten Pods." }
       - { lead: "Verifizierte Versionen.", text: "Versionen sind festgeschrieben und durch einen Digest identifiziert, den jede Fleet vor dem Anwenden prüft. robotelos apply -f lässt sich gefahrlos wiederholen; Rollouts gehen sofort, als Canary oder Blue/Green hinaus." }
       - { lead: "Ein Chart.", text: "Ein einziges Helm-Chart installiert den Fleet Agent und den Runtime-Operator. Runtime Pools werden geteilt; es gibt keine Workload pro Agent." }
-    caveat: "Fleets laufen heute auf Kubernetes. Ein Rollout erreicht den Release-Speicher jeder Fleet; als Nächstes liefern Gateways und Engines die freigegebene Version direkt aus."
+    caveat: "Kubernetes ist das aktuelle Fleet-Backend, kein verpflichtendes Agenten-Domänenmodell. Lokale Entwicklung funktioniert ohne Cluster; verwaltete Fleets ohne Kubernetes sind ein Ziel."
     maturity: [declarative-resources, fleet-sync, runtime-pools, serve-releases]
     illustration: "distributed-fleets"
     alt: "Eine Control Plane mit Fleet Agents und Runtimes in mehreren Clustern"
