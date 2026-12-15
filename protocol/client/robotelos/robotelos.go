@@ -623,16 +623,24 @@ func (v *Conversation) change(ctx context.Context, target string, c protocol.Upd
 	return nil
 }
 
+// HasServerFeature reports whether the server of the current connection advertised the feature (see Client.HasServerFeature).
+func (v *Conversation) HasServerFeature(name string) bool { return v.c.HasServerFeature(name) }
+
 // MarkHeard records how much of the agent message eventID the listener heard (ADR 0038): the
 // method is fixed to "estimate". The command id is made once, so a retry of the call after a lost
 // response is idempotent. It sends to the conversation currently followed and does not look for
 // the one the message was written in: after a succession that is the successor, which does not
 // know the message, so the server answers unknown_target.
+// spoke_before_end (ADR 0038 M14) goes only to a connection whose server advertised protocol.FeatureHeardSpokeBeforeEnd; any other
+// gets the old shape without it, also after a reconnect to an older server.
 func (v *Conversation) MarkHeard(ctx context.Context, eventID string, h protocol.HeardContent) error {
 	id := protocol.NewID("cmd")
 	conv := v.convID()
 	var rcp protocol.Receipt
 	err := v.c.call(ctx, "mark heard", func(ctx context.Context, cl *client.Client) (e error) {
+		if !slices.Contains(cl.ServerFeatures(), protocol.FeatureHeardSpokeBeforeEnd) {
+			h.SpokeBeforeEnd = "" // the old shape, which a server without the feature takes
+		}
 		rcp, e = cl.MarkHeard(ctx, conv, id, eventID, h)
 		return e
 	})

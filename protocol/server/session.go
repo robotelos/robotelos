@@ -444,7 +444,7 @@ func (se *session) initialize(env protocol.Envelope) error {
 		ConversationVersions: []int{protocol.ConversationVersion},
 		Server:               protocol.ServerInfo{Name: "robotelos-protocol", Version: "0.1.0"},
 		Principal:            se.p.ID,
-		Capabilities:         protocol.ServerCapabilities{Limits: se.s.limits, Features: []string{protocol.FeatureEphemeralFrames}},
+		Capabilities:         protocol.ServerCapabilities{Limits: se.s.limits, Features: []string{protocol.FeatureEphemeralFrames, protocol.FeatureHeardSpokeBeforeEnd}},
 		Agreed:               agreed,
 		Downgrades:           downgrades,
 		SessionExpiresAt:     se.expiryString(),

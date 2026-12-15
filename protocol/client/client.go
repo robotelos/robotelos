@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -41,6 +42,8 @@ type Client struct {
 	subs    map[string]*Subscription
 	done    chan struct{}
 	err     error
+	// features are what the server advertised at Initialize: this connection's, because a client speaks over one connection.
+	features []string
 }
 
 // New starts a client on conn. Call Initialize before anything else.
@@ -173,6 +176,11 @@ func (c *Client) Initialize(ctx context.Context, req protocol.InitializeRequest)
 	}
 	var res protocol.InitializeResult
 	err := c.call(ctx, protocol.OpInitialize, req, &res)
+	if err == nil {
+		c.mu.Lock()
+		c.features = slices.Clone(res.Capabilities.Features)
+		c.mu.Unlock()
+	}
 	return res, err
 }
 
@@ -713,3 +721,10 @@ const ephemeralBuffer = 64
 // when the subscription ends. A consumer that does not read loses the oldest frames; an
 // ephemeral frame is never a business fact.
 func (s *Subscription) Ephemeral() <-chan protocol.EphemeralFrame { return s.ephemeral }
+
+// ServerFeatures are the features the server of this connection advertised at Initialize, or none before it answered.
+func (c *Client) ServerFeatures() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.features)
+}
