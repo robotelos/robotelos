@@ -34,7 +34,7 @@ func Errorf(format string, args ...any) error { return &Error{fmt.Errorf(format,
 
 // Bool reads the boolean setting name from its value (ADR 0047, decision 1): surrounding spaces are trimmed; unset,
 // empty or only spaces is def; otherwise strconv.ParseBool decides, and a value it refuses is a configuration error that
-// names the setting. The value is not repeated in the error.
+// names the setting. The bad value is quoted in the error; a boolean is not a secret.
 func Bool(name, value string, def bool) (bool, error) {
 	v := strings.TrimSpace(value)
 	if v == "" {
