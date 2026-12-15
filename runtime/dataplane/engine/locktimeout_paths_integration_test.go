@@ -131,7 +131,7 @@ func TestRestoreKeptWaitingForTheQuestionRowTimesOutWithinTheBound(t *testing.T)
 	var got Obligation
 	within(t, bound, func() error {
 		var err error
-		got, err = restoreKept(r.ctx, tx, o, []string{"a"})
+		got, err = restoreKept(r.ctx, tx, o, []string{"a"}, nil)
 		return err
 	})
 	if got.Version != 1 || len(got.kept) != 1 {

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 )
 
 // publishedAgent creates an agent and publishes version 1 through the API.
@@ -94,8 +95,10 @@ func TestAnAgentRolloutMapsItsRefusalsToStatusCodes(t *testing.T) {
 		"a developer revoking it":  {revokeByVerb(dev, "dev", agent, nil), codes.PermissionDenied},
 		"revoking another version": {revokeBySpec(a.tn.Maintainer.UserID, "dev", 2), codes.FailedPrecondition},
 		"revoking with a strategy": {func() error {
-			_, err := a.rollouts.ApplyAgentRollout(as(a.tn.Maintainer.UserID), &controlplanev1.ApplyAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev",
-				Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1)), Revoked: true, Strategy: &controlplanev1.RolloutStrategy{Type: "canary", Steps: []*controlplanev1.CanaryStep{{Percent: 5}}}}})
+			_, err := a.rollouts.ApplyAgentRollout(as(a.tn.Maintainer.UserID), &controlplanev1.ApplyAgentRolloutRequest{
+				AccountId: acct, AgentId: agent, Environment: "dev",
+				Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1)), Revoked: true, Strategy: &controlplanev1.RolloutStrategy{Type: "canary", Steps: []*controlplanev1.CanaryStep{{Percent: 5}}}},
+			})
 			return err
 		}(), codes.InvalidArgument},
 		"revoking on a stale generation":     {revokeByVerb(a.tn.Maintainer.UserID, "dev", agent, ptr(int64(7))), codes.Aborted},
@@ -377,5 +380,44 @@ func TestRevokingARolloutOverTheAPIKeepsTheVersionAndReadsBackAsRevoked(t *testi
 	status, _ = a.rest(t, http.MethodPost, "/api/v1/accounts/"+acct+"/agents/"+agent+"/environments/dev:revoke", maint, map[string]any{})
 	if status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
 		t.Fatalf("POST environments/dev:revoke = %d, want the old route to be gone", status)
+	}
+}
+
+// The connections of a rollout go through the API: a read-back holds what the generation pins, naming another binding
+// version writes one generation of the same release, and the refusals keep their codes.
+func TestAgentRolloutConnectionsGoThroughTheAPI(t *testing.T) {
+	a := newAPI(t)
+	dev, acct := a.tn.Developer.UserID, a.tn.Account.ID
+	agent, digest := a.publishedAgent(t, "rebind")
+	first, err := a.rollouts.ApplyAgentRollout(as(dev), &controlplanev1.ApplyAgentRolloutRequest{AccountId: acct, AgentId: agent, Environment: "dev", Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conns := first.GetSpec().GetConnections()
+	if len(conns) != 1 || conns[0].GetServer() == "" || conns[0].GetBindingVersion() < 1 || conns[0].GetScope() == "" {
+		t.Fatalf("the read-back connections = %+v", conns)
+	}
+	pinned := conns[0]
+	bindingID := platformtest.Value[string](a.s.Env, `SELECT b.id::text FROM mcp_server_bindings b JOIN mcp_server_binding_versions bv ON bv.binding_id = b.id
+		WHERE b.server_id = $1 AND bv.version = $2`, a.tn.Deps.ServerID, pinned.GetBindingVersion())
+	next := pinned.GetBindingVersion() + 1
+	a.s.Env.Exec(`INSERT INTO mcp_server_binding_versions (account_id, binding_id, version, url, secret_ref) VALUES ($1, $2, $3, 'https://next.example.test/mcp', $4)`,
+		acct, bindingID, next, "secret://mcp-bindings/"+bindingID)
+
+	apply := func(c *controlplanev1.RolloutConnection) (*controlplanev1.AgentRollout, error) {
+		return a.rollouts.ApplyAgentRollout(as(dev), &controlplanev1.ApplyAgentRolloutRequest{
+			AccountId: acct, AgentId: agent, Environment: "dev",
+			Spec: &controlplanev1.AgentRolloutSpec{Version: ptr(int32(1)), Connections: []*controlplanev1.RolloutConnection{c}},
+		})
+	}
+	r, err := apply(&controlplanev1.RolloutConnection{Server: pinned.GetServer(), BindingVersion: next, Scope: pinned.GetScope()})
+	if err != nil || r.GetGeneration() != 2 || r.GetStatus().GetDigest() != digest || r.GetSpec().GetConnections()[0].GetBindingVersion() != next {
+		t.Fatalf("a rebind over the API = %+v, %v", r, err)
+	}
+	if _, err := apply(&controlplanev1.RolloutConnection{Server: pinned.GetServer(), BindingVersion: 99, Scope: pinned.GetScope()}); code(err) != codes.FailedPrecondition {
+		t.Fatalf("a missing binding version = %v, want FailedPrecondition", err)
+	}
+	if _, err := apply(&controlplanev1.RolloutConnection{Server: pinned.GetServer(), BindingVersion: next, Scope: "sideways"}); code(err) != codes.InvalidArgument {
+		t.Fatalf("an unknown scope = %v, want InvalidArgument", err)
 	}
 }

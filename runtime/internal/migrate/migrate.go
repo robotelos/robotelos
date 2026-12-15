@@ -285,11 +285,20 @@ func Inspect(ctx context.Context, db *sql.DB, migrations []Migration) (Report, e
 // createdNameRe is the rule for the name part of a new migration file.
 var createdNameRe = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*$`)
 
-// Create writes an empty migration file named after now (UTC) and returns its path.
-// It never overwrites an existing file.
-func Create(dir, name string, now time.Time) (string, error) {
+// CheckName reports whether name may be the name part of a new migration file. A command calls it before Create
+// to tell a usage mistake from a failure to write the file.
+func CheckName(name string) error {
 	if !createdNameRe.MatchString(name) {
-		return "", fmt.Errorf("migration name %q: use lowercase letters, digits and single underscores, for example create_employees", name)
+		return fmt.Errorf("migration name %q: use lowercase letters, digits and single underscores, for example create_employees", name)
+	}
+	return nil
+}
+
+// Create writes an empty migration file named after now (UTC) and returns its path.
+// It never overwrites an existing file, and it refuses a name that CheckName refuses.
+func Create(dir, name string, now time.Time) (string, error) {
+	if err := CheckName(name); err != nil {
+		return "", err
 	}
 	path := filepath.Join(dir, now.UTC().Format("20060102150405")+"_"+name+".sql")
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)

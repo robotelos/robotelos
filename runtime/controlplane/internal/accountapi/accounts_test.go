@@ -6,8 +6,10 @@ package accountapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/controlplane/accounts"
+	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
@@ -294,5 +297,20 @@ func TestCreateAccountMapsValidationAndUsesAuthenticatedUser(t *testing.T) {
 	operations.createErr = errors.New("database unavailable")
 	if _, err := server.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: "Northwind"}); status.Code(err) != codes.Internal {
 		t.Fatalf("database error code = %v, want %v", status.Code(err), codes.Internal)
+	}
+}
+
+// A display name whose slug would look like an id is the caller's mistake (issue #230): InvalidArgument with the rule.
+func TestCreateAccountRefusesANameWhoseSlugLooksLikeAnId(t *testing.T) {
+	refusal := fmt.Errorf("%w: the display name %q", accounts.ErrSlugLooksLikeID, "3f2a9c1e 7b4d 4e8a 9f10 2c5d6e7f8a9b")
+	operations := &fakeAccountOperations{createErr: refusal}
+	server, err := New(operations, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := apiidentity.WithPrincipal(context.Background(), apiidentity.Principal{UserID: "user-1"})
+	_, err = server.CreateAccount(ctx, &controlplanev1.CreateAccountRequest{Name: "3f2a9c1e 7b4d 4e8a 9f10 2c5d6e7f8a9b"})
+	if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), core.NameIsNoIDRule) {
+		t.Fatalf("CreateAccount() = %v, want InvalidArgument naming the rule", err)
 	}
 }

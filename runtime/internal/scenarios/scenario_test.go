@@ -95,7 +95,7 @@ func newWorldWith(t *testing.T, principal server.Principal, live *compose.Models
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	t.Cleanup(cancel)
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	sch := pgtest.NewDatabase(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	w := &world{
 		t: t, ctx: ctx, sch: sch, live: live, admin: pgtest.OpenDB(t, sch.Admin, 4),
 		model: NewScriptedModel(modelAnswers...), rest: &Restaurant{}, taxi: &Restaurant{}, policy: &AllowAll{}, narr: NewScriptedNarrator(), chooser: NewScriptedChooser(), catalog: RestaurantCatalog(),
@@ -116,6 +116,9 @@ func newWorldWith(t *testing.T, principal server.Principal, live *compose.Models
 	}
 	w.nar = nar
 	w.agent = agent
+	// Every world has a database of its own with the same schema name, so this channel is the
+	// same in every world. NOTIFY is per database, so one world never hears another
+	// (pgtest: TestNewDatabaseClonesDoNotSeeEachOthersNotifications).
 	channel := "robotelos_eph_" + strings.ReplaceAll(sch.Name, "-", "_")
 	appBus := postgres.NewBus(pgtest.OpenDB(t, sch.App, 4), sch.App, postgres.WithBusChannel(channel))
 	t.Cleanup(func() { _ = appBus.Close() })

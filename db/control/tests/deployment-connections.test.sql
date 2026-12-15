@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: the connections a deployment pins (migration 20261118380000).
+-- pgTAP: the connections a deployment pins (migrations 20261118380000 and 20261213165949).
 --
 --   * the table holds what a generation pins for each MCP server: the address and the reference of the credential, never
 --     a value; an edit of a written connection is refused (checked against a real row in the deployment tests),
@@ -10,7 +10,7 @@
 
 BEGIN;
 
-SELECT plan(23);
+SELECT plan(27);
 
 SELECT has_table('agent_rollout_connections', 'the connections of a generation are a table');
 SELECT has_column('agent_rollout_connections', c)
@@ -35,6 +35,18 @@ SELECT ok(
   has_table_privilege('robotelos_fleet', 'agent_rollout_connections', 'SELECT')
   AND NOT has_table_privilege('robotelos_fleet', 'agent_rollout_connections', 'INSERT'),
   'the fleet reads the connections and writes nothing'
+);
+
+-- A rollout that names another binding version for the release it serves is a change of the desired state (issue 448).
+SELECT has_column('agent_rollouts', 'connections_revision', 'a rollout counts its binding changes');
+SELECT col_default_is('agent_rollouts', 'connections_revision', '0', 'a rollout starts with no binding change');
+SELECT ok(
+  pg_get_functiondef('robotelos_agent_rollouts_guard()'::regprocedure) LIKE '%NEW.connections_revision IS DISTINCT FROM OLD.connections_revision%',
+  'a binding change moves the generation on'
+);
+SELECT ok(
+  pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conname = 'agent_rollout_revisions_kind_valid')) LIKE '%rebind%',
+  'a revision may be a rebind'
 );
 
 SELECT * FROM finish();

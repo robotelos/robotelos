@@ -11,11 +11,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/trace"
 
 	protocoltelemetry "github.com/robotelos/robotelos/protocol/telemetry"
@@ -101,9 +104,53 @@ func TestAFailedCallIsAnErrorTypeAndNeverTheTextOfTheError(t *testing.T) {
 	}
 }
 
-// tokens adds up robotelos.model.tokens of one direction.
-func tokens(o *obstest.Observer, direction string) int64 {
-	return o.Count("robotelos.model.tokens", "robotelos.model.role", "interpreter", "robotelos.model.provider", "ollama", "gen_ai.token.type", direction)
+// tokenUsage is the GenAI histogram of the tokens of one call per direction.
+const tokenUsage = "gen_ai.client.token.usage"
+
+// tokenBounds are the bucket bounds of tokenUsage: powers of 4 from 1 to 67108864.
+var tokenBounds = []float64{1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864}
+
+// tokens reads tokenUsage of one role and direction from ollama.
+func tokens(o *obstest.Observer, role, direction string) obstest.Int64Histogram {
+	return o.Histogram(tokenUsage, "robotelos.model.role", role, "robotelos.model.provider", "ollama", "gen_ai.token.type", direction)
+}
+
+// wantTokens checks that one direction holds calls values that add up to sum, in {token} with
+// tokenBounds.
+func wantTokens(t *testing.T, h obstest.Int64Histogram, what string, calls uint64, sum int64) {
+	t.Helper()
+	if h.Points != 1 || h.Count != calls || h.Sum != sum {
+		t.Errorf("%s: %d points, %d values, sum %d; want 1 point, %d values, sum %d", what, h.Points, h.Count, h.Sum, calls, sum)
+	}
+	if h.Unit != "{token}" {
+		t.Errorf("%s: unit %q", what, h.Unit)
+	}
+	if !slices.Equal(h.Bounds, tokenBounds) {
+		t.Errorf("%s: bounds %v", what, h.Bounds)
+	}
+}
+
+// tokenAttributeKeys lists the attribute keys of every data point of tokenUsage.
+func tokenAttributeKeys(t *testing.T, o *obstest.Observer) [][]string {
+	t.Helper()
+	met, ok := o.Metric(tokenUsage)
+	if !ok {
+		t.Fatalf("no %s", tokenUsage)
+	}
+	hist, ok := met.Data.(metricdata.Histogram[int64])
+	if !ok {
+		t.Fatalf("%s is a %T, want an int64 histogram", tokenUsage, met.Data)
+	}
+	var out [][]string
+	for _, dp := range hist.DataPoints {
+		var keys []string
+		for _, kv := range dp.Attributes.ToSlice() {
+			keys = append(keys, string(kv.Key))
+		}
+		sort.Strings(keys)
+		out = append(out, keys)
+	}
+	return out
 }
 
 func hasKey(kvs []attribute.KeyValue, key attribute.Key) bool {
@@ -136,11 +183,16 @@ func TestAModelCallRecordsItsTokensAndNeverItsContent(t *testing.T) {
 	if at["gen_ai.usage.input_tokens"] != strconv.Itoa(fakePromptTokens) || at["gen_ai.usage.output_tokens"] != strconv.Itoa(fakeAnswerTokens) {
 		t.Errorf("the span states the tokens: %v", at)
 	}
-	if in, out := tokens(o, "input"), tokens(o, "output"); in != fakePromptTokens || out != fakeAnswerTokens {
-		t.Errorf("counted %d in, %d out", in, out)
+	wantTokens(t, tokens(o, "interpreter", "input"), "input", 1, fakePromptTokens)
+	wantTokens(t, tokens(o, "interpreter", "output"), "output", 1, fakeAnswerTokens)
+	want := []string{"gen_ai.token.type", "robotelos.model.provider", "robotelos.model.role"}
+	for _, keys := range tokenAttributeKeys(t, o) {
+		if !slices.Equal(keys, want) {
+			t.Errorf("the token histogram carries exactly role, provider and direction: %v", keys)
+		}
 	}
-	if met, _ := o.Metric("robotelos.model.tokens"); met.Unit != "{token}" {
-		t.Errorf("unit %q", met.Unit)
+	if _, ok := o.Metric("robotelos.model.tokens"); ok {
+		t.Error("the counter robotelos.model.tokens is replaced by the histogram")
 	}
 
 	srv.mu.Lock()
@@ -149,9 +201,9 @@ func TestAModelCallRecordsItsTokensAndNeverItsContent(t *testing.T) {
 	if _, err := m.Interpreter().Infer(ctx, req); err == nil {
 		t.Fatal("the server failed")
 	}
-	if in, out := tokens(o, "input"), tokens(o, "output"); in != fakePromptTokens || out != fakeAnswerTokens {
-		t.Errorf("a failed call has no tokens: %d in, %d out", in, out)
-	}
+	// A failed call records no value: still one value per direction.
+	wantTokens(t, tokens(o, "interpreter", "input"), "input after a failure", 1, fakePromptTokens)
+	wantTokens(t, tokens(o, "interpreter", "output"), "output after a failure", 1, fakeAnswerTokens)
 	if calls, sum := usage.Totals(); calls != 2 || sum != fakePromptTokens+fakeAnswerTokens {
 		t.Errorf("the turn counts both calls and the tokens of one: %d calls, %d tokens", calls, sum)
 	}
@@ -177,9 +229,26 @@ func TestTheSharedFakeStatesTokens(t *testing.T) {
 	if _, err := m.Interpreter().Infer(context.Background(), interaction.Request{SystemPrompt: "classify one finalized user turn", TurnText: "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	if in, out := tokens(o, "input"), tokens(o, "output"); in != modelstest.PromptTokens || out != modelstest.AnswerTokens {
-		t.Errorf("counted %d in, %d out", in, out)
+	wantTokens(t, tokens(o, "interpreter", "input"), "input", 1, modelstest.PromptTokens)
+	wantTokens(t, tokens(o, "interpreter", "output"), "output", 1, modelstest.AnswerTokens)
+}
+
+// The planner's answer is unwrapped after the call. An answer without the wrapper member is an error
+// of Propose, but the call itself succeeded and its tokens were spent, so they are recorded.
+func TestAnUnwrapFailureStillRecordsTheTokensOfTheCall(t *testing.T) {
+	o := obstest.New(t)
+	srv := newOllama(t, `{"other":1}`)
+	m, err := models.Open(context.Background(), models.Config{
+		OllamaURL: srv.srv.URL, Planner: models.Spec{Name: "qwen3:8b"}, Telemetry: o.Providers,
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	if _, err := m.Propose(context.Background(), models.ProposeRequest{System: "s", User: "u", Schema: json.RawMessage(`{"type":"object"}`), Unwrap: "answer"}); err == nil {
+		t.Fatal("an answer without the wrapper member must be an error")
+	}
+	wantTokens(t, tokens(o, "planner", "input"), "input", 1, fakePromptTokens)
+	wantTokens(t, tokens(o, "planner", "output"), "output", 1, fakeAnswerTokens)
 }
 
 // Azure states its usage in its own shape; the plugin gives the same numbers.
@@ -204,11 +273,8 @@ func TestAnAzureCallRecordsItsTokens(t *testing.T) {
 	if _, err := m.Interpreter().Infer(context.Background(), interaction.Request{SystemPrompt: "s", TurnText: "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	in := o.Count("robotelos.model.tokens", "robotelos.model.provider", "azure", "gen_ai.token.type", "input")
-	out := o.Count("robotelos.model.tokens", "robotelos.model.provider", "azure", "gen_ai.token.type", "output")
-	if in != 13 || out != 5 {
-		t.Errorf("counted %d in, %d out", in, out)
-	}
+	wantTokens(t, o.Histogram(tokenUsage, "robotelos.model.provider", "azure", "gen_ai.token.type", "input"), "input", 1, 13)
+	wantTokens(t, o.Histogram(tokenUsage, "robotelos.model.provider", "azure", "gen_ai.token.type", "output"), "output", 1, 5)
 }
 
 const (

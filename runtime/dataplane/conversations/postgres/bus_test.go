@@ -235,3 +235,76 @@ func TestEphemeralBusCloseUsesOneDrainDeadline(t *testing.T) {
 		}
 	})
 }
+
+// doneNotifyConnector records the done signal of each statement's context and
+// holds the statement until that context ends.
+type doneNotifyConnector struct {
+	driver.Connector
+	done chan (<-chan struct{})
+}
+
+func (c doneNotifyConnector) Connect(context.Context) (driver.Conn, error) {
+	return doneNotifyConn(c), nil
+}
+
+type doneNotifyConn struct {
+	driver.Connector
+	done chan (<-chan struct{})
+}
+
+func (c doneNotifyConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("not supported")
+}
+func (c doneNotifyConn) Begin() (driver.Tx, error) { return nil, errors.New("not supported") }
+func (c doneNotifyConn) Close() error              { return nil }
+
+func (c doneNotifyConn) ExecContext(ctx context.Context, _ string, _ []driver.NamedValue) (driver.Result, error) {
+	c.done <- ctx.Done()
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// A statement in the drain must end on the drain's own deadline, not on a
+// second timer with the same deadline: when that timer fired first, the drain
+// loop still saw its context live and started another batch (issue 431).
+// Every other flush stays bounded by busIOTimeout.
+func TestEphemeralBusFlushDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		parent     time.Duration // 0: no deadline
+		sameSignal bool
+	}{
+		{"drain deadline is the statement deadline", busIOTimeout, true},
+		{"no deadline is bounded", 0, false},
+		{"a longer deadline is bounded", time.Hour, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				conn := doneNotifyConnector{done: make(chan (<-chan struct{}), 1)}
+				db := sql.OpenDB(conn)
+				defer func() { _ = db.Close() }()
+				b := NewBus(db, "")
+				defer func() { _ = b.Close() }()
+				if err := b.Publish(t.Context(), "", protocol.EphemeralFrame{ConversationID: "conv", Kind: protocol.EphemeralProgress, Key: "progress"}); err != nil {
+					t.Fatal(err)
+				}
+				ctx := context.Background()
+				if tc.parent != 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, tc.parent)
+					defer cancel()
+				}
+				start := time.Now()
+				if !b.flush(ctx) {
+					t.Fatal("flush sent nothing")
+				}
+				if elapsed := time.Since(start); elapsed != busIOTimeout {
+					t.Fatalf("statement ran %v, want %v", elapsed, busIOTimeout)
+				}
+				if got := <-conn.done; tc.sameSignal && got != ctx.Done() {
+					t.Fatal("statement has its own timer instead of the drain deadline")
+				}
+			})
+		})
+	}
+}

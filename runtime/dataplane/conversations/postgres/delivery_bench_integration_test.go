@@ -8,6 +8,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -23,6 +24,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
+	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/transport"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
@@ -289,4 +291,77 @@ func BenchmarkPostgresUninterestedWakeups(b *testing.B) {
 	b.StopTimer()
 	time.Sleep(200 * time.Millisecond)
 	b.ReportMetric(float64(wakeups()-before)/float64(events), "wakeups/event")
+}
+
+// BenchmarkPostgresTurnHistoryRead measures the read a turn makes before it calls its agent, on a long
+// conversation: reads=messages is the read of origin/main (the history only), reads=messages+markers adds
+// the heard markers of ADR 0038 A8 (issue #202) in the same View. Compare the two with
+// benchstat -col /reads. The conversation holds 2000 messages, every second one an agent message, and a
+// heard marker on every tenth agent message.
+func BenchmarkPostgresTurnHistoryRead(b *testing.B) {
+	const messages = 2000
+	sd := pgtest.NewSchema(b, pgtest.BaseURL(b), pgtest.MigrationsDir(b))
+	st := New(pgtest.OpenDB(b, sd.App, 4), WithWorkerDB(pgtest.OpenDB(b, sd.Worker, 4)))
+	b.Cleanup(func() { _ = st.Close() })
+	ctx := store.WithAccount(context.Background(), "acct_bench")
+	conv := "conv_bench_heard"
+	event := func(i int, typ, sender string, content any, rels ...protocol.Relation) protocol.Event {
+		raw, err := json.Marshal(content)
+		if err != nil {
+			b.Fatal(err)
+		}
+		return protocol.Event{
+			EventID: fmt.Sprintf("evt_bench_%d", i), ConversationID: conv, Type: typ, Sender: sender,
+			CreatedAt: "2026-01-01T00:00:00Z", Content: raw, Relations: rels,
+		}
+	}
+	empty := ""
+	evs := []protocol.Event{{
+		EventID: "evt_bench_conv", ConversationID: conv, Type: protocol.TypeConversation, Sender: "par_owner", CreatedAt: "2026-01-01T00:00:00Z",
+		Content: json.RawMessage(`{"kind":"direct","conversation_version":1,"home_account":"acct_bench"}`), StateKey: &empty,
+	}}
+	for i := range messages {
+		mc := protocol.MessageContent{Parts: []protocol.Part{protocol.TextPart(strings.Repeat("word ", 20))}}
+		sender := "par_owner"
+		if i%2 == 1 {
+			mc.Agent, sender = &protocol.AgentRef{AgentID: "mock", Version: "1"}, "par_agent"
+		}
+		m := event(len(evs), protocol.TypeMessage, sender, mc)
+		evs = append(evs, m)
+		if i%20 == 1 {
+			evs = append(evs, event(len(evs), protocol.TypeHeard, "par_owner",
+				protocol.HeardContent{Interrupted: true, PlayedMs: 1000, TotalMs: 5000, HeardText: "word word", Method: protocol.HeardMethodEstimate},
+				protocol.Relation{EventID: m.EventID, RelType: protocol.RelAnnotation}))
+		}
+	}
+	if _, err := st.Create(ctx, store.ReceiptKey{Sender: "par_owner", CommandID: "bench"}, conv, func(tx store.Tx) error {
+		_, err := tx.Append("par_owner", "bench", evs)
+		return err
+	}); err != nil {
+		b.Fatal(err)
+	}
+	upTo := uint64(len(evs))
+	for _, withMarkers := range []bool{false, true} {
+		name := "reads=messages"
+		if withMarkers {
+			name = "reads=messages+markers"
+		}
+		b.Run(name, func(b *testing.B) {
+			for b.Loop() {
+				var n int
+				if err := st.View(ctx, conv, func(r store.Reader) error {
+					n = len(r.Messages(upTo))
+					if withMarkers {
+						n += len(r.HeardMarkersUpTo(upTo))
+					}
+					return nil
+				}); err != nil {
+					b.Fatal(err)
+				}
+				if want := messages + map[bool]int{false: 0, true: messages / 20}[withMarkers]; n != want {
+					b.Fatalf("read %d events, want %d", n, want)
+				}
+			}
+		})
+	}
 }

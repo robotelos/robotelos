@@ -8,6 +8,7 @@ package inspect_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,12 +46,20 @@ func world(t *testing.T) (inspect.Reader, func(string, ...any)) {
 		('run_a1', 'm1', 'acct_1', 'model', 'planner', '{}', 'd', 'k2', 'SUCCEEDED'),
 		('run_b1', 'c/1/ride', 'acct_2', 'capability', 'test.ride', '{}', 'd', 'k3', 'SUCCEEDED')`)
 	exec(`INSERT INTO robotelos_engine_commands (command_id, account_id, conversation_id, run_id, kind, status) VALUES ('cmd1', 'acct_1', 'conv_a', 'run_a2', 'ABANDON', 'APPLIED')`)
+	// Who may count: the joined members. par_2 is invited but has not joined, par_3 has left, par_4 of
+	// the same account was never asked.
+	exec(`INSERT INTO robotelos_conversations (conversation_id, account_id) VALUES ('conv_a', 'acct_1'), ('conv_b', 'acct_2')`)
+	exec(`INSERT INTO robotelos_conversation_members (conversation_id, participant_id, account_id, kind, role, membership) VALUES
+		('conv_a', 'par_1', 'acct_1', 'user', 'owner', 'join'),
+		('conv_a', 'par_2', 'acct_1', 'user', 'member', 'invite'),
+		('conv_a', 'par_3', 'acct_1', 'user', 'member', 'leave'),
+		('conv_b', 'par_b', 'acct_2', 'user', 'owner', 'join')`)
 	return inspect.Reader{DB: pgtest.OpenDB(t, sch.App, 2), Capabilities: []string{"test.ride", "test.walk"}}, exec
 }
 
 func TestAConversationIsCountedWithItsGoalsRunsRemindersWaitsAndCommands(t *testing.T) {
 	r, _ := world(t)
-	got, err := r.Conversation(context.Background(), "acct_1", "conv_a")
+	got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Participant: "par_1"}, "conv_a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,19 +98,32 @@ func TestAConversationIsCountedWithItsGoalsRunsRemindersWaitsAndCommands(t *test
 
 // Another account's conversation is invisible, whatever the id says: row level security answers,
 // not the code of the reader.
-func TestAnotherAccountsConversationCountsAsNothing(t *testing.T) {
-	r, _ := world(t)
-	got, err := r.Conversation(context.Background(), "acct_2", "conv_a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for k, v := range got {
-		if v != 0 {
-			t.Errorf("%s = %d: acct_2 must see nothing of conv_a", k, v)
+func TestAnotherAccountsConversationIsNotFound(t *testing.T) {
+	r, exec := world(t)
+	// Even a membership row of the same participant id in the other account does not open it.
+	exec(`INSERT INTO robotelos_conversation_members (conversation_id, participant_id, account_id, kind, role, membership) VALUES ('conv_b', 'par_1', 'acct_2', 'user', 'member', 'join')`)
+	for _, c := range []inspect.Caller{{Account: "acct_2", Participant: "par_b"}, {Account: "acct_2", Participant: "par_1"}} {
+		if got, err := r.Conversation(context.Background(), c, "conv_a"); !errors.Is(err, inspect.ErrNotFound) || got != nil {
+			t.Errorf("%+v must see nothing of conv_a: %v %v", c, got, err)
 		}
 	}
-	if own, _ := r.Conversation(context.Background(), "acct_2", "conv_b"); own["runs"] != 1 || own["goals_active"] != 1 || own["reminders"] != 1 {
-		t.Errorf("an account sees its own: %v", own)
+	if own, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_2", Participant: "par_b"}, "conv_b"); err != nil || own["runs"] != 1 || own["goals_active"] != 1 || own["reminders"] != 1 {
+		t.Errorf("an account sees its own: %v %v", own, err)
+	}
+}
+
+// The account is not enough: only a participant who has joined the conversation counts it. One
+// who was invited and has not joined, one who left and one who was never asked are told that it
+// does not exist, exactly as for a conversation that does not.
+func TestOnlyAJoinedMemberOfTheAccountCountsTheConversation(t *testing.T) {
+	r, _ := world(t)
+	for _, par := range []string{"par_2", "par_3", "par_4", ""} {
+		if got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Participant: par}, "conv_a"); !errors.Is(err, inspect.ErrNotFound) || got != nil {
+			t.Errorf("%q: %v %v", par, got, err)
+		}
+	}
+	if got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Participant: "par_1"}, "conv_nowhere"); !errors.Is(err, inspect.ErrNotFound) || got != nil {
+		t.Errorf("a conversation that does not exist: %v %v", got, err)
 	}
 }
 
@@ -109,14 +131,16 @@ func TestAnotherAccountsConversationCountsAsNothing(t *testing.T) {
 // count what their own account has.
 func TestTheHandlerAnswersTheAuthenticatedAccountWithCountsAndNeverWithContent(t *testing.T) {
 	r, _ := world(t)
-	h := inspect.Handler(r, func(req *http.Request) (string, bool) {
+	h := inspect.Handler(r, func(req *http.Request) (inspect.Caller, bool) {
 		switch req.Header.Get("Authorization") {
 		case "Bearer one":
-			return "acct_1", true
+			return inspect.Caller{Account: "acct_1", Participant: "par_1"}, true
 		case "Bearer two":
-			return "acct_2", true
+			return inspect.Caller{Account: "acct_2", Participant: "par_b"}, true
+		case "Bearer invited":
+			return inspect.Caller{Account: "acct_1", Participant: "par_2"}, true
 		}
-		return "", false
+		return inspect.Caller{}, false
 	})
 	mux := http.NewServeMux()
 	mux.Handle("GET /v1/inspect/conversations/{id}", h)
@@ -153,10 +177,16 @@ func TestTheHandlerAnswersTheAuthenticatedAccountWithCountsAndNeverWithContent(t
 	if rec := get("nobody", "conv_a"); rec.Code != http.StatusUnauthorized {
 		t.Errorf("a token that is not known: %d", rec.Code)
 	}
-	// Another account asks for conv_a: the same answer as for a conversation that does not exist,
-	// so that the id of someone else's conversation cannot be probed.
-	other, unknown := get("two", "conv_a"), get("two", "conv_nowhere")
-	if other.Code != 200 || other.Body.String() != strings.ReplaceAll(unknown.Body.String(), "conv_nowhere", "conv_a") {
-		t.Errorf("another account must not tell conv_a from nothing:\n%s\n%s", other.Body, unknown.Body)
+	// Another account, or a participant of the same account who has not joined, asks for conv_a: the
+	// same answer as for a conversation that does not exist, so that the id of someone else's
+	// conversation cannot be probed. It is a refusal, never zeros that read as "nothing happened".
+	unknown := get("one", "conv_nowhere")
+	if unknown.Code != http.StatusNotFound {
+		t.Errorf("a conversation that does not exist: %d %s", unknown.Code, unknown.Body)
+	}
+	for _, token := range []string{"two", "invited"} {
+		if rec := get(token, "conv_a"); rec.Code != unknown.Code || rec.Body.String() != unknown.Body.String() {
+			t.Errorf("%s must not tell conv_a from nothing:\n%d %s\n%d %s", token, rec.Code, rec.Body, unknown.Code, unknown.Body)
+		}
 	}
 }

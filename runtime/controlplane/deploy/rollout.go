@@ -26,6 +26,10 @@ type RolloutSpec struct {
 	Revoked  bool
 	Strategy Strategy
 	Paused   bool
+	// Connections name the binding version of MCP servers of the release (issue 448). A server not named keeps what its
+	// generation pins. Naming another version for the release that serves makes one new generation of that release, at
+	// once only. A read-back holds what the generation pins for Version.
+	Connections []RolloutConnection
 }
 
 // RolloutStatus is what is true: the release behind the current generation, the version it
@@ -98,7 +102,13 @@ func (s *Service) applyRollout(ctx context.Context, actor core.Actor, in ApplyRo
 		if (st.Type != "" && st.Type != StrategyImmediate) || len(st.Steps) > 0 || st.Match != "" || st.AutoPromote || in.Spec.Paused {
 			return Rollout{}, applyTrace{}, core.Errorf(core.ErrInvalid, "stopping takes no strategy")
 		}
+		if len(in.Spec.Connections) > 0 {
+			return Rollout{}, applyTrace{}, core.Errorf(core.ErrInvalid, "stopping takes no connections")
+		}
 		perm = core.PermDeploymentsManage
+	}
+	if err := validateConnections(in.Spec.Connections); err != nil {
+		return Rollout{}, applyTrace{}, err
 	}
 	strategy, err := in.Spec.Strategy.normalize(in.Spec.Paused)
 	if err != nil {
@@ -165,6 +175,9 @@ func (s *Service) applyRolloutTx(ctx context.Context, tx pgx.Tx, actor core.Acto
 
 	if env.live {
 		// A gated environment is changed through a promotion that this apply derives (ADR 0018, decision 3).
+		if err := refuseGatedRebind(ctx, tx, actor, in, env, cur, exists); err != nil {
+			return Rollout{}, tr, err
+		}
 		pending, d, err := s.deriveProductionChange(ctx, tx, actor, in, env, cur, exists, expected)
 		if err != nil {
 			return Rollout{}, tr, err
@@ -181,7 +194,11 @@ func (s *Service) applyRolloutTx(ctx context.Context, tx pgx.Tx, actor core.Acto
 	if err != nil {
 		return Rollout{}, tr, err
 	}
-	if a, ok, err := planActivation(in, cur, exists, v); err != nil {
+	plan, err := planConnections(ctx, tx, actor, in, env, cur, exists, v)
+	if err != nil {
+		return Rollout{}, tr, err
+	}
+	if a, ok, err := planActivation(in, cur, exists, v, plan); err != nil {
 		return Rollout{}, tr, err
 	} else if ok {
 		a.agentID, a.env, a.expected = in.AgentID, env, expected
@@ -195,22 +212,46 @@ func (s *Service) applyRolloutTx(ctx context.Context, tx pgx.Tx, actor core.Acto
 
 // planActivation decides what applying a version to an environment writes, if anything. It never
 // touches the database. ok is false when what is asked is already what is desired.
-func planActivation(in ApplyRolloutInput, cur Active, exists bool, v versionRow) (activation, bool, error) {
+//
+// Named connections (issue 448) follow one rule: a release that starts to serve is pinned with what is named, and a
+// release that already serves keeps its pins unless an immediate apply of the stable release alone names another binding
+// version, which is a rebind. Anything else that names another version than the slot pins is refused.
+func planActivation(in ApplyRolloutInput, cur Active, exists bool, v versionRow, conns connectionPlan) (activation, bool, error) {
 	strategy, paused := in.Spec.Strategy, in.Spec.Paused
 	switch {
 	case !exists || cur.State != "ACTIVE":
 		if strategy.progressive() {
 			return activation{}, false, core.Errorf(core.ErrFailedPrecondition, "nothing is serving here to run release %d next to: apply it without a strategy first", v.number)
 		}
-		return activation{version: v, kind: "deploy"}, true, nil
+		return activation{version: v, kind: "deploy", named: conns.named}, true, nil
 	case cur.ReleaseID == v.releaseID:
+		changed := conns.differs(conns.stable)
 		if !cur.hasCandidate() {
-			return activation{}, false, nil
+			if !changed {
+				return activation{}, false, nil
+			}
+			if strategy.progressive() {
+				return activation{}, false, core.Errorf(core.ErrFailedPrecondition, "a binding change of release %d runs at once: apply it without a strategy", v.number)
+			}
+			return activation{version: v, kind: "rebind", named: conns.rebindOverrides(), changes: conns.changes()}, true, nil
+		}
+		if changed {
+			return activation{}, false, core.Errorf(core.ErrFailedPrecondition, "release %d runs next to a candidate: end or complete it before changing a binding", v.number)
 		}
 		// The stable version again: the candidate ends and the stable version keeps serving.
 		return activation{version: v, kind: "abort"}, true, nil
 	case !strategy.progressive():
-		return activation{version: v, kind: "deploy"}, true, nil
+		if cur.CandidateReleaseID == v.releaseID && conns.differs(conns.candidate) {
+			return activation{}, false, core.Errorf(core.ErrFailedPrecondition, "release %d keeps the connections it runs with as the candidate: make it stable first, then change a binding", v.number)
+		}
+		return activation{version: v, kind: "deploy", named: conns.named}, true, nil
+	}
+	if cur.CandidateReleaseID == v.releaseID {
+		if conns.differs(conns.candidate) {
+			return activation{}, false, core.Errorf(core.ErrFailedPrecondition, "release %d keeps the connections it runs with as the candidate", v.number)
+		}
+	} else if conns.differsFromCurrent() {
+		return activation{}, false, core.Errorf(core.ErrFailedPrecondition, "a new candidate is pinned with the current binding versions: name those, or deploy release %d at once", v.number)
 	}
 	if cur.CandidateReleaseID == v.releaseID && sameStrategy(cur.Strategy, cur.Paused, strategy, paused) {
 		return activation{}, false, nil
@@ -219,7 +260,58 @@ func planActivation(in ApplyRolloutInput, cur Active, exists bool, v versionRow)
 	if cur.CandidateReleaseID == v.releaseID && strategy.Type == StrategyCanary {
 		step = min(cur.CurrentStep, len(strategy.Steps)-1)
 	}
-	return activation{version: v, kind: strategy.kind(), candidate: true, strategy: strategy, paused: paused, step: step}, true, nil
+	return activation{version: v, kind: strategy.kind(), candidate: true, strategy: strategy, paused: paused, step: step, named: conns.named}, true, nil
+}
+
+// planConnections reads what the rollout names and what the current generation pins, in the apply's transaction.
+func planConnections(ctx context.Context, tx pgx.Tx, actor core.Actor, in ApplyRolloutInput, env envRow, cur Active, exists bool, v versionRow) (connectionPlan, error) {
+	var p connectionPlan
+	if len(in.Spec.Connections) == 0 {
+		return p, nil
+	}
+	var err error
+	if p.named, err = resolveNamed(ctx, tx, actor.AccountID, env, v, in.Spec.Connections); err != nil {
+		return p, err
+	}
+	if !exists || cur.State != "ACTIVE" {
+		return p, nil
+	}
+	if p.stable, _, err = readPins(ctx, tx, in.AgentID, env.id, cur.Generation, "stable"); err != nil {
+		return p, err
+	}
+	if cur.hasCandidate() {
+		if p.candidate, _, err = readPins(ctx, tx, in.AgentID, env.id, cur.Generation, "candidate"); err != nil {
+			return p, err
+		}
+	}
+	return p, nil
+}
+
+// refuseGatedRebind refuses named connections in a gated environment unless they are what the release named already
+// runs with there: a binding change there needs an approval, which is not built yet (issue 448, step two).
+func refuseGatedRebind(ctx context.Context, tx pgx.Tx, actor core.Actor, in ApplyRolloutInput, env envRow, cur Active, exists bool) error {
+	if len(in.Spec.Connections) == 0 {
+		return nil
+	}
+	refused := core.Errorf(core.ErrFailedPrecondition, "%s is gated: a binding change there needs an approval, which is not built yet; name only the connections it runs with", env.name)
+	if !exists || cur.State != "ACTIVE" {
+		return refused
+	}
+	v, err := loadVersion(ctx, tx, in.AgentID, *in.Spec.Version)
+	if err != nil {
+		return err
+	}
+	p, err := planConnections(ctx, tx, actor, in, env, cur, exists, v)
+	if err != nil {
+		return err
+	}
+	switch {
+	case v.releaseID == cur.ReleaseID && !p.differs(p.stable):
+		return nil
+	case cur.hasCandidate() && v.releaseID == cur.CandidateReleaseID && !p.differs(p.candidate):
+		return nil
+	}
+	return refused
 }
 
 // GetRollout returns the desired state of an agent in an environment with its status.
@@ -288,6 +380,20 @@ func readRollout(ctx context.Context, tx pgx.Tx, agentID string, env envRow) (Ro
 	default:
 		n := cur.VersionNumber
 		r.Spec.Version = &n
+	}
+	if cur.State == "ACTIVE" {
+		// The connections of the release Version names: what the slot it serves in pins.
+		slot := "stable"
+		if cur.hasCandidate() {
+			slot = "candidate"
+		}
+		_, pins, err := readPins(ctx, tx, agentID, env.id, cur.Generation, slot)
+		if err != nil {
+			return Rollout{}, err
+		}
+		for _, p := range pins {
+			r.Spec.Connections = append(r.Spec.Connections, RolloutConnection{Server: p.server, BindingVersion: p.bindingVersion, Scope: p.scope})
+		}
 	}
 	r.Status = RolloutStatus{
 		State: cur.State, Digest: cur.Digest, CurrentVersion: cur.VersionNumber,

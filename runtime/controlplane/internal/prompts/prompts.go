@@ -347,6 +347,9 @@ func (s *Service) ListVersions(ctx context.Context, actor core.Actor, id string,
 
 // Create stores a prompt with its first version.
 func (s *Service) Create(ctx context.Context, actor core.Actor, in Spec) (Saved, error) {
+	if err := core.CheckNameIsNoID(in.Name); err != nil {
+		return Saved{}, err
+	}
 	spec := in.normalize()
 	warnings, err := spec.checkContract(nil)
 	if err != nil {
@@ -431,6 +434,9 @@ func insertVersion(ctx context.Context, tx pgx.Tx, actor core.Actor, promptID st
 // one and does not move the version, as a rename of a model does not; a spec that states what is stored already stores
 // nothing (and writes no audit or outbox event), so a retry is safe.
 func (s *Service) Update(ctx context.Context, actor core.Actor, id string, in Spec, opts ...Option) (Saved, error) {
+	if err := core.CheckNameIsNoID(in.Name); err != nil {
+		return Saved{}, err
+	}
 	o := optionsOf(opts)
 	var saved Saved
 	err := core.InTx(ctx, s.pool, actor, core.PermPromptsManage, func(ctx context.Context, tx pgx.Tx) error {

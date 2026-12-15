@@ -255,6 +255,10 @@ func runNew(env Env, dir string, args []string) error {
 	if target == "" || len(filepath.SplitList(target)) != 1 {
 		return clikit.Usagef("name the chain the new migration belongs to: engine, control or data (or --dir DIR with one directory)")
 	}
+	// An invalid name is a usage mistake (exit 2); what Create still returns is a failure to write the file (exit 1).
+	if err := migrate.CheckName(rest[0]); err != nil {
+		return clikit.Usage(err)
+	}
 	path, err := migrate.Create(target, rest[0], env.Now())
 	if err != nil {
 		return err
