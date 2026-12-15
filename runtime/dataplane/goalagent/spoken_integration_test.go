@@ -7,6 +7,7 @@ package goalagent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -125,5 +126,57 @@ func TestASpokenNoIsRecorded(t *testing.T) {
 	}
 	if toldRefused(narr) {
 		t.Error("a spoken no was told that nothing was approved")
+	}
+}
+
+// A refused spoken yes leaves the turn undecided, so a question that could not be told goes with the refusal: the narrator is given both,
+// the reply tells both, and the question is marked told by this turn.
+func TestARefusedSpokenYesCarriesAnUntoldQuestion(t *testing.T) {
+	w := approvalWaiting(t)
+	runID, _, err := engine.Submit(t.Context(), w.app, engine.Request{
+		AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_q", Text: "book a table", Origin: engine.Origin{Subject: "par_owner"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.admin.ExecContext(t.Context(), `
+		INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, task_key, request, payload, asked, expires_at, untold_since)
+		VALUES ('wait_q', 'acct_1', 'conv_b', $1, 'INPUT', 'ask', 'book a table', '{"ask":[{"field":"party_size","description":"how many people"}]}', 1,
+		        now() + interval '1 hour', now())`, runID); err != nil {
+		t.Fatal(err)
+	}
+	narr := scenarios.NewScriptedNarrator()
+	turnOut, err := spokenAgent(w, narr).Reply(t.Context(), turn(message(t, "yes", protocol.ModalityVoice)))
+	if err != nil {
+		t.Fatalf("Reply: %v", err)
+	}
+	if n := w.decisions(t, engine.DecisionApprove); n != 0 {
+		t.Errorf("%d approvals were recorded for a spoken yes", n)
+	}
+	both := false
+	for _, req := range narr.Requests() {
+		kinds := map[string]bool{}
+		for _, f := range req.Facts {
+			kinds[f.Kind] = true
+		}
+		both = both || (kinds[narrator.KindSpokenYesRefused] && kinds[narrator.KindPlanNeedsInput])
+	}
+	if !both {
+		t.Error("the narrator was not given the refusal and the untold question in one call")
+	}
+	if turnOut.Silent || len(turnOut.Parts) == 0 {
+		t.Fatalf("the person is not told: %+v", turnOut)
+	}
+	text, _ := json.Marshal(turnOut.Parts)
+	if !strings.Contains(string(text), "Nothing was approved") || !strings.Contains(string(text), "question is still open") {
+		t.Errorf("the reply does not tell both the refusal and the question: %s", text)
+	}
+	var state string
+	if err := w.admin.QueryRowContext(t.Context(),
+		`SELECT (untold_since IS NOT NULL)::text || ':' || coalesce(untold_trigger, '') FROM robotelos_engine_waits WHERE wait_id = 'wait_q'`).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "false:evt_turn" {
+		t.Errorf("the question's marks are %s, want told by evt_turn", state)
 	}
 }
