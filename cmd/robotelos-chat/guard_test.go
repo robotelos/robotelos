@@ -186,6 +186,8 @@ func TestLookalikeAndOddHostsAreRefused(t *testing.T) {
 		{"ws", "ws://[::]:1"},
 		{"grpc", "0.0.0.0:1"},
 		{"grpc", "localhost.:1"},
+		{"grpc", "localhost:"},
+		{"grpc", "localhost:80a"},
 	} {
 		if err := checkTarget(c.transport, c.target); err == nil {
 			t.Errorf("%s %s was allowed", c.transport, c.target)
