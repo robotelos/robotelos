@@ -7,6 +7,7 @@ Instructions for coding agents working in this repository. Human-facing setup an
 - Run `git status`. Preserve changes you did not make. Do not assume the branch or remote state.
 - Read `docs/README.md` (the index of all documents with their status) and `docs/architecture/README.md` (glossary and status convention). Implement from documents with status `IMPLEMENTED` or `TARGET` and from Accepted ADRs, not from older material.
 - Current work: `docs/architecture/README.md`, section "Current work"; for the agent platform (strategies `goal_task` and `react`) start at `docs/architecture/robotelos-agent/README.md`. Execution model: `docs/adr/0002-engine-owned-progression-and-operation-ledger.md`. Product invariants: `docs/PRD.md`.
+- Requirements and the reasons behind decisions are also kept in the requirements wiki, the repository robotelos/robotelos-arc, published at https://arc.robotelos.dev. Its pages are drafts, not accepted requirements. When a wiki page differs from an Accepted ADR or from the code here, the ADR or the code wins; raise the difference as an issue in robotelos-arc.
 - `features/durable-substrate-slice.md` describes an earlier scaffold. Verify its claims against the code and do not extend it ahead of the protocol slice.
 - Keep each change to the smallest demonstrable vertical slice. Do not add planner, Goal Manager, Behavior Tree or multi-agent features unless the task asks for them.
 
