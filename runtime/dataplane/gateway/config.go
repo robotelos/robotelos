@@ -31,7 +31,7 @@ import (
 // RequiredSchemaVersion is the newest migration the gateway needs. It refuses to
 // start on an older schema and says to run the migration command. A test keeps
 // it equal to the newest file in db/migrations and db/control/migrations.
-const RequiredSchemaVersion = "20261211161035"
+const RequiredSchemaVersion = "20261214120000"
 
 // Config configures the gateway. LoadConfig reads it at startup.
 type Config struct {
@@ -92,6 +92,10 @@ type Config struct {
 	// ShutdownTimeout is how long a stop signal waits for requests in flight before
 	// the listeners are closed. Default 30 s.
 	ShutdownTimeout time.Duration
+	// ShutdownClose is the one deadline of all closes after the drain. Default 10 s, at least 100 ms.
+	ShutdownClose time.Duration
+	// GracePeriod is the pod's terminationGracePeriodSeconds; drain, close, telemetry flush and a margin must fit it.
+	GracePeriod time.Duration
 	// PublicURL and PublicGRPCAddr are how clients reach this gateway from outside
 	// (behind a proxy); they fill the discovery document. Both optional.
 	PublicURL, PublicGRPCAddr string
@@ -106,8 +110,9 @@ type Config struct {
 	DiagAddr        string
 	DiagAllowRemote bool
 	// Inspect switches on GET /v1/inspect/conversations/{id} on the public listener: counts of what
-	// a conversation set in motion (goals, runs, reminders, questions, commands), for the account of
-	// the bearer token and nothing else. It is off unless the operator asks for it, for a staging or
+	// a conversation set in motion (goals, runs, reminders, questions, commands), for a participant
+	// of the bearer token's account who has joined the conversation, and 404 for anyone else. It is
+	// off unless the operator asks for it, for a staging or
 	// a synthetic account that an end-to-end suite checks.
 	Inspect bool
 	// A2A serves the public agents of the account behind the bearer token on /a2a/v1/agents/... (A2A 1.0,
@@ -146,12 +151,23 @@ const (
 
 // LoadConfig resolves gateway settings from an optional YAML file and the environment.
 func LoadConfig(getenv func(string) string) (Config, error) {
-	return serviceconfig.LoadFile("ROBOTELOS_GATEWAY_CONFIG_FILE", "ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig, "ROBOCOP_GATEWAY_")
+	return serviceconfig.LoadFile("ROBOTELOS_GATEWAY_CONFIG_FILE", "ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig)
 }
 
 // loadConfig parses and validates the effective gateway and model settings.
 func loadConfig(getenv func(string) string) (Config, error) {
 	var problems []string
+	// ADR 0047, decision 4: the old names have no alias. One still set stops the start and names
+	// the new one; its value is never repeated.
+	for _, rename := range [...]struct{ old, renamed string }{
+		{"ROBOCOP_SSE_OWNER", "ROBOTELOS_SSE_OWNER"},
+		{"ROBOCOP_SSE_PEER_DOMAIN", "ROBOTELOS_SSE_PEER_DOMAIN"},
+		{"ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES", "ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES"},
+	} {
+		if getenv(rename.old) != "" {
+			problems = append(problems, rename.old+" was renamed to "+rename.renamed+"; set "+rename.renamed+" and remove "+rename.old)
+		}
+	}
 	str := func(key, def string) string {
 		if v := getenv(key); v != "" {
 			return v
@@ -229,8 +245,8 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		DataDatabaseURL:   getenv("ROBOTELOS_GATEWAY_DATA_URL"),
 		HTTPAddr:          str("ROBOTELOS_GATEWAY_HTTP_ADDR", ":8787"),
 		GRPCAddr:          str("ROBOTELOS_GATEWAY_GRPC_ADDR", ":8788"),
-		SSEOwner:          getenv("ROBOCOP_SSE_OWNER"),
-		SSEPeerDomain:     getenv("ROBOCOP_SSE_PEER_DOMAIN"),
+		SSEOwner:          getenv("ROBOTELOS_SSE_OWNER"),
+		SSEPeerDomain:     getenv("ROBOTELOS_SSE_PEER_DOMAIN"),
 		TokensFile:        getenv("ROBOTELOS_GATEWAY_TOKENS_FILE"),
 		JWTSecretFile:     getenv("ROBOTELOS_GATEWAY_JWT_SECRET_FILE"),
 		JWTJWKSURL:        getenv("ROBOTELOS_GATEWAY_JWT_JWKS_URL"),
@@ -279,11 +295,11 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	}
 	cfg.MaxConnectionsPerPrincipal = limit("ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL")
 	cfg.MaxSubscriptionsPerConnection = limit("ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION")
-	if v := strings.TrimSpace(getenv("ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES")); v != "" {
+	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES")); v != "" {
 		if strings.EqualFold(v, "off") {
 			cfg.ProcessQueueBytes = -1
 		} else if n, err := strconv.Atoi(v); err != nil || n < 0 {
-			problems = append(problems, "ROBOCOP_GATEWAY_PROCESS_QUEUE_BYTES must be a non-negative whole number or off")
+			problems = append(problems, "ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES must be a non-negative whole number or off")
 		} else {
 			cfg.ProcessQueueBytes = n
 		}
@@ -394,6 +410,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	if hasJWT && (cfg.JWTIssuer == "" || cfg.JWTAudience == "") {
 		problems = append(problems, "ROBOTELOS_GATEWAY_JWT_ISSUER and ROBOTELOS_GATEWAY_JWT_AUDIENCE are required with JWT authentication")
 	}
+	problems = loadShutdown(getenv, &cfg, problems)
 	if len(problems) > 0 {
 		return Config{}, errors.New("gateway configuration: " + strings.Join(problems, "; "))
 	}

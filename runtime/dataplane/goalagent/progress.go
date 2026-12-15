@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -37,6 +38,14 @@ type ProgressEmitter struct {
 	Log     *slog.Logger
 
 	wg sync.WaitGroup
+
+	// Stop never takes mu: a line holds mu across its send, and a send can hang. admit guards only the refuse flag and
+	// the start of a line. stopCtx is the parent of every line's context; Stop cancels it when its bound expires.
+	admit     sync.Mutex
+	refuse    atomic.Bool
+	stopOnce  sync.Once
+	stopCtx   context.Context
+	stopLines context.CancelFunc
 
 	mu     sync.Mutex
 	seq    uint64
@@ -71,9 +80,17 @@ func (p *ProgressEmitter) Invoke(ctx context.Context, c engine.Call) (json.RawMe
 	if timeout <= 0 {
 		timeout = 20 * time.Second
 	}
+	// admit is held only while the line is started, never across its send: Stop sees every line that started before it.
+	p.admit.Lock()
+	defer p.admit.Unlock()
+	if p.refuse.Load() {
+		return json.RawMessage(`{"skipped":"stopping"}`), nil
+	}
 	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	unlink := context.AfterFunc(p.parent(), cancel)
 	id := p.register(in.ConversationID, cancel)
 	p.wg.Go(func() {
+		defer unlink()
 		defer p.unregister(in.ConversationID, id)
 		if err := p.emit(gctx, in, id); err != nil {
 			p.log().Warn("progress: line dropped", "conversation", in.ConversationID, "key", in.FrameKey, "error", err)
@@ -159,6 +176,40 @@ func (p *ProgressEmitter) Lookup(context.Context, engine.Call) (json.RawMessage,
 // Wait blocks until the lines in flight are written or dropped. A process that is shutting
 // down calls it; tests use it.
 func (p *ProgressEmitter) Wait() { p.wg.Wait() }
+
+// Stop is called once by a process that is shutting down, after its work loop has ended and before its bus closes. From
+// then on no new line is started. It waits up to bound for the lines in flight; when the bound expires it cancels them all
+// and returns at once without waiting any further: a line stuck in its send is left behind and costs only itself. It
+// reports whether every line ended within the bound. It never takes mu, which a line holds while it sends.
+func (p *ProgressEmitter) Stop(bound time.Duration) bool {
+	if p == nil {
+		return true
+	}
+	p.admit.Lock()
+	p.refuse.Store(true)
+	p.admit.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.wg.Wait()
+	}()
+	t := time.NewTimer(bound)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+		p.parent()
+		p.stopLines()
+		return false
+	}
+}
+
+// parent is the context every line's context is tied to; Stop cancels it when it gives up.
+func (p *ProgressEmitter) parent() context.Context {
+	p.stopOnce.Do(func() { p.stopCtx, p.stopLines = context.WithCancel(context.Background()) })
+	return p.stopCtx
+}
 
 func (p *ProgressEmitter) log() *slog.Logger {
 	if p.Log != nil {

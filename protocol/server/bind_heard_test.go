@@ -183,7 +183,7 @@ func (r *bindRefusalRig) waitFor(cond func(store.Reader) bool) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		ok := false
-		if err := r.st.View(context.Background(), r.conv, func(rd store.Reader) error { ok = cond(rd); return nil }); err != nil {
+		if err := r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error { ok = cond(rd); return nil }); err != nil {
 			r.t.Fatal(err)
 		}
 		if ok {
@@ -212,7 +212,7 @@ func (r *bindRefusalRig) waitReplies() {
 func (r *bindRefusalRig) obligation() protocol.ObligationContent {
 	r.t.Helper()
 	var oc protocol.ObligationContent
-	_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error {
+	_ = r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
 		se, _ := rd.Latest(protocol.TypeObligation, r.obl)
 		return json.Unmarshal(se.Event.Content, &oc)
 	})
@@ -294,7 +294,7 @@ func TestASpokenAnswerThatIsRefusedIsLoggedAndCountedOnceAfterTheCommit(t *testi
 func TestAChoiceWithoutAQuestionRefusesASpokenAnswerAndTakesATypedOne(t *testing.T) {
 	r := newBindRefusalRig(t)
 	// Rewrite the choice as one raised before #199: the same version, no question_event_id.
-	err := r.st.Update(context.Background(), r.conv, func(tx store.Tx) error {
+	err := r.st.Update(store.AsSystem(context.Background()), r.conv, func(tx store.Tx) error {
 		cur, _ := tx.Latest(protocol.TypeObligation, r.obl)
 		var oc protocol.ObligationContent
 		if err := json.Unmarshal(cur.Event.Content, &oc); err != nil {
@@ -342,7 +342,7 @@ func TestAChoiceWithoutAQuestionRefusesASpokenAnswerAndTakesATypedOne(t *testing
 func TestABoundSpokenAnswerIsNotCountedAsRefused(t *testing.T) {
 	r := newBindRefusalRig(t)
 	var question string
-	_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error {
+	_ = r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
 		question = r.obligationIn(rd).QuestionEventID
 		return nil
 	})
@@ -375,7 +375,7 @@ func (r *bindRefusalRig) applyEarly(build func(rd store.Reader, msgs []protocol.
 	var applied bool
 	var refusal *bindRefusal
 	var before, after uint64
-	err := r.st.Update(context.Background(), r.conv, func(tx store.Tx) error {
+	err := r.st.Update(store.AsSystem(context.Background()), r.conv, func(tx store.Tx) error {
 		msgs := tx.Messages(^uint64(0))
 		before = uint64(len(tx.Messages(^uint64(0)))) + uint64(len(tx.HeardMarkersOf(msgs[0].EventID)))
 		turn := build(tx, msgs)
@@ -414,7 +414,7 @@ func TestAnAnswerEffectThatIsNotAboutTheTriggeringMessageAppliesNothing(t *testi
 
 func TestAMessageThatIsNotInTheJournalWasNotHeardBefore(t *testing.T) {
 	r := newBindRefusalRig(t)
-	err := r.st.View(context.Background(), r.conv, func(rd store.Reader) error {
+	err := r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
 		if heardBefore(rd, "evt_question", protocol.Event{EventID: "evt_missing", Sender: testPrincipal.ID}) {
 			t.Error("a trigger message that is not in the journal cannot have a marker before it")
 		}

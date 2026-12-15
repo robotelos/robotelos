@@ -46,7 +46,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 			"tol-exact": "0", "tol-false-work": "0", "tol-missed-work": "0", "tol-unusable": "0",
 		},
 		"narrator": {"data": "runtime/internal/evalkit/testdata/narrator.json"},
-		"planner":  {"data": "runtime/internal/evalkit/testdata/planner.json"},
+		"planner":  {"data": "runtime/internal/evalkit/testdata/planner.json", "report": ""},
 		"chooser":  {"data": "runtime/internal/evalkit/testdata/chooser.json"},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {

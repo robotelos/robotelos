@@ -87,7 +87,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	// The run acts for the principal that sent the message that triggered it.
 	origin.Subject = last.Sender
-	open, err := engine.OpenInput(ctx, a.DB, account, last.ConversationID)
+	open, err := engine.OpenInput(ctx, a.DB, account, last.ConversationID, last.Sender)
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for an open question: %w", err)
 	}
@@ -370,7 +370,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		case err == nil:
 			a.waitState(ctx, "resolved")
 			facts = append(facts, workAccepted("w1"))
-		case errors.Is(err, engine.ErrWaitClosed):
+		case errors.Is(err, engine.ErrWaitClosed), errors.Is(err, engine.ErrNotYourWork):
+			// A question that is not the sender's (only its starter answers it) is, for them, no question: their words are their own request.
 			out.Work = true
 		default:
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: submit the answer: %w", err)
@@ -388,7 +389,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		req.LineageRoot = root
 		// Someone who asks for something else is not answering: the question lapses.
 		if open != nil && !out.Answer {
-			if err := engine.CancelWait(ctx, a.DB, account, open.ID); err != nil {
+			// Another member's question is not the sender's to put aside (ErrNotYourWork): it stays open.
+			if err := engine.CancelWait(ctx, a.DB, account, last.ConversationID, open.ID, last.Sender); err != nil && !errors.Is(err, engine.ErrNotYourWork) {
 				return protocol.AgentTurn{}, fmt.Errorf("goalagent: close the open question: %w", err)
 			}
 		}
@@ -516,7 +518,8 @@ func (a *Agent) log() *slog.Logger {
 }
 
 func (a *Agent) origin(ctx context.Context, conversationID string) (account string, origin engine.Origin, predecessor string, err error) {
-	err = a.Conversations.View(ctx, conversationID, func(r store.Reader) error {
+	// The origin is read before the account is known: it is the account.
+	err = a.Conversations.View(store.AsSystem(ctx), conversationID, func(r store.Reader) error {
 		ev, ok := r.Latest(protocol.TypeConversation, "")
 		if !ok {
 			return errors.New("the conversation has no conversation event")
@@ -595,9 +598,15 @@ func (a *Agent) cancel(ctx context.Context, req engine.Request, open *engine.Wai
 		count(ctx, a.instruments().stops, obs.KeyOutcome.String("nothing_running"))
 	}
 	if open != nil {
-		if err := engine.CancelWait(ctx, a.DB, req.AccountID, open.ID); err != nil {
+		// A question that another member was asked is not this person's to stop: for them nothing was asked.
+		switch err := engine.CancelWait(ctx, a.DB, req.AccountID, req.ConversationID, open.ID, req.Origin.Subject); {
+		case errors.Is(err, engine.ErrNotYourWork):
+			open = nil
+		case err != nil:
 			return nil, fmt.Errorf("goalagent: close the open question: %w", err)
 		}
+	}
+	if open != nil {
 		a.waitState(ctx, "cancelled")
 		if !stopped {
 			return []narrator.Fact{{ID: "c1", Kind: narrator.KindWorkCancelled, Data: map[string]any{"objective": open.Request, "effects": []any{}}}}, nil

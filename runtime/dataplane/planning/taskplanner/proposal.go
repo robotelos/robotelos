@@ -109,7 +109,11 @@ const (
 	CodeDuplicateStep Code = "DUPLICATE_STEP"
 	// CodeDuplicateEffect marks a step that makes the same booking as an earlier step: the same capability with the same input.
 	CodeDuplicateEffect Code = "DUPLICATE_EFFECT"
-	CodeUnknownCap      Code = "UNKNOWN_CAPABILITY"
+	// CodeChainedAlternative marks an action step that depends on another action step of the same capability, or of one with a purpose in
+	// common, with nothing passed between them and neither in a set of alternatives: a choice written as a sequence, which sends both. It
+	// goes back to the model once in a planning and only while a call is left (ChainedAlternatives); the path is the dependency.
+	CodeChainedAlternative Code = "CHAINED_ALTERNATIVE"
+	CodeUnknownCap         Code = "UNKNOWN_CAPABILITY"
 	// CodePrecondition marks a typed input the model did not give and that no capability of the catalog can produce for this step: the step
 	// cannot be planned (a gap of the catalog, or a value to ask for).
 	CodePrecondition Code = "PRECONDITION_UNMET"

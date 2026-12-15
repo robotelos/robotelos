@@ -220,3 +220,14 @@ Decided by the owner; the design is [design-delete-rollout.md](../architecture/d
 - A revoke takes no strategy, steps or pause. The version must be the stored stable one. In production a revoke is never a promotion. It does not cancel a pending promotion: if that promotion is approved later it applies a version and serves again (known gap, not solved here).
 - The verb over the field is `RevokeAgentRollout` (`POST .../rollout:revoke`), the CLI command `robotelos revoke rollout AGENT ENVIRONMENT [--generation N]`, the MCP tool `revoke_agent_rollout` and a Stop button in the UI. The old `RevokeDeployment` RPC and its route are removed (greenfield, no compatibility).
 - Status: the backend (field, apply rules, RPC) is built; the CLI verb, the MCP tool and the UI button are part of the same change.
+
+### 2026-12-13: a binding change rolls out on the same release (issue #448, step one; owner decision 2026-12-12)
+
+Amends decisions 2, 3 and 16. Built for dev and staging only.
+
+- **Decision 2.** `AgentRollout.spec.connections` names, per MCP server of the release, the binding version an environment uses (`server`, `bindingVersion`, `scope` = `environment` or `default`; the scope must be the binding that applies to the environment). Applying the same connections, or none, writes nothing. Naming another binding version for the release that serves writes exactly one new generation of the same release, a revision of kind `rebind`: the release tag and digest do not change. An older binding version may be named; that is how a binding is rolled back. A server not named keeps what its generation pins. A read-back (`GetAgentRollout`) holds what the generation pins for `spec.version`. Migration `20261213165949` counts `agent_rollouts.connections_revision` in the generation guard so that a rebind is a generation.
+- **Decision 3.** Not changed yet. A gated environment refuses connections that differ from what it runs (`FailedPrecondition`); approving a binding change in production is step two of issue #448.
+- **Decision 16.** A binding-only change runs at once: with a canary or blue/green strategy it is refused, and while a candidate runs a binding change of either release is refused. A new candidate may only name the binding versions it would be pinned with now. A canary between two bindings of one release is not built (the data plane keys by release id).
+- Rollback is unchanged: it picks another release, and a `rebind` revision restores its connections as the stable slot.
+- No data-plane runtime effect is claimed: the fleet snapshot carries the new connections, but the fleet's `Activate` drops them and the data plane reads none (see `docs/architecture/plan-binding-rollout.md`).
+- Surfaces: Platform API, CLI (`apply -f`, `get rollout` prints the pins) and a read-only row in the console. The MCP server has no rollout apply tool today; that gap is not closed here.

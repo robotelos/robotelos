@@ -204,11 +204,9 @@ func TestAReActStepRecordsItsTokensAndDigestAndNeverItsContent(t *testing.T) {
 		t.Fatal("the server failed")
 	}
 
-	for direction, want := range map[string]int64{"input": 3 * 17, "output": 3 * 4} {
-		if got := o.Count("robotelos.model.tokens", "robotelos.model.role", "react", "robotelos.model.provider", "ollama", "gen_ai.token.type", direction); got != want {
-			t.Errorf("%s tokens: %d, want %d", direction, got, want)
-		}
-	}
+	// Three successful steps are three values per direction; the failed fourth records none.
+	wantTokens(t, tokens(o, "react", "input"), "input", 3, 3*17)
+	wantTokens(t, tokens(o, "react", "output"), "output", 3, 3*4)
 	var d []string
 	for _, s := range o.SpansNamed("chat ") {
 		for _, kv := range s.Attributes() {
@@ -244,5 +242,26 @@ func TestReActRefusesUnmatchedRecordedResultsBeforeCallingProvider(t *testing.T)
 	}
 	if server.requestCount() != 0 {
 		t.Fatalf("invalid history reached the model %d times", server.requestCount())
+	}
+}
+
+// A direction that the provider states as zero is not recorded: the histogram holds no data point for
+// it, while the other direction is recorded.
+func TestADirectionOfZeroTokensIsNotRecorded(t *testing.T) {
+	o := obstest.New(t)
+	server := newToolServer(t, map[string]any{
+		"model": "react-test", "done": true, "done_reason": "stop", "prompt_eval_count": 9, "eval_count": 0,
+		"message": map[string]any{"role": "assistant", "content": "ok"},
+	})
+	m, err := models.Open(context.Background(), models.Config{OllamaURL: server.srv.URL, ReAct: models.Spec{Name: "react-test"}, Telemetry: o.Providers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RequestTools(context.Background(), models.ToolModelRequest{System: "s", Prompt: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	wantTokens(t, tokens(o, "react", "input"), "input", 1, 9)
+	if h := tokens(o, "react", "output"); h.Points != 0 {
+		t.Errorf("zero output tokens are not recorded: %+v", h)
 	}
 }

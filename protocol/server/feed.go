@@ -158,7 +158,7 @@ func (f *feed) run() {
 	var pos uint64
 	for attempt := 1; ; attempt++ {
 		var members map[string]bool
-		err := s.store.View(f.ctx, f.convID, func(r store.Reader) error {
+		err := s.store.View(store.AsSystem(f.ctx), f.convID, func(r store.Reader) error {
 			pos = r.Head()
 			members = make(map[string]bool)
 			for id, m := range r.Members() {
@@ -193,9 +193,9 @@ func (f *feed) run() {
 	failures := 0
 	for f.ctx.Err() == nil {
 		var batch []store.StoredEvent
-		err := s.store.Wait(f.ctx, f.convID, pos)
+		err := s.store.Wait(store.AsSystem(f.ctx), f.convID, pos)
 		if err == nil {
-			err = s.store.View(f.ctx, f.convID, func(r store.Reader) error {
+			err = s.store.View(store.AsSystem(f.ctx), f.convID, func(r store.Reader) error {
 				batch = r.Range(pos, feedFetch)
 				return nil
 			})

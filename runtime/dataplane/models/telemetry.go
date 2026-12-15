@@ -37,14 +37,21 @@ type callTelemetry struct {
 	tracer   trace.Tracer
 	calls    metric.Int64Counter     // robotelos.model.calls by role, provider, result and error type
 	duration metric.Float64Histogram // robotelos.model.duration by role and provider
-	tokens   metric.Int64Counter     // robotelos.model.tokens by role, provider and token type
+	tokens   metric.Int64Histogram   // gen_ai.client.token.usage by role, provider and token type
 }
+
+// tokenBuckets are the bucket bounds of gen_ai.client.token.usage, the powers of 4 from 1 to 67108864
+// that the GenAI semantic conventions advise.
+var tokenBuckets = []float64{1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864}
 
 func newCallTelemetry(p obs.Providers) *callTelemetry {
 	m := p.MeterOf(obs.ScopeModels)
 	calls, _ := m.Int64Counter("robotelos.model.calls", metric.WithDescription("Calls to a language model"), metric.WithUnit("{call}"))
 	d, _ := m.Float64Histogram("robotelos.model.duration", metric.WithDescription("Time of a call to a language model"), metric.WithUnit("s"))
-	tokens, _ := m.Int64Counter("robotelos.model.tokens", metric.WithDescription("Tokens of the calls to a language model, as the provider states them"), metric.WithUnit("{token}"))
+	// The GenAI histogram, with this project's bounded attribute names for role and provider instead of
+	// the convention's (docs/architecture/observability.md).
+	tokens, _ := m.Int64Histogram("gen_ai.client.token.usage", metric.WithDescription("Tokens of one call to a language model per direction, as the provider states them"),
+		metric.WithUnit("{token}"), metric.WithExplicitBucketBoundaries(tokenBuckets...))
 	return &callTelemetry{tracer: p.TracerOf(obs.ScopeModels), calls: calls, duration: d, tokens: tokens}
 }
 
@@ -79,7 +86,7 @@ func (c *callTelemetry) observe(ctx context.Context, role, provider, model, dige
 			if t.n > 0 {
 				used += t.n
 				span.SetAttributes(t.key.Int(t.n))
-				c.tokens.Add(ctx, int64(t.n), metric.WithAttributes(obs.KeyRole.String(role), obs.KeyProvider.String(provider), obs.KeyTokenType.String(t.kind)))
+				c.tokens.Record(ctx, int64(t.n), metric.WithAttributes(obs.KeyRole.String(role), obs.KeyProvider.String(provider), obs.KeyTokenType.String(t.kind)))
 			}
 		}
 	}

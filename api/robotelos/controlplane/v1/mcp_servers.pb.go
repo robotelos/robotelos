@@ -34,6 +34,7 @@ const (
 type McpServerSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Letters, digits, dots, underscores and hyphens, 1 to 64 characters, starting and ending with a letter or digit.
+	// A name shaped like an id (8-4-4-4-12 hex digits, any case) is refused: a reference of that shape is read as an id.
 	Name        string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Title       string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
@@ -2344,9 +2345,10 @@ var File_robotelos_controlplane_v1_mcp_servers_proto protoreflect.FileDescriptor
 
 const file_robotelos_controlplane_v1_mcp_servers_proto_rawDesc = "" +
 	"\n" +
-	"+robotelos/controlplane/v1/mcp_servers.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9e\x04\n" +
-	"\rMcpServerSpec\x12I\n" +
-	"\x04name\x18\x01 \x01(\tB5\xbaH2r0\x10\x01\x18@2*^[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?$R\x04name\x12\x1e\n" +
+	"+robotelos/controlplane/v1/mcp_servers.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc6\x05\n" +
+	"\rMcpServerSpec\x12\xf0\x01\n" +
+	"\x04name\x18\x01 \x01(\tB\xdb\x01\xbaH\xd7\x01\xba\x01\xa1\x01\n" +
+	"\rname.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a^!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')r0\x10\x01\x18@2*^[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?$R\x04name\x12\x1e\n" +
 	"\x05title\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xc8\x01R\x05title\x12*\n" +
 	"\vdescription\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xd0\x0fR\vdescription\x12;\n" +
 	"\ttransport\x18\x05 \x01(\tB\x1d\xbaH\x1ar\x18R\x00R\x0fstreamable_httpR\x03sseR\ttransport\x12?\n" +
