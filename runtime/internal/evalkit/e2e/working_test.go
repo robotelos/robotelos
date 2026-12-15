@@ -93,7 +93,7 @@ func (a *lateAgent) answerLater(t *testing.T, conversation string) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		a.answers++
-		err := a.store.Update(t.Context(), conversation, func(tx store.Tx) error {
+		err := a.store.Update(store.AsSystem(t.Context()), conversation, func(tx store.Tx) error {
 			var ack protocol.Event
 			for _, m := range tx.Messages(tx.Head()) {
 				if bytes.Contains(m.Content, []byte("Which day?")) {

@@ -54,6 +54,10 @@ spec:
             {{- with .Values.engine.passLimit }}
             - {name: ROBOTELOS_ENGINE_PASS_LIMIT, value: {{ . | quote }}}
             {{- end }}
+            # The shutdown bounds and the grace period they must fit; the engine checks the budget at start.
+            - {name: ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT, value: {{ required "shutdown.progressTimeout must be set (a Go duration such as 10s)" .Values.shutdown.progressTimeout | quote }}}
+            - {name: ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT, value: {{ required "shutdown.closeTimeout must be set (a Go duration such as 10s)" .Values.shutdown.closeTimeout | quote }}}
+            - {name: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS, value: {{ required "terminationGracePeriodSeconds must be set" .Values.terminationGracePeriodSeconds | quote }}}
             {{- if .Values.profiling.enabled }}
             # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
             - {name: ROBOTELOS_ENGINE_DIAG_ADDR, value: "127.0.0.1:6060"}

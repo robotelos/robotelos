@@ -54,6 +54,7 @@ func TestAStoppedRunHasAFixedSentenceForEveryReasonThatSaysNoMoreThanItShould(t 
 		StopBookingUnknown:   {"no booking", "did not"},
 		StopBookingAmbiguous: {"more than one booking", "did not"},
 		StopBookingChanged:   {"can no longer be cancelled", "not cancelled"},
+		StopHeldByOther:      {"came in between", "nothing was changed"},
 		StopUnmet:            {"did what was planned", "did not reach"},
 	} {
 		text, ok := StoppedFallback(stopped(reason)[1])
@@ -148,5 +149,37 @@ func TestARefusedCancellationIsSaidOnItsStoppedFact(t *testing.T) {
 	n := &Narrator{Model: &model{answers: []any{say}}}
 	if _, err := n.Compose(context.Background(), Input{Facts: facts}); err != nil {
 		t.Errorf("a refused cancellation on its fact: %v", err)
+	}
+}
+
+// A step refused because another request came in between and relies on the same thing (design-cancel-with-approval.md, 3.7) is told in
+// neutral words: nothing was changed and something came in between. No id, no name of the step, no offer and no new question.
+func TestAStepHeldByAnotherRequestIsToldNeutrally(t *testing.T) {
+	f := stopped(StopHeldByOther)[1]
+	text, ok := StoppedFallback(f)
+	if !ok {
+		t.Fatal("a step held by another request must have a sentence")
+	}
+	lower := strings.ToLower(text)
+	for _, w := range []string{"came in between", "nothing was changed"} {
+		if !strings.Contains(lower, w) {
+			t.Errorf("%q should say %q", text, w)
+		}
+	}
+	for _, bad := range []string{"cancel", "book", "reservation", "try again", "again", "?", "let me know", "went wrong"} {
+		if strings.Contains(lower, bad) {
+			t.Errorf("%q must not say %q", text, bad)
+		}
+	}
+	if len(Guard(text, f)) != 0 {
+		t.Errorf("the sentence shows an identifier: %q", text)
+	}
+}
+
+// With something already done, a step held by another request does not say that nothing was changed: it says what stays.
+func TestAStepHeldByAnotherRequestAfterAnEffectSaysWhatStays(t *testing.T) {
+	text, _ := StoppedFallback(stopped(StopHeldByOther, map[string]any{"what": "Sends a note"})[1])
+	if !strings.Contains(text, "already") || strings.Contains(strings.ToLower(text), "nothing was changed") {
+		t.Errorf("a held step after an effect: %q", text)
 	}
 }

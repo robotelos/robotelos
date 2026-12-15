@@ -66,7 +66,7 @@ func (r *heardRig) dial(p Principal) *client.Client {
 func (r *heardRig) participantOfKind(kind string) string {
 	r.t.Helper()
 	var id string
-	err := r.ms.View(context.Background(), r.conv, func(rd store.Reader) error {
+	err := r.ms.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
 		for pid, m := range rd.Members() {
 			if m.Kind == kind {
 				id = pid
@@ -84,7 +84,7 @@ func (r *heardRig) appendEvent(conv, typ, sender string, content any) protocol.E
 	r.t.Helper()
 	raw, _ := json.Marshal(content)
 	e := protocol.Event{EventID: protocol.NewID("evt"), ConversationID: conv, Type: typ, Sender: sender, CreatedAt: "2026-01-01T00:00:00Z", Content: raw}
-	if err := r.ms.Update(context.Background(), conv, func(tx store.Tx) error { _, err := tx.Append(sender, "x", []protocol.Event{e}); return err }); err != nil {
+	if err := r.ms.Update(store.AsSystem(context.Background()), conv, func(tx store.Tx) error { _, err := tx.Append(sender, "x", []protocol.Event{e}); return err }); err != nil {
 		r.t.Fatal(err)
 	}
 	return e
@@ -101,7 +101,7 @@ func (r *heardRig) addMember(id, kind, role, membership string) {
 	r.t.Helper()
 	e := protocol.Event{EventID: protocol.NewID("evt"), ConversationID: r.conv, Type: protocol.TypeParticipant, Sender: testPrincipal.ID, CreatedAt: "2026-01-01T00:00:00Z", StateKey: &id}
 	e.Content, _ = json.Marshal(protocol.ParticipantContent{Kind: kind, Role: role, Membership: membership, Verification: "authenticated"})
-	if err := r.ms.Update(context.Background(), r.conv, func(tx store.Tx) error { _, err := tx.Append(testPrincipal.ID, "x", []protocol.Event{e}); return err }); err != nil {
+	if err := r.ms.Update(store.AsSystem(context.Background()), r.conv, func(tx store.Tx) error { _, err := tx.Append(testPrincipal.ID, "x", []protocol.Event{e}); return err }); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -137,7 +137,7 @@ func (r *heardRig) markIn(c *client.Client, conv, commandID, target string, cont
 func (r *heardRig) head() uint64 {
 	r.t.Helper()
 	var h uint64
-	if err := r.ms.View(context.Background(), r.conv, func(rd store.Reader) error { h = rd.Head(); return nil }); err != nil {
+	if err := r.ms.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error { h = rd.Head(); return nil }); err != nil {
 		r.t.Fatal(err)
 	}
 	return h
@@ -147,7 +147,7 @@ func (r *heardRig) event(id string) store.StoredEvent {
 	r.t.Helper()
 	var st store.StoredEvent
 	var ok bool
-	if err := r.ms.View(context.Background(), r.conv, func(rd store.Reader) error { st, ok = rd.Event(id); return nil }); err != nil || !ok {
+	if err := r.ms.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error { st, ok = rd.Event(id); return nil }); err != nil || !ok {
 		r.t.Fatalf("event %s: %v %v", id, ok, err)
 	}
 	return st
@@ -156,7 +156,7 @@ func (r *heardRig) event(id string) store.StoredEvent {
 func (r *heardRig) markers(msg string) []store.StoredEvent {
 	r.t.Helper()
 	var out []store.StoredEvent
-	if err := r.ms.View(context.Background(), r.conv, func(rd store.Reader) error { out = rd.HeardMarkers(msg); return nil }); err != nil {
+	if err := r.ms.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error { out = rd.HeardMarkers(msg); return nil }); err != nil {
 		r.t.Fatal(err)
 	}
 	return out
@@ -262,7 +262,7 @@ func TestMarkHeardRefusals(t *testing.T) {
 	capMs := protocol.HeardTotalCapMs(heardMessageText)
 	stateEvent := func() string { // the id of the participant state event: exists, but is no message
 		var id string
-		_ = r.ms.View(context.Background(), r.conv, func(rd store.Reader) error {
+		_ = r.ms.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
 			st, _ := rd.Latest(protocol.TypeParticipant, testPrincipal.ID)
 			id = st.Event.EventID
 			return nil

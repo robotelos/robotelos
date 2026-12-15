@@ -153,6 +153,77 @@ func TestRolesWaitsAndCreatesALoginRoleThatCannotBypassRLS(t *testing.T) {
 	}
 }
 
+// The worker login joins robotelos_worker, which the migrations leave without BYPASSRLS (issue #446): the worker
+// reads queued turns of every account through the worker policies, not by bypassing row level security.
+func TestRolesCreatesAWorkerLoginThatReadsTurnsOfSeveralAccountsThroughThePolicies(t *testing.T) {
+	t.Chdir(t.TempDir())
+	vars := dbVars(t)
+	if out, err := runErr(t, vars); err != nil {
+		t.Fatalf("up = %q, %v", out, err)
+	}
+	login := randomLogin(t)
+	const password = "worker-pw"
+	vars["ROBOTELOS_ROLE_PASSWORD_"+strings.ToUpper(login)] = password
+	admin := pgtest.OpenDB(t, pgtest.BaseURL(t), 1)
+	t.Cleanup(func() { _, _ = admin.Exec(`DROP ROLE IF EXISTS ` + login) })
+
+	out, err := runErr(t, vars, "roles", "--wait", "5s", "--role", login+"=robotelos_worker")
+	if err != nil || !strings.Contains(out, "role "+login+" ready") {
+		t.Fatalf("roles with the worker group = %q, %v", out, err)
+	}
+
+	var groupBypass, loginBypass, super, member bool
+	if err := admin.QueryRow(`SELECT g.rolbypassrls, l.rolbypassrls, l.rolsuper, pg_has_role(l.rolname, 'robotelos_worker', 'member')
+		FROM pg_roles g, pg_roles l WHERE g.rolname = 'robotelos_worker' AND l.rolname = $1`, login).Scan(&groupBypass, &loginBypass, &super, &member); err != nil {
+		t.Fatal(err)
+	}
+	if groupBypass || loginBypass || super || !member {
+		t.Fatalf("group bypassrls=%v, login bypassrls=%v super=%v member=%v", groupBypass, loginBypass, super, member)
+	}
+
+	// Queued turns of two accounts, written as the table owner.
+	owner := pgtest.OpenDB(t, vars["ROBOTELOS_DATABASE_URL"], 1)
+	for _, s := range []string{
+		`INSERT INTO robotelos_conversations (conversation_id, account_id) VALUES ('ca1', 'acct_1'), ('cb1', 'acct_2')`,
+		`INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to)
+		 VALUES ('ta1', 'acct_1', 'ca1', 'reply', 'par_agent', 'mock', 'ea1', 1), ('tb1', 'acct_2', 'cb1', 'reply', 'par_agent', 'mock', 'eb1', 1)`,
+	} {
+		if _, err := owner.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The login connects with its password and reads both accounts' turns, as itself and after SET ROLE.
+	u, err := neturl.Parse(vars["ROBOTELOS_DATABASE_URL"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = neturl.UserPassword(login, password)
+	worker := pgtest.OpenDB(t, u.String(), 1)
+	ctx := context.Background()
+	conn, err := worker.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	for _, stmt := range []string{"", "SET ROLE robotelos_worker"} {
+		if stmt != "" {
+			if _, err := conn.ExecContext(ctx, stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var n int
+		var bypass bool
+		if err := conn.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM robotelos_agent_turns WHERE account_id IN ('acct_1', 'acct_2')),
+			(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)`).Scan(&n, &bypass); err != nil {
+			t.Fatalf("%q: %v", stmt, err)
+		}
+		if n != 2 || bypass {
+			t.Fatalf("%q: the worker counts %d turns (bypassrls %v), want 2 turns of two accounts through the policies", stmt, n, bypass)
+		}
+	}
+}
+
 func randomLogin(t *testing.T) string {
 	t.Helper()
 	var b [5]byte

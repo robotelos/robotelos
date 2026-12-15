@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -271,6 +272,11 @@ func (c *Coordinator) Snapshot(ctx context.Context, fleetID string) (Snapshot, e
 		if it.Candidate != nil {
 			it.Candidate.Connections = pinned[it.Key()+"/candidate"]
 		}
+		// The effective revision of each slot is computed before the digest. An item whose revision cannot be computed
+		// is sent without one and logged; it never fails the snapshot of the whole fleet (ADR 0049).
+		if err := it.SetEffectiveRevisions(); err != nil {
+			slog.WarnContext(ctx, "an item is sent without an effective revision", "fleet", fleetID, "key", it.Key(), "error", err)
+		}
 	}
 	prow, err := tx.Query(ctx, `SELECT id::text, name, generation, digest, state, replicas_min, replicas_max, profile, placement FROM runtime_pool_intents ORDER BY name`)
 	if err != nil {
@@ -384,14 +390,16 @@ func reportStatusTx(ctx context.Context, tx pgx.Tx, fleetID string, reports []St
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO agent_rollout_observations (account_id, agent_id, environment_id, fleet_id, observed_generation, observed_release_digest, phase, message, reported_at,
-				observed_candidate_digest, observed_candidate_percent)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $10)
+				observed_candidate_digest, observed_candidate_percent, observed_effective_revision, observed_candidate_effective_revision)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $10, $11, $12)
 			ON CONFLICT (account_id, agent_id, environment_id, fleet_id) DO UPDATE SET
 				observed_generation = EXCLUDED.observed_generation, observed_release_digest = EXCLUDED.observed_release_digest,
 				phase = EXCLUDED.phase, message = EXCLUDED.message, reported_at = now(),
-				observed_candidate_digest = EXCLUDED.observed_candidate_digest, observed_candidate_percent = EXCLUDED.observed_candidate_percent
+				observed_candidate_digest = EXCLUDED.observed_candidate_digest, observed_candidate_percent = EXCLUDED.observed_candidate_percent,
+				observed_effective_revision = EXCLUDED.observed_effective_revision, observed_candidate_effective_revision = EXCLUDED.observed_candidate_effective_revision
 			WHERE agent_rollout_observations.observed_generation <= EXCLUDED.observed_generation`,
-			r.AccountID, r.AgentID, envID, fleetID, r.Generation, r.Digest, r.Phase, r.Message, r.CandidateDigest, r.CandidatePercent); err != nil {
+			r.AccountID, r.AgentID, envID, fleetID, r.Generation, r.Digest, r.Phase, r.Message, r.CandidateDigest, r.CandidatePercent,
+			r.EffectiveRevision, r.CandidateEffectiveRevision); err != nil {
 			if core.PgCode(err) == "23514" {
 				return core.Errorf(core.ErrInvalid, "unknown phase %q", r.Phase)
 			}

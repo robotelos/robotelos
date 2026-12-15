@@ -209,7 +209,7 @@ func (s *Server) acknowledge(ctx context.Context, spec AgentSpec, t *store.Turn,
 	if len(turn.Parts) == 0 {
 		return
 	}
-	if err := s.store.Update(ctx, t.ConversationID, func(tx store.Tx) error {
+	if err := s.store.Update(store.AsSystem(ctx), t.ConversationID, func(tx store.Tx) error {
 		_, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{Parts: turn.Parts}, cause)
 		return cerr
 	}); err != nil {

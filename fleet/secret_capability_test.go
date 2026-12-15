@@ -21,6 +21,8 @@ type revocationCoordinator struct {
 	fleetv1.UnimplementedFleetSyncServer
 	mu      sync.Mutex
 	capable []bool
+	// revisions records supports_effective_revisions of each request.
+	revisions []bool
 }
 
 func revocationSnapshot() fleet.Snapshot {
@@ -49,6 +51,7 @@ func snapshotToProto(s fleet.Snapshot) *fleetv1.Snapshot {
 func (c *revocationCoordinator) GetSnapshot(_ context.Context, r *fleetv1.GetSnapshotRequest) (*fleetv1.Snapshot, error) {
 	c.mu.Lock()
 	c.capable = append(c.capable, r.GetSupportsSecretRevocations())
+	c.revisions = append(c.revisions, r.GetSupportsEffectiveRevisions())
 	c.mu.Unlock()
 	s := revocationSnapshot()
 	if !r.GetSupportsSecretRevocations() {
@@ -80,7 +83,11 @@ func TestTheGRPCClientAsksForRevocationsAndVerifiesTheSnapshot(t *testing.T) {
 	}
 	stub.mu.Lock()
 	capable := append([]bool(nil), stub.capable...)
+	revisions := append([]bool(nil), stub.revisions...)
 	stub.mu.Unlock()
+	if len(revisions) != 1 || !revisions[0] {
+		t.Fatalf("supports_effective_revisions = %v, want true", revisions)
+	}
 	if len(capable) != 1 || !capable[0] {
 		t.Fatalf("supports_secret_revocations = %v, want true", capable)
 	}

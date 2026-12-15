@@ -11,8 +11,8 @@
 // that request is aborted after the call was applied, so the client sees a transport error and no result. A repeat
 // under the same idempotency key (the _meta field IdempotencyKeyMeta), tool and input gets the stored first answer
 // without a second effect; Counts tells calls from effects. The state of the keys lives in each handler, in memory.
-// Known gap: package mcpclient classifies such a transport break after the connect as ErrRefused, which the
-// capability layer maps to FAILED rather than UNKNOWN; the tests here only assert an error without a result (robotelos/robotelos#405).
+// Package mcpclient classifies such a transport break after the call was sent as ErrOutcomeUnknown, which the
+// capability layer maps to UNKNOWN (robotelos/robotelos#405).
 //
 // EventFixtures decorates a Fixtures with events: after a number of applied calls of one tool (or when a test calls
 // Advance), a second tool answers with the event's fixture instead of its base answer, while the first tool keeps

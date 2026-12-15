@@ -28,6 +28,9 @@ func rolloutToProto(r deploy.Rollout) *controlplanev1.AgentRollout {
 	spec.Strategy = strategyToProto(r.Spec.Strategy)
 	spec.Paused = r.Spec.Paused
 	spec.Revoked = r.Spec.Revoked
+	for _, c := range r.Spec.Connections {
+		spec.Connections = append(spec.Connections, &controlplanev1.RolloutConnection{Server: c.Server, BindingVersion: int32(c.BindingVersion), Scope: c.Scope})
+	}
 	st := &controlplanev1.AgentRolloutStatus{
 		State: r.Status.State, Digest: r.Status.Digest, CurrentVersion: int32(r.Status.CurrentVersion), PreviousVersion: int32(r.Status.PreviousVersion),
 		ObservedGeneration: r.Status.ObservedGeneration, Phase: string(r.Status.Phase), Message: r.Status.Message, PendingPromotion: r.Status.PendingPromotion,
@@ -88,6 +91,9 @@ func (s *rolloutsServer) ApplyAgentRollout(ctx context.Context, r *controlplanev
 		return nil, toStatus(ctx, s.log, "ApplyAgentRollout", err)
 	}
 	in.Spec.Strategy, in.Spec.Paused, in.Spec.Revoked = strategy, r.GetSpec().GetPaused(), r.GetSpec().GetRevoked()
+	for _, c := range r.GetSpec().GetConnections() {
+		in.Spec.Connections = append(in.Spec.Connections, deploy.RolloutConnection{Server: c.GetServer(), BindingVersion: int(c.GetBindingVersion()), Scope: c.GetScope()})
+	}
 	out, err := s.svc.ApplyRollout(ctx, actor, in)
 	if err != nil {
 		return nil, toStatus(ctx, s.log, "ApplyAgentRollout", err)
