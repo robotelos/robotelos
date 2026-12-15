@@ -5,6 +5,7 @@ package mcpclient
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"testing"
 
@@ -17,10 +18,9 @@ func TestTheMockReadsTheKeyFromTheSameMetaField(t *testing.T) {
 	}
 }
 
-// A lost first answer is an error without a result, and the repeat under the same key returns the first answer
-// without a second effect. Which error class the lost answer gets is not pinned here: today a transport break after
-// the connect is classified as ErrRefused, which is a known gap (it is not an UNKNOWN outcome).
-func TestALostAnswerIsAnErrorAndTheRepeatUnderTheSameKeyReturnsTheFirstAnswer(t *testing.T) {
+// A lost first answer is an unknown outcome without a result, never a refusal: the tool ran. The repeat under the
+// same key returns the first answer without a second effect.
+func TestALostAnswerIsAnUnknownOutcomeAndTheRepeatUnderTheSameKeyReturnsTheFirstAnswer(t *testing.T) {
 	fixtures := mcpmock.NewMemoryFixtures()
 	if err := fixtures.Add("book_table", []byte(`{"party":2}`), mcpmock.Fixture{Behavior: mcpmock.LostAnswer, Text: "booked #1"}); err != nil {
 		t.Fatal(err)
@@ -38,6 +38,9 @@ func TestALostAnswerIsAnErrorAndTheRepeatUnderTheSameKeyReturnsTheFirstAnswer(t 
 	got, err := client.CallToolKeyed(ctx, target, "book_table", map[string]any{"party": 2}, "k-1")
 	if err == nil || got != (CallResult{}) {
 		t.Fatalf("first call = %+v, %v; want an error without a result", got, err)
+	}
+	if !errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, ErrRefused) {
+		t.Fatalf("first call = %v; want ErrOutcomeUnknown and not ErrRefused", err)
 	}
 	got, err = client.CallToolKeyed(ctx, target, "book_table", map[string]any{"party": 2}, "k-1")
 	if err != nil || got.IsError || got.Text != "booked #1" {

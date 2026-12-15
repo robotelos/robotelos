@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/metric"
@@ -220,10 +221,13 @@ type Listener struct {
 	SSEURL       string // http://host:port
 	GRPCAddr     string // host:port, empty if gRPC is off
 
-	srv       *server.Server
-	grpcGrace time.Duration
-	http      *http.Server
-	grpc      *grpc.Server
+	srv         *server.Server
+	grpcGrace   time.Duration
+	closeWait   time.Duration
+	http        *http.Server
+	grpc        *grpc.Server
+	stopOnce    sync.Once
+	grpcStopped chan struct{} // closed when the Stop that Close started has returned
 }
 
 func newHTTPServer(h http.Handler, cfg Config) *http.Server {
@@ -259,6 +263,8 @@ func Start(srv *server.Server, cfg Config) (*Listener, error) {
 		SSEURL:       fmt.Sprintf("http://%s", httpLis.Addr()),
 		srv:          srv,
 		grpcGrace:    2 * time.Second,
+		closeWait:    grpcCloseWait,
+		grpcStopped:  make(chan struct{}),
 		http:         newHTTPServer(handler, cfg),
 	}
 	if cfg.GRPCAddr != "" {
@@ -269,7 +275,7 @@ func Start(srv *server.Server, cfg Config) (*Listener, error) {
 		}
 		l.GRPCAddr = grpcLis.Addr().String()
 		_, grpcPort, _ = net.SplitHostPort(l.GRPCAddr)
-		l.grpc = grpc.NewServer(grpcbind.ServerOptions(srv)...)
+		l.grpc = grpc.NewServer(append(grpcbind.ServerOptions(srv), grpc.ConnectionTimeout(grpcConnectionTimeout))...)
 		gm, _ := telemetry.New(cfg.MeterProvider)
 		gauth := cfg.grpcAuth()
 		grpcbind.Register(l.grpc, srv, func(md metadata.MD) (server.Principal, bool) {
@@ -308,14 +314,25 @@ func (l *Listener) Shutdown(ctx context.Context) error {
 		// The streams ended with Drain; give gRPC a moment for the connections to
 		// wind down, then close them. A client that keeps its connection open must
 		// not hold the process.
+		// Stop is not waited for past ctx: it waits for connections still in their handshake, which a client can hold
+		// open; such a Stop is left behind in its goroutine.
 		grace := time.NewTimer(l.grpcGrace)
 		defer grace.Stop()
+		stopped := make(chan struct{})
+		forceStop := func() { go func() { l.grpc.Stop(); close(stopped) }() }
 		select {
 		case <-done:
 		case <-grace.C:
-			l.grpc.Stop()
+			forceStop()
+			select {
+			case <-stopped:
+			case <-ctx.Done():
+				if err == nil {
+					err = ctx.Err()
+				}
+			}
 		case <-ctx.Done():
-			l.grpc.Stop()
+			forceStop()
 			if err == nil {
 				err = ctx.Err()
 			}
@@ -327,14 +344,42 @@ func (l *Listener) Shutdown(ctx context.Context) error {
 	return err
 }
 
-// Close stops the listeners at once, ending open streams. It does not close
-// the server.Server.
+// Close stops the listeners at once, ending open streams, and returns within
+// about grpcCloseWait (100 ms). It does not close the server.Server.
+//
+// gRPC's Stop first waits for connections still in their handshake, which a
+// client can hold open, and only then closes the established ones. Close runs
+// Stop in the background and waits for it at most grpcCloseWait. With a hung
+// handshake, Stop is left behind: it finishes when the handshake times out
+// (grpcConnectionTimeout, 10 s) and then closes the established connections,
+// so open gRPC streams may outlive Close by up to the connection timeout. The
+// gateway drains its streams (Shutdown) before it calls Close, and a process
+// exit ends them anyway. Close does not wait for the stream handlers to return.
 func (l *Listener) Close() error {
-	if l.grpc != nil {
-		l.grpc.Stop()
+	err := l.http.Close()
+	if l.grpc == nil {
+		return err
 	}
-	return l.http.Close()
+	l.stopOnce.Do(func() {
+		go func() { l.grpc.Stop(); close(l.grpcStopped) }()
+	})
+	wait := time.NewTimer(l.closeWait)
+	defer wait.Stop()
+	select {
+	case <-l.grpcStopped:
+	case <-wait.C:
+	}
+	return err
 }
+
+// grpcCloseWait is how long Close waits for gRPC's Stop; well under the grace
+// Shutdown gives gRPC.
+const grpcCloseWait = 100 * time.Millisecond
+
+// grpcConnectionTimeout bounds a gRPC connection's handshake, so a Stop left
+// waiting for one ends; gRPC's default is 120 s. A variable only so a test can
+// shorten it before Start.
+var grpcConnectionTimeout = 10 * time.Second
 
 // discovery builds the document for one request.
 func discovery(cfg Config, r *http.Request, grpcPort string) protocol.Discovery {

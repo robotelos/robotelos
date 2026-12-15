@@ -93,6 +93,9 @@ func (s *Server) Serve(ctx context.Context, conn transport.Conn, p Principal) er
 		return errors.New("server: principal has no ID")
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	// Everything this connection does acts for the principal's account: the store reaches
+	// only conversations whose home account it is (ADR 0023 decision 4).
+	ctx = store.WithAccount(ctx, p.Account)
 	defer cancel()
 	tr := attr(telemetry.KeyTransport, transportOf(ctx))
 	id, ok := s.track(cancel)
@@ -564,7 +567,10 @@ func (se *session) subscribe(env protocol.Envelope) error {
 		}
 	}
 	s, convID := se.s, in.ConversationID
-	d, err := s.snaps.do(se.ctx, convID, func() (*snapRead, error) { return s.readSnap(s.ctx, convID) })
+	// The shared read is per account: a cohort of another account never shares it, and the
+	// read runs in the subscriber's account under the server's context.
+	key := snapKey{account: se.p.Account, conversation: convID}
+	d, err := s.snaps.do(se.ctx, key, func() (*snapRead, error) { return s.readSnap(store.WithAccount(s.ctx, se.p.Account), convID) })
 	if err != nil {
 		return se.reply(env.ID, nil, storeError(err))
 	}

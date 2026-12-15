@@ -43,6 +43,8 @@ type Gateway struct {
 	notifier *postgres.Listener
 	listener *serve.Listener
 	diag     *diag.Listener
+	// shutdownClose is the one deadline of all closes after the drain (ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT).
+	shutdownClose time.Duration
 }
 
 // Start connects to the database, checks that it is safe to run on, and starts
@@ -69,7 +71,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		_ = appDB.Close()
 		return nil, fmt.Errorf("worker database: %w", err)
 	}
-	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB}
+	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB, shutdownClose: cfg.ShutdownClose}
 	if cfg.DataDatabaseURL != "" {
 		// Fails closed, like the application database: a gateway told to serve released agents that cannot
 		// reach their data does not start.
@@ -235,19 +237,18 @@ func (g *Gateway) closePools() {
 }
 
 // Close stops the listeners, lets running agent turns stop (their leases expire
-// and another process continues them), and closes the database.
+// and another process continues them), and closes the database, in three ordered
+// groups under the one deadline of ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT (see
+// stop). A close that does not end in time is logged by name, left behind and
+// returned as an error. Parts that were never built are skipped.
 func (g *Gateway) Close() error {
-	var errs []error
-	if g.diag != nil {
-		errs = append(errs, g.diag.Close())
+	logger := g.logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
 	}
-	errs = append(errs, g.listener.Close())
-	g.server.Close()
-	_ = g.bus.Close()
-	errs = append(errs, g.store.Close())
-	g.notifier.Close()
-	g.closePools()
-	return errors.Join(errs...)
+	s, closeErrs := g.stop()
+	err := s.run(logger)
+	return errors.Join(err, closeErrs.join())
 }
 
 // Run starts the gateway and runs until ctx ends, then shuts down.
@@ -258,11 +259,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	}
 	<-ctx.Done()
 	logger.Info("gateway draining")
-	timeout := cfg.ShutdownTimeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	sctx, cancel := context.WithTimeout(context.Background(), timeout)
+	sctx, cancel := context.WithTimeout(context.Background(), effectiveDrain(cfg.ShutdownTimeout))
 	defer cancel()
 	return g.Shutdown(sctx)
 }
@@ -271,7 +268,10 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 // streams ended so clients reconnect elsewhere), waits for requests in flight
 // until ctx ends, then stops the workers and closes the database.
 func (g *Gateway) Shutdown(ctx context.Context) error {
-	err := g.listener.Shutdown(ctx)
+	var err error
+	if g.listener != nil {
+		err = g.listener.Shutdown(ctx)
+	}
 	return errors.Join(err, g.Close())
 }
 

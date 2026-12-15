@@ -93,7 +93,7 @@ func TestMessageToAnEndedSegmentIsAnsweredWithTheSuccessor(t *testing.T) {
 
 	conversation := func(conv string) protocol.ConversationContent {
 		var c protocol.ConversationContent
-		err := ms.View(context.Background(), conv, func(r store.Reader) error {
+		err := ms.View(store.AsSystem(context.Background()), conv, func(r store.Reader) error {
 			ev, ok := r.Latest(protocol.TypeConversation, "")
 			if !ok {
 				t.Fatalf("%s has no conversation event", conv)
@@ -113,7 +113,7 @@ func TestMessageToAnEndedSegmentIsAnsweredWithTheSuccessor(t *testing.T) {
 	}
 	var members map[string]store.Member
 	var head uint64
-	if err := ms.View(context.Background(), next, func(r store.Reader) error {
+	if err := ms.View(store.AsSystem(context.Background()), next, func(r store.Reader) error {
 		members, head = r.Members(), r.Head()
 		return nil
 	}); err != nil {

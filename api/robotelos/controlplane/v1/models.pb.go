@@ -33,7 +33,8 @@ const (
 // edits what it read. It carries no credential.
 type ModelSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// A name shaped like an id (8-4-4-4-12 hex digits, any case) is refused: a reference of that shape is read as an id.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// chat, embedding or image. Empty means chat, or the stored type on an update.
 	ModelType string `protobuf:"bytes,2,opt,name=model_type,json=modelType,proto3" json:"model_type,omitempty"`
 	// openai, azure, anthropic, google, aws, huggingface, cohere or ollama. Provider ollama is a local server and goes with auth strategy none.
@@ -998,9 +999,10 @@ var File_robotelos_controlplane_v1_models_proto protoreflect.FileDescriptor
 
 const file_robotelos_controlplane_v1_models_proto_rawDesc = "" +
 	"\n" +
-	"&robotelos/controlplane/v1/models.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd0\a\n" +
-	"\tModelSpec\x12*\n" +
-	"\x04name\x18\x01 \x01(\tB\x16\xbaH\x13r\x11\x10\x01\x18@2\v^\\S(.*\\S)?$R\x04name\x12>\n" +
+	"&robotelos/controlplane/v1/models.proto\x12\x19robotelos.controlplane.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf8\b\n" +
+	"\tModelSpec\x12\xd1\x01\n" +
+	"\x04name\x18\x01 \x01(\tB\xbc\x01\xbaH\xb8\x01\xba\x01\xa1\x01\n" +
+	"\rname.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a^!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')r\x11\x10\x01\x18@2\v^\\S(.*\\S)?$R\x04name\x12>\n" +
 	"\n" +
 	"model_type\x18\x02 \x01(\tB\x1f\xbaH\x1cr\x1aR\x00R\x04chatR\tembeddingR\x05imageR\tmodelType\x12e\n" +
 	"\bprovider\x18\x03 \x01(\tBI\xbaHFrDR\x06openaiR\x05azureR\tanthropicR\x06googleR\x03awsR\vhuggingfaceR\x06cohereR\x06ollamaR\bprovider\x12C\n" +

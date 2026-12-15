@@ -64,13 +64,19 @@ service Skills {
 
 // SkillSpec is what a caller states about a skill. Create and update take the same shape.
 message SkillSpec {
-  // Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen.
+  // Lower case letters, digits and single hyphens, 1 to 64 characters, not starting or ending with a hyphen. A name
+  // shaped like an id (8-4-4-4-12 hex digits, any case) is refused, because a reference of that shape is read as an id.
   string name = 1 [
     (buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"},
     (buf.validate.field).cel = {
       id: "name.no_double_hyphen"
       message: "must not contain two hyphens in a row"
       expression: "!this.contains('--')"
+    },
+    (buf.validate.field).cel = {
+      id: "name.not_uuid"
+      message: "must not look like an id (8-4-4-4-12 hex digits)"
+      expression: "!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')"
     }
   ];
   string description = 2 [(buf.validate.field).string.max_len = 2000];
