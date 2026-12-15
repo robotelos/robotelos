@@ -137,6 +137,9 @@ type ToolInput struct {
 	ReleaseDigest string          `json:"release_digest"`
 	Arguments     json.RawMessage `json:"arguments"`
 	CallID        string          `json:"call_id"`
+	// EffectiveRevision is the revision of the release and its connections the call was made under (ADR 0049). It is
+	// read when present and written only for an MCP tool call once the data plane stores revisions; empty is omitted.
+	EffectiveRevision string `json:"effective_revision,omitempty"`
 }
 
 // DecodeToolInput reads the input of a tool Operation and refuses any other field.

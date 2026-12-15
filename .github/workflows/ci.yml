@@ -563,12 +563,37 @@ jobs:
       upload-sarif: ${{ github.event.pull_request.head.repo.fork == false }}
       fail-on-vuln: true
 
+  # The documents that agents and people read as working context must name links and paths that exist
+  # (internal/architecture/docs_paths_test.go). Runs on every change, a documentation-only one included, so it has no
+  # `if` and does not wait for the changes job.
+  docs-paths:
+    name: documentation paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+      # A -run that matches nothing exits 0, so the step also checks that each test ran and passed.
+      - name: Links and paths in docs, AGENTS.md and skills resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests="TestDocsPathsResolve TestMarkdownLinkProblemsFixtures TestBacktickPathProblemsFixtures TestDocProblemNamesFileLineAndTarget TestDocsPathsCheckSelectsFiles TestDocTreeNeedsTheListAndTheDisk"
+          go test -count=1 -v -run "^($(echo ${tests} | tr ' ' '|'))\$" ./internal/architecture/... | tee out.txt
+          for t in ${tests}; do
+            grep -q "^--- PASS: ${t} " out.txt || { echo "${t} did not pass" >&2; exit 1; }
+          done
+
   # One result for the whole pipeline. A pull request is clean to merge when this job is green: it fails when any
   # required job failed or was cancelled, and accepts code-focused jobs skipped by the changes classifier.
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, chart-registry, dependency-review, osv-pr]
+    needs: [changes, web-e2e, generate, test, release-crossbuild, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, chart-registry, dependency-review, osv-pr, docs-paths]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -580,11 +605,12 @@ jobs:
         run: |
           echo "job results: ${NEEDS}"
           # Every job must have succeeded. Code-focused jobs may be skipped only when the changes job reported
-          # code=false. If the changes job itself failed, CODE is empty and no skip counts as expected.
+          # code=false. If the changes job itself failed, CODE is empty and no skip counts as expected. docs-paths
+          # always runs, so a skip of it never counts as expected.
           bad="$(echo "${NEEDS}" | jq -r --arg code "${CODE}" --arg event "${EVENT}" '
             to_entries
             | map(select((.value.result == "success"
-                          or (.key != "changes" and .value.result == "skipped" and $code == "false")
+                          or (.key != "changes" and .key != "docs-paths" and .value.result == "skipped" and $code == "false")
                           or (.key == "dependency-review" and .value.result == "skipped" and $event != "pull_request")
                           or (.key == "osv-pr" and .value.result == "skipped" and $event != "pull_request")) | not))
             | map(.key + ": " + .value.result)

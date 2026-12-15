@@ -28,7 +28,10 @@ func derive(t *testing.T, raw string) (Proposal, error) {
 }
 
 func TestADependencyOfTheModelReachesTheProposalAndTheOrderOfThePlan(t *testing.T) {
-	p, err := derive(t, twoSteps(`,"dependsOn":["table"]`))
+	// The reminder is written first: only the dependency can put the table before it.
+	p, err := derive(t, `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"both"},"steps":[
+	  {"key":"remind","capability":"reminder.create","input":{"text":"x","at":"2026-11-17T09:00:00"},"dependsOn":["table"]},
+	  {"key":"table","capability":"restaurant.book","input":{"party_size":2}}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,9 +58,9 @@ func TestADependencyOfTheModelReachesTheProposalAndTheOrderOfThePlan(t *testing.
 	for _, s := range plan.Steps {
 		order = append(order, s.Key)
 	}
-	// "remind" sorts before "table", so only the dependency can put the table first.
+	// "remind" is written first and sorts first by key, so only the dependency can put the table first.
 	if !reflect.DeepEqual(order, []string{"table", "remind"}) {
-		t.Errorf("the dependency decides the order, not the key: %v", order)
+		t.Errorf("the dependency decides the order, not the written order or the key: %v", order)
 	}
 }
 
