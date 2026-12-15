@@ -141,3 +141,30 @@ func TestTheServerAdvertisesSpokeBeforeEnd(t *testing.T) {
 		t.Fatalf("features %q, want %q", c.ServerFeatures(), protocol.FeatureHeardSpokeBeforeEnd)
 	}
 }
+
+// An unreadable first marker leaves no usable marker: a later valid one of the same sender does not stand in for it (fail closed).
+func TestAnUnreadableFirstMarkerIsNoMarker(t *testing.T) {
+	r := newHeardRig(t, memstore.New())
+	bad := protocol.Event{
+		EventID: protocol.NewID("evt"), ConversationID: r.conv, Type: protocol.TypeHeard, Sender: testPrincipal.ID,
+		CreatedAt: "2026-01-01T00:00:00Z", Content: json.RawMessage(`{"played_ms":"a lot"}`),
+		Relations: []protocol.Relation{{EventID: r.agentMsg.EventID, RelType: protocol.RelAnnotation}},
+	}
+	if err := r.ms.Update(store.AsSystem(context.Background()), r.conv, func(tx store.Tx) error {
+		_, err := tx.Append(testPrincipal.ID, "x", []protocol.Event{bad})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantAccepted(t, r.mark(r.owner, "m1", r.agentMsg.EventID, protocol.HeardContent{
+		PlayedMs: 1000, TotalMs: 3000, HeardText: heardMessageText, Method: protocol.HeardMethodEstimate, SpokeBeforeEnd: protocol.SpokeNo,
+	}))
+	if err := r.ms.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
+		if got, ok := firstHeardMarker(rd, r.agentMsg.EventID, testPrincipal.ID, rd.Head()+1); ok {
+			t.Errorf("first marker %+v, want none: the first one is unreadable", got)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

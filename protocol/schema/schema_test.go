@@ -146,3 +146,19 @@ func TestSpokeBeforeEndIsAClosedEnum(t *testing.T) {
 		t.Errorf("spoke_before_end enum %q, want %q", got, want)
 	}
 }
+
+// setEnum refuses a definition or property that is not there instead of writing an enum nobody reads.
+func TestSetEnumNeedsTheProperty(t *testing.T) {
+	defs := map[string]any{"Known": map[string]any{"properties": map[string]any{"field": map[string]any{"type": "string"}}}}
+	for _, c := range []struct{ name, field string }{{"Known", "other"}, {"Unknown", "field"}} {
+		if err := setEnum(defs, c.name, c.field, "a"); err == nil {
+			t.Errorf("setEnum(%s, %s) = nil, want an error", c.name, c.field)
+		}
+	}
+	if err := setEnum(defs, "Known", "field", "a", "b"); err != nil {
+		t.Fatalf("setEnum: %v", err)
+	}
+	if got := defs["Known"].(map[string]any)["properties"].(map[string]any)["field"].(map[string]any)["enum"]; !slices.Equal(got.([]any), []any{"a", "b"}) {
+		t.Errorf("enum %v", got)
+	}
+}

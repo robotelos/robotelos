@@ -67,6 +67,7 @@ func (s *Server) markHeard(_ context.Context, tx store.Tx, p Principal, cmd prot
 // firstHeardMarker returns the first robotelos.heard marker of sender for the message questionEventID committed before the sequence
 // before, and whether there is one. Of one sender's markers of one message the first is judged whole (ADR 0038 M14): a later one does
 // not change its spoke_before_end. A marker committed at or after before, for example after the person's answer, is not read.
+// An unreadable first marker means no usable marker: the later ones are not read either.
 //
 // No decision uses it yet: it is the foundation that the goal agent's check of a spoken yes (issue #522, PR 2) consumes; until then
 // only its tests call it.
@@ -77,7 +78,8 @@ func firstHeardMarker(r store.Reader, questionEventID, sender string, before uin
 		}
 		var hc protocol.HeardContent
 		if json.Unmarshal(m.Event.Content, &hc) != nil {
-			continue
+			// Fail closed: an unreadable first marker is no usable marker, and a later one does not stand in for it.
+			return protocol.HeardContent{}, false
 		}
 		return hc, true
 	}
