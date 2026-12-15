@@ -80,8 +80,8 @@ type Obligation struct {
 	// are set by OpenObligations.
 	RunID, Ref string
 	Asks       []taskplanner.Ask // what is still open: what was kept before is left out
-	// Responders are the people who may answer. Empty means any member of the conversation; the caller has checked
-	// membership already.
+	// Responders are the people who may answer: the principal that started the run. Empty (a run without a starter) means nobody
+	// may answer (ADR 0050, decisions 3 and 7).
 	Responders []string
 	ExpiresAt  time.Time
 	Resolved   bool
@@ -167,7 +167,7 @@ func (o Obligation) admits(a ObligationAnswer, now time.Time) error {
 		return fmt.Errorf("%w: version %d, the question is at %d", ErrObligationStale, a.Version, o.Version)
 	case !now.Before(o.ExpiresAt):
 		return ErrObligationExpired
-	case len(o.Responders) > 0 && !slices.Contains(o.Responders, a.Responder):
+	case a.Responder == "" || !slices.Contains(o.Responders, a.Responder):
 		return ErrWrongResponder
 	}
 	return nil

@@ -23,7 +23,7 @@ SELECT is(
 );
 SELECT is(
   (SELECT responders FROM robotelos_engine_waits WHERE wait_id = 'w0'), ARRAY[]::text[],
-  'no named responder means any member of the conversation'
+  'no named responder means nobody may answer (ADR 0050, decisions 3 and 7)'
 );
 SELECT throws_ok(
   $$ INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at)
