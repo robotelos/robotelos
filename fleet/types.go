@@ -87,6 +87,10 @@ type Item struct {
 	// AllowedSubject is the only subject the engine admits a call from: the owner of a personal agent, "par_" and the
 	// owner's user id. Empty for a team agent, which any caller the selector admits may run. Omitted when empty.
 	AllowedSubject string `json:"allowedSubject,omitempty"`
+	// EffectiveRevision identifies the stable release with the connections it reaches in this environment (ADR 0049).
+	// The agent recomputes it before it loads the item and refuses the item when it differs. Omitted when empty, so an
+	// item without it keeps the digest it had.
+	EffectiveRevision string `json:"effectiveRevision,omitempty"`
 }
 
 // Connection is one MCP server of a release as an environment reaches it. SecretRef is a reference into the
@@ -117,6 +121,8 @@ type Candidate struct {
 	Match string `json:"match,omitempty"`
 	// Connections of the candidate release (see Item.Connections).
 	Connections []Connection `json:"connections,omitempty"`
+	// EffectiveRevision of the candidate slot (see Item.EffectiveRevision).
+	EffectiveRevision string `json:"effectiveRevision,omitempty"`
 }
 
 // Key identifies an item across snapshots.
@@ -171,6 +177,27 @@ func (s Snapshot) WithoutSecretRevocations() Snapshot {
 	return s
 }
 
+// WithoutEffectiveRevisions returns the snapshot as an agent that does not verify effective revisions must receive it:
+// the revisions removed from every item and candidate, then the digest computed over what is left. The snapshot it is
+// called on is not changed.
+func (s Snapshot) WithoutEffectiveRevisions() Snapshot {
+	items := make([]Item, len(s.Items))
+	for i, it := range s.Items {
+		it.EffectiveRevision = ""
+		if it.Candidate != nil {
+			c := *it.Candidate
+			c.EffectiveRevision = ""
+			it.Candidate = &c
+		}
+		items[i] = it
+	}
+	if s.Items != nil {
+		s.Items = items
+	}
+	s.Digest = s.ComputeDigest()
+	return s
+}
+
 // ComputeDigest returns the content digest of the snapshot's items and pools, and of its secret revocations when
 // there are any. Without revocations the digest is exactly what it was before they existed.
 func (s Snapshot) ComputeDigest() string {
@@ -213,6 +240,10 @@ type StatusReport struct {
 	// and its share. Both are empty when it serves no candidate.
 	CandidateDigest  string `json:"candidateDigest,omitempty"`
 	CandidatePercent int    `json:"candidatePercent,omitempty"`
+	// EffectiveRevision and CandidateEffectiveRevision are the revisions the fleet's runtime confirmed it stored for the
+	// stable and the candidate slot; empty when it confirmed none.
+	EffectiveRevision          string `json:"effectiveRevision,omitempty"`
+	CandidateEffectiveRevision string `json:"candidateEffectiveRevision,omitempty"`
 }
 
 // PoolStatus is what a fleet observed about a shared runtime pool.

@@ -59,6 +59,9 @@ const (
 	// KindApprovalRequested asks for the person's yes before a step is sent:
 	// data {"objective", "what", "details"}.
 	KindApprovalRequested = "approval.requested"
+	// KindSpokenYesRefused says that the person's yes was not typed, so nothing was approved, and that a typed yes is needed
+	// (robotelos/robotelos#522). It carries no data: nothing of the approval and no words.
+	KindSpokenYesRefused = "approval.spoken_yes_refused"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -76,6 +79,9 @@ const (
 	StopBookingAmbiguous = "BOOKING_AMBIGUOUS"
 	// StopBookingChanged: the booking the person was asked about can no longer be cancelled as asked, so it was not cancelled.
 	StopBookingChanged = "BOOKING_CHANGED"
+	// StopHeldByOther: another request came in between and relies on the same thing, so the step was not done and nothing was changed
+	// (design-cancel-with-approval.md, 3.7).
+	StopHeldByOther = "HELD_BY_OTHER"
 	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
 	// person asked for.
 	StopChanged = "CHANGED"
@@ -110,6 +116,8 @@ const (
 	AssertWorkResumed     = "WORK_RESUMED"
 	AssertWorkLimit       = "WORK_LIMIT"
 	AssertWhichWork       = "WHICH_WORK"
+	// AssertSpokenYesRefused: the message says that nothing was approved, that a spoken yes cannot approve, and asks the person to type it.
+	AssertSpokenYesRefused = "SPOKEN_YES_REFUSED"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -184,6 +192,8 @@ var needs = map[string][]string{
 	AssertWorkResumed:     {KindWorkResumed},
 	AssertWorkLimit:       {KindWorkLimit},
 	AssertWhichWork:       {KindWhichWork},
+	// A refused spoken yes (robotelos/robotelos#522).
+	AssertSpokenYesRefused: {KindSpokenYesRefused},
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -191,7 +201,7 @@ var needs = map[string][]string{
 var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
-	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel,
+	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertSpokenYesRefused,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -261,6 +271,12 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it: more than one booking matches what you named." + done, true
 	case StopBookingChanged:
 		return "The booking you were asked about can no longer be cancelled as asked, so it was not cancelled." + done, true
+	case StopHeldByOther:
+		// Neutral words (design-cancel-with-approval.md, 3.7): what came in between is not named, and nothing is offered or asked again.
+		if done != "" {
+			return "Something came in between, so I did not do it." + done, true
+		}
+		return "Something came in between, so I did not do it and nothing was changed.", true
 	}
 	return "Something went wrong on my side and I had to stop." + done, true
 }
@@ -363,6 +379,9 @@ type HistoryItem struct {
 type Input struct {
 	Facts   []Fact
 	History []HistoryItem
+	// Require lists assertion kinds the message must make: a message without one of them is rejected and written again with the
+	// reason, and if it still lacks one, Compose fails. Each must be supported by the facts.
+	Require []string
 }
 
 // Request is everything the model sees. Render turns it into text for a provider.
@@ -413,8 +432,14 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	if len(in.Facts) == 0 {
 		return Message{}, fmt.Errorf("%w: no facts", ErrRejected)
 	}
-	if len(AllowedAsserts(in.Facts)) == 0 {
+	allowed := AllowedAsserts(in.Facts)
+	if len(allowed) == 0 {
 		return Message{}, fmt.Errorf("%w: the facts allow no kind of assertion", ErrRejected)
+	}
+	for _, kind := range in.Require {
+		if !slices.Contains(allowed, kind) {
+			return Message{}, fmt.Errorf("%w: the required assertion %s is not supported by the facts", ErrRejected, kind)
+		}
 	}
 	prompt := n.Prompt
 	if prompt.ID == "" {
@@ -452,6 +477,9 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 			continue
 		}
 		msg, err := Decode(raw, in.Facts)
+		if err == nil {
+			err = missing(msg, in.Require)
+		}
 		if err != nil {
 			last = err
 			req.Feedback = err.Error()
@@ -461,6 +489,16 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 		return msg, nil
 	}
 	return Message{}, last
+}
+
+// missing rejects a message that does not make every required assertion: what the person must be told is not left to the model.
+func missing(msg Message, require []string) error {
+	for _, kind := range require {
+		if !slices.ContainsFunc(msg.Asserts, func(a Assertion) bool { return a.Kind == kind }) {
+			return fmt.Errorf("%w: the message must say what the assertion %s stands for, and declare it", ErrRejected, kind)
+		}
+	}
+	return nil
 }
 
 // Decode parses a model answer strictly and verifies it against the facts.

@@ -58,8 +58,8 @@ func TestALinkOverHTTPAsksForRevocationsAndVerifiesTheSnapshot(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(queries) == 0 || queries[len(queries)-1] != "supports_secret_revocations=true" {
-		t.Fatalf("queries = %q, want the snapshot request to carry supports_secret_revocations=true", queries)
+	if len(queries) == 0 || queries[len(queries)-1] != "supports_effective_revisions=true&supports_secret_revocations=true" {
+		t.Fatalf("queries = %q, want the snapshot request to carry both capabilities", queries)
 	}
 	if len(got.SecretRevocations) != 1 || got.SecretRevocations[0].VersionID != "sv_1" {
 		t.Fatalf("revocations = %+v, want the one the coordinator sent", got.SecretRevocations)

@@ -135,7 +135,7 @@ All of FR-5 is Target ([ADR 0023][adr23]) unless stated.
 | Tenant and principal scope comes from authenticated context and is enforced in application authorization and PostgreSQL row-level security. | Implemented ([`rls-multitenancy.md`](../rls-multitenancy.md)). |
 | Recovery and replay never repeat a committed effect. A stale epoch cannot commit a decision. | Implemented ([ADR 0002][adr02]). |
 | Logs, traces and metrics correlate run, Operation and conversation without payloads, prompts, secrets or tenant names as metric attributes. | Implemented ([`observability.md`](../observability.md)). |
-| Tokens and model calls per goal are recorded. | Target; nothing counts tokens today. |
+| Tokens and model calls per goal are recorded. | Partly: tokens are counted per model call (2026-12-13, #464), not stored per goal. |
 | Provider and framework imports stay behind adapters; public types expose no provider SDK models. | Implemented. |
 | Reliability with small models is reported from measurement: success as pass^k with intervals, on a named model, machine and prompt version. | Partly: baselines for qwen3:8b exist in the ledger; the protocol and the model matrix are target ([`measurement-design.md`](../measurement-design.md)). |
 | Retention and erasure cover the engine's runs, Operations, goals and facts of a purged conversation. | OPEN, owner gate: not to be built now. A gap today ([ADR 0026][adr26] decision 5). The purge is asked for only by [ADR 0004][adr04], which is Proposed, and the standing rule is that data is not deleted. |

@@ -220,6 +220,10 @@ type Reader interface {
 	// reduction to the latest per sender. The bind rule (ADR 0038 M8) needs it, because a later
 	// marker with played_ms 0 must not hide an earlier one of the same sender. It costs the same.
 	HeardMarkersOf(messageEventID string) []StoredEvent
+	// HeardMarkersUpTo returns every robotelos.heard event with a sequence up to upTo, of every
+	// message and every sender, in sequence order, in one read. The relation is not checked: the
+	// caller finds the target. The model note of ADR 0038 A8 needs it. It costs what HeardMarkers costs.
+	HeardMarkersUpTo(upTo uint64) []StoredEvent
 	// Range returns up to limit events with a sequence greater than after, in order.
 	Range(after uint64, limit int) []StoredEvent
 	// State returns the newest event of every (type, state_key) slot, in sequence order.

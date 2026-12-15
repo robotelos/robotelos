@@ -10,7 +10,7 @@ The aim is to need less reasoning from the model, so that smaller, faster and ch
 
 ## 1. Principles of the order
 
-1. **Count first.** No token is recorded today and calls per goal are not measured. Nothing is judged on tokens or calls before PI-0 exists.
+1. **Count first.** Tokens are recorded per model call (since 2026-12-13, #464) but not per Operation or run, and calls per goal are not measured. Nothing is judged on tokens or calls before PI-0 exists.
 2. **Fix the one known planner defect before the baselines** (PI-1), because the baseline dataset needs cases of 4 to 6 steps, and those fail today for a reason that has nothing to do with the model.
 3. **Baselines before any other change**, with an A/A run first: without the spread of two identical runs no later difference can be judged.
 4. **Adopt items are small, test first, and independent** unless a dependency is named.

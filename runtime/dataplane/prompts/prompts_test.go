@@ -107,3 +107,30 @@ func TestTheNarratorPromptTellsAKeptValueIsNotAskedAgain(t *testing.T) {
 		}
 	}
 }
+
+// A step held back because another request came in between (design-cancel-with-approval.md, 3.7) has its own neutral words, and the
+// prompt version moved with them.
+func TestTheNarratorPromptTellsAStepHeldByAnotherRequest(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"HELD_BY_OTHER", "came in between", "nothing was changed"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 22 {
+		t.Errorf("the narrator prompt version is %q, want 22 or later", p.Version)
+	}
+}
+
+// A spoken yes approves nothing (robotelos/robotelos#522): the narrator is told what to say for it, and the prompt version moved with it.
+func TestTheNarratorPromptTellsASpokenYesApprovesNothing(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"approval.spoken_yes_refused", "SPOKEN_YES_REFUSED", "nothing was approved", "type"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 23 {
+		t.Errorf("the narrator prompt version is %q, want 23 or later", p.Version)
+	}
+}

@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -1230,6 +1231,19 @@ func (r *rw) HeardMarkersOf(messageEventID string) []store.StoredEvent {
 		}
 	}
 	return all
+}
+
+// HeardMarkersUpTo implements store.Reader: the query of HeardMarkersOf with a sequence bound and no
+// relation filter, so one statement reads the markers of every message. A bound above the largest
+// sequence PostgreSQL holds reads every marker.
+func (r *rw) HeardMarkersUpTo(upTo uint64) []store.StoredEvent {
+	bound := int64(math.MaxInt64)
+	if upTo < math.MaxInt64 {
+		bound = int64(upTo)
+	}
+	return r.events(`SELECT `+eventColumns+` FROM robotelos_conversation_events
+		WHERE conversation_id = $1 AND event_type = $2 AND seq <= $3 AND retention_class = $4 AND partition_month = $5::date
+		ORDER BY seq`, r.conv, protocol.TypeHeard, bound, r.place.class, r.place.month)
 }
 
 func (r *rw) Range(after uint64, limit int) []store.StoredEvent {

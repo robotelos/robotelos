@@ -61,10 +61,13 @@ type PlannerWant struct {
 	// Alternatives lists the sets the plan must have, each as the capabilities of its branches in
 	// the order they are tried, between bars ("restaurant.reserve|restaurant.reserve"). A plan has
 	// no others: a second choice nobody named is a fault.
-	Alternatives []string       `json:"alternatives,omitempty"`
-	Input        map[string]any `json:"input,omitempty"`
-	Dates        []string       `json:"dates,omitempty"`   // fields of Input that are dates or times
-	Missing      []string       `json:"missing,omitempty"` // "capability/field", for a question
+	Alternatives []string `json:"alternatives,omitempty"`
+	// AlternativesFirst is the value the first branch of the wanted set carries in the field that tells the branches apart (a day, a
+	// restaurant, a party size, a time). It shows the order of a set whose branches share one capability. Empty: not judged.
+	AlternativesFirst any            `json:"alternativesFirst,omitempty"`
+	Input             map[string]any `json:"input,omitempty"`
+	Dates             []string       `json:"dates,omitempty"`   // fields of Input that are dates or times
+	Missing           []string       `json:"missing,omitempty"` // "capability/field", for a question
 }
 
 // PlannerCase is one request to the planner, with the time and zone it is made in.
@@ -117,6 +120,9 @@ type PlannerRun struct {
 	PlanSeen         bool     `json:"plan_seen,omitempty"`
 	PlanAlternatives []string `json:"plan_alternatives,omitempty"`
 	Feedback         []string `json:"feedback,omitempty"`
+	// AlternativesFirst are, for every set of the plan (also the plan behind a question of its labels), the values of the first branch in
+	// the fields whose values differ between the branches. The grader of the sets reads them for a case with PlannerWant.AlternativesFirst.
+	AlternativesFirst []map[string]any `json:"alternatives_first,omitempty"`
 	// PlanSteps is how many steps the plan of PlanSeen had, branches of sets included. Capabilities
 	// lists each capability once, so two taxis look like one there. No grader reads it.
 	PlanSteps int `json:"plan_steps,omitempty"`
@@ -217,6 +223,9 @@ func PlannerGraders() []PlannerGrader {
 		plannerGrader{GraderAlternatives, when(bothPlan, func(c PlannerCase, r PlannerRun) Verdict {
 			want := sortedCopy(c.Want.Alternatives)
 			if slices.Equal(want, r.Alternatives) {
+				if !firstCarries(c.Want, r.AlternativesFirst) {
+					return fail(fmt.Sprintf("the first branch does not carry %v: %v", c.Want.AlternativesFirst, r.AlternativesFirst))
+				}
 				return pass()
 			}
 			var missing, extra []string
@@ -332,6 +341,48 @@ func shapeOf(p taskplanner.Proposal, done ...string) (capabilities, order, alter
 	slices.Sort(order)
 	slices.Sort(alternatives)
 	return capabilities, order, alternatives
+}
+
+// firstValues lists, for every set of a proposal, the values of its first branch in the fields whose values differ between the branches.
+func firstValues(p taskplanner.Proposal) []map[string]any {
+	inputs := map[string]map[string]any{}
+	for _, s := range p.Steps {
+		var in map[string]any
+		_ = json.Unmarshal(s.Input, &in)
+		inputs[s.Key] = in
+	}
+	var out []map[string]any
+	for _, a := range p.Alternatives {
+		first := map[string]any{}
+		if len(a.Branches) > 0 {
+			for field, v := range inputs[a.Branches[0]] {
+				for _, b := range a.Branches[1:] {
+					if w, ok := inputs[b][field]; !ok || !sameValue(v, w) {
+						first[field] = v
+						break
+					}
+				}
+			}
+		}
+		out = append(out, first)
+	}
+	return out
+}
+
+// firstCarries says whether the first branch of a set carries the value the case wants first, in a field that tells the branches apart. A
+// case that names no value is not judged.
+func firstCarries(want PlannerWant, first []map[string]any) bool {
+	if want.AlternativesFirst == nil {
+		return true
+	}
+	for _, set := range first {
+		for _, v := range set {
+			if sameValue(want.AlternativesFirst, v) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // compareInput checks the expected fields. With dates set it checks the fields the case lists
@@ -525,6 +576,7 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			step := d.Proposal.Steps[0]
 			run.Capability, run.Input = step.Capability, step.Input
 			run.Capabilities, run.Order, run.Alternatives = shapeOf(d.Proposal, kept...)
+			run.AlternativesFirst = firstValues(d.Proposal)
 			for _, s := range d.Proposal.Steps {
 				if slices.Contains(d.Revision.Added, s.Key) && !slices.Contains(run.Added, s.Capability) {
 					run.Added = append(run.Added, s.Capability)
@@ -544,6 +596,7 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			if len(d.Proposal.Steps) > 0 {
 				run.PlanSeen, run.PlanSteps = true, len(d.Proposal.Steps)
 				_, _, run.PlanAlternatives = shapeOf(d.Proposal, kept...)
+				run.AlternativesFirst = firstValues(d.Proposal)
 			}
 			for _, a := range d.Asks {
 				run.Missing = append(run.Missing, a.Capability+"/"+a.Field)

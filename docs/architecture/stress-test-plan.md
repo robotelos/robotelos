@@ -73,7 +73,7 @@ marked in the telemetry, judged by fixed queries against the stored baseline of 
 investigated, by an AI agent that reads Grafana through `mcp-grafana`. The report then names what moved, the evidence with trace
 links, a suspected cause and a proposed change; the developer decides, and a fix leaves a threshold or a call budget behind. Load
 on the agent path uses a fake model server with set latency, tokens and errors; a real model appears only in a small periodic run.
-The signals this needs are mostly missing today: token counts, calls and tokens per turn, a span per SQL statement, Go runtime
+The signals this needs are mostly missing today: calls and tokens per turn for calls made outside the process that runs the turn, a span per SQL statement, Go runtime
 metrics, and any dashboard file.
 
 **Order.** ST1 fuzz hygiene (S), ST2 gateway and parser fuzz (M), ST3 race, isolation and the control oracle (M), ST4 the run
@@ -842,13 +842,13 @@ Load on a platform that calls language models needs three layers, and each answe
 | Layer | The model is | Answers | Costs | Today |
 |---|---|---|---|---|
 | a | absent: `protocol/mockagent` | The capacity of the platform itself: delivery, store, gateway, Control API | nothing | Every load test and `robotelos-load` scenario |
-| b | a **fake model server** with set latency, token counts, errors and rate limits | The agent path under load: how many turns hold when a call takes two seconds, what a throttled or failing provider does to the queue, calls and tokens per turn at scale | nothing | Missing. `runtime/internal/models/modelstest` answers at once, states no tokens and needs a `*testing.T` |
+| b | a **fake model server** with set latency, token counts, errors and rate limits | The agent path under load: how many turns hold when a call takes two seconds, what a throttled or failing provider does to the queue, calls and tokens per turn at scale | nothing | Missing. `runtime/internal/models/modelstest` answers at once, states fixed token counts and needs a `*testing.T` |
 | c | real, in a small periodic run | Real latency, tokens and cost per turn, and a provider that drifts | money, so few runs | `robotelos-eval` and `models/live_planner_test.go` measure the quality of answers, not load |
 
 Load never runs against a real model: it costs, it hits the provider's limits, and it is not repeatable. And one common aim needs
 no load at all: **fewer model calls is a property of a path, and a scenario test can assert it.** One does already:
 `runtime/dataplane/goal_path_integration_test.go:51` requires one interpreter call, one planner call and at least two
-narrator calls. ST13 makes that a stated budget per scenario path, in calls now and in tokens once they are counted.
+narrator calls. ST13 makes that a stated budget per scenario path, in calls and in tokens (tokens are counted since 2026-12-13, #464).
 
 ### 8.7 The signals the loop needs, and what is missing
 
@@ -856,7 +856,7 @@ Read in the tree on 2026-11-26. Each row is a question a developer asks after a 
 
 | Question | Evidence | Today | Slice |
 |---|---|---|---|
-| Can a turn do with fewer model calls or tokens? | Calls and tokens per turn, by role | Totals only: `robotelos.model.calls` and `robotelos.model.duration` by role, provider and result (`runtime/dataplane/models/telemetry.go`). Model spans carry `gen_ai.operation.name` and `gen_ai.request.model`; no `gen_ai.usage.*` exists anywhere, and the client reads no token count from a response | ST12 |
+| Can a turn do with fewer model calls or tokens? | Calls and tokens per turn, by role | Totals only: `robotelos.model.calls` and `robotelos.model.duration` by role, provider and result (`runtime/dataplane/models/telemetry.go`). Model spans carry `gen_ai.operation.name` and `gen_ai.request.model`; no `gen_ai.usage.*` exists anywhere, and the client reads no token count from a response (2026-12-13: now read and recorded per call, `gen_ai.usage.*` and `gen_ai.client.token.usage`, #464) | ST12 |
 | Would a cache help? | The same input asked again, seen by a digest of the request on the span, never by its content. A keyed digest, so it cannot confirm a guess of the text | Nothing | ST12 |
 | Would goroutines help? | Independent waits that run one after another: sibling spans of one turn that do not overlap although neither needs the other's result | Spans for request, command, store operation, turn and model call. No span per SQL statement | ST12, query in ST15 |
 | Is the database the cost? | Statements per turn, one statement repeated within a trace, slow statements, waits for the pool and for locks | `robotelos.store.*` spans, `robotelos.store.operation.duration`, `robotelos.store.lock.wait`, `db.client.connection.wait_time`. No pgx query tracing | ST12 |
@@ -1515,7 +1515,7 @@ result page; `docs/development/concurrent-worktrees.md`, which `docs/README.md` 
   `gen_ai` attributes, no content), that no `gen_ai.usage` and no token field is read anywhere in `runtime/dataplane/models`, that
   no pgx tracer is set, the line on runtime metrics in `observability.md`, the `latest` tag in two places, `modelstest` (answers
   at once, no token fields, takes a `*testing.T`), the call counts asserted in `goal_path_integration_test.go`, and with `gh`
-  that pull requests 72, 73 and 74 are open.
+  that pull requests 72, 73 and 74 are open. (2026-12-13: token counts are now read and recorded, and `modelstest` states them, #464.)
 - Not verified for those sections: every Grafana, `mcp-grafana`, OpenTelemetry and licence fact of 8.9 (handed over, pages not
   opened by me); the token field names of the providers' answers; whether the model client streams; that Grafana's proxy gives
   Tempo and TraceQL the way the telemetry test uses it for Prometheus; whether log lines hold content; how well an AI agent finds

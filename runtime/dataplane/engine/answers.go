@@ -168,13 +168,15 @@ func (o *Obligation) readPayload(payload string) error {
 		Given     map[string]keptValue `json:"given"`
 		// Parts are the halves of a date-and-time field kept before the field was complete (dayparts.go). Such a field is still asked.
 		Parts map[string]partValue `json:"parts"`
+		// Superseded are the messages whose kept values were corrected (replace.go).
+		Superseded []string `json:"superseded"`
 	}
 	if err := json.Unmarshal([]byte(payload), &p); err != nil {
 		return fmt.Errorf("engine: the asks of %s cannot be read: %w", o.ID, err)
 	}
 	o.Asks, o.Zone, o.Days, o.Schema, o.OtherDays = p.Ask, p.Zone, p.Days, p.Schema, p.OtherDays
 	// The stored asks stay whole (partial.go): what is still open is computed here.
-	o.asked, o.kept, o.parts = p.Ask, p.Given, p.Parts
+	o.asked, o.kept, o.parts, o.superseded = p.Ask, p.Given, p.Parts, p.Superseded
 	if len(p.Given) > 0 {
 		o.Asks = slices.DeleteFunc(slices.Clone(p.Ask), func(a taskplanner.Ask) bool {
 			_, given := p.Given[a.Field]
