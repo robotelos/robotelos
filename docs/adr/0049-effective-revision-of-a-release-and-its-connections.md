@@ -57,7 +57,9 @@ the pair. A conversation pinned to a release must later call exactly the connect
    clears a stamp the write leaves unchanged, so a return to the old epoch cannot revive it. `conversation_releases`
    carries the revision of a pin. `effective_revision_marks` holds, insert only, the first usable revision of each agent and
    environment; a trigger on `serving_releases` sets it, and only the release writer may read it. That mark is what
-   owner decision 2 rests on.
+   owner decision 2 rests on. The release writer may also insert a mark directly, and nothing checks that the document of
+   that revision names the agent and environment of the mark. This fails closed: a wrong mark only makes the fleet refuse
+   items without a revision for that agent and environment.
 
 ## Consequences
 
