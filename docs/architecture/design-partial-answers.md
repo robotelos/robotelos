@@ -8,7 +8,7 @@ A question can ask for several fields, for example a table booking asks `date` a
 
 ## 2. What it does
 
-- A valid value from a partial answer is kept on the open INPUT question (`given`, per field: the value as spoken, the time it was said, the message that carried it). Only fields still missing are asked again. A kept value stays and is not overwritten by a later message.
+- A valid value from a partial answer is kept on the open INPUT question (`given`, per field: the value as spoken, the time it was said, the message that carried it). Only fields still missing are asked again. A kept value changes only when a later message names its field (issue 44, `design-vague-and-not-that-part.md` V1): the new value replaces it at once after the same check as a first value (`engine.KeepPart` with `Replace`); a value that fails the check replaces nothing, the old value stays and the refusal with its reason is in the `plan.needs_input` fact (the narrator wording that tells the person is not built yet).
 - The stored `ask` is not shortened. What is open is the `ask` minus `given`, computed when it is read. An engine from before this change reads the full `ask` and refuses a partial answer instead of booking a placeholder, so a rolling deploy is safe. Deploy the engine first: until then a partly answered question stays refused.
 - Each value is checked on its own. A value that is not valid is not kept and stays asked; the answer reports which fields were kept.
 - The question keeps its expiry and its responder. A partial answer from someone else is ignored. The question version goes up with each kept value. A late answer built on an older version is refused as stale.
@@ -19,12 +19,12 @@ A question can ask for several fields, for example a table booking asks `date` a
 
 ## 3. Where it is used
 
-Only the goal agent calls `engine.KeepPartial` (`runtime/dataplane/goalagent/obligations.go`). The Control API, CLI and UI get the behaviour through the server. MCP has no path to this answer.
+Only the goal agent calls `engine.KeepPart` (`KeepPartial` is its older form, called by tests) (`runtime/dataplane/goalagent/obligations.go`). The Control API, CLI and UI get the behaviour through the server. MCP has no path to this answer.
 
 ## 4. What is not covered
 
 - Reminders: day, then time of one `local-date-time` field. That is one field, not two.
-- A kept value cannot be corrected, and the narrator is not told what was kept.
+- A kept value can be corrected since issue 44 (V1); the interpreter is still told only the open fields, so a correction is taken only when the model names a kept field on its own.
 - A full answer and a partial answer that commit at the same moment: the full one is refused as stale and is not asked again; the question stays open until it lapses. Nothing is booked wrongly.
 - A replan that replaces the question loses the kept values.
 

@@ -7,9 +7,9 @@
 #
 # CI runs the coverage tests in SHARDS parallel jobs (ci.yml, job coverage-tests) instead of one: the tests of all
 # packages add up to more than an hour of CPU time, and one runner took up to 53 minutes. Each package named in
-# ALONE gets a shard of its own, in order, starting with shard 1 (runtime/internal/scenarios alone takes about
-# 16 minutes); the other packages are dealt round-robin over the remaining shards, so the split is stable and
-# needs no timings. Every package is in exactly one shard (scripts/coverage-shard_test.sh).
+# ALONE gets a shard of its own, in order, starting with shard 1 (runtime/internal/scenarios, the slowest
+# package, runs alone); the other packages are dealt round-robin over the remaining shards, so the split is
+# stable and needs no timings. Every package is in exactly one shard (scripts/coverage-shard_test.sh).
 set -euo pipefail
 
 if [ "$#" -lt 2 ]; then

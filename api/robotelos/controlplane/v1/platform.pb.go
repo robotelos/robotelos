@@ -5918,13 +5918,14 @@ func (x *RuntimePool) GetInSync() bool {
 }
 
 type PutRuntimePoolRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FleetId       string                 `protobuf:"bytes,1,opt,name=fleet_id,json=fleetId,proto3" json:"fleet_id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Profile       *structpb.Struct       `protobuf:"bytes,3,opt,name=profile,proto3" json:"profile,omitempty"`
-	ReplicasMin   int32                  `protobuf:"varint,4,opt,name=replicas_min,json=replicasMin,proto3" json:"replicas_min,omitempty"`
-	ReplicasMax   int32                  `protobuf:"varint,5,opt,name=replicas_max,json=replicasMax,proto3" json:"replicas_max,omitempty"`
-	Placement     *structpb.Struct       `protobuf:"bytes,6,opt,name=placement,proto3" json:"placement,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	FleetId string                 `protobuf:"bytes,1,opt,name=fleet_id,json=fleetId,proto3" json:"fleet_id,omitempty"`
+	// The fleet service keeps the character rule; a name shaped like an id (8-4-4-4-12 hex digits) is refused here too.
+	Name          string           `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Profile       *structpb.Struct `protobuf:"bytes,3,opt,name=profile,proto3" json:"profile,omitempty"`
+	ReplicasMin   int32            `protobuf:"varint,4,opt,name=replicas_min,json=replicasMin,proto3" json:"replicas_min,omitempty"`
+	ReplicasMax   int32            `protobuf:"varint,5,opt,name=replicas_max,json=replicasMax,proto3" json:"replicas_max,omitempty"`
+	Placement     *structpb.Struct `protobuf:"bytes,6,opt,name=placement,proto3" json:"placement,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6749,10 +6750,11 @@ const file_robotelos_controlplane_v1_platform_proto_rawDesc = "" +
 	" \x01(\v2\x17.google.protobuf.StructR\tplacement\x12/\n" +
 	"\x13observed_generation\x18\v \x01(\x03R\x12observedGeneration\x12%\n" +
 	"\x0eready_replicas\x18\f \x01(\x05R\rreadyReplicas\x12\x17\n" +
-	"\ain_sync\x18\r \x01(\bR\x06inSync\"\xf6\x01\n" +
+	"\ain_sync\x18\r \x01(\bR\x06inSync\"\xa3\x03\n" +
 	"\x15PutRuntimePoolRequest\x12\x19\n" +
-	"\bfleet_id\x18\x01 \x01(\tR\afleetId\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x121\n" +
+	"\bfleet_id\x18\x01 \x01(\tR\afleetId\x12\xbe\x01\n" +
+	"\x04name\x18\x02 \x01(\tB\xa9\x01\xbaH\xa5\x01\xba\x01\xa1\x01\n" +
+	"\rname.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a^!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')R\x04name\x121\n" +
 	"\aprofile\x18\x03 \x01(\v2\x17.google.protobuf.StructR\aprofile\x12!\n" +
 	"\freplicas_min\x18\x04 \x01(\x05R\vreplicasMin\x12!\n" +
 	"\freplicas_max\x18\x05 \x01(\x05R\vreplicasMax\x125\n" +

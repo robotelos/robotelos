@@ -144,10 +144,9 @@ func (w *world) stopReport() string {
 }
 
 // B3 and B4, control. Measures: the four-step proposal of the base request with nothing refused. Pinned: the scripted semantic-v1
-// proposal of four steps is admitted (MaxSteps 16, not MaxPlanSteps 3); the steps that wait only for the table are sent by key, so the
-// reminder first, then the taxi back, then the taxi there, not in the written order. No issue yet (follow-up): a decision on the order of independent steps flips
-// the order.
-func TestLongPlansPinFourStepProposalRunsByKeyAndNotInWrittenOrder(t *testing.T) {
+// proposal of four steps is admitted (MaxSteps 16, not MaxPlanSteps 3); the steps that wait only for the table are sent in the written
+// order: the taxi there, the reminder, the taxi back (issue 495; before it they were sent by key, the taxi there last).
+func TestLongPlansPinFourStepProposalRunsInWrittenOrder(t *testing.T) {
 	w, e := eveningWorld(t, "")
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	conv, err := w.client.Start(w.ctx, "concierge", "Evening")
@@ -158,7 +157,7 @@ func TestLongPlansPinFourStepProposalRunsByKeyAndNotInWrittenOrder(t *testing.T)
 		t.Fatal(err)
 	}
 	w.achieved()
-	if got, want := e.order(), []string{"table", "reminder", "taxi_back", "taxi_there"}; !slices.Equal(got, want) {
+	if got, want := e.order(), []string{"table", "taxi_there", "reminder", "taxi_back"}; !slices.Equal(got, want) {
 		t.Errorf("sent in the order %v, want %v", got, want)
 	}
 	if got, want := w.operations(), "reminder:SUCCEEDED,table:SUCCEEDED,taxi_back:SUCCEEDED,taxi_there:SUCCEEDED"; got != want {
@@ -166,8 +165,8 @@ func TestLongPlansPinFourStepProposalRunsByKeyAndNotInWrittenOrder(t *testing.T)
 	}
 }
 
-// B4. Measures: a refusal injected at each of the four steps in turn, in the order they are sent (table, reminder, taxi back, taxi
-// there). Pinned: the refused step and everything before it exist as operations; every later step has no operation at all, although the
+// B4. Measures: a refusal injected at each of the four steps in turn, in the order they are sent (table, taxi there, reminder, taxi
+// back: the written order). Pinned: the refused step and everything before it exist as operations; every later step has no operation at all, although the
 // reminder and the taxis depend only on the table. The run stops with the reason REFUSED. Known fault: issue 49 (a refusal stops steps
 // that do not depend on it); issue 49 flips the rows in which later steps are not sent.
 func TestLongPlansPinARefusalAtEachOfFourStepsStopsTheLaterOnes(t *testing.T) {
@@ -178,9 +177,9 @@ func TestLongPlansPinARefusalAtEachOfFourStepsStopsTheLaterOnes(t *testing.T) {
 		report     string
 	}{
 		{"table", []string{"table"}, "table:FAILED", "REFUSED|"},
-		{"reminder", []string{"table", "reminder"}, "reminder:FAILED,table:SUCCEEDED", "REFUSED|table"},
-		{"taxi_back", []string{"table", "reminder", "taxi_back"}, "reminder:SUCCEEDED,table:SUCCEEDED,taxi_back:FAILED", "REFUSED|reminder,table"},
-		{"taxi_there", []string{"table", "reminder", "taxi_back", "taxi_there"}, "reminder:SUCCEEDED,table:SUCCEEDED,taxi_back:SUCCEEDED,taxi_there:FAILED", "REFUSED|taxi,reminder,table"},
+		{"taxi_there", []string{"table", "taxi_there"}, "table:SUCCEEDED,taxi_there:FAILED", "REFUSED|table"},
+		{"reminder", []string{"table", "taxi_there", "reminder"}, "reminder:FAILED,table:SUCCEEDED,taxi_there:SUCCEEDED", "REFUSED|taxi,table"},
+		{"taxi_back", []string{"table", "taxi_there", "reminder", "taxi_back"}, "reminder:SUCCEEDED,table:SUCCEEDED,taxi_back:FAILED,taxi_there:SUCCEEDED", "REFUSED|reminder,taxi,table"},
 	} {
 		t.Run("refused_"+tc.refuse, func(t *testing.T) {
 			w, e := eveningWorld(t, tc.refuse)

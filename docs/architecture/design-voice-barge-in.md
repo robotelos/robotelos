@@ -306,10 +306,10 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 | A5 | Protocol: `question_event_id`; the gateway uses it | protocol side built (field, client, schema); the gateway switch is #198 |
 | A6 | Protocol: bind rule inverted (built on branch `feat/200-voice-bind-rule`, issue #200; reader `HeardMarkersOf`) | A1, A5; must not ship before A4 |
 | A7 | Protocol: re-ask as a bumped version; `STALE` for the old one. A7a (server, issue #201) built; A7b (gateway: forward every spoken answer after the wait; re-ask through the gateway, issue #432) built; A7c (the goal agent raises choices) not built | A6 |
-| A8 | Data plane: the model note, both stores equal | A1 |
+| A8 | Data plane: the model note, both stores equal (built, issue #202: reader `HeardMarkersUpTo`, `server.Heard`, the release agent's system note; ADR 0038 M11) | A1 |
 | A9 to A11 | Surfaces: `robotelos-chat`, MCP (first confirm a surface exists), console and `ui/` | A2 |
 | A12 | Runner: criterion `agent_heard_marker` | A4 |
-| A13 | Runner: a spoken answer before the question was played is not taken | A6, A7 |
+| A13 | Runner: a spoken answer before the question was played is not taken (specs built, issue #207: `voice/scripts/chain-specs-unheard`, `unheard` and its control `heard`, by voice with `BARGE_IN` off against the test-only answering agent of `robotelos-mockserver`; run by `chain-e2e.sh` and `chain-e2e.ps1`, alone with `chain-e2e.sh unheard`; the `BARGE_IN` on case is not a spec) | A6, A7 |
 | G1 | Gate Q6 ([voice-quality-test-plan.md](voice-quality-test-plan.md)) | A12, A13 |
 
 Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply turn (B4), word-aligned timing, approvals by
