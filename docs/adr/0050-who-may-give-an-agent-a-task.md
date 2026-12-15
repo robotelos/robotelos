@@ -103,7 +103,7 @@ No policy engine is chosen. The decision model works with the native model of AD
 - **Triggers** (ADR 0035 decision 8, quoted): "per-resource sharing between users; groups or teams; a resource hierarchy (projects, folders); cross-account sharing beyond what provided agents need (ADR 0034, on another branch); reverse queries that SQL cannot serve."
 - **Cedar and OPA** (ADR 0035 decision 9, as written): "**No OPA** for application decisions (it stays a choice for infrastructure and admission control) and **no Cedar** now. Cedar (`cedar-go`) is the candidate if customers must write their own policies." SpiceDB: "Compare again with B on a trigger" (ADR 0035, alternative C).
 - **OpenFGA:** not introduced now (ADR 0035, "Agreed so far", item 1).
-- **No consumer-defined interface** for an engine is added. Keeping an engine replaceable through such an interface conflicts with ADR 0035 decision 2 and with [authorization/README.md](../architecture/authorization/README.md) line 172 ("No provider interface is added until a trigger of ADR 0035 fires."). Listed as a conflict, not resolved.
+- **No consumer-defined interface** for an engine is added. Keeping an engine replaceable through such an interface conflicts with ADR 0035 decision 2 and with [authorization/README.md](../architecture/authorization/README.md) lines 172-173 ("No provider interface is added until a trigger of ADR 0035 fires."). Listed as a conflict, not resolved.
 - **What no engine solves:**
   - the caller identity of a party token (token exchange, ADR 0036 decision 2);
   - where the check runs (engine points or protocol server, see "Decision model");
