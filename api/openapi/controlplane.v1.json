@@ -7135,6 +7135,7 @@
           },
           {
             "name": "name",
+            "description": "The fleet service keeps the character rule; a name shaped like an id (8-4-4-4-12 hex digits) is refused here too.",
             "in": "path",
             "required": true,
             "schema": {

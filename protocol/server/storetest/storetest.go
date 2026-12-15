@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -104,6 +105,7 @@ func Run(t *testing.T, newStore Factory) {
 		{"an event is found by id in its own conversation only", testEventLookup},
 		{"heard markers: the latest per sender, in sequence order", testHeardMarkers},
 		{"heard markers of a message: every marker of every sender, in sequence order", testHeardMarkersOf},
+		{"heard markers up to a sequence: every marker, in sequence order", testHeardMarkersUpTo},
 		{"pending approvals are transactional", testPending},
 		{"a queued turn is claimed once and completed by its owner", testTurnLifecycle},
 		{"a turn queued by a rolled-back transaction does not exist", testTurnQueuedInRollback},
@@ -687,6 +689,79 @@ func testHeardMarkersOf(t *testing.T, s store.Store) {
 		// HeardMarkers keeps its reduction: the latest of every sender.
 		if got := r.HeardMarkers(a.EventID); len(got) != 2 || got[0].Event.EventID != other.EventID || got[1].Event.EventID != silent.EventID {
 			t.Errorf("HeardMarkers changed: %+v", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// HeardMarkersUpTo returns every robotelos.heard event of the conversation up to a sequence, of every
+// message and every sender, in sequence order (ADR 0038 A8). It is one read for the model note.
+func testHeardMarkersUpTo(t *testing.T, s store.Store) {
+	t.Helper()
+	Seed(t, s, "conv_hu")
+	a, b := message("conv_hu", "par_agent", "first"), message("conv_hu", "par_agent", "second")
+	m1, m2 := heard("conv_hu", "par_owner", a.EventID, 400), heard("conv_hu", "par_other", b.EventID, 200)
+	noRel := heard("conv_hu", "par_owner", a.EventID, 300)
+	noRel.Relations = nil
+	late := heard("conv_hu", "par_owner", a.EventID, 0)
+	var stored []store.StoredEvent
+	err := s.Update(ctx(t), "conv_hu", func(tx store.Tx) error {
+		var err error
+		stored, err = tx.Append("o", "c", []protocol.Event{a, m1, b, m2, noRel, late})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A marker of another conversation is not counted.
+	Seed(t, s, "conv_hu2")
+	err = s.Update(ctx(t), "conv_hu2", func(tx store.Tx) error {
+		_, err := tx.Append("o", "c", []protocol.Event{heard("conv_hu2", "par_owner", a.EventID, 1)})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(got []store.StoredEvent) []string {
+		out := make([]string, 0, len(got))
+		for i, st := range got {
+			if i > 0 && got[i-1].Seq >= st.Seq {
+				t.Errorf("not in sequence order: %+v", got)
+			}
+			out = append(out, st.Event.EventID)
+		}
+		return out
+	}
+	noRelSeq := stored[4].Seq
+	err = s.View(ctx(t), "conv_hu", func(r store.Reader) error {
+		for _, c := range []struct {
+			upTo uint64
+			want []string
+		}{
+			{^uint64(0), []string{m1.EventID, m2.EventID, noRel.EventID, late.EventID}},
+			{r.Head(), []string{m1.EventID, m2.EventID, noRel.EventID, late.EventID}},
+			{noRelSeq, []string{m1.EventID, m2.EventID, noRel.EventID}}, // the bound is inclusive
+			{noRelSeq - 1, []string{m1.EventID, m2.EventID}},
+			{stored[0].Seq, []string{}},
+			{0, []string{}},
+		} {
+			got := ids(r.HeardMarkersUpTo(c.upTo))
+			if !slices.Equal(got, c.want) {
+				t.Errorf("up to %d: %v, want %v", c.upTo, got, c.want)
+			}
+		}
+		all := r.HeardMarkersUpTo(r.Head())
+		var hc protocol.HeardContent
+		if len(all) == 0 || json.Unmarshal(all[0].Event.Content, &hc) != nil || hc.PlayedMs != 400 ||
+			all[0].Event.Sender != "par_owner" || len(all[0].Event.Relations) != 1 || all[0].Event.Relations[0].EventID != a.EventID {
+			t.Errorf("the first marker lost its content, sender or relation: %+v", all)
+		}
+		// Messages is unchanged: no marker among the messages.
+		if got := r.Messages(r.Head()); len(got) < 2 || got[len(got)-1].EventID != b.EventID {
+			t.Errorf("messages changed: %+v", got)
 		}
 		return nil
 	})

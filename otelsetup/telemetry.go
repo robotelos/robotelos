@@ -29,8 +29,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"slices"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/contrib/exporters/autoexport"
@@ -78,6 +78,9 @@ type Telemetry struct {
 	Shutdown func(ctx context.Context) error
 }
 
+// setupFailureFlush bounds the flush of the providers a failed Setup had already installed.
+var setupFailureFlush = 5 * time.Second
+
 func envSet(k string) bool { return strings.TrimSpace(os.Getenv(k)) != "" }
 
 // asked reports whether a signal should be exported: its exporter variable names
@@ -121,15 +124,11 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, error) {
 	}
 
 	var shutdowns []func(context.Context) error
-	finish := func(ctx context.Context) error {
-		var errs []error
-		for _, shutdown := range slices.Backward(shutdowns) {
-			errs = append(errs, shutdown(ctx))
-		}
-		return errors.Join(errs...)
-	}
+	finish := func(ctx context.Context) error { return shutdownAll(ctx, shutdowns) }
 	fail := func(err error) (*Telemetry, error) {
-		_ = finish(context.WithoutCancel(ctx))
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), setupFailureFlush)
+		defer cancel()
+		_ = finish(fctx)
 		return nil, err
 	}
 
@@ -188,6 +187,41 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, error) {
 		logger.Warn("telemetry export", "error", err)
 	}))
 	return &Telemetry{Logger: logger, Shutdown: finish}, nil
+}
+
+// shutdownAll shuts the providers down at once, so a slow one does not use up the time of another, and returns when
+// all have ended or ctx is done, whichever is first. A provider whose processor or exporter ignores ctx is left behind
+// in its goroutine and reported with ctx's error; the others' errors are joined.
+func shutdownAll(ctx context.Context, shutdowns []func(context.Context) error) error {
+	errs := make(chan error, len(shutdowns))
+	for _, shutdown := range shutdowns {
+		go func() { errs <- shutdown(ctx) }()
+	}
+	return collect(ctx, errs, len(shutdowns))
+}
+
+// collect gathers n results from errs until ctx is done. When ctx ends it still takes the results already delivered,
+// and reports the flush as cut only if one is missing.
+func collect(ctx context.Context, errs <-chan error, n int) error {
+	var joined []error
+	for got := 0; got < n; got++ {
+		select {
+		case err := <-errs:
+			joined = append(joined, err)
+		case <-ctx.Done():
+			for ; got < n; got++ {
+				select {
+				case err := <-errs:
+					joined = append(joined, err)
+				default:
+					joined = append(joined, fmt.Errorf("telemetry flush cut at its deadline: %w", context.Cause(ctx)))
+					return errors.Join(joined...)
+				}
+			}
+			return errors.Join(joined...)
+		}
+	}
+	return errors.Join(joined...)
 }
 
 // filteringExporter drops the spans a filter rejects before they are exported.

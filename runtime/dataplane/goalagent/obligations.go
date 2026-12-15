@@ -166,12 +166,18 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 	key := fieldKey(obligations)
 	var stillAsked []map[string]any
 	var keptBy []keptOf // what the questions that are asked again keep
+	var notReplaced []refusedOf
 	reopened := a.reopener(ctx, account, last)
 	now := time.Now
 	if a.Now != nil {
 		now = a.Now
 	}
 	at := now().UTC()
+	held := make([]keptOf, 0, len(obligations))
+	for _, o := range obligations {
+		held = append(held, keptOf{o, o.Kept()})
+	}
+	values, corrections := splitCorrections(values, obligations, held)
 	for _, o := range obligations {
 		answer := map[string]json.RawMessage{}
 		complete := len(o.Asks) > 0
@@ -183,7 +189,46 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 			}
 			answer[ask.Field] = raw
 		}
-		if answersWhole(o, answer, complete, at) {
+		replace := map[string]json.RawMessage{}
+		for field, v := range corrections[o.ID] {
+			if raw, ok := given(v, dateFormat(o, field)); ok {
+				replace[field] = raw
+			}
+		}
+		whole := answersWhole(o, answer, complete, at)
+		version := o.Version
+		if whole && len(replace) > 0 {
+			// The corrections are made first, and the answer names the version after them. A correction that is refused, or one that waits
+			// behind an answer, answers nothing: the answer would be taken with the old value.
+			res, err := engine.KeepPart(ctx, a.DB, engine.PartialAnswerRequest{
+				AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID,
+				ObligationID: o.ID, Version: o.Version, By: last.Sender, Replace: replace, Words: firstText(last), Now: a.Now,
+			})
+			if err != nil && notTaken(err) {
+				more, held, err := reopened(o)
+				if err != nil {
+					return recorded, refused, facts, err
+				}
+				stillAsked = append(stillAsked, more...)
+				keptBy = appendKept(keptBy, held)
+				continue
+			}
+			if err != nil {
+				return recorded, refused, facts, fmt.Errorf("goalagent: correct a kept value: %w", err)
+			}
+			if len(res.Refused) > 0 || res.Pending {
+				notReplaced = appendRefused(notReplaced, o, res.Refused)
+				for _, ask := range o.Asks {
+					entry := askEntry(ask)
+					entry["field"] = key(o, ask)
+					stillAsked = append(stillAsked, entry)
+				}
+				keptBy = appendKept(keptBy, keptOf{o, res.All})
+				continue
+			}
+			version = res.Version
+		}
+		if whole {
 			raw := map[string]json.RawMessage{}
 			for name, v := range changes {
 				b, err := json.Marshal(v)
@@ -194,7 +239,7 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 			}
 			receipt, err := engine.AnswerObligation(ctx, a.DB, engine.ObligationAnswerRequest{
 				AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID,
-				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Changes: raw, Words: firstText(last), Now: a.Now,
+				ObligationID: o.ID, Version: version, By: last.Sender, Values: answer, Changes: raw, Words: firstText(last), Now: a.Now,
 			})
 			changes = nil // they travel with the first answer and are made once
 			switch {
@@ -219,11 +264,14 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 		var kept []string
 		// What the question keeps: as it was read, unless this message was kept, after which the engine reports what it keeps then.
 		all := o.Kept()
-		if len(answer) > 0 {
-			kept, all, err = engine.KeepPartial(ctx, a.DB, engine.PartialAnswerRequest{
+		if len(answer) > 0 || len(replace) > 0 {
+			var res engine.PartialAnswerResult
+			res, err = engine.KeepPart(ctx, a.DB, engine.PartialAnswerRequest{
 				AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID,
-				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Words: firstText(last), Now: a.Now,
+				ObligationID: o.ID, Version: o.Version, By: last.Sender, Values: answer, Replace: replace, Words: firstText(last), Now: a.Now,
 			})
+			kept, all = res.Kept, res.All
+			notReplaced = appendRefused(notReplaced, o, res.Refused)
 			if err != nil && notTaken(err) {
 				// The question moved on or is not the person's: what is still asked is what the question asks now, if anything.
 				more, held, err := reopened(o)
@@ -287,9 +335,110 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 		}
 	}
 	if len(stillAsked) > 0 {
-		facts = append(facts, needsInput("n1", stillAsked, keptEntries(keptBy)))
+		f := needsInput("n1", stillAsked, keptEntries(keptBy))
+		withRefused(&f, refusedEntries(notReplaced))
+		facts = append(facts, f)
 	}
 	return recorded, refused, facts, nil
+}
+
+// splitCorrections takes from the values those that correct a value a question keeps (issue 44, V1): the name is no open field
+// (fieldKey) and fits exactly one kept field, as the field, "step.field" or "ref.step.field". They are returned by question and field;
+// every other value stays where it was. held are the questions with what they keep.
+func splitCorrections(values map[string]interaction.Value, obligations []engine.Obligation, held []keptOf) (map[string]interaction.Value, map[string]map[string]interaction.Value) {
+	key := fieldKey(obligations)
+	open := map[string]bool{}
+	for _, o := range obligations {
+		for _, a := range o.Asks {
+			open[key(o, a)] = true
+		}
+	}
+	answers := map[string]interaction.Value{}
+	corrections := map[string]map[string]interaction.Value{}
+	for name, v := range values {
+		if open[name] {
+			answers[name] = v
+			continue
+		}
+		var id, field string
+		fits := 0
+		for _, h := range held {
+			for _, f := range h.kept {
+				if name == f.Field || name == h.o.Task+"."+f.Field || (h.o.Ref != "" && name == h.o.Ref+"."+h.o.Task+"."+f.Field) {
+					id, field = h.o.ID, f.Field
+					fits++
+				}
+			}
+		}
+		if fits != 1 {
+			answers[name] = v
+			continue
+		}
+		if corrections[id] == nil {
+			corrections[id] = map[string]interaction.Value{}
+		}
+		corrections[id][field] = v
+	}
+	return answers, corrections
+}
+
+// refusedOf is a correction of a kept value that was not taken, with why.
+type refusedOf struct {
+	o                  engine.Obligation
+	field, description string
+	faults             []engine.FieldFault
+}
+
+// appendRefused adds the refused corrections of a question, one per field.
+func appendRefused(all []refusedOf, o engine.Obligation, faults []engine.FieldFault) []refusedOf {
+	byField := map[string][]engine.FieldFault{}
+	var order []string
+	for _, f := range faults {
+		field, _, _ := strings.Cut(strings.TrimPrefix(f.Path, "/"), "/")
+		if _, ok := byField[field]; !ok {
+			order = append(order, field)
+		}
+		byField[field] = append(byField[field], f)
+	}
+	for _, field := range order {
+		description := ""
+		for _, k := range o.Kept() {
+			if k.Field == field {
+				description = k.Description
+			}
+		}
+		all = append(all, refusedOf{o, field, description, byField[field]})
+	}
+	return all
+}
+
+// refusedEntries are the refused corrections as the narrator is given them: which value, what it means and what it accepts. A field is
+// named as an asked one is, among the refused fields.
+func refusedEntries(of []refusedOf) []map[string]any {
+	named := make([]engine.Obligation, 0, len(of))
+	for _, r := range of {
+		named = append(named, engine.Obligation{ID: r.o.ID, Task: r.o.Task, Ref: r.o.Ref, Asks: []taskplanner.Ask{{Field: r.field}}})
+	}
+	key := fieldKey(named)
+	var out []map[string]any
+	for i, r := range of {
+		constraint := ""
+		for _, f := range r.faults {
+			if f.Constraint != "" {
+				constraint = f.Constraint
+				break
+			}
+		}
+		out = append(out, map[string]any{"field": key(named[i], named[i].Asks[0]), "description": r.description, "constraint": constraint})
+	}
+	return out
+}
+
+// withRefused adds the refused corrections to a needs_input fact; none adds no member.
+func withRefused(f *narrator.Fact, refused []map[string]any) {
+	if len(refused) > 0 {
+		f.Data["refused"] = refused
+	}
 }
 
 // reopener returns what to do for an answer that was not taken (design-lost-question.md, L3): the question may have moved on in the
