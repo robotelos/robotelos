@@ -62,6 +62,8 @@ type Session struct {
 	Grace       time.Duration
 	JoinTimeout time.Duration
 	Log         *slog.Logger
+	// SuppressTranscriptLogs records recognition without the recognized words.
+	SuppressTranscriptLogs bool
 	// Timeline, when set, records when the stages of each turn were reached (see Timeline).
 	Timeline *Timeline
 	// BargeIn lets the person's speech pause and interrupt the agent's (see bargeTrigger). With it, typed text of the person interrupts too,
@@ -133,10 +135,10 @@ func (s *Session) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	defer func() { _ = s.Transport.Close() }()
 	if err := s.Transport.Join(ctx); err != nil {
 		return fmt.Errorf("voice: join the call: %w", err)
 	}
-	defer func() { _ = s.Transport.Close() }()
 	stt, err := s.STT.Open(ctx, s.STTOptions)
 	if err != nil {
 		return fmt.Errorf("voice: open speech recognition: %w", err)
@@ -231,7 +233,11 @@ func (s *Session) Run(ctx context.Context) error {
 	wg.Go(func() {
 		for tr := range stt.Transcripts() {
 			if tr.Final && tr.Text != "" {
-				log.Info("voice: heard", "text", tr.Text)
+				if s.SuppressTranscriptLogs {
+					log.Info("voice: heard", "chars", len(tr.Text))
+				} else {
+					log.Info("voice: heard", "text", tr.Text)
+				}
 				s.Timeline.FinalTranscript()
 			}
 			// Before the caption and the turn: the agent goes quiet without waiting for either.

@@ -58,7 +58,7 @@ func TestRevocationStopsBatchAfterNonCancellableWrite(t *testing.T) {
 	})
 	peer, conn := transport.Pipe()
 	gate := &firstSendGate{Conn: conn, entered: make(chan struct{}), release: make(chan struct{}), ignoreContext: true}
-	se := &session{s: r.srv, conn: gate, ctx: context.Background(), transport: "test"}
+	se := &session{s: r.srv, p: Principal{ID: "par_a"}, conn: gate, ctx: context.Background(), transport: "test"}
 	sub := newSubscription(se, "conv_x", 0, true)
 	content := json.RawMessage(`"` + strings.Repeat("x", 100) + `"`)
 	batch := []store.StoredEvent{
@@ -114,7 +114,7 @@ func TestRevocationDropsUnsentFramesFromBlockedBatch(t *testing.T) {
 	})
 	peer, conn := transport.Pipe()
 	gate := &firstSendGate{Conn: conn, entered: make(chan struct{}), release: make(chan struct{})}
-	se := &session{s: r.srv, conn: gate, ctx: context.Background(), transport: "test"}
+	se := &session{s: r.srv, p: Principal{ID: "par_a"}, conn: gate, ctx: context.Background(), transport: "test"}
 	sub := newSubscription(se, "conv_x", 0, true)
 	content := json.RawMessage(`"` + strings.Repeat("x", 100) + `"`)
 	batch := []store.StoredEvent{

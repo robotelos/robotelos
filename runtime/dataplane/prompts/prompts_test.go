@@ -121,3 +121,16 @@ func TestTheNarratorPromptTellsAStepHeldByAnotherRequest(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 22 or later", p.Version)
 	}
 }
+
+// A spoken yes approves nothing (robotelos/robotelos#522): the narrator is told what to say for it, and the prompt version moved with it.
+func TestTheNarratorPromptTellsASpokenYesApprovesNothing(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"approval.spoken_yes_refused", "SPOKEN_YES_REFUSED", "nothing was approved", "type"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 23 {
+		t.Errorf("the narrator prompt version is %q, want 23 or later", p.Version)
+	}
+}
