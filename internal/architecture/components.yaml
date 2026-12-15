@@ -48,6 +48,9 @@ components:
   - name: protocol
     paths: [protocol]
     mayImport: [clikit, faultkit]
+  - name: chat-main
+    paths: [cmd/robotelos-chat]
+    mayImport: [clikit, protocol]
   - name: load-main
     paths: [cmd/robotelos-load]
     mayImport: [protocol]
@@ -172,6 +175,10 @@ exceptions:
     to: internal/version
     reason: cmd/robotelos-fleet-agent/main.go prints the build stamp for --version
     since: "2026-12-04"
+  - from: chat-main
+    to: internal/version
+    reason: cmd/robotelos-chat/main.go prints the build stamp for --version (issue 554)
+    since: "2026-12-15"
   - from: load-main
     to: internal/version
     reason: cmd/robotelos-load/main.go prints the build stamp for --version

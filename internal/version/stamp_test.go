@@ -77,6 +77,7 @@ func TestLinkerStampReachesEveryBinary(t *testing.T) {
 		"robotelos-operator":      "./cmd/robotelos-operator",
 		"robotelos-mcp-server":    "./cmd/robotelos-mcp-server",
 		"robotelos-migrate":       "./cmd/robotelos-migrate",
+		"robotelos-chat":          "./cmd/robotelos-chat",
 	}
 	for name, pkgPath := range packages {
 		t.Run(name, func(t *testing.T) {

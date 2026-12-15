@@ -16,7 +16,7 @@ aliases:
 git clone https://github.com/robotelos/robotelos.git robotelos
 cd robotelos
 go build -o robotelos ./cmd/robotelos
-go build -o robotelos-chat ./protocol/cmd/robotelos-chat
+go build -o robotelos-chat ./cmd/robotelos-chat
 ```
 
 Windows では、ファイル名は `robotelos.exe` と `robotelos-chat.exe` になり、`.\robotelos.exe` のように実行します。

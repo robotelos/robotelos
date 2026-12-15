@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
@@ -44,6 +45,14 @@ func TestHelpExitsZeroAndOffersNoTokenFlag(t *testing.T) {
 	code, out, _ := runChat(t, "", "-h")
 	if code != 0 || !strings.Contains(out, "--transport") || !strings.Contains(out, "ROBOTELOS_TOKEN") || strings.Contains(out, "--token") {
 		t.Errorf("exit %d: %s", code, out)
+	}
+}
+
+func TestVersionPrintsTheBuildStampWithoutAToken(t *testing.T) {
+	code, out, errb := runChat(t, "", "--version")
+	want := version.Get().String("robotelos-chat") + "\n"
+	if code != 0 || out != want || errb != "" {
+		t.Errorf("exit %d, stdout %q (want %q), stderr %q", code, out, want, errb)
 	}
 }
 
