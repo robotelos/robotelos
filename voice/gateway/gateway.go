@@ -195,7 +195,7 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 		return StartResponse{}, err
 	}
 	tr := g.cfg.NewTransport(room)
-	sctx := g.startSession(context.Background(), id, room, PreparedSession{
+	sctx := g.startSession(context.Background(), id, room, false, PreparedSession{
 		Conversation: conv, Closer: closer, Transport: tr, Language: req.Language,
 	})
 	if lp, ok := tr.(voice.LaneProvider); ok && g.cfg.DialUpstream != nil {
@@ -227,11 +227,13 @@ func (g *Gateway) StartNative(ctx context.Context, session PreparedSession) (str
 		return "", fmt.Errorf("gateway: start native session: %w", err)
 	}
 	id := newID()
-	g.startSession(ctx, id, "", session)
+	g.startSession(ctx, id, "", true, session)
 	return id, nil
 }
 
-func (g *Gateway) startSession(ctx context.Context, id, room string, session PreparedSession) context.Context {
+// startSession runs a session. A native session keeps recognized words out of
+// the log, because its audience is a shared call and not a single customer.
+func (g *Gateway) startSession(ctx context.Context, id, room string, native bool, session PreparedSession) context.Context {
 	sctx, cancel := context.WithCancel(ctx)
 	timeline := voice.NewTimeline(time.Now)
 	r := &running{room: room, cancel: cancel, done: make(chan struct{}), timeline: timeline}
@@ -244,7 +246,7 @@ func (g *Gateway) startSession(ctx context.Context, id, room string, session Pre
 	sess := &voice.Session{
 		Conversation: session.Conversation, STT: g.cfg.STT, TTS: g.cfg.TTS, Transport: session.Transport,
 		STTOptions: stt, TTSOptions: tts, Quiet: g.cfg.Quiet, Grace: g.cfg.Grace, JoinTimeout: g.cfg.JoinTimeout, Log: g.cfg.Log.With("session", id), Timeline: timeline,
-		BargeIn: g.cfg.BargeIn,
+		BargeIn: g.cfg.BargeIn, SuppressTranscriptLogs: native,
 	}
 	g.mu.Lock()
 	g.sessions[id] = r

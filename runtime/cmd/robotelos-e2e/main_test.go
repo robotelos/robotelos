@@ -196,3 +196,21 @@ func TestAnUnreachableTargetExitsOne(t *testing.T) {
 		t.Errorf("a run that could not be made is 1 under the legacy codes, got %d; stderr %q:\n%s", code, errOut, out)
 	}
 }
+
+func TestTelephonySubcommandPreservesLegacyStatusCodes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "evidence.json")
+	write := func(report string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(report), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"version":1,"profile":"sip-lab","checks":{"before-human-a-to-b":true,"before-human-b-to-a":true,"during-human-a-to-b":true,"during-human-b-to-a":true,"assistant-to-a":true,"assistant-to-b":true,"after-human-a-to-b":true,"after-human-b-to-a":true,"assistant-resource-removed":true}}`)
+	if code, out, stderr := runCLI(t, "telephony", path); code != 0 || !strings.Contains(out, `"passed":true`) || stderr != "" {
+		t.Fatalf("passing report: exit %d, out %q, stderr %q", code, out, stderr)
+	}
+	write(`{"version":1,"profile":"sip-lab","checks":{"after-human-a-to-b":false}}`)
+	if code, out, stderr := runCLI(t, "telephony", path); code != 1 || !strings.Contains(out, `"failed":["after-human-a-to-b"]`) || stderr != "" {
+		t.Fatalf("failing report: exit %d, out %q, stderr %q", code, out, stderr)
+	}
+}

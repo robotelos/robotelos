@@ -17,3 +17,4 @@ Run `go test -tags integration ./voice/asterisk -run '^TestExternalMediaMixer$' 
 
 The CI workflow also runs `TestSIPCallMixer` with two loopback PJSIP endpoints. To run it against the isolated lab, set `ROBOTELOS_TEST_ASTERISK_SIP` to its loopback UDP listener and use the workflow's PJSIP and dialplan configuration. Verify that both human SIP dialogs are established before the assistant RTP leg is added.
 
+The native gateway composition test records independently observed audio and cleanup checks when `ROBOTELOS_TEST_TELEPHONY_EVIDENCE` names a writable file. Run `robotelos-e2e telephony EVIDENCE.json` or `robotelos test telephony EVIDENCE.json` to grade that file. CI saves the SIP-lab observations and their grade in its `telephony-sip-lab` artifact. The evidence contains check outcomes with no captured media, transcripts or signaling payloads.
