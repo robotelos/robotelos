@@ -30,7 +30,7 @@ Three chains, three sets of pgTAP tests (ADR 0013). Each applies to a database o
 |---|---|---|---|
 | Engine | `db/migrations/` | `db/tests/` | conversations, executions, goals, presence, the agent turn queue |
 | Control plane | `db/control/migrations/` | `db/control/tests/` | identity and accounts, agents and versions, rollouts, promotions, fleets, outbox, audit, the control epoch |
-| Data | `db/data/migrations/` | `db/tests/data/` | compiled releases, serving pointers, conversation pins |
+| Data | `db/data/migrations/` | `db/tests/data/` | compiled releases, serving pointers, conversation pins, effective revisions |
 
 A new migration goes in the chain whose tables it changes: `robotelos-migrate new control <name>`. The control chain creates `robotelos_app` and its schema grant itself, so it applies to a database that holds no engine tables; a pgTAP run applies it alone to prove that.
 
@@ -108,6 +108,17 @@ only, the exact text a digest covers, which the database re-hashes on insert) an
 environment, moving forward only). It creates no control plane table and no foreign key to one. Roles: `robotelos_release_writer` (the
 fleet agent's activation adapter: fleets pull their releases, ADR 0013) adds releases and moves pointers; `robotelos_app` (admission, one account
 at a time) and `robotelos_engine` (the engine, across accounts) read.
+
+`20261215090000_effective_revisions.sql` adds the effective revision of ADR 0049 (schema only; no binary writes it yet):
+`effective_revisions` (the canonical revision document as text, immutable, re-hashed on insert and bound to the account it
+names; the engine and admission read their account's rows only), the nullable columns `effective_revision`,
+`candidate_effective_revision`, `revision_generation` and `revision_epoch` on `serving_releases` (a revision is usable only
+while `revision_generation = generation` and `revision_epoch = control_epoch`; the forward-only trigger allows one fill of
+them at the generation a pointer holds; the trigger `serving_releases_revision_guard` lets a write set the stamp only to the
+position the pointer holds after it, with stored documents of its own releases, agent and environment, and a new epoch
+clears a stamp left unchanged), `effective_revision` on `conversation_releases`, and `effective_revision_marks`
+(insert only, the first usable revision per agent and environment, set by a trigger on `serving_releases`; only the writer
+has a right on it). Apply it before the binaries that use it. pgTAP: `tests/data/effective-revisions.test.sql`.
 
 The conversation and engine tables stay in the engine chain; a data database applies the engine chain and this one. `robotelos-migrate up data` applies it to the data database; the gateway's
 schema check still knows the main chain only. The Test SDK creates a real second database for it (`platformtest.NewDataDB`).

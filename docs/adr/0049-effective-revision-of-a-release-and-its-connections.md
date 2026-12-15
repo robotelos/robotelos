@@ -1,8 +1,9 @@
 # ADR 0049: Effective revision of a release and its connections
 
 - **Status:** Proposed, 2026-12-14 (issue #480; the plan passed the plan check, two owner decisions are recorded below).
-- **Implemented:** partly. Part 1 (identity, protocol, verification) is built; storage, pins and lookup are part 2; the
-  rule that a fleet refuses an item without a revision once it stored one is part 2; rollback behaviour is issue #492.
+- **Implemented:** partly. Part 1 (identity, protocol, verification) is built. Of part 2, slice S1 (the schema in the
+  data database, decision 7) is built; writing, pins and lookup are not; the rule that a fleet refuses an item without a
+  revision once it stored one is part 2; rollback behaviour is issue #492.
 - **Date:** 2026-12-14
 - **Scope:** How the release an agent runs and the MCP connections it reaches in one environment get one identity, how
   that identity crosses the fleet protocol, and what a fleet does when it does not hold.
@@ -39,10 +40,32 @@ the pair. A conversation pinned to a release must later call exactly the connect
    engine that reads inputs written later does not fail.
 6. **Owner decision 2** (part 2): once a fleet stored a revision for an agent and environment, it refuses later items
    without one, also after a restart; a revoke is exempt. A downgrade of the control plane freezes those items.
+7. **Storage schema** (part 2, slice S1, `db/data/migrations/20261215090000_effective_revisions.sql`). The data database
+   keeps each revision document in `effective_revisions` as text, not jsonb, so the exact bytes can be hashed again on
+   read; the database re-hashes it on insert, checks that it names the account it is stored under, and never changes or
+   deletes it. `serving_releases` carries `effective_revision`, `candidate_effective_revision`, `revision_generation` and
+   `revision_epoch`; a reader uses a revision only while `revision_generation = generation` and
+   `revision_epoch = control_epoch`, so a pointer moved by an older writer, which does not touch these columns, has no
+   usable revision. At the generation a pointer holds, the revisions may be filled once (ACTIVE pointer with an epoch,
+   nothing else changed, the candidate revision exactly when there is a candidate). Every insert and update keeps the
+   stamp pair (`revision_generation`, `revision_epoch`) NULL, as it was in both columns, or sets it to exactly the
+   pointer's own (`generation`, `control_epoch`); a stamp ahead, or an old generation next to a new epoch, is refused,
+   because it would become usable once an older writer moves the pointer there with another release. The two stamps are
+   set together, never on a pointer without an epoch, and only with a stable revision; a pointer without a revision
+   keeps neither a stamp nor a candidate revision. A write that stamps names stored documents whose `agent`,
+   `environment` and `releaseDigest` (and the candidate document's `releaseDigest`) are the pointer's own. A new epoch
+   clears a stamp the write leaves unchanged, so a return to the old epoch cannot revive it. `conversation_releases`
+   carries the revision of a pin. `effective_revision_marks` holds, insert only, the first usable revision of each agent and
+   environment; a trigger on `serving_releases` sets it, and only the release writer may read it. That mark is what
+   owner decision 2 rests on. The release writer may also insert a mark directly, and nothing checks that the document of
+   that revision names the agent and environment of the mark. This fails closed: a wrong mark only makes the fleet refuse
+   items without a revision for that agent and environment.
 
 ## Consequences
 
-- Rollout order: migrations, control plane, gateways and engines, fleet agents. Every old/new combination verifies:
+- Rollout order: migrations, control plane, gateways and engines, fleet agents. The data migration of decision 7 runs
+  before every binary: its columns are nullable and an older writer keeps working, while a gateway built with it refuses
+  a data database that lacks it (`checkDataSchema`). Every old/new combination verifies:
   the field is stripped for an old agent and ignored by an old control plane.
 - A control database restore needs `rotate-epoch` as before.
 - An older data-plane binary rejects a tool input with the new field; that matters only once part 2 writes it.

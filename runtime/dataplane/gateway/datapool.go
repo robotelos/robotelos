@@ -67,20 +67,53 @@ func checkRole(ctx context.Context, q rowQuerier, what string, allowUnsafe bool)
 	return nil
 }
 
-// dataTables are the tables the release agents read and write in the data database.
-var dataTables = [3]string{"conversation_releases", "compiled_releases", "serving_releases"}
+// dataSchemaItem is a table or column the data database must have: name is how a refusal names it, present is a SQL
+// expression that is true when it exists.
+type dataSchemaItem struct{ name, present string }
+
+func dataTable(table string) dataSchemaItem {
+	return dataSchemaItem{name: table, present: fmt.Sprintf("to_regclass('%s') IS NOT NULL", table)}
+}
+
+// dataColumn looks in pg_attribute, not information_schema: information_schema hides what the role has no right on.
+func dataColumn(table, column string) dataSchemaItem {
+	return dataSchemaItem{name: table + "." + column, present: fmt.Sprintf(
+		"EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('%s') AND attname = '%s' AND attnum > 0 AND NOT attisdropped)", table, column)}
+}
+
+// dataSchema is what the release agents need in the data database, including the effective revision of ADR 0049. Every
+// role that connects finds each item, also one it has no right on.
+var dataSchema = []dataSchemaItem{
+	dataTable("conversation_releases"), dataTable("compiled_releases"), dataTable("serving_releases"),
+	dataTable("effective_revisions"), dataTable("effective_revision_marks"),
+	dataColumn("serving_releases", "effective_revision"), dataColumn("serving_releases", "candidate_effective_revision"),
+	dataColumn("serving_releases", "revision_generation"), dataColumn("serving_releases", "revision_epoch"),
+	dataColumn("conversation_releases", "effective_revision"),
+}
+
+// dataSchemaQuery asks for every item of dataSchema in one round trip.
+var dataSchemaQuery = func() string {
+	exprs := make([]string, len(dataSchema))
+	for i, item := range dataSchema {
+		exprs[i] = item.present
+	}
+	return "SELECT " + strings.Join(exprs, ", ")
+}()
 
 // checkDataSchema refuses a data database that is not migrated.
 func checkDataSchema(ctx context.Context, q rowQuerier) error {
-	var present [3]bool
-	if err := q.queryRow(ctx, `SELECT to_regclass('conversation_releases') IS NOT NULL, to_regclass('compiled_releases') IS NOT NULL, to_regclass('serving_releases') IS NOT NULL`,
-		&present[0], &present[1], &present[2]); err != nil {
+	present := make([]bool, len(dataSchema))
+	dest := make([]any, len(dataSchema))
+	for i := range present {
+		dest[i] = &present[i]
+	}
+	if err := q.queryRow(ctx, dataSchemaQuery, dest...); err != nil {
 		return fmt.Errorf("check the data database schema: %w", err)
 	}
 	var missing []string
 	for i, ok := range present {
 		if !ok {
-			missing = append(missing, dataTables[i])
+			missing = append(missing, dataSchema[i].name)
 		}
 	}
 	if len(missing) > 0 {

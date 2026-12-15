@@ -24,8 +24,9 @@ import (
 type fakeRows struct {
 	user          string
 	super, bypass bool
-	tables        [3]bool
-	err           error
+	// missing names the items of dataSchema the fake database lacks.
+	missing map[string]bool
+	err     error
 }
 
 func (f fakeRows) queryRow(_ context.Context, query string, dest ...any) error {
@@ -36,8 +37,11 @@ func (f fakeRows) queryRow(_ context.Context, query string, dest ...any) error {
 	case strings.Contains(query, "pg_roles"):
 		*dest[0].(*string), *dest[1].(*bool), *dest[2].(*bool) = f.user, f.super, f.bypass
 	case strings.Contains(query, "to_regclass"):
+		if len(dest) != len(dataSchema) {
+			return fmt.Errorf("the schema check scans %d values for %d items", len(dest), len(dataSchema))
+		}
 		for i := range dest {
-			*dest[i].(*bool) = f.tables[i]
+			*dest[i].(*bool) = !f.missing[dataSchema[i].name]
 		}
 	default:
 		return fmt.Errorf("unexpected query %q", query)
@@ -69,15 +73,46 @@ func TestCheckRoleRefusesASuperuserAndBypassrlsUnlessAllowed(t *testing.T) {
 }
 
 func TestCheckDataSchemaNamesTheMissingTable(t *testing.T) {
-	if err := checkDataSchema(t.Context(), fakeRows{tables: [3]bool{true, true, true}}); err != nil {
+	if err := checkDataSchema(t.Context(), fakeRows{}); err != nil {
 		t.Fatal(err)
 	}
-	err := checkDataSchema(t.Context(), fakeRows{tables: [3]bool{true, false, true}})
+	err := checkDataSchema(t.Context(), fakeRows{missing: map[string]bool{"compiled_releases": true}})
 	if err == nil || !strings.Contains(err.Error(), "compiled_releases") || strings.Contains(err.Error(), "serving_releases") {
 		t.Fatalf("must name exactly the missing table: %v", err)
 	}
 	if err := checkDataSchema(t.Context(), fakeRows{err: errors.New("down")}); err == nil {
 		t.Fatal("a failed query must fail")
+	}
+}
+
+// The gateway needs the schema of the effective revision (ADR 0049): its tables and the columns it added to the pointer
+// and the conversation pin. A database migrated before it is refused and the message names what is missing.
+func TestCheckDataSchemaRequiresTheEffectiveRevision(t *testing.T) {
+	want := []string{
+		"conversation_releases", "compiled_releases", "serving_releases", "effective_revisions", "effective_revision_marks",
+		"serving_releases.effective_revision", "serving_releases.candidate_effective_revision",
+		"serving_releases.revision_generation", "serving_releases.revision_epoch", "conversation_releases.effective_revision",
+	}
+	have := map[string]bool{}
+	for _, item := range dataSchema {
+		have[item.name] = true
+		if strings.Contains(item.present, "information_schema") {
+			t.Errorf("%s is checked through information_schema, which hides a table the role has no right on", item.name)
+		}
+	}
+	for _, name := range want {
+		if !have[name] {
+			t.Errorf("the schema check does not require %s", name)
+			continue
+		}
+		err := checkDataSchema(t.Context(), fakeRows{missing: map[string]bool{name: true}})
+		if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "db/data") {
+			t.Errorf("a database without %s must be refused by name: %v", name, err)
+		}
+	}
+	err := checkDataSchema(t.Context(), fakeRows{missing: map[string]bool{"effective_revision_marks": true, "serving_releases.revision_epoch": true}})
+	if err == nil || !strings.Contains(err.Error(), "effective_revision_marks, serving_releases.revision_epoch") {
+		t.Fatalf("must name every missing item: %v", err)
 	}
 }
 
