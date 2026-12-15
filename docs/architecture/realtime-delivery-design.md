@@ -219,7 +219,8 @@ lets the feed register interest. A store that does not implement it keeps today'
 **What.** The feed applies `robotelos.participant` events as they pass and keeps the current membership of the conversation in
 memory. A subscription whose participant leaves or is removed is ended by the feed with `resnapshot_required`, exactly as the
 pump does now, but without a read per batch. `deliverLocal` uses the same membership for ephemeral frames instead of one
-`View` per frame.
+`View` per frame. A removal ends a subscription only when it is beyond the position at which the participant was last
+read as a member: the feed can be behind the journal, and then what it says about a member who has just joined is old.
 
 **What changes.** The membership check moves from a read per batch to the feed. The authorization check at `subscribe` stays a
 read, as today.
@@ -374,10 +375,14 @@ code in `protocol/server/feed.go`.
    its bound (`FeedQueueBytes`, default four times the message limit, and 4096 events) is dropped and the subscription goes
    to pull mode from the last sequence it actually sent. It is never disconnected, and the client sees only the usual
    frames in the usual order.
-4. **Membership as of the batch.** After a batch the feed knows who is a member (`membership == "join"`, the same test as
-   `requireMember`). A live subscription whose participant is not a member after the batch gets no frame of it: it is sent
-   `resnapshot_required` and ends, as the pump did. A pull-mode subscription checks membership in the `View` it already
-   makes. Subscribing still checks membership with a read, as before.
+4. **A removal ends the subscription, and only a removal does.** Every subscription knows the highest position at which the
+   journal showed its participant as a member (`membership == "join"`, the same test as `requireMember`): the read of the
+   subscribe, then each `View` of a pull. A participant event of the batch with any other membership beyond that position,
+   and, for a live subscription, beyond the last event it was offered, ends it: it gets no frame of the batch, is sent
+   `resnapshot_required` and ends, as the pump did, also when the participant rejoins in the same batch. That the feed's
+   projection does not name the participant as a member ends nothing: the feed can be behind the journal (issue #552). A
+   removal that the feed read before the subscription registered is found by the `View` of the pull, and `tryJoin` takes no
+   participant who is not a member in the projection. Subscribing still checks membership with a read, as before.
 5. **`up_to_date`.** A push carries `up_to_date` exactly as before: the last push of a batch that reached the head of the
    journal (the batch had fewer than 100 events). A live subscription sends the marker with the last push of the queue
    it drains when the feed's last batch reached the head.

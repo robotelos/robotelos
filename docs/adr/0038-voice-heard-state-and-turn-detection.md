@@ -79,6 +79,7 @@ C3. **V3c is gated by measurement, not by taste.** It is built only if the measu
 
 ## Consequences
 
+- **Interim block for engine approvals (2026-12-14, robotelos/robotelos#522).** The goal agent records a yes to an engine approval only from a typed message. A spoken yes approves nothing; the person is told and asked to type it. A spoken no is still recorded. The block holds for messages from connections of client kind `voice`, which the server stamps as modality `voice`; the kind is a hint, not an authority (INV-22 in [protocol-v1-proposal.md](../architecture/protocol-v1-proposal.md)). A caller who has only a phone cannot approve until the heard-marker work of issue 522 lands.
 - Q6 can be passed: the played position is in the journal (gate in [voice-quality-test-plan.md](../architecture/voice-quality-test-plan.md)).
 - Text clients see no change in committed messages. They may show "interrupted" from the marker.
 - A spoken answer to a question the person did not hear is no longer possible once M8 is built. The price: a lost marker causes a re-ask, not a wrong binding.
