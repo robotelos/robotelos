@@ -129,6 +129,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0046](adr/0046-workload-specific-isolation-profiles.md) | Workload-specific isolation profiles: a ladder of minimum levels, one placement per workload class, refusal instead of downgrade (issue #409) | Proposed | no |
 | [0047](adr/0047-booleans-and-prefixes-from-the-environment.md) | Booleans from the environment are parsed with `ParseBool` and junk stops the start; our settings start with `ROBOTELOS_`; the `ROBOCOP_` and voice gateway names are renamed without alias (issue #416) | Accepted | partly |
 | [0048](adr/0048-ims-assistant-participation-and-call-control.md) | IMS assistant call topology, participation and profile qualification | Proposed | no |
+| [0049](adr/0049-effective-revision-of-a-release-and-its-connections.md) | One identity for a release and the MCP connections it reaches in an environment; the fleet recomputes it and refuses a mismatch, keeping what serves (issue #480) | Proposed | partly |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
