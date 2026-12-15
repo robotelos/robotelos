@@ -186,6 +186,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [prompts-slice.md](architecture/prompts-slice.md) | IMPLEMENTED | Prompts resource |
 | [skills-slice.md](architecture/skills-slice.md) | IMPLEMENTED | Skills resource |
 | [mcp-servers-slice.md](architecture/mcp-servers-slice.md) | IMPLEMENTED | MCP servers resource and the tools of a skill |
+| [mcp-mock-server.md](architecture/mcp-mock-server.md) | IMPLEMENTED | The mock MCP server for tests (`robotelos-mcpmock`): settings, authentication, TLS, fixture file, binding |
 | [agents-slice.md](architecture/agents-slice.md) | IMPLEMENTED | Agents resource: authoring (step 6a) |
 | [channels-slice.md](architecture/channels-slice.md) | IMPLEMENTED | Workspace channels |
 | [personas-mock-users-slice.md](architecture/personas-mock-users-slice.md) | IMPLEMENTED | Personas and mock users (test fixtures) |
