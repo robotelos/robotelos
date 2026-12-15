@@ -20,24 +20,55 @@ type ResourceInventory interface {
 }
 
 // Remove stops audio, requests deletion and keeps the reservation until the
-// provider observes the resource as absent. The caller must settle outstanding
-// allocation before invoking Remove. It touches only ResourceID, the same ID
-// used for allocation, never the caller-chosen activation ID.
+// provider observes the resource as absent. An unknown allocation must be
+// observed before deletion because an earlier negative lookup can predate it.
+// A caller that allocates independently must settle that operation first.
+// It touches only ResourceID, the same ID used for allocation, never the
+// caller-chosen activation ID.
 // Cleanup uses a caller-owned context so a revoked media lease cannot prevent it.
 func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) error {
 	s := a.session
 	s.mu.Lock()
-	current := s.current == a
-	if current {
-		a.cancel()
-	}
-	s.mu.Unlock()
-	if !current {
+	if s.current != a {
+		s.mu.Unlock()
 		return nil
 	}
+	a.cancel()
+	if a.allocating || a.attaching || a.removing {
+		s.mu.Unlock()
+		return ErrBusy
+	}
+	if a.notCreated {
+		// The provider proved that the only create left no resource, so
+		// there is nothing to delete or observe.
+		a.state = Ended
+		s.current = nil
+		s.mu.Unlock()
+		return nil
+	}
+	a.removing = true
+	uncertain := a.allocationUncertain
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		a.removing = false
+		s.mu.Unlock()
+	}()
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	if uncertain {
+		exists, err := inventory.Exists(ctx, a.resourceID)
+		if err != nil {
+			return cleanupUnknown(nil, err)
+		}
+		if !exists {
+			return fmt.Errorf("%w: allocation has not been observed", ErrCleanupUnconfirmed)
+		}
+		s.mu.Lock()
+		a.allocationUncertain = false
+		s.mu.Unlock()
+	}
 	removeErr := inventory.Remove(ctx, a.resourceID)
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()

@@ -5,7 +5,9 @@
 // rows at it, and the tests of the client in package mcpclient call it, so what they exercise is the protocol and
 // not a double of it. It is the Go home of the mock server of the prototype (apps/mcp-mock-server). Next to its six
 // default tools it serves declared fixture tools (NewServerWith, FixtureHandler, HandlerWith, CountingHandlerWith)
-// whose answers come from a Fixtures table; MemoryFixtures keeps that table in memory.
+// whose answers come from a Fixtures table; MemoryFixtures keeps that table in memory. FixtureHandlerTools declares
+// such tools with a description and an input schema (ToolSpec), and a Fixture may delay its answer (Delay). The
+// released server runtime/app/mcpmock serves this package behind authentication, with fixtures from a file.
 //
 // A LostAnswer fixture applies a call once and loses its first answer: on /mcp of FixtureHandler the connection of
 // that request is aborted after the call was applied, so the client sees a transport error and no result. A repeat

@@ -31,7 +31,7 @@ func (a *Activation) AttachMedia(cleanupCtx context.Context, bridge string, prov
 		s.mu.Unlock()
 		return nil, ErrDenied
 	}
-	if a.attaching {
+	if a.allocating || a.attaching {
 		s.mu.Unlock()
 		return nil, ErrBusy
 	}

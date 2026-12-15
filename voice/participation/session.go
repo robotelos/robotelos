@@ -22,6 +22,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -77,6 +78,9 @@ type Session struct {
 	scope       Scope
 	lease       time.Duration
 	maxReceipts int
+	// log records provider resource IDs whose state needs follow-up. The
+	// controller slice will inject its logger; until then New uses slog.Default.
+	log *slog.Logger
 
 	mu                             sync.Mutex
 	ownerConsented, otherConsented bool
@@ -93,7 +97,7 @@ func New(ctx context.Context, scope Scope, lease time.Duration, maxReceipts int)
 		scope.Owner == scope.Other || lease <= 0 || maxReceipts <= 0 {
 		return nil, ErrDenied
 	}
-	return &Session{ctx: ctx, scope: scope, lease: lease, maxReceipts: maxReceipts, receipts: make(map[string]*Activation)}, nil
+	return &Session{ctx: ctx, scope: scope, lease: lease, maxReceipts: maxReceipts, log: slog.Default(), receipts: make(map[string]*Activation)}, nil
 }
 
 func validSubject(subject Subject) bool {
@@ -186,9 +190,15 @@ type Activation struct {
 	resourceID string
 	ctx        context.Context
 	cancel     context.CancelFunc
-	announced  bool  // guarded by session.mu
-	attaching  bool  // guarded by session.mu
-	state      State // guarded by session.mu
+	// The remaining fields are guarded by session.mu.
+	announced           bool
+	allocating          bool
+	allocated           bool
+	allocationUncertain bool
+	notCreated          bool // the provider proved the create left no resource
+	attaching           bool
+	removing            bool
+	state               State
 }
 
 // ResourceID names the provider resource of this activation. The server
@@ -231,7 +241,7 @@ func (a *Activation) OpenMedia() (context.Context, error) {
 	s := a.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if a.attaching {
+	if a.allocating || a.attaching {
 		return nil, ErrBusy
 	}
 	return a.openMediaLocked()

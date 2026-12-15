@@ -18,9 +18,11 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/protocoltest"
 	"github.com/robotelos/robotelos/protocol/protocoltest/telephony"
 	"github.com/robotelos/robotelos/voice"
@@ -123,7 +125,9 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 			t.Errorf("remove gateway leg: %v", err)
 		}
 	})
-	if err := lab.client.Create(activation.Lifetime(), activation.ResourceID(), destination); err != nil {
+	if err := activation.AllocateResource(lab.ctx, lab.client, func(ctx context.Context, resourceID string) error {
+		return lab.client.Create(ctx, resourceID, destination)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	peer, err := lab.client.Peer(activation.Lifetime(), activation.ResourceID())
@@ -136,12 +140,36 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = transport.Close() })
 
-	env := protocoltest.Start(t)
-	owner := protocoltest.NewPrincipal("par_alice", "acct_lab")
-	conversation, err := env.Connect(owner).Start(env.Context(), "mock", "Authorized shared lab conversation")
+	const privateResult = "synthetic-private-companion-result"
+	env := protocoltest.Start(t, protocoltest.WithAgent("companion-fixture", protocoltest.Reply(privateResult)))
+	owner := env.Connect(protocoltest.NewPrincipal(scope.Owner.Principal, scope.Owner.Tenant))
+	shared := env.Connect(protocoltest.NewPrincipal("par_lab_mixed", scope.Owner.Tenant))
+	privateConversation, err := owner.Start(env.Context(), "companion-fixture", "Private companion conversation")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := privateConversation.Send(env.Context(), "request private fixture result"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		message, err := privateConversation.Next(env.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !message.Mine && message.Text == privateResult {
+			break
+		}
+	}
+	if _, err := shared.Open(env.Context(), privateConversation.ID()); err == nil {
+		t.Fatal("shared voice principal opened the owner's conversation")
+	} else if rejected, ok := errors.AsType[*protocol.Error](err); !ok || rejected.Code != protocol.CodeUnknownConversation {
+		t.Fatalf("private conversation returned %v, want unknown conversation", err)
+	}
+	conversation, err := shared.Start(env.Context(), scope.Agent, "Authorized shared lab conversation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	captions := &captionProbe{Transport: transport}
 	var logOutput bytes.Buffer
 	g := gateway.New(gateway.Config{Log: slog.New(slog.NewTextHandler(&logOutput, nil)), STT: labSTT{}, TTS: labTTS{}, Quiet: 40 * time.Millisecond})
 	t.Cleanup(g.Close)
@@ -152,7 +180,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}
 	closed := make(closedConversation)
 	id, err := g.StartNative(mediaCtx, gateway.PreparedSession{
-		Conversation: conversation, Closer: closed, Transport: activation.GuardAudio(transport), Language: "en",
+		Conversation: conversation, Closer: closed, Transport: activation.GuardAudio(captions), Language: "en",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -173,8 +201,24 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	default:
 		t.Fatal("gateway left the conversation connection open")
 	}
-	if logs := logOutput.String(); !strings.Contains(logs, "voice: heard") || strings.Contains(logs, "hello conference") {
-		t.Fatal("native log omitted recognition metadata or included transcript payload")
+	if logs := logOutput.String(); !strings.Contains(logs, "voice: heard") || strings.Contains(logs, "hello conference") ||
+		strings.Contains(logs, privateResult) {
+		t.Fatal("native log omitted recognition metadata or included conversation payload")
+	}
+	if captions.forwarded.Load() != 0 {
+		t.Fatal("native SIP forwarded captions")
+	}
+	var sharedReply bool
+	for _, message := range conversation.Projection().Messages {
+		if strings.Contains(message.Text, privateResult) {
+			t.Fatal("private result entered the shared voice conversation")
+		}
+		if !message.Mine && message.Text == "You said: hello conference" {
+			sharedReply = true
+		}
+	}
+	if !sharedReply {
+		t.Fatal("the shared voice reply was not recorded in the shared conversation")
 	}
 	observe(evidence, func() {
 		if err := activation.Remove(lab.ctx, lostRemoveReply{lab.client}); err != nil {
@@ -183,22 +227,27 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	}, telephony.AssistantRemoved)
 	observe(evidence, func() { a.hears(t, []int{550}, []int{350, 850}) }, telephony.AfterBToA)
 	observe(evidence, func() { b.hears(t, []int{350}, []int{550, 850}) }, telephony.AfterAToB)
-	assertAttachRollback(t, lab, controller, scope, a, b)
+	assertAllocationAndAttachRollback(t, lab, controller, scope, a, b, true)
+	assertAllocationAndAttachRollback(t, lab, controller, scope, a, b, false)
 }
 
-func assertAttachRollback(t *testing.T, lab mixerLab, controller *participation.Session, scope participation.Scope, a, b markerEndpoint) {
+func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *participation.Session, scope participation.Scope, a, b markerEndpoint, loseCreateReply bool) {
 	t.Helper()
 	revision, err := controller.Consent(scope.Other, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := "rollback-" + lab.suffix
+	prefix := "attach-rollback-"
+	if loseCreateReply {
+		prefix = "create-rollback-"
+	}
+	id := prefix + lab.suffix
 	activation, fresh, err := controller.Reserve(scope.Owner, participation.Request{ID: id, Scope: scope, ConsentRevision: revision})
 	if err != nil || !fresh {
 		t.Fatalf("reserve rollback fixture: fresh=%t err=%v", fresh, err)
 	}
 	defer activation.Stop()
-	noticeID := "rollback-notice-" + lab.suffix
+	noticeID := "notice-" + id
 	notice := addMarker(t, lab.ctx, lab.client, lab.bridge, noticeID, lab.host, 1250, 5)
 	a.hears(t, []int{550, 1250}, []int{350, 850})
 	b.hears(t, []int{350, 1250}, []int{550, 850})
@@ -224,7 +273,27 @@ func assertAttachRollback(t *testing.T, lab mixerLab, controller *participation.
 			t.Errorf("remove rollback fixture: %v", err)
 		}
 	})
-	if err := lab.client.Create(activation.Lifetime(), activation.ResourceID(), destination); err != nil {
+	err = activation.AllocateResource(lab.ctx, lab.client, func(ctx context.Context, resourceID string) error {
+		if createErr := lab.client.Create(ctx, resourceID, destination); createErr != nil {
+			return createErr
+		}
+		if loseCreateReply {
+			return context.DeadlineExceeded
+		}
+		return nil
+	})
+	if loseCreateReply {
+		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, participation.ErrCleanupUnconfirmed) {
+			t.Fatalf("allocation rollback: %v", err)
+		}
+		if present, lookupErr := lab.client.Exists(lab.ctx, activation.ResourceID()); present || lookupErr != nil || activation.State() != participation.Ended {
+			t.Fatalf("allocation rollback: present=%t state=%s lookup=%v", present, activation.State(), lookupErr)
+		}
+		a.hears(t, []int{550}, []int{350, 850})
+		b.hears(t, []int{350}, []int{550, 850})
+		return
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if media, err := activation.AttachMedia(lab.ctx, lab.bridge, lostAttachReply{lab.client}); media != nil ||
@@ -277,6 +346,16 @@ func observe(evidence telephony.Evidence, probe func(), checks ...telephony.Chec
 	}()
 	probe()
 	passed = true
+}
+
+type captionProbe struct {
+	voice.Transport
+	forwarded atomic.Int64
+}
+
+func (p *captionProbe) SendCaption(voice.Caption) error {
+	p.forwarded.Add(1)
+	return nil
 }
 
 type closedConversation chan struct{}

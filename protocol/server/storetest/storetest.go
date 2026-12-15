@@ -98,6 +98,7 @@ func Run(t *testing.T, newStore Factory) {
 		{"create is idempotent under a race", testCreateRace},
 		{"concurrent updates keep the sequence contiguous", testConcurrentUpdates},
 		{"readers never see uncommitted or rolled-back state", testNoDirtyReads},
+		{"the reads of one view come from one snapshot", testOneSnapshot},
 		{"wait wakes on append and honors the context", testWait},
 		{"membership follows participant events", testMembership},
 		{"state keeps the newest event per slot", testState},
@@ -409,6 +410,58 @@ func testNoDirtyReads(t *testing.T, s store.Store) {
 	if bad.Load() != 0 {
 		t.Fatalf("a reader saw uncommitted state %d times", bad.Load())
 	}
+}
+
+// testOneSnapshot: a membership that changes with every event is, in every view, the one that the
+// event at the head of that view gave.
+func testOneSnapshot(t *testing.T, s store.Store) {
+	t.Helper()
+	Seed(t, s, "conv_os") // the head is 3, where par_agent has joined
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if err := s.View(store.WithAccount(context.Background(), Account), "conv_os", func(r store.Reader) error {
+					head := r.Head()
+					want := "join"
+					if head%2 == 0 {
+						want = "leave"
+					}
+					m, _ := r.Member("par_agent")
+					all := r.Members()["par_agent"]
+					last := r.Range(head-1, 10)
+					if m.Membership != want || all.Membership != want || len(last) != 1 || last[0].Seq != head {
+						return fmt.Errorf("at head %d, want %s: member %s, members %s, %d events from the head on", head, want, m.Membership, all.Membership, len(last))
+					}
+					return nil
+				}); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	for i := range 200 {
+		membership := "leave"
+		if i%2 == 1 {
+			membership = "join"
+		}
+		if err := s.Update(ctx(t), "conv_os", func(tx store.Tx) error {
+			_, err := tx.Append("o", "c", []protocol.Event{participant("conv_os", "par_agent", "agent", "participant", membership)})
+			return err
+		}); err != nil {
+			t.Error(err)
+			break
+		}
+	}
+	close(stop)
+	wg.Wait()
 }
 
 func testWait(t *testing.T, s store.Store) {

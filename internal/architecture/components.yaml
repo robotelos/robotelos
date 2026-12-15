@@ -139,6 +139,8 @@ components:
       - runtime/app/migratecmd
       - runtime/cmd/retention
       - runtime/internal/mcpmock
+      - runtime/app/mcpmock
+      - cmd/robotelos-mcpmock
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
       - runtime/cmd/robotelos-e2e
@@ -184,7 +186,7 @@ exceptions:
     since: "2026-12-04"
   - from: rt-tools
     to: internal/version
-    reason: cmd/robotelos-migrate/main.go prints the build stamp for --version
+    reason: cmd/robotelos-migrate/main.go prints the build stamp for --version; runtime/app/mcpmock logs it at start (cmd/robotelos-mcpmock answers --version through version.ServerMain)
     since: "2026-12-04"
   - from: rt-evalkit
     to: internal/version
