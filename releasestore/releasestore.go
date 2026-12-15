@@ -41,7 +41,10 @@ var environments = map[string]bool{"dev": true, "stg": true, "prod": true}
 // uses it in place of a directory. Connect it as robotelos_release_writer.
 type Writer struct{ pool *pgxpool.Pool }
 
-var _ fleet.CandidateRuntime = (*Writer)(nil)
+var (
+	_ fleet.CandidateRuntime = (*Writer)(nil)
+	_ fleet.RevisionMarks    = (*Writer)(nil)
+)
 
 // ServesCandidates marks the Writer as a runtime that serves a candidate next to the stable release.
 func (w *Writer) ServesCandidates() {}
@@ -262,6 +265,22 @@ func (w *Writer) Unload(ctx context.Context, keyText string) error {
 		return fmt.Errorf("revoke the active pointer: %w", err)
 	}
 	return nil
+}
+
+// HasMark says whether a revision was stored for the agent and environment of the key: the database marks the first
+// usable revision once and never removes the mark (effective_revision_marks, ADR 0049). The fleet agent reads it on every
+// apply of an item without a revision and refuses that item when a mark exists.
+func (w *Writer) HasMark(ctx context.Context, keyText string) (bool, error) {
+	k, err := parseKey(keyText)
+	if err != nil {
+		return false, err
+	}
+	var marked bool
+	if err := w.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM effective_revision_marks
+		WHERE account_id = $1 AND agent_id = $2 AND environment = $3)`, k.account, k.agent, k.env).Scan(&marked); err != nil {
+		return false, fmt.Errorf("read the revision mark: %w", err)
+	}
+	return marked, nil
 }
 
 // Release is what admission hands to the engine: the active release of one agent in one environment.
