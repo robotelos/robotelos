@@ -84,7 +84,8 @@ type storeLineage struct {
 }
 
 func (s storeLineage) segment(ctx context.Context, conversation string) (account, predecessor string, err error) {
-	err = s.conversations.View(ctx, conversation, func(r store.Reader) error {
+	// The lineage is walked to find the account: no account is known yet.
+	err = s.conversations.View(store.AsSystem(ctx), conversation, func(r store.Reader) error {
 		ev, ok := r.Latest(protocol.TypeConversation, "")
 		if !ok {
 			return store.ErrNotFound

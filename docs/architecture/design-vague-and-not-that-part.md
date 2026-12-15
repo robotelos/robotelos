@@ -1,6 +1,6 @@
 # Design: vague answers and "not that part"
 
-> Status: DRAFT for agreement | 2026-12-03 | Nothing is built. Code read on branch `fix/date-without-time` (`894e9d8b`). It builds on `design-partial-answers.md` and on the earlier proposal `design-unsure-and-decline-part.md` (PROPOSED, 2026-11-29, untracked in the main checkout), whose measurements decide what is not tried again here.
+> Status: DRAFT for agreement | 2026-12-03 | V1 engine and agent path built (issue 44, 2026-12-11; owner decision: replace at once), see "V1 as built" below; V2 to V4, the interpreter cases and the live measure are not built. Code read on branch `fix/date-without-time` (`894e9d8b`). It builds on `design-partial-answers.md` and on the earlier proposal `design-unsure-and-decline-part.md` (PROPOSED, 2026-11-29, untracked in the main checkout), whose measurements decide what is not tried again here.
 
 ## 1. Why
 
@@ -28,6 +28,8 @@ Scope: the parts of one question or one offer (fields). Dropping a whole step ("
 - The interpreter is told the kept fields of an open question as known values (name, description, kept value), the same way it is told changeable values of other steps.
 - A value for a kept field replaces it, after the same check a first value gets. The version goes up, the instant and the message of the new value are stored. A value that fails its check replaces nothing; the kept value stays and the narrator is told the new one was refused and why.
 - A message that gives a correction and the missing fields completes the question in one answer.
+
+*V1 as built (2026-12-11):* `engine.KeepPart` takes `PartialAnswerRequest.Replace` (a kept field, not also in `Values`) and returns what was kept, replaced and refused (faults with the constraint) and the new version; `KeepPartial` keeps its signature. A correction is checked by `whyNotTaken` (the reasons behind `wouldTake`); the same value writes nothing; whether its time was shown is judged on the correcting words. A half of a kept `local-date-time` is completed with the other kept half, never with the day the planning knew. The message of a replaced value is recorded under `superseded` in the payload, so it changes nothing when delivered again. Nothing is corrected while an answer is pending. In the agent, a name that is no open field and fits exactly one kept field is a correction; with a complete answer the correction is made first and the answer names the returned version; a refused or pending correction answers nothing, and the `plan.needs_input` fact carries a `refused` member. Not built: the narrator wording that tells the person why (a prompt change that needs a measure with a model first); the person is not told yet that a correction waits behind a pending answer;  the interpreter is not told the kept fields (no `KnownField` widening; the cases of section 7 come first).
 
 **V2: a guess that is refused without a new value is no longer offered.** (measured first, see section 7)
 - A `CONFIRM` ask carries the planner's guess (`taskplanner/slots.go:146-147`). When the person rejects the guess and names nothing else, the ask becomes `MISSING` and loses `assumed`, so the narrator stops offering it.

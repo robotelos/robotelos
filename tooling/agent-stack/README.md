@@ -26,7 +26,7 @@ a session, start a new session.
 | Agent | Model | Job |
 |---|---|---|
 | `issue-writer` | Haiku 5.5, medium | Writes a GitHub issue like a product owner (follows `.claude/skills/issue-writing`), as a draft by default, and creates it only when told the person allowed it; reports back the draft text, or only the URL once it has filed the issue |
-| `issue-checker` | Haiku 5.5, medium | Reads an issue and its links before anyone builds: dependencies, and whether its claims match the code |
+| `issue-checker` | Haiku 5.5, medium | Reads an issue and its links before anyone builds: dependencies, whether its claims match the code, and which open pull requests change the paths its Detail section names |
 | `explorer` | Haiku 5.5, medium | Reads and searches code, read-only, reports with file:line |
 | `researcher` | Sonnet 5.5, medium | Web research, with sources |
 | `scout` | Haiku 5.5, medium | Small checks: run a command, compare a claim to a file |

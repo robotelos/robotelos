@@ -152,14 +152,16 @@ func upsertObject(ctx context.Context, tx pgx.Tx, fleetID, epoch string, seq int
 		// A secret observation is its version id and its state; nothing else the agent sent is stored.
 		o = fleet.ObservedObject{Kind: o.Kind, Name: o.Name, Phase: o.Phase}
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO fleet_observed_objects (fleet_id, kind, name, generation, phase, digest, message, ready_replicas, conditions, epoch, seq, observed_at, candidate_digest, candidate_percent)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13)
+	_, err := tx.Exec(ctx, `INSERT INTO fleet_observed_objects (fleet_id, kind, name, generation, phase, digest, message, ready_replicas, conditions, epoch, seq, observed_at, candidate_digest, candidate_percent,
+			effective_revision, candidate_effective_revision)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13, $14, $15)
 		ON CONFLICT (fleet_id, kind, name) DO UPDATE SET generation = EXCLUDED.generation, phase = EXCLUDED.phase, digest = EXCLUDED.digest,
 			message = EXCLUDED.message, ready_replicas = EXCLUDED.ready_replicas, conditions = EXCLUDED.conditions, epoch = EXCLUDED.epoch,
 			seq = EXCLUDED.seq, observed_at = now(),
-			candidate_digest = EXCLUDED.candidate_digest, candidate_percent = EXCLUDED.candidate_percent`,
+			candidate_digest = EXCLUDED.candidate_digest, candidate_percent = EXCLUDED.candidate_percent,
+			effective_revision = EXCLUDED.effective_revision, candidate_effective_revision = EXCLUDED.candidate_effective_revision`,
 		fleetID, o.Kind, o.Name, o.Generation, o.Phase, o.Digest, o.Message, o.ReadyReplicas, conditionsOrNull(o.Conditions), epoch, seq,
-		o.CandidateDigest, o.CandidatePercent)
+		o.CandidateDigest, o.CandidatePercent, o.EffectiveRevision, o.CandidateEffectiveRevision)
 	if err != nil {
 		return fmt.Errorf("store an observed object: %w", err)
 	}
@@ -385,6 +387,7 @@ func applyTx(ctx context.Context, tx pgx.Tx, fleetID string, objects []fleet.Obs
 				AccountID: parts[0], AgentID: parts[1], Environment: parts[2],
 				Generation: o.Generation, Phase: o.Phase, Digest: o.Digest, Message: o.Message,
 				CandidateDigest: o.CandidateDigest, CandidatePercent: o.CandidatePercent,
+				EffectiveRevision: o.EffectiveRevision, CandidateEffectiveRevision: o.CandidateEffectiveRevision,
 			})
 		case "pool":
 			pools = append(pools, fleet.PoolStatus{
@@ -417,6 +420,7 @@ func objectFromProto(o *fleetv1.ObservedObject) fleet.ObservedObject {
 		Kind: o.GetKind(), Name: o.GetName(), Generation: o.GetGeneration(), Phase: o.GetPhase(), Digest: o.GetDigest(),
 		Message: o.GetMessage(), ReadyReplicas: int(o.GetReadyReplicas()), Conditions: o.GetConditionsJson(),
 		CandidateDigest: o.GetCandidateDigest(), CandidatePercent: int(o.GetCandidatePercent()),
+		EffectiveRevision: o.GetEffectiveRevision(), CandidateEffectiveRevision: o.GetCandidateEffectiveRevision(),
 	}
 }
 

@@ -116,7 +116,7 @@ func TestBuildRunsTheFleetAndReconcilerRolesTogether(t *testing.T) {
 		RolesVar: "reconciler,fleets", "ROBOTELOS_CONTROL_DATABASE_URL": "postgres://c@h/db", "ROBOTELOS_FLEET_DATABASE_URL": "postgres://f@h/db",
 		"ROBOTELOS_FLEET_GRPC_ADDR": "127.0.0.1:0",
 	}
-	rs, err := build(getenvOf(m), nil)
+	rs, _, err := build(getenvOf(m), nil)
 	if err != nil || len(rs) != 2 || rs[0].Name != RoleReconciler || rs[1].Name != RoleFleets {
 		t.Fatalf("build = %v, %v", rs, err)
 	}
@@ -127,7 +127,7 @@ func TestBuildRunsTheFleetAndReconcilerRolesTogether(t *testing.T) {
 		broken := map[string]string{}
 		maps.Copy(broken, m)
 		mutate(broken)
-		_, err := build(getenvOf(broken), nil)
+		_, _, err := build(getenvOf(broken), nil)
 		var ce *ConfigError
 		if err == nil || !errorsAs(err, &ce) {
 			t.Errorf("%s: err = %v, want a ConfigError (exit status 2) before any role starts", name, err)
@@ -155,10 +155,10 @@ func TestTheRolesFailAtStartupWhenTheirDatabaseIsUnreachable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	dead := "postgres://nobody@127.0.0.1:1/none?connect_timeout=1"
-	if err := runReconciler(ctx, reconcilerConfig{databaseURL: dead, interval: time.Second}, slog.Default()); err == nil || !strings.Contains(err.Error(), "connect control database") {
+	if err := runReconciler(ctx, reconcilerConfig{databaseURL: dead, interval: time.Second}, ShutdownBounds{Close: time.Second}, slog.Default()); err == nil || !strings.Contains(err.Error(), "connect control database") {
 		t.Fatalf("runReconciler = %v", err)
 	}
-	if err := runFleets(ctx, fleetsConfig{address: "127.0.0.1:0", controlURL: dead, fleetURL: dead}, slog.Default()); err == nil || !strings.Contains(err.Error(), "connect") {
+	if err := runFleets(ctx, fleetsConfig{address: "127.0.0.1:0", controlURL: dead, fleetURL: dead}, ShutdownBounds{Close: time.Second}, slog.Default()); err == nil || !strings.Contains(err.Error(), "connect") {
 		t.Fatalf("runFleets = %v", err)
 	}
 }
