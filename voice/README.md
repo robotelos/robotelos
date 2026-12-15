@@ -93,6 +93,15 @@ Environment of the gateway: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRE
 `LIVEKIT_INFERENCE_URL`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT`, `LISTEN`, `STT_MODEL`, `TTS_MODEL`, `TTS_VOICE`, `QUIET_MS`,
 `BARGE_IN` (`on` or `off`, default `off`) (see `voice/app/gatewaycmd/run.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
 
+`GATEWAY_TOKEN` is required unless `GATEWAY_INSECURE` is true; the same holds for `CALLER_TOKEN` and `CALLER_INSECURE` of
+`voice-caller`. Both switches follow ADR 0047, decision 1 (issue #482): trimmed, then `strconv.ParseBool`; unset, empty
+or only spaces is `false`; `1`, `t`, `T`, `TRUE`, `true`, `True` switch it on (before #482 only `true` did); any other
+value, such as `yes` or `TRUE1`, stops the start with exit status 2, also when a token is set. Unlike
+`ROBOTELOS_FLEET_INSECURE` of the fleet agent, neither switch has a loopback check: it is for a closed local experiment
+only. `voice-gateway` and `voice-caller` exit 2 for every error in a variable they check (a missing variable,
+`BARGE_IN=maybe`, an unknown `VOICE_PROVIDER`, `CALLER_RECORDING=maybe`) and 1 for a failure after it, such as a
+`LISTEN` address in use (ADR 0045, decision 5). A junk `QUIET_MS` is still ignored (open in ADR 0047).
+
 ## Local speech with Speaches
 
 Set `VOICE_PROVIDER=speaches` and the gateway needs no LiveKit Inference: speech recognition and synthesis go to a local

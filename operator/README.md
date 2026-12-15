@@ -42,6 +42,14 @@ Provide enrollment credentials and database URLs through
 `ROBOTELOS_FLEET_CREDENTIAL_FILE` and `ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE`.
 Relative paths resolve from the working directory.
 
+Booleans (ADR 0047, decision 1; issue #482): `ROBOTELOS_FLEET_INSECURE` (default `false`) and
+`ROBOTELOS_FLEET_PROJECT_POOLS` (default `true`) are read with Go's `strconv.ParseBool` after surrounding spaces
+are trimmed: `1`, `t`, `T`, `TRUE`, `true`, `True` and `0`, `f`, `F`, `FALSE`, `false`, `False`. Unset, empty or
+only spaces keeps the default. Any other value, such as `yes`, `on` or `TRUE1`, stops the start with exit status 2
+and names the variable. Changed by #482: before, only the exact `true` (`INSECURE`) or `false` (`PROJECT_POOLS`)
+took effect and everything else was ignored, so `1` and `TRUE` now switch plaintext on and `0` and `FALSE` now skip
+the pools. `ROBOTELOS_FLEET_INSECURE` is still allowed only for a loopback coordinator, whatever the spelling.
+
 Secret revocations (slice 3b): `ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE` names a file with a `postgres://` URL of
 the fleet's data database as a login of its own, `robotelos_fleet_revoker` (`NOSUPERUSER NOBYPASSRLS IN ROLE
 robotelos_secret_revoker`), not the release writer's login. At start the agent refuses a login that is a superuser,

@@ -242,8 +242,8 @@ Two parts. Both start with a design check agreed with the owner before code; nei
 |---|---|---|
 | Control plane as one binary with the roles `accounts`, `executions`, `reconciler`, `fleets` | `runtime/controlplane/internal/server/roles.go` | The `accounts` role requires an OIDC issuer, client and secret (`server/accounts.go`): an identity provider is needed locally. |
 | Fleet coordinator without TLS on a loopback address | `server/fleets.go`, `loadFleetsConfig` | TLS is required for any other address. |
-| Fleet agent dials out, never listens | `operator/app/fleetagent` | `ROBOTELOS_FLEET_INSECURE=true` is accepted for a loopback coordinator only. |
-| Fleet agent without Kubernetes | `ROBOTELOS_FLEET_PROJECT_POOLS=false` (`operator/app/fleetagent/config.go`) | Release activation and observation stay (ADR 0034). |
+| Fleet agent dials out, never listens | `operator/app/fleetagent` | `ROBOTELOS_FLEET_INSECURE=true` (or `1`, `t`, `TRUE`; `strconv.ParseBool`, ADR 0047) is accepted for a loopback coordinator only; an unrecognised value such as `yes` stops the start (exit 2). |
+| Fleet agent without Kubernetes | `ROBOTELOS_FLEET_PROJECT_POOLS=false` (or `0`, `f`, `FALSE`; `operator/app/fleetagent/config.go`) | Release activation and observation stay (ADR 0034). |
 | Configuration file per process | `ROBOTELOS_FLEET_CONFIG_FILE`, `..._CONTROLPLANE_CONFIG_FILE`, `..._GATEWAY_CONFIG_FILE`, `..._ENGINE_CONFIG_FILE` (`internal/serviceconfig`; `monorepo-migration.md`) | A flat YAML file with the names of the environment variables; the environment wins. |
 | Fleet enrollment | `robotelos fleet create <name> --class nonprod\|prod` prints the credential once; the control plane stores only its SHA-256 (`runtime/controlplane/fleets/fleets.go`, `newToken`, `CreateFleet`) | Needs a platform administrator (`ROBOTELOS_PLATFORM_ADMINS`). |
 | Fleet credential read from a file | `ROBOTELOS_FLEET_CREDENTIAL_FILE` | |

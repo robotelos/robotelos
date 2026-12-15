@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	neturl "net/url"
+	"strconv"
 	"strings"
 
 	"github.com/robotelos/robotelos/internal/pgdsn"
@@ -52,9 +53,17 @@ func parseConfig(getenv func(string) string, readFile func(string) ([]byte, erro
 	value := func(key string) string { return strings.TrimSpace(getenv(key)) }
 	cfg := config{
 		address: value("ROBOTELOS_FLEET_ADDR"), caFile: value("ROBOTELOS_FLEET_CA_FILE"), certFile: value("ROBOTELOS_FLEET_CERT_FILE"), keyFile: value("ROBOTELOS_FLEET_KEY_FILE"), releaseDir: value("ROBOTELOS_FLEET_RELEASE_DIR"),
-		cacheDir: value("ROBOTELOS_FLEET_CACHE_DIR"), namespace: value("ROBOTELOS_FLEET_NAMESPACE"), insecure: value("ROBOTELOS_FLEET_INSECURE") == "true",
-		skipPools: value("ROBOTELOS_FLEET_PROJECT_POOLS") == "false", diagAddr: value("ROBOTELOS_FLEET_DIAG_ADDR"),
+		cacheDir: value("ROBOTELOS_FLEET_CACHE_DIR"), namespace: value("ROBOTELOS_FLEET_NAMESPACE"), diagAddr: value("ROBOTELOS_FLEET_DIAG_ADDR"),
 	}
+	var err error
+	if cfg.insecure, err = boolSetting(value, "ROBOTELOS_FLEET_INSECURE", false); err != nil {
+		return config{}, err
+	}
+	projectPools, err := boolSetting(value, "ROBOTELOS_FLEET_PROJECT_POOLS", true)
+	if err != nil {
+		return config{}, err
+	}
+	cfg.skipPools = !projectPools
 	if cfg.namespace == "" {
 		cfg.namespace = "robotelos-system"
 	}
@@ -147,6 +156,20 @@ func parseConfig(getenv func(string) string, readFile func(string) ([]byte, erro
 		return config{}, errors.New("the credential travels on every call: ROBOTELOS_FLEET_INSECURE is allowed only for a loopback coordinator")
 	}
 	return cfg, nil
+}
+
+// boolSetting reads a boolean setting (ADR 0047, decision 1). value has already trimmed the surrounding spaces; empty
+// is def; anything else goes through strconv.ParseBool, and a value it refuses is an error that names the setting.
+func boolSetting(value func(string) string, key string, def bool) (bool, error) {
+	v := value(key)
+	if v == "" {
+		return def, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false (1, t, T, TRUE, true, True or 0, f, F, FALSE, false, False), got %q", key, v)
+	}
+	return b, nil
 }
 
 // checkTransport settles which transport the agent uses and what that transport needs.
