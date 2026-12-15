@@ -177,7 +177,7 @@ func TestAMessageProcessedAgainAsksTheQuestionAgain(t *testing.T) {
 
 	conversation := w.str(`SELECT conversation_id FROM robotelos_engine_runs WHERE run_id = (SELECT run_id FROM robotelos_engine_operations WHERE op_key = 'r/ask/open')`)
 	var history []protocol.Event
-	if err := w.conv.View(w.ctx, conversation, func(r store.Reader) error {
+	if err := w.conv.View(store.AsSystem(w.ctx), conversation, func(r store.Reader) error {
 		ev, ok := r.Event(trigger)
 		if !ok {
 			t.Fatalf("the message %s is not in the conversation", trigger)

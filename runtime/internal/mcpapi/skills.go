@@ -56,7 +56,7 @@ type skillDeleteInput struct {
 
 type createSkillInput struct {
 	AccountID    string         `json:"account_id" jsonschema:"the account ID"`
-	Name         string         `json:"name" jsonschema:"lower case letters, digits and single hyphens, 1 to 64 characters"`
+	Name         string         `json:"name" jsonschema:"lower case letters, digits and single hyphens, 1 to 64 characters; not shaped like an id (8-4-4-4-12 hex digits)"`
 	Instructions string         `json:"instructions" jsonschema:"what the skill tells the agent to do"`
 	Description  string         `json:"description,omitempty" jsonschema:"what the skill is for"`
 	Scope        string         `json:"scope,omitempty" jsonschema:"team or personal; a personal skill is seen by its owner only"`

@@ -34,6 +34,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
+	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
 )
 
 // The environment variables of the engine role (docs/architecture/engine-and-harness.md).
@@ -102,6 +103,9 @@ type EngineConfig struct {
 	DiagAddr, HTTPAddr string
 	// PassLimit is how long a pass of the work loop may run before the engine reports itself unhealthy.
 	PassLimit time.Duration
+	// ShutdownProgress bounds the wait for the progress lines at shutdown and ShutdownClose all closes after it; zero selects
+	// the defaults. GracePeriod is the pod's termination grace period the bounds were checked against.
+	ShutdownProgress, ShutdownClose, GracePeriod time.Duration
 }
 
 // LoadEngineConfig reads the engine role's configuration. Every problem is named at once, and
@@ -210,6 +214,7 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 		modelTimeout = defaultModelTimeout
 	}
 	cfg.PassLimit = duration(envEnginePassLimit, max(minPassLimit, passLimitModelCalls*modelTimeout))
+	problems = loadEngineShutdown(getenv, &cfg, problems)
 	if len(problems) > 0 {
 		return EngineConfig{}, errors.New("engine role: " + strings.Join(problems, "; "))
 	}
@@ -228,42 +233,59 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 	if err != nil {
 		return fmt.Errorf("engine database: %w", err)
 	}
-	defer func() { _ = engineDB.Close() }()
 	appDB, err := openPool(ctx, cfg.AppDatabaseURL, 4)
 	if err != nil {
+		_ = engineDB.Close()
 		return fmt.Errorf("application database: %w", err)
 	}
-	defer func() { _ = appDB.Close() }()
+	// The pools close last, after everything that uses them: by the bounded stop below, or here when the engine never started.
+	pools := []shutdown.Step{
+		{Name: "application database", Run: func() { _ = appDB.Close() }},
+		{Name: "engine database", Run: func() { _ = engineDB.Close() }},
+	}
+	closePools := func() {
+		for _, p := range pools {
+			p.Run()
+		}
+	}
 	if err := checkSchema(ctx, appDB); err != nil { // the application role may read the migration record
+		closePools()
 		return err
 	}
 
 	ms, err := models.Open(ctx, cfg.Models)
 	if err != nil {
+		closePools()
 		return fmt.Errorf("models: %w", err)
 	}
-	built, closeAll, err := assemble(cfg, engineDB, appDB, ms, logger)
+	built, services, err := assemble(cfg, engineDB, appDB, ms, logger)
 	if err != nil {
+		closePools()
 		return err
 	}
-	defer closeAll()
+	stop := newEngineStop(cfg, built.StopProgress, services, pools)
 	health := &engineHealth{
 		pass: built.Engine, limit: cfg.PassLimit, engineDB: engineDB, appDB: appDB,
 		schema: func(ctx context.Context) error { return checkSchema(ctx, appDB) }, log: logger,
+		stopping: ctx.Done(),
 	}
 	healthAddr, stopHealth, err := startEngineHealth(cfg.HTTPAddr, health)
 	if err != nil {
-		return err
+		return errors.Join(err, stop.run(logger))
 	}
-	defer stopHealth()
 	if healthAddr != "" {
 		logger.Info("engine health listening", "address", healthAddr)
 	}
 	logger.Info("engine started", "owner", cfg.Owner, "zone", cfg.Zone, "capabilities", built.Capabilities)
 	err = built.Run(ctx)
 	health.stopped.Store(true)
+	stopHealth()
+	closeErr := stop.run(logger)
 	if err != nil && ctx.Err() == nil {
-		return fmt.Errorf("engine: %w", err)
+		return errors.Join(fmt.Errorf("engine: %w", err), closeErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("engine shutdown: %w", closeErr)
 	}
 	return nil
 }
@@ -304,9 +326,9 @@ func openPool(ctx context.Context, url string, conns int) (*sql.DB, error) {
 }
 
 // assemble builds the engine from its parts. It opens nothing itself: the databases and the
-// models are given, and what it creates (the conversation store, the bus, the progress lines)
-// is released by the function it returns.
-func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logger *slog.Logger) (*compose.Built, func(), error) {
+// models are given, and what it creates (the conversation store, the bus, the providers) is
+// released by the steps it returns, after the progress lines of the engine have stopped.
+func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logger *slog.Logger) (*compose.Built, []shutdown.Step, error) {
 	reminders, err := capabilities.NewReminders(engineDB, cfg.Zone)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reminders: %w", err)
@@ -334,7 +356,11 @@ func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logg
 		closeAll()
 		return nil, nil, fmt.Errorf("build the engine: %w", err)
 	}
-	return built, func() { built.Wait(); _ = bus.Close(); _ = store.Close(); closeAll() }, nil
+	return built, []shutdown.Step{
+		{Name: "progress bus", Run: func() { _ = bus.Close() }},
+		{Name: "conversation store", Run: func() { _ = store.Close() }},
+		{Name: "providers", Run: closeAll},
+	}, nil
 }
 
 // catalogAndProviders is what the engine can plan with and run: the product's capabilities, and the

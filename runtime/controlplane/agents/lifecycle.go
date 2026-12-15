@@ -58,8 +58,8 @@ func (s *Service) UpdateAgent(ctx context.Context, actor core.Actor, id string, 
 		if err := o.Check("agent", int64(version)); err != nil {
 			return err
 		}
-		if !ValidName(in.Name) {
-			return core.Errorf(core.ErrInvalid, "agent names are 1 to 64 lower-case letters, digits and single hyphens")
+		if err := checkName(in.Name); err != nil {
+			return err
 		}
 		if _, err := checkMetadata(in.Description, in.Category, ""); err != nil {
 			return err

@@ -48,6 +48,7 @@ type engineHealth struct {
 	engineDB, appDB interface{ PingContext(context.Context) error }
 	schema          func(context.Context) error // the schema is as new as the engine needs
 	stopped         atomic.Bool                 // the work loop has ended
+	stopping        <-chan struct{}             // closed when the role is asked to stop; nil in tests that do not stop
 	log             *slog.Logger
 }
 
@@ -83,6 +84,11 @@ func (h *engineHealth) unhealthy() string {
 
 // unready says what the engine lacks to work. The model is not checked. The details go to the log only.
 func (h *engineHealth) unready(ctx context.Context) string {
+	select {
+	case <-h.stopping:
+		return "the engine is stopping"
+	default:
+	}
 	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
 	defer cancel()
 	for _, c := range []struct {

@@ -32,6 +32,10 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID string, n NewTea
 	if err := s.requireControl(userID); err != nil {
 		return AccountSummary{}, err
 	}
+	// Checked before the database function, which maps only its own codes (issue #230).
+	if err := core.CheckNameIsNoID(n.Slug); err != nil {
+		return AccountSummary{}, err
+	}
 	var id string
 	err := s.control.QueryRow(ctx, `SELECT robotelos_platform_create_team_account($1, $2, $3, $4)::text`, userID, n.Name, n.Slug, n.OwnerEmail).Scan(&id)
 	switch core.PgCode(err) {

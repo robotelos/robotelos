@@ -174,6 +174,13 @@ func TestProgressIsRegisteredOnlyWhereSomeoneCanHearIt(t *testing.T) {
 		t.Errorf("presence without a bus must not register progress: %v %v", b, err)
 	}
 	b.Wait() // no emitter: still safe
+	start := time.Now()
+	if !b.StopProgress(time.Minute) {
+		t.Error("without an emitter StopProgress must report that every line ended")
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("StopProgress without an emitter waited %s", took)
+	}
 }
 
 func TestEngineRefusesAnIncompleteConfiguration(t *testing.T) {

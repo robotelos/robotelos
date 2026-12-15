@@ -151,7 +151,7 @@ func obligationOfKind(rd store.Reader, kind, skip string) string {
 
 func (r *reaskRig) obligationOf(conv, id string) protocol.ObligationContent {
 	var oc protocol.ObligationContent
-	_ = r.st.View(context.Background(), conv, func(rd store.Reader) error {
+	_ = r.st.View(store.AsSystem(context.Background()), conv, func(rd store.Reader) error {
 		se, _ := rd.Latest(protocol.TypeObligation, id)
 		return json.Unmarshal(se.Event.Content, &oc)
 	})
@@ -217,7 +217,7 @@ func (r *bindRefusalRig) waitAgent(prefix string, n int) {
 func (r *bindRefusalRig) agentCount(prefix string) int {
 	r.t.Helper()
 	n := 0
-	_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error { n = len(agentTexts(rd, prefix)); return nil })
+	_ = r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error { n = len(agentTexts(rd, prefix)); return nil })
 	return n
 }
 
@@ -234,14 +234,14 @@ func failures(rd store.Reader) int {
 
 func (r *bindRefusalRig) failuresNow() int {
 	n := 0
-	_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error { n = failures(rd); return nil })
+	_ = r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error { n = failures(rd); return nil })
 	return n
 }
 
 func (r *bindRefusalRig) surface() protocol.SurfaceContent {
 	r.t.Helper()
 	var sc protocol.SurfaceContent
-	_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error {
+	_ = r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
 		se, _ := rd.Latest(protocol.TypeSurface, "srf_"+r.obl)
 		return json.Unmarshal(se.Event.Content, &sc)
 	})
@@ -251,7 +251,7 @@ func (r *bindRefusalRig) surface() protocol.SurfaceContent {
 // rewrite changes the stored choice as change says, without a new version.
 func (r *bindRefusalRig) rewrite(change func(*protocol.ObligationContent)) {
 	r.t.Helper()
-	err := r.st.Update(context.Background(), r.conv, func(tx store.Tx) error {
+	err := r.st.Update(store.AsSystem(context.Background()), r.conv, func(tx store.Tx) error {
 		cur, _ := tx.Latest(protocol.TypeObligation, r.obl)
 		var oc protocol.ObligationContent
 		if err := json.Unmarshal(cur.Event.Content, &oc); err != nil {
@@ -390,7 +390,7 @@ func TestAnUnheardChoiceIsAskedAgainAsANewVersionOfTheSameObligation(t *testing.
 	if oc.QuestionEventID == "" || oc.QuestionEventID == before.QuestionEventID {
 		t.Fatalf("question %q, was %q", oc.QuestionEventID, before.QuestionEventID)
 	}
-	_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error {
+	_ = r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
 		q, ok := rd.Event(oc.QuestionEventID)
 		var mc protocol.MessageContent
 		if !ok || json.Unmarshal(q.Event.Content, &mc) != nil || protocol.MessageText(mc.Parts) != "Again: "+reaskQuestion ||
@@ -563,7 +563,7 @@ func TestAReaskThatFailsACheckWritesNothingAndTheMessageGetsAPlainReply(t *testi
 				t.Errorf("the approval changed: %s, was %s", b, was)
 			}
 			var sc protocol.SurfaceContent
-			_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error {
+			_ = r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
 				se, _ := rd.Latest(protocol.TypeSurface, "srf_"+r.other)
 				return json.Unmarshal(se.Event.Content, &sc)
 			})
@@ -810,7 +810,7 @@ func TestUnheardChoicesAreListedInTheOrderOfTheirIDs(t *testing.T) {
 func TestATriggerThatIsNotInTheJournalListsNoUnheardChoice(t *testing.T) {
 	r := newReaskRig(t)
 	agent := r.obligation().RaisedBy
-	_ = r.st.View(context.Background(), r.conv, func(rd store.Reader) error {
+	_ = r.st.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
 		if got := r.srv.unheardChoicesFor(rd, agent, protocol.Event{EventID: "evt_missing", Sender: testPrincipal.ID}); got != nil {
 			t.Errorf("unheard %+v", got)
 		}

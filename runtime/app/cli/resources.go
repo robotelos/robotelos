@@ -411,6 +411,12 @@ func buildApplyAgentRollout(label string, raw []byte) (applier, error) {
 					Match   string `yaml:"match"`
 				} `yaml:"steps"`
 			} `yaml:"strategy"`
+			// Connections name the binding version of MCP servers of the release; a server not named keeps its pin.
+			Connections []struct {
+				Server         string `yaml:"server"`
+				BindingVersion int    `yaml:"bindingVersion"`
+				Scope          string `yaml:"scope"`
+			} `yaml:"connections"`
 		} `yaml:"spec"`
 	}
 	if err := decodeStrict(label, raw, &doc); err != nil {
@@ -423,6 +429,12 @@ func buildApplyAgentRollout(label string, raw []byte) (applier, error) {
 		return nil, fmt.Errorf("%s: metadata.environment is required", label)
 	}
 	spec := &controlplanev1.AgentRolloutSpec{Paused: doc.Spec.Paused, Revoked: doc.Spec.Revoked}
+	for i, c := range doc.Spec.Connections {
+		if err := positive(label, fmt.Sprintf("spec.connections[%d].bindingVersion", i), c.BindingVersion); err != nil {
+			return nil, err
+		}
+		spec.Connections = append(spec.Connections, &controlplanev1.RolloutConnection{Server: c.Server, BindingVersion: int32(c.BindingVersion), Scope: c.Scope})
+	}
 	if st := doc.Spec.Strategy; st != nil {
 		spec.Strategy = &controlplanev1.RolloutStrategy{Type: st.Type, Match: st.Match, AutoPromote: st.AutoPromote}
 		for _, step := range st.Steps {
@@ -969,6 +981,9 @@ func getRollout(name string) (reader, error) {
 				} else if st.GetNextStepAt() != nil {
 					_, _ = fmt.Fprintf(w, "next step: %s\n", st.GetNextStepAt().AsTime().UTC().Format(time.RFC3339))
 				}
+			}
+			for _, c := range r.GetSpec().GetConnections() {
+				_, _ = fmt.Fprintf(w, "connection %s: binding version %d (%s)\n", c.GetServer(), c.GetBindingVersion(), c.GetScope())
 			}
 			if st.GetPendingPromotion() != "" {
 				_, _ = fmt.Fprintf(w, "pending promotion: %s\n", st.GetPendingPromotion())

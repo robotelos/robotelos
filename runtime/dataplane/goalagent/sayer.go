@@ -78,7 +78,7 @@ func (s Sayer) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, erro
 	if err != nil {
 		return nil, fmt.Errorf("goalagent: encode the result: %w", err)
 	}
-	posted, err := s.has(ctx, in)
+	posted, err := s.has(ctx, c.AccountID, in)
 	if err != nil {
 		return nil, fmt.Errorf("goalagent: read %s: %w", in.ConversationID, refuseMissing(err))
 	}
@@ -86,7 +86,8 @@ func (s Sayer) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, erro
 		return done, nil // an earlier attempt posted it
 	}
 	notMember := false
-	err = s.Conversations.Update(ctx, in.ConversationID, func(tx store.Tx) error {
+	// The call acts for the run's account: a conversation of another account is not found.
+	err = s.Conversations.Update(store.WithAccount(ctx, c.AccountID), in.ConversationID, func(tx store.Tx) error {
 		if tx.HasEvent(in.EventID) {
 			return nil
 		}
@@ -125,9 +126,9 @@ func (s Sayer) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, erro
 	return done, nil
 }
 
-func (s Sayer) has(ctx context.Context, in sayInput) (bool, error) {
+func (s Sayer) has(ctx context.Context, account string, in sayInput) (bool, error) {
 	found := false
-	err := s.Conversations.View(ctx, in.ConversationID, func(rd store.Reader) error {
+	err := s.Conversations.View(store.WithAccount(ctx, account), in.ConversationID, func(rd store.Reader) error {
 		found = rd.HasEvent(in.EventID)
 		return nil
 	})
@@ -144,7 +145,7 @@ func (s Sayer) Lookup(ctx context.Context, c engine.Call) (json.RawMessage, bool
 	if err != nil {
 		return nil, false, err
 	}
-	found, err := s.has(ctx, in)
+	found, err := s.has(ctx, c.AccountID, in)
 	if err != nil {
 		return nil, false, fmt.Errorf("goalagent: read %s: %w", in.ConversationID, err)
 	}

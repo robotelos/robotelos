@@ -12,11 +12,18 @@
 #   voice/scripts/chain-e2e.sh down   stop it
 #   voice/scripts/chain-e2e.sh stop-repeat [K]  run only the barge-in spec stop, K times (default 30), with BARGE_IN=on
 #                                     against a running stack, to measure its failure rate
+#   voice/scripts/chain-e2e.sh unheard [--k 10]  run only the unheard-answer specs (chain-specs-unheard) against a running
+#                                     stack, by voice with BARGE_IN=off; extra arguments go to the runner
 #
 # The barge-in specs (chain-specs-bargein) run in the verbatim profile only: by text, by voice with BARGE_IN=on
 # (must pass) and by voice with BARGE_IN=off (interrupt and typed must fail on agent_quiet_within_ms only, stop and
 # noise on agent_paused_and_resumed only; choice must pass, an open choice is not interrupted either way). All three
 # use a second mock server (:8789) whose replies come 1.5 s late.
+#
+# The unheard-answer specs (chain-specs-unheard: unheard and its control heard) run by voice with BARGE_IN=off against the
+# same late mock server, verbatim profile only, and must all pass: an answer spoken while the question still plays is not
+# taken, the agent asks again, and the answer after the question was heard is taken. Each spec states BARGE_IN=off in its
+# use_case.
 #
 # CHAIN_PROFILE=local uses real speech from a Speaches server on the host (SPEACHES_URL, default
 # http://host.docker.internal:8000/v1; the models of voice/README.md must be downloaded) instead of the
@@ -64,6 +71,13 @@ bargein_voice() {
   rm -f "$2"
   e2e "${common[@]}" --url ws://127.0.0.1:8789/v1/ws --channel voice --caller-url "http://127.0.0.1:$1" --voice-robotelos-url ws://robotelos-chain:8789/v1/ws \
     --listen 10s --specs "$here/chain-specs-bargein" --out "$2"
+}
+
+# The unheard-answer specs (chain-specs-unheard) by voice against the BARGE_IN=off pair (caller :8094, the late mock
+# server :8789): every spec must pass. Extra arguments go to the runner, for example --k 10.
+unheard_voice() {
+  e2e "${common[@]}" --url ws://127.0.0.1:8789/v1/ws --channel voice --caller-url http://127.0.0.1:8094 --voice-robotelos-url ws://robotelos-chain:8789/v1/ws \
+    --listen 10s --specs "$here/chain-specs-unheard" "$@"
 }
 
 quiet_of() { grep -o '"quiet_after_onset_ms": *[0-9.]*' "$1" 2>/dev/null || echo 'quiet_after_onset_ms not measured'; }
@@ -130,6 +144,8 @@ run() {
     quiet_of "$tmp/robotelos-chain-bargein-on.json"
     echo '--- barge-in: voice with BARGE_IN=off, the control'
     bargein_off_must_fail || status=1
+    echo '--- unheard answers: voice with BARGE_IN=off, every spec must pass'
+    unheard_voice || status=1
   fi
   return $status
 }
@@ -161,5 +177,6 @@ case "${1:-all}" in
   down) down ;;
   all) trap down EXIT; up; run ;;
   stop-repeat) stop_repeat "${2:-30}" ;;
-  *) echo "usage: $0 [up|run|down|all|stop-repeat [K]]" >&2; exit 2 ;;
+  unheard) shift; unheard_voice "$@" ;;
+  *) echo "usage: $0 [up|run|down|all|stop-repeat [K]|unheard [runner arguments]]" >&2; exit 2 ;;
 esac

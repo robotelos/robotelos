@@ -13,6 +13,13 @@ imagePullSecrets: []
 # largest shutdown bound of a role plus the 5 s telemetry flush (docs/architecture/lock-and-shutdown-audit.md, "Shutdown budget").
 terminationGracePeriodSeconds: 60
 
+# Shutdown bounds of the engine (issue #216), Go durations of at least 100ms. The engine checks at start that its whole stop
+# fits terminationGracePeriodSeconds: run exit 10 s + health 5 s + progressTimeout + closeTimeout + profiler 5 s + telemetry
+# 5 s + a fixed 10 s margin; the defaults need 55 of 60 s. Write them as <n>s or <n>ms, the form scripts/helm-check.sh reads.
+shutdown:
+  progressTimeout: 10s  # ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT: wait for live progress lines, then cancel them
+  closeTimeout: 10s     # ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT: one deadline for the bus, store, providers and pools
+
 # The images this chart owns. The release images have a fixed entrypoint, so the role of the data plane is chosen by
 # ROBOTELOS_DATAPLANE_ROLES, not by a command. One helper (robotelos.image) builds every reference:
 # <registry>/<repository>:<tag>, or <registry>/<repository>@<digest> when a digest is set.
@@ -168,6 +175,12 @@ gateway:
   # external settings set ROBOTELOS_GATEWAY_DATA_URL and ROBOTELOS_GATEWAY_ENVIRONMENT in envFrom yourself.
   releasedAgents:
     environment: ""
+  # Shutdown bounds of the gateway (issue #216), Go durations written as <n>s or <n>ms (the form scripts/helm-check.sh
+  # reads). Empty: not rendered, so a value from envFrom applies, else the code defaults (drain 30s, close 10s). The
+  # gateway refuses to start unless drain + close + telemetry 5 s + a 10 s margin fit terminationGracePeriodSeconds.
+  shutdown:
+    drainTimeout: ""  # ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT: wait for requests in flight after readiness turns off
+    closeTimeout: ""  # ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT: one deadline for listeners, server, bus, store, notifier, pools
 
 # The engine, for development: with it the gateway serves the goal agent instead of the mock agent, and both use the
 # models below on an Ollama server. Needs gateway.enabled.
