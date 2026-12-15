@@ -40,6 +40,12 @@ func (v *Conversation) CatchUp(ctx context.Context, wait time.Duration) error {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("robotelos: catch up: %w", err)
 		}
+		if v.missed != nil {
+			if err := v.readMissed(ctx); err != nil {
+				return fmt.Errorf("robotelos: catch up: %w", err)
+			}
+			continue
+		}
 		if sub.UpToDate() {
 			return nil
 		}
@@ -57,7 +63,7 @@ func (v *Conversation) CatchUp(ctx context.Context, wait time.Duration) error {
 			}
 			return ErrNotCaughtUp
 		default:
-			if rerr := v.recover(ctx, sub, cl, err); rerr != nil {
+			if rerr := v.recoverAll(ctx, sub, cl, err); rerr != nil {
 				return fmt.Errorf("robotelos: catch up: %w", rerr)
 			}
 		}

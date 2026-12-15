@@ -130,7 +130,7 @@ change: the tests above are how it is checked.
 | `robotelos.engine.pause_reports` | counter | `robotelos.reason`: refused, uncertain, not_allowed, internal | How often does a run stop by itself, and why? One count per run and reason. |
 | `robotelos.engine.fallbacks` | counter | `robotelos.capability` | How often does a second choice take over after a refusal? A restart that decides again before the Operation exists may count it twice. |
 | `robotelos.plan.rejected` | counter | `robotelos.reason`: the lower-case code of the planner's fault (`input`, `unknown_dependency`, `dependency_cycle`, ...), once per code | How often is the planner model sent back, and why? A restart that decides again may count a refusal twice. |
-| `robotelos.agent.turns` | counter | `robotelos.outcome`: work, answer, cancel, amend, decision, question, chat, silent | What do people ask for? |
+| `robotelos.agent.turns` | counter | `robotelos.outcome`: work, answer, cancel, amend, decision, spoken_yes_refused (a spoken yes that approved nothing, #522), question, chat, silent | What do people ask for? |
 | `robotelos.agent.stops` | counter | `robotelos.outcome`: requested, nothing_running | |
 | `robotelos.agent.work_resolutions` | counter `{wish}` | `robotelos.outcome`: single, chosen, asked | When several pieces of work are open and a wish is about one of them: was there one candidate, did the agent choose, or did it ask? (`goalagent/telemetry.go`, counted in `goalagent/agent.go`) |
 | `robotelos.model.calls` | counter | `robotelos.model.role`: interpreter, chooser, planner, narrator, react (a ReAct step), `robotelos.model.provider`, `robotelos.result`, `error.type`: unavailable, canceled, request | Is a model failing? |

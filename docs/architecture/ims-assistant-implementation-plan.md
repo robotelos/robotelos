@@ -39,6 +39,25 @@ Keep SIP dialogs, provider resources, assistant participation, conversations and
 - Use a separate shared-speech conversation scope with only explicitly approved public inputs and read-only public capability access in the lab. Permit only fixed lab prompts or typed approved public results to reach shared TTS. Pass input into it as mixed/unattributed. An authenticated owner command names the exact private action and uses the existing authorization and approval path. Keep the owner conversation and private results out of shared model context and the TTS/caption path. An owner approval for an effect does not authorize disclosure to the call.
 - Verify post-call authorization at the final existing engine authorization/dispatch boundary and on any retry that could create a new effect. Closing the media subscription leaves authorized accepted work resumable. An already dispatched operation retains its identity and resolves uncertainty through the ledger. Add the narrowest call-specific authorization check at the existing boundary if the source review shows a gap.
 
+## Run the labs locally and in CI
+
+Use a disposable Ubuntu 24.04 VM, WSL2 distribution with systemd, or an Ubuntu GitHub-hosted runner. The native Asterisk script replaces local Asterisk lab configuration and restarts the service. Use the [native SIP lab branch](https://github.com/robotelos/robotelos/tree/3a811832230e195c5bb7f2cee5cc53c7f62c444c) while its [PR](https://github.com/robotelos/robotelos/pull/486) is open. Run it in the disposable guest, with the Asterisk version from the [mixer workflow](https://github.com/robotelos/robotelos/blob/3a811832230e195c5bb7f2cee5cc53c7f62c444c/.github/workflows/asterisk-mixer-lab.yml), Go from `go.mod`, and `curl` and `openssl`.
+
+```bash
+RUNNER_TEMP="$(mktemp -d)" bash scripts/test-asterisk-mixer-lab.sh
+```
+
+For the first IMS core, [the bootstrap script](../../scripts/test-ims-core-bootstrap.sh) uses a pinned [Docker Open5GS checkout](https://github.com/herlesupreeth/docker_open5gs/tree/da68435950ae1a761e5d812aace5b6281b855da2). Start only DNS, MySQL, PyHSS and the Kamailio I-CSCF/S-CSCF. A disposable Docker host keeps the synthetic IMS subnet away from other deployments. Use Docker Compose v2 with support for `!reset` overrides. The script pins the `ubuntu:jammy` base image by its multi-arch index digest and PyHSS by commit, and fails when a patch no longer matches the pinned upstream files. Packages installed with `apt-get` and `pip3` still float, so the script prints the built image IDs.
+
+```bash
+bash scripts/test-ims-core-bootstrap.sh config
+bash scripts/test-ims-core-bootstrap.sh boot
+```
+
+The [bootstrap workflow](../../.github/workflows/ims-core-bootstrap.yml) runs the boot check when its files change and supports manual dispatch. The check verifies the Compose model and the S-CSCF control socket. The iFC and SIP fixtures still need to provision two synthetic subscribers through PyHSS, configure the Robotelos AS URI, and capture an originating and a terminating INVITE from S-CSCF to AS and back to the same service chain. Extend the lab with a P-CSCF and test user agents when verifying registration, then exercise the media and policy scenarios separately. The bootstrap check proves neither registration nor ISC.
+
+[OpenSIPS IMS Community Edition](https://github.com/OpenSIPS/opensips-ims-ce/tree/e1208db04e9cd4a875f2fb5529b7b56663682dce) is not a second-core candidate at that commit. Its S-CSCF routes the `SERVICE` and `APPLICATION` dialplans to a `TODO` and answers 503, so it cannot establish ISC to an application server. Reconsider it only after a release implements the application-server route, and then first verify real iFC invocation and service-chain return on its S-CSCF. Sharing PyHSS and test tooling is compatible with testing distinct S-CSCF implementations. Keep the two cores in separate CI jobs and pass their report artifacts to the same two-core verifier. The reports must use the same test fixture and the same Robotelos AS and voice image digests.
+
 ## Ordered tasks
 
 Slice 0 can start immediately. Slice 1 and the profile spike in Slice 0 can proceed independently once their boundaries are agreed. Gate A requires Slices 1–3. Gate B additionally requires Slice 4 and its portion of Slice 6. Gate C additionally requires Slice 5 and the common evidence in Slice 6.
@@ -49,7 +68,7 @@ Slice 0 can start immediately. Slice 1 and the profile spike in Slice 0 can proc
 
 - [ ] **0.1** Trace the checked-out gateway entry point, transport, speech adapters, conversation credentials and Engine's effect authorization. Record the paths, actual contracts and baseline regression checks. Identify the allowed private action and its post-call authority fixture.
 - [ ] **0.2** Pin an Asterisk lab build, SIP test endpoints and two human audio markers. Validate ARI bridge mixing, External Media send/receive, fixed PCMU and channel cleanup using disposable credentials. Capture A–B audio before a media channel exists.
-- [ ] **0.3** Identify a supported Kamailio S-CSCF build/iFC profile and run early trace-only tests for originating, terminating and service return. Use a minimal downstream SIP service that records a synthetic trace marker to demonstrate that return actually continued the chain. Qualify OpenSIPS IMS CE or another independent candidate with the same trace checks. Record gaps and freeze exact images, standards release, endpoint fixtures and configuration. An iFC simulation may be used for development and recorded as such.
+- [ ] **0.3** Identify a supported Kamailio S-CSCF build/iFC profile and run early trace-only tests for originating, terminating and service return. Use a minimal downstream SIP service that records a synthetic trace marker to demonstrate that return actually continued the chain. Qualify an independent second core with the same trace checks; OpenSIPS IMS CE at the pinned commit has no S-CSCF application-server route. Record gaps and freeze exact images, standards release, endpoint fixtures and configuration. An iFC simulation may be used for development and recorded as such.
 - [ ] **0.4** Propose the upstream ADR. Compare a controllable external focus with an in-path B2BUA, specifying what actually grants call control, initial human media anchoring, iFC triggers/order/return/default handling, peer trust, offer/answer and codec/keying profile, affinity, fault envelope, consent evidence and operator disablement. Include a decision table for what triggers B2BUA work. Link this plan and record evidence as each decision is accepted.
 
 **Exit evidence.** Reproducible Asterisk spike and known baseline. The first IMS implementation proceeds when the target core and required topology have demonstrated the necessary network hooks in the isolated lab and the corresponding ADR decision is accepted.

@@ -6,12 +6,14 @@ weight: 1
 
 Robotelos is built on one rule: each piece of state has exactly one owner. Most design questions reduce to "who owns this?" This page is the whole platform. For the roles inside one conversation (client, server, agent, store, principal), see the [protocol roles](/docs/specification/architecture/).
 
+The platform separates the Control Plane (agent definitions, versions, deployment policy and fleet management) from distributed Data Planes (durable execution, authorized effects and shared interaction state). A logical agent and its goals do not depend on a particular process, host or client. Kubernetes is the current fleet integration; the target permits standalone, cloud, on-premises and edge deployments through replaceable infrastructure adapters. The [vision](/docs/project/vision/) distinguishes these target outcomes from current implementation.
+
 ## Ownership
 
 | Owner | Owns | Does not own |
 |---|---|---|
 | **Robotelos** (Runtime) | Goals, tasks, logical agent executions, attempts and fencing, authorization, interaction state, effects, durable progress, customer-visible results | Where code runs |
-| **Execution host** (Agent Substrate) | Actor hosting, placement and host lifecycle | Robotelos's identities or results. A Substrate actor is not a Robotelos execution or effect |
+| **Execution host** (e.g. Agent Substrate) | Actor hosting, placement and host lifecycle | Robotelos's identities or results. A Substrate actor is not a Robotelos execution or effect |
 | **Harness** | One agent run: the per-run evaluator and execution mechanics | Durable progress across runs |
 | **Agent** | Proposals: text, tool requests, approval requests | Authorization and the record of what happened |
 
@@ -21,7 +23,7 @@ An agent's output is a proposal. Robotelos decides whether it is authorized, rec
 
 ## The pieces
 
-{{< diagram name="exploded-platform" caption="Exploded stack: Kubernetes hosts, control plane definitions, data plane runtime (focal), agent surfaces." >}}
+{{< diagram name="exploded-platform" caption="Exploded stack for the Kubernetes deployment option: hosts, control plane definitions, data plane runtime and agent surfaces." >}}
 
 {{< diagram name="platform-overview" caption="Clients, Control API, gateway, engine, PostgreSQL and execution hosts inside one platform boundary." >}}
 

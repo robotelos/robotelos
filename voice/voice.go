@@ -115,5 +115,6 @@ type Transport interface {
 	SendCaption(c Caption) error
 	// Done is closed when the call ends or the transport fails.
 	Done() <-chan struct{}
+	// Close releases the transport, including after an unsuccessful Join.
 	Close() error
 }
