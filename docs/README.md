@@ -129,6 +129,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0045](adr/0045-cobra-for-command-lines-no-viper-for-now.md) | Cobra for every command line through `internal/clikit`, no Viper for now (issue #337) | Accepted | partly |
 | [0046](adr/0046-workload-specific-isolation-profiles.md) | Workload-specific isolation profiles: a ladder of minimum levels, one placement per workload class, refusal instead of downgrade (issue #409) | Proposed | no |
 | [0047](adr/0047-booleans-and-prefixes-from-the-environment.md) | Booleans from the environment are parsed with `ParseBool` and junk stops the start; our settings start with `ROBOTELOS_`; the `ROBOCOP_` and voice gateway names are renamed without alias (issue #416) | Accepted | partly |
+| [0048](adr/0048-ims-assistant-participation-and-call-control.md) | IMS assistant call topology, participation and profile qualification | Proposed | no |
 | [0049](adr/0049-effective-revision-of-a-release-and-its-connections.md) | One identity for a release and the MCP connections it reaches in an environment; the fleet recomputes it and refuses a mismatch, keeping what serves (issue #480) | Proposed | partly |
 | [0050](adr/0050-who-may-give-an-agent-a-task.md) | Who may give an agent a task: a personal agent only its owner, a team agent only the account's members; others may talk but not task; interim state for account members in the conversation (team agent) or the owner (personal agent); actions and answers on a run without a starter are refused; these owner-decided rules are defaults of a proposed per-action decision model; proposed Workplace and Publisher modes; engine choice left open (issue #389) | Proposed | no |
 
@@ -205,6 +206,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 |---|---|---|
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
 | [ims-assistant-implementation-plan.md](architecture/ims-assistant-implementation-plan.md) | PROPOSED | Native SIP lab, IMS profile, multi-core evidence and operational verification for the personal assistant |
+| [ims-signaling-reuse-study.md](architecture/ims-signaling-reuse-study.md) | PROPOSED | Pinned Go signaling candidates, IMS profile, ownership and interoperability proof |
+| [ims-provider-independence-review.md](architecture/ims-provider-independence-review.md) | PROPOSED | Source inspection and independent qualification gates for IMS, signaling, conference control and transport |
 | [voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | PLAN | Continuous quality tests over WebRTC; Q0 to Q3 built |
 | [voice-livekit-integration.md](architecture/voice-livekit-integration.md) | PROPOSED | LiveKit review and slices L1 to L5 |
 | [design-voice-barge-in.md](architecture/design-voice-barge-in.md) | TARGET | Voice barge-in, slice V3 (V3a built, off by default; V3b designed in section 4, Proposed in ADR 0038; V3c not built) |
