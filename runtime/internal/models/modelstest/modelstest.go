@@ -123,6 +123,8 @@ func Narrate(user string) string {
 	}
 	type pick struct{ kind, assert, text string }
 	for _, p := range []pick{
+		// A refused spoken yes must be told (robotelos/robotelos#522): it comes before every other fact.
+		{"approval.spoken_yes_refused", "SPOKEN_YES_REFUSED", "Nothing was approved: a spoken yes cannot approve this. Please type your yes."},
 		{"goal.achieved", "GOAL_ACHIEVED", "Done: your request is finished."},
 		{"plan.needs_input", "NEEDS_INPUT", "Quick question: what is missing?"},
 		{"plan.unsupported", "CANNOT_DO", "I cannot do that."},
