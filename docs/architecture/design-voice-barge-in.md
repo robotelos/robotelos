@@ -141,12 +141,11 @@ spoken, as today. Closing this needs the server to know the question was not hea
 command. A spoken "yes" cannot approve today. V3a does not change that.
 
 Correction (2026-12-14, robotelos/robotelos#522): the statement above held for the digest command, not for the goal agent. The goal
-agent recorded a spoken "yes" for an engine approval without proof that the question was heard. Interim block: the goal agent now
-records a yes only from a typed message (no modality). A spoken yes, an unknown modality or unreadable content approves nothing; the
-person is told, in the narrator's words, and asked to type it. A spoken "no" is still recorded.
+agent recorded a spoken "yes" for an engine approval without proof that the question was heard. The interim block that followed (a yes
+only from a typed message) is replaced by PR 2 below. A spoken "no" is recorded as always.
 
 Foundation for approvals by voice (2026-12-15, robotelos/robotelos#522, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)
-M14; PR 1 of 3, built). The block above stays; nothing decides on the new data yet.
+M14; PR 1 of 3, built).
 
 - The goal agent marks its approval question: `asks_approval: true` in the message content, also on the fixed fallback sentence. A
   person cannot set it. It names no approval.
@@ -158,7 +157,13 @@ M14; PR 1 of 3, built). The block above stays; nothing decides on the new data y
   barge-in is as usual. The marker goes out after the margin, with a send limit of 2 s less the margin, so the person's turn, which
   waits for it within 2 s as for a choice question, still sees it in time; a yes committed before it is not heard, by sequence order.
   The field is sent only to a server that advertised `heard_spoke_before_end`; otherwise the old shape.
-- Not built: PR 2 and PR 3, where the goal agent decides from the first marker whether the question was heard in full.
+
+The goal agent's decision (PR 2 of 3, built; ADR 0038 M14). A spoken yes approves only when the latest question of its approval, asked
+before the yes, was heard in full: the person's first marker of it says it was played, not cut, the heard text is the whole question,
+and `spoke_before_end` is `no` (`server.HeardInFull`). With several approvals open, which one is decided first, as for a typed yes.
+Otherwise nothing is approved and the narrator writes the whole question again, posted once per yes with `asks_approval`; after two
+times the person is told plainly that nothing was approved. Not built: an offer to answer in text, repeating the question on request,
+and PR 3 (guessed values). Because browsers often send `unknown` (Opus DTX), a spoken yes in a browser call is often asked again.
 
 ### 3.7 Configuration and timings
 
@@ -331,7 +336,7 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 | A12 | Runner: criterion `agent_heard_marker` | A4 |
 | A13 | Runner: a spoken answer before the question was played is not taken (specs built, issue #207: `voice/scripts/chain-specs-unheard`, `unheard` and its control `heard`, by voice with `BARGE_IN` off against the test-only answering agent of `robotelos-mockserver`; run by `chain-e2e.sh` and `chain-e2e.ps1`, alone with `chain-e2e.sh unheard`; the `BARGE_IN` on case is not a spec) | A6, A7 |
 | G1 | Gate Q6 ([voice-quality-test-plan.md](voice-quality-test-plan.md)) | A12, A13 |
-| A14 | Approvals by voice (issue #522, ADR 0038 M14). PR 1 built: `asks_approval` on the message, `spoke_before_end` on the marker, the feature `heard_spoke_before_end`, the gateway's marker of an approval question (section 3.6). PR 2 and PR 3 (the goal agent's decision) not built | A4, A6 |
+| A14 | Approvals by voice (issue #522, ADR 0038 M14). PR 1 built: `asks_approval` on the message, `spoke_before_end` on the marker, the feature `heard_spoke_before_end`, the gateway's marker of an approval question (section 3.6). PR 2 built: the goal agent approves on a spoken yes only after a question heard in full, else asks it again (twice at most). PR 3 (guessed values) not built | A4, A6 |
 
 Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply turn (B4), word-aligned timing, the
 `BARGE_IN` default (approvals by voice are task A14). LiveKit Inference word timing is not read today and is unverified.

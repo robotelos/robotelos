@@ -40,12 +40,12 @@ func count(ctx context.Context, c metric.Int64Counter, kv ...attribute.KeyValue)
 	c.Add(ctx, 1, metric.WithAttributes(kv...))
 }
 
-// turnOutcome is what the agent made of a turn, in a word from a closed set. A yes that was refused because it was spoken
-// (robotelos/robotelos#522) is counted on its own, not as a decision.
-func turnOutcome(out interaction.Outcome, spokenYes bool) string {
+// turnOutcome is what the agent made of a turn, in a word from a closed set. A yes that was not typed (robotelos/robotelos#522) is
+// counted on its own by what came of it (spoken: "", spokenHeard, spokenUnheard or spokenGaveUp), not as a decision.
+func turnOutcome(out interaction.Outcome, spoken string) string {
 	switch {
-	case spokenYes:
-		return "spoken_yes_refused"
+	case spoken != "":
+		return "spoken_yes_" + spoken
 	case out.Disposition != interaction.Respond:
 		return "silent"
 	case out.Cancel:
