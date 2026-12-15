@@ -159,7 +159,9 @@ func TestAReactAndAGoalRunMakeAKnownNumberOfDatabaseRoundTrips(t *testing.T) {
 		}, nil)
 		// One query and one exec more than before superseding capabilities: the decide transaction takes the
 		// per-conversation lock and reads the resources a superseding step released (design-superseding-capabilities.md).
-		if want := (roundTrips{Query: 126, Exec: 30, Begin: 12, Commit: 12}); got != want {
+		// Two queries and one exec more for the repeat check of a planned action (robotelos#56, repeat.go): the supersede lock, whether the
+		// Operation is written, and the earlier same steps of the lineage.
+		if want := (roundTrips{Query: 128, Exec: 31, Begin: 12, Commit: 12}); got != want {
 			t.Errorf("a one-step goal run made %+v, want %+v", got, want)
 		}
 	})

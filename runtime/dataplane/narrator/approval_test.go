@@ -123,3 +123,13 @@ func TestTheFixedQuestionForABookingStatesItsFactsOrDoesNotAsk(t *testing.T) {
 		t.Errorf("a step that is not about a booking changed its fixed question: %q", text)
 	}
 }
+
+// A question whether to do again what was done earlier (robotelos#56) has no fixed sentence: the fixed words would not say what was done
+// before, and they must never claim it either. Without a model the person is not asked, and nothing is done.
+func TestTheRepeatQuestionHasNoFixedSentence(t *testing.T) {
+	f := approvalFacts()[1]
+	f.Data["repeat"] = true
+	if text, ok := Fallback(f); ok {
+		t.Errorf("a repeat question has a fixed sentence: %q", text)
+	}
+}

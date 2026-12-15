@@ -164,6 +164,8 @@ func TestBookCancelBookGetsANewKeyAndARetryKeepsIt(t *testing.T) {
 	}
 }
 
+// The key rule alone: createOp, not the path a planned action takes. Through executing, a second run asks the person first (createRepeatableOp,
+// repeat_integration_test.go), and only a yes sends a booking, under a key that ends in the question's id.
 func TestBookBookWithoutACancelKeepsOneKey(t *testing.T) {
 	w := newSupersedeWorld(t, true)
 	first := w.book("acct_1", "R1")

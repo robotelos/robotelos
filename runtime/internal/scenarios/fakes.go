@@ -477,6 +477,9 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		return answer(text, narrator.AssertCancelled, wc.ID), nil
 	}
 	if ap, ok := by[narrator.KindApprovalRequested]; ok {
+		if repeat, _ := ap.Data["repeat"].(bool); repeat {
+			return answer("This was already done earlier. Shall I do it again? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
+		}
 		return answer("Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 	}
 	if rv, ok := by[narrator.KindWorkRevised]; ok {
@@ -491,6 +494,9 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 	if ws, ok := by[narrator.KindWorkStopped]; ok {
 		switch ws.Data["reason"] {
 		case narrator.StopDeclined:
+			if done, _ := ws.Data["already_done"].(bool); done {
+				return answer("That was already done earlier, so I did not do it again.", narrator.AssertWorkStopped, ws.ID), nil
+			}
 			return answer("I did not do it, as you said no.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopExpired:
 			return answer("I did not do it, because I did not get an answer in time.", narrator.AssertWorkStopped, ws.ID), nil

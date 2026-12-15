@@ -91,12 +91,15 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'SUCCEEDED' AND attempt < 1`},
 		{"an Operation is DISPATCHING but records no dispatching epoch", `
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'DISPATCHING' AND dispatch_epoch < 1`},
-		{"an Operation's idempotency key is not run id / operation key (a capability step: conversation id / operation key / input digest, and /n with n a positive number without a leading zero when a superseding step released it)", `
+		{"an Operation's idempotency key is not run id / operation key (a capability step: conversation id / operation key / input digest, then /n with n a positive number without a leading zero when a superseding step released it, then /<wait id> of a repeat question of the same run that the person approved)", `
 			SELECT o.run_id || '/' || o.op_key FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
 			CROSS JOIN LATERAL (SELECT r.conversation_id || '/' || o.op_key || '/' || left(substr(o.requested_digest, 8), 12) AS base) b
+			CROSS JOIN LATERAL (SELECT substring(o.idempotency_key FROM '/(wait_[0-9a-f]{24})$') AS wait) s
 			WHERE NOT CASE WHEN o.op_key LIKE 'c/%' AND r.conversation_id <> ''
-				THEN o.idempotency_key = b.base
-					OR (starts_with(o.idempotency_key, b.base || '/') AND substr(o.idempotency_key, length(b.base) + 2) ~ '^[1-9][0-9]*$')
+				THEN (o.idempotency_key = b.base
+					OR (starts_with(o.idempotency_key, b.base || '/') AND substr(o.idempotency_key, length(b.base) + 2) ~ '^([1-9][0-9]*|wait_[0-9a-f]{24}|[1-9][0-9]*/wait_[0-9a-f]{24})$'))
+					AND (s.wait IS NULL OR EXISTS (SELECT 1 FROM robotelos_engine_waits w WHERE w.wait_id = s.wait AND w.run_id = o.run_id AND w.account_id = o.account_id
+						AND w.kind = 'APPROVAL' AND w.resolution = 'APPROVED' AND (w.payload::jsonb ? 'repeat_of')))
 				ELSE o.idempotency_key = o.run_id || '/' || o.op_key END`},
 		{"a fact comes from an Operation that did not succeed (or does not exist)", `
 			SELECT f.scope_id || '/' || f.key || ' from ' || f.source FROM robotelos_facts f
@@ -285,6 +288,7 @@ func corruptCases() []struct{ name, sql, want string } {
 		{"a release number with a leading zero", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/01' WHERE op_key LIKE 'c/%'`, "idempotency key"},
 		{"a release number that is no number", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/x' WHERE op_key LIKE 'c/%'`, "idempotency key"},
 		{"two release numbers", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/1/2' WHERE op_key LIKE 'c/%'`, "idempotency key"},
+		{"a repeat suffix of no approved repeat question", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/wait_000000000000000000000000' WHERE op_key LIKE 'c/%'`, "idempotency key"},
 		{"a goal that is not achieved", `UPDATE robotelos_goals SET status = 'ACTIVE'`, "goal is not ACHIEVED"},
 		{"an Operation dispatching without an epoch", `UPDATE robotelos_engine_operations SET state = 'DISPATCHING', dispatch_epoch = 0, result_digest = NULL WHERE op_key LIKE 'c/%'`, "records no dispatching epoch"},
 		{"a plan without a goal", `UPDATE robotelos_engine_runs SET plan = NULL`, "without a plan"},

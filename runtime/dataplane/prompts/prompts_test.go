@@ -134,3 +134,17 @@ func TestTheNarratorPromptTellsASpokenYesApprovesNothing(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 23 or later", p.Version)
 	}
 }
+
+// A step that an earlier request did already with the same details is asked about again (robotelos#56): the narrator is told to say so
+// only for that question and for a no to it, and the prompt version moved with it.
+func TestTheNarratorPromptTellsARepeatQuestion(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"repeat" is true`, `"already_done"`, "once more"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 24 {
+		t.Errorf("the narrator prompt version is %q, want 24 or later", p.Version)
+	}
+}
