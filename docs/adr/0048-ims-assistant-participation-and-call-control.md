@@ -1,7 +1,7 @@
 # ADR 0048: IMS assistant participation and call control
 
 - **Status:** Proposed
-- **Implemented:** no (2026-12-12). An Asterisk External Media proof and a native transport are in review. Neither establishes the IMS profile or operator trust model.
+- **Implemented:** no (2026-12-15). The Asterisk External Media proof, the native transport and the participation primitive exist as lab code, and no production path uses them. Neither establishes the IMS profile or operator trust model.
 - **Drivers:** [Epic #449](https://github.com/robotelos/robotelos/issues/449), [implementation plan](https://github.com/robotelos/robotelos/pull/451), [ARC SOL-014](https://github.com/robotelos/robotelos-arc/blob/8910f488c2f743a206bcb024bcbc789192bf3210/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md).
 
 ## Context
