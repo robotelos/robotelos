@@ -3,14 +3,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Read-only check, WITHOUT a registry login, of what snapshot-publish.sh and snapshot-charts.sh published (plan R5.3,
-# R5.5): the six images at the snapshot tag list linux/amd64 and linux/arm64, the control-plane image exists at :main,
+# R5.5): the seven images at the snapshot tag list linux/amd64 and linux/arm64, the control-plane image exists at :main,
 # and both charts can be pulled at the snapshot version. A package that is still private fails clearly: set it to public
 # (MAINTAINERS.md). That is the expected state of the first run until the owner makes the packages public.
 # Environment: VERSION, the snapshot version (with +). Tested by scripts/snapshot-smoke_test.sh with a fake docker and helm.
 set -uo pipefail
 
 IMAGE_REGISTRY="ghcr.io/robotelos"
-IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 CHART_REGISTRY="oci://ghcr.io/robotelos/charts"
 CHARTS="robotelos-control robotelos-data"
 problems=0
@@ -49,7 +49,7 @@ main() {
     echo "snapshot-smoke: $problems problem(s). If a package is private or does not exist yet: set the package to public (MAINTAINERS.md)" >&2
     exit 1
   fi
-  echo "snapshot-smoke: ok: six images at $tag with both architectures, :main, both charts at $VERSION"
+  echo "snapshot-smoke: ok: seven images at $tag with both architectures, :main, both charts at $VERSION"
 }
 
 main "$@"

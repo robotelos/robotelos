@@ -24,10 +24,10 @@
 #   scripts/k8s-install.sh revoke-check  revoke a secret version end to end and check it (see the function revoke_check)
 #   scripts/k8s-install.sh down      delete both clusters and the local credentials
 #
-# The images are the ones of the release, built locally: run `make release-snapshot` first (it builds the six images
+# The images are the ones of the release, built locally: run `make release-snapshot` first (it builds the images
 # ghcr.io/robotelos/<name>:<tag>-<arch> for the tag of `make release-env-print`, IMAGE_TAG_1; the tag follows the commit
 # and the dirty state of the tree). `up` tags each as ghcr.io/robotelos/<name>:<tag>, loads it into the clusters and installs
-# both charts with image.tag=<tag>, so the charts name exactly what a published installation names. A seventh image,
+# both charts with image.tag=<tag>, so the charts name exactly what a published installation names. One more image, outside the release set,
 # ghcr.io/robotelos/robotelos-ui:<tag>, is built here, because the release publishes none (the chart's ui.enabled is set
 # true for this installation), and loaded into the nonprod cluster only.
 # ROBOTELOS_VERSION (for example 0.0.0-dev.61+ac78b8b): install the PUBLISHED charts and images of that version from
