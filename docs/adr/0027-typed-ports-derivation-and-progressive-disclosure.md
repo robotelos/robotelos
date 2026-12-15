@@ -1,7 +1,7 @@
 # ADR 0027: Typed ports, derivation and progressive disclosure
 
 - **Status:** Accepted, 2026-11-25. The direction was agreed by the project owner on 2026-11-24 (`DESIGN-HTP-METHODS.md`); slices H1 to H4 are built. Slice H5 is not part of this ADR: its first half is ADR 0019 (release scope), its second half (planning to the next boundary) is deferred.
-- **Implemented:** yes for decisions 1 to 5 (H1 to H4). The evidence limits of the last section are part of the decision. Checked against the code on 2026-11-25 (read, not run).
+- **Implemented:** yes for decisions 1 to 5 (H1 to H4). The evidence limits of the last section are part of the decision. Checked against the code on 2026-11-25 (read, not run); the token line on 2026-12-14.
 - **Date:** 2026-11-25
 - **Scope:** How the `goal_task` strategy divides planning between the model and code: what a capability contract declares, what code derives from it, and how much of the catalog the model is shown. Not the `react` strategy, which uses none of this (ADR 0020).
 - **Depends on:** ADR 0002, ADR 0019, ADR 0020.
@@ -34,7 +34,7 @@ Measured in this repository (ledger E18, E19; one model, qwen3:8b, on the 31 cap
 - choice, plan and derivation of the read were right in 12 of 12 runs (rename an agent, archive a model, publish a draft, bring back an MCP server);
 - prompt size: 4,363 characters for the choice plus 10,856 for the plan, 15,219 together, against 17,665 for one call with everything. That is 14 per cent less text for one more model call.
 
-Not measured: tokens (no token count exists yet, ADR 0028); any catalog larger than 31; the miss rate of the choice as the catalog grows; the selector with conversation history; a comparison of derived against model-written bindings on the same cases; any model other than qwen3:8b on these slices.
+Not measured: tokens (no token count existed when E18 and E19 were run; since 2026-12-13 a successful model call records the tokens its provider reports as `gen_ai.client.token.usage` and on the call's span (robotelos/robotelos#464), but nothing stores them per Operation or run: the column `robotelos_engine_operations.usage` exists and nothing writes it yet, ADR 0028); any catalog larger than 31; the miss rate of the choice as the catalog grows; the selector with conversation history; a comparison of derived against model-written bindings on the same cases; any model other than qwen3:8b on these slices.
 
 ## Evidence limits (from the research review of 2026-11-25)
 

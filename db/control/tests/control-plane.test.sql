@@ -7,7 +7,7 @@
 
 BEGIN;
 
-SELECT plan(145);
+SELECT plan(149);
 
 -- Structure ------------------------------------------------------------------
 
@@ -295,6 +295,10 @@ SELECT has_column('agent_rollout_observations', 'observed_candidate_percent', 'a
 SELECT has_column('fleet_observed_objects', 'candidate_digest', 'the observation stream carries the candidate a fleet applied');
 SELECT has_column('fleet_observed_objects', 'candidate_percent', 'the observation stream carries the share a fleet applied');
 SELECT has_check('agent_rollout_observations', 'an applied split is a share of 0 to 100 percent of a named candidate');
+SELECT has_column('agent_rollout_observations', 'observed_effective_revision', 'a fleet reports the revision its runtime stored');
+SELECT has_column('agent_rollout_observations', 'observed_candidate_effective_revision', 'a fleet reports the candidate revision its runtime stored');
+SELECT has_column('fleet_observed_objects', 'effective_revision', 'the observation stream carries the stored revision');
+SELECT has_column('fleet_observed_objects', 'candidate_effective_revision', 'the observation stream carries the stored candidate revision');
 
 SELECT throws_ok($$ UPDATE agent_rollouts SET current_step = 2 WHERE environment_name = 'dev' AND account_id = '00000000-0000-0000-0000-00000000aaa1' $$, '23514', NULL, 'a step beyond the last one is refused');
 SELECT throws_ok($$ UPDATE agent_rollouts SET strategy = 'rolling' WHERE environment_name = 'dev' AND account_id = '00000000-0000-0000-0000-00000000aaa1' $$, '23514', NULL, 'the strategy is immediate, canary or blueGreen');

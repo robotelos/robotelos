@@ -37,11 +37,14 @@ export type ApiCanaryStep = { percent: number; pause: string; match: string };
 
 export type ApiStrategy = { type: string; steps: ApiCanaryStep[]; match: string; autoPromote: boolean };
 
+export type ApiRolloutConnection = { server: string; bindingVersion: number; scope: string };
+
 export type ApiRollout = {
   agentId: string;
   environment: string;
   generation: Int64;
-  spec: { version?: number; strategy?: ApiStrategy | null; paused: boolean; revoked?: boolean };
+  // connections are what the generation pins for spec.version: one binding version per MCP server (read-only here).
+  spec: { version?: number; strategy?: ApiStrategy | null; paused: boolean; revoked?: boolean; connections?: ApiRolloutConnection[] };
   status: {
     state: string;
     digest: string;

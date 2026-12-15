@@ -11,6 +11,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -64,9 +67,11 @@ func (w Wait) Descriptions() []string {
 	return out
 }
 
-// OpenInput returns the question of the conversation that is open and has not lapsed, or nil.
-// It connects as the application role, bound to the account by row level security.
-func OpenInput(ctx context.Context, db *sql.DB, account, conversation string) (*Wait, error) {
+// OpenInput returns the question of the conversation that is open, has not lapsed and that principal may answer, or nil. A
+// question names the person who started the run as its responder: what another member of a shared conversation says is not read
+// against it. A question that names no one is open to every member. It connects as the application role, bound to the account by
+// row level security.
+func OpenInput(ctx context.Context, db *sql.DB, account, conversation, principal string) (*Wait, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("engine: begin the read of the open question: %w", err)
@@ -81,7 +86,8 @@ func OpenInput(ctx context.Context, db *sql.DB, account, conversation string) (*
 		SELECT wait_id, account_id, conversation_id, run_id, request, asked, payload::text, expires_at
 		  FROM robotelos_engine_waits
 		 WHERE conversation_id = $1 AND kind = 'INPUT' AND status = 'OPEN' AND task_key = '' AND expires_at > now()
-		 ORDER BY created_at DESC LIMIT 1`, conversation).
+		   AND (responders = '{}' OR $2 = ANY(responders))
+		 ORDER BY created_at DESC LIMIT 1`, conversation, principal).
 		Scan(&w.ID, &w.AccountID, &w.ConversationID, &w.RunID, &w.Request, &w.Asked, &payload, &w.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -96,14 +102,29 @@ func OpenInput(ctx context.Context, db *sql.DB, account, conversation string) (*
 // SubmitAnswer closes the question and submits the run that carries the answer, in one
 // transaction, so that an answer is taken once. r.Text is what the person said; the run gets the
 // request of the question as its text and the answer as Answers. A message that is delivered
-// twice names the same run and finds the question closed by the first: that is not an error.
+// twice names the same run and finds the question closed by the first: that is not an error. Only a responder of the question
+// answers it (r.Origin.Subject, ErrNotYourWork); the question stays open and no run is made for anyone else. A question of another
+// conversation is not this one's to answer (ErrWaitClosed).
 func SubmitAnswer(ctx context.Context, db *sql.DB, w Wait, r Request) (runID string, created bool, err error) {
 	answer := r.Text
 	r.Text, r.Answers, r.Asked, r.WaitID = w.Request, []string{answer}, w.Asked, w.ID
 	return submit(ctx, db, r, func(tx *sql.Tx) error {
+		var responders string
+		err := tx.QueryRowContext(ctx, `
+			SELECT array_to_string(responders, ',') FROM robotelos_engine_waits WHERE wait_id = $1 AND conversation_id = $2 FOR UPDATE`,
+			w.ID, r.ConversationID).Scan(&responders)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrWaitClosed
+		}
+		if err != nil {
+			return fmt.Errorf("engine: read the question %s: %w", w.ID, err)
+		}
+		if err := requireResponder(responders, r.Origin.Subject); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = $2, updated_at = now()
-			 WHERE wait_id = $1 AND status = 'OPEN' AND expires_at > now()`, w.ID, r.TriggerEventID)
+			 WHERE wait_id = $1 AND conversation_id = $3 AND status = 'OPEN' AND expires_at > now()`, w.ID, r.TriggerEventID, r.ConversationID)
 		if err != nil {
 			return fmt.Errorf("engine: close the question %s: %w", w.ID, err)
 		}
@@ -122,8 +143,9 @@ func SubmitAnswer(ctx context.Context, db *sql.DB, w Wait, r Request) (runID str
 }
 
 // CancelWait closes an open question that the person did not answer, because they asked for
-// something else. Closing one that is already closed is not an error.
-func CancelWait(ctx context.Context, db *sql.DB, account, waitID string) error {
+// something else. Closing one that is already closed, or that is not of the conversation, is not an error. Only a responder of the
+// question (by) may put it aside: anyone else gets ErrNotYourWork and the question stays open.
+func CancelWait(ctx context.Context, db *sql.DB, account, conversation, waitID, by string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("engine: begin cancel: %w", err)
@@ -132,9 +154,22 @@ func CancelWait(ctx context.Context, db *sql.DB, account, waitID string) error {
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
 		return fmt.Errorf("engine: set account: %w", err)
 	}
+	var responders string
+	err = tx.QueryRowContext(ctx, `
+		SELECT array_to_string(responders, ',') FROM robotelos_engine_waits
+		 WHERE wait_id = $1 AND conversation_id = $2 AND status = 'OPEN' FOR UPDATE`, waitID, conversation).Scan(&responders)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("engine: read the question %s: %w", waitID, err)
+	}
+	if err := requireResponder(responders, by); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'replaced by another request', untold_since = NULL, updated_at = now()
-		 WHERE wait_id = $1 AND status = 'OPEN'`, waitID); err != nil {
+		 WHERE wait_id = $1 AND conversation_id = $2 AND status = 'OPEN'`, waitID, conversation); err != nil {
 		return fmt.Errorf("engine: cancel the question %s: %w", waitID, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -143,32 +178,56 @@ func CancelWait(ctx context.Context, db *sql.DB, account, waitID string) error {
 	return nil
 }
 
+// requireResponder refuses by unless the question names no responder or names by: as for requireStarter, an empty by is refused
+// for a question that names someone. responders is the column as array_to_string(responders, ',') gives it.
+func requireResponder(responders, by string) error {
+	if responders == "" {
+		return nil
+	}
+	if by == "" || !slices.Contains(strings.Split(responders, ","), by) {
+		return ErrNotYourWork
+	}
+	return nil
+}
+
+// respondersOf is the text[] literal of the responders of a question that a run of subject asks: the subject, or no one when the run
+// was started without a principal.
+func respondersOf(subject string) string {
+	if subject == "" {
+		return "{}"
+	}
+	return "{" + strconv.Quote(subject) + "}" // a principal's id has no quote or comma
+}
+
 // waitID is derived from the run, so that a decision that is taken twice opens one question.
 func waitID(runID string) string {
 	sum := sha256.Sum256([]byte(runID + "/input"))
 	return "wait_" + hex.EncodeToString(sum[:12])
 }
 
-// openInputWait opens the question that the run's report asked, in the decision that completes
-// the run. A question of the conversation that belongs to no step (no plan has asked it yet) is superseded: a conversation asks one of those
-// at a time. The questions that the steps of other goals ask are theirs and stay open.
+// openInputWait opens the question that the run's report asked, in the decision that completes the run. The question is the
+// question of the principal that started the run: only they answer it or put it aside (SubmitAnswer, CancelWait). Their question of
+// the conversation that belongs to no step (no plan has asked it yet) is superseded: a person has one of those open at a time. The
+// questions of other members and the questions that the steps of goals ask are theirs and stay open.
 func (e *Engine) openInputWait(ctx context.Context, tx *sql.Tx, st *runState, payload json.RawMessage) error {
 	ttl := e.cfg.InputTTL
 	if ttl <= 0 {
 		ttl = DefaultInputTTL
 	}
 	id := waitID(st.ID)
+	responders := respondersOf(st.Request.Origin.Subject)
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', untold_since = NULL, updated_at = now()
-		 WHERE conversation_id = $1 AND kind = 'INPUT' AND status = 'OPEN' AND wait_id <> $2`, st.Conversation, id); err != nil {
+		 WHERE conversation_id = $1 AND kind = 'INPUT' AND status = 'OPEN' AND task_key = '' AND responders = $3::text[] AND wait_id <> $2`,
+		st.Conversation, id, responders); err != nil {
 		return fmt.Errorf("engine: supersede the open question: %w", err)
 	}
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at)
-		VALUES ($1, $2, $3, $4, 'INPUT', $5, $6, $7, now() + $8 * interval '1 second')
+		INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at, responders)
+		VALUES ($1, $2, $3, $4, 'INPUT', $5, $6, $7, now() + $8 * interval '1 second', $9::text[])
 		ON CONFLICT (wait_id) DO NOTHING`,
 		id, st.Account, st.Conversation, st.ID, taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers),
-		string(payload), st.Request.Asked+1, int64(ttl/time.Second))
+		string(payload), st.Request.Asked+1, int64(ttl/time.Second), responders)
 	if err != nil {
 		return fmt.Errorf("engine: open the question: %w", err)
 	}

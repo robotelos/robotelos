@@ -6,6 +6,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"testing"
@@ -140,5 +141,109 @@ func TestAClaimOfACallerThatLeftCountsCallerGone(t *testing.T) {
 	}
 	if got := storeErrorsByReason(t, reader); len(got) != 1 || got["caller_gone"] != 1 {
 		t.Errorf("store errors %v", got)
+	}
+}
+
+// txConnector is a driver whose connections begin, commit and roll back transactions and
+// do nothing else, so a test gets a real *sql.Tx without a database.
+type txConnector struct{}
+
+func (txConnector) Connect(context.Context) (driver.Conn, error) { return txConn{}, nil }
+func (txConnector) Driver() driver.Driver                        { return nil }
+
+type txConn struct{}
+
+func (txConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not supported") }
+func (txConn) Close() error                        { return nil }
+func (txConn) Begin() (driver.Tx, error)           { return txConn{}, nil }
+func (txConn) Commit() error                       { return nil }
+func (txConn) Rollback() error                     { return nil }
+
+// txStore is a store over txConnector, with the reader of its metrics.
+func txStore(t *testing.T) (*Store, *sdkmetric.ManualReader) {
+	t.Helper()
+	db := sql.OpenDB(txConnector{})
+	reader := sdkmetric.NewManualReader()
+	s := New(db, WithTelemetry(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)), sdktrace.NewTracerProvider()))
+	t.Cleanup(func() { _ = s.Close(); _ = db.Close() })
+	return s, reader
+}
+
+// rolledBackCommit begins a transaction on begin, rolls it back (as database/sql does in the
+// background once the context of the transaction ends), runs between, and commits. The
+// commit returns sql.ErrTxDone, unwrapped as database/sql returns it.
+func rolledBackCommit(begin context.Context, t *testing.T, s *Store, between func()) error {
+	t.Helper()
+	tx, err := s.db.BeginTx(begin, nil)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	between()
+	return tx.Commit() //nolint:wrapcheck // the test needs the bare error of database/sql
+}
+
+// A commit that finds its transaction already rolled back because the caller left (issue
+// 503) is caller_gone. The same error with a live caller, with a passed deadline, or with
+// a code of the database is not.
+func TestACommitAfterTheCallerLeftCountsCallerGone(t *testing.T) {
+	expired := func() (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		<-ctx.Done()
+		return ctx, cancel
+	}
+	// commit is rolledBackCommit bound to the test and its store.
+	type commit func(begin context.Context, between func()) error
+	for _, tc := range []struct {
+		name     string
+		deadline bool                                                    // the caller's context is past its deadline instead of cancellable
+		txDone   bool                                                    // the error is sql.ErrTxDone and not context.Canceled
+		fn       func(context.Context, context.CancelFunc, commit) error // run inside observe
+		want     string
+	}{
+		{"cancelled, ErrTxDone", false, true, func(ctx context.Context, cancel context.CancelFunc, c commit) error {
+			return c(ctx, cancel)
+		}, "caller_gone"},
+		{"cancelled, wrapped ErrTxDone", false, true, func(ctx context.Context, cancel context.CancelFunc, c commit) error {
+			return fmt.Errorf("commit: %w", c(ctx, cancel))
+		}, "caller_gone"},
+		{"live, ErrTxDone", false, true, func(ctx context.Context, _ context.CancelFunc, c commit) error {
+			return c(ctx, func() {})
+		}, "other"},
+		{"deadline, ErrTxDone", true, true, func(_ context.Context, _ context.CancelFunc, c commit) error {
+			return c(context.Background(), func() {})
+		}, "other"},
+		{"cancelled, other code", false, false, func(_ context.Context, cancel context.CancelFunc, _ commit) error {
+			cancel()
+			return &pgconn.PgError{Code: "23505"}
+		}, "other"},
+		{"cancelled, ErrTxDone joined to a code", false, true, func(ctx context.Context, cancel context.CancelFunc, c commit) error {
+			return errors.Join(&pgconn.PgError{Code: "40001"}, c(ctx, cancel))
+		}, "serialization"},
+		{"cancelled, ErrTxDone joined to an other code", false, true, func(ctx context.Context, cancel context.CancelFunc, c commit) error {
+			return errors.Join(&pgconn.PgError{Code: "23505"}, c(ctx, cancel))
+		}, "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, reader := txStore(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			if tc.deadline {
+				ctx, cancel = expired()
+			}
+			defer cancel()
+			c := func(begin context.Context, between func()) error { return rolledBackCommit(begin, t, s, between) }
+			err := s.observe(ctx, "update", func(ctx context.Context) error { return tc.fn(ctx, cancel, c) })
+			if err == nil {
+				t.Fatal("observe returned nil")
+			}
+			if tc.txDone && (!errors.Is(err, sql.ErrTxDone) || errors.Is(err, context.Canceled)) {
+				t.Fatalf("error = %v, want sql.ErrTxDone and not context.Canceled", err)
+			}
+			if got := storeErrorsByReason(t, reader); len(got) != 1 || got[tc.want] != 1 {
+				t.Errorf("store errors %v, want only %s", got, tc.want)
+			}
+		})
 	}
 }

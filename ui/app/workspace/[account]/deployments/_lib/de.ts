@@ -154,6 +154,8 @@ export const de: Record<string, string> = {
   "Stable release": "Stabiles Release",
   "before it v{v}": "davor v{v}",
   "Degraded for at most": "Beeinträchtigt höchstens",
+  "MCP connections": "MCP-Verbindungen",
+  "{server}: binding version {v} ({scope})": "{server}: Binding-Version {v} ({scope})",
   "{n} s before the rollout fails": "{n} s, bevor der Rollout fehlschlägt",
   "Use the terminal instead": "Stattdessen das Terminal benutzen",
   "The same actions, for scripts and pipelines.": "Dieselben Aktionen, für Skripte und Pipelines.",

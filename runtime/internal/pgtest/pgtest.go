@@ -5,7 +5,8 @@
 
 // Package pgtest gives integration tests a real PostgreSQL: one throwaway
 // container per test binary (Testcontainers, see Run) or the database named by
-// ROBOTELOS_TEST_DATABASE_URL, a private schema per test with every migration applied, and connection URLs
+// ROBOTELOS_TEST_DATABASE_URL, a private schema (NewSchema) or a database copied from a
+// migrated template (NewDatabase) per test with every migration applied, and connection URLs
 // for the roles the application really uses. It is built only with the
 // integration tag.
 package pgtest
@@ -59,6 +60,10 @@ type server struct {
 	url     string
 	stop    func() error
 	err     error // of the start, kept for every later caller
+
+	// tmplMu serialises making and copying the template databases of NewDatabase.
+	tmplMu    sync.Mutex
+	templates map[string]*tmplDB // by base URL and migrations directory
 }
 
 var shared = &server{start: startContainer}
@@ -88,6 +93,13 @@ func (s *server) serve(tests func() int) (code int) {
 	s.serving = true
 	s.mu.Unlock()
 	defer func() {
+		// The templates go first: also from a server of the caller, which has nothing to stop.
+		if err := s.dropTemplates(); err != nil {
+			fmt.Fprintf(os.Stderr, "drop the PostgreSQL template databases: %v\n", err)
+			if code == 0 {
+				code = 1
+			}
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.serving = false
@@ -153,16 +165,24 @@ func startContainer(ctx context.Context) (string, func() error, error) {
 // as a space, so spaces are written as %20.
 func WithParams(t testing.TB, base string, kv ...string) string {
 	t.Helper()
-	u, err := url.Parse(base)
+	u, err := withParams(base, kv...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return u
+}
+
+func withParams(base string, kv ...string) (string, error) {
+	u, err := url.Parse(base)
+	if err != nil {
+		return "", fmt.Errorf("parse the test database URL: %w", err)
 	}
 	q := u.Query()
 	for i := 0; i+1 < len(kv); i += 2 {
 		q.Set(kv[i], kv[i+1])
 	}
 	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
-	return u.String()
+	return u.String(), nil
 }
 
 // Schema is a private schema with every migration applied, and how to connect to it.
@@ -186,11 +206,20 @@ type Schema struct {
 
 func randomName(t testing.TB) string {
 	t.Helper()
-	var b [6]byte
-	if _, err := rand.Read(b[:]); err != nil {
+	h, err := randomHex()
+	if err != nil {
 		t.Fatal(err)
 	}
-	return "t_" + hex.EncodeToString(b[:])
+	return "t_" + h
+}
+
+// randomHex is 12 random hexadecimal digits: part of a name that no other test uses.
+func randomHex() (string, error) {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("random name: %w", err)
+	}
+	return hex.EncodeToString(b[:]), nil
 }
 
 func createSchema(t testing.TB, base string) string {
@@ -225,6 +254,17 @@ func NewSchema(t testing.TB, base, migrationsDir string) Schema {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	name := createSchema(t, base)
+	s := schemaURLs(t, base, name)
+	if err := applyMigrations(ctx, OpenDB(t, s.Admin, 2), migrationsDir); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// schemaURLs is how to connect to schema name of the database of base, as the superuser
+// and as each application role.
+func schemaURLs(t testing.TB, base, name string) Schema {
+	t.Helper()
 	s := Schema{
 		Name:      name,
 		Admin:     WithParams(t, base, "search_path", name),
@@ -243,15 +283,20 @@ func NewSchema(t testing.TB, base, migrationsDir string) Schema {
 		}
 		*u = b
 	}
-	db := OpenDB(t, s.Admin, 2)
+	return s
+}
+
+// applyMigrations applies the instance's migrations of migrationsDir (LoadInstance) in
+// the schema db connects to.
+func applyMigrations(ctx context.Context, db *sql.DB, migrationsDir string) error {
 	migrations, err := migrate.LoadInstance(migrationsDir)
 	if err != nil {
-		t.Fatal(err)
+		return fmt.Errorf("load migrations: %w", err)
 	}
 	if err := migrate.Apply(ctx, db, migrations); err != nil {
-		t.Fatalf("apply migrations: %v", err)
+		return fmt.Errorf("apply migrations: %w", err)
 	}
-	return s
+	return nil
 }
 
 // OpenDB opens a pool that is closed when the test ends.

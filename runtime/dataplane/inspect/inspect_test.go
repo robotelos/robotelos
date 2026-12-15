@@ -34,8 +34,11 @@ type fakeDB struct {
 	revisions int
 	ops       [][3]any
 	failOn    string // a table or "reminders" whose query fails
-	account   atomic.Value
-	queries   atomic.Int32
+	// notMember says that the caller has no joined membership in the conversation.
+	notMember   bool
+	account     atomic.Value
+	participant atomic.Value
+	queries     atomic.Int32
 }
 
 type fakeDriver struct{ db *fakeDB }
@@ -63,8 +66,12 @@ func (c *fakeConn) ExecContext(_ context.Context, query string, args []driver.Na
 	return driver.RowsAffected(0), nil
 }
 
-func (c *fakeConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+func (c *fakeConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	c.db.queries.Add(1)
+	if strings.Contains(query, "robotelos_conversation_members") {
+		c.db.participant.Store(args[1].Value)
+		return &fakeRows{cols: []string{"exists"}, rows: [][]driver.Value{{!c.db.notMember}}}, nil
+	}
 	if strings.Contains(query, "robotelos_reminders") {
 		if c.db.failOn == "reminders" {
 			return nil, errors.New("boom")
@@ -127,6 +134,9 @@ func (r *fakeRows) Next(dest []driver.Value) error {
 
 var registered atomic.Int32
 
+// me is a caller who is a joined member of the conversation, unless the fake says otherwise.
+var me = inspect.Caller{Account: "acct_1", Participant: "par_1"}
+
 func open(t *testing.T, db *fakeDB) *sql.DB {
 	t.Helper()
 	name := "inspectfake" + strconv.Itoa(int(registered.Add(1)))
@@ -148,7 +158,7 @@ func TestEveryKeyIsReportedAndAMissingStatusCountsAsZero(t *testing.T) {
 		remind:  2,
 		working: 4,
 	}
-	got, err := inspect.Reader{DB: open(t, db)}.Conversation(context.Background(), "acct_1", "conv_a")
+	got, err := inspect.Reader{DB: open(t, db)}.Conversation(context.Background(), me, "conv_a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,12 +181,15 @@ func TestEveryKeyIsReportedAndAMissingStatusCountsAsZero(t *testing.T) {
 	if acct, _ := db.account.Load().(string); acct != "acct_1" {
 		t.Errorf("the read is bound to the account of the caller before anything is counted: %q", acct)
 	}
+	if par, _ := db.participant.Load().(string); par != "par_1" {
+		t.Errorf("the membership asked for is the one of the caller: %q", par)
+	}
 }
 
 func TestAFailureOfTheDatabaseIsAnErrorAndNeverHalfAnAnswer(t *testing.T) {
 	for _, fail := range []string{"robotelos_engine_runs", "robotelos_goals", "robotelos_engine_waits", "robotelos_engine_commands", "reminders"} {
 		db := &fakeDB{byTable: map[string][][2]any{}, failOn: fail}
-		if got, err := (inspect.Reader{DB: open(t, db)}).Conversation(context.Background(), "a", "c"); err == nil || got != nil {
+		if got, err := (inspect.Reader{DB: open(t, db)}).Conversation(context.Background(), me, "c"); err == nil || got != nil {
 			t.Errorf("%s: %v %v", fail, got, err)
 		}
 	}
@@ -184,7 +197,9 @@ func TestAFailureOfTheDatabaseIsAnErrorAndNeverHalfAnAnswer(t *testing.T) {
 
 func TestTheHandlerRefusesTheCallerWhoIsNotKnownAndSaysNothingOfTheDatabaseWhenItFails(t *testing.T) {
 	ok := &fakeDB{byTable: map[string][][2]any{"robotelos_goals": {{"ACTIVE", 1}}}}
-	authn := func(r *http.Request) (string, bool) { return "acct", r.Header.Get("Authorization") == "Bearer t" }
+	authn := func(r *http.Request) (inspect.Caller, bool) {
+		return inspect.Caller{Account: "acct", Participant: "par_1"}, r.Header.Get("Authorization") == "Bearer t"
+	}
 	h := inspect.Handler(inspect.Reader{DB: open(t, ok)}, authn)
 	serve := func(h http.Handler, token string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/x", http.NoBody)
@@ -202,9 +217,13 @@ func TestTheHandlerRefusesTheCallerWhoIsNotKnownAndSaysNothingOfTheDatabaseWhenI
 	if rec := serve(h, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("%d", rec.Code)
 	}
-	empty := inspect.Handler(inspect.Reader{DB: open(t, ok)}, func(*http.Request) (string, bool) { return "", true })
+	empty := inspect.Handler(inspect.Reader{DB: open(t, ok)}, func(*http.Request) (inspect.Caller, bool) { return inspect.Caller{Participant: "par_1"}, true })
 	if rec := serve(empty, "t"); rec.Code != http.StatusUnauthorized {
 		t.Errorf("a caller without an account is not known: %d", rec.Code)
+	}
+	nobody := inspect.Handler(inspect.Reader{DB: open(t, ok)}, func(*http.Request) (inspect.Caller, bool) { return inspect.Caller{Account: "acct"}, true })
+	if rec := serve(nobody, "t"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("a caller without a participant is not known: %d", rec.Code)
 	}
 	broken := inspect.Handler(inspect.Reader{DB: open(t, &fakeDB{failOn: "robotelos_goals", byTable: map[string][][2]any{}})}, authn)
 	rec := serve(broken, "t")
@@ -216,7 +235,9 @@ func TestTheHandlerRefusesTheCallerWhoIsNotKnownAndSaysNothingOfTheDatabaseWhenI
 func TestEveryRequestOfTheInspectionIsCountedByItsResultAndNeverByWhoOrWhat(t *testing.T) {
 	o := obstest.New(t)
 	ok := &fakeDB{byTable: map[string][][2]any{"robotelos_goals": {{"ACTIVE", 1}}}}
-	authn := func(r *http.Request) (string, bool) { return "acct", r.Header.Get("Authorization") == "Bearer t" }
+	authn := func(r *http.Request) (inspect.Caller, bool) {
+		return inspect.Caller{Account: "acct", Participant: "par_1"}, r.Header.Get("Authorization") == "Bearer t"
+	}
 	good := inspect.Handler(inspect.Reader{DB: open(t, ok), Telemetry: o.Providers}, authn)
 	bad := inspect.Handler(inspect.Reader{DB: open(t, &fakeDB{failOn: "robotelos_goals", byTable: map[string][][2]any{}}), Telemetry: o.Providers}, authn)
 	do := func(h http.Handler, token string) {
@@ -227,10 +248,12 @@ func TestEveryRequestOfTheInspectionIsCountedByItsResultAndNeverByWhoOrWhat(t *t
 		}
 		h.ServeHTTP(httptest.NewRecorder(), req)
 	}
+	stranger := inspect.Handler(inspect.Reader{DB: open(t, &fakeDB{notMember: true}), Telemetry: o.Providers}, authn)
 	do(good, "t")
 	do(good, "t")
 	do(good, "")
 	do(bad, "t")
+	do(stranger, "t")
 
 	if n := o.Count("robotelos.inspect.requests", "robotelos.result", "ok"); n != 2 {
 		t.Errorf("ok: %d", n)
@@ -240,6 +263,9 @@ func TestEveryRequestOfTheInspectionIsCountedByItsResultAndNeverByWhoOrWhat(t *t
 	}
 	if n := o.Count("robotelos.inspect.requests", "robotelos.result", "error"); n != 1 {
 		t.Errorf("error: %d", n)
+	}
+	if n := o.Count("robotelos.inspect.requests", "robotelos.result", "not_found"); n != 1 {
+		t.Errorf("not_found: %d", n)
 	}
 	if bad := o.UnboundedMetricAttributes(); len(bad) != 0 {
 		t.Errorf("%v", bad)
@@ -255,7 +281,7 @@ func TestApprovalsRevisionsAndOperationsAreCounted(t *testing.T) {
 		revisions: 1,
 		ops:       [][3]any{{"test.walk", "SUCCEEDED", 1}, {"test.ride", "UNKNOWN", 2}, {"reminder.create", "SUCCEEDED", 4}},
 	}
-	got, err := inspect.Reader{DB: open(t, db), Capabilities: []string{"test.ride", "test.walk"}}.Conversation(context.Background(), "acct_1", "conv_a")
+	got, err := inspect.Reader{DB: open(t, db), Capabilities: []string{"test.ride", "test.walk"}}.Conversation(context.Background(), me, "conv_a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +310,37 @@ func TestApprovalsRevisionsAndOperationsAreCounted(t *testing.T) {
 
 func TestAFailingCountOfOperationsIsAnError(t *testing.T) {
 	db := &fakeDB{failOn: "robotelos_engine_operations"}
-	if _, err := (inspect.Reader{DB: open(t, db)}).Conversation(context.Background(), "a", "c"); err == nil {
+	if _, err := (inspect.Reader{DB: open(t, db)}).Conversation(context.Background(), me, "c"); err == nil {
 		t.Error("a count that cannot be made is not reported as zero")
+	}
+}
+
+// A caller of the account who has not joined the conversation is told that it does not exist, and
+// nothing of it is counted: not even zeros, which a test would take for "nothing happened".
+func TestACallerWhoIsNotAMemberIsToldTheConversationDoesNotExistAndNothingIsCounted(t *testing.T) {
+	db := &fakeDB{notMember: true, byTable: map[string][][2]any{"robotelos_goals": {{"ACTIVE", 1}}}}
+	got, err := inspect.Reader{DB: open(t, db)}.Conversation(context.Background(), me, "conv_a")
+	if !errors.Is(err, inspect.ErrNotFound) || got != nil {
+		t.Fatalf("%v %v", got, err)
+	}
+	if n := db.queries.Load(); n != 1 {
+		t.Errorf("only the membership is asked, then nothing: %d queries", n)
+	}
+	// A caller without a participant id is never a member: refused before the database is asked.
+	db = &fakeDB{}
+	if got, err := (inspect.Reader{DB: open(t, db)}).Conversation(context.Background(), inspect.Caller{Account: "acct_1"}, "conv_a"); !errors.Is(err, inspect.ErrNotFound) || got != nil {
+		t.Errorf("no participant: %v %v", got, err)
+	}
+	if n := db.queries.Load(); n != 0 {
+		t.Errorf("no participant asks nothing: %d queries", n)
+	}
+
+	authn := func(*http.Request) (inspect.Caller, bool) { return me, true }
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/x", http.NoBody)
+	req.SetPathValue("id", "conv_a")
+	rec := httptest.NewRecorder()
+	inspect.Handler(inspect.Reader{DB: open(t, &fakeDB{notMember: true})}, authn).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "counts") || strings.Contains(rec.Body.String(), "conv_a") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }

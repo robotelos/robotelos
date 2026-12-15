@@ -134,6 +134,15 @@ func (b *Built) Wait() {
 	}
 }
 
+// StopProgress refuses new progress lines and waits up to bound for those in flight, then cancels them and returns. It
+// reports whether every line ended in time; without an emitter there is nothing to wait for.
+func (b *Built) StopProgress(bound time.Duration) bool {
+	if b.Emitter == nil {
+		return true
+	}
+	return b.Emitter.Stop(bound)
+}
+
 // Engine builds an engine process with the platform capabilities registered.
 func Engine(c EngineConfig) (*Built, error) {
 	switch {

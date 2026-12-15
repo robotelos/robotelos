@@ -176,6 +176,7 @@ function Details({ screen, rollout, agentName, environment, now, accountId, onCh
           <dt className="text-muted-foreground">{t('Change number')}</dt><dd>{t('{g} (every fleet has confirmed up to {o})', { g: generation, o: num(rollout.status.observedGeneration) })}</dd>
           <dt className="text-muted-foreground">{t('Stable release')}</dt><dd>v{traffic.stableVersion}{rollout.status.previousVersion ? `, ${t('before it v{v}', { v: rollout.status.previousVersion })}` : ''} · <code className="bg-muted rounded px-1.5 text-xs">{short(rollout.status.digest)}</code></dd>
           <dt className="text-muted-foreground">{t('Degraded for at most')}</dt><dd>{screen.environment?.progressDeadlineSeconds ? t('{n} s before the rollout fails', { n: screen.environment.progressDeadlineSeconds }) : '–'}</dd>
+          <dt className="text-muted-foreground">{t('MCP connections')}</dt><dd>{rollout.spec.connections?.length ? rollout.spec.connections.map((c) => t('{server}: binding version {v} ({scope})', { server: c.server, v: c.bindingVersion, scope: c.scope })).join(' · ') : '–'}</dd>
         </dl>
       </details>
 

@@ -65,7 +65,7 @@ Housekeeping, so the names say what the tests are:
   same idempotency key (`_meta["io.robotelos/idempotency-key"]`), tool and input gets the stored first answer and causes no
   second effect. A call without a key, or a key reused with another tool or input, is a protocol error. `Counts` tells the
   received calls from the applied effects, so a test can show that a retry did not act twice. The client classifies the
-  lost answer as a refusal today, not as an unknown outcome; that gap is open (robotelos/robotelos#405). (Added 2026-12-11.)
+  lost answer as an unknown outcome, not as a refusal (robotelos/robotelos#405). (Added 2026-12-11, updated 2026-12-13.)
   An event (`EventFixtures`, in memory) decorates a fixture table so that one tool's answers change after calls of
   another: after a set number of applied calls of the first tool, optionally only with one input, or when the test calls
   `Advance`, a second tool answers with the event's result or refusal for every input the table knows, while the first
