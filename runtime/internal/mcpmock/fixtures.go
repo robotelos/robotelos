@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -58,6 +59,57 @@ type Fixture struct {
 	Behavior Behavior
 	Text     string
 	IsError  bool
+	// Delay is how long the server waits after the match before it answers; zero answers at once. The wait ends with
+	// the context of the call, and the call is then no effect. A delay below zero or above MaxDelay is a protocol
+	// error, never clamped.
+	Delay time.Duration
+}
+
+// MaxDelay bounds the Delay of a fixture, like MaxSlow bounds the slow tool.
+const MaxDelay = MaxSlow
+
+// ToolSpec declares a fixture tool. An empty Description is "Answered from fixtures."; an empty InputSchema is
+// {"type":"object"}. A given InputSchema must be a JSON object whose type is "object", as MCP requires.
+type ToolSpec struct {
+	Name        string
+	Description string
+	InputSchema json.RawMessage
+}
+
+// FixtureHandlerTools is FixtureHandler for tools declared with a description and an input schema.
+func FixtureHandlerTools(fixtures Fixtures, tools []ToolSpec) (http.Handler, *Counts, error) {
+	counts := &Counts{}
+	d := newDrops()
+	server, err := newFixtureServer(fixtures, tools, counts, d)
+	if err != nil {
+		return nil, nil, err
+	}
+	countCalls(server, counts)
+	return handlerFor(server, d), counts, nil
+}
+
+// specs declares tools by name only.
+func specs(names []string) []ToolSpec {
+	out := make([]ToolSpec, len(names))
+	for i, name := range names {
+		out[i] = ToolSpec{Name: name}
+	}
+	return out
+}
+
+// inputSchema returns the declared schema, or the default one, or an error for a schema MCP does not accept.
+func (t ToolSpec) inputSchema() (json.RawMessage, error) {
+	if len(bytes.TrimSpace(t.InputSchema)) == 0 {
+		return json.RawMessage(`{"type":"object"}`), nil
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(t.InputSchema, &schema); err != nil {
+		return nil, errors.New("the input schema is not a JSON object")
+	}
+	if schema["type"] != "object" {
+		return nil, errors.New(`the input schema must have the type "object"`)
+	}
+	return t.InputSchema, nil
 }
 
 // defaultTools are the tools NewServer registers; a fixture tool may not take one of their names.
@@ -67,20 +119,13 @@ var defaultTools = map[string]bool{"echo": true, "add": true, "list-personas": t
 // fixtures. It refuses a nil fixtures, an empty, duplicate or invalid tool name and a name of a default tool. Served
 // on its own it cannot lose an answer, so a LostAnswer fixture is a protocol error there; use FixtureHandler.
 func NewServerWith(fixtures Fixtures, tools []string) (*mcp.Server, error) {
-	return newFixtureServer(fixtures, tools, &Counts{}, nil)
+	return newFixtureServer(fixtures, specs(tools), &Counts{}, nil)
 }
 
 // FixtureHandler is Handler for the server of NewServerWith, with Counts of its calls and effects. Its /mcp path
 // can lose an answer, so it serves LostAnswer fixtures. Each handler keeps its own state of idempotency keys.
 func FixtureHandler(fixtures Fixtures, tools []string) (http.Handler, *Counts, error) {
-	counts := &Counts{}
-	d := newDrops()
-	server, err := newFixtureServer(fixtures, tools, counts, d)
-	if err != nil {
-		return nil, nil, err
-	}
-	countCalls(server, counts)
-	return handlerFor(server, d), counts, nil
+	return FixtureHandlerTools(fixtures, specs(tools))
 }
 
 // HandlerWith is FixtureHandler without the counts.
@@ -125,12 +170,16 @@ type fixtureServer struct {
 	observer EffectObserver
 }
 
-func newFixtureServer(fixtures Fixtures, tools []string, counts *Counts, d *drops) (*mcp.Server, error) {
+func newFixtureServer(fixtures Fixtures, specs []ToolSpec, counts *Counts, d *drops) (*mcp.Server, error) {
 	if fixtures == nil {
 		return nil, errors.New("mcpmock: fixtures are nil")
 	}
-	seen := make(map[string]bool, len(tools))
-	for _, name := range tools {
+	tools := make([]string, len(specs))
+	schemas := make([]json.RawMessage, len(specs))
+	seen := make(map[string]bool, len(specs))
+	for i, spec := range specs {
+		name := spec.Name
+		tools[i] = name
 		if err := validToolName(name); err != nil {
 			return nil, fmt.Errorf("mcpmock: fixture tool %q: %w", name, err)
 		}
@@ -141,6 +190,11 @@ func newFixtureServer(fixtures Fixtures, tools []string, counts *Counts, d *drop
 			return nil, fmt.Errorf("mcpmock: fixture tool %q: declared twice", name)
 		}
 		seen[name] = true
+		schema, err := spec.inputSchema()
+		if err != nil {
+			return nil, fmt.Errorf("mcpmock: fixture tool %q: %w", name, err)
+		}
+		schemas[i] = schema
 	}
 	if v, ok := fixtures.(ToolValidator); ok {
 		if err := v.ValidateTools(tools); err != nil {
@@ -155,9 +209,12 @@ func newFixtureServer(fixtures Fixtures, tools []string, counts *Counts, d *drop
 		fs.store = newMemoryAnswers()
 	}
 	server := NewServer()
-	for _, name := range tools {
-		server.AddTool(&mcp.Tool{Name: name, Description: "Answered from fixtures.", InputSchema: json.RawMessage(`{"type":"object"}`)},
-			fs.handler(name))
+	for i, spec := range specs {
+		description := spec.Description
+		if description == "" {
+			description = "Answered from fixtures."
+		}
+		server.AddTool(&mcp.Tool{Name: spec.Name, Description: description, InputSchema: schemas[i]}, fs.handler(spec.Name))
 	}
 	return server, nil
 }
@@ -188,6 +245,9 @@ func (s *fixtureServer) handler(tool string) mcp.ToolHandler {
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: err.Error()}
 		case !ok:
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("fixture_not_found: tool %q input %s", tool, digest(input))}
+		}
+		if err := wait(ctx, tool, fixture.Delay); err != nil {
+			return nil, err
 		}
 		switch fixture.Behavior {
 		case Result:
@@ -247,6 +307,25 @@ func (s *fixtureServer) lostAnswer(ctx context.Context, req *mcp.CallToolRequest
 	}
 	s.drops.flag(token)
 	return &mcp.CallToolResult{IsError: fixture.IsError, Content: []mcp.Content{&mcp.TextContent{Text: fixture.Text}}}, nil
+}
+
+// wait holds a matched call for the delay of its fixture. A delay out of range is a protocol error; a context that
+// ends first returns its error, before anything is applied.
+func wait(ctx context.Context, tool string, delay time.Duration) error {
+	if delay < 0 || delay > MaxDelay {
+		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("fixture_delay_out_of_range: tool %q has a delay of %v, outside 0 to %v", tool, delay, MaxDelay)}
+	}
+	if delay == 0 {
+		return nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("mcpmock: fixture delay of tool %q: %w", tool, ctx.Err())
+	}
 }
 
 // applied shows a call the server is about to apply to the observer of the fixtures, if any, and then counts it in
