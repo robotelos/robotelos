@@ -3,8 +3,10 @@
 - **Status:** Proposed, 2026-12-14 (issue #480; the plan passed the plan check, two owner decisions are recorded below).
 - **Implemented:** partly. Part 1 (identity, protocol, verification) is built. Part 2 is split into slices: S1 (the
   schema in the data database, decision 7) and S2 (the fleet rule of decision 6) are built; S3 (writing revisions with
-  the pointer, pins and lookup) is not. Until S3 nothing stores a revision, so the rule of S2 never refuses an item in
-  production. Rollback behaviour is issue #492.
+  the pointer, pins and lookup) is not. Until S3 nothing stores a revision, so no mark exists and the rule of S2 refuses
+  no item for a mark. It still fails closed when the mark cannot be read: the fleet agent passes the release writer as
+  the mark reader, so a read error (a database outage, a cancelled context at shutdown) turns an item without a
+  revision Degraded until the next sync; this changes the reported status only. Rollback behaviour is issue #492.
 - **Date:** 2026-12-14
 - **Scope:** How the release an agent runs and the MCP connections it reaches in one environment get one identity, how
   that identity crosses the fleet protocol, and what a fleet does when it does not hold.
