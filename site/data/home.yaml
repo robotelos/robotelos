@@ -5,10 +5,10 @@
 # Maturity badges refer to keys in data/maturity.yaml.
 
 hero:
-  eyebrow: "Open-source goal-driven agent infrastructure"
-  title_lead: "Goal-driven agents."
-  title_accent: "Durable. Connected."
-  lead: "Robotelos brings the way robots pursue goals to AI agents: plan the tasks, act, check what actually happened, adjust. The work keeps going across interruptions, devices and distributed environments."
+  eyebrow: "Open-source AI agent platform"
+  title_lead: "Engineering"
+  title_accent: "purposeful autonomy."
+  lead: "Build, deploy, manage and operate AI agents that pursue goals and reliably follow through. Inspired by autonomous robotics, Robotelos is building a portable platform for durable, proactive agents and multimodal experiences."
   name_note: { term: "Robotelos", text: "robotics + telos (τέλος), the ancient Greek word for goal or purpose. From robotics it takes plans, tasks, behavior and observed results; telos gives them a direction." }
   primary: { label: "Get Started", url: "docs/getting-started/quickstart/" }
   secondary: { label: "Explore the Platform", url: "platform/" }
@@ -23,7 +23,7 @@ personas:
       question: "Reliable AI applications without rebuilding distributed infrastructure."
       cta: { label: "Build your first agent", url: "docs/getting-started/quickstart/" }
     - who: "Platform engineers and SREs"
-      question: "Deploy and operate agents in every cluster, from the cloud to the edge."
+      question: "Deploy and operate agents on infrastructure you control, from the cloud to the edge."
       cta: { label: "See fleets", url: "platform/#fleets" }
     - who: "Enterprise and solution architects"
       question: "How Robotelos fits next to your models, tools and agents."
@@ -44,7 +44,7 @@ why:
   paragraphs:
     - "Creating an AI agent is becoming easier. Running it reliably in the real world is still a distributed systems problem."
     - "Connections drop. Processes fail. Users switch devices. Tasks take time. Approvals arrive later. A booking service stops replying at exactly the wrong moment."
-    - "Robotelos brings these concerns together so you can build intelligent applications instead of rebuilding the same infrastructure for every agent."
+    - "The next generation of agents should also pursue goals and ongoing responsibilities without waiting for another chat message. Robotelos brings the agent lifecycle, durable work, governed autonomy and multimodal interaction together so you can focus on the business outcome."
   # Scroll-expanding film band above this section. Leave src empty to show the poster only;
   # set src (H.264 MP4, 1080p, under 10 MB, in static/) and poster to play a real film.
   video:
@@ -60,7 +60,7 @@ why:
 activities:
   kicker: "Platform"
   title: "One foundation. From your first agent to distributed infrastructure."
-  lead: "Four things every production agent needs. Robotelos handles them in one place, so the second agent is as easy as the first."
+  lead: "Build and evaluate, deploy and run, connect and operate: one open foundation for the agent lifecycle, with current capabilities and roadmap distinguished throughout."
   focal: run
   items:
     - key: build
@@ -97,7 +97,7 @@ activities:
       verb: "Connect"
       short: "One conversation, followed from every device."
       title: "Interact everywhere."
-      text: "Follow one conversation from a browser, a phone and a watch at once. Each client resumes where it stopped."
+      text: "Follow one conversation across connected clients. The target adds native voice, files and interactive generative UI to the same durable interaction state."
       url: "platform/#connect"
       visual:
         label: "one conversation"
@@ -274,7 +274,7 @@ developers:
 
 closing:
   title: "Define once. Run anywhere. Interact everywhere."
-  lead: "Build the next generation of durable, connected AI agents with Robotelos."
+  lead: "Build the next generation of goal-driven, durable and proactive AI agents. Your agents. Your infrastructure. Your models. Your control."
   cta: { label: "Get Started", url: "docs/getting-started/quickstart/" }
 
 # Small labels around the homepage sections. Words in {braces} are placeholders and must stay.
