@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: delete the rollout of an agent in one environment (undeploy)
 
-> Status: TARGET | 2026-12-15 | Built: revoke (#62, PR #89). Delete: do not build before the live kind check
+> Status: TARGET | 2026-12-15 | Built: revoke (#62, PR #89). Delete: not built. The live kind check (gate, section 3) ran on 2026-12-15 with partial answers; the build still waits for the decisions left to the build design (section 3, "Result of the live kind check")
 
 Status line of 2026-12-04, kept as "Status when written": PROPOSED for the delete part; the explicit revoke (section 4, issue #62) is BUILT in this change: field `revoked`, apply rules, `RevokeAgentRollout`, CLI `revoke rollout`, MCP tool `revoke_agent_rollout` and the UI action "Stop serving" (not yet merged). Rollout delete is not built. Owner decisions taken 2026-12-04 (section 7). Facts below were read from `main` at 8a75b267; items marked UNKNOWN were not verified.
 
@@ -57,18 +57,41 @@ The owner granted the exception on 2026-12-15 (section 7, decision 5). It is rec
 ## 3. What happens in the fleet and the gateway
 
 - A revoked rollout is already unloaded and reported by the fleet. The data-database row of `serving_releases` is already `REVOKED` (written by the release writer, which has no `DELETE`). Deleting the control-plane row changes neither: the gateway keeps refusing the agent.
-- UNKNOWN: what the fleet agent does when a rollout vanishes from its snapshot, and whether it leaves its observation row behind (the fleet has `DELETE` on observations). The test below checks it on the live install before the code relies on it.
+- UNKNOWN when written: what the fleet agent does when a rollout vanishes from its snapshot, and whether it leaves its observation row behind (the fleet has `DELETE` on observations). Partly answered on 2026-12-15 (subsection "Result of the live kind check" below): after a plain SQL delete no observation row came back, the fleet logged nothing, and the data-plane pointer of an `ACTIVE` rollout stayed `ACTIVE` until it turned `REVOKED` about four minutes later. What a delete that writes an event would do is still UNKNOWN.
 
 ### Gate: the live kind check (decided 2026-12-15)
 
 The delete is not built before this check has run on a live kind install and its result is written here. The check answers:
 
-1. What the fleet agent does when the rollout row disappears from its snapshot. Does it keep serving, unload, log an error, or write an observation row again after the delete?
-2. Applying the same rollout again after a delete (open question, section 7, decision 11). The new row starts at generation 1 (`runtime/controlplane/deploy/deploy.go:398`). The data-plane pointer moves forward only within an epoch (`db/data/migrations/20261118230000_pointer_epoch.sql:22-37`): a lower generation is refused unless the control epoch changed. So a fresh generation 1 may never reach the data plane while the old pointer row stays at a higher generation.
-3. A promotion that is pending, or in state `applying`, when the rollout is deleted. The reconciler settles an `applying` promotion by joining its revision (`runtime/controlplane/internal/reconcile/reconcile.go:559-571`). After the delete that join finds no row, so the promotion may stay `applying` for ever.
-4. How the fleet is told that a rollout is gone (event routing). The reconciler names fleets for `deployment.changed` (`reconcile.go:317`) and for no other rollout event (`reconcile.go:348`). The check shows which event, if any, makes the fleet notice the delete; the build design then fixes the event and audit names.
+1. What the fleet agent does when the rollout row disappears from its snapshot. Does it keep serving, unload, log an error, or write an observation row again after the delete? Partly answered on 2026-12-15 (Q1 below): no log line, no observation row written again; the pointer of an `ACTIVE` rollout stayed `ACTIVE` for 4 min 14 s, then turned `REVOKED`. Whether the gateway answered in that time is UNKNOWN.
+2. Applying the same rollout again after a delete (open question, section 7, decision 11). The new row starts at generation 1 (`runtime/controlplane/deploy/deploy.go:398`). The data-plane pointer moves forward only within an epoch (`db/data/migrations/20261118230000_pointer_epoch.sql:22-37`): a lower generation is refused unless the control epoch changed. So a fresh generation 1 may never reach the data plane while the old pointer row stays at a higher generation. Answered on 2026-12-15 (Q2 below): in the 95 s watched, the re-applied rollout did not reach the data plane; it is `Degraded`.
+3. A promotion that is pending, or in state `applying`, when the rollout is deleted. The reconciler settles an `applying` promotion by joining its revision (`runtime/controlplane/internal/reconcile/reconcile.go:559-571`). After the delete that join finds no row, so the promotion may stay `applying` for ever. Partly answered on 2026-12-15 (Q3 below): it stayed `applying` for the 95 s watched; "for ever" is not shown.
+4. How the fleet is told that a rollout is gone (event routing). The reconciler names fleets for `deployment.changed` (`reconcile.go:317`) and for no other rollout event (`reconcile.go:348`). The check shows which event, if any, makes the fleet notice the delete; the build design then fixes the event and audit names. Not answered on 2026-12-15: the plain SQL delete wrote no event, and no event was tried (Q1 below).
 
-Until the check is done, every answer above is UNKNOWN.
+Answers not given in the subsection below stay UNKNOWN.
+
+### Result of the live kind check (2026-12-15)
+
+How it ran: commit ac72d255, images `sha-ac72d25`, on an own kind cluster that was torn down afterwards; control plane and one non-production fleet agent (no production fleet agent). The deletes were raw SQL as the database role `robotelos`, in one transaction per step (Q1: both rollouts together), over the four tables of section 2. They were not made by a `DeleteAgentRollout`, so the grants and policies of section 2 remain read in the migrations, not run, and no outbox event or audit record was written by the delete. No chat was sent to the gateway.
+
+- **Q1 and Q4: the fleet after a delete.** Two rollouts in `dev` were deleted: one `REVOKED`, one `ACTIVE`.
+  - No outbox event was written and the fleet revision did not move (`fleet_revisions` of the non-production fleet stayed at 5). The fleet agent logged no line after the delete, and no observation row was written again in the 7 min 45 s watched.
+  - `REVOKED` rollout: nothing changed. Its data-plane pointer (`serving_releases`) stayed `REVOKED`.
+  - `ACTIVE` rollout: the data-plane pointer stayed `ACTIVE` until it turned `REVOKED` 4 min 14 s after the delete (at 17:35:14 UTC), with its generation unchanged at 1, no log line and no observation row. That this was the fleet agent's periodic resync is a reading of the default `ResyncEvery = 5 * time.Minute` (`fleet/agent.go:184-185`), not observed. Whether the gateway still answered as the agent in those minutes is UNKNOWN (no chat was tried).
+  - Whether an event would make the fleet unload at once is UNKNOWN (not run).
+- **Q2: apply the same rollout again after a delete.** Both deleted rollouts were applied again. Each restarted at generation 1 (state `ACTIVE`, revision `applying`), and the fleet logged a WARN "release not activated" with "the active pointer holds another release: it holds generation 1 (REVOKED), not 1". The rollout phase is `Degraded`; the agent did not come back in the 95 s watched. The refusal is the pointer rule in `releasestore/releasestore.go:184-185` (move only to a higher generation or a new control epoch); the text is at line 205. Leftover rows in `agent_rollout_connections` on re-apply: UNKNOWN (the test agents had no MCP servers, so there were none).
+- **Q3: promotions at delete time.** No production fleet agent ran.
+  - Promotion in state `applying`: its `prod` rollout rows were deleted. The promotion stayed `applying` for the 95 s watched, `get rollout` answered `NotFound`, and the control plane logged no line above DEBUG. "For ever" is not shown.
+  - Promotion awaiting approval: it has no `prod` rollout row, so a delete in `prod` has nothing to remove.
+  - Variant: the source (`dev`) rows of an awaiting promotion were deleted, then the promotion was approved. The approval succeeded and created a `prod` rollout at generation 1; it stayed `applying` for the 30 s watched, which says nothing about the delete (no production fleet agent ran).
+- **Q5 (an extra question, not in the gate list above): what the gateway does after a delete.** Database state only: `REVOKED` rows stay in `serving_releases` after the delete. Read in the code, not run: a `REVOKED` pointer gives `ErrNotActive` (`releasestore/releasestore.go:390-396`), which the gateway maps to "This agent is not deployed here." (`runtime/dataplane/internal/releaseagent/agent.go:178-179`). What a live chat answers is UNKNOWN.
+
+Open, to decide in the build design (readings of the code and of the result above, not run):
+
+- Allow the delete only for `REVOKED` rollouts (as section 2 says), and/or tell the fleet through an event.
+- Clean the data-plane pointer together with the rollout, or continue the generations of a rollout applied again, so that a re-apply is not refused by `releasestore/releasestore.go:184-185`.
+- Refuse, or settle, a promotion that is pending or `applying` when its rollout is deleted.
+- Whether any event reaches a fleet: the reconciler routes only `deployment.changed` to fleets (`reconcile.go:317`).
 
 ## 4. Parity
 
@@ -125,14 +148,14 @@ The UI's rollout page reads with a raw `fetch` (`deployments/_lib/api.ts`), whic
 
 5. **Named data exception.** A `REVOKED` rollout may be deleted together with all its rows: the rollout row, its revisions (also those a promotion names through `deployment_id`), its observations and its connections (section 2, update 2026-12-15). The rule of the reconciler that protects a revision a promotion names (`reconcile.go:119`) must be reconciled with this in the build.
 6. **New database privilege.** `robotelos_app` gets `DELETE` on `agent_rollouts`, `agent_rollout_revisions`, `agent_rollout_observations` and `agent_rollout_connections`, and `agent_rollout_connections` gets a `FOR DELETE` policy. A new forward-only migration and a pgTAP test, in the build pull request, not in this one.
-7. **Gate.** What the fleet does when a rollout row disappears is UNKNOWN (section 3). It is verified on a live kind install before the build.
+7. **Gate.** What the fleet does when a rollout row disappears is UNKNOWN (section 3). It is verified on a live kind install before the build. Update 2026-12-15: the check ran with raw SQL deletes and gave partial answers (section 3, "Result of the live kind check (2026-12-15)"). The build waits for the decisions that subsection leaves to the build design.
 8. **Scope.** The whole chain of the install test is in scope: revoke, delete the rollout, delete the agent, delete the prompt, delete the model. Issue #64 depends on #63.
 9. **Answers.** A second delete of a rollout that is already deleted answers `NOT_FOUND` (idempotent). A rollout that is not revoked answers `FAILED_PRECONDITION`. The delete is audited and writes an outbox event. The audit and event names are not fixed here; the build design fixes them. Reason: the reconciler tells fleets only about `deployment.changed` among the rollout events (`runtime/controlplane/internal/reconcile/reconcile.go:317`); any other event type reaches no fleet (`reconcile.go:348`). So a new type such as `rollout.deleted` would reach no fleet. How the fleet is told is part of the live kind check (section 3).
 10. **ADR 0031, point 4.** A deleted rollout no longer protects its last three releases.
-11. **Open, not decided.** Applying the same rollout again after a delete, and a promotion pending or `applying` at delete time. Both are part of the live kind check (section 3).
+11. **Open, not decided.** Applying the same rollout again after a delete, and a promotion pending or `applying` at delete time. Both are part of the live kind check (section 3). Update 2026-12-15: the check showed that a re-apply after a delete restarts at generation 1 and is refused by the data-plane pointer (`Degraded`), and that an `applying` promotion stayed `applying` for the 95 s watched after its rollout rows were deleted. Both stay open and are decided in the build design.
 
 ## 8. What is not verified
 
-Status of 2026-12-15: the grants and policies of section 2 were read in the migrations, not run. Still not verified: everything under "Gate" in section 3, including how the fleet is told that a rollout is gone (event routing: only `deployment.changed` reaches a fleet, `reconcile.go:317` and `:348`). The audit and event names are open until the build design; the deploy service writes names with the prefix `deployment.` today, for example `deployment.changed`.
+Status of 2026-12-15: the grants and policies of section 2 were read in the migrations, not run. The live kind check of section 3 ran on 2026-12-15 with raw SQL deletes as the role `robotelos` (commit ac72d255, images `sha-ac72d25`, own kind cluster, torn down); its observed results are in section 3. Still not verified: what the gateway answers after a delete (no chat was sent); whether an event makes the fleet unload at once, and which event reaches a fleet (only `deployment.changed` is routed, `reconcile.go:317` and `:348`; no event was tried); that the pointer change after 4 min 14 s came from the periodic resync (`fleet/agent.go:184-185`, read, not observed); whether an `applying` promotion stays `applying` beyond the 95 s watched; a production fleet agent (none ran); leftover rows of `agent_rollout_connections` on re-apply (the test agents had none). The audit and event names are open until the build design; the deploy service writes names with the prefix `deployment.` today, for example `deployment.changed`.
 
 Text of 2026-12-04: the fleet agent's behaviour when a rollout disappears (section 3). Whether the `deleting_agent` setting used by `DeleteAgent` (lifecycle.go:223) interacts with the guard triggers for releases in a way that blocks the chain of test 3. The remaining grants on rollout tables. How the UI renders a danger confirm. Linux.
