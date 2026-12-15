@@ -87,7 +87,7 @@ func TestTokenOrInsecure(t *testing.T) {
 // ADR 0045, decision 5: 0 for success, 2 for a configuration error found before the program listens (also wrapped), 1
 // for any other error.
 func TestExitStatus(t *testing.T) {
-	cfg := envconfig.Wrap(errors.New("BARGE_IN is \"maybe\""))
+	cfg := envconfig.Wrap(errors.New("ROBOTELOS_VOICE_BARGE_IN is \"maybe\""))
 	for _, c := range []struct {
 		name string
 		err  error

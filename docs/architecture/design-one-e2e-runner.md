@@ -24,7 +24,7 @@ slice 3, did not run in CI either (the `voice gateway` job gave them no LiveKit 
 | Heard marker in the journal | criterion `agent_heard_marker` (task A12, [design-voice-barge-in.md](design-voice-barge-in.md), section 4) | Needs V3b and the marker `played_ms` within a tolerance of the caller-measured agent audio | Not applicable | Not built |
 | Recording of the call | `--record-audio` and `--record-dir` ([design-e2e-audio-recording.md](design-e2e-audio-recording.md), [ADR 0040](../adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)) | The caller writes `person.wav`, `agent.wav`, `mix.wav` and `timeline.json`; files come back over the caller API | Refused | Not built |
 
-The barge-in specs also run once with `BARGE_IN=off` and must fail. That replaces the Go control
+The barge-in specs also run once with `ROBOTELOS_VOICE_BARGE_IN=off` and must fail. That replaces the Go control
 test. The one exception is the open-choice spec (F2, section 5), which must pass.
 
 ## 3. What the code looks like today (read 2026-11-30)
@@ -84,7 +84,7 @@ Seen on 2026-11-30, uncommitted in other worktrees:
 ## 7. Slice 1 results (2026-11-30, local run)
 
 Built: `over`, `agent_quiet_within_ms`, `voice/scripts/chain-specs-bargein/interrupt.json`, and in the chain two more
-gateway and caller pairs (`BARGE_IN=on` and `off`) in the verbatim profile. A `then` with `over` is a `say` and needs
+gateway and caller pairs (`ROBOTELOS_VOICE_BARGE_IN=on` and `off`) in the verbatim profile. A `then` with `over` is a `say` and needs
 an `intent`. The barge-in passes run without `--budgets` and without `--require-spoken-reply`; no chain pass uses the
 latter. CI calls `chain-e2e.sh all` and so includes the passes, but they have not run in CI yet.
 
@@ -104,7 +104,7 @@ exited 1.
 Measurements, on the same stack:
 
 - Audio start delay after the reply commits: 56 to 62 ms. It is `first_audio_ms - recognition_ms - turn_wait_ms -
-  agent_ms` of every utterance with those metrics in the `--out` reports of the voice pass (`BARGE_IN` off), the on
+  agent_ms` of every utterance with those metrics in the `--out` reports of the voice pass (`ROBOTELOS_VOICE_BARGE_IN` off), the on
   pass and the run below. It includes the transport to the caller. The gateway's `tts_first_audio_ms` was 0 to 4 ms.
 - Gaps in the agent's audio of 700 ms or more (the hangover of the caller's detector): none seen. A one-turn spec with
   the same long request ran with `robotelos-e2e --listen 30s` three times against each pair. The reply has 85 words, which
@@ -126,7 +126,7 @@ Built:
 - Fake speech services: audio of at least 360 ms per synthesis, and `/_script` takes `{"noise": true}` for a phrase
   without words.
 - Specs `stop.json` and `noise.json` in `voice/scripts/chain-specs-bargein`, with `n` = 700 and 9800.
-- The chain with `BARGE_IN=off` now requires every barge-in spec to fail on its own criterion only: `interrupt` on
+- The chain with `ROBOTELOS_VOICE_BARGE_IN=off` now requires every barge-in spec to fail on its own criterion only: `interrupt` on
   `agent_quiet_within_ms`, `stop` and `noise` on `agent_paused_and_resumed`. The shell script reads the printed
   report, the PowerShell script the `--out` JSON.
 
@@ -180,7 +180,7 @@ Built:
   700 ms hangover after the speech stops, which would join the two into one stretch and hide the stop.
 - Specs `typed.json` (`n` = 500) and `choice.json` (`agent_not_paused` 5000, `agent_spoke_at_least_ms` 9400; the
   long reply is 85 words, 10200 ms of fake speech).
-- With `BARGE_IN=off` the chain requires: `interrupt` and `typed` fail on `agent_quiet_within_ms` only, `stop` and
+- With `ROBOTELOS_VOICE_BARGE_IN=off` the chain requires: `interrupt` and `typed` fail on `agent_quiet_within_ms` only, `stop` and
   `noise` on `agent_paused_and_resumed` only, `choice` passes. The `choice` spec cannot fail with barge-in off: an
   open choice is not interrupted either way (F2). It checks the behaviour and is no proof of the guard.
 
@@ -190,7 +190,7 @@ Run on Windows with Docker Desktop, fake speech services, uncommitted tree. Thre
 stack exited 0 with the same verdicts. The values in ms are from three further probe rounds (copies of the specs with
 thresholds that cannot be met, so that the failure detail prints the value); `stop` and `noise` were probed too.
 
-| Spec | `BARGE_IN=on` | `BARGE_IN=off` | Measured | on | off |
+| Spec | `ROBOTELOS_VOICE_BARGE_IN=on` | `ROBOTELOS_VOICE_BARGE_IN=off` | Measured | on | off |
 |---|---|---|---|---|---|
 | `interrupt` | pass | fail, quiet only | quiet after the person began | 390 to 414 | 6852 to 6859 |
 | `typed` | pass | fail, quiet only | quiet after the mark | 55 to 59 | 6975 to 6980 |
@@ -229,7 +229,7 @@ What covers each deleted test (specs are in `voice/scripts`):
 | Deleted Go test | Covered by |
 |---|---|
 | `TestBargeInStopsTheAgentWhenThePersonInterrupts` | `interrupt.json`. Old audio never continues after an interrupt: `TestTalkingOverTheAgentStopsIt` (`voice/trigger_session_test.go`), `TestInterruptStopsSpeechAndDropsWhatWaits` (`voice/bargein_test.go`) |
-| `TestBargeInOffTheAgentTalksOn` | The `BARGE_IN=off` pass of the chain |
+| `TestBargeInOffTheAgentTalksOn` | The `ROBOTELOS_VOICE_BARGE_IN=off` pass of the chain |
 | `TestBargeInThroughTheCallersAPITalkOver` | `interrupt.json`, which talks over through the caller's API |
 | `TestBargeInTypedTextOfTheSamePersonInterrupts` | `typed.json` |
 | `TestBargeInResumesAfterNoise` | `noise.json`. No replay after noise: `TestPlayoutPauseAndResumeLoseNothing` (`voice/playout_test.go`), `TestSessionResumesAfterNoise` (`voice/trigger_session_test.go`) |

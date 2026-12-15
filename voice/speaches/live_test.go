@@ -15,12 +15,12 @@ import (
 )
 
 // TestLive speaks a sentence with a real Speaches server and has it recognized again. It
-// skips itself without SPEACHES_URL (for example http://localhost:8000/v1) and needs the
+// skips itself without ROBOTELOS_VOICE_SPEACHES_URL (for example http://localhost:8000/v1) and needs the
 // default models downloaded. It logs how long each step took.
 func TestLive(t *testing.T) {
-	url := os.Getenv("SPEACHES_URL")
+	url := os.Getenv("ROBOTELOS_VOICE_SPEACHES_URL")
 	if url == "" {
-		t.Skip("SPEACHES_URL is not set")
+		t.Skip("ROBOTELOS_VOICE_SPEACHES_URL is not set")
 	}
 	c := speaches.Client{BaseURL: url}
 	var audio []int16

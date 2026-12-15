@@ -3,7 +3,8 @@
 
 // Package envconfig holds what the voice programs (voice-gateway, voice-caller) share to read their environment: the
 // boolean rule of ADR 0047 (decision 1), the token-or-insecure check of their control APIs, and the configuration error
-// that maps to exit status 2 (ADR 0045, decision 5). It carries no build tag, so its tests run without the native
+// that maps to exit status 2 (ADR 0045, decision 5), and the table of the settings renamed to ROBOTELOS_VOICE_* with the
+// check that refuses an old name still set (ADR 0047, decision 5, issue #483). It carries no build tag, so its tests run without the native
 // libraries the programs need.
 package envconfig
 
