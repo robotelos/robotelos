@@ -140,6 +140,7 @@ func releaseObject(r StatusReport) ObservedObject {
 		Kind: "release", Name: r.AccountID + "/" + r.AgentID + "/" + r.Environment,
 		Generation: r.Generation, Phase: r.Phase, Digest: r.Digest, Message: r.Message,
 		CandidateDigest: r.CandidateDigest, CandidatePercent: r.CandidatePercent,
+		EffectiveRevision: r.EffectiveRevision, CandidateEffectiveRevision: r.CandidateEffectiveRevision,
 	}
 }
 
@@ -154,7 +155,8 @@ func objectKey(o ObservedObject) string { return o.Kind + "/" + o.Name }
 
 func sameObject(a, b ObservedObject) bool {
 	return a.Kind == b.Kind && a.Name == b.Name && a.Generation == b.Generation && a.Phase == b.Phase && a.Digest == b.Digest &&
-		a.Message == b.Message && a.ReadyReplicas == b.ReadyReplicas && a.CandidateDigest == b.CandidateDigest && a.CandidatePercent == b.CandidatePercent && string(a.Conditions) == string(b.Conditions)
+		a.Message == b.Message && a.ReadyReplicas == b.ReadyReplicas && a.CandidateDigest == b.CandidateDigest && a.CandidatePercent == b.CandidatePercent &&
+		a.EffectiveRevision == b.EffectiveRevision && a.CandidateEffectiveRevision == b.CandidateEffectiveRevision && string(a.Conditions) == string(b.Conditions)
 }
 
 // observe records what the agent observes and sends the changes on the observation stream. It
