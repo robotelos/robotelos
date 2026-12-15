@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -95,5 +96,53 @@ func TestRequestTraceIsOptionalAndMayCarryBaggage(t *testing.T) {
 	}
 	if len(tr.Required) != 0 {
 		t.Errorf("trace requires %v, want nothing", tr.Required)
+	}
+}
+
+// The fields of approvals by voice (ADR 0038 M14) are in the schema: the flag on an agent message, and
+// spoke_before_end on the heard marker. A person's submit_message has no such flag.
+func TestSchemaHasTheApprovalFlagAndSpokeBeforeEnd(t *testing.T) {
+	b, err := Generate()
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	var doc struct {
+		Defs map[string]struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.Defs["MessageContent"].Properties["asks_approval"]; !ok {
+		t.Error("MessageContent has no asks_approval")
+	}
+	if _, ok := doc.Defs["SubmitMessageContent"].Properties["asks_approval"]; ok {
+		t.Error("SubmitMessageContent must not have asks_approval")
+	}
+	if _, ok := doc.Defs["HeardContent"].Properties["spoke_before_end"]; !ok {
+		t.Error("HeardContent has no spoke_before_end")
+	}
+}
+
+// spoke_before_end is a closed enum in the schema, as the server checks it.
+func TestSpokeBeforeEndIsAClosedEnum(t *testing.T) {
+	b, err := Generate()
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	var doc struct {
+		Defs map[string]struct {
+			Properties map[string]struct {
+				Enum []string `json:"enum"`
+			} `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := doc.Defs["HeardContent"].Properties["spoke_before_end"].Enum
+	if want := []string{"yes", "no", "unknown"}; !slices.Equal(got, want) {
+		t.Errorf("spoke_before_end enum %q, want %q", got, want)
 	}
 }

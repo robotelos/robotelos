@@ -104,7 +104,7 @@ func (t *bargeTrigger) frameLocked(now time.Time, loud bool) {
 	}
 	t.lastLoud = now
 	t.loudRun++
-	if t.ignoring || t.choiceOpenLocked(now) {
+	if t.ignoring || t.choiceOpenLocked(now) || t.po.protectedPlaying(now) { // an approval question playing is not paused (ADR 0038 M14)
 		return
 	}
 	// Asked at every loud frame: a sound can outlast the speech it began over, and the next message must not start then.
@@ -210,7 +210,7 @@ func (t *bargeTrigger) transcript(now time.Time, tr Transcript) (at interruption
 	if !tr.Final {
 		t.lastInterim = now
 	}
-	if t.choiceOpenLocked(now) || !t.speakingLocked() {
+	if t.choiceOpenLocked(now) || !t.speakingLocked() || t.po.protectedPlaying(now) {
 		return at, false
 	}
 	warm := t.warmLocked()

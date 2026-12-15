@@ -51,6 +51,8 @@ func (s *Server) markHeard(_ context.Context, tx store.Tx, p Principal, cmd prot
 		return reject(cmd, protocol.CodeInvalidCommand, "total_ms is more than the message text can take to speak"), nil
 	case !protocol.HeardTextIsPrefix(text, in.HeardText):
 		return reject(cmd, protocol.CodeInvalidCommand, "heard_text must be a prefix of the message text that ends at a word boundary"), nil
+	case !validSpoke(in.SpokeBeforeEnd):
+		return reject(cmd, protocol.CodeInvalidCommand, `spoke_before_end must be "yes", "no" or "unknown", or left out`), nil
 	}
 	evs, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID, []draft{{
 		typ: protocol.TypeHeard, sender: p.ID, content: in,
@@ -60,4 +62,33 @@ func (s *Server) markHeard(_ context.Context, tx store.Tx, p Principal, cmd prot
 		return protocol.Receipt{}, err
 	}
 	return receiptFor(cmd.ConversationID, cmd, evs), nil
+}
+
+// firstHeardMarker returns the first robotelos.heard marker of sender for the message questionEventID committed before the sequence
+// before, and whether there is one. Of one sender's markers of one message the first is judged whole (ADR 0038 M14): a later one does
+// not change its spoke_before_end. A marker committed at or after before, for example after the person's answer, is not read.
+//
+// No decision uses it yet: it is the foundation that the goal agent's check of a spoken yes (issue #522, PR 2) consumes; until then
+// only its tests call it.
+func firstHeardMarker(r store.Reader, questionEventID, sender string, before uint64) (protocol.HeardContent, bool) {
+	for _, m := range r.HeardMarkersOf(questionEventID) {
+		if m.Seq >= before || m.Event.Sender != sender {
+			continue
+		}
+		var hc protocol.HeardContent
+		if json.Unmarshal(m.Event.Content, &hc) != nil {
+			continue
+		}
+		return hc, true
+	}
+	return protocol.HeardContent{}, false
+}
+
+// validSpoke reports whether v is a value of the closed enum spoke_before_end, or empty for a marker of the old shape.
+func validSpoke(v string) bool {
+	switch v {
+	case "", protocol.SpokeYes, protocol.SpokeNo, protocol.SpokeUnknown:
+		return true
+	}
+	return false
 }

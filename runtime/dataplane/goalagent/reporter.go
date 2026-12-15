@@ -84,6 +84,8 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 		content, err := json.Marshal(protocol.MessageContent{
 			Parts: []protocol.Part{protocol.TextPart(msg.Text)},
 			Agent: &protocol.AgentRef{AgentID: in.AgentID},
+			// A question for approval says so, whoever wrote it (ADR 0038 M14); the voice gateway marks what the person heard of it.
+			AsksApproval: asksApproval(in.Facts),
 		})
 		if err != nil {
 			return fmt.Errorf("encode the report: %w", err)
@@ -142,4 +144,14 @@ func fixedSentence(facts []narrator.Fact) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// asksApproval reports whether the facts of a post hold a question for approval.
+func asksApproval(facts []narrator.Fact) bool {
+	for _, f := range facts {
+		if f.Kind == narrator.KindApprovalRequested {
+			return true
+		}
+	}
+	return false
 }
