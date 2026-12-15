@@ -6,18 +6,20 @@
 --     nothing when it names no account (fail closed), and cannot write another
 --     account's rows,
 --   * the journal and the receipts are append-only for the application,
---   * the worker role reaches the queue across accounts and nothing else.
+--   * the worker role reaches the queue, the executions and the dispatch outbox across
+--     accounts through its policies (it has no BYPASSRLS since migration 20261213121804)
+--     and nothing else.
 
 BEGIN;
 
-SELECT plan(23);
+SELECT plan(26);
 
 -- The roles ------------------------------------------------------------------
 
 SELECT has_role('robotelos_app');
 SELECT has_role('robotelos_worker');
 SELECT is((SELECT rolbypassrls FROM pg_roles WHERE rolname = 'robotelos_app'), false, 'the application role does not bypass row level security');
-SELECT is((SELECT rolbypassrls FROM pg_roles WHERE rolname = 'robotelos_worker'), true, 'the worker role works across accounts');
+SELECT is((SELECT rolbypassrls FROM pg_roles WHERE rolname = 'robotelos_worker'), false, 'the worker role does not bypass row level security');
 SELECT is((SELECT rolsuper FROM pg_roles WHERE rolname IN ('robotelos_app') ), false, 'the application role is not a superuser');
 
 -- The policies exist, and nothing slipped through ----------------------------
@@ -54,6 +56,10 @@ INSERT INTO robotelos_command_receipts (sender, conversation_id, command_id, acc
 VALUES ('par_a', 'ca1', 'c1', 'acct_1', 'd', '{}');
 INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to)
 VALUES ('ta1', 'acct_1', 'ca1', 'reply', 'par_agent', 'mock', 'ea1', 1), ('tb1', 'acct_2', 'cb1', 'reply', 'par_agent', 'mock', 'eb1', 1);
+INSERT INTO robotelos_executions (tenant_id, execution_id, command_id, request_hash, agent_version_ref, state)
+VALUES ('acct_1', 'xa1', 'c1', '\x00', 'agent.v1', 'ACCEPTED'), ('acct_2', 'xb1', 'c1', '\x00', 'agent.v1', 'ACCEPTED');
+INSERT INTO robotelos_dispatch_outbox (dispatch_id, tenant_id, execution_id, assignment)
+VALUES ('da1', 'acct_1', 'xa1', '{}'), ('db1', 'acct_2', 'xb1', '{}');
 
 -- pgTAP keeps its results in temporary tables owned by the session user. The role
 -- switches below need access to them.
@@ -122,7 +128,10 @@ SELECT is((SELECT count(*) FROM robotelos_conversation_homes), 2::bigint, 'the h
 RESET ROLE;
 SET LOCAL ROLE robotelos_worker;
 
+SELECT is((SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user), false, 'the worker session does not bypass row level security');
 SELECT is((SELECT count(*) FROM robotelos_agent_turns), 2::bigint, 'the worker sees the queue across accounts');
+SELECT is((SELECT count(*) FROM robotelos_executions), 2::bigint, 'the worker sees executions across accounts through its policy');
+SELECT is((SELECT count(*) FROM robotelos_dispatch_outbox), 2::bigint, 'the worker sees the dispatch outbox across accounts through its policy');
 SELECT throws_ok($$ SELECT 1 FROM robotelos_conversation_events $$, '42501', NULL, 'the worker cannot read conversation data');
 
 SELECT * FROM finish();

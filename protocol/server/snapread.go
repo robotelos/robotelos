@@ -41,13 +41,21 @@ func snapReadOf(r store.Reader, pageSize int) *snapRead {
 	return d
 }
 
+// snapKey names one shared read: a conversation as one account sees it. Subscribes of
+// different accounts never share a read, so the result of one account's read is never
+// handed to a caller of another.
+type snapKey struct {
+	account      string
+	conversation string
+}
+
 // snapFlight groups subscribes that arrive during the same conversation read.
 // The first caller uses its own snapshot. The waiting callers share a fresh read
 // started after their cohort closes, so its membership view cannot predate any
 // of their requests. A read that was already running may predate a revocation.
 type snapFlight struct {
 	mu     sync.Mutex
-	calls  map[string]*snapQueue
+	calls  map[snapKey]*snapQueue
 	closed bool
 	wg     sync.WaitGroup
 }
@@ -63,7 +71,7 @@ type snapCall struct {
 	err     error
 }
 
-func (f *snapFlight) do(ctx context.Context, convID string, fn func() (*snapRead, error)) (*snapRead, error) {
+func (f *snapFlight) do(ctx context.Context, key snapKey, fn func() (*snapRead, error)) (*snapRead, error) {
 	f.mu.Lock()
 	if err := ctx.Err(); err != nil {
 		f.mu.Unlock()
@@ -74,16 +82,16 @@ func (f *snapFlight) do(ctx context.Context, convID string, fn func() (*snapRead
 		return nil, context.Canceled
 	}
 	if f.calls == nil {
-		f.calls = map[string]*snapQueue{}
+		f.calls = map[snapKey]*snapQueue{}
 	}
-	queue := f.calls[convID]
+	queue := f.calls[key]
 	var call *snapCall
 	if queue == nil {
 		queue = &snapQueue{}
 		call = &snapCall{done: make(chan struct{})}
-		f.calls[convID] = queue
+		f.calls[key] = queue
 		f.wg.Add(1)
-		go f.run(convID, queue, call, fn)
+		go f.run(key, queue, call, fn)
 	} else {
 		if queue.pending == nil {
 			queue.pending = &snapCall{done: make(chan struct{})}
@@ -111,7 +119,7 @@ func (f *snapFlight) do(ctx context.Context, convID string, fn func() (*snapRead
 
 // run seals each cohort before starting its read and keeps one worker registered
 // for the conversation. Requests arriving during a read accumulate in the next cohort.
-func (f *snapFlight) run(convID string, queue *snapQueue, call *snapCall, fn func() (*snapRead, error)) {
+func (f *snapFlight) run(key snapKey, queue *snapQueue, call *snapCall, fn func() (*snapRead, error)) {
 	defer f.wg.Done()
 	for {
 		call.res, call.err = fn()
@@ -120,7 +128,7 @@ func (f *snapFlight) run(convID string, queue *snapQueue, call *snapCall, fn fun
 		f.mu.Lock()
 		call, queue.pending = queue.pending, nil
 		if f.closed || call == nil || call.waiters == 0 {
-			delete(f.calls, convID)
+			delete(f.calls, key)
 			if f.closed && call != nil {
 				call.err = context.Canceled
 				close(call.done)
@@ -140,10 +148,10 @@ func (f *snapFlight) close() {
 	f.wg.Wait()
 }
 
-func (f *snapFlight) waiting(convID string) int {
+func (f *snapFlight) waiting(key snapKey) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if q := f.calls[convID]; q != nil && q.pending != nil {
+	if q := f.calls[key]; q != nil && q.pending != nil {
 		return q.pending.waiters
 	}
 	return 0

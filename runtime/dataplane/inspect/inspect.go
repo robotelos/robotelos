@@ -3,7 +3,8 @@
 
 // Package inspect lets a test, or an operator, ask how much of what a conversation set in motion
 // exists: goals, runs, reminders, questions and commands, as counts. It is read-only, it connects
-// as the application role, so row level security binds it to one account, and it answers with
+// as the application role, so row level security binds it to one account, it answers only a joined
+// member of the conversation, and it answers with
 // numbers and nothing else: no text, no identifiers, no values (docs/architecture/observability.md,
 // principle 3). It is the source of truth that a trace or a metric cannot be: those say what
 // happened, this says what is.
@@ -13,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -65,16 +67,40 @@ func (g grouping) where() string {
 	return " AND " + g.filter
 }
 
-// Conversation counts what the conversation of the account has set in motion. Another account's
-// conversation counts as nothing: the database refuses to show it.
-func (r Reader) Conversation(ctx context.Context, account, conversation string) (Counts, error) {
+// Caller is who asks: the account and the participant id of their credentials, never of the request.
+type Caller struct {
+	Account, Participant string
+}
+
+// ErrNotFound is the answer for a conversation the caller may not count: one that does not exist,
+// one of another account, and one the caller has not joined (never invited, only invited, or left)
+// are told apart by nobody.
+var ErrNotFound = errors.New("inspect: conversation not found")
+
+// Conversation counts what the conversation has set in motion, for a caller who has joined it: the
+// same rule as every other read of a conversation (protocol/server, requireMember). Another
+// account's conversation is not there for the database (row level security); a conversation of the
+// account that the caller has not joined is refused here. Both are ErrNotFound, and nothing is
+// counted for them.
+func (r Reader) Conversation(ctx context.Context, c Caller, conversation string) (Counts, error) {
+	if c.Account == "" || c.Participant == "" {
+		return nil, ErrNotFound
+	}
 	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("inspect: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, c.Account); err != nil {
 		return nil, fmt.Errorf("inspect: set account: %w", err)
+	}
+	var member bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_conversation_members
+		WHERE conversation_id = $1 AND participant_id = $2 AND membership = 'join')`, conversation, c.Participant).Scan(&member); err != nil {
+		return nil, fmt.Errorf("inspect: check membership: %w", err)
+	}
+	if !member {
+		return nil, ErrNotFound
 	}
 	out := Counts{}
 	for _, g := range groupings {
@@ -190,26 +216,34 @@ func lower(s string) string {
 }
 
 // Handler serves GET requests for one conversation as JSON: {"conversation": id, "counts": {...}}.
-// authenticate says which account the caller belongs to, from their credentials (and false when they
-// have none that is valid): the account is never taken from the request. The caller counts only what
-// their own account has, so another account's conversation answers exactly like one that does not
-// exist. Mount it where the id is the path value "id".
-func Handler(r Reader, authenticate func(*http.Request) (account string, ok bool)) http.Handler {
+// authenticate says who the caller is, account and participant, from their credentials (and false
+// when they have none that is valid): neither is ever taken from the request. The caller counts only
+// a conversation of their account that they have joined; any other answers 404 exactly like one that
+// does not exist, never with zeros, so that the id of someone else's conversation cannot be probed
+// and a test cannot mistake a refusal for "nothing happened". Mount it where the id is the path
+// value "id".
+func Handler(r Reader, authenticate func(*http.Request) (Caller, bool)) http.Handler {
 	requests, _ := r.Telemetry.MeterOf(obs.ScopeGate).Int64Counter("robotelos.inspect.requests",
 		metric.WithDescription("Requests to the inspection of a conversation, by result"), metric.WithUnit("{request}"))
 	count := func(req *http.Request, result string) {
 		requests.Add(req.Context(), 1, metric.WithAttributes(obs.KeyResult.String(result)))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		account, ok := authenticate(req)
-		if !ok || account == "" {
+		caller, ok := authenticate(req)
+		if !ok || caller.Account == "" || caller.Participant == "" {
 			count(req, "unauthorized")
 			w.Header().Set("WWW-Authenticate", `Bearer realm="robotelos"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		id := req.PathValue("id")
-		counts, err := r.Conversation(req.Context(), account, id)
+		counts, err := r.Conversation(req.Context(), caller, id)
+		if errors.Is(err, ErrNotFound) {
+			count(req, "not_found")
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			count(req, "error")
 			http.Error(w, "the conversation could not be counted", http.StatusInternalServerError)

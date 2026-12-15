@@ -134,3 +134,19 @@ func TestTheChainsOfTheRepositoryShareNoVersion(t *testing.T) {
 		t.Fatalf("%d merged migrations for %d engine and %d control", len(all), len(engine), len(control))
 	}
 }
+
+func TestCheckNameAcceptsOnlyLowercaseWordsJoinedBySingleUnderscores(t *testing.T) {
+	for _, name := range []string{"create_employees", "a", "add_2_columns"} {
+		if err := CheckName(name); err != nil {
+			t.Errorf("CheckName(%q) = %v, want nil", name, err)
+		}
+	}
+	for _, name := range []string{"", "Bad", "a b", "a-b", "a__b", "_a", "a_"} {
+		if err := CheckName(name); err == nil || !strings.Contains(err.Error(), "migration name") {
+			t.Errorf("CheckName(%q) = %v, want a refusal that names the rule", name, err)
+		}
+	}
+	if _, err := Create(t.TempDir(), "Bad", time.Now()); err == nil {
+		t.Error("Create accepted a name that CheckName refuses")
+	}
+}

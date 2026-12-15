@@ -38,10 +38,10 @@ command authority.
 
 | Concern | Home |
 |---|---|
-| Control plane (API, reconcile, release) | `cmd/controlplane`, `runtime/` |
-| Data plane (worker, harness, scheduler) | `cmd/dataplane`, `harness/` |
+| Control plane (API, reconcile, release) | `cmd/robotelos-control-plane`, `runtime/` |
+| Data plane (worker, harness, scheduler) | `cmd/robotelos-data-plane`, `harness/` |
 | Client protocol and SDKs | `protocol/`, `agent-sdk/`, `api/` |
-| Schema, RLS, migrations | `db/migrations/` (engine), `db/control/migrations/`, `db/data/migrations/`, and their `tests/` |
+| Schema, RLS, migrations | `db/migrations/` and `db/tests/` (engine), `db/control/migrations/` and `db/control/tests/`, `db/data/migrations/` and `db/tests/data/` |
 | Operator console | `apps/console/` (separate module) |
 | Architecture decisions | `docs/adr/` |
 

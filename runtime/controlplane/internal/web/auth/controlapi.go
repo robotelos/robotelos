@@ -42,8 +42,9 @@ type Extension struct {
 
 // newControlGateway keeps the REST adapter on the same gRPC service and
 // interceptors used by native clients. bufconn gives the web deployment a
-// private in-process gRPC hop without opening a second listener.
-func newControlGateway(ctx context.Context, sessions *scs.SessionManager, secureCookie bool, server controlplanev1.AccountsServer, logger *slog.Logger, extensions ...Extension) (http.Handler, error) {
+// private in-process gRPC hop without opening a second listener. ctx is the build context; serving ends that gRPC
+// server, so a role can keep it up past its stop signal while it drains (Config.Serving).
+func newControlGateway(ctx, serving context.Context, sessions *scs.SessionManager, secureCookie bool, server controlplanev1.AccountsServer, logger *slog.Logger, extensions ...Extension) (http.Handler, error) {
 	if sessions == nil || server == nil {
 		return nil, errors.New("session manager and Control API server are required")
 	}
@@ -93,7 +94,7 @@ func newControlGateway(ctx context.Context, sessions *scs.SessionManager, secure
 		}
 	}
 	go func() {
-		<-ctx.Done()
+		<-serving.Done()
 		grpcServer.GracefulStop()
 		_ = conn.Close()
 		_ = listener.Close()

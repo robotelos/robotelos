@@ -60,7 +60,7 @@ func TestPullingSubscriptionDoesNotSendBatchAfterFeedRevocation(t *testing.T) {
 
 	participant := "par_a"
 	var removal []store.StoredEvent
-	if err := r.cs.Update(context.Background(), conv, func(tx store.Tx) error {
+	if err := r.cs.Update(store.AsSystem(context.Background()), conv, func(tx store.Tx) error {
 		var err error
 		removal, err = tx.Append("par_a", "remove", []protocol.Event{{
 			EventID: "remove", Type: protocol.TypeParticipant, StateKey: &participant,
@@ -96,7 +96,7 @@ func TestPullingSubscriptionRegistersAcrossStaleLeaveRejoinView(t *testing.T) {
 	participant := "par_a"
 	appendMembership := func(eventID, membership string) {
 		t.Helper()
-		if err := r.cs.Update(context.Background(), conv, func(tx store.Tx) error {
+		if err := r.cs.Update(store.AsSystem(context.Background()), conv, func(tx store.Tx) error {
 			_, err := tx.Append("par_a", eventID, []protocol.Event{{
 				EventID: eventID, Type: protocol.TypeParticipant, StateKey: &participant,
 				Content: json.RawMessage(`{"membership":"` + membership + `"}`),
@@ -131,7 +131,7 @@ func TestPullingSubscriptionRegistersAcrossStaleLeaveRejoinView(t *testing.T) {
 	<-gate.entered // the authoritative view sees the rejoin; its batch is held before send
 
 	var removal []store.StoredEvent
-	if err := r.cs.Update(context.Background(), conv, func(tx store.Tx) error {
+	if err := r.cs.Update(store.AsSystem(context.Background()), conv, func(tx store.Tx) error {
 		var err error
 		removal, err = tx.Append("par_a", "remove-after-rejoin", []protocol.Event{{
 			EventID: "remove-after-rejoin", Type: protocol.TypeParticipant, StateKey: &participant,

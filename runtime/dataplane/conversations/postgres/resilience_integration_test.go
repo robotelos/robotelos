@@ -243,7 +243,7 @@ func TestNotifyWakesAWaiterInAnotherProcess(t *testing.T) {
 	time.Sleep(300 * time.Millisecond) // both listeners are in LISTEN
 
 	done := make(chan error, 1)
-	go func() { done <- b.Wait(context.Background(), "conv_n", 3) }()
+	go func() { done <- b.Wait(store.AsSystem(context.Background()), "conv_n", 3) }()
 	time.Sleep(150 * time.Millisecond)
 	start := time.Now()
 	if err := a.Update(store.WithAccount(context.Background(), storetest.Account), "conv_n", func(tx store.Tx) error {
@@ -275,7 +275,7 @@ func TestListenerReconnectWakesWaitersThatMissedANotification(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 
 	done := make(chan error, 1)
-	go func() { done <- b.Wait(context.Background(), "conv_r", 3) }()
+	go func() { done <- b.Wait(store.AsSystem(context.Background()), "conv_r", 3) }()
 	time.Sleep(150 * time.Millisecond)
 
 	// Kill the listener's backend, then commit while it is gone. a does not notify,
@@ -501,7 +501,7 @@ func TestCommitQueueOverflowWakesJournalReaderOnPostgres(t *testing.T) {
 	}
 	defer release()
 	w := reader.waiterFor(id)
-	before, err := reader.head(ctx, id)
+	before, err := reader.head(store.AsSystem(ctx), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +532,7 @@ func TestCommitQueueOverflowWakesJournalReaderOnPostgres(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("reader did not receive the shard reconciliation")
 	}
-	if after, err := reader.head(ctx, id); err != nil || after != before+1 {
+	if after, err := reader.head(store.AsSystem(ctx), id); err != nil || after != before+1 {
 		t.Fatalf("reader head after reconciliation = %d, want %d (error: %v)", after, before+1, err)
 	}
 }
