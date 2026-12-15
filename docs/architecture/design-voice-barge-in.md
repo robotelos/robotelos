@@ -140,6 +140,11 @@ spoken, as today. Closing this needs the server to know the question was not hea
 **Approvals** write no message, voice ignores obligations, and approving needs the digest
 command. A spoken "yes" cannot approve today. V3a does not change that.
 
+Correction (2026-12-14, robotelos/robotelos#522): the statement above held for the digest command, not for the goal agent. The goal
+agent recorded a spoken "yes" for an engine approval without proof that the question was heard. Interim block: the goal agent now
+records a yes only from a typed message (no modality). A spoken yes, an unknown modality or unreadable content approves nothing; the
+person is told, in the narrator's words, and asked to type it. A spoken "no" is still recorded.
+
 ### 3.7 Configuration and timings
 
 - `BARGE_IN=on|off`, validated at start. Default: see decision B7.

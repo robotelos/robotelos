@@ -368,7 +368,7 @@ tests. (2) **Public but experimental**: the package documentation says names and
 (Phase 1); this replaces "internal first". (3) The process helper re-executes the test binary (Go workers only); a worker in another language or a
 container needs another `proc`, later.
 
-Traps found while building the conformance scenarios: counting copies right after the agent's reply misses a duplicate that commits later, so the scenarios send a barrier message and wait for its own answer (`Ask` returns the first message by anyone, which can be the earlier reply); and a mutation by line number silently stopped working after a rebase, so mutations are made by text pattern.
+Traps found while building the conformance scenarios: counting copies right after the agent's reply misses a duplicate that commits later, so the scenarios send a barrier message and wait for its own answer (`Ask` returns the first message that somebody else writes after the question, which can be the reply to an earlier message); and a mutation by line number silently stopped working after a rebase, so mutations are made by text pattern.
 
 A trap found while building `protocoltest.WithFaults`: `protocoltest.WithFaults` needs a slow agent in a test that arms a fault on the next update, or the agent's reply commit
 takes the fault instead of the command. The test uses `mockagent.Agent{Delay: time.Hour}` for that reason, and a mutation check (receipt lookup disabled)

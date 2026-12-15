@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: IMS core bootstrap
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/test-ims-core-bootstrap.sh'
+      - '.github/workflows/ims-core-bootstrap.yml'
+  workflow_dispatch:
+    inputs:
+      boot:
+        description: Build and boot the pinned Kamailio control plane
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    name: IMS Compose bootstrap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: github.event_name == 'workflow_dispatch' && !inputs.boot
+        run: bash scripts/test-ims-core-bootstrap.sh config
+      - if: github.event_name == 'pull_request' || inputs.boot
+        run: bash scripts/test-ims-core-bootstrap.sh boot
