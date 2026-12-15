@@ -380,6 +380,10 @@ func TestAskReturnsAReplyInALaterSuccessor(t *testing.T) {
 					if snapshot {
 						s.r.loseUntil(`"text":"reply"`)
 					}
+					// Alice's own message comes first: Ask goes on to the reply, and drops nothing on the way.
+					if err := other.Send(s.env.Context(), "still here"); err != nil {
+						t.Error(err)
+					}
 					if err := s.bob.Send(s.env.Context(), "reply"); err != nil {
 						t.Error(err)
 					}
