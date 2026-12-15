@@ -78,6 +78,10 @@ func SecretRefOf(modelID string) string { return SecretRefPrefix + modelID }
 // (length, allowed values, limits above zero) are declared on the messages in models.proto and enforced by
 // protovalidate before a request reaches this package; the database repeats them as constraints.
 func (s Spec) normalize() (Spec, error) {
+	// A name shaped like an id is read as an id (issue #230); every kind refuses it on create and rename.
+	if err := core.CheckNameIsNoID(s.Name); err != nil {
+		return Spec{}, err
+	}
 	if s.ModelType == "" {
 		s.ModelType = "chat"
 	}

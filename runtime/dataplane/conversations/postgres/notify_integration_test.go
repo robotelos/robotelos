@@ -43,7 +43,7 @@ func TestProcessIsNotWokenByCommitsOfOtherShards(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- a.Wait(ctx, "conv_watched", 3) }()
+	go func() { done <- a.Wait(store.AsSystem(ctx), "conv_watched", 3) }()
 	time.Sleep(400 * time.Millisecond) // the wait is registered and the listener is in LISTEN
 	before := wakeupsOf(t, reader, "notify")
 
@@ -86,7 +86,7 @@ func TestWakeUpWithHeadCostsNoRead(t *testing.T) {
 	storetest.Seed(t, b, "conv_h")
 
 	done := make(chan error, 1)
-	go func() { done <- a.Wait(context.Background(), "conv_h", 3) }()
+	go func() { done <- a.Wait(store.AsSystem(context.Background()), "conv_h", 3) }()
 	time.Sleep(500 * time.Millisecond) // registered, first read done, listening
 	before := counter.total.Load()
 	appendEvent(t, b, "conv_h", "evt_h1")
@@ -150,7 +150,7 @@ func TestIdleWaitersDoNotPollWhileListening(t *testing.T) {
 	for i := 0; i < idle; i++ {
 		id := fmt.Sprintf("conv_idle_%d", i)
 		storetest.Seed(t, b, id)
-		go func() { _ = a.Wait(ctx, id, 100) }()
+		go func() { _ = a.Wait(store.AsSystem(ctx), id, 100) }()
 	}
 	time.Sleep(time.Second) // every waiter has read once and is waiting
 	before := counter.total.Load()

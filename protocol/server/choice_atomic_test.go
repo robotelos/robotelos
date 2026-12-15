@@ -87,7 +87,7 @@ func TestChoiceTurnLeavesNothingWhenAWriteFails(t *testing.T) {
 			if got := h.head(); got != head {
 				t.Errorf("head moved from %d to %d: a failed choice turn must leave the journal as it was", head, got)
 			}
-			err = fs.View(context.Background(), h.conv, func(r store.Reader) error {
+			err = fs.View(store.AsSystem(context.Background()), h.conv, func(r store.Reader) error {
 				for _, st := range r.Range(0, 1000) {
 					switch st.Event.Type {
 					case protocol.TypeObligation, protocol.TypeSurface:
@@ -106,7 +106,7 @@ func TestChoiceTurnLeavesNothingWhenAWriteFails(t *testing.T) {
 func (h *turnHarness) head() uint64 {
 	h.t.Helper()
 	var head uint64
-	if err := h.ms.View(context.Background(), h.conv, func(r store.Reader) error { head = r.Head(); return nil }); err != nil {
+	if err := h.ms.View(store.AsSystem(context.Background()), h.conv, func(r store.Reader) error { head = r.Head(); return nil }); err != nil {
 		h.t.Fatal(err)
 	}
 	return head

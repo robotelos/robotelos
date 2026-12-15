@@ -61,10 +61,13 @@ type PlannerWant struct {
 	// Alternatives lists the sets the plan must have, each as the capabilities of its branches in
 	// the order they are tried, between bars ("restaurant.reserve|restaurant.reserve"). A plan has
 	// no others: a second choice nobody named is a fault.
-	Alternatives []string       `json:"alternatives,omitempty"`
-	Input        map[string]any `json:"input,omitempty"`
-	Dates        []string       `json:"dates,omitempty"`   // fields of Input that are dates or times
-	Missing      []string       `json:"missing,omitempty"` // "capability/field", for a question
+	Alternatives []string `json:"alternatives,omitempty"`
+	// AlternativesFirst is the value the first branch of the wanted set carries in the field that tells the branches apart (a day, a
+	// restaurant, a party size, a time). It shows the order of a set whose branches share one capability. Empty: not judged.
+	AlternativesFirst any            `json:"alternativesFirst,omitempty"`
+	Input             map[string]any `json:"input,omitempty"`
+	Dates             []string       `json:"dates,omitempty"`   // fields of Input that are dates or times
+	Missing           []string       `json:"missing,omitempty"` // "capability/field", for a question
 }
 
 // PlannerCase is one request to the planner, with the time and zone it is made in.
@@ -109,7 +112,18 @@ type PlannerRun struct {
 	ViaSlots     bool     `json:"via_slots,omitempty"` // the labels of a plan made it a question
 	// Provenance is what the model said about where each value of the first step came from.
 	Provenance map[string]taskplanner.FieldSource `json:"provenance,omitempty"`
-	admitErr   string
+	// PlanSeen says that the decision carried a plan: every PLAN, and a question that the labels of a
+	// plan made where the planner kept that plan. PlanAlternatives are the sets of that plan for such a
+	// question, in the form of Alternatives, sorted. Feedback are the codes the planner gave back to the
+	// model, and when the repairs ran out those of the last answer judged alone, sorted, each once. The
+	// graders read none of the three; ClassifyFallback does. Reports before them have none.
+	PlanSeen         bool     `json:"plan_seen,omitempty"`
+	PlanAlternatives []string `json:"plan_alternatives,omitempty"`
+	Feedback         []string `json:"feedback,omitempty"`
+	// AlternativesFirst are, for every set of the plan (also the plan behind a question of its labels), the values of the first branch in
+	// the fields whose values differ between the branches. The grader of the sets reads them for a case with PlannerWant.AlternativesFirst.
+	AlternativesFirst []map[string]any `json:"alternatives_first,omitempty"`
+	admitErr          string
 }
 
 // PlannerCaseResult is every run of one case.
@@ -206,6 +220,9 @@ func PlannerGraders() []PlannerGrader {
 		plannerGrader{GraderAlternatives, when(bothPlan, func(c PlannerCase, r PlannerRun) Verdict {
 			want := sortedCopy(c.Want.Alternatives)
 			if slices.Equal(want, r.Alternatives) {
+				if !firstCarries(c.Want, r.AlternativesFirst) {
+					return fail(fmt.Sprintf("the first branch does not carry %v: %v", c.Want.AlternativesFirst, r.AlternativesFirst))
+				}
 				return pass()
 			}
 			var missing, extra []string
@@ -321,6 +338,48 @@ func shapeOf(p taskplanner.Proposal, done ...string) (capabilities, order, alter
 	slices.Sort(order)
 	slices.Sort(alternatives)
 	return capabilities, order, alternatives
+}
+
+// firstValues lists, for every set of a proposal, the values of its first branch in the fields whose values differ between the branches.
+func firstValues(p taskplanner.Proposal) []map[string]any {
+	inputs := map[string]map[string]any{}
+	for _, s := range p.Steps {
+		var in map[string]any
+		_ = json.Unmarshal(s.Input, &in)
+		inputs[s.Key] = in
+	}
+	var out []map[string]any
+	for _, a := range p.Alternatives {
+		first := map[string]any{}
+		if len(a.Branches) > 0 {
+			for field, v := range inputs[a.Branches[0]] {
+				for _, b := range a.Branches[1:] {
+					if w, ok := inputs[b][field]; !ok || !sameValue(v, w) {
+						first[field] = v
+						break
+					}
+				}
+			}
+		}
+		out = append(out, first)
+	}
+	return out
+}
+
+// firstCarries says whether the first branch of a set carries the value the case wants first, in a field that tells the branches apart. A
+// case that names no value is not judged.
+func firstCarries(want PlannerWant, first []map[string]any) bool {
+	if want.AlternativesFirst == nil {
+		return true
+	}
+	for _, set := range first {
+		for _, v := range set {
+			if sameValue(want.AlternativesFirst, v) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // compareInput checks the expected fields. With dates set it checks the fields the case lists
@@ -496,22 +555,25 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 		}
 		answers = append(answers, raw)
 		when := taskplanner.When{Request: strings.TrimSpace(c.Request + " " + c.Change), Now: now, Zone: c.Zone}
-		var d taskplanner.Decision
-		if revising {
-			d = taskplanner.NextRevisionStale(answers, cat, when, running, kept, stale)
-		} else {
-			d = taskplanner.NextPlanningFor(answers, cat, when)
+		next := func(answers []json.RawMessage) taskplanner.Decision {
+			if revising {
+				return taskplanner.NextRevisionStale(answers, cat, when, running, kept, stale)
+			}
+			return taskplanner.NextPlanningFor(answers, cat, when)
 		}
+		d := next(answers)
 		switch d.Kind {
 		case taskplanner.DecideAsk:
 			in.Feedback = d.Feedback
+			run.Feedback = addCodes(run.Feedback, d.Feedback)
 			continue
 		case taskplanner.DecidePlan:
-			run.Got = taskplanner.StatusPlan
+			run.Got, run.PlanSeen = taskplanner.StatusPlan, true
 			run.Provenance = sourcesOf(raw)
 			step := d.Proposal.Steps[0]
 			run.Capability, run.Input = step.Capability, step.Input
 			run.Capabilities, run.Order, run.Alternatives = shapeOf(d.Proposal, kept...)
+			run.AlternativesFirst = firstValues(d.Proposal)
 			for _, s := range d.Proposal.Steps {
 				if slices.Contains(d.Revision.Added, s.Key) && !slices.Contains(run.Added, s.Capability) {
 					run.Added = append(run.Added, s.Capability)
@@ -526,6 +588,13 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			run.Got = taskplanner.StatusClarify
 			run.ViaSlots = d.FromSlots
 			run.Provenance = sourcesOf(raw)
+			// Only the slot question of the planner's judge keeps the plan (taskplanner.judge); the other
+			// questions carry none, and ClassifyFallback counts them as other.
+			if len(d.Proposal.Steps) > 0 {
+				run.PlanSeen = true
+				_, _, run.PlanAlternatives = shapeOf(d.Proposal, kept...)
+				run.AlternativesFirst = firstValues(d.Proposal)
+			}
 			for _, a := range d.Asks {
 				run.Missing = append(run.Missing, a.Capability+"/"+a.Field)
 			}
@@ -534,7 +603,12 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			run.Got = taskplanner.StatusUnsupported
 			return run
 		}
-		return unusable(evals.VerdictFail, "%s", d.Reason) // the repairs ran out: the model never gave a usable plan
+		// The repairs ran out: the model never gave a usable plan. The faults of the last answer were never
+		// given back, so it is judged alone, by the same pure function, to record them.
+		if last := next(answers[len(answers)-1:]); last.Kind == taskplanner.DecideAsk {
+			run.Feedback = addCodes(run.Feedback, last.Feedback)
+		}
+		return unusable(evals.VerdictFail, "%s", d.Reason)
 	}
 }
 
@@ -654,6 +728,17 @@ func ComparePlanner(base, cur PlannerReport, tol GraderTolerance) []string {
 		return out
 	}
 	return compareMetrics(ids(base), ids(cur), base.K, cur.K, base.Evidence, cur.Evidence, base.Metrics, cur.Metrics, tol)
+}
+
+// addCodes adds the codes of issues to codes, sorted, each once.
+func addCodes(codes []string, issues []taskplanner.Issue) []string {
+	for _, i := range issues {
+		if !slices.Contains(codes, string(i.Code)) {
+			codes = append(codes, string(i.Code))
+		}
+	}
+	slices.Sort(codes)
+	return codes
 }
 
 // sourcesOf reads what the model said about the sources of the values of the first step.

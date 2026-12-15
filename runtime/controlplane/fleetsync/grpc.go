@@ -157,6 +157,9 @@ func (s *grpcService) GetSnapshot(ctx context.Context, r *fleetv1.GetSnapshotReq
 	if err != nil {
 		return nil, s.fail(ctx, "GetSnapshot", err)
 	}
+	if !r.GetSupportsEffectiveRevisions() {
+		snap = snap.WithoutEffectiveRevisions()
+	}
 	if !r.GetSupportsSecretRevocations() {
 		snap = snap.WithoutSecretRevocations()
 	}
@@ -170,6 +173,7 @@ func (s *grpcService) ReportStatus(ctx context.Context, r *fleetv1.ReportStatusR
 			AccountID: x.GetAccountId(), AgentID: x.GetAgentId(), Environment: x.GetEnvironment(),
 			Generation: x.GetGeneration(), Phase: x.GetPhase(), Digest: x.GetDigest(), Message: x.GetMessage(),
 			CandidateDigest: x.GetCandidateDigest(), CandidatePercent: int(x.GetCandidatePercent()),
+			EffectiveRevision: x.GetEffectiveRevision(), CandidateEffectiveRevision: x.GetCandidateEffectiveRevision(),
 		})
 	}
 	if r.GetEpoch() != "" {
@@ -251,7 +255,7 @@ func SnapshotToProto(s fleet.Snapshot) *fleetv1.Snapshot {
 			AccountId: i.AccountID, AgentId: i.AgentID, Environment: i.Environment, Generation: i.Generation,
 			State: i.State, ReleaseId: i.ReleaseID, Digest: i.Digest, SchemaVersion: int32(i.SchemaVersion), Artifact: i.Artifact,
 			Candidate: candidateToProto(i.Candidate), Connections: connectionsToProto(i.Connections),
-			AllowedSubject: i.AllowedSubject,
+			AllowedSubject: i.AllowedSubject, EffectiveRevision: i.EffectiveRevision,
 		})
 	}
 	for _, p := range s.Pools {
@@ -275,6 +279,7 @@ func candidateToProto(c *fleet.Candidate) *fleetv1.Candidate {
 	return &fleetv1.Candidate{
 		ReleaseId: c.ReleaseID, Digest: c.Digest, SchemaVersion: int32(c.SchemaVersion),
 		Artifact: c.Artifact, Percent: int32(c.Percent), Match: c.Match, Connections: connectionsToProto(c.Connections),
+		EffectiveRevision: c.EffectiveRevision,
 	}
 }
 

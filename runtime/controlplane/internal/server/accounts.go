@@ -86,13 +86,20 @@ type accountsConfig struct {
 	pages *page.Codec
 }
 
-// runAccounts serves the Control API and the browser login until ctx ends.
-func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) error {
+// onControlHandler sees the Control API handler a role built; a test uses it to see the role stop what is behind it.
+var onControlHandler = func(http.Handler) {}
+
+// runAccounts serves the Control API and the browser login until ctx ends, and then through the drain pause of
+// bounds.ReadinessDelay, with readiness at 503. Whatever path it returns by, one bounded stop
+// sequence stops what it started: the HTTP server, the native gRPC server, then the pools at once (roleStop).
+func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds, logger *slog.Logger) (err error) {
+	stop := newRoleStop(logger, bounds.Close)
+	defer func() { err = errors.Join(err, stop.run()) }()
 	pool, err := obs.NewPool(ctx, cfg.databaseURL, obs.Providers{})
 	if err != nil {
 		return fmt.Errorf("configure web database pool: %w", err)
 	}
-	defer pool.Close()
+	stop.closeStep("web database pool", pool.Close)
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("connect web database: %w", err)
 	}
@@ -124,7 +131,7 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 	if err != nil {
 		return err
 	}
-	defer closePlatform()
+	stop.closeStep("control database pool", closePlatform)
 	// One verifier of bearer tokens serves the native gRPC API and the credential intake's HTTP routes.
 	var authenticator *bearerauth.Authenticator
 	var bearer func(context.Context, string) (apiidentity.Principal, error)
@@ -141,6 +148,11 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 			credentialIntake.Register(mux, authenticate)
 		}
 	}
+	// The in-process gRPC server behind the REST gateway serves until this ends, not until ctx ends, so the Control API
+	// keeps answering through the drain pause. A close step ends it: it runs after the HTTP Shutdown on every return
+	// path, and the stop itself runs in a goroutine of the gateway.
+	serving, stopServing := context.WithCancel(context.WithoutCancel(ctx))
+	stop.closeStep("Control API in-process gRPC", stopServing)
 	handler, err := auth.Handler(ctx, auth.Config{
 		Issuer: cfg.issuer, ClientID: cfg.clientID, ClientSecret: cfg.clientSecret,
 		RedirectURL: cfg.redirectURL, CookieSecure: cfg.cookieSecure,
@@ -148,16 +160,18 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 		ProtocolJWTAudience: cfg.protocolJWTAudience,
 		Extensions:          []auth.Extension{extension},
 		Bearer:              bearer,
+		Serving:             serving,
 	}, pool, accountService, logger)
 	if err != nil {
 		return fmt.Errorf("configure browser authentication: %w", err)
 	}
+	onControlHandler(handler)
 	if cfg.native.enabled() {
-		stopNative, err := startNativeAPI(ctx, cfg, accountService, authenticator, platform, logger)
+		native, err := startNativeAPI(ctx, cfg, stop, accountService, authenticator, platform, logger)
 		if err != nil {
 			return err
 		}
-		defer stopNative()
+		stop.grpc("native gRPC", native, bounds.NativeGRPC)
 	}
 	cleanupCtx, stopCleanup := context.WithCancel(ctx)
 	defer stopCleanup()
@@ -171,15 +185,18 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 		// The public keys that verify conversation tokens: a gateway or fleet needs nothing else. No authentication, no secret.
 		mux.Handle("/.well-known/jwks.json", cfg.tokenSigner.Handler())
 	}
+	// Liveness stays 200 through the stop: a failing liveness probe would restart the pod in the middle of it.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	mux.HandleFunc("GET /readyz", readiness(ctx))
 	server := &http.Server{
 		Addr: cfg.address, Handler: mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	stop.httpServer("accounts HTTP", server, bounds.AccountsHTTP)
 	errorsCh := make(chan error, 1)
 	go func() {
 		logger.Info("accounts role listening", "address", cfg.address)
@@ -187,17 +204,50 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 	}()
 	select {
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shutdown accounts role: %w", err)
-		}
-		return nil
+		// The drain pause: readiness answers 503 from now on while the role keeps serving, then the deferred stop
+		// sequence shuts the servers down within their bounds. roles.Run also ends ctx when another role fails, so the
+		// role pauses then too; an error of this role's own server returns at once below, without a pause.
+		return drainPause(bounds.ReadinessDelay, errorsCh)
 	case err := <-errorsCh:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+		return servedErr(err)
+	}
+}
+
+// drainPause waits delay before the HTTP Shutdown, or less if the server ends on its own first; that result is returned.
+func drainPause(delay time.Duration, served <-chan error) error {
+	if delay <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case err := <-served:
+		return servedErr(err)
+	}
+}
+
+func servedErr(err error) error {
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return fmt.Errorf("serve accounts role: %w", err)
+}
+
+// readiness answers the readiness probe: 200 while the role runs, 503 from the moment its context ends. The role keeps
+// serving through its drain pause after that (ROBOTELOS_SHUTDOWN_READINESS_DELAY), a window in which probes and load
+// balancers can see the 503 while requests still succeed. The kubelet probes every 10 s by default, so a short window
+// often goes unseen; whether an endpoint is removed on pod deletion before the pause ends is not verified here.
+func readiness(ctx context.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if ctx.Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("stopping\n"))
+			return
 		}
-		return fmt.Errorf("serve accounts role: %w", err)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
 	}
 }
 

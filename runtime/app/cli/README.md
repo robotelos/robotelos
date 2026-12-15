@@ -72,7 +72,7 @@ The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repa
 
 ## Local stack (`dev`)
 
-`robotelos dev` runs a complete Robotelos instance on this machine, for testing. It needs Docker for PostgreSQL (or `--database-url`) and the released `robotelos-data-plane` and `robotelos-migrate`, found next to `robotelos` or on `PATH`; a binary whose `--version` differs from the CLI is refused. The CLI links no server code.
+`robotelos dev` runs a complete Robotelos instance on this machine, for testing. It needs Docker for PostgreSQL (or an existing PostgreSQL, given by `--database-url-file` or `ROBOTELOS_DEV_DATABASE_URL`) and the released `robotelos-data-plane` and `robotelos-migrate`, found next to `robotelos` or on `PATH`; a binary whose `--version` differs from the CLI is refused. The CLI links no server code.
 
 ```bash
 robotelos dev up        # PostgreSQL in Docker, robotelos-migrate, robotelos-data-plane (Ctrl-C stops it)
@@ -97,7 +97,7 @@ Try it with a client that accepts the token:
 robotelos-chat --transport sse --url http://127.0.0.1:8787
 ```
 
-Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`, `--database-url` (or `--database-url-file`, or `ROBOTELOS_DEV_DATABASE_URL`, never `ROBOTELOS_DATABASE_URL`; the flag value is visible in process lists), and (devtools build only, with `ROBOTELOS_GATEWAY_AGENT=goal`) `--sandbox`. If the volume was created with another superuser password, run `robotelos dev down --volumes` and start again.
+Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`, `--database-url-file FILE` (a file holding the owner URL of an existing PostgreSQL; or set `ROBOTELOS_DEV_DATABASE_URL`, the file takes precedence; `ROBOTELOS_DATABASE_URL` is never used), and (devtools build only, with `ROBOTELOS_GATEWAY_AGENT=goal`) `--sandbox`. If the volume was created with another superuser password, run `robotelos dev down --volumes` and start again. The former `--database-url URL` flag is removed, because its value was visible in process lists and shell history: every `dev` command refuses it with exit status 2 and starts nothing.
 
 ## Checks, scripting and dry runs
 

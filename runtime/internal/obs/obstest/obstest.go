@@ -84,6 +84,48 @@ func (o *Observer) Count(name string, pairs ...string) int64 {
 	return total
 }
 
+// Int64Histogram is what an int64 histogram recorded: the unit of the instrument, how many data
+// points (attribute sets) match, how many values they hold together and their sum, and the bucket
+// bounds of the first matching point. Count reads only counters, so it sees no histogram; "nothing
+// recorded" is Points == 0.
+type Int64Histogram struct {
+	Unit   string
+	Points int
+	Count  uint64
+	Sum    int64
+	Bounds []float64
+}
+
+// Histogram adds up the data points of every int64 histogram of that name, in any scope, whose
+// attributes include all the given pairs (key, value, key, value, ...).
+func (o *Observer) Histogram(name string, pairs ...string) Int64Histogram {
+	var h Int64Histogram
+	for _, sm := range o.Metrics().ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != name {
+				continue
+			}
+			hist, ok := m.Data.(metricdata.Histogram[int64])
+			if !ok {
+				continue
+			}
+			h.Unit = m.Unit
+			for _, dp := range hist.DataPoints {
+				if !matches(dp.Attributes, pairs) {
+					continue
+				}
+				if h.Points == 0 {
+					h.Bounds = append([]float64(nil), dp.Bounds...)
+				}
+				h.Points++
+				h.Count += dp.Count
+				h.Sum += dp.Sum
+			}
+		}
+	}
+	return h
+}
+
 func matches(set attribute.Set, pairs []string) bool {
 	for i := 0; i+1 < len(pairs); i += 2 {
 		v, ok := set.Value(attribute.Key(pairs[i]))

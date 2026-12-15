@@ -83,7 +83,7 @@ func TestTurnOverTheAttemptLimitEndsAsAFailedOutcome(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		var failed bool
-		_ = ms.View(context.Background(), rcp.ConversationID, func(r store.Reader) error {
+		_ = ms.View(store.AsSystem(context.Background()), rcp.ConversationID, func(r store.Reader) error {
 			for _, st := range r.Range(0, 100) {
 				if st.Event.Type == protocol.TypeOutcome && json.Valid(st.Event.Content) {
 					var oc protocol.OutcomeContent

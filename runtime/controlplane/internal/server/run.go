@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol/server/diag"
@@ -28,13 +29,14 @@ func (e *ConfigError) Unwrap() error { return e.err }
 const DiagAddrVar = "ROBOTELOS_CONTROLPLANE_DIAG_ADDR"
 
 // Run starts the roles that getenv asks for and runs them until ctx ends, then stops them all. All
-// configuration is checked before the first role starts.
-func Run(ctx context.Context, getenv func(string) string, logger *slog.Logger) error {
-	rs, err := build(getenv, logger)
+// configuration is checked before the first role starts. It returns the bound of the telemetry flush that follows
+// the stop: the configured one, or DefaultTelemetryFlush when the configuration could not be read.
+func Run(ctx context.Context, getenv func(string) string, logger *slog.Logger) (time.Duration, error) {
+	rs, bounds, err := build(getenv, logger)
 	if err != nil {
-		return err
+		return DefaultTelemetryFlush, err
 	}
-	return runProfiled(ctx, getenv(DiagAddrVar), rs, logger)
+	return bounds.Telemetry, runProfiled(ctx, getenv(DiagAddrVar), rs, logger)
 }
 
 // runProfiled runs the roles and, with a diagnostics address, serves the Go profiler on it for as long as they run.
@@ -54,26 +56,39 @@ func runProfiled(ctx context.Context, diagAddr string, rs []roles.Role, logger *
 	return roles.Run(ctx, rs)
 }
 
-// build turns the environment into the roles to run. It starts nothing.
-func build(getenv func(string) string, logger *slog.Logger) ([]roles.Role, error) {
+// build turns the environment into the roles to run and the shutdown bounds, read once for all roles. It starts
+// nothing.
+func build(getenv func(string) string, logger *slog.Logger) ([]roles.Role, ShutdownBounds, error) {
 	names, err := ParseRoles(getenv(RolesVar))
 	if err != nil {
-		return nil, &ConfigError{err}
+		return nil, ShutdownBounds{}, &ConfigError{err}
 	}
 	if addr := getenv(DiagAddrVar); addr != "" {
 		if err := diag.CheckAddr(addr, false); err != nil {
-			return nil, &ConfigError{fmt.Errorf("%s takes a loopback address only: %w", DiagAddrVar, err)}
+			return nil, ShutdownBounds{}, &ConfigError{fmt.Errorf("%s takes a loopback address only: %w", DiagAddrVar, err)}
 		}
 	}
-	rs, err := serviceconfig.LoadFile("ROBOTELOS_CONTROLPLANE_CONFIG_FILE", "ROBOTELOS_", getenv, os.ReadFile,
-		func(value func(string) string) ([]roles.Role, error) { return buildRoles(names, value, logger) })
-	if err != nil {
-		return nil, &ConfigError{err}
+	type built struct {
+		roles  []roles.Role
+		bounds ShutdownBounds
 	}
-	return rs, nil
+	b, err := serviceconfig.LoadFile("ROBOTELOS_CONTROLPLANE_CONFIG_FILE", "ROBOTELOS_", getenv, os.ReadFile,
+		func(value func(string) string) (built, error) {
+			// The bounds first and whatever the roles: the file check accepts only the keys a parse read.
+			bounds, err := loadShutdownBounds(value, names)
+			if err != nil {
+				return built{}, err
+			}
+			rs, err := buildRoles(names, value, bounds, logger)
+			return built{rs, bounds}, err
+		})
+	if err != nil {
+		return nil, ShutdownBounds{}, &ConfigError{err}
+	}
+	return b.roles, b.bounds, nil
 }
 
-func buildRoles(names []string, getenv func(string) string, logger *slog.Logger) ([]roles.Role, error) {
+func buildRoles(names []string, getenv func(string) string, bounds ShutdownBounds, logger *slog.Logger) ([]roles.Role, error) {
 	var (
 		rs        []roles.Role
 		addresses = map[string]string{} // HTTP listen address -> the role that uses it
@@ -95,19 +110,19 @@ func buildRoles(names []string, getenv func(string) string, logger *slog.Logger)
 			if err != nil {
 				return nil, err
 			}
-			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runAccounts(ctx, cfg, logger) }})
+			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runAccounts(ctx, cfg, bounds, logger) }})
 		case RoleReconciler:
 			cfg, err := loadReconcilerConfig(getenv)
 			if err != nil {
 				return nil, err
 			}
-			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runReconciler(ctx, cfg, logger) }})
+			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runReconciler(ctx, cfg, bounds, logger) }})
 		case RoleFleets:
 			cfg, err := loadFleetsConfig(getenv)
 			if err != nil {
 				return nil, err
 			}
-			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runFleets(ctx, cfg, logger) }})
+			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runFleets(ctx, cfg, bounds, logger) }})
 		case RoleExecutions:
 			cfg, err := config.LoadFrom(getenv)
 			if err == nil {
