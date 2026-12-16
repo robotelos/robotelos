@@ -169,13 +169,13 @@ preflight --skip-image-and-release-checks 0.1.0
 check "diverged HEAD is refused" 1 "$code" "$out" "not an ancestor"
 
 
-fresh six
-# The image check covers all six images and needs GHCR_AUTHENTICATED=true (the workflow sets it after the login).
+fresh seven
+# The image check covers all seven images and needs GHCR_AUTHENTICATED=true (the workflow sets it after the login).
 FAKE_DOCKER_MODE=notfound preflight 0.1.0
-for img in robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate; do
+for img in robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock; do
   grep -qx "buildx imagetools inspect ghcr.io/robotelos/$img:0.1.0" "$FAKE_DOCKER_LOG" && pass "inspects $img" || bad "$img not inspected: $(cat "$FAKE_DOCKER_LOG")"
 done
-for img in robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate; do
+for img in robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock; do
   FAKE_DOCKER_MODE=onefound FAKE_DOCKER_FOUND_IMAGE=$img preflight 0.1.0
   check "image check: only $img exists" 1 "$code" "$out" "already exists"
 done

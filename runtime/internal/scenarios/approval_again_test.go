@@ -23,6 +23,7 @@ func TestAChangedStepWithTheSameKeyIsAskedAgain(t *testing.T) {
 	e := r.engine("engine-2", engine.Hooks{})
 	r.asksBack(e, "2026-11-29T09:00:00")
 	old := r.str(`SELECT wait_id FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`)
+	firstQuestion := r.openQuestion(1)
 	if err := r.amend("no, Saturday at 9", "evt_saturday"); err != nil {
 		t.Fatal(err)
 	}
@@ -52,10 +53,33 @@ func TestAChangedStepWithTheSameKeyIsAskedAgain(t *testing.T) {
 	if r.sent() != 0 {
 		t.Fatalf("sent without a yes: %s", r.opInput("remind"))
 	}
+	if again := r.openQuestion(2); again == firstQuestion {
+		t.Errorf("the question asked again names the event of the first one, %s", again)
+	}
 	if err := r.decide("APPROVE", "evt_yes"); err != nil {
 		t.Fatal(err)
 	}
 	r.completes(e, "2026-11-28T09:00:00")
+}
+
+// openQuestion returns the event of the question the open approval names, and checks that it is the newest of the asked questions the
+// Reporter posted, the asked-th, flagged as asking for an approval (robotelos/robotelos#522).
+func (r *dateRun) openQuestion(asked int) string {
+	r.t.Helper()
+	open, err := engine.OpenApprovals(r.ctx, r.appDB(), r.account, r.conversation)
+	if err != nil || len(open) != 1 {
+		r.t.Fatalf("open approvals: %+v, %v", open, err)
+	}
+	if n := r.count(`SELECT count(*) FROM robotelos_conversation_events WHERE event_type = 'robotelos.message'
+		AND (event::jsonb)->'content'->>'asks_approval' = 'true'`); n != asked {
+		r.t.Fatalf("%d questions posted, want %d", n, asked)
+	}
+	posted := r.str(`SELECT event_id FROM robotelos_conversation_events WHERE event_type = 'robotelos.message'
+		AND (event::jsonb)->'content'->>'asks_approval' = 'true' ORDER BY seq DESC LIMIT 1`)
+	if open[0].QuestionEventID != posted {
+		r.t.Fatalf("the open approval names the question %q, the Reporter posted %q", open[0].QuestionEventID, posted)
+	}
+	return posted
 }
 
 // A change of the work after an approved step was sent pins the capabilities anew. A new version gives the step another

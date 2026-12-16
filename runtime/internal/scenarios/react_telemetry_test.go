@@ -218,7 +218,7 @@ func TestAnAbandonedReactRunRecordsItsStepsOnceAsCancelled(t *testing.T) {
 	runID, convID := w.submitReact(capitalQuestion)
 	w.crashed(a)
 	if _, err := engine.RequestAbandon(w.ctx, w.appDB(), engine.AbandonRequest{
-		AccountID: alice.Account, ConversationID: convID, TriggerEventID: convID + "/2", Reason: "Forget it", RunID: runID,
+		AccountID: alice.Account, ConversationID: convID, TriggerEventID: convID + "/2", Reason: "Forget it", RunID: runID, By: alice.ID,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -91,7 +91,7 @@ exit 0
 FAKE
 chmod +x "$fakebin"/*
 
-images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 digests_for() {
   local img i=0 d
   for img in $images; do
@@ -120,10 +120,10 @@ no_leftover() {
 reset_fakes
 run
 check "happy path: succeeds" 0 "$code" "$out"
-[ "$(count '^docker ')" = 6 ] && pass "happy: six index inspections" || bad "calls: $(cat "$FAKE_LOG")"
-[ "$(count '^syft ')" = 12 ] && pass "happy: 12 syft calls" || bad "syft calls: $(count '^syft ')"
-[ "$(count '^cosign ')" = 12 ] && pass "happy: 12 cosign calls" || bad "cosign calls: $(count '^cosign ')"
-[ "$(wc -l <"$FAKE_LOG" | tr -d ' ')" = 30 ] && pass "happy: no other call (30 in all)" || bad "calls: $(cat "$FAKE_LOG")"
+[ "$(count '^docker ')" = 7 ] && pass "happy: seven index inspections" || bad "calls: $(cat "$FAKE_LOG")"
+[ "$(count '^syft ')" = 14 ] && pass "happy: 14 syft calls" || bad "syft calls: $(count '^syft ')"
+[ "$(count '^cosign ')" = 14 ] && pass "happy: 14 cosign calls" || bad "cosign calls: $(count '^cosign ')"
+[ "$(wc -l <"$FAKE_LOG" | tr -d ' ')" = 35 ] && pass "happy: no other call (35 in all)" || bad "calls: $(cat "$FAKE_LOG")"
 for img in $images; do
   ref="$(grep "/$img@" <<<"$good_digests")"
   repo="${ref%@*}"

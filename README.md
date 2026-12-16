@@ -16,24 +16,30 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/robotelos/robotelos/badge)](https://scorecard.dev/viewer/?uri=github.com/robotelos/robotelos)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17663/badge)](https://www.bestpractices.dev/projects/17663)
 
-Robotelos is an open source **platform**, not an agent SDK or a library. At its core is a **durable engine** that executes agent definitions, the way a workflow engine executes workflow definitions. A definition describes what an agent can do and how it should behave: its capabilities, instructions, and tools. You deploy it, and the engine runs it. Nobody scripts the goals. When a person talks to the agent, the platform infers the goal from their messages, plans the tasks, and works toward it. Work survives failures and resumes instead of starting over.
+Robotelos enables organizations to build, deploy, manage and operate AI agents that pursue goals, adapt to changing circumstances and reliably achieve meaningful outcomes.
 
-**The current focus is conversational AI:** agents that people talk to through the interfaces they already use, with the platform keeping those conversations live and the work behind them recoverable.
+The vision is an open-source, infrastructure-independent platform for the entire agent lifecycle: development, evaluation, deployment, operation and continuous improvement. Agents are not just stateless chatbots. They can pursue durable goals, carry ongoing responsibilities and respond proactively to authorized events and schedules, even when no user is connected.
+
+Inspired by autonomous robotics, Robotelos combines AI reasoning with deterministic software: semantic capabilities, hierarchical task planning, reactive execution and evidence-based outcome verification. Models help understand intent and handle uncertainty; software controls what may run, when it may run and how results are recorded.
+
+A unified Control Plane and distributed Data Planes let organizations retain control of their agents, data, models, capabilities and customer experiences. Kubernetes is a supported deployment option, not the domain model or a required foundation for every workload. The target spans cloud, on-premises, edge and standalone environments.
+
+Native multimodal interaction connects text, real-time voice, files and artifacts, and interactive generative UI across devices and channels. The work, its authority and its progress persist independently of any client or process.
 
 The platform has two parts:
 
-- The **Control Plane** manages accounts, agents, releases, fleets, and deployments.
-- The **Data Plane** handles execution and conversations.
+- The **Control Plane** manages accounts, agent definitions, models, capabilities, releases, fleets, rollouts and lifecycle policy.
+- The **Data Plane** handles durable execution, orchestration, interactions and authorized effects.
 
-Because the platform owns execution, agent code stays small. You don't write retry loops, state persistence, or a chat backend. The Go SDKs in this repository are one way to author agent definitions for the engine.
+Robotelos is a platform, not just an agent SDK or library. Application developers should be able to focus on domain capabilities rather than writing retry loops, state persistence and channel-specific chat backends. The Go SDKs are one way to build agents and clients.
 
-The name joins **robotics**, the architectural inspiration, with **telos** (τέλος), the ancient Greek idea of a goal or purpose. Robotics and game development have long used goal management, hierarchical task planning, behavior trees, and durable execution to act reliably. Robotelos applies those ideas to AI systems that pursue a goal, adjust when circumstances change, recover after a failure, and follow through. Intelligence is a capability. Purpose gives it direction.
+The name joins **robotics**, the architectural inspiration, with **telos** (τέλος), the Greek idea of a goal or purpose. The initial focus is durable conversational agents; proactive concerns, broader multimodal interaction and portable fleet hosting are target directions, not claims of feature parity today. See the [vision](https://robotelos.dev/docs/project/vision/) and [status](https://robotelos.dev/docs/overview/status/).
 
 ## Open source, and yours to host
 
 Robotelos is Apache-2.0 software. You can run the whole platform yourself, and an enterprise can host it on its own infrastructure, on premises or in a private cloud, without a vendor-operated service in the path.
 
-- **Your infrastructure.** The Control Plane, the Data Plane and the gateway are Go services. They need PostgreSQL, an OpenID Connect identity provider (the development stack uses Keycloak) and, for hosted execution, a Kubernetes cluster. [`deploy/`](deploy) holds the images, manifests and the Helm chart.
+- **Your infrastructure.** The Control Plane, the Data Plane and the gateway are Go services. They need PostgreSQL, an OpenID Connect identity provider (the development stack uses Keycloak) and, for the current Kubernetes fleet deployment path, a Kubernetes cluster. Local development runs without a Kubernetes cluster; broader non-Kubernetes managed deployment is a target. [`deploy/`](deploy) holds the images, manifests and the Helm chart.
 - **Your data.** Accounts, agents, conversations and the execution ledger live in your PostgreSQL databases. The Control Plane and the Data Plane use separate databases, and row level security isolates accounts from each other.
 - **Your credentials.** Secrets are references. Values go through a one-time secret intake into your secret store and stay out of releases, logs and browser bundles.
 - **Your models and tools.** Model providers and MCP servers are registered per account, so an organization decides which ones its agents may reach.
@@ -45,9 +51,9 @@ The project is under active development. Some areas are prototypes or plans, and
 
 ## What the platform provides
 
-- **Goal driven work.** Goals come from conversations. The system plans tasks and records goals, tasks, runs, operations, capabilities, and effects as structured state.
+- **Goal-driven work.** Goals currently originate from conversations; authorized event and schedule activation and standing concerns are target capabilities. The system plans tasks and records goals, tasks, runs, operations, capabilities, and effects as structured state.
 - **Durable progress.** PostgreSQL stores the execution ledger and dispatch intent so work can resume after process restarts. External effects use stable identities and explicit unknown outcomes where certainty is not available.
-- **Connected conversations.** The Robotelos Conversation Protocol supports real time interaction and a client model that can be used across transports.
+- **Connected multimodal interactions.** The Robotelos Conversation Protocol supports real time interaction and a client model that can be used across transports.
 - **Several ways to build and use agents.** Around the platform, the repository includes Go authoring and execution SDKs, a command line interface, a web application, an MCP server, and a desktop protocol console.
 - **Kubernetes fleet management.** An operator and fleet agent reconcile desired state for connected clusters. The integration is still evolving and should be treated according to the maturity notes in the documentation. [How it works](#how-robotelos-runs-a-fleet-of-runtimes).
 
@@ -84,11 +90,11 @@ A conversation is more than a stream of prompts. Robotelos borrows three parts f
   <img src="design/robotelos/robotelos-goals.svg" alt="A person's message reaches the goal manager, then the task planner, then the behavior tree, which runs single operations. A language model proposes the plan and code validates it. A blocked step returns to the planner for a planned fallback." width="780">
 </p>
 
-- The **Goal Manager** is mission control. It infers a goal from the person's messages and keeps track of what should become true, which constraints apply, and when the goal is done. A goal can last for days and move between channels.
+- The **Goal Manager** is mission control. It infers a goal from the person's messages and keeps track of what should become true, which constraints apply, and when the goal is done. A goal is intended to outlive a channel or execution process.
 - The **Task Planner** is the route planner. It breaks a goal into sub-goals, tasks, and single operations, works out which steps depend on others, and chooses the skills each step needs. A language model proposes the plan, and code validates and compiles it.
 - The **Behavior Tree** is the control loop. It runs the steps in order, checks conditions as it goes, and switches to a planned fallback when a step is blocked. It reacts to change without starting the whole plan again.
 
-A model that decides every step is hard to predict, hard to stop, and hard to audit. Here the model understands the request and proposes plans, while the rules for what runs, and when, stay explicit. A goal that is only exploring cannot change anything, and every action that does change something needs the person's approval.
+A model that decides every step is hard to predict, hard to stop, and hard to audit. Here the model understands the request and proposes plans, while the rules for what runs, and when, stay explicit. A goal that is only exploring cannot change anything; consequential actions are governed by policy and require the person's approval where applicable.
 
 This part is still experimental: the model proposes plans of up to three steps today. See [goals, tasks and planning](https://robotelos.dev/docs/concepts/goals-and-planning/) for a worked example.
 
@@ -143,6 +149,8 @@ irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1 
 & ([scriptblock]::Create((irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1))) -Version 0.1.0-rc.1
 ```
 
+To install the developer tools too, add `--tools` (`sh -s -- --tools`) or `-Tools` (the scriptblock form above with `-Tools`). The installer then puts three programs in the directory: `robotelos`, `robotelos-chat` (terminal chat client) and `robotelos-mcpmock` (mock MCP server), `.exe` on Windows, from the CLI archive and `robotelos-tools_<version>_<os>_<arch>`. With the option `cosign` is required: without it the installer stops before it downloads or writes anything. It checks both archives (checksum, signature, every entry) before it changes the directory, and puts the previous files back if replacing or checking any of the three fails. This works from the first published release on; a release without a tools archive is refused with an error that names its version. Without the option nothing changes: only `robotelos` is installed.
+
 The load test tool `robotelos-load` is a developer tool. It is not installed by the installers. Download `robotelos-load_<version>_<os>_<arch>` (tar.gz, zip for Windows) from the release page and check it against `checksums.txt` as above.
 
 The installers put `robotelos` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDATA%\robotelos\bin` (Windows). They need no `sudo` and edit no shell profile, so add that directory to your `PATH` if it is not there.
@@ -150,7 +158,7 @@ The installers put `robotelos` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDAT
 What the installer verifies:
 
 - **sha256, always.** It compares the archive with its entry in `checksums.txt` and installs nothing on a mismatch.
-- **The signature, when `cosign` is installed.** It runs `cosign verify-blob` on `checksums.txt` with the release's signature bundle and fails the install if that check fails. Without `cosign` it prints a warning that the signature was skipped and continues; the checksum is still enforced.
+- **The signature, when `cosign` is installed.** It runs `cosign verify-blob` on `checksums.txt` with the release's signature bundle and fails the install if that check fails. Without `cosign` it prints a warning that the signature was skipped and continues; the checksum is still enforced. With `--tools` / `-Tools` the signature check is required.
 
 The installer does not verify itself. Running `curl | sh` trusts what the download returns, over HTTPS. To check first, download the installer, the checksums and the signature, verify them, and only then run it:
 

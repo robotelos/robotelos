@@ -61,12 +61,13 @@ func fakeMain(name string) {
 		signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	}
 	if cfg.Record != "" {
+		// The environment goes out before the record line: a test that sees the line reads the env file at once.
+		_ = os.WriteFile(cfg.Record+"."+name+".env", []byte(strings.Join(os.Environ(), "\n")), 0o600)
 		f, err := os.OpenFile(cfg.Record, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err == nil {
 			_, _ = fmt.Fprintf(f, "%s %s %d\n", name, strings.Join(args, " "), os.Getpid())
 			_ = f.Close()
 		}
-		_ = os.WriteFile(cfg.Record+"."+name+".env", []byte(strings.Join(os.Environ(), "\n")), 0o600)
 	}
 	if cfg.Exit != 0 {
 		time.Sleep(time.Duration(cfg.FailAfterMs) * time.Millisecond)

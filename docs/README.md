@@ -60,6 +60,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Repository layout and package ownership | [architecture/project-structure.md](architecture/project-structure.md), [ADR 0033](adr/0033-monorepo-application-boundaries.md) | [Migration plan](architecture/monorepo-migration.md), dependency checks in `internal/architecture` |
 | Release versioning, artifacts, publishing and snapshots (accepted 2026-12-03: owner decisions 1 to 10 and decisions 11 to 23 agreed; the manual release job amends decision 2; R1 to R3 built) | [ADR 0037](adr/0037-release-versioning-and-publishing.md) (Accepted) | Plan and tasks: [architecture/release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) |
 | Documents and packages marked for deletion | [architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md](architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md) | |
+| IMS personal assistant: how it joins a phone call, who owns its participation | [ADR 0048](adr/0048-ims-assistant-participation-and-call-control.md) | SIP library: [ADR 0051](adr/0051-sipgo-as-the-sip-library.md) |
 
 ## 3. All documents
 
@@ -129,8 +130,10 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0045](adr/0045-cobra-for-command-lines-no-viper-for-now.md) | Cobra for every command line through `internal/clikit`, no Viper for now (issue #337) | Accepted | partly |
 | [0046](adr/0046-workload-specific-isolation-profiles.md) | Workload-specific isolation profiles: a ladder of minimum levels, one placement per workload class, refusal instead of downgrade (issue #409) | Proposed | no |
 | [0047](adr/0047-booleans-and-prefixes-from-the-environment.md) | Booleans from the environment are parsed with `ParseBool` and junk stops the start; our settings start with `ROBOTELOS_`; the `ROBOCOP_` and voice gateway names are renamed without alias (issue #416) | Accepted | partly |
+| [0048](adr/0048-ims-assistant-participation-and-call-control.md) | IMS assistant call topology, participation and profile qualification: an external mixer connects the two people, and Robotelos adds or removes only the assistant (issue #531) | Accepted | no |
 | [0049](adr/0049-effective-revision-of-a-release-and-its-connections.md) | One identity for a release and the MCP connections it reaches in an environment; the fleet recomputes it and refuses a mismatch, keeping what serves (issue #480) | Proposed | partly |
 | [0050](adr/0050-who-may-give-an-agent-a-task.md) | Who may give an agent a task: a personal agent only its owner, a team agent only the account's members; others may talk but not task; interim state for account members in the conversation (team agent) or the owner (personal agent); actions and answers on a run without a starter are refused; these owner-decided rules are defaults of a proposed per-action decision model; proposed Workplace and Publisher modes; engine choice left open (issue #389) | Proposed | no |
+| [0051](adr/0051-sipgo-as-the-sip-library.md) | sipgo as the SIP library for the first IMS topology, behind one package (issue #531) | Accepted | partly |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -143,7 +146,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [planner-design.md](architecture/planner-design.md) | TARGET | Planner prompt, proposal contract, repair loop (work items 1 to 5 built; section 3 superseded) |
 | [design-date-fields-prompt.md](architecture/design-date-fields-prompt.md) | TARGET | New date instructions of the message interpreter (built in a branch, not merged; speed mark failed and accepted; live check done 2026-12-01) |
 | [design-partial-answers.md](architecture/design-partial-answers.md) | TARGET | The engine keeps the valid part of an answer to a question with several fields; both orders book live with qwen3:8b (3 of 3 and 2 of 2 runs) |
-| [design-delete-rollout.md](architecture/design-delete-rollout.md) | PROPOSED; explicit revoke (issue #62) built, delete not built | Stop and delete the rollout of an agent in one environment: `spec.revoked`, `revoke rollout`, then delete |
+| [design-delete-rollout.md](architecture/design-delete-rollout.md) | TARGET; revoke built (#62, PR #89); delete decided 2026-12-15 (#63); live kind check ran 2026-12-15 with partial answers; delete not built, waits for the build-design decisions | Stop and delete the rollout of an agent in one environment: `spec.revoked`, `revoke rollout`, then delete |
 | [design-released-agents-answer-chat.md](architecture/design-released-agents-answer-chat.md) | BUILT on `feat/released-agents-chat`; verified once on a local kind install | A released agent answers chat: the gateway admits the conversation to the serving release and a single model call answers with its instructions |
 | [conversation-model.md](architecture/conversation-model.md) | TARGET | Listener, workers and narrator; model-written replies, progress, interrupt and cancel |
 | [conversation-model-plan.md](architecture/conversation-model-plan.md) | PLAN | Slices and test architecture of the conversation model; slice 0 built |
@@ -186,6 +189,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [prompts-slice.md](architecture/prompts-slice.md) | IMPLEMENTED | Prompts resource |
 | [skills-slice.md](architecture/skills-slice.md) | IMPLEMENTED | Skills resource |
 | [mcp-servers-slice.md](architecture/mcp-servers-slice.md) | IMPLEMENTED | MCP servers resource and the tools of a skill |
+| [mcp-mock-server.md](architecture/mcp-mock-server.md) | IMPLEMENTED | The mock MCP server for tests (`robotelos-mcpmock`): settings, authentication, TLS, fixture file, binding |
 | [agents-slice.md](architecture/agents-slice.md) | IMPLEMENTED | Agents resource: authoring (step 6a) |
 | [channels-slice.md](architecture/channels-slice.md) | IMPLEMENTED | Workspace channels |
 | [personas-mock-users-slice.md](architecture/personas-mock-users-slice.md) | IMPLEMENTED | Personas and mock users (test fixtures) |
@@ -204,6 +208,10 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 |---|---|---|
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
 | [ims-assistant-implementation-plan.md](architecture/ims-assistant-implementation-plan.md) | PROPOSED | Native SIP lab, IMS profile, multi-core evidence and operational verification for the personal assistant |
+| [ims-signaling-reuse-study.md](architecture/ims-signaling-reuse-study.md) | PROPOSED | Pinned Go signaling candidates, IMS profile, ownership and interoperability proof |
+| [design-ims-application-server.md](architecture/design-ims-application-server.md) | PROPOSED | The IMS Application Server as a command of the product: pass call setups on, trust to the core, failure behavior and tests (issue #542) |
+| [design-ims-test-and-load.md](architecture/design-ims-test-and-load.md) | PROPOSED | End-to-end and load tests for the IMS Application Server: lab cases with a graded result file, SIP scenarios in `robotelos-load`, decisions T1 to T5 |
+| [ims-provider-independence-review.md](architecture/ims-provider-independence-review.md) | PROPOSED | Source inspection and independent qualification gates for IMS, signaling, conference control and transport |
 | [voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | PLAN | Continuous quality tests over WebRTC; Q0 to Q3 built |
 | [voice-livekit-integration.md](architecture/voice-livekit-integration.md) | PROPOSED | LiveKit review and slices L1 to L5 |
 | [design-voice-barge-in.md](architecture/design-voice-barge-in.md) | TARGET | Voice barge-in, slice V3 (V3a built, off by default; V3b designed in section 4, Proposed in ADR 0038; V3c not built) |
@@ -215,7 +223,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47); F6 (issue 46) and points 1 to 3 (issue 47) IMPLEMENTED | Order and handover of fallback choices |
 | [design-reminder-day-then-time.md](architecture/design-reminder-day-then-time.md) | DRAFT (issue 43); engine slice IMPLEMENTED 2026-12-11 | Day and time of one local-date-time field given in two messages |
 | [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42); the answer side (issue 42) IMPLEMENTED | A time is taken without asking only if the person's words show it |
-| [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
+| [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49; section 4 step one IMPLEMENTED, step two not built) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
 | [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
 | [design-superseding-capabilities.md](architecture/design-superseding-capabilities.md) | AGREED, built (issues 258 and 56) | A capability that supersedes another releases the idempotency key of an identical later step (built, issue 258); a repeat of a done step under another step key asks the person first (section 9, slice 1 built, robotelos#56) |
 | [design-cancel-with-approval.md](architecture/design-cancel-with-approval.md) | DRAFT (issue 300) | Offering a cancel to the agent with the person's yes: approval text, booking check, rollover lineage, open gaps; nothing built |
@@ -263,6 +271,7 @@ Start at the `README.md` of the folder (first row); it says what each document i
 | [DESIGN-TYPED-DATE-ANSWERS.md](architecture/robotelos-agent/DESIGN-TYPED-DATE-ANSWERS.md) | TARGET |
 | [DIAGNOSIS-OLDER-SPECS-2026-11-26.md](architecture/robotelos-agent/DIAGNOSIS-OLDER-SPECS-2026-11-26.md) | PLAN |
 | [NOTE-OPEN-QUESTION-CASES.md](architecture/robotelos-agent/NOTE-OPEN-QUESTION-CASES.md) | MEASUREMENT |
+| [NOTE-LONG-PLANS-MEASURED.md](architecture/robotelos-agent/NOTE-LONG-PLANS-MEASURED.md) | MEASUREMENT |
 | [ROBOTELOS-AGENT-IMPLEMENTATION-PLAN.md](architecture/robotelos-agent/ROBOTELOS-AGENT-IMPLEMENTATION-PLAN.md) | PLAN |
 | [ROBOTELOS-AGENT-TASKS.md](architecture/robotelos-agent/ROBOTELOS-AGENT-TASKS.md) | PLAN |
 | [ROBOTELOS-AGENT-E2E-SCENARIOS.md](architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md) | TARGET |

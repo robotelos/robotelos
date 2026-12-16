@@ -39,6 +39,9 @@ type Approval struct {
 	// with which values.
 	Payload   json.RawMessage
 	ExpiresAt time.Time
+	// QuestionEventID is the event id of the message that asked this approval, the one the report Operation of the question posts with.
+	// It is empty when it cannot be derived for certain: a yes to it can then not be shown to answer a question that was heard.
+	QuestionEventID string
 }
 
 // Descriptions says what the person is asked to say yes or no to, for the interpreter: what would be
@@ -70,10 +73,11 @@ func OpenApprovals(ctx context.Context, db *sql.DB, account, conversation string
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT wait_id, account_id, conversation_id, run_id, payload::text, expires_at
-		  FROM robotelos_engine_waits
-		 WHERE conversation_id = $1 AND kind = 'APPROVAL' AND status = 'OPEN' AND expires_at > now()
-		 ORDER BY created_at, wait_id`, conversation)
+		SELECT w.wait_id, w.account_id, w.conversation_id, w.run_id, w.payload::text, w.expires_at, w.node_key,
+		       (SELECT count(*) FROM robotelos_engine_waits o WHERE o.run_id = w.run_id AND o.kind = 'APPROVAL' AND o.node_key = w.node_key)
+		  FROM robotelos_engine_waits w
+		 WHERE w.conversation_id = $1 AND w.kind = 'APPROVAL' AND w.status = 'OPEN' AND w.expires_at > now()
+		 ORDER BY w.created_at, w.wait_id`, conversation)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the open approvals of %s: %w", conversation, err)
 	}
@@ -81,11 +85,14 @@ func OpenApprovals(ctx context.Context, db *sql.DB, account, conversation string
 	var out []Approval
 	for rows.Next() {
 		var a Approval
-		var payload string
-		if err := rows.Scan(&a.ID, &a.AccountID, &a.ConversationID, &a.RunID, &payload, &a.ExpiresAt); err != nil {
+		var payload, node string
+		var asked int
+		if err := rows.Scan(&a.ID, &a.AccountID, &a.ConversationID, &a.RunID, &payload, &a.ExpiresAt, &node, &asked); err != nil {
 			return nil, fmt.Errorf("engine: scan an approval: %w", err)
 		}
 		a.Payload = withoutPin(payload)
+		// The open approval of a node is its newest, named by how many there are (loadApprovals); questionEventID checks the name.
+		a.QuestionEventID = questionEventID(a.RunID, a.ID, node, asked-1)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -311,6 +318,16 @@ func approvalReportKey(stepKey string, n int) string {
 		return "r/approval/" + stepKey + "/" + strconv.Itoa(n)
 	}
 	return "r/approval/" + stepKey
+}
+
+// questionEventID is the event id of the question that opened waitID, the n-th approval of a node, counted from 0. It is empty when waitID
+// is not the id the engine gives that approval, or the node is no step: such a question cannot be shown to have been heard.
+func questionEventID(runID, waitID, nodeKey string, n int) string {
+	step, ok := strings.CutPrefix(nodeKey, "await:")
+	if !ok || step == "" || n < 0 || approvalWaitID(runID, nodeKey, n) != waitID {
+		return ""
+	}
+	return reportEventID(runID, approvalReportKey(step, n))
 }
 
 // absentApproval reports whether the run's newest approval of a node no longer speaks for it (approvalRow.absent) and its yes was not

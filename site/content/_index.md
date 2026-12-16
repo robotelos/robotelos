@@ -1,4 +1,4 @@
 ---
 title: "Robotelos"
-description: "Open-source cloud-native agent infrastructure for durable agents and connected experiences. Define once. Run anywhere. Interact everywhere."
+description: "Open-source AI agent platform for goal-driven, durable, proactive agents and multimodal experiences. Define once. Run anywhere. Interact everywhere."
 ---

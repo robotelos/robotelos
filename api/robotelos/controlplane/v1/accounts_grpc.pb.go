@@ -59,7 +59,11 @@ type AccountsClient interface {
 	GetInvitation(ctx context.Context, in *GetInvitationRequest, opts ...grpc.CallOption) (*AccountInvitation, error)
 	AcceptInvitation(ctx context.Context, in *AcceptInvitationRequest, opts ...grpc.CallOption) (*Account, error)
 	// IssueConversationToken returns a short-lived bearer credential for the
-	// conversation gateway. The caller must be a member of the account.
+	// conversation gateway of one environment of one fleet. The caller must be a
+	// member of the account, the environment enabled for it, and the fleet active,
+	// granted to the account and of the class that serves the environment. The
+	// token's audience names the environment and the fleet, so no other gateway
+	// accepts it.
 	IssueConversationToken(ctx context.Context, in *IssueConversationTokenRequest, opts ...grpc.CallOption) (*ConversationToken, error)
 	// IssueApiToken returns a short-lived token for the Control API itself, for the account the caller is a member of: it names
 	// the account, the role the caller holds in it and only the scopes asked for, so a tool can act with less than the caller's
@@ -228,7 +232,11 @@ type AccountsServer interface {
 	GetInvitation(context.Context, *GetInvitationRequest) (*AccountInvitation, error)
 	AcceptInvitation(context.Context, *AcceptInvitationRequest) (*Account, error)
 	// IssueConversationToken returns a short-lived bearer credential for the
-	// conversation gateway. The caller must be a member of the account.
+	// conversation gateway of one environment of one fleet. The caller must be a
+	// member of the account, the environment enabled for it, and the fleet active,
+	// granted to the account and of the class that serves the environment. The
+	// token's audience names the environment and the fleet, so no other gateway
+	// accepts it.
 	IssueConversationToken(context.Context, *IssueConversationTokenRequest) (*ConversationToken, error)
 	// IssueApiToken returns a short-lived token for the Control API itself, for the account the caller is a member of: it names
 	// the account, the role the caller holds in it and only the scopes asked for, so a tool can act with less than the caller's

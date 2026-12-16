@@ -40,6 +40,10 @@ type Message struct {
 	PlayedMs    int    `json:"playedMs,omitempty"`
 	TotalMs     int    `json:"totalMs,omitempty"`
 	HeardText   string `json:"heardText,omitempty"`
+	// AsksApproval is true on an agent message that asks for an approval (protocol.MessageContent.AsksApproval).
+	AsksApproval bool `json:"asksApproval,omitempty"`
+	// AsksConfirmation are the keys of the guessed values an agent message asks to confirm (protocol.MessageContent.AsksConfirmation).
+	AsksConfirmation []string `json:"asksConfirmation,omitempty"`
 }
 
 // Message is the timeline event e as Project shows it, with the sender named from the current
@@ -72,6 +76,8 @@ func messageOf(self, senderName string, e protocol.Event) Message {
 		var mc protocol.MessageContent
 		if json.Unmarshal(e.Content, &mc) == nil {
 			m.Modality = mc.Modality
+			m.AsksApproval = mc.AsksApproval
+			m.AsksConfirmation = mc.AsksConfirmation
 		}
 	}
 	return m

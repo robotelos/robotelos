@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- The visited-network header is supplied only for direct I-CSCF testing. -->
+<scenario name="Synthetic IMS subscriber registration">
+  <send retrans="500">
+    <![CDATA[
+REGISTER sip:[field1] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch];rport
+Max-Forwards: 70
+From: <sip:[field0]@[field1]>;tag=[call_number]
+To: <sip:[field0]@[field1]>
+Call-ID: [call_id]
+CSeq: 1 REGISTER
+Contact: <sip:[field0]@[local_ip]:[local_port]>
+Expires: 300[lab_visited_header]
+Authorization: Digest username="[field0]@[field1]",realm="[field1]",uri="sip:[field1]",nonce="",response="",algorithm=AKAv1-MD5
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv response="100" optional="true"/>
+  <recv response="401" auth="true" timeout="10000">
+    <action>
+      <ereg regexp="AKAv1-MD5" search_in="hdr" header="WWW-Authenticate:" check_it="true" assign_to="aka"/>
+    </action>
+  </recv>
+  <Reference variables="aka"/>
+  <send retrans="500">
+    <![CDATA[
+REGISTER sip:[field1] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch];rport
+Max-Forwards: 70
+From: <sip:[field0]@[field1]>;tag=[call_number]
+To: <sip:[field0]@[field1]>
+Call-ID: [call_id]
+CSeq: 2 REGISTER
+Contact: <sip:[field0]@[local_ip]:[local_port]>
+Expires: 300[lab_visited_header]
+[field2]
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv response="100" optional="true"/>
+  <recv response="200" timeout="10000"/>
+</scenario>

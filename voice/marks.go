@@ -43,6 +43,11 @@ type markJob struct {
 	eventID string
 	epoch   uint64 // of the message; a turn of a later epoch waits for it
 	heard   protocol.HeardContent
+	// spoke is set for an approval question played in full (ADR 0038 M14): the marker gets spoke_before_end for the window from
+	// spokeFrom to notBefore, and is not sent before notBefore.
+	spoke     bool
+	spokeFrom time.Time
+	notBefore time.Time
 }
 
 type markedMessage struct {
@@ -77,6 +82,12 @@ type heardMarks struct {
 	full      []playedInFull      // the latest messages played in full that are not known questions, oldest first
 	queue     []markJob           // markers to send; the first is being sent
 	marked    []markedMessage     // the latest messages given a marker, oldest first
+	approvals []string            // the approval questions read whose marker is not yet sent or failed, oldest first
+
+	// watch tells whether the person spoke while an approval question played; feature whether the server takes spoke_before_end.
+	// Both are set before run.
+	watch   *speechWatch
+	feature func() bool
 }
 
 func newHeardMarks(conv Conversation, log *slog.Logger) *heardMarks {
@@ -85,15 +96,34 @@ func newHeardMarks(conv Conversation, log *slog.Logger) *heardMarks {
 	}
 }
 
-// reading counts the message id as speaking from the moment it is read, before the choices are read for it. h is nil before Run.
-func (h *heardMarks) reading(id string) {
+// reading counts the message id as speaking from the moment it is read, before the choices are read for it. An approval question
+// (ADR 0038 M14) is also kept until its marker is sent or failed, so that a turn waits for it. h is nil before Run.
+func (h *heardMarks) reading(id string, approval bool) {
 	if h == nil || id == "" {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.speaking[id] = struct{}{}
+	if approval && !slices.Contains(h.approvals, id) {
+		if len(h.approvals) == markMemory {
+			h.approvals = slices.Delete(h.approvals, 0, 1)
+		}
+		h.approvals = append(h.approvals, id)
+	}
 	h.changedLocked()
+}
+
+// forgetApprovalLocked ends the wait of the turns for the approval question id.
+func (h *heardMarks) forgetApprovalLocked(id string) {
+	h.approvals = slices.DeleteFunc(h.approvals, func(a string) bool { return a == id })
+}
+
+// approvalsPending are the approval questions read whose marker is neither sent nor failed.
+func (h *heardMarks) approvalsPending() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.approvals)
 }
 
 // notSpoken ends the count of a message read but neither spoken nor marked.
@@ -104,6 +134,7 @@ func (h *heardMarks) notSpoken(id string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.speaking, id)
+	h.forgetApprovalLocked(id)
 	h.changedLocked()
 }
 
@@ -119,6 +150,12 @@ func (h *heardMarks) opened(epoch uint64) {
 
 // settled ends the count of a message and queues its marker, if how calls for one; played is what of it was heard.
 func (h *heardMarks) settled(m spoken, how ending, played time.Duration) {
+	h.settledPlayed(m, how, played, time.Time{}, time.Time{})
+}
+
+// settledPlayed is settled with the times the message's playout began and ended. An approval question, or a question that asks to
+// confirm a guess, played in full gets a marker with spoke_before_end for the window from start to end plus spokeMargin, sent once that window is over (ADR 0038 M14).
+func (h *heardMarks) settledPlayed(m spoken, how ending, played time.Duration, start, end time.Time) {
 	if h == nil {
 		return
 	}
@@ -130,6 +167,13 @@ func (h *heardMarks) settled(m spoken, how ending, played time.Duration) {
 	}
 	delete(h.speaking, m.eventID)
 	switch {
+	case how == endedInFull && (m.approval || m.confirm):
+		h.queueJobLocked(m, markJob{
+			eventID: m.eventID, epoch: m.epoch, heard: estimateHeard(m.text, played, true),
+			spoke: true, spokeFrom: start, notBefore: end.Add(spokeMargin),
+		})
+	case how == endedQuietly:
+		h.forgetApprovalLocked(m.eventID)
 	case how == endedCut:
 		h.queueLocked(m, played, false)
 	case how == endedInFull && slices.Contains(h.questions, m.eventID):
@@ -173,14 +217,20 @@ func (h *heardMarks) questionsOpen(ids []string) {
 
 // queueLocked queues the marker of a message with an event ID, once per ID; full is a message played in full.
 func (h *heardMarks) queueLocked(m spoken, played time.Duration, full bool) {
+	h.queueJobLocked(m, markJob{eventID: m.eventID, epoch: m.epoch, heard: estimateHeard(m.text, played, full)})
+}
+
+// queueJobLocked queues the marker job of the message m, once per event ID.
+func (h *heardMarks) queueJobLocked(m spoken, job markJob) {
 	if m.eventID == "" || h.indexLocked(m.eventID) >= 0 {
+		h.forgetApprovalLocked(m.eventID) // it has its marker already, or gets none
 		return
 	}
 	if len(h.marked) == markMemory {
 		h.marked = slices.Delete(h.marked, 0, 1)
 	}
 	h.marked = append(h.marked, markedMessage{eventID: m.eventID})
-	h.queue = append(h.queue, markJob{eventID: m.eventID, epoch: m.epoch, heard: estimateHeard(m.text, played, full)})
+	h.queue = append(h.queue, job)
 	select {
 	case h.wake <- struct{}{}:
 	default:
@@ -216,8 +266,27 @@ func (h *heardMarks) run(ctx context.Context) {
 		case <-h.wake:
 		}
 		for job, ok := h.head(); ok && ctx.Err() == nil; job, ok = h.head() {
+			if !due(ctx, job.notBefore) {
+				return // flush sends it
+			}
 			h.sent(job.eventID, h.send(context.WithoutCancel(ctx), job))
 		}
+	}
+}
+
+// due waits until at, and reports false when ctx ended first.
+func due(ctx context.Context, at time.Time) bool {
+	wait := time.Until(at)
+	if wait <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -225,6 +294,7 @@ func (h *heardMarks) run(ctx context.Context) {
 // within ctx. A marker whose turn comes after ctx ended is not sent, and is logged.
 func (h *heardMarks) flush(ctx context.Context) {
 	for job, ok := h.head(); ok; job, ok = h.head() {
+		due(ctx, job.notBefore) // an approval question's window is over first, within ctx
 		if err := ctx.Err(); err != nil {
 			h.log.Warn("voice: the heard marker could not be sent before the session ended", "event", job.eventID, "error", err)
 			h.sent(job.eventID, err)
@@ -244,9 +314,17 @@ func (h *heardMarks) head() (markJob, bool) {
 }
 
 func (h *heardMarks) send(ctx context.Context, job markJob) error {
-	ctx, cancel := context.WithTimeout(ctx, heardWait)
+	limit, heard := heardWait, job.heard
+	if job.spoke {
+		// The turn waits heardWait at most, and the margin has passed since the playout end: the send gets the rest.
+		limit = heardWait - spokeMargin
+		if h.feature != nil && h.feature() {
+			heard.SpokeBeforeEnd = h.watch.judge(job.spokeFrom, job.notBefore)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	err := h.conv.MarkHeard(ctx, job.eventID, job.heard)
+	err := h.conv.MarkHeard(ctx, job.eventID, heard)
 	if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
 		h.log.Warn("voice: the heard marker could not be sent", "event", job.eventID, "error", err)
 	}
@@ -258,6 +336,7 @@ func (h *heardMarks) sent(id string, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.queue = slices.Delete(h.queue, 0, 1)
+	h.forgetApprovalLocked(id)
 	if i := h.indexLocked(id); i >= 0 {
 		h.marked[i].state = markSent
 		if err != nil {
@@ -350,7 +429,8 @@ func (s *Session) forwardTurn(ctx context.Context, text string, log *slog.Logger
 			s.refreshChoices(choices)
 		}
 		marks.wait(waitCtx, s.currentEpoch())
-		questions := s.openQuestions()
+		// The approval questions this session speaks or marks count like open choice questions (ADR 0038 M14).
+		questions := append(s.openQuestions(), marks.approvalsPending()...)
 		marks.waitFor(waitCtx, questions)
 		cancel()
 		if ctx.Err() != nil {

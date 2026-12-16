@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -95,5 +96,101 @@ func TestRequestTraceIsOptionalAndMayCarryBaggage(t *testing.T) {
 	}
 	if len(tr.Required) != 0 {
 		t.Errorf("trace requires %v, want nothing", tr.Required)
+	}
+}
+
+// The fields of approvals by voice (ADR 0038 M14) are in the schema: the flag on an agent message, and
+// spoke_before_end on the heard marker. A person's submit_message has no such flag.
+func TestSchemaHasTheApprovalFlagAndSpokeBeforeEnd(t *testing.T) {
+	b, err := Generate()
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	var doc struct {
+		Defs map[string]struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.Defs["MessageContent"].Properties["asks_approval"]; !ok {
+		t.Error("MessageContent has no asks_approval")
+	}
+	if _, ok := doc.Defs["SubmitMessageContent"].Properties["asks_approval"]; ok {
+		t.Error("SubmitMessageContent must not have asks_approval")
+	}
+	if _, ok := doc.Defs["HeardContent"].Properties["spoke_before_end"]; !ok {
+		t.Error("HeardContent has no spoke_before_end")
+	}
+}
+
+// spoke_before_end is a closed enum in the schema, as the server checks it.
+func TestSpokeBeforeEndIsAClosedEnum(t *testing.T) {
+	b, err := Generate()
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	var doc struct {
+		Defs map[string]struct {
+			Properties map[string]struct {
+				Enum []string `json:"enum"`
+			} `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := doc.Defs["HeardContent"].Properties["spoke_before_end"].Enum
+	if want := []string{"yes", "no", "unknown"}; !slices.Equal(got, want) {
+		t.Errorf("spoke_before_end enum %q, want %q", got, want)
+	}
+}
+
+// setEnum refuses a definition or property that is not there instead of writing an enum nobody reads.
+func TestSetEnumNeedsTheProperty(t *testing.T) {
+	defs := map[string]any{"Known": map[string]any{"properties": map[string]any{"field": map[string]any{"type": "string"}}}}
+	for _, c := range []struct{ name, field string }{{"Known", "other"}, {"Unknown", "field"}} {
+		if err := setEnum(defs, c.name, c.field, "a"); err == nil {
+			t.Errorf("setEnum(%s, %s) = nil, want an error", c.name, c.field)
+		}
+	}
+	if err := setEnum(defs, "Known", "field", "a", "b"); err != nil {
+		t.Fatalf("setEnum: %v", err)
+	}
+	if got := defs["Known"].(map[string]any)["properties"].(map[string]any)["field"].(map[string]any)["enum"]; !slices.Equal(got.([]any), []any{"a", "b"}) {
+		t.Errorf("enum %v", got)
+	}
+}
+
+// The keys of guessed values an agent message asks to confirm (issue #522, part 3a) are in the schema as a list of strings on an
+// agent message. A person's submit_message has no such field.
+func TestSchemaHasTheConfirmationKeys(t *testing.T) {
+	b, err := Generate()
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	var doc struct {
+		Defs map[string]struct {
+			Properties map[string]struct {
+				Type  any `json:"type"`
+				Items struct {
+					Type any `json:"type"`
+				} `json:"items"`
+			} `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	p, ok := doc.Defs["MessageContent"].Properties["asks_confirmation"]
+	if !ok {
+		t.Fatal("MessageContent has no asks_confirmation")
+	}
+	if p.Items.Type != "string" {
+		t.Errorf("asks_confirmation items are %v, want string", p.Items.Type)
+	}
+	if _, ok := doc.Defs["SubmitMessageContent"].Properties["asks_confirmation"]; ok {
+		t.Error("SubmitMessageContent must not have asks_confirmation")
 	}
 }

@@ -66,17 +66,22 @@ func startLiveVoice(t *testing.T, target e2e.Target) *e2e.HTTPChannel {
 	gatewayAddr, callerAddr := freeAddr(t), freeAddr(t)
 	gatewayToken, callerToken := rand.Text(), rand.Text()
 	// Use the binaries' real inference endpoint and clear any overrides from a mock chain.
-	startVoiceProcess(t, "ROBOTELOS_E2E_VOICE_GATEWAY_BIN", gatewayAddr,
-		"LIVEKIT_INFERENCE_URL=", "LIVEKIT_PUBLIC_URL=",
+	// The old names of issue #483 stop the gateway (and the provider's the caller); a developer shell may export LISTEN or
+	// GATEWAY_TOKEN for the caller, so each child clears the old names it refuses (empty is unset).
+	startVoiceProcess(t, "ROBOTELOS_E2E_VOICE_GATEWAY_BIN", "ROBOTELOS_VOICE_LISTEN", gatewayAddr,
+		"GATEWAY_TOKEN=", "GATEWAY_INSECURE=", "LISTEN=", "QUIET_MS=", "BARGE_IN=", "LIVEKIT_PUBLIC_URL=",
+		"VOICE_PROVIDER=", "STT_MODEL=", "STT_LANGUAGE=", "TTS_MODEL=", "TTS_VOICE=", "SPEACHES_URL=", "SPEACHES_API_KEY=", "LIVEKIT_INFERENCE_URL=",
+		"ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL=", "ROBOTELOS_VOICE_LIVEKIT_PUBLIC_URL=",
 		"ROBOTELOS_URL=", "ROBOTELOS_TRANSPORT=ws", "ROBOTELOS_ALLOWED_URLS="+target.URL,
-		"GATEWAY_TOKEN="+gatewayToken,
-		"VOICE_PROVIDER=speaches", "SPEACHES_URL="+os.Getenv("ROBOTELOS_E2E_SPEACHES_URL"),
-		"STT_MODEL="+os.Getenv("ROBOTELOS_E2E_STT_MODEL"), "TTS_MODEL="+os.Getenv("ROBOTELOS_E2E_TTS_MODEL"))
-	startVoiceProcess(t, "ROBOTELOS_E2E_VOICE_CALLER_BIN", callerAddr,
-		"LIVEKIT_INFERENCE_URL=", "CALLER_SCRIPT_URL=",
+		"ROBOTELOS_VOICE_GATEWAY_TOKEN="+gatewayToken,
+		"ROBOTELOS_VOICE_PROVIDER=speaches", "ROBOTELOS_VOICE_SPEACHES_URL="+os.Getenv("ROBOTELOS_E2E_SPEACHES_URL"),
+		"ROBOTELOS_VOICE_STT_MODEL="+os.Getenv("ROBOTELOS_E2E_STT_MODEL"), "ROBOTELOS_VOICE_TTS_MODEL="+os.Getenv("ROBOTELOS_E2E_TTS_MODEL"))
+	startVoiceProcess(t, "ROBOTELOS_E2E_VOICE_CALLER_BIN", "LISTEN", callerAddr,
+		"VOICE_PROVIDER=", "STT_MODEL=", "STT_LANGUAGE=", "TTS_MODEL=", "TTS_VOICE=", "SPEACHES_URL=", "SPEACHES_API_KEY=", "LIVEKIT_INFERENCE_URL=",
+		"ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL=", "CALLER_SCRIPT_URL=",
 		"GATEWAY_URL=http://"+gatewayAddr, "GATEWAY_TOKEN="+gatewayToken, "CALLER_TOKEN="+callerToken,
-		"VOICE_PROVIDER=speaches", "SPEACHES_URL="+os.Getenv("ROBOTELOS_E2E_SPEACHES_URL"),
-		"TTS_MODEL="+os.Getenv("ROBOTELOS_E2E_TTS_MODEL"))
+		"ROBOTELOS_VOICE_PROVIDER=speaches", "ROBOTELOS_VOICE_SPEACHES_URL="+os.Getenv("ROBOTELOS_E2E_SPEACHES_URL"),
+		"ROBOTELOS_VOICE_TTS_MODEL="+os.Getenv("ROBOTELOS_E2E_TTS_MODEL"))
 	return &e2e.HTTPChannel{
 		BaseURL: "http://" + callerAddr, Token: callerToken,
 		RobotelosToken: target.Token, RobotelosURL: target.URL, RobotelosTransport: target.Transport,
@@ -84,7 +89,9 @@ func startLiveVoice(t *testing.T, target e2e.Target) *e2e.HTTPChannel {
 	}
 }
 
-func startVoiceProcess(t *testing.T, envName, addr string, env ...string) {
+// startVoiceProcess starts the binary named by envName and sets its listen address under listenVar: the gateway reads
+// ROBOTELOS_VOICE_LISTEN, the caller LISTEN.
+func startVoiceProcess(t *testing.T, envName, listenVar, addr string, env ...string) {
 	t.Helper()
 	path := os.Getenv(envName)
 	if !filepath.IsAbs(path) {
@@ -92,7 +99,7 @@ func startVoiceProcess(t *testing.T, envName, addr string, env ...string) {
 	}
 	cmd := exec.CommandContext(t.Context(), path)
 	cmd.Env = append(os.Environ(), env...)
-	cmd.Env = append(cmd.Env, "LISTEN="+addr)
+	cmd.Env = append(cmd.Env, listenVar+"="+addr)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start %s: %v", envName, err)
 	}

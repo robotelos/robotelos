@@ -190,7 +190,7 @@ func TestAgentReportsARevisionOnlyWhenTheRuntimeStoresIt(t *testing.T) {
 
 	c = &scriptedControl{snapshots: []fleet.Snapshot{snap(1, it)}}
 	rt := &storingCandidateRuntime{}
-	reconcileAll(t, newAgent(t, c, rt, nil, nil), 1)
+	reconcileAll(t, newMarkedAgent(t, c, rt, nil, newFakeMarks()), 1)
 	st := c.lastStatus(t)
 	if st.EffectiveRevision != it.EffectiveRevision || st.CandidateEffectiveRevision != it.Candidate.EffectiveRevision {
 		t.Fatalf("status = %+v, want the verified revisions reported", st)
@@ -207,7 +207,7 @@ func TestAgentAppliesAnItemWithoutRevisionAsBefore(t *testing.T) {
 	it.Connections = []fleet.Connection{connection("s1", "https://a.example/mcp")}
 	c := &scriptedControl{snapshots: []fleet.Snapshot{snap(1, it)}}
 	rt := revisionRuntime{newRecordingRuntime()}
-	reconcileAll(t, newAgent(t, c, rt, nil, nil), 1)
+	reconcileAll(t, newMarkedAgent(t, c, rt, nil, newFakeMarks()), 1)
 	if st := c.lastStatus(t); st.Phase != "Ready" || st.EffectiveRevision != "" {
 		t.Fatalf("status = %+v, want Ready without a revision", st)
 	}

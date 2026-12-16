@@ -303,6 +303,13 @@ type MessageContent struct {
 	// in a command, and it is empty for text. An agent's binder records an answer taken from a spoken
 	// message with source "voice".
 	Modality string `json:"modality,omitempty"`
+	// AsksApproval is true on an agent message that asks the person for an approval (ADR 0038 M14). It is a flag only and names no
+	// approval or wait. The writer of the agent message sets it; a person cannot, because SubmitMessageContent has no such field.
+	AsksApproval bool `json:"asks_approval,omitempty"`
+	// AsksConfirmation lists one key per guessed value that an agent message asks the person to confirm (issue #522, part 3a): the key
+	// is a digest of the question, the field and the guess (engine.ConfirmationKey), never the value. The writer of the agent message sets
+	// it, only when the message asks for the value; a person cannot, because SubmitMessageContent has no such field.
+	AsksConfirmation []string `json:"asks_confirmation,omitempty"`
 }
 
 // ModalityVoice is MessageContent.Modality of a spoken message, and the client kind that sends them.
@@ -351,6 +358,16 @@ type ParticipantContent struct {
 // "aligned" (word timing) is reserved and refused.
 const HeardMethodEstimate = "estimate"
 
+// The values of HeardContent.SpokeBeforeEnd, a closed enum (ADR 0038 M14). A server refuses any other value.
+const (
+	SpokeYes     = "yes"     // a loud frame, a transcript or a busy recognizer fell between the playout start and its end plus a margin
+	SpokeNo      = "no"      // that whole window was silent
+	SpokeUnknown = "unknown" // the recognizer reports no busy state, or its stream failed
+)
+
+// FeatureHeardSpokeBeforeEnd is the server feature that says mark_heard takes spoke_before_end.
+const FeatureHeardSpokeBeforeEnd = "heard_spoke_before_end"
+
 // HeardContent is the content of a robotelos.heard event and of the robotelos.mark_heard command. The
 // message the marker is about is the target of the command and the related event of the stored marker.
 type HeardContent struct {
@@ -359,6 +376,10 @@ type HeardContent struct {
 	TotalMs     int    `json:"total_ms"`
 	HeardText   string `json:"heard_text"`
 	Method      string `json:"method"`
+	// SpokeBeforeEnd says whether the listener spoke before the playout of the message ended: SpokeYes, SpokeNo or SpokeUnknown, or
+	// empty for a marker of the old shape (ADR 0038 M14). A client sends it only to a server that advertised
+	// FeatureHeardSpokeBeforeEnd.
+	SpokeBeforeEnd string `json:"spoke_before_end,omitempty"`
 }
 
 // MarkHeardTarget is the target of robotelos.mark_heard: the agent message that was listened to.

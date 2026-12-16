@@ -46,7 +46,7 @@ Only the refresh token is kept, in the operating system's keychain. For CI, use 
 | `robotelos account members ID` | Members and pending invitations |
 | `robotelos account invite ID --email E --role ROLE` | Invites someone; prints the invitation token once |
 | `robotelos account revoke-invite ID INVITATION` | Withdraws an invitation |
-| `robotelos account conversation-token ID` | Prints a short-lived conversation credential only, for scripts |
+| `robotelos account conversation-token ID --environment ENV [--fleet FLEET-ID]` | Prints a short-lived conversation credential only, for scripts. The token is accepted only by the gateway of that environment (`dev`, `stg` or `prod`) and fleet; `--fleet` may be left out when only one fleet of the account serves the environment |
 | `robotelos invitation show TOKEN` / `accept TOKEN` | Looks up or accepts an invitation |
 
 ## Next steps

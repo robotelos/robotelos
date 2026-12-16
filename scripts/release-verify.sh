@@ -17,7 +17,7 @@ cd "$root"
 : "${IMAGE_TAG_1:?IMAGE_TAG_1 is not set (run make release-snapshot)}"
 dist=${DIST_DIR:-dist}
 tag=$IMAGE_TAG_1
-images=(robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate)
+images=(robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock)
 work=build/release-verify.$$
 mkdir -p "$work"
 container=""
@@ -115,6 +115,50 @@ out=$("$work/load/${exe/robotelos/robotelos-load}" --version 2>&1) || fail "$loa
 case "$out" in
 "robotelos-load $VERSION "*) ok "$(basename "$load_archive"): robotelos-load --version reports $VERSION" ;;
 *) fail "$(basename "$load_archive"): robotelos-load --version printed '$out'" ;;
+esac
+
+# 5c. the tools archive of this host (issue 529; the host's, because a linux binary does not run on Windows): both
+# tools report the version, the archive holds LICENSE and the third-party texts of each
+tools_archive="$dist/robotelos-tools_${VERSION}_${host_os}_${host_arch}.$ext"
+[ -f "$tools_archive" ] || fail "$tools_archive is missing"
+mkdir -p "$work/tools"
+if [ "$ext" = zip ]; then
+	if command -v unzip >/dev/null 2>&1; then
+		unzip -q "$tools_archive" -d "$work/tools"
+	else
+		powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$tools_archive")' -DestinationPath '$(cygpath -w "$work/tools")'" >/dev/null
+	fi
+else
+	tar -xzf "$tools_archive" -C "$work/tools"
+fi
+[ -f "$work/tools/LICENSE" ] || fail "$tools_archive lacks LICENSE"
+for tool in robotelos-chat robotelos-mcpmock; do
+	[ -d "$work/tools/third-party/$tool" ] || fail "$tools_archive lacks third-party/$tool"
+	bin="$work/tools/${exe/robotelos/$tool}"
+	[ -f "$bin" ] || fail "$tools_archive holds no $tool"
+	out=$("$bin" --version 2>&1) || fail "$tools_archive: $tool --version failed: $out"
+	case "$out" in
+	"$tool $VERSION "*) ok "$(basename "$tools_archive"): $tool --version reports $VERSION" ;;
+	*) fail "$(basename "$tools_archive"): $tool --version printed '$out'" ;;
+	esac
+done
+
+# 5d. the mock image refuses to start unauthenticated off loopback (the text of runtime/app/mcpmock/config.go,
+# checkAuth). Bounded: a regressed guard would start the server and docker run would never return.
+ref="ghcr.io/robotelos/robotelos-mcpmock:$tag-amd64"
+cname="release-verify-mcpmock-$$"
+set +e
+out=$(timeout -k 10 60 docker run --rm --name "$cname" -e ROBOTELOS_MCPMOCK_ADDR=0.0.0.0:3030 -e ROBOTELOS_MCPMOCK_AUTH=none "$ref" 2>&1)
+code=$?
+set -e
+if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+	docker rm -f "$cname" >/dev/null 2>&1 || true
+	fail "$ref with ROBOTELOS_MCPMOCK_AUTH=none on 0.0.0.0 did not exit within 60s: $out"
+fi
+[ "$code" -ne 0 ] || fail "$ref started with ROBOTELOS_MCPMOCK_AUTH=none on 0.0.0.0: $out"
+case "$out" in
+*"ROBOTELOS_MCPMOCK_AUTH is none, which is accepted only on a loopback address"*) ok "$ref refuses ROBOTELOS_MCPMOCK_AUTH=none on 0.0.0.0 (exit $code)" ;;
+*) fail "$ref exited $code without the refusal text: $out" ;;
 esac
 
 # 6. one SBOM per archive. With `sboms: artifacts: archive` GoReleaser writes <archive>.sbom.json next to every

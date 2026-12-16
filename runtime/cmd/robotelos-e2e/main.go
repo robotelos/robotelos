@@ -80,5 +80,17 @@ baseline, a spec that does not load).`
 		}
 		return nil
 	}
+	telephony := &cobra.Command{
+		Use: "telephony EVIDENCE.json", Short: "Grade a native telephony lab report",
+		Args: cobra.ExactArgs(1),
+	}
+	grade := e2ecli.ConfigureTelephony(telephony.Flags(), e2ecli.Config{Name: "robotelos-e2e telephony", Codes: e2ecli.LegacyCodes})
+	telephony.RunE = func(c *cobra.Command, args []string) error {
+		if code := grade(c.Context(), args, c.OutOrStdout(), c.ErrOrStderr()); code != 0 {
+			return &clikit.ExitError{Code: code}
+		}
+		return nil
+	}
+	cmd.AddCommand(telephony)
 	return cmd
 }

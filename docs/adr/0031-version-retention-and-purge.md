@@ -43,6 +43,8 @@ The first two are stated in other documents. The rest were read in the migration
 
 **Open detail:** dependency versions (prompt, skill and others) have no digest, so what their tombstone holds in its place is not decided (DO24).
 
+**Note (2026-12-15, owner decision, issue #63; TARGET, not built).** A `REVOKED` rollout may be deleted with all its rows: the rollout, its revisions, its observations and its connections ([design-delete-rollout.md](../architecture/design-delete-rollout.md); [ADR 0018](0018-agent-rollouts-and-promotions-as-desired-state-resources.md), section of 2026-12-15). This is not the purge of this ADR. It is a second named exception to the no-delete rule of `db/AGENTS.md`; point 4 of the Decision ("this purge and nothing else") is left as written. For point 4 of the decided points: a deleted rollout no longer protects its last three releases. The constraint "Revision references" above still holds for rollouts that exist.
+
 A story that depends on an open point stays blocked until it is settled. The slices are MA-DECL-27 to MA-DECL-30, MA-DECL-35 and MA-DECL-36 in [the task list](../architecture/robotelos-agent/ROBOTELOS-AGENT-TASKS.md).
 
 ## Alternatives considered

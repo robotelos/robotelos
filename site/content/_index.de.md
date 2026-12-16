@@ -1,4 +1,4 @@
 ---
 title: "Robotelos"
-description: "Open-Source-Agenteninfrastruktur für die Cloud: für dauerhafte Agents und vernetzte Erlebnisse. Einmal definieren. Überall ausführen. Überall nutzen."
+description: "Open-Source-KI-Agentenplattform für zielorientierte, dauerhafte, proaktive Agenten und multimodale Erlebnisse. Einmal definieren. Überall ausführen. Überall nutzen."
 ---

@@ -154,6 +154,10 @@ type Step struct {
 	// OpKey is the name of the Operation of a step that a revision pinned anew after it was sent: the step keeps the name it was sent
 	// under. It is no part of what the step does (StepIdentity); empty, the name follows from that.
 	OpKey string `json:"opKey,omitempty"`
+	// AfterRefusal says that the step may still run after an earlier step of the plan was refused (robotelos/robotelos#49), when it
+	// needs no approval or confirmation and every step it depends on succeeded. Only the runtime sets it (WithStepAfterRefusal): a
+	// proposal has no such field and Admit never sets it. In this release nothing in production sets it.
+	AfterRefusal bool `json:"afterRefusal,omitempty"`
 }
 
 // CapabilityPin records the contract version the plan was admitted against.

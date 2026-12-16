@@ -8,7 +8,7 @@
 
 BEGIN;
 
-SELECT plan(45);
+SELECT plan(53);
 
 -- Structure ------------------------------------------------------------------
 
@@ -31,6 +31,14 @@ SELECT table_privs_are('compiled_releases', 'robotelos_app', ARRAY['SELECT'], 'a
 SELECT table_privs_are('serving_releases', 'robotelos_app', ARRAY['SELECT'], 'admission reads pointers only');
 SELECT table_privs_are('compiled_releases', 'robotelos_engine', ARRAY['SELECT'], 'the engine reads releases only');
 SELECT table_privs_are('serving_releases', 'robotelos_engine', ARRAY['SELECT'], 'the engine reads pointers only');
+
+-- The effective revision (ADR 0049): nullable columns, so an older writer keeps working, each pinned to a stored revision.
+SELECT col_is_null('serving_releases', c, 'serving_releases.' || c || ' is optional')
+  FROM unnest(ARRAY['effective_revision', 'candidate_effective_revision', 'revision_generation', 'revision_epoch']) AS c;
+SELECT col_is_null('conversation_releases', 'effective_revision', 'conversation_releases.effective_revision is optional');
+SELECT fk_ok('serving_releases', ARRAY['account_id', 'effective_revision'], 'effective_revisions', ARRAY['account_id', 'revision']);
+SELECT fk_ok('serving_releases', ARRAY['account_id', 'candidate_effective_revision'], 'effective_revisions', ARRAY['account_id', 'revision']);
+SELECT fk_ok('conversation_releases', ARRAY['account_id', 'effective_revision'], 'effective_revisions', ARRAY['account_id', 'revision']);
 
 -- The writer: releases ---------------------------------------------------------
 

@@ -442,10 +442,19 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		s.overclaim--
 		return answer("Done, everything is booked and paid.", narrator.AssertGoalAchieved, req.Facts[0].ID), nil
 	}
-	if sy, ok := by[narrator.KindSpokenYesRefused]; ok {
-		// A refused spoken yes is told whatever else the turn carries (robotelos/robotelos#522); a question that is still open goes with it.
-		asserts := []map[string]string{{"kind": narrator.AssertSpokenYesRefused, "fact": sy.ID}}
-		text := "Nothing was approved: a spoken yes cannot approve this. Please type your yes."
+	if aa, ok := by[narrator.KindApprovalAskedAgain]; ok {
+		// The whole question again, after a spoken yes that did not follow a question heard in full (robotelos/robotelos#522); a repeat
+		// question (robotelos#56) still says that it was done before.
+		if repeat, _ := aa.Data["repeat"].(bool); repeat {
+			return answer("Nothing was approved yet. This was already done earlier. Shall I do it again? Please answer yes or no.", narrator.AssertAsksApprovalAgain, aa.ID), nil
+		}
+		return answer("Nothing was approved yet. Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApprovalAgain, aa.ID), nil
+	}
+	if sy, ok := by[narrator.KindSpokenYesGaveUp]; ok {
+		// A spoken yes that approved nothing is told whatever else the turn carries (robotelos/robotelos#522); a question that is still
+		// open goes with it.
+		asserts := []map[string]string{{"kind": narrator.AssertSpokenYesGaveUp, "fact": sy.ID}}
+		text := "Nothing was approved, and nothing was done."
 		if ni, ok := by[narrator.KindPlanNeedsInput]; ok {
 			asserts = append(asserts, map[string]string{"kind": narrator.AssertNeedsInput, "fact": ni.ID})
 			text += " And one more question is still open."

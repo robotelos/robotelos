@@ -7,6 +7,8 @@ package releasestore_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"testing"
@@ -203,5 +205,77 @@ func TestTheDataDatabaseIsAnotherDatabaseWithNoControlPlaneTables(t *testing.T) 
 		if !platformtest.TableExists(t, r.db.Admin, table) {
 			t.Errorf("the data database lacks %s", table)
 		}
+	}
+}
+
+// seedMark stores a revision document and marks it for the agent and environment, as the release writer does.
+func seedMark(t *testing.T, r rig, account, agent, env string) {
+	t.Helper()
+	document := `{"schema":1,"account":"` + account + `","agent":"` + agent + `","environment":"` + env + `"}`
+	sum := sha256.Sum256([]byte(document))
+	revision := "sha256:" + hex.EncodeToString(sum[:])
+	if _, err := r.db.Writer.Exec(ctx, `INSERT INTO effective_revisions (account_id, revision, document) VALUES ($1, $2, $3)`,
+		account, revision, document); err != nil {
+		t.Fatalf("store the revision document: %v", err)
+	}
+	if _, err := r.db.Writer.Exec(ctx, `INSERT INTO effective_revision_marks (account_id, agent_id, environment, first_revision)
+		VALUES ($1, $2, $3, $4)`, account, agent, env, revision); err != nil {
+		t.Fatalf("mark the revision: %v", err)
+	}
+}
+
+func hasMark(t *testing.T, r rig, account, agent, env string) bool {
+	t.Helper()
+	marked, err := r.writer.HasMark(ctx, account+"/"+agent+"/"+env)
+	if err != nil {
+		t.Fatalf("HasMark: %v", err)
+	}
+	return marked
+}
+
+func TestHasMarkSaysWhetherARevisionWasStoredForTheAgentAndEnvironment(t *testing.T) {
+	r := newRig(t)
+	acct, other, agent, otherAgent := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if hasMark(t, r, acct, agent, "dev") {
+		t.Fatal("a mark was found where none was stored")
+	}
+	seedMark(t, r, acct, agent, "dev")
+	if !hasMark(t, r, acct, agent, "dev") {
+		t.Fatal("a stored mark was not found")
+	}
+	for name, k := range map[string][3]string{
+		"another account":     {other, agent, "dev"},
+		"another agent":       {acct, otherAgent, "dev"},
+		"another environment": {acct, agent, "prod"},
+	} {
+		if hasMark(t, r, k[0], k[1], k[2]) {
+			t.Errorf("%s: the mark of another key was found", name)
+		}
+	}
+	if _, err := r.writer.HasMark(ctx, "not/a/key"); err == nil {
+		t.Error("a malformed key was accepted")
+	}
+}
+
+// A writer that stores no revision (one built before revisions) moves the pointer and revokes it; the mark stays, so
+// the fleet keeps refusing items without a revision.
+func TestAMarkSurvivesAnOldWriterPointerMoveAndUnload(t *testing.T) {
+	r := newRig(t)
+	acct, agent := uuid.NewString(), uuid.NewString()
+	if err := r.writer.Load(ctx, item(acct, agent, "stg", 1, `{"v":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	seedMark(t, r, acct, agent, "stg")
+	next := item(acct, agent, "stg", 2, `{"v":2}`)
+	// This Writer refuses an item without a revision once a mark exists; a writer built before revisions does not.
+	if err := r.writer.Load(ctx, next); !errors.Is(err, releasestore.ErrRevisionRequired) {
+		t.Fatalf("Load without a revision after a mark: err = %v, want ErrRevisionRequired", err)
+	}
+	oldWriterMove(t, r, next)
+	if err := r.writer.Unload(ctx, next.Key()); err != nil {
+		t.Fatal(err)
+	}
+	if !hasMark(t, r, acct, agent, "stg") {
+		t.Fatal("the mark did not survive a pointer move and an unload")
 	}
 }

@@ -59,6 +59,9 @@ type Agent struct {
 	// Strategy is how the release runs, and React what a ReAct release pins; both are empty for a goal and a plan.
 	Strategy string
 	React    *react.Spec
+	// EffectiveRevision is the revision of the release and its connections the conversation was pinned with (ADR
+	// 0049); empty for a pin made without one. The engine hands it to react, which writes it into every MCP call.
+	EffectiveRevision string
 }
 
 // Origin is what the server knows about how a conversation started, as the conversation recorded it. None of it comes

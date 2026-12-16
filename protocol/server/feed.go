@@ -247,12 +247,14 @@ func (f *feed) finish() {
 	f.s.feedMu.Unlock()
 }
 
-// distribute applies a batch and offers it to every live subscription. Membership is as of the end
-// of the batch: a subscription whose participant is no longer a member gets no further unsent
+// distribute applies a batch and offers it to live subscriptions. A removal ends the subscription,
+// live or catching up, even if the participant rejoins in the same batch: it gets no further unsent
 // frames, including the unsent portion of a batch it read while catching up. A frame already handed
 // to a non-cancellable transport operation may still complete.
-// distribute applies a batch and offers it to live subscriptions. A removal
-// ends the old subscription even if the participant rejoins in the same batch.
+//
+// Only a removal beyond the position at which the participant was last read as a member counts. The
+// feed can be behind the journal, so that its projection does not know a member who has joined since:
+// that the projection says "not a member" is no evidence of a removal.
 func (f *feed) distribute(batch []store.StoredEvent, reachedHead bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -265,7 +267,7 @@ func (f *feed) distribute(batch []store.StoredEvent, reachedHead bool) {
 		if json.Unmarshal(st.Event.Content, &pc) == nil { // the store's projection ignores the same
 			id := *st.Event.StateKey
 			f.members[id] = pc.Membership == "join"
-			if pc.Membership == "leave" {
+			if !f.members[id] { // whatever is not "join" takes the membership away
 				if removals == nil {
 					removals = make(map[string]uint64)
 				}
@@ -275,15 +277,14 @@ func (f *feed) distribute(batch []store.StoredEvent, reachedHead bool) {
 	}
 	f.pos, f.atHead = batch[len(batch)-1].Seq, reachedHead
 	for sub := range f.subs {
-		if !f.members[sub.participant] {
+		if removedAt := removals[sub.participant]; removedAt != 0 && sub.hasUnseenRemoval(removedAt) {
 			delete(f.subs, sub)
 			delete(f.live, sub)
 			sub.remove()
 		}
 	}
 	for sub := range f.live {
-		removedAt := removals[sub.participant]
-		if !f.members[sub.participant] || (removedAt != 0 && sub.hasUnseenRemoval(removedAt)) {
+		if removedAt := removals[sub.participant]; removedAt != 0 && sub.hasUnseenRemoval(removedAt) {
 			delete(f.live, sub)
 			delete(f.subs, sub)
 			sub.remove()

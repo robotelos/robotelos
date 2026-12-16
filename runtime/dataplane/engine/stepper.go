@@ -58,7 +58,10 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 	if agent.Strategy != steps.StrategyReact || agent.React == nil {
 		return e.stopReact(ctx, st, "strategy_not_allowed", "strategy_not_allowed", stopNotAllowed)
 	}
-	switch req := react.Next(view, *agent.React).(type) {
+	// The revision comes from the pin, never from the release text: the spec is copied so a shared one is not changed.
+	spec := *agent.React
+	spec.EffectiveRevision = agent.EffectiveRevision
+	switch req := react.Next(view, spec).(type) {
 	case steps.Advance:
 		o := st.Ops[req.Key]
 		if o.State != steps.StateAuthorized {
@@ -69,7 +72,7 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 		}
 		return false, e.dispatch(ctx, st, o)
 	case steps.Model:
-		in, err := json.Marshal(stepInput{Step: req.Step, Final: req.Final, ReleaseDigest: agent.React.ReleaseDigest, After: settledBefore(st)})
+		in, err := json.Marshal(stepInput{Step: req.Step, Final: req.Final, ReleaseDigest: spec.ReleaseDigest, After: settledBefore(st)})
 		if err != nil {
 			return false, fmt.Errorf("engine: encode the model step: %w", err)
 		}
@@ -87,7 +90,7 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 	case steps.Stop:
 		return e.stopReact(ctx, st, req.Why, req.Why, req.Code)
 	case steps.Invoke:
-		return e.invokeTool(ctx, st, req, *agent.React)
+		return e.invokeTool(ctx, st, req, spec)
 	default:
 		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
 	}

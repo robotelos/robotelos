@@ -80,9 +80,18 @@ chart first and without `--wait` (its fleet agent stays `ContainerCreating` unti
 it mounts), then the control chart:
 
 ```bash
-helm install robotelos-data <data chart> -n robotelos-data --create-namespace --set controlPlane.inCluster=true
-helm install robotelos-control <control chart> -n robotelos-control --create-namespace --set devFleet.enabled=true
+FLEET_ID=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f   # any lower-case UUID, the same on both sides
+helm install robotelos-data <data chart> -n robotelos-data --create-namespace --set controlPlane.inCluster=true \
+  --set gateway.environment=dev --set gateway.fleetID=$FLEET_ID
+helm install robotelos-control <control chart> -n robotelos-control --create-namespace --set devFleet.enabled=true \
+  --set devFleet.id=$FLEET_ID
 ```
+
+`devFleet.id` must equal `gateway.fleetID`: a conversation token names the fleet in its audience
+(`<tokenAudience>:<environment>:<fleet id>`), and the gateway (with `gateway.enabled`) accepts only tokens for its own
+environment and fleet. `gateway.environment` and `gateway.fleetID` are required whenever the gateway is rendered; with
+`gateway.externalConfig` set `ROBOTELOS_GATEWAY_ENVIRONMENT` and `ROBOTELOS_GATEWAY_FLEET_ID` in `gateway.envFrom`. A UI
+that chats through the gateway needs `ui.gatewayEnvironment` and `ui.gatewayFleetID` beside `ui.gatewayURL`.
 
 - `controlPlane.inCluster=true` (data chart): an empty `controlPlane.address` becomes
   `robotelos-controlplane.<controlPlane.namespace>.svc:8443` (`controlPlane.namespace`, default `robotelos-control`, a name

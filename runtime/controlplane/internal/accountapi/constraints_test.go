@@ -40,7 +40,7 @@ func TestValidAccountRequestsPass(t *testing.T) {
 		"revoke":              &controlplanev1.RevokeAccountInvitationRequest{AccountId: "a", InvitationId: "i"},
 		"preview invitation":  &controlplanev1.GetInvitationRequest{Token: "t"},
 		"accept invitation":   &controlplanev1.AcceptInvitationRequest{Token: "t"},
-		"conversation token":  &controlplanev1.IssueConversationTokenRequest{AccountId: "a"},
+		"conversation token":  &controlplanev1.IssueConversationTokenRequest{AccountId: "a", Environment: "dev"},
 		"a name with spacing": &controlplanev1.CreateAccountRequest{Name: "  Acme Inc  "},
 		"update personal name": func() proto.Message {
 			name := "Alex Example"
@@ -70,6 +70,7 @@ func TestAccountRequestsThatBreakARuleAreRefusedNamingTheField(t *testing.T) {
 		"set active without account": {&controlplanev1.SetActiveAccountRequest{}, "account_id"},
 		"members without account":    {&controlplanev1.GetAccountMembersRequest{}, "account_id"},
 		"token without account":      {&controlplanev1.IssueConversationTokenRequest{}, "account_id"},
+		"token without environment":  {&controlplanev1.IssueConversationTokenRequest{AccountId: "a"}, "environment"},
 		"invite without account":     {&controlplanev1.CreateAccountInvitationRequest{Email: "sam@example.test", AccountRole: "developer"}, "account_id"},
 		"invite without email":       {&controlplanev1.CreateAccountInvitationRequest{AccountId: "a", AccountRole: "developer"}, "email"},
 		"invite with a bad email":    {&controlplanev1.CreateAccountInvitationRequest{AccountId: "a", Email: "not an email", AccountRole: "developer"}, "email"},

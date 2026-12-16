@@ -24,10 +24,10 @@ func untoldObligations(obligations []engine.Obligation, trigger string) []engine
 	return out
 }
 
-// asserts says whether the message asserts the kind for the fact.
-func asserts(msg narrator.Message, kind, fact string) bool {
+// asksFor says whether the message asserts that it asks for the values of the fact (NEEDS_INPUT).
+func asksFor(msg narrator.Message, fact string) bool {
 	for _, a := range msg.Asserts {
-		if a.Kind == kind && a.Fact == fact {
+		if a.Kind == narrator.AssertNeedsInput && a.Fact == fact {
 			return true
 		}
 	}

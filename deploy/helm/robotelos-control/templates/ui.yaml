@@ -25,8 +25,12 @@ spec:
             - {name: PORT, value: "3000"}
             - {name: HOSTNAME, value: "0.0.0.0"}
             {{- with .Values.ui.gatewayURL }}
-            # The conversation gateway behind /robocop.
+            {{- if not (has (toString $.Values.ui.gatewayEnvironment) (list "dev" "stg" "prod")) }}{{ fail "ui.gatewayEnvironment is required with ui.gatewayURL: dev, stg or prod, the environment of that gateway" }}{{ end }}
+            {{- if not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" (toString $.Values.ui.gatewayFleetID)) }}{{ fail "ui.gatewayFleetID is required with ui.gatewayURL: the lower-case UUID of that gateway's fleet" }}{{ end }}
+            # The conversation gateway behind /robocop, and the environment and fleet a conversation token is asked for.
             - {name: ROBOTELOS_PROTOCOL_URL, value: {{ . | quote }}}
+            - {name: ROBOTELOS_PROTOCOL_ENVIRONMENT, value: {{ $.Values.ui.gatewayEnvironment | quote }}}
+            - {name: ROBOTELOS_PROTOCOL_FLEET_ID, value: {{ $.Values.ui.gatewayFleetID | quote }}}
             {{- end }}
           ports:
             - {name: http, containerPort: 3000}

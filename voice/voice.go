@@ -115,5 +115,13 @@ type Transport interface {
 	SendCaption(c Caption) error
 	// Done is closed when the call ends or the transport fails.
 	Done() <-chan struct{}
+	// Close releases the transport, including after an unsuccessful Join.
 	Close() error
+}
+
+// FeatureReporter is optionally implemented by a Conversation that knows what the server of its connection advertised;
+// *robotelos.Conversation implements it. A session sends spoke_before_end on a heard marker only when the server advertised
+// protocol.FeatureHeardSpokeBeforeEnd (ADR 0038 M14), and the old shape otherwise.
+type FeatureReporter interface {
+	HasServerFeature(name string) bool
 }

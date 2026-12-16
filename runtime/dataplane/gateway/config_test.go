@@ -245,6 +245,7 @@ func TestJWTConfigurationIsValidated(t *testing.T) {
 		t.Fatalf("JWT needs an issuer and an audience: %v", err)
 	}
 	m["ROBOTELOS_GATEWAY_JWT_ISSUER"], m["ROBOTELOS_GATEWAY_JWT_AUDIENCE"] = "https://idp.example.com", "robotelos"
+	m["ROBOTELOS_GATEWAY_ENVIRONMENT"], m["ROBOTELOS_GATEWAY_FLEET_ID"] = "dev", gatewayFleet
 	if _, err := LoadConfig(env(m)); err != nil {
 		t.Fatalf("a complete JWT configuration is valid: %v", err)
 	}
@@ -264,7 +265,7 @@ func TestAuthenticatorAcceptsBothKindsOfToken(t *testing.T) {
 	if err := os.WriteFile(tokens, []byte(`{"tokens":{"dev-token-1":{"id":"par_dev","account":"acct_dev"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a, err := (Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a", TokensFile: tokens}).Authenticator()
+	a, err := (Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a", Environment: "dev", FleetID: gatewayFleet, TokensFile: tokens}).Authenticator()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,6 +441,7 @@ func TestTheEndUserIdentityNeedsJWTAuthenticationAndNamedClaims(t *testing.T) {
 	}
 	m["ROBOTELOS_GATEWAY_JWT_JWKS_URL"] = "https://idp.example.com/jwks"
 	m["ROBOTELOS_GATEWAY_JWT_ISSUER"], m["ROBOTELOS_GATEWAY_JWT_AUDIENCE"] = "https://idp.example.com", "robotelos"
+	m["ROBOTELOS_GATEWAY_ENVIRONMENT"], m["ROBOTELOS_GATEWAY_FLEET_ID"] = "dev", gatewayFleet
 	cfg, err := LoadConfig(env(m))
 	if err != nil {
 		t.Fatal(err)
@@ -459,7 +461,7 @@ func TestIdentityAuthenticationIsOffUnlessClaimsAreNamed(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("0123456789abcdef0123456789abcdef\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base := Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a"}
+	base := Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a", Environment: "dev", FleetID: gatewayFleet}
 	if id, err := base.IdentityAuthenticator(); err != nil || id != nil {
 		t.Fatalf("without label claims: %v, %v; want none", id, err)
 	}
@@ -646,6 +648,36 @@ func TestDatabaseURLsCarryTheLockBoundOfTheEnvironment(t *testing.T) {
 		e["ROBOTELOS_DB_LOCK_TIMEOUT"] = bad
 		if _, err := LoadConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
 			t.Fatalf("bound %q: %v", bad, err)
+		}
+	}
+}
+
+// ADR 0047, decision 1 (issue #482): the four boolean settings are trimmed before strconv.ParseBool; unset, empty or
+// only spaces keeps the default (off); a value that does not parse is refused by the name of the variable.
+func TestBooleanSettingsAreTrimmedAndEmptyMeansTheDefault(t *testing.T) {
+	read := map[string]func(Config) bool{
+		"ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE": func(c Config) bool { return c.AllowUnsafeDatabaseRole },
+		"ROBOTELOS_GATEWAY_INSPECT":                    func(c Config) bool { return c.Inspect },
+		"ROBOTELOS_GATEWAY_A2A":                        func(c Config) bool { return c.A2A },
+		"ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE":          func(c Config) bool { return c.DiagAllowRemote },
+	}
+	for name, get := range read {
+		for v, want := range map[string]bool{" true ": true, "\tTRUE": true, "1 ": true, " t": true, " false ": false, " 0": false, "   ": false, "": false} {
+			m := valid()
+			if name == "ROBOTELOS_GATEWAY_A2A" {
+				m = a2aEnv() // A2A switched on needs its data URL, environment and public URL
+			}
+			m[name] = v
+			if cfg, err := LoadConfig(env(m)); err != nil || get(cfg) != want {
+				t.Errorf("%s=%q: %v, %v; want %v", name, v, get(cfg), err, want)
+			}
+		}
+		for _, v := range []string{"yes", " yes ", "TRUE1", "on"} {
+			m := valid()
+			m[name] = v
+			if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%q: err = %v; want a refusal that names the variable", name, v, err)
+			}
 		}
 	}
 }

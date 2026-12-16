@@ -5,17 +5,17 @@
 
 hero:
   eyebrow: "平台"
-  title: "面向持久、互联智能体的分布式基础设施"
-  lead: "Robotelos 是用于跨应用、协议和环境构建、运行、连接与运维 AI 智能体的基础设施。"
+  title: "面向目标驱动 AI 智能体的开源平台"
+  lead: "在自己控制的基础设施上开发、评估、部署、管理和运维智能体。目标是整合持久执行、机器人技术启发的编排、主动自主性和实时多模态交互。"
 
 overview:
   title: "Robotelos 提供什么"
   lead: "智能体应用通常要各自重造的四项职责，集中在一个边界清晰的开放平台中。"
   points:
     - { title: "持久执行", text: "已接受的工作在执行前先记录，重启后继续。", url: "#durable" }
-    - { title: "目标导向的编排", text: "模型提出建议；代码负责校验、调度和核实。", url: "#orchestrate" }
-    - { title: "实时交互", text: "一个对话，每个客户端都在跟进，可从任意时间点恢复。", url: "#connect" }
-    - { title: "控制平面与 Fleet", text: "集中定义；在每个集群中运行，直达边缘。", url: "#fleets" }
+    - { title: "目标导向的编排", text: "模型提出建议，代码负责校验和核实。持久目标与主动履行职责是发展方向。", url: "#orchestrate" }
+    - { title: "实时交互", text: "跨设备共享交互状态，目标涵盖原生文本、语音、文件和生成式界面。", url: "#connect" }
+    - { title: "控制平面与 Fleet", text: "集中管理智能体生命周期，并在自己控制的基础设施上部署。", url: "#fleets" }
   maturity_title: "目前可用的功能"
   maturity_lead: "Robotelos 发展很快。以下是你现在可以使用的、可以尝试的，以及接下来要做的。"
 
@@ -40,14 +40,14 @@ sections:
   - id: orchestrate
     kicker: "目标导向的编排"
     title: "从指令到结果。"
-    lead: "需要智能的地方用 AI，可以确定性决策的地方用软件。"
+    lead: "借鉴自主机器人技术：用 AI 理解和推理，用确定性软件验证、执行和核实结果。目标是智能体能够追求目标并履行授权的持续职责。"
     story: "“和 Anna 吃晚餐”变成一个带任务的目标：找餐厅、叫出租车、通知 Anna。模型提出计划，代码检查，行为树执行。"
     points:
       - { lead: "Goal Manager。", text: "记住每个目标，检查是否达成，并让它等待、继续或停止。" }
       - { lead: "Task Planner。", text: "模型以固定格式提出计划。代码先对照你的请求检查日期和数值，之后它才成为正式计划。" }
       - { lead: "Behavior Tree。", text: "仅根据已记录的结果，决定哪一步现在执行、哪一步等待。" }
       - { lead: "待决问题。", text: "审批和缺失的输入与确切的动作绑定，并会过期。" }
-    caveat: "目前计划很小，最多三个计划步骤。下一步：具有同样保护的 ReAct 策略，让你可以在同一项工作上比较两者。"
+    caveat: "目标导向的编排仍处于实验阶段。更全面的目标监督、授权事件及计划触发和持续职责是目标能力。"
     maturity: [goal-orchestration, react-strategy, capability-resources]
     illustration: "goal-orchestration"
     alt: "用户意图变成目标、经过校验的计划、获批的动作和经过核实的结果"
@@ -56,7 +56,7 @@ sections:
       - { label: "审批", url: "docs/concepts/approvals/" }
   - id: connect
     kicker: "实时交互"
-    title: "一个对话。所有已连接的客户端。"
+    title: "一个交互状态。所有已连接的客户端。"
     lead: "客户端界面是共享状态的投影，绝不是独立的权威。"
     story: "在笔记本电脑上开始，在手机上批准，在手表上瞄一眼。每个客户端同时收到每个事件，并显示相同的状态。"
     points:
@@ -64,7 +64,7 @@ sections:
       - { lead: "带编号的流。", text: "重连的客户端从中断处继续，或获取一份新的快照。" }
       - { lead: "重发是安全的。", text: "每条命令都有 id 并获得回执，因此连接中断后再次发送不会有副作用。" }
       - { lead: "审批以卡片呈现。", text: "交互式 A2UI 卡片。只有第一个有效答复才算数；过期的答复会被拒绝。" }
-    caveat: "下一步：基于该协议的实时音频和视频，以及 A2A 和 AG-UI 适配器。"
+    caveat: "文本同步和 A2UI 审批已可用。实时语音、文件和更丰富的生成式界面属于多模态目标。"
     maturity: [conversation-protocol, multi-client, approvals, a2ui-surfaces, voice]
     illustration: "multi-client-sync"
     alt: "Web、移动和语音客户端跟随同一条权威的对话流"
@@ -74,8 +74,8 @@ sections:
       - { label: "规范", url: "docs/specification/" }
   - id: fleets
     kicker: "控制平面与 Fleet，直达边缘"
-    title: "集中定义。在边缘运行。"
-    lead: "一个控制平面决定应该运行什么。每个 Fleet（运行时集群）是你选定的一个集群（云区域、你的数据中心，或防火墙后的站点），拥有自己的运行时、数据库和 Fleet Agent。"
+    title: "集中定义。在需要的地方运行。"
+    lead: "控制平面管理智能体的期望状态。每个 Fleet 拥有自己的运行时、数据库和 Fleet Agent。Kubernetes 是当前托管 Fleet 的后端，目标包括云端、本地、边缘和独立部署。"
     story: "同一个智能体版本同时抵达云区域和工厂边缘站点。边缘失去链路时继续工作，之后拉取最新版本并追平。"
     points:
       - { lead: "对话保持在本地。", text: "网关、引擎和数据库运行在它们所服务的人和系统旁边。只有管理流量会到达控制平面。" }
@@ -83,7 +83,7 @@ sections:
       - { lead: "离线是常态。", text: "链路中断时，Fleet 继续运行当前的发布版本。链路恢复后，Agent 自动追平。已通过网络分区、丢包链路和强制终止 Pod 的测试。" }
       - { lead: "经过校验的版本。", text: "版本是固定的，并由摘要标识，每个 Fleet 在应用前都会校验。robotelos apply -f 可以安全地重复执行；发布方式有一次性全量、金丝雀或蓝绿。" }
       - { lead: "一个 Chart。", text: "一个 Helm chart 即可安装 Fleet Agent 和运行时 Operator。运行时池是共享的；不会为每个智能体单独创建工作负载。" }
-    caveat: "目前 Fleet 运行在 Kubernetes 上。发布会到达每个 Fleet 的发布存储；下一步，由网关和引擎直接提供已发布的版本。"
+    caveat: "Kubernetes 是当前 Fleet 后端，而非必须采用的智能体领域模型。本地开发无需集群，不依赖 Kubernetes 的托管 Fleet 是未来目标。"
     maturity: [declarative-resources, fleet-sync, runtime-pools, serve-releases]
     illustration: "distributed-fleets"
     alt: "一个控制平面，以及分布在多个集群中的 Fleet Agent 和运行时"

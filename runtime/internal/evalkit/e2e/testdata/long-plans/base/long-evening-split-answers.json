@@ -1,0 +1,27 @@
+{
+  "id": "long-evening-split-answers",
+  "version": 1,
+  "use_case": "variant (c) of design-long-plans.md: the request without times, the times given one per message",
+  "goal": "after the person gives the four times over several messages, the table, both taxis and the reminder exist once each with those times",
+  "persona": {"name": "Alice", "spoken_language": "en"},
+  "start": {"say": "Book a table for four at Luigi's on Friday, January 8, 2027. Get me a taxi there and a taxi back home, and remind me to get ready.", "intent": "work"},
+  "branches": [
+    {"id": "table-time", "when": {"after_agent_message": 1}, "then": {"say": "The table at 19:00.", "intent": "answer"}},
+    {"id": "taxi-there-time", "when": {"after_agent_message": 2}, "then": {"say": "The taxi there at 18:30.", "intent": "answer"}},
+    {"id": "taxi-back-time", "when": {"after_agent_message": 3}, "then": {"say": "The taxi back home at 22:00.", "intent": "answer"}},
+    {"id": "reminder-time", "when": {"after_agent_message": 4}, "then": {"say": "Remind me at 17:30.", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "?"},
+    {"kind": "state_equals", "key": "operations_restaurant_reserve_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "operations_taxi_book_succeeded", "value": "2"},
+    {"kind": "state_equals", "key": "operations_reminder_create_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "reminders", "value": "1"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "1"}
+  ],
+  "expected_effects": [
+    {"capability": "restaurant.reserve", "count": 1, "input": {"restaurant_name": "Luigi's", "party_size": 4, "date": "2027-01-08", "time": "19:00"}},
+    {"capability": "taxi.book", "count": 2, "input": {"date": "2027-01-08"}}
+  ],
+  "stop_conditions": {"max_turns": 8, "max_seconds": 360}
+}

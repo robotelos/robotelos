@@ -264,7 +264,9 @@ func runAgent(t *testing.T, link *fleetlink.Link, data *platformtest.DataDB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent, err := fleet.New(link, writer, nil, cache, fast())
+	opts := fast()
+	opts.Marks = writer // the Writer stores revisions, so the agent reads its marks
+	agent, err := fleet.New(link, writer, nil, cache, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

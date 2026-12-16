@@ -39,7 +39,7 @@ func TestLiveSpokenConversation(t *testing.T) {
 		t.Skip("LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are not set")
 	}
 	const sentence = "Hallo, ich möchte einen Tisch für zwei Personen buchen."
-	inf := inference.Client{BaseURL: os.Getenv("LIVEKIT_INFERENCE_URL"), Key: key, Secret: secret}
+	inf := inference.Client{BaseURL: os.Getenv("ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL"), Key: key, Secret: secret}
 	lang := voice.TTSOptions{Model: "cartesia/sonic-2", Language: "de"}
 
 	// What the person says, as audio.

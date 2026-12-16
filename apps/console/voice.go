@@ -21,7 +21,7 @@ import (
 // person to join. The LiveKit secret never reaches the console.
 //
 //	CONSOLE_VOICE_GATEWAY   address of the gateway's control API (default http://localhost:8090)
-//	CONSOLE_VOICE_GATEWAY_TOKEN  the gateway's shared secret (GATEWAY_TOKEN on its side)
+//	CONSOLE_VOICE_GATEWAY_TOKEN  the gateway's shared secret (ROBOTELOS_VOICE_GATEWAY_TOKEN on its side)
 //	CONSOLE_VOICE_HOST      how the gateway reaches this machine (default host.docker.internal)
 //	CONSOLE_BIND            the address the embedded server listens on (default 127.0.0.1; use
 //	                        0.0.0.0 when the gateway runs in a container and cannot reach loopback)

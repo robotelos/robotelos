@@ -16,7 +16,7 @@ Clone the repository and build the two command-line programs:
 git clone https://github.com/robotelos/robotelos.git robotelos
 cd robotelos
 go build -o robotelos ./cmd/robotelos
-go build -o robotelos-chat ./protocol/cmd/robotelos-chat
+go build -o robotelos-chat ./cmd/robotelos-chat
 ```
 
 On Windows, the files are called `robotelos.exe` and `robotelos-chat.exe`, and you run them as `.\robotelos.exe`.

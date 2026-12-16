@@ -166,6 +166,12 @@ type apiTokenInput struct {
 	Scopes    []string `json:"scopes" jsonschema:"the scopes the token carries, each resource:action, for example agents:read"`
 }
 
+type conversationTokenInput struct {
+	AccountID   string `json:"account_id" jsonschema:"the account ID"`
+	Environment string `json:"environment" jsonschema:"the environment of the gateway: dev, stg or prod"`
+	FleetID     string `json:"fleet_id,omitempty" jsonschema:"the id of the fleet whose gateway verifies the token; needed when more than one fleet serves the environment"`
+}
+
 type accountInput struct {
 	AccountID string `json:"account_id" jsonschema:"the account ID"`
 }
@@ -258,9 +264,9 @@ func newServer(client controlplanev1.AccountsClient, models controlplanev1.Model
 		func(ctx context.Context, c controlplanev1.AccountsClient, in tokenInput) (*controlplanev1.Account, error) {
 			return c.AcceptInvitation(ctx, &controlplanev1.AcceptInvitationRequest{Token: in.Token})
 		})
-	add(server, client, logger, "issue_conversation_token", "Issue a short-lived bearer credential for the conversation gateway. The result is a secret: never repeat it in messages or logs.", nil,
-		func(ctx context.Context, c controlplanev1.AccountsClient, in accountInput) (*controlplanev1.ConversationToken, error) {
-			return c.IssueConversationToken(ctx, &controlplanev1.IssueConversationTokenRequest{AccountId: in.AccountID})
+	add(server, client, logger, "issue_conversation_token", "Issue a short-lived bearer credential for the conversation gateway of one environment (dev, stg or prod) of one fleet; the fleet may be left out when only one fleet of the account serves the environment. The result is a secret: never repeat it in messages or logs.", nil,
+		func(ctx context.Context, c controlplanev1.AccountsClient, in conversationTokenInput) (*controlplanev1.ConversationToken, error) {
+			return c.IssueConversationToken(ctx, &controlplanev1.IssueConversationTokenRequest{AccountId: in.AccountID, Environment: in.Environment, FleetId: in.FleetID})
 		})
 	add(server, client, logger, "issue_api_token", "Issue a short-lived token for the Control API itself, with only the scopes asked for (resource:action, for example agents:read; no wildcard). The result is a secret: never repeat it in messages or logs.", nil,
 		func(ctx context.Context, c controlplanev1.AccountsClient, in apiTokenInput) (*controlplanev1.ApiToken, error) {

@@ -1276,7 +1276,7 @@ func TestEndedSubscriptionReleasesItsRegistrySlot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
 		se := &session{s: r.srv, ctx: store.WithAccount(t.Context(), "acct"), subs: map[string]*subscriptionGeneration{}}
-		se.startSub("missing", 0, false)
+		se.startSub("missing", 0, 0, false)
 		synctest.Wait()
 		se.mu.Lock()
 		n := len(se.subs)

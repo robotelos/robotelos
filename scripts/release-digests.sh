@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Prints the digest of each of the six release images as ghcr.io/robotelos/<image>@sha256:<digest> (plan R5.7: signing,
+# Prints the digest of each of the seven release images as ghcr.io/robotelos/<image>@sha256:<digest> (plan R5.7: signing,
 # attestation and the smoke test use the digest, never the tag). Fails closed: an image that cannot be inspected, or a
 # digest that is not sha256:<64 hex characters>, fails the run.
 #
@@ -20,7 +20,7 @@
 set -uo pipefail
 
 IMAGE_REGISTRY="ghcr.io/robotelos"
-IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 # The same pattern as scripts/release-preflight.sh: the version is checked before any command uses it.
 semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'
 
