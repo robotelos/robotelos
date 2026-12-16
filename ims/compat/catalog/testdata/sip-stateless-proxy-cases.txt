@@ -1,0 +1,114 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The cases of the profile sip-stateless-proxy. Columns, separated by a tab: purpose, level, observer, assertion.
+SIP_CC_PR_MP_RQ_V_002	mandatory	sender	An INVITE with Max-Forwards 0 gets a 483.
+SIP_CC_PR_MP_RQ_V_003	mandatory	sender	An INVITE with an option in Proxy-Require that the proxy does not understand gets a 420, and Unsupported of the 420 lists the options that the proxy does not support.
+SIP_CC_PR_MP_RQ_V_004	mandatory	next-hop	An INVITE whose Request-URI has a maddr that the proxy is responsible for, received on the port and transport of that URI, arrives without the maddr and without a non-default port or transport parameter in the Request-URI.
+SIP_CC_PR_MP_RQ_V_005	mandatory	next-hop	An INVITE whose first Route entry names the proxy arrives without that entry.
+SIP_CC_PR_MP_RQ_V_006	mandatory	addressed-peer	An INVITE whose Request-URI has a maddr that the proxy is not responsible for arrives at the target in the Request-URI.
+SIP_CC_PR_MP_RQ_V_007	mandatory	addressed-peer	An INVITE whose Request-URI names a domain that the proxy is not responsible for arrives at the target in the Request-URI.
+SIP_CC_PR_MP_RQ_V_009	mandatory	sender	An INVITE whose Request-URI names a resource that does not exist at the proxy gets a 404.
+SIP_CC_PR_MP_RQ_V_011	mandatory	next-hop	An INVITE with Max-Forwards 5 arrives with Max-Forwards 4.
+SIP_CC_PR_MP_RQ_V_012	mandatory	next-hop	An INVITE with Max-Forwards 1 arrives with Max-Forwards 0.
+SIP_CC_PR_MP_RQ_V_013	mandatory	next-hop	An INVITE without Max-Forwards arrives with a Max-Forwards header.
+SIP_CC_PR_MP_RQ_V_014	recommended	next-hop	An INVITE without Max-Forwards arrives with Max-Forwards 70.
+SIP_CC_PR_MP_RQ_V_015	mandatory	next-hop	An INVITE whose first Route URI has no lr parameter arrives with that URI as the Request-URI, and the received Request-URI is now the last Route entry.
+SIP_CC_PR_MP_RQ_V_016	mandatory	addressed-peer	An INVITE whose first Route URI has the lr parameter arrives at the address in the first Route entry.
+SIP_CC_PR_MP_RQ_V_017	mandatory	addressed-peer	An INVITE without Route arrives at the address in the Request-URI.
+SIP_CC_PR_MP_RQ_V_018	mandatory	next-hop	An INVITE arrives with a new first Via entry before the received ones: protocol SIP, version 2.0, the location of the proxy, and a branch that starts with z9hG4bK.
+SIP_CC_PR_MP_RQ_V_019	mandatory	next-hop	An ACK whose Request-URI has a maddr that the proxy is responsible for, received on the port and transport of that URI, arrives without the maddr and without a non-default port or transport parameter in the Request-URI.
+SIP_CC_PR_MP_RQ_V_020	mandatory	next-hop	An ACK whose first Route entry names the proxy arrives without that entry.
+SIP_CC_PR_MP_RQ_V_021	mandatory	addressed-peer	An ACK whose Request-URI has a maddr that the proxy is not responsible for arrives at the target in the Request-URI.
+SIP_CC_PR_MP_RQ_V_022	mandatory	addressed-peer	An ACK whose Request-URI names a domain that the proxy is not responsible for arrives at the target in the Request-URI.
+SIP_CC_PR_MP_RQ_V_023	mandatory	next-hop	An ACK with Max-Forwards 5 arrives with Max-Forwards 4.
+SIP_CC_PR_MP_RQ_V_024	mandatory	next-hop	An ACK with Max-Forwards 1 arrives with Max-Forwards 0.
+SIP_CC_PR_MP_RQ_V_025	mandatory	next-hop	An ACK without Max-Forwards arrives with a Max-Forwards header.
+SIP_CC_PR_MP_RQ_V_026	recommended	next-hop	An ACK without Max-Forwards arrives with Max-Forwards 70.
+SIP_CC_PR_MP_RQ_V_027	mandatory	addressed-peer	An ACK whose first Route URI has no lr parameter arrives at the address in its new Request-URI: that is the first Route URI, and the received Request-URI is now the last Route entry.
+SIP_CC_PR_MP_RQ_V_029	mandatory	addressed-peer	An ACK without Route arrives at the address in the Request-URI.
+SIP_CC_PR_MP_RQ_V_030	mandatory	next-hop	An ACK arrives with a new first Via entry before the received ones: protocol SIP, version 2.0, the location of the proxy, and a branch that starts with z9hG4bK.
+SIP_CC_PR_MP_RQ_V_032	mandatory	sender	A CANCEL with Max-Forwards 0, for which the proxy has no context, gets a 483.
+SIP_CC_PR_MP_RQ_V_033	mandatory	sender	A CANCEL with an option in Proxy-Require that the proxy does not understand, for which the proxy has no context, gets a 420, and Unsupported of the 420 lists the options that the proxy does not support.
+SIP_CC_PR_MP_RQ_V_034	mandatory	next-hop	A CANCEL whose Request-URI has a maddr that the proxy is responsible for, received on the port and transport of that URI, for which the proxy has no context, arrives without the maddr and without a non-default port or transport parameter in the Request-URI.
+SIP_CC_PR_MP_RQ_V_035	mandatory	next-hop	A CANCEL whose first Route entry names the proxy, for which the proxy has no context, arrives without that entry.
+SIP_CC_PR_MP_RQ_V_036	mandatory	addressed-peer	A CANCEL whose Request-URI has a maddr that the proxy is not responsible for, for which the proxy has no context, arrives at the target in the Request-URI.
+SIP_CC_PR_MP_RQ_V_037	mandatory	addressed-peer	A CANCEL whose Request-URI names a domain that the proxy is not responsible for, for which the proxy has no context, arrives at the target in the Request-URI.
+SIP_CC_PR_MP_RQ_V_039	mandatory	sender	A CANCEL whose Request-URI names a resource that does not exist at the proxy, for which the proxy has no context, gets a 404.
+SIP_CC_PR_MP_RQ_V_041	mandatory	next-hop	A CANCEL with Max-Forwards 5, for which the proxy has no context, arrives with Max-Forwards 4.
+SIP_CC_PR_MP_RQ_V_042	mandatory	next-hop	A CANCEL with Max-Forwards 1, for which the proxy has no context, arrives with Max-Forwards 0.
+SIP_CC_PR_MP_RQ_V_043	mandatory	next-hop	A CANCEL without Max-Forwards, for which the proxy has no context, arrives with a Max-Forwards header.
+SIP_CC_PR_MP_RQ_V_044	recommended	next-hop	A CANCEL without Max-Forwards, for which the proxy has no context, arrives with Max-Forwards 70.
+SIP_CC_PR_MP_RQ_V_045	mandatory	addressed-peer	A CANCEL whose first Route URI has no lr parameter, for which the proxy has no context, arrives at the address in its new Request-URI: that is the first Route URI, and the received Request-URI is now the last Route entry.
+SIP_CC_PR_MP_RQ_V_046	mandatory	addressed-peer	A CANCEL whose first Route URI has the lr parameter, for which the proxy has no context, arrives at the address in the first Route entry.
+SIP_CC_PR_MP_RQ_V_047	recommended	addressed-peer	A CANCEL without Route, for which the proxy has no context, arrives at the address in the Request-URI.
+SIP_CC_PR_MP_RQ_V_048	mandatory	next-hop	A CANCEL for which the proxy has no context arrives with a new first Via entry before the received ones: protocol SIP, version 2.0, the location of the proxy, and a branch that starts with z9hG4bK.
+SIP_CC_PR_MP_RQ_V_050	mandatory	sender	A BYE with Max-Forwards 0 gets a 483.
+SIP_CC_PR_MP_RQ_V_051	mandatory	sender	A BYE with an option in Proxy-Require that the proxy does not understand gets a 420, and Unsupported of the 420 lists the options that the proxy does not support.
+SIP_CC_PR_MP_RQ_V_052	mandatory	next-hop	A BYE whose Request-URI has a maddr that the proxy is responsible for, received on the port and transport of that URI, arrives without the maddr and without a non-default port or transport parameter in the Request-URI.
+SIP_CC_PR_MP_RQ_V_053	mandatory	next-hop	A BYE whose first Route entry names the proxy arrives without that entry.
+SIP_CC_PR_MP_RQ_V_054	mandatory	addressed-peer	A BYE whose Request-URI has a maddr that the proxy is not responsible for arrives at the target in the Request-URI.
+SIP_CC_PR_MP_RQ_V_055	mandatory	addressed-peer	A BYE whose Request-URI names a domain that the proxy is not responsible for arrives at the target in the Request-URI.
+SIP_CC_PR_MP_RQ_V_057	mandatory	sender	A BYE whose Request-URI names a resource that does not exist at the proxy gets a 404.
+SIP_CC_PR_MP_RQ_V_059	mandatory	next-hop	A BYE with Max-Forwards 5 arrives with Max-Forwards 4.
+SIP_CC_PR_MP_RQ_V_060	mandatory	next-hop	A BYE with Max-Forwards 1 arrives with Max-Forwards 0.
+SIP_CC_PR_MP_RQ_V_061	mandatory	next-hop	A BYE without Max-Forwards arrives with a Max-Forwards header.
+SIP_CC_PR_MP_RQ_V_062	recommended	next-hop	A BYE without Max-Forwards arrives with Max-Forwards 70.
+SIP_CC_PR_MP_RQ_V_063	mandatory	addressed-peer	A BYE whose first Route URI has no lr parameter arrives at the address in its new Request-URI: that is the first Route URI, and the received Request-URI is now the last Route entry.
+SIP_CC_PR_MP_RQ_V_064	mandatory	addressed-peer	A BYE whose first Route URI has the lr parameter arrives at the address in the first Route entry.
+SIP_CC_PR_MP_RQ_V_065	mandatory	addressed-peer	A BYE without Route arrives at the address in the Request-URI.
+SIP_CC_PR_MP_RQ_V_066	mandatory	next-hop	A BYE arrives with a new first Via entry before the received ones: protocol SIP, version 2.0, the location of the proxy, and a branch that starts with z9hG4bK.
+SIP_CC_PR_MP_RQ_I_001	mandatory	next-hop	An INVITE whose Request-URI has a parameter that is not allowed there arrives without that parameter in the Request-URI.
+SIP_CC_PR_MP_RQ_I_002	mandatory	next-hop	An ACK whose Request-URI has a parameter that is not allowed there arrives without that parameter in the Request-URI.
+SIP_CC_PR_MP_RQ_I_003	mandatory	next-hop	A CANCEL whose Request-URI has a parameter that is not allowed there arrives without that parameter in the Request-URI.
+SIP_CC_PR_MP_RQ_I_004	mandatory	next-hop	A BYE whose Request-URI has a parameter that is not allowed there arrives without that parameter in the Request-URI.
+SIP_CC_PR_MP_RS_V_001	mandatory	addressed-peer	A 200 whose top Via entry names the proxy arrives at the address in the next Via entry, without the entry of the proxy.
+SIP_CC_PR_MP_RS_V_002	mandatory	both	A 200 whose top Via entry does not name the proxy is not forwarded to any peer.
+SIP_CC_PR_MP_RS_V_004	mandatory	both	A 200 that matches no client transaction of the proxy and has a single Via entry is not forwarded to any peer.
+SIP_CC_PR_MP_RS_V_005	mandatory	addressed-peer	A 200 that matches a client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry.
+SIP_CC_PR_MP_RS_V_006	mandatory	addressed-peer	A 100 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry.
+SIP_CC_PR_MP_RS_V_007	mandatory	addressed-peer	A 180 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry.
+SIP_CC_PR_MP_RS_V_008	mandatory	addressed-peer	A 302 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry.
+SIP_CC_PR_MP_RS_V_009	mandatory	addressed-peer	A 410 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry.
+SIP_CC_PR_MP_RS_V_010	mandatory	addressed-peer	A 500 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry.
+SIP_CC_PR_MP_RS_V_011	mandatory	addressed-peer	A 603 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry.
+SIP_CC_PR_TR_CL_V_012	mandatory	sender	An INVITE without Proxy-Authorization gets a 407 with a Proxy-Authenticate header.
+SIP_CC_PR_TR_CL_V_013	mandatory	sender	An INVITE without Proxy-Authorization gets a 407 whose Proxy-Authenticate header has a proper realm and a proper nonce.
+SIP_CC_PR_TR_CL_V_014	mandatory	both	After a 407 to an INVITE, an INVITE with valid proxy credentials arrives.
+SIP_QC_PR_V_001	mandatory	sender	An OPTIONS to the proxy itself, with no user part in the Request-URI, gets a 200.
+SIP_QC_PR_V_002	mandatory	addressed-peer	An OPTIONS whose Request-URI names another user agent arrives at the target in the Request-URI.
+SIP_QC_PR_V_003	mandatory	sender	An OPTIONS to the proxy itself, with no user part in the Request-URI, gets a 200 with the From, Call-ID, CSeq and Via of the request.
+SIP_QC_PR_V_004	mandatory	sender	An OPTIONS to the proxy itself, with no user part in the Request-URI, and with no tag in To gets a 200 whose To has the same URI and an added tag.
+SIP_QC_PR_V_005	mandatory	sender	An OPTIONS to the proxy itself, with no user part in the Request-URI, and with a tag in To gets a 200 whose To has the same URI and the same tag.
+SIP_QC_PR_V_006	recommended	sender	An OPTIONS to the proxy itself, with no user part in the Request-URI, gets a 200 with the headers Allow, Accept, Accept-Encoding, Accept-Language and Supported.
+SIP_QC_PR_V_007	recommended	sender	An OPTIONS to the proxy itself, with no user part in the Request-URI, and with application/sdp in Accept gets a 200 with a message body.
+SIP_QC_PR_V_008	recommended	sender	An OPTIONS to the proxy itself, with no user part in the Request-URI, and without an Accept header gets a 200 with a message body.
+SIP_QC_PR_V_011	mandatory	sender	An OPTIONS to the proxy itself, with no user part in the Request-URI, and without Proxy-Authorization gets a 407 with a Proxy-Authenticate header.
+SIP_QC_PR_V_012	mandatory	sender	An OPTIONS to the proxy itself, with no user part in the Request-URI, and without Proxy-Authorization gets a 407 whose Proxy-Authenticate header has a proper realm and a proper nonce.
+SIP_QC_PR_V_013	mandatory	sender	After a 407 to an OPTIONS to the proxy itself, with no user part in the Request-URI, an OPTIONS with valid proxy credentials gets a 200.
+SIP_MG_PR_V_001	mandatory	next-hop	An INVITE with escaped characters in the SIP URI of Contact arrives.
+SIP_MG_PR_V_002	mandatory	next-hop	An INVITE with escaped delimiters in the SIP URI of Contact arrives.
+SIP_MG_PR_V_003	mandatory	next-hop	An INVITE with URI parameters that the proxy does not understand in the SIP URI of Contact arrives.
+SIP_MG_PR_V_004	mandatory	next-hop	An INVITE with a header parameter in the SIP URI of Contact arrives.
+SIP_MG_PR_V_005	mandatory	next-hop	An INVITE with the parameter method=INVITE in the SIP URI of Contact arrives.
+SIP_MG_PR_V_006	mandatory	next-hop	An INVITE with headers that the proxy does not know arrives with these headers, and their content is the same.
+SIP_MG_PR_V_007	mandatory	next-hop	An INVITE whose header names mix upper and lower case arrives.
+SIP_MG_PR_V_008	mandatory	next-hop	An INVITE whose header values start after several spaces and correctly continue on further lines arrives.
+SIP_MG_PR_V_009	mandatory	next-hop	An INVITE with several Via entries in one header, separated by commas, arrives with the entry of the proxy added and the received entries in the same order.
+SIP_MG_PR_V_010	mandatory	next-hop	An INVITE with several Via headers arrives with the entry of the proxy added and the received headers in the same order.
+SIP_MG_PR_V_011	mandatory	next-hop	An INVITE whose Via has the name of the branch parameter in mixed upper and lower case arrives.
+SIP_MG_PR_V_012	mandatory	sender	After the proxy has forwarded an INVITE, a 299, a success code whose last two digits are not defined, arrives.
+SIP_MG_PR_V_013	mandatory	sender	After the proxy has forwarded an INVITE, a 200 with the unknown reason phrase PERFECT arrives.
+SIP_MG_PR_V_014	mandatory	next-hop	An INVITE with the short names of headers arrives.
+SIP_MG_PR_V_015	mandatory	next-hop	An INVITE that is 65,535 bytes long arrives.
+SIP_MG_PR_V_016	mandatory	next-hop	An INVITE over TCP with several empty lines (CRLF) before the start line arrives.
+SIP_MG_PR_I_001	mandatory	next-hop	An INVITE whose SIP version is written in lower case arrives.
+SIP_MG_PR_I_002	mandatory	next-hop	An INVITE with a transport parameter in From and To arrives.
+SIP_MG_PR_I_003	mandatory	next-hop	An INVITE with header parameters in the SIP URIs of From and To arrives.
+SIP_MG_PR_I_004	mandatory	next-hop	An INVITE with the parameter method=CANCEL in the SIP URIs of From and To arrives.
+SIP_MG_PR_I_005	recommended	sender	An INVITE without Call-ID gets a 400.
+SIP_MG_PR_I_006	mandatory	next-hop	An INVITE with a Retry-After header arrives.
+SIP_MG_PR_I_007	recommended	sender	An INVITE over UDP whose body is shorter than its Content-Length says gets a 400.
+SIP_MG_PR_I_008	recommended	next-hop	An INVITE over UDP whose body is longer than its Content-Length says arrives without the extra bytes.
+SIP_MG_PR_I_009	recommended	both	A 200 over UDP whose body is shorter than its Content-Length says is not forwarded to any peer.
+SIP_MG_PR_I_010	recommended	sender	While the client transaction of an INVITE is in the Calling state, a 200 over UDP whose body is longer than its Content-Length says arrives without the extra bytes.

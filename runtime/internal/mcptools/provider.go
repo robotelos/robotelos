@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
@@ -23,9 +24,10 @@ import (
 
 // Provider runs the tool calls of ReAct. One Provider serves one engine environment.
 //
-// Until the error mapping of a later task, every failure of a call is an unknown outcome: Invoke never returns an
-// error that matches engine.ErrRefused, also when the server refused the tool. A call that is refused here, before
-// anything is sent, returns a plain error whose text carries no part of the input.
+// A failure before tools/call was sent (an unreadable input, no connection, a session that could not be opened)
+// matches engine.ErrNotSent, and its text carries no part of the input. Every failure after tools/call was sent,
+// including the tool's timeout, is an unknown outcome: Invoke never returns an error that matches
+// engine.ErrRefused, also when the server refused the tool.
 type Provider struct {
 	runner      *mcpconn.Runner
 	environment string
@@ -50,27 +52,27 @@ func NewProvider(runner *mcpconn.Runner, environment string, providers obs.Provi
 // dropped for now. Missing or null arguments are sent as an empty object.
 func (p *Provider) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, error) {
 	if c.AccountID == "" {
-		return nil, errors.New("mcptools: the call has no account")
+		return nil, notSent("the call has no account")
 	}
 	in, err := steps.DecodeToolInput(c.Input)
 	if err != nil {
 		// The error of encoding/json may quote a field or a value of the input, so it is not passed on.
-		return nil, errors.New("mcptools: the input of the call is not a tool input")
+		return nil, notSent("the input of the call is not a tool input")
 	}
 	switch {
 	case in.Tool.Kind != steps.ToolKindMCP:
-		return nil, errors.New("mcptools: the tool is not of kind mcp")
+		return nil, notSent("the tool is not of kind mcp")
 	case in.Tool.Name == "":
-		return nil, errors.New("mcptools: the tool has no name")
+		return nil, notSent("the tool has no name")
 	case in.Tool.ServerID == "":
-		return nil, errors.New("mcptools: the tool has no server")
+		return nil, notSent("the tool has no server")
 	case in.AgentID == "":
-		return nil, errors.New("mcptools: the call has no agent")
+		return nil, notSent("the call has no agent")
 	case in.ReleaseDigest == "":
-		return nil, errors.New("mcptools: the call has no release")
+		return nil, notSent("the call has no release")
 	case in.EffectiveRevision == "":
 		// Written by react from the conversation's pin; a call without it may reach no server (ADR 0049).
-		return nil, errors.New("mcptools: the call has no effective revision")
+		return nil, notSent("the call has no effective revision")
 	}
 	arguments, err := decodeArguments(in.Arguments)
 	if err != nil {
@@ -78,10 +80,20 @@ func (p *Provider) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, 
 	}
 	key := mcpconn.Key{AccountID: c.AccountID, AgentID: in.AgentID, Environment: p.environment, ReleaseDigest: in.ReleaseDigest, ServerID: in.Tool.ServerID, EffectiveRevision: in.EffectiveRevision}
 
+	// The tool's timeout bounds the whole call. A deadline before tools/call is not sent; one after it is unknown.
+	if in.TimeoutMS > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(in.TimeoutMS)*time.Millisecond)
+		defer cancel()
+	}
 	ctx, span := startSpan(ctx, p.providers, in.Tool.Kind, in.Tool.Name)
 	result, err := p.runner.CallTool(ctx, key, in.Tool.Name, arguments, wireKey(c.AccountID, c.IdempotencyKey))
 	if err != nil {
 		span.end(outcomeUnknown)
+		if errors.Is(err, mcpconn.ErrNotSent) {
+			// Decided by position in mcpconn and mcpclient: tools/call was never sent.
+			return nil, fmt.Errorf("mcptools: the call of a tool failed: %w: %w", engine.ErrNotSent, err)
+		}
 		return nil, fmt.Errorf("mcptools: the call of a tool failed: %w", err)
 	}
 	body, err := json.Marshal(steps.ToolOutput{IsError: result.IsError, Text: result.Text})
@@ -89,12 +101,32 @@ func (p *Provider) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, 
 		span.end(outcomeUnknown)
 		return nil, fmt.Errorf("mcptools: encode the output: %w", err)
 	}
+	if len(body) > MaxResultBytes {
+		// The tool ran: the call succeeded. Its result is not kept, not even in part.
+		span.end(outcomeOK)
+		marker, err := json.Marshal(steps.ToolOutput{IsError: true, Text: resultTooLarge, Capped: true})
+		if err != nil {
+			return nil, fmt.Errorf("mcptools: encode the marker of a capped result: %w", err)
+		}
+		return marker, nil
+	}
 	if result.IsError {
 		span.end(outcomeErrorResult)
 	} else {
 		span.end(outcomeOK)
 	}
 	return body, nil
+}
+
+// MaxResultBytes is the largest encoded output of a call that is stored and given to the model. A larger one is
+// replaced by the fixed text resultTooLarge, with Capped set.
+const MaxResultBytes = 64 << 10
+
+const resultTooLarge = "the result of the tool was too large to keep; it was not stored"
+
+// notSent is an error of a call refused before anything was sent. Its text carries no part of the input.
+func notSent(text string) error {
+	return fmt.Errorf("mcptools: %s: %w", text, engine.ErrNotSent)
 }
 
 // wireKeyVersion tags the framing of wireKey. Changing the framing needs a new tag, because a server that stored
@@ -133,16 +165,16 @@ func decodeArguments(raw json.RawMessage) (map[string]any, error) {
 		return map[string]any{}, nil
 	}
 	if raw[0] != '{' {
-		return nil, errors.New("mcptools: the arguments are not a JSON object")
+		return nil, notSent("the arguments are not a JSON object")
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var arguments map[string]any
 	if err := dec.Decode(&arguments); err != nil {
-		return nil, errors.New("mcptools: the arguments are not a JSON object")
+		return nil, notSent("the arguments are not a JSON object")
 	}
 	if dec.More() {
-		return nil, errors.New("mcptools: the arguments are not a JSON object")
+		return nil, notSent("the arguments are not a JSON object")
 	}
 	return arguments, nil
 }

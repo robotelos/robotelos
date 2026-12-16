@@ -115,25 +115,32 @@ credential() { # fleet name -> token, created once and kept in .k8s-install (ign
   [ -s "${f}" ] || { openssl rand -hex 24 >"${f}"; chmod 600 "${f}"; }
   cat "${f}"
 }
+# A Secret with the values base64-encoded in data:, sent to kubectl on stdin (issue #634). No value is an argument of
+# any process: printf is a shell builtin, and base64 reads the value from its stdin.
+apply_secret() { # kube context, namespace, name, then key value pairs
+  local ctx="$1" ns="$2" name="$3" manifest
+  shift 3
+  manifest="$(printf '%s\n' 'apiVersion: v1' 'kind: Secret' 'metadata:' "  name: ${name}" "  namespace: ${ns}" 'type: Opaque' 'data:'
+    while [ "$#" -ge 2 ]; do printf '  %s: %s\n' "$1" "$(printf '%s' "$2" | base64 | tr -d '\n')"; shift 2; done)"
+  printf '%s\n' "${manifest}" | kubectl --context "${ctx}" apply -f - >/dev/null
+}
 # Grafana's administrator, with a password of its own; the chart holds none.
 create_grafana_secret() { # kube context
   local password; password="$(credential grafana-admin)"
   kubectl --context "$1" create namespace "${obs_ns}" --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
-  kubectl --context "$1" -n "${obs_ns}" create secret generic robotelos-grafana-admin --from-literal=admin-password="${password}" \
-    --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
+  apply_secret "$1" "${obs_ns}" robotelos-grafana-admin admin-password "${password}"
 }
 # The passwords of the gateway's database, made once and kept in .k8s-install.
 create_conversation_db_secret() { # kube context
   local owner app worker engine_pw host=robotelos-conversation-db
   owner="$(credential conversation-db-owner)"; app="$(credential conversation-db-app)"; worker="$(credential conversation-db-worker)"
   engine_pw="$(credential conversation-db-engine)"
-  kubectl --context "$1" -n "${data_ns}" create secret generic robotelos-conversation-db \
-    --from-literal=owner-password="${owner}" --from-literal=owner-url="postgres://robotelos:${owner}@${host}:5432/robotelos?sslmode=disable" \
-    --from-literal=app-password="${app}" --from-literal=app-url="postgres://svc_gateway:${app}@${host}:5432/robotelos?sslmode=disable" \
-    --from-literal=data-url="postgres://svc_gateway:${app}@${host}:5432/robotelos_data?sslmode=disable" \
-    --from-literal=worker-password="${worker}" --from-literal=worker-url="postgres://svc_gateway_worker:${worker}@${host}:5432/robotelos?sslmode=disable" \
-    --from-literal=engine-password="${engine_pw}" --from-literal=engine-url="postgres://svc_engine_role:${engine_pw}@${host}:5432/robotelos?sslmode=disable" \
-    --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
+  apply_secret "$1" "${data_ns}" robotelos-conversation-db \
+    owner-password "${owner}" owner-url "postgres://robotelos:${owner}@${host}:5432/robotelos?sslmode=disable" \
+    app-password "${app}" app-url "postgres://svc_gateway:${app}@${host}:5432/robotelos?sslmode=disable" \
+    data-url "postgres://svc_gateway:${app}@${host}:5432/robotelos_data?sslmode=disable" \
+    worker-password "${worker}" worker-url "postgres://svc_gateway_worker:${worker}@${host}:5432/robotelos?sslmode=disable" \
+    engine-password "${engine_pw}" engine-url "postgres://svc_engine_role:${engine_pw}@${host}:5432/robotelos?sslmode=disable"
 }
 # The fleet agent's data database (releaseStore.dev), on the same development PostgreSQL as the gateway's: in the nonprod
 # cluster the owner is therefore the gateway database's; the prod cluster has passwords of its own. The revoker login
@@ -143,11 +150,10 @@ create_release_db_secret() { # kube context, fleet
   local owner writer revoker host=robotelos-conversation-db
   if [ "$2" = nonprod ]; then owner="$(credential conversation-db-owner)"; else owner="$(credential "release-db-$2-owner")"; fi
   writer="$(credential "release-db-$2-writer")"; revoker="$(credential "release-db-$2-revoker")"
-  kubectl --context "$1" -n "${data_ns}" create secret generic robotelos-release-db \
-    --from-literal=owner-password="${owner}" --from-literal=owner-url="postgres://robotelos:${owner}@${host}:5432/robotelos_data?sslmode=disable" \
-    --from-literal=writer-password="${writer}" --from-literal=writer-url="postgres://robotelos_release_writer_login:${writer}@${host}:5432/robotelos_data?sslmode=disable" \
-    --from-literal=revoker-password="${revoker}" --from-literal=revoker-url="postgres://robotelos_fleet_revoker:${revoker}@${host}:5432/robotelos_data?sslmode=disable" \
-    --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
+  apply_secret "$1" "${data_ns}" robotelos-release-db \
+    owner-password "${owner}" owner-url "postgres://robotelos:${owner}@${host}:5432/robotelos_data?sslmode=disable" \
+    writer-password "${writer}" writer-url "postgres://robotelos_release_writer_login:${writer}@${host}:5432/robotelos_data?sslmode=disable" \
+    revoker-password "${revoker}" revoker-url "postgres://robotelos_fleet_revoker:${revoker}@${host}:5432/robotelos_data?sslmode=disable"
 }
 hash_of() { printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; }
 
@@ -523,6 +529,9 @@ revoke_check() {
   echo "             reaches the fleet: the intake is not installed on kind). runtime/controlplane/internal/e2e proves those in process."
   echo "verified so far against stubs only (scripts/k8s-install_test.sh) until a live run on the kind clusters confirms it"
 }
+
+# Sourced (scripts/k8s-install_test.sh calls the secret functions), the script only defines its functions.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 case "${1:-}" in
 up)

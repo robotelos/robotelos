@@ -1,8 +1,44 @@
 # Implementation plan for the IMS personal assistant
 
-> Status: PROPOSED | 2026-12-15 | The first topology and the SIP library are decided in [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md) and [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md). The rest of this plan is still a proposal. It was reviewed against the voice gateway, PRD and accepted engine ADRs on 2026-12-12. Lab code exists for some tasks; no product code implements the IMS integration.
+> Status: PROPOSED | 2026-12-15 | The first topology and the SIP library are decided in [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md) and [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md). The split of work for [native audio](#native-audio-who-does-what) is the owner's decision of 2026-12-16. The rest of this plan is still a proposal. It was reviewed against the voice gateway, PRD and accepted engine ADRs on 2026-12-12. Lab code exists for some tasks; no product code implements the IMS integration.
 
 [Implementation epic #449](https://github.com/robotelos/robotelos/issues/449) · [ARC PR #6](https://github.com/robotelos/robotelos-arc/pull/6) · [SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md)
+
+## Durable participation refinement — 2026-12-16
+
+Keep initial stateless AS and independent real-time voice path. robotelos/robotelos#532 provides per-call controller ownership and authenticated idempotent admission; robotelos/robotelos#533 persists intent/receipts, ownership epoch and expiry, desired/observed/unknown provider effects before allocation and reconciles on restart; robotelos/robotelos#534 separately renews ownership and authorization, closes media on conservative expiry or revocation; robotelos/robotelos#601 deduplicates/reconciles trusted call generation and lifecycle events. Use one logical owner per tenant/call/generation, PostgreSQL atomic claims/uniqueness and existing durability patterns, no new lock service or per-packet DB writes. A durable fence does not fence an external command unless provider control enforces it or generation-scoped isolation/settlement is proven. Takeover may clean up but cannot admit new media before prior uncertain effects/access settle. Safe detachment then fresh authorized reattachment initially; no live RTP/STT migration requirement. robotelos/robotelos#622 reuses common TCK for concurrent replicas, crash before/after provider success, delayed effects, DB/network partition, stale owners, event replay and lease expiry; robotelos/robotelos#614 separately proves stateless signalling failover and controller recovery. Keep existing Gate A/B delivery and robotelos/robotelos#606 and robotelos/robotelos#615 fault envelopes. Agree lease durations, renewal margins and deadlines per profile; proposed timing targets unchanged. No new issue or duplicate runner.
+
+The [design for durable participation](design-durable-participation.md) names the tables, the rule for an unclear result at the media server, the lab values to be agreed, and the slices P1 to P5.
+
+## RTPengine qualification refinement — 2026-12-16
+
+Prioritize robotelos/robotelos#619 executable RTPengine PoC in parallel with Asterisk Gate A and standalone protocol work. Clarify ownership in robotelos/robotelos#618, extract common robotelos/robotelos#622 tests early, reuse them in robotelos/robotelos#619. Only after successful qualification record a promotion decision and create a production-quality Go NG adapter issue. robotelos/robotelos#600 and robotelos/robotelos#601 start with Asterisk and use qualified media participation and independently trusted lifecycle events; robotelos/robotelos#610 may qualify Gate B with Asterisk if RTPengine is not ready. Preserve existing work and all gates. Distinguish media-provider compatibility from IMS-core portability. See [compatibility kit](design-ims-as-compatibility-kit.md) and robotelos/robotelos#449 for the detailed checklist.
+
+## Native audio: who does what
+
+Owner's decision of 2026-12-16: RTPengine and Pion complement each other. Pion is a library inside our program. RTPengine is a separate server that carries the audio of the call.
+
+| Part | Job | State |
+| --- | --- | --- |
+| `voice/rtp`, with `pion/rtp`, behind `voice.Transport` | The assistant's own audio: packets, pace, source check, PCMU to and from PCM | Built and tested for the lab profile (PCMU, 20 ms, one peer) |
+| External media server: Asterisk today, RTPengine as the preferred candidate | The people's audio, forwarding, mixing, transcoding | Asterisk mixes PCMU in the lab; transcoding between call codecs is not tested. RTPengine is to be proven in robotelos/robotelos#619. |
+| Go adapter for RTPengine's control protocol (NG) | Creates, connects and removes only the assistant's resources. Carries no audio. | Not built |
+
+We write no media server, no mixer and no second RTP transport in Go.
+
+**The assistant's leg at RTPengine** (expected; robotelos/robotelos#619 has to show it): the assistant gets a call of its own at RTPengine. RTPengine mixes both people into it and the assistant into the people's audio. `voice/rtp` then has one peer, as with Asterisk, and needs no change. RTPengine merges the two calls internally, so the proof must show that removing the assistant leaves the people's call intact. Separate streams for each person are an optional extra and would need one transport for each stream.
+
+**Pion packages.** Checked on 2026-12-16 in the versions of `go.mod`. All are under the MIT license. A package is added only for a gap that a test has shown.
+
+| Package | Used today | Gap | Decision |
+| --- | --- | --- | --- |
+| `pion/rtp` v1.10.6 | by `voice/rtp` | none | keep |
+| `pion/sdp/v3` v3.0.20 | only inside LiveKit and WebRTC | RTPengine describes ports and formats in SDP, and our native code has no SDP reader | candidate for the NG adapter (robotelos/robotelos#619) and for offer and answer (robotelos/robotelos#600) |
+| `pion/rtcp` v1.2.20 | only inside LiveKit and WebRTC | `voice/rtp` neither sends nor reads RTCP, so it reports no loss or jitter and cannot learn the loss of what it sends | open: first see whether the numbers of RTPengine and Asterisk are enough |
+| `pion/srtp/v3` v3.1.3 | only inside LiveKit and WebRTC | the native leg is not encrypted | belongs to robotelos/robotelos#613. Needs `pion/transport` and `pion/logging`, but not WebRTC, ICE or DTLS. |
+| `pion/webrtc/v4` v4.2.29, ICE, DTLS | imported directly by `voice/livekit` only | none for native audio | not used by `voice/rtp`, `voice/asterisk` and `voice/participation`; a test that keeps it so is still to be added |
+
+**How it has to be tested** (robotelos/robotelos#619 and robotelos/robotelos#622; not built for RTPengine): the people are independent probes that write and read RTP without Pion, as in the Asterisk lab today. The assistant is the real `voice/rtp`. Forwarding only, transcoding, and mixing the assistant in are measured separately.
 
 ## Outcome and delivery gates
 
@@ -11,11 +47,12 @@ A subscriber explicitly invites one personal assistant into an established two-p
 | Gate | Claim | Evidence required |
 | --- | --- | --- |
 | A · Native SIP lab | An assistant can join and leave an established two-person call over native RTP | Asterisk lab with the human bridge established first, synthetic consent, actual bidirectional audio and mixed-speech isolation, and an authenticated action resumed after hang-up |
-| B · One IMS profile | The Robotelos AS integrates through actual ISC invocation and returns to the service chain on one qualified IMS core | Full Gate A journey on the chosen profile, real originating and terminating iFC traces, ordinary-call bypass and AS-unavailable handling |
+| A+ · Standalone protocol | The finished Application Server follows the SIP and ISC rules of the restricted lab profile | The cases of the [compatibility kit](design-ims-as-compatibility-kit.md), run against the program by an independent sender, with every known deviation listed |
+| B · One IMS profile | The Robotelos AS integrates through actual ISC invocation and returns to the service chain on one qualified IMS core | Gate A+ and the full Gate A journey on the chosen profile, real originating and terminating iFC traces, ordinary-call bypass and AS-unavailable handling |
 | C · Two-core portability | The same AS and voice artifacts run the common profile on two independent IMS implementations | The Gate B suite passes on both. Record artifact digests, config changes and the result of every mandatory scenario |
 | Operator pilot | An operator can deploy a named production profile | Operator agreement on trust, consent, routing, media security, recovery, capacity and rollout. Validate network-specific emergency and supplementary-service behavior in the authorized operator environment |
 
-Implement Gate A first using an isolated, pre-anchored Asterisk bridge, Asterisk ARI External Media with fixed PCMU over UDP/RTP and deterministic STT/TTS. Use the actual Robotelos data plane for durable work. Keep synthetic identities and permissions explicit. The initial prototype establishes both human SIP legs before attaching any assistant media. Human legs remain on that bridge after dismissal. Use the external focus as the first topology for Gate B. Consider an in-path signaling B2BUA only if the proof shows that the external focus cannot satisfy the IMS profile. This is a recommended lab sequence. [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md), accepted on 2026-12-15, owns the chosen IMS topology and operator profile.
+Implement Gate A first using an isolated, pre-anchored Asterisk bridge, Asterisk ARI External Media with fixed PCMU over UDP/RTP and deterministic STT/TTS. Use the actual Robotelos data plane for durable work. Keep synthetic identities and permissions explicit. An IMS conference service, a B2BUA, LiveKit and WebRTC are optional ([ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md)). The initial prototype establishes both human SIP legs before attaching any assistant media. Human legs remain on that bridge after dismissal. Use the external focus as the first topology for Gate B. Consider an in-path signaling B2BUA only if the proof shows that the external focus cannot satisfy the IMS profile. This is a recommended lab sequence. [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md), accepted on 2026-12-15, owns the chosen IMS topology and operator profile.
 
 DTMF activation, wake word, IMS Data Channel, direct-to-conference re-anchoring and mobile/carrier certification are separate follow-ups. Gate A covers the native audio feature. Gate B covers one ISC profile. Two IMS cores with a shared Asterisk adapter exercise core portability and leave conference-provider portability unverified.
 
@@ -62,7 +99,7 @@ The [bootstrap workflow](../../.github/workflows/ims-core-bootstrap.yml) runs th
 
 ## Ordered tasks
 
-Slice 0 can start immediately. Slice 1 and the profile spike in Slice 0 can proceed independently once their boundaries are agreed. Gate A requires Slices 1–3. Gate B additionally requires Slice 4 and its portion of Slice 6. Gate C additionally requires Slice 5 and the common evidence in Slice 6.
+Slice 0 can start immediately. Slice 1 and the profile spike in Slice 0 can proceed independently once their boundaries are agreed. Gate A requires Slices 1–3. Gate A+ (the standalone protocol tests) runs in parallel with Gate A. Gate B additionally requires Slice 4, its portion of Slice 6, Gate A+ and the audio and assistant profiles of the [compatibility kit](design-ims-as-compatibility-kit.md). Gate C additionally requires Slice 5 and the common evidence in Slice 6.
 
 ### Slice 0 · Reproduce the profile and record the decision
 

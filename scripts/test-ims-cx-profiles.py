@@ -3,19 +3,24 @@
 
 """Provision synthetic iFCs and read them back over Cx in the pinned PyHSS lab."""
 
+from contextlib import contextmanager
 from enum import IntEnum
 import errno
 import json
 import os
 import re
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import sys
+import threading
 import time
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 from lxml import etree as ET
+
+import robotelos_ims_lab_proof as proof
 
 
 AS_URI = "sip:robotelos-ims-as:5090"
@@ -216,79 +221,186 @@ def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool
     return service_routes[-1]
 
 
-def run_isc_call(lab_ip, domain, caller, callee, label):
+CALL_TRACES = tuple(Path(f"/tmp/robotelos-isc-{side}-{kind}.log")
+                    for side in ("uac", "uas") for kind in ("errors", "messages"))
+
+
+def run_isc_call(lab_ip, domain, caller, callee):
+    """Runs one call. Returns the random start of its Call-ID and the callee's message trace."""
     caller_id, caller_port, service_route = caller
     callee_id, callee_port, _ = callee
     target = f"{os.environ['PCSCF_IP']}:5060"
+    token = secrets.token_hex(8)
     common = ["/tmp/robotelos-sipp", "-i", lab_ip, "-m", "1",
-              "-nostdin", "-timeout", "45", "-timeout_error", "-trace_err"]
-    uas_trace = Path("/tmp/robotelos-isc-uas-errors.log")
-    uac_trace = Path("/tmp/robotelos-isc-uac-errors.log")
-    uas_trace.unlink(missing_ok=True)
-    uac_trace.unlink(missing_ok=True)
+              "-nostdin", "-timeout", "45", "-timeout_error", "-trace_err", "-trace_msg"]
+    for trace in CALL_TRACES:
+        trace.unlink(missing_ok=True)
+    uac_errors, uac_messages, uas_errors, uas_messages = map(str, CALL_TRACES)
     # The pinned P-CSCF retries large SIP requests over TCP after adding its Via and routes.
     with subprocess.Popen(common + [
         "-p", str(callee_port), "-t", "t1", "-sf", "/tmp/robotelos-isc-uas.xml",
-        "-error_file", str(uas_trace),
+        "-error_file", uas_errors, "-message_file", uas_messages,
     ]) as uas:
         try:
             wait_for_tcp_listener(lab_ip, callee_port, uas)
             subprocess.run(common + [
                 target, "-p", str(caller_port), "-sf", "/tmp/robotelos-isc-uac.xml",
-                "-error_file", str(uac_trace),
+                "-error_file", uac_errors, "-message_file", uac_messages,
+                "-cid_str", f"{token}-%u@%s",
                 "-key", "from_impu", f"{caller_id}@{domain}",
                 "-key", "to_impu", f"{callee_id}@{domain}",
                 "-key", "service_route", service_route,
             ], check=True, timeout=50)
             if uas.wait(timeout=10) != 0:
-                raise RuntimeError(f"{label}: callee did not complete the INVITE transaction")
-        except (RuntimeError, subprocess.SubprocessError):
-            for trace in (uac_trace, uas_trace):
-                if trace.is_file():
-                    print(trace.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
-            raise
+                raise RuntimeError("the callee did not complete the INVITE transaction")
         finally:
             if uas.poll() is None:
                 uas.terminate()
+    return token, Path(uas_messages).read_text(encoding="utf-8", errors="replace")
+
+
+def read_counters():
+    with urlopen(f"http://{proof.HEALTH_ADDRESS}/metrics", timeout=5) as response:
+        return proof.parse_counters(response.read().decode())
+
+
+def settled_counters():
+    return proof.settled(read_counters, time.monotonic, time.sleep)
+
+
+def wait_for_as(server):
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            with urlopen(f"http://{proof.HEALTH_ADDRESS}/readyz", timeout=1):
+                break
+        except OSError as error:
+            if server.poll() is not None:
+                raise RuntimeError(f"the Application Server ended with status {server.returncode}") from error
+            if time.monotonic() >= deadline:
+                raise RuntimeError("the Application Server was not ready within 5 s") from error
+            time.sleep(0.05)
+    counters = read_counters()
+    if server.poll() is not None:
+        raise RuntimeError(f"the Application Server ended with status {server.returncode}")
+    if counters:
+        raise RuntimeError(f"the Application Server counted messages before the first call: {counters}")
+
+
+def stop_as(server):
+    if server.poll() is not None:
+        raise RuntimeError(f"the Application Server ended on its own with status {server.returncode}")
+    server.terminate()
+    status = server.wait(timeout=10)
+    if status != 0:
+        raise RuntimeError(f"the Application Server ended with status {status} after SIGTERM")
+
+
+@contextmanager
+def running_as(settings, log):
+    """Runs the product. A block that ends without an error stops it with SIGTERM and needs exit status 0."""
+    with subprocess.Popen(["/tmp/robotelos-ims-as"], env=os.environ | settings,
+                          stdout=log, stderr=subprocess.STDOUT) as server:
+        try:
+            wait_for_as(server)
+            yield
+            stop_as(server)
+        finally:
+            if server.poll() is None:
+                server.kill()
+
+
+class Capture:
+    """Records the UDP datagrams to one port that reach this container, also when no process listens there."""
+
+    def __init__(self, port):
+        self.port = port
+        self.datagrams = []
+        self.error = None
+        self.stopping = threading.Event()
+        self.thread = threading.Thread(target=self.read)
+        # With SOCK_DGRAM a packet starts at its IP header. Opening it needs CAP_NET_RAW.
+        self.socket = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x0800))  # ETH_P_IP
+        self.socket.settimeout(0.2)
+
+    def read(self):
+        while not self.stopping.is_set():
+            try:
+                datagram = proof.read_udp(self.socket.recv(65535), self.port)
+            except TimeoutError:
+                continue
+            except Exception as error:
+                self.error = error
+                return
+            if datagram is not None:
+                self.datagrams.append(datagram)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, kind, _value, _traceback):
+        self.stopping.set()
+        self.thread.join()
+        self.socket.close()
+        if self.error is not None and kind is None:
+            raise RuntimeError("the capture failed") from self.error
 
 
 def verify_isc(domain, subscribers):
     lab_ip = os.environ["PYHSS_IP"]
+    scscf_ip = os.environ["SCSCF_IP"]
     registered = {}
     for port, (name, _, imsi, number) in enumerate(subscribers, start=5092):
         route = verify_registration(domain, imsi, number, True, port)
         registered[name] = (imsi, port, route)
 
-    log_path = Path("/tmp/robotelos-isc-relay.log")
-    with log_path.open("w", encoding="utf-8") as relay_log, subprocess.Popen([
-        "/tmp/robotelos-isc-relay", "-listen", f"{lab_ip}:5090",
-        "-peer", f"{os.environ['SCSCF_IP']}:6060", "-peer-host", f"scscf.{domain}",
-    ], stdout=relay_log, stderr=subprocess.STDOUT) as relay:
-        try:
-            deadline = time.monotonic() + 5
-            while "ISC relay ready" not in log_path.read_text(encoding="utf-8"):
-                if relay.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError("ISC relay failed to start")
-                time.sleep(0.05)
-            for caller, callee, expected in (
-                ("originating", "bypass", "orig"),
-                ("bypass", "terminating", "term"),
-                ("terminating", "bypass", None),
-            ):
-                offset = log_path.stat().st_size
-                run_isc_call(lab_ip, domain, registered[caller], registered[callee], f"{caller} to {callee}")
-                calls = re.findall(r"ISC INVITE returned to S-CSCF \(([^)]+)\)", log_path.read_bytes()[offset:].decode())
-                if set(calls) != ({expected} if expected is not None else set()):
-                    raise RuntimeError(f"{caller} to {callee}: unexpected ISC invocation cases {calls}")
-                print(f"iFC signaling verified: {caller} to {callee}", flush=True)
-        except (RuntimeError, subprocess.SubprocessError):
-            print(log_path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
-            raise
-        finally:
-            relay.terminate()
+    log_path = Path("/tmp/robotelos-ims-as.log")
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            verify_isc_calls(domain, registered, lab_ip, scscf_ip, log)
+    except Exception:
+        for trace in (*CALL_TRACES, log_path):
+            if trace.is_file():
+                print(f"{trace}:\n{trace.read_text(encoding='utf-8', errors='replace')}", file=sys.stderr)
+        raise
 
-    run_isc_call(lab_ip, domain, registered["originating"], registered["bypass"], "AS unavailable")
-    print("DefaultHandling verified: the registered callee was reached with the AS unavailable", flush=True)
+
+def verify_isc_calls(domain, registered, lab_ip, scscf_ip, log):
+    as_host, as_port = proof.as_address(AS_URI)
+
+    def call(caller, callee, through, hosts=(as_host,)):
+        token, trace = run_isc_call(lab_ip, domain, registered[caller], registered[callee])
+        proof.check_callee(trace, token, hosts, as_port, through)
+        return token
+
+    with running_as(proof.as_settings(AS_URI, lab_ip, scscf_ip, domain), log):
+        for caller, callee, direction in (
+            ("originating", "bypass", "originating"),
+            ("bypass", "terminating", "terminating"),
+        ):
+            before = settled_counters()
+            call(caller, callee, through=True)
+            proof.check_passed(before, settled_counters(), direction)
+            print(f"iFC signaling verified: {caller} to {callee} passed the Application Server", flush=True)
+        before = settled_counters()
+        call("terminating", "bypass", through=False)
+        proof.check_not_asked(before, settled_counters())
+        print("iFC signaling verified: terminating to bypass did not reach the Application Server", flush=True)
+
+    with Capture(as_port) as capture:
+        token = call("originating", "bypass", through=False)
+    proof.check_captured(capture.datagrams, token, scscf_ip)
+    print("DefaultHandling verified: the core asked the stopped Application Server, and the callee was reached", flush=True)
+
+    # Under another name the product refuses every route and answers 500.
+    wrong_host = "wrong.invalid"
+    with running_as(proof.as_settings(AS_URI, lab_ip, scscf_ip, domain, host=wrong_host), log):
+        before = settled_counters()
+        call("originating", "bypass", through=False, hosts=(as_host, wrong_host))
+        proof.check_refused(before, settled_counters())
+        print("DefaultHandling verified: the Application Server answered 500, and the callee was reached", flush=True)
+
 
 def wait_for_tcp_listener(host, port, process):
     deadline = time.monotonic() + 5

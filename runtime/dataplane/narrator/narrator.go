@@ -66,6 +66,10 @@ const (
 	// KindSpokenYesGaveUp says that the person's spoken yes approved nothing, after the question was asked again as often as allowed
 	// (robotelos/robotelos#522). It carries no data: nothing of the approval and no words.
 	KindSpokenYesGaveUp = "approval.spoken_yes_gave_up"
+	// KindGuessSpokenGaveUp says that a guessed value the person's spoken answer gave was not taken, after the question that asks it was
+	// asked again as often as allowed without being heard in full (robotelos/robotelos#522, part 3b): the person is asked to type it. It
+	// carries no data and has no fixed sentence.
+	KindGuessSpokenGaveUp = "guess.spoken_gave_up"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -124,6 +128,8 @@ const (
 	AssertAsksApprovalAgain = "ASKS_APPROVAL_AGAIN"
 	// AssertSpokenYesGaveUp: the message says plainly that nothing was approved.
 	AssertSpokenYesGaveUp = "SPOKEN_YES_GAVE_UP"
+	// AssertGuessSpokenGaveUp: the message says that nothing of it was taken by voice and asks the person to type it.
+	AssertGuessSpokenGaveUp = "GUESS_SPOKEN_GAVE_UP"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -201,6 +207,8 @@ var needs = map[string][]string{
 	// A spoken yes that did not follow a question heard in full (robotelos/robotelos#522).
 	AssertAsksApprovalAgain: {KindApprovalAskedAgain},
 	AssertSpokenYesGaveUp:   {KindSpokenYesGaveUp},
+	// A spoken guess that was not taken after its question was asked again as often as allowed (robotelos/robotelos#522, part 3b).
+	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -209,6 +217,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
+	AssertGuessSpokenGaveUp,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order

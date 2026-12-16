@@ -79,6 +79,9 @@ func TestHelpExitsZeroOnStdoutAndDocumentsTheEnvironment(t *testing.T) {
 		{[]string{"new", "--help"}, []string{"--dir", "ROBOTELOS_MIGRATIONS_DIR"}},
 		{[]string{"roles", "--help"}, []string{"--role", "--password-dir", "--wait", "ROBOTELOS_DATABASE_URL", "ROBOTELOS_ROLE_PASSWORD_"}},
 		{[]string{"help", "roles"}, []string{"--role", "ROBOTELOS_ROLE_PASSWORD_"}},
+		{[]string{"fleets", "--help"}, []string{"--fleet", "name=NAME,class=CLASS,hash=HASH[,id=UUID]", "ROBOTELOS_DATABASE_URL"}},
+		{[]string{"dev-grants", "--help"}, []string{"ROBOTELOS_ENVIRONMENT", "development", "ROBOTELOS_DATABASE_URL"}},
+		{[]string{"--help"}, []string{"robotelos-migrate fleets", "robotelos-migrate dev-grants"}},
 	} {
 		r := runCLI(t, nil, c.args...)
 		if r.code != 0 || r.stderr != "" || !strings.Contains(r.stdout, "Usage:") {
@@ -133,6 +136,8 @@ func TestExtraArgumentsAreUsageErrors(t *testing.T) {
 		{"new", "data", "a", "b"},
 		{"new"},
 		{"roles", "--role", "a=b", "extra"},
+		{"fleets", "--fleet", "name=a,class=nonprod,hash=h", "extra"},
+		{"dev-grants", "extra"},
 	} {
 		wantUsage(t, runCLI(t, vars, args...), args, "usage")
 	}
@@ -168,6 +173,15 @@ func TestEachArgumentCheckIsAUsageError(t *testing.T) {
 		{noURL, []string{"status"}, "ROBOTELOS_DATABASE_URL is required"},
 		{noURL, []string{"repair", "--status", "applied", "--yes", v}, "ROBOTELOS_DATABASE_URL is required"},
 		{noURL, []string{"roles", "--role", "a=g"}, "ROBOTELOS_DATABASE_URL is required"},
+		{url, []string{"fleets"}, "--fleet"},
+		{url, []string{"fleets", "--fleet", "nonprod"}, "use name=NAME,class=CLASS,hash=HASH[,id=UUID]"},
+		{url, []string{"fleets", "--fleet", "name=a,class=nonprod"}, "use name=NAME,class=CLASS,hash=HASH[,id=UUID]"},
+		{url, []string{"fleets", "--fleet", "name=a,class=nonprod,hash=h,color=red"}, "use name=NAME,class=CLASS,hash=HASH[,id=UUID]"},
+		{url, []string{"fleets", "--fleet", "name=a,class=nonprod,hash=h,id=NOPE"}, "lower-case UUID"},
+		{url, []string{"dev-grants"}, "ROBOTELOS_ENVIRONMENT=development"},
+		{noURL, []string{"fleets", "--fleet", "name=a,class=nonprod,hash=h"}, "ROBOTELOS_DATABASE_URL is required"},
+		{map[string]string{"ROBOTELOS_ENVIRONMENT": "development"}, []string{"dev-grants"}, "ROBOTELOS_DATABASE_URL is required"},
+		{map[string]string{"ROBOTELOS_ENVIRONMENT": "development", "ROBOTELOS_DATABASE_URL": "::not a url"}, []string{"dev-grants"}, "not a valid PostgreSQL connection string"},
 		{nil, []string{"new", "create_things"}, "name the chain"},
 		{nil, []string{"new", "billing", "create_things"}, "unknown chain billing"},
 		{withDir, []string{"new", "data", "create_things"}, "not both"},

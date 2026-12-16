@@ -19,8 +19,10 @@ spec:
     metadata:
       labels: {app: robotelos-controlplane}
       annotations:
-        # A changed bootstrap script or certificate restarts the pod.
-        checksum/bootstrap: {{ include (print $.Template.BasePath "/roles.yaml") . | sha256sum }}
+        {{- if include "robotelos.hasFleets" . }}
+        # A changed fleet list restarts the pod.
+        checksum/bootstrap: {{ include "robotelos.bootstrapArgs" . | sha256sum }}
+        {{- end }}
         {{- if .Values.profiling.enabled }}
         checksum/alloy: {{ include "robotelos.alloyConfig" (dict "service" "robotelos-controlplane" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-controlplane") | sha256sum }}
         {{- end }}
@@ -52,21 +54,47 @@ spec:
             - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
             - {name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"}
-        - name: bootstrap
-          image: {{ .Values.images.postgres }}
+        # A login for each part of the control plane, after the migration that creates their groups. robotelos-migrate roles
+        # reads the owner's URL and each password from its environment, never from an argument.
+        - name: logins
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [sh, /bootstrap/bootstrap.sh]
+          args: [roles, --role, svc_web=robotelos_app, --role, svc_control=robotelos_control, --role, svc_fleet=robotelos_fleet]
           env:
-            - name: OWNER_URL
+            - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
-            - name: WEB_PASSWORD
+            - name: ROBOTELOS_ROLE_PASSWORD_SVC_WEB
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: web-password}}
-            - name: CONTROL_PASSWORD
+            - name: ROBOTELOS_ROLE_PASSWORD_SVC_CONTROL
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: control-password}}
-            - name: FLEET_PASSWORD
+            - name: ROBOTELOS_ROLE_PASSWORD_SVC_FLEET
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: fleet-password}}
-          volumeMounts:
-            - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+        {{- if include "robotelos.hasFleets" . }}
+        # The fleets of this installation (roles.yaml), only when there is one: robotelos-migrate fleets refuses to run
+        # without --fleet. It reads the owner's URL from its environment, never from an argument (issue #634).
+        - name: bootstrap
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            {{- include "robotelos.bootstrapArgs" . | nindent 12 }}
+          env:
+            - name: ROBOTELOS_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+        {{- end }}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
         - name: controlplane
@@ -175,7 +203,6 @@ spec:
             - {name: alloy-data, mountPath: /var/lib/alloy/data}
         {{- end }}
       volumes:
-        - {name: bootstrap, configMap: {name: robotelos-bootstrap}}
         - {name: fleet-tls, secret: {secretName: robotelos-fleet-tls}}
         {{- if .Values.controlAPI.enabled }}
         - {name: api-tls, secret: {secretName: {{ default "robotelos-api-tls" .Values.controlAPI.existingTLSSecret }}}}

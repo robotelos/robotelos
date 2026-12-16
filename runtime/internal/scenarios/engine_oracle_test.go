@@ -27,6 +27,14 @@ import (
 // (engineViolations). A history rule says what must never change once it has been seen
 // (the watcher): a finished Operation, a completed run, a counter that went back.
 
+// settledUnsent is true of a ReAct tool call o that was settled without being sent: FAILED with its refusal
+// stored, for a reason that its attempt allows. At attempt 0 it was settled at intent or before the mark; at
+// attempt 1 after the mark, before tools/call, which only not_sent is (#470). coalesce keeps a NULL error a violation.
+const settledUnsent = `o.capability = 'mcp' AND o.state = 'FAILED' AND o.result IS NOT NULL
+	AND ((o.attempt = 0 AND coalesce(o.error, '') IN ('not_linked', 'not_allowed', 'invalid_arguments', 'no_tools_in_final_step',
+		'no_revision', 'needs_approval', 'user_token', 'release_inactive', 'not_sent'))
+	  OR (o.attempt = 1 AND coalesce(o.error, '') = 'not_sent'))`
+
 // engineViolations returns every snapshot invariant that does not hold, one line each.
 func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 	// Each rule is a query that returns one description per offending row.
@@ -43,8 +51,8 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			  -- so no question of the run is still marked untold
 			  AND NOT (o.state = 'FAILED' AND o.op_key LIKE 'r/ask/%' AND o.capability = 'conversation.post' AND NOT EXISTS (
 			    SELECT 1 FROM robotelos_engine_waits w WHERE w.run_id = o.run_id AND w.untold_since IS NOT NULL))
-			  -- except a ReAct tool call that was settled without being sent: FAILED at attempt 0 with its refusal stored
-			  AND NOT (o.capability = 'mcp' AND o.state = 'FAILED' AND o.attempt = 0 AND o.result IS NOT NULL AND o.result_digest IS NOT NULL)
+			  -- except a ReAct tool call that was settled without being sent, with its refusal stored (settledUnsent)
+			  AND NOT (` + settledUnsent + ` AND o.result_digest IS NOT NULL)
 			  -- except a never-sent Operation that a replan cancelled when it pinned the capability anew: the same step
 			  -- (c/<8 hex>/<step>, the step from character 12) succeeded under another name
 			  AND NOT (o.state = 'CANCELLED' AND o.attempt = 0 AND EXISTS (
@@ -83,10 +91,10 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations
 			WHERE state = 'SUCCEEDED' AND (result IS NULL OR result_digest IS NULL)`},
 		{"an Operation that did not succeed has a result digest", `
-			SELECT run_id || '/' || op_key || ' is ' || state FROM robotelos_engine_operations
-			WHERE state <> 'SUCCEEDED' AND result_digest IS NOT NULL
+			SELECT o.run_id || '/' || o.op_key || ' is ' || o.state FROM robotelos_engine_operations o
+			WHERE o.state <> 'SUCCEEDED' AND o.result_digest IS NOT NULL
 			  -- except a ReAct tool call that was settled without being sent
-			  AND NOT (capability = 'mcp' AND state = 'FAILED' AND attempt = 0 AND result IS NOT NULL)`},
+			  AND NOT (` + settledUnsent + `)`},
 		{"a succeeded Operation was never dispatched (attempt 0)", `
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'SUCCEEDED' AND attempt < 1`},
 		{"an Operation is DISPATCHING but records no dispatching epoch", `

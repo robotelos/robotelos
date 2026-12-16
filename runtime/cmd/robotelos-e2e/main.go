@@ -82,6 +82,10 @@ baseline, a spec that does not load).`
 	}
 	telephony := &cobra.Command{
 		Use: "telephony EVIDENCE.json", Short: "Grade a native telephony lab report",
+		Long: `Grade a native telephony lab report.
+
+With --profile, grade a version 2 result file against a compatibility profile instead.
+Exit codes: 0 passed; 1 failed or incomplete, or the result could not be written; 2 wrong usage.`,
 		Args: cobra.ExactArgs(1),
 	}
 	grade := e2ecli.ConfigureTelephony(telephony.Flags(), e2ecli.Config{Name: "robotelos-e2e telephony", Codes: e2ecli.LegacyCodes})

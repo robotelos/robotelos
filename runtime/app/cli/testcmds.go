@@ -77,8 +77,10 @@ func addTestCommands(root *cobra.Command, getenv func(string) string, explicit *
 				"Exit codes: 0 passed, 1 failed, 2 usage, 3 incomplete, 4 error or UNKNOWN trial, 5 cancelled, 6 job directory in use.", e2ecli.ConfigureRun,
 		},
 		{
-			"telephony", "robotelos test telephony EVIDENCE.json", "Grade a native telephony lab report",
-			"Check decoded bidirectional audio before, during and after participation and confirmed assistant resource cleanup.", e2ecli.ConfigureTelephony,
+			"telephony", "robotelos test telephony EVIDENCE.json [--require-admission | --profile ID]", "Grade a native telephony lab report",
+			"Check decoded bidirectional audio before, during and after participation and confirmed assistant resource cleanup.\n" +
+				"With --profile, grade a version 2 result file against a compatibility profile instead.\n" +
+				"Exit codes: 0 passed, 1 failed, 2 usage, 3 incomplete, 4 error.", e2ecli.ConfigureTelephony,
 		},
 		{
 			"resume", testResumeUsage, "Continue an interrupted job",

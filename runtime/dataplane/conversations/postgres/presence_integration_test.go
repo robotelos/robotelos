@@ -9,7 +9,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -121,65 +124,112 @@ func TestEphemeralFramesAcrossTwoServersOnPostgres(t *testing.T) {
 	}
 
 	// The producer is the engine: its own role, its own pool, no protocol server.
+	busDB := openDB(t, sd.Engine, 4)
+	// The frame under test is published once, and the bus drops a batch it cannot send in two
+	// seconds. So the connection is opened here and not by that frame.
+	if err := busDB.PingContext(tctx(t)); err != nil {
+		t.Fatalf("connect the producer's bus to the database: %v", err)
+	}
 	pub := server.EphemeralPublisher{
 		Presence: NewPresence(openDB(t, sd.Engine, 4)),
-		Bus:      newTestBus(t, openDB(t, sd.Engine, 4), "", channel),
+		Bus:      newTestBus(t, busDB, "", channel),
 		Origin:   "engine",
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	// A server records its listener only after its LISTEN is confirmed. So once both
+	// listeners are in the presence, both servers can receive, and no test frame is needed
+	// to find that out.
+	deadline := time.Now().Add(30 * time.Second)
 	for {
-		on, err := pub.Listening(tctx(t), alice.Account, conv)
+		ls, err := pub.Presence.Listeners(tctx(t), alice.Account, conv)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if on {
+		if len(ls) == 2 && ls[0].Ephemeral && ls[1].Ephemeral && ls[0].ConnectionID != ls[1].ConnectionID {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the engine never saw the listeners")
+			t.Fatalf("the engine never saw one ephemeral listener per server: %+v", ls)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
 
-	text := func(f protocol.EphemeralFrame) string { p, _ := f.Progress(); return p.Text }
-	data := func(s string) []byte { b, _ := json.Marshal(protocol.ProgressData{Text: s}); return b }
-	// The LISTEN connections may still be coming up: probe until both clients hear something.
-	heard := func(sub *client.Subscription, key string) (protocol.EphemeralFrame, bool) {
-		select {
-		case f, ok := <-sub.Ephemeral():
-			return f, ok && f.Key == key
-		case <-time.After(100 * time.Millisecond):
-			return protocol.EphemeralFrame{}, false
-		}
-	}
-	for i := 0; ; i++ {
-		_ = pub.Publish(tctx(t), protocol.EphemeralFrame{ConversationID: conv, Kind: protocol.EphemeralProgress, Key: "probe", Data: data("probe")})
-		_, okA := heard(subA, "probe")
-		_, okB := heard(subB, "probe")
-		if okA && okB {
-			break
-		}
-		if i > 100 {
-			t.Fatal("the notification bus never reached both servers")
-		}
-	}
-	for len(subA.Ephemeral()) > 0 {
-		<-subA.Ephemeral()
-	}
-	for len(subB.Ephemeral()) > 0 {
-		<-subB.Ephemeral()
+	// Both clients are read from before the publish to the end, so no frame is missed.
+	readCtx, stopReading := context.WithCancel(t.Context())
+	defer stopReading()
+	readers := []*frameReader{readFrames(readCtx, "server A", subA), readFrames(readCtx, "server B", subB)}
+	bothHeard := func(keyPrefix string) bool {
+		return readers[0].heard(keyPrefix) && readers[1].heard(keyPrefix)
 	}
 
-	if err := pub.Publish(tctx(t), protocol.EphemeralFrame{ConversationID: conv, Kind: protocol.EphemeralProgress, Key: "run-1/plan", Data: data("Found a table.")}); err != nil {
-		t.Fatal(err)
-	}
-	for name, sub := range map[string]*client.Subscription{"server A": subA, "server B": subB} {
-		f, ok := heard(sub, "run-1/plan")
-		if !ok || text(f) != "Found a table." {
-			t.Fatalf("%s's client got %+v", name, f)
+	published := map[string]protocol.EphemeralFrame{}
+	publish := func(key, text string) error {
+		data, err := json.Marshal(protocol.ProgressData{Text: text})
+		if err != nil {
+			return fmt.Errorf("encode the frame data: %w", err)
 		}
-		if extra, ok := heard(sub, "run-1/plan"); ok {
-			t.Errorf("%s's client got the frame twice: %+v", name, extra)
+		f := protocol.EphemeralFrame{ConversationID: conv, Kind: protocol.EphemeralProgress, Key: key, Data: data}
+		published[key] = f
+		return pub.Publish(tctx(t), f)
+	}
+
+	// The real frame is published once and never again: a lost frame must fail the test.
+	const realKey = "run-1/plan"
+	if err := publish(realKey, "Found a table."); err != nil {
+		t.Fatalf("publish the real frame: %v", err)
+	}
+	for deadline = time.Now().Add(10 * time.Second); !bothHeard(realKey) && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	inTime := bothHeard(realKey)
+	// A second copy may come late, so keep reading for a while.
+	time.Sleep(time.Second)
+	// The end frames show that both clients could still receive up to here. One of them may
+	// be lost, so more follow, each with its own key, until both clients heard one.
+	var endErr error
+	deadline = time.Now().Add(10 * time.Second)
+	for i := 1; endErr == nil && !bothHeard("end-") && time.Now().Before(deadline); i++ {
+		endErr = publish(fmt.Sprintf("end-%d", i), "end")
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	// Stop the readers before looking at what they read, and before Unsubscribe, which
+	// closes the channels they read from.
+	stopReading()
+	for _, r := range readers {
+		<-r.done
+	}
+	if endErr != nil {
+		t.Fatalf("publish an end frame: %v", endErr)
+	}
+	if !inTime {
+		t.Errorf("the frame %s did not reach both clients within 10 s", realKey)
+	}
+	for _, r := range readers {
+		if r.closedEarly {
+			t.Errorf("%s's client: the channel of live frames closed before the test ended", r.name)
+		}
+		count := map[string]int{}
+		heardEnd := false
+		for _, f := range r.frames {
+			count[f.Key]++
+			heardEnd = heardEnd || strings.HasPrefix(f.Key, "end-")
+			want, ok := published[f.Key]
+			if !ok {
+				t.Errorf("%s's client got a frame that was never published: %+v", r.name, f)
+			} else if f.ConversationID != want.ConversationID || f.Kind != want.Kind || string(f.Data) != string(want.Data) {
+				t.Errorf("%s's client got a changed frame: %+v, published: %+v", r.name, f, want)
+			}
+		}
+		if count[realKey] == 0 {
+			t.Errorf("%s's client never got the frame %s", r.name, realKey)
+		}
+		for key, n := range count {
+			if n > 1 {
+				t.Errorf("%s's client got the frame %s %d times, want once", r.name, key, n)
+			}
+		}
+		if !heardEnd {
+			t.Errorf("%s's client heard none of the end frames", r.name)
 		}
 	}
 
@@ -197,6 +247,52 @@ func TestEphemeralFramesAcrossTwoServersOnPostgres(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
+}
+
+// frameReader collects every live frame one client gets. Read frames and closedEarly only
+// after done is closed.
+type frameReader struct {
+	name string
+	done chan struct{}
+
+	mu          sync.Mutex
+	frames      []protocol.EphemeralFrame
+	closedEarly bool
+}
+
+// readFrames reads the subscription's live frames in the background until ctx ends.
+func readFrames(ctx context.Context, name string, sub *client.Subscription) *frameReader {
+	r := &frameReader{name: name, done: make(chan struct{})}
+	go func() {
+		defer close(r.done)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case f, ok := <-sub.Ephemeral():
+				r.mu.Lock()
+				if ok {
+					r.frames = append(r.frames, f)
+				} else {
+					r.closedEarly = true
+				}
+				r.mu.Unlock()
+				if !ok {
+					return
+				}
+			}
+		}
+	}()
+	return r
+}
+
+// heard reports whether a frame whose key starts with keyPrefix has arrived.
+func (r *frameReader) heard(keyPrefix string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.frames, func(f protocol.EphemeralFrame) bool {
+		return strings.HasPrefix(f.Key, keyPrefix)
+	})
 }
 
 // busFor is a bus on the application role that is closed when the test ends.

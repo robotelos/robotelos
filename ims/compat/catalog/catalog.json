@@ -1,0 +1,775 @@
+{
+  "version": 1,
+  "sources": [
+    {"id": "ts-24-229", "document": "ETSI TS 124 229 (3GPP TS 24.229)", "version": "V19.7.0 (2026-08)", "state": "read"},
+    {"id": "rfc-3261", "document": "RFC 3261", "version": "June 2002", "state": "read"},
+    {"id": "ts-102-027-1", "document": "ETSI TS 102 027-1", "version": "V4.1.1 (2006-07)", "state": "read"},
+    {"id": "ts-102-027-2", "document": "ETSI TS 102 027-2", "version": "V4.1.1 (2006-07)", "state": "read"}
+  ],
+  "profiles": [
+    {"id": "ims-isc-as-proxy", "environments": ["standalone", "operator"]},
+    {"id": "sip-stateless-proxy", "environments": ["standalone", "operator"]}
+  ],
+  "pics": [
+    {"id": "A.77/1.1", "status": "optional", "source": "ts-102-027-1", "declared": true},
+    {"id": "A.77/1.2", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.77/1.4", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.77/3.1", "status": "optional", "source": "ts-102-027-1", "declared": true},
+    {"id": "A.77/3.2", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.77/4.1", "status": "optional", "source": "ts-102-027-1", "declared": true},
+    {"id": "A.77/4.2", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.79/4.14/sending", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.79/4.22/sending", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.81/4.14/sending", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.81/4.17/sending", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.81/4.22/sending", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.82/4.12/sending", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.82/4.14/sending", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.82/4.19/sending", "status": "optional", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.92/1", "status": "mandatory", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.92/3", "status": "mandatory", "source": "ts-102-027-1", "declared": false},
+    {"id": "A.105/1", "status": "mandatory", "source": "ts-102-027-1", "declared": false}
+  ],
+  "cases": [
+    {
+      "id": "isc-own-route-removed", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The forwarded request no longer has the entry of the Application Server at the top of Route."
+    },
+    {
+      "id": "isc-routed-by-next-route", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The request goes to the server in the Route entry that follows the entry of the Application Server."
+    },
+    {
+      "id": "isc-other-routes-kept", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "rfc-3261", "clause": "16.6 item 1", "observer": "next-hop",
+      "asserts": "If the next Route entry has the lr parameter, the entries after the entry of the Application Server arrive unchanged and in the same order."
+    },
+    {
+      "id": "isc-no-fork", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "A request with no-fork in Request-Disposition leaves the Application Server for one destination only."
+    },
+    {
+      "id": "isc-ims-body-kept", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The IMS XML body of a received request is in the forwarded request, with the same content."
+    },
+    {
+      "id": "isc-ims-body-kept-in-response", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "sender",
+      "asserts": "The IMS XML body of a received response is in the forwarded response, with the same content."
+    },
+    {
+      "id": "isc-request-orig-ioi-replaced", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The forwarded request has a type 3 orig-ioi that names the provider of the Application Server, and the received orig-ioi is gone."
+    },
+    {
+      "id": "isc-request-orig-ioi-without-received", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "A request that arrives without an orig-ioi leaves with a type 3 orig-ioi that names the provider of the Application Server."
+    },
+    {
+      "id": "isc-request-no-term-ioi", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The forwarded request has no type 3 term-ioi."
+    },
+    {
+      "id": "isc-response-orig-ioi-restored", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "sender",
+      "asserts": "A forwarded 180, 200 and 486 have the orig-ioi that came with the request, whatever orig-ioi the response had."
+    },
+    {
+      "id": "isc-response-term-ioi-own", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "sender",
+      "asserts": "A forwarded 180, 200 and 486 have a type 3 term-ioi that names the provider of the Application Server, and a received term-ioi is gone."
+    },
+    {
+      "id": "isc-response-without-received-ioi", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "sender",
+      "asserts": "If the request had no orig-ioi, a forwarded 180, 200 and 486 have none either, and still have the type 3 term-ioi of the Application Server's provider."
+    },
+    {
+      "id": "isc-charging-id-kept", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.1.2", "observer": "both",
+      "asserts": "The icid-value of an initial or standalone request is in the forwarded request and in the forwarded 180, 200 and 486."
+    },
+    {
+      "id": "isc-charging-addresses-kept", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.1.2", "observer": "next-hop",
+      "asserts": "The P-Charging-Function-Addresses of an initial or standalone request are in the forwarded request."
+    },
+    {
+      "id": "isc-fe-identifier", "profile": "ims-isc-as-proxy", "level": "optional", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "If local policy asks for it, P-Charging-Vector of the forwarded request has an fe-identifier with the address or identifier and the application identifier of the Application Server."
+    },
+    {
+      "id": "isc-logme", "profile": "ims-isc-as-proxy", "level": "optional", "source": "ts-24-229", "clause": "5.7.4", "observer": "product-log",
+      "asserts": "If local policy asks for it, the Application Server logs a request when Session-ID of the request or of its response has the logme parameter."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-002", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_002",
+      "asserts": "An INVITE with Max-Forwards 0 gets a 483."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-003", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_003",
+      "asserts": "An INVITE with an option in Proxy-Require that the proxy does not understand gets a 420, and Unsupported of the 420 lists the options that the proxy does not support."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-004", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_004",
+      "asserts": "An INVITE whose Request-URI has a maddr that the proxy is responsible for, received on the port and transport of that URI, arrives without the maddr and without a non-default port or transport parameter in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-005", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_005",
+      "asserts": "An INVITE whose first Route entry names the proxy arrives without that entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-006", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_006",
+      "asserts": "An INVITE whose Request-URI has a maddr that the proxy is not responsible for arrives at the target in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-007", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_007",
+      "asserts": "An INVITE whose Request-URI names a domain that the proxy is not responsible for arrives at the target in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-009", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_009",
+      "asserts": "An INVITE whose Request-URI names a resource that does not exist at the proxy gets a 404."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-011", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_011",
+      "asserts": "An INVITE with Max-Forwards 5 arrives with Max-Forwards 4."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-012", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_012",
+      "asserts": "An INVITE with Max-Forwards 1 arrives with Max-Forwards 0."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-013", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_013",
+      "asserts": "An INVITE without Max-Forwards arrives with a Max-Forwards header."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-014", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_014",
+      "asserts": "An INVITE without Max-Forwards arrives with Max-Forwards 70."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-015", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_015",
+      "asserts": "An INVITE whose first Route URI has no lr parameter arrives with that URI as the Request-URI, and the received Request-URI is now the last Route entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-016", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_016",
+      "asserts": "An INVITE whose first Route URI has the lr parameter arrives at the address in the first Route entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-017", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_017",
+      "asserts": "An INVITE without Route arrives at the address in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-018", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_018",
+      "asserts": "An INVITE arrives with a new first Via entry before the received ones: protocol SIP, version 2.0, the location of the proxy, and a branch that starts with z9hG4bK."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-019", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_019",
+      "asserts": "An ACK whose Request-URI has a maddr that the proxy is responsible for, received on the port and transport of that URI, arrives without the maddr and without a non-default port or transport parameter in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-020", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_020",
+      "asserts": "An ACK whose first Route entry names the proxy arrives without that entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-021", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_021",
+      "asserts": "An ACK whose Request-URI has a maddr that the proxy is not responsible for arrives at the target in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-022", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_022",
+      "asserts": "An ACK whose Request-URI names a domain that the proxy is not responsible for arrives at the target in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-023", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_023",
+      "asserts": "An ACK with Max-Forwards 5 arrives with Max-Forwards 4."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-024", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_024",
+      "asserts": "An ACK with Max-Forwards 1 arrives with Max-Forwards 0."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-025", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_025",
+      "asserts": "An ACK without Max-Forwards arrives with a Max-Forwards header."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-026", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_026",
+      "asserts": "An ACK without Max-Forwards arrives with Max-Forwards 70."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-027", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_027",
+      "asserts": "An ACK whose first Route URI has no lr parameter arrives at the address in its new Request-URI: that is the first Route URI, and the received Request-URI is now the last Route entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-029", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_029",
+      "asserts": "An ACK without Route arrives at the address in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-030", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_030",
+      "asserts": "An ACK arrives with a new first Via entry before the received ones: protocol SIP, version 2.0, the location of the proxy, and a branch that starts with z9hG4bK."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-032", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_032",
+      "asserts": "A CANCEL with Max-Forwards 0, for which the proxy has no context, gets a 483."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-033", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_033",
+      "asserts": "A CANCEL with an option in Proxy-Require that the proxy does not understand, for which the proxy has no context, gets a 420, and Unsupported of the 420 lists the options that the proxy does not support."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-034", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_034",
+      "asserts": "A CANCEL whose Request-URI has a maddr that the proxy is responsible for, received on the port and transport of that URI, for which the proxy has no context, arrives without the maddr and without a non-default port or transport parameter in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-035", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_035",
+      "asserts": "A CANCEL whose first Route entry names the proxy, for which the proxy has no context, arrives without that entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-036", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_036",
+      "asserts": "A CANCEL whose Request-URI has a maddr that the proxy is not responsible for, for which the proxy has no context, arrives at the target in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-037", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_037",
+      "asserts": "A CANCEL whose Request-URI names a domain that the proxy is not responsible for, for which the proxy has no context, arrives at the target in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-039", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_039",
+      "asserts": "A CANCEL whose Request-URI names a resource that does not exist at the proxy, for which the proxy has no context, gets a 404."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-041", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_041",
+      "asserts": "A CANCEL with Max-Forwards 5, for which the proxy has no context, arrives with Max-Forwards 4."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-042", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_042",
+      "asserts": "A CANCEL with Max-Forwards 1, for which the proxy has no context, arrives with Max-Forwards 0."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-043", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_043",
+      "asserts": "A CANCEL without Max-Forwards, for which the proxy has no context, arrives with a Max-Forwards header."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-044", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_044",
+      "asserts": "A CANCEL without Max-Forwards, for which the proxy has no context, arrives with Max-Forwards 70."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-045", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_045",
+      "asserts": "A CANCEL whose first Route URI has no lr parameter, for which the proxy has no context, arrives at the address in its new Request-URI: that is the first Route URI, and the received Request-URI is now the last Route entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-046", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_046",
+      "asserts": "A CANCEL whose first Route URI has the lr parameter, for which the proxy has no context, arrives at the address in the first Route entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-047", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_047",
+      "asserts": "A CANCEL without Route, for which the proxy has no context, arrives at the address in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-048", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_048",
+      "asserts": "A CANCEL for which the proxy has no context arrives with a new first Via entry before the received ones: protocol SIP, version 2.0, the location of the proxy, and a branch that starts with z9hG4bK."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-050", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_050",
+      "asserts": "A BYE with Max-Forwards 0 gets a 483."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-051", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_051",
+      "asserts": "A BYE with an option in Proxy-Require that the proxy does not understand gets a 420, and Unsupported of the 420 lists the options that the proxy does not support."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-052", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_052",
+      "asserts": "A BYE whose Request-URI has a maddr that the proxy is responsible for, received on the port and transport of that URI, arrives without the maddr and without a non-default port or transport parameter in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-053", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_053",
+      "asserts": "A BYE whose first Route entry names the proxy arrives without that entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-054", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_054",
+      "asserts": "A BYE whose Request-URI has a maddr that the proxy is not responsible for arrives at the target in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-055", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_055",
+      "asserts": "A BYE whose Request-URI names a domain that the proxy is not responsible for arrives at the target in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-057", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_057",
+      "asserts": "A BYE whose Request-URI names a resource that does not exist at the proxy gets a 404."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-059", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_059",
+      "asserts": "A BYE with Max-Forwards 5 arrives with Max-Forwards 4."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-060", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_060",
+      "asserts": "A BYE with Max-Forwards 1 arrives with Max-Forwards 0."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-061", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_061",
+      "asserts": "A BYE without Max-Forwards arrives with a Max-Forwards header."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-062", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_062",
+      "asserts": "A BYE without Max-Forwards arrives with Max-Forwards 70."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-063", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_063",
+      "asserts": "A BYE whose first Route URI has no lr parameter arrives at the address in its new Request-URI: that is the first Route URI, and the received Request-URI is now the last Route entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-064", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_064",
+      "asserts": "A BYE whose first Route URI has the lr parameter arrives at the address in the first Route entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-065", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_065",
+      "asserts": "A BYE without Route arrives at the address in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-v-066", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_V_066",
+      "asserts": "A BYE arrives with a new first Via entry before the received ones: protocol SIP, version 2.0, the location of the proxy, and a branch that starts with z9hG4bK."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-i-001", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_I_001",
+      "asserts": "An INVITE whose Request-URI has a parameter that is not allowed there arrives without that parameter in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-i-002", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_I_002",
+      "asserts": "An ACK whose Request-URI has a parameter that is not allowed there arrives without that parameter in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-i-003", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_I_003",
+      "asserts": "A CANCEL whose Request-URI has a parameter that is not allowed there arrives without that parameter in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rq-i-004", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.1.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_CC_PR_MP_RQ_I_004",
+      "asserts": "A BYE whose Request-URI has a parameter that is not allowed there arrives without that parameter in the Request-URI."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-001", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_001",
+      "asserts": "A 200 whose top Via entry names the proxy arrives at the address in the next Via entry, without the entry of the proxy."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-002", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "both",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_002",
+      "asserts": "A 200 whose top Via entry does not name the proxy is not forwarded to any peer."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-004", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "both",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_004",
+      "asserts": "A 200 that matches no client transaction of the proxy and has a single Via entry is not forwarded to any peer."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-005", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_005",
+      "asserts": "A 200 that matches a client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-006", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_006",
+      "asserts": "A 100 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-007", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_007",
+      "asserts": "A 180 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-008", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_008",
+      "asserts": "A 302 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-009", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_009",
+      "asserts": "A 410 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-010", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_010",
+      "asserts": "A 500 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry."
+    },
+    {
+      "id": "sip-cc-pr-mp-rs-v-011", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.1.2.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_CC_PR_MP_RS_V_011",
+      "asserts": "A 603 that matches no client transaction of the proxy arrives at the address in the next Via entry, without the top Via entry."
+    },
+    {
+      "id": "sip-cc-pr-tr-cl-v-012", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.2.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_TR_CL_V_012",
+      "asserts": "An INVITE without Proxy-Authorization gets a 407 with a Proxy-Authenticate header."
+    },
+    {
+      "id": "sip-cc-pr-tr-cl-v-013", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.2.1.1", "observer": "sender",
+      "etsi_purpose": "SIP_CC_PR_TR_CL_V_013",
+      "asserts": "An INVITE without Proxy-Authorization gets a 407 whose Proxy-Authenticate header has a proper realm and a proper nonce."
+    },
+    {
+      "id": "sip-cc-pr-tr-cl-v-014", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.3.3.2.1.1", "observer": "both",
+      "etsi_purpose": "SIP_CC_PR_TR_CL_V_014",
+      "asserts": "After a 407 to an INVITE, an INVITE with valid proxy credentials arrives."
+    },
+    {
+      "id": "sip-qc-pr-v-001", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_001",
+      "asserts": "An OPTIONS to the proxy itself, with no user part in the Request-URI, gets a 200."
+    },
+    {
+      "id": "sip-qc-pr-v-002", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "addressed-peer",
+      "etsi_purpose": "SIP_QC_PR_V_002",
+      "asserts": "An OPTIONS whose Request-URI names another user agent arrives at the target in the Request-URI."
+    },
+    {
+      "id": "sip-qc-pr-v-003", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_003",
+      "asserts": "An OPTIONS to the proxy itself, with no user part in the Request-URI, gets a 200 with the From, Call-ID, CSeq and Via of the request."
+    },
+    {
+      "id": "sip-qc-pr-v-004", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_004",
+      "asserts": "An OPTIONS to the proxy itself, with no user part in the Request-URI, and with no tag in To gets a 200 whose To has the same URI and an added tag."
+    },
+    {
+      "id": "sip-qc-pr-v-005", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_005",
+      "asserts": "An OPTIONS to the proxy itself, with no user part in the Request-URI, and with a tag in To gets a 200 whose To has the same URI and the same tag."
+    },
+    {
+      "id": "sip-qc-pr-v-006", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_006",
+      "asserts": "An OPTIONS to the proxy itself, with no user part in the Request-URI, gets a 200 with the headers Allow, Accept, Accept-Encoding, Accept-Language and Supported."
+    },
+    {
+      "id": "sip-qc-pr-v-007", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_007",
+      "asserts": "An OPTIONS to the proxy itself, with no user part in the Request-URI, and with application/sdp in Accept gets a 200 with a message body."
+    },
+    {
+      "id": "sip-qc-pr-v-008", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_008",
+      "asserts": "An OPTIONS to the proxy itself, with no user part in the Request-URI, and without an Accept header gets a 200 with a message body."
+    },
+    {
+      "id": "sip-qc-pr-v-011", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_011",
+      "asserts": "An OPTIONS to the proxy itself, with no user part in the Request-URI, and without Proxy-Authorization gets a 407 with a Proxy-Authenticate header."
+    },
+    {
+      "id": "sip-qc-pr-v-012", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_012",
+      "asserts": "An OPTIONS to the proxy itself, with no user part in the Request-URI, and without Proxy-Authorization gets a 407 whose Proxy-Authenticate header has a proper realm and a proper nonce."
+    },
+    {
+      "id": "sip-qc-pr-v-013", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.4.3.1", "observer": "sender",
+      "etsi_purpose": "SIP_QC_PR_V_013",
+      "asserts": "After a 407 to an OPTIONS to the proxy itself, with no user part in the Request-URI, an OPTIONS with valid proxy credentials gets a 200."
+    },
+    {
+      "id": "sip-mg-pr-v-001", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_001",
+      "asserts": "An INVITE with escaped characters in the SIP URI of Contact arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-002", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_002",
+      "asserts": "An INVITE with escaped delimiters in the SIP URI of Contact arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-003", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_003",
+      "asserts": "An INVITE with URI parameters that the proxy does not understand in the SIP URI of Contact arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-004", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_004",
+      "asserts": "An INVITE with a header parameter in the SIP URI of Contact arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-005", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_005",
+      "asserts": "An INVITE with the parameter method=INVITE in the SIP URI of Contact arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-006", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_006",
+      "asserts": "An INVITE with headers that the proxy does not know arrives with these headers, and their content is the same."
+    },
+    {
+      "id": "sip-mg-pr-v-007", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_007",
+      "asserts": "An INVITE whose header names mix upper and lower case arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-008", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_008",
+      "asserts": "An INVITE whose header values start after several spaces and correctly continue on further lines arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-009", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_009",
+      "asserts": "An INVITE with several Via entries in one header, separated by commas, arrives with the entry of the proxy added and the received entries in the same order."
+    },
+    {
+      "id": "sip-mg-pr-v-010", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_010",
+      "asserts": "An INVITE with several Via headers arrives with the entry of the proxy added and the received headers in the same order."
+    },
+    {
+      "id": "sip-mg-pr-v-011", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_011",
+      "asserts": "An INVITE whose Via has the name of the branch parameter in mixed upper and lower case arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-012", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "sender",
+      "etsi_purpose": "SIP_MG_PR_V_012",
+      "asserts": "After the proxy has forwarded an INVITE, a 299, a success code whose last two digits are not defined, arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-013", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "sender",
+      "etsi_purpose": "SIP_MG_PR_V_013",
+      "asserts": "After the proxy has forwarded an INVITE, a 200 with the unknown reason phrase PERFECT arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-014", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_014",
+      "asserts": "An INVITE with the short names of headers arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-015", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_015",
+      "asserts": "An INVITE that is 65,535 bytes long arrives."
+    },
+    {
+      "id": "sip-mg-pr-v-016", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.1", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_V_016",
+      "asserts": "An INVITE over TCP with several empty lines (CRLF) before the start line arrives."
+    },
+    {
+      "id": "sip-mg-pr-i-001", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_I_001",
+      "asserts": "An INVITE whose SIP version is written in lower case arrives."
+    },
+    {
+      "id": "sip-mg-pr-i-002", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_I_002",
+      "asserts": "An INVITE with a transport parameter in From and To arrives."
+    },
+    {
+      "id": "sip-mg-pr-i-003", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_I_003",
+      "asserts": "An INVITE with header parameters in the SIP URIs of From and To arrives."
+    },
+    {
+      "id": "sip-mg-pr-i-004", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_I_004",
+      "asserts": "An INVITE with the parameter method=CANCEL in the SIP URIs of From and To arrives."
+    },
+    {
+      "id": "sip-mg-pr-i-005", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "sender",
+      "etsi_purpose": "SIP_MG_PR_I_005",
+      "asserts": "An INVITE without Call-ID gets a 400."
+    },
+    {
+      "id": "sip-mg-pr-i-006", "profile": "sip-stateless-proxy", "level": "mandatory", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_I_006",
+      "asserts": "An INVITE with a Retry-After header arrives."
+    },
+    {
+      "id": "sip-mg-pr-i-007", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "sender",
+      "etsi_purpose": "SIP_MG_PR_I_007",
+      "asserts": "An INVITE over UDP whose body is shorter than its Content-Length says gets a 400."
+    },
+    {
+      "id": "sip-mg-pr-i-008", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "next-hop",
+      "etsi_purpose": "SIP_MG_PR_I_008",
+      "asserts": "An INVITE over UDP whose body is longer than its Content-Length says arrives without the extra bytes."
+    },
+    {
+      "id": "sip-mg-pr-i-009", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "both",
+      "etsi_purpose": "SIP_MG_PR_I_009",
+      "asserts": "A 200 over UDP whose body is shorter than its Content-Length says is not forwarded to any peer."
+    },
+    {
+      "id": "sip-mg-pr-i-010", "profile": "sip-stateless-proxy", "level": "recommended", "source": "ts-102-027-2", "clause": "5.5.5.2", "observer": "sender",
+      "etsi_purpose": "SIP_MG_PR_I_010",
+      "asserts": "While the client transaction of an INVITE is in the Calling state, a 200 over UDP whose body is longer than its Content-Length says arrives without the extra bytes."
+    }
+  ],
+  "excluded": [
+    {"purpose": "SIP_CC_PR_MP_RQ_V_001", "reason": "pics", "source": "ts-102-027-2", "pics": "A.79/4.14/sending"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_008", "reason": "pics", "source": "ts-102-027-2", "pics": "A.79/4.22/sending"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_010", "reason": "void", "source": "ts-102-027-2"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_028", "reason": "void", "source": "ts-102-027-2"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_031", "reason": "pics", "source": "ts-102-027-2", "pics": "A.82/4.12/sending"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_038", "reason": "pics", "source": "ts-102-027-2", "pics": "A.82/4.19/sending"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_040", "reason": "pics", "source": "ts-102-027-2", "pics": "A.82/4.14/sending"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_049", "reason": "pics", "source": "ts-102-027-2", "pics": "A.81/4.14/sending"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_056", "reason": "pics", "source": "ts-102-027-2", "pics": "A.81/4.22/sending"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_058", "reason": "pics", "source": "ts-102-027-2", "pics": "A.81/4.17/sending"},
+    {"purpose": "SIP_CC_PR_MP_RQ_V_067", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.4"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_003", "reason": "void", "source": "ts-102-027-2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_012", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_013", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_014", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_015", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_016", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_017", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_018", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_019", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_020", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_021", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_022", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_023", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_024", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_025", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_026", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_027", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_028", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_029", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_030", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_031", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_032", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_033", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_034", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_035", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_036", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_037", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_038", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_039", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_040", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_041", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_042", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_043", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_044", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_045", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_046", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_047", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_048", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_049", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_050", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_051", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_052", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_MP_RS_V_053", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_001", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_002", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_003", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_004", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_005", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_006", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_007", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_008", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_009", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_010", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_V_011", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_001", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_002", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_003", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_004", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_005", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_006", "reason": "void", "source": "ts-102-027-2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_007", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_008", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_009", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_010", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_011", "reason": "void", "source": "ts-102-027-2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_012", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_013", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_014", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_015", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_016", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_017", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_018", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_CL_TI_019", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_001", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_002", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_003", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_004", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_005", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_006", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_007", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_008", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_009", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_010", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_011", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_012", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_013", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_014", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_015", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_016", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_017", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_018", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_019", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_020", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_021", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_022", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_023", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_024", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_025", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_026", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_027", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_028", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_V_029", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_TI_001", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_TI_002", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_TI_003", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_TI_004", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_TI_005", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_TI_006", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_TI_007", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_TI_008", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.2"},
+    {"purpose": "SIP_CC_PR_TR_SE_TI_009", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
+    {"purpose": "SIP_QC_PR_V_009", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.4"},
+    {"purpose": "SIP_QC_PR_V_010", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.4"}
+  ]
+}
