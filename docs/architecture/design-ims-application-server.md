@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Nothing here is built. Facts about the code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Pull request 1, the command, is built (robotelos/robotelos#617). It is tested with unit tests and real UDP sockets, not on an IMS core. Pull request 2, the lab, is not built. Facts about the older code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
 
 ## 1. Why
 
@@ -96,17 +96,27 @@ The owner accepted both after a comparison with the public documentation of two 
 
 **Accept.** The AS accepts a packet only from the IP address of a configured core server. It looks at the IP address, not the port. An IPv4 address in IPv6 form counts as the same address. It drops any other packet before parsing it, counts it, and sends no answer. "Rejects" in the issue means this: an answer would go to a possibly forged address.
 
+**Check the text.** We send the received text on, so the core must read in it what we read. The AS drops a message from a trusted core server as malformed, counts it and sends no answer, if one of these rules is broken:
+
+- The start line and the headers end their lines with CR LF. They hold no other control character except TAB. The body is not checked.
+- A request line is exactly `METHOD SP URI SP SIP/2.0` in ASCII. The method is compared byte for byte, so `ack` is not ACK. A status line starts with `SIP/2.0 `, three digits and a space.
+- A header name is a SIP token. Names of headers, hosts and parameters are compared without regard to the case of ASCII letters only.
+- `Max-Forwards`, `Content-Length`, `Call-ID`, `CSeq`, `From` and `To` stand at most once, compact names included.
+- The first two entries of the `Via` and `Route` lists are not empty.
+
+Header values may hold UTF-8, and folded header lines are allowed. They are sent on as one line. Bytes after the body are cut. If there is a body without `Content-Length`, the header is added, and its compact name `l` is written out.
+
 **Forward a request.**
 
-1. There must be at least two `Route` entries. The first must be the AS itself, the second the core server that sent the request. Both need the scheme `sip` and the parameter `lr`, UDP or no transport, and no `maddr`. Without a port, the first means 5060 and the second the configured port of the core server. The host of the first entry must equal `ROBOTELOS_IMS_AS_HOST` and its port the port of the listener. The host of the second must equal the `name` of the core server whose IP address sent the packet, or that IP address, and its port the configured port. Host names are compared without regard to case.
+1. There must be at least two `Route` entries. The first must be the AS itself, the second the core server that sent the request. Both need the scheme `sip` and the parameter `lr`, UDP or no transport, and no `maddr`. Without a port, the first means 5060 and the second the configured port of the core server. The host of the first entry must equal `ROBOTELOS_IMS_AS_HOST` and its port the port of the listener. The host of the second must equal the `name` of the core server whose IP address sent the packet, or that IP address, and its port the configured port. Both entries must have the form `<sip:user@host:port;parameters>`, where only the host and `lr` are required. A display name, a password, a URI header (`?`), and quotes, `\` or `%` in the parameters are refused. The user part may hold letters, digits and `-_.!~*'()&=+$%`. Other characters that SIP allows there, such as `/`, `?`, `;` and `,`, are refused, and so is an empty value such as `lr=`. `transport` may stand only once, `lr` may repeat. After its `>`, the first entry may have more text, but no quotes, `\` or angle brackets. That text is removed with the entry. What follows the `>` of the second entry, and all further entries, are sent on unchecked. If that text is not a valid parameter, the core may not be able to read the header, as a test with Kamailio 5.6.3 showed.
 2. Remove the first entry. Leave the second unchanged, including the token the core uses to recognize the call.
 3. Lower `Max-Forwards` by one. Add it with 70 if it is missing. This is checked before the routes.
-4. Add a `Via` entry with the configured name and the port of the listener. Its `branch` is computed from the incoming `branch`, so a repeated message, a CANCEL and the ACK of a failed call get the same value, also after a restart.
+4. Add a `Via` entry with the configured name and the port of the listener. Its `branch` is computed from the incoming `branch`, so a repeated message, a CANCEL and the ACK of a failed call get the same value, also after a restart. An incoming `Via` entry with spaces around its host or port is dropped, although SIP allows them.
 5. Send it back to the configured address of the same core server.
 
 **Forward a response.** There must be at least two `Via` entries, and the first must carry the name and port of the AS. Remove it and send the response back to the core server that sent it. This holds for every status, also 100.
 
-**Answers of our own** (200, 483, 500, 503) go to the configured address of the core server. The tag in `To` is computed from the incoming `branch`, so a repeated request gets the same answer. An ACK never gets an answer.
+**Answers of our own** (200, 483, 500, 503) go to the configured address of the core server. The tag in `To` is computed from the incoming `branch`, so a repeated request gets the same answer. A `tag=` in quotes or inside the address is not a tag. An ACK never gets an answer. An ACK that has the branch of the request and our computed tag confirms our own answer: the AS counts it and does not send it on. If the request already had a tag in `To`, our answer keeps it, so the AS does not recognize that ACK and handles it like any other.
 
 **Status requests.** An OPTIONS request is meant for the AS itself when it has no `Route` entry except one for the AS, and its request URI has the port of the listener (5060 if absent) and one of these hosts: `ROBOTELOS_IMS_AS_HOST`, the IP address of the listener, or any IP address if the listener uses all addresses (`0.0.0.0` or `[::]`). The AS answers 200, and 503 while it is stopping. This is checked before `Max-Forwards`. Any other OPTIONS request is handled like every request. The sender check comes first, so an unknown sender gets no answer.
 
@@ -120,7 +130,7 @@ The owner accepted both after a comparison with the public documentation of two 
 | `Max-Forwards` is 0 (a loop) | 483 | The call fails, as the SIP standard requires |
 | ACK with wrong routes, or a response whose first `Via` is not the AS | none, counted | none |
 | Request without `Via`, or with a `branch` that does not start with `z9hG4bK` | none, counted | The core continues after its wait |
-| Message cannot be parsed | none, counted | The core continues after its wait |
+| Message cannot be parsed, or breaks a rule of "Check the text" | none, counted | The core continues after its wait |
 | Sending to the core fails | none, counted, because an answer would take the same way | The core repeats the message or continues after its wait |
 | AS is down | none | The core continues without us. Tested with the relay for a call by our subscriber, after about 5 seconds. What ends the wait is UNKNOWN. |
 
@@ -209,16 +219,13 @@ Each test is written first and must fail first.
 
 - The workflow builds `cmd/robotelos-ims-as` from this module and runs it in place of the relay. The relay's Go code is deleted; the SIPp files move.
 - The existing cases stay: originating, terminating, not subscribed, AS down.
-- New: an answered call with ACK and hang-up, once by the caller and once by the person called. Today's lab ends every call with "busy". The hang-up must not appear at the AS (D2).
 - New: the AS answers 500 to a call by our subscriber, and the core still connects it. The test starts the AS with a wrong `ROBOTELOS_IMS_AS_HOST`, so every route is refused.
-- New: a call to our subscriber, once with the 500 answer and once with the AS down. The test records the result, because it is not known yet (section 2).
-- New: both people are subscribers, so the AS gets the same call twice.
-- New: the caller hangs up while the phone rings (CANCEL).
-- New: the phone of the person called answers 5xx. The test records whether the core calls again (section 2).
+
+The other lab cases have their own issues (decision T5 of 2026-12-16): robotelos/robotelos#539 for answered calls, two subscribers, a cancelled call and a 5xx answer of the phone; robotelos/robotelos#540 for a call to our subscriber while the AS fails. robotelos/robotelos#587 to robotelos/robotelos#591 add the result file, the load tests and the setup time.
 
 The lab needs Linux and Docker and is not part of `make check`. It proves the profile of one open-source core, not an operator's.
 
-**Risks:** sipgo writes each message again from its parsed form, so a header it does not know could change; the first test covers this. UNKNOWN: how the pinned core treats an answered call through the AS, because the lab has never run one.
+**Risks:** the core could read a message in another way than the AS. The AS uses sipgo to parse and writes the received text itself, because sipgo changes headers when it writes. The rules under "Check the text" and for the `Route` entries refuse the ambiguous forms we know; tests and a fuzz test with a second reader cover them. No real core has read these messages yet. UNKNOWN: how the pinned core treats an answered call through the AS, because the lab has never run one.
 
 ## 8. Changes to the issue text
 

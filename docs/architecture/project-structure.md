@@ -32,6 +32,7 @@ The conversation protocol has its own version number, negotiated in `initialize`
 | `fleet/`, `fleetlink/`, `releasestore/`, `platform/` | Public packages used by the fleet agent and desktop console. Section 7. |
 | `operator/` | `AgentRuntimePool` custom resource, Kubernetes controller and projector, and fleet and operator startup. Section 7. |
 | `voice/` | Voice gateway, LiveKit transport, speech providers, simulated caller. Section 8. |
+| `ims/` | The IMS Application Server: `isc` (the SIP adapter, the only package that imports sipgo, ADR 0051) and `app` (configuration, start, stop, health, counters). |
 | `faultkit/` | Fault-injection toolkit for tests; standard library only. |
 | `otelsetup/` | Installs the OpenTelemetry SDK for a process (ADR 0006). |
 | `db/` | SQL migrations (three chains) and pgTAP tests; `db/embed.go` embeds the migrations for the CLI. Section 9. |
@@ -82,6 +83,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | `cmd/robotelos-mcp-server` | Serves the Control API to MCP clients over streamable HTTP; forwards the caller's token to the gRPC API. |
 | `cmd/robotelos-fleet-agent` | Synchronizes releases and optionally projects pool intent. |
 | `cmd/robotelos-operator` | Reconciles pool resources in Kubernetes. |
+| `cmd/robotelos-ims-as` | The IMS Application Server (logic in `ims/`): takes call setups from the IMS core, checks them and hands them back over UDP. No assistant joins a call yet, and it has not run against an IMS core yet. |
 | `runtime/cmd/robotelos-e2e` | Drives scenario specs against a deployed Robotelos over a network transport. |
 | `robotelos-eval` | Measures the interpreter against labelled cases on a live model. |
 | `mcpmock` | A small real MCP server with deterministic tools, for tests and local development. |
