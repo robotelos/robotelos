@@ -7,6 +7,10 @@ SPDX-License-Identifier: Apache-2.0
 
 > Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Nothing here is built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
+## Compatibility kit amendment — 2026-12-16
+
+[IMS AS compatibility kit](design-ims-as-compatibility-kit.md) (#620–#623) extends the existing lab producers, SDK and CLI as single grading authority. Standalone SIPp/raw Go wire cases run against the product on PRs; native media/AI contract cases use existing Asterisk fixture, real core qualification remains separate. Versioned role/capability plus environment applicability, stable test IDs, independent observations and provenance are required; missing/blocked mandatory cases never pass. Reuse #545/#546/#587/#610 and PR #487, no competing runner. Preserve robotelos-load and all existing real-core quality gates. No TITAN dependency.
+
 ## 1. Why
 
 The [IMS Application Server](design-ims-application-server.md) (AS) is on the path of every call setup of a subscriber. Before anyone relies on it, two questions need an answer from a test:
