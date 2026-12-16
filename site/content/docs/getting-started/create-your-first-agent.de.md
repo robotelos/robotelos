@@ -41,7 +41,7 @@ Ein Agent verweist auf ein **Modell** und einen **Prompt**. Hat Ihr Account noch
 Tools (MCP-Server) und Skills sind optional. Fügen Sie sie hinzu, wenn der Agent etwas bewirken soll.
 
 {{% alert title="Alles ist eine Datei" color="info" %}}
-Alles ist eine Datei, die Sie mit `robotelos apply -f` anwenden, damit Sie sie prüfen, in Git ablegen und wiederholen können: Agents, Versionen, Rollouts, Evaluierungen, Umgebungen, Modelle, Prompts, Skills und MCP-Server. Die separaten Create- und Update-Befehle dafür wurden ohne Aliase entfernt (`mcp-server update` und `mcp-server binding …` bleiben). Eine Datei benennt Dinge mit ihrem Namen: Eine Agent-Datei nennt Modell, Prompt, Persönlichkeit, Skills und Sub-Agents beim Namen, und `apply` löst jeden Namen zur aktuellen Version auf und zeigt sie an. Einen Prompt, ein Modell, einen Skill oder einen MCP-Server löschen Sie mit `robotelos delete KIND NAME`.
+Alles ist eine Datei, die Sie mit `robotelos apply -f` anwenden, damit Sie sie prüfen, in Git ablegen und wiederholen können: Agents, Versionen, Rollouts, Evaluierungen, Umgebungen, Modelle, Prompts, Skills und MCP-Server. Die separaten Create- und Update-Befehle dafür wurden ohne Aliase entfernt (`mcp-server update` und `mcp-server binding …` bleiben). Eine Datei benennt Dinge mit ihrem Namen: Eine Agent-Datei nennt Modell, Prompt, Persönlichkeit, Skills und Sub-Agents beim Namen, und `apply` löst jeden Namen zur aktuellen Version auf und zeigt sie an. Einen Prompt, ein Modell, einen Skill, einen MCP-Server oder einen Agent löschen Sie mit `robotelos delete KIND NAME`.
 {{% /alert %}}
 
 ## Weg 1: die Web-Console {#way-1-the-web-console}
