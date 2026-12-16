@@ -30,12 +30,16 @@
 // of each peer and reads up to it. A server that handles messages at the same time would need another method.
 //
 // A message that comes even later is read in the next exchange, where it is an error, because it does not belong there.
-// One closing exchange after the last case does this for the last message.
+// One closing exchange after the last case does this for the last message. A copy of the last message that arrives after
+// the closing exchange is not seen.
 //
 // The suite has two limits for other servers. It reports two things as wrong that SIP allows:
 //
 //   - an answer with ;received= added to the Via entry is reported as an answer with a changed Via
 //   - a message without Content-Length is reported as an error of the test
+//
+// It also passes two wrong servers: one that accepts an answer with its own Via entry in second place, and one that takes
+// its own host without a port for its own entry. The tests of ims/isc cover both for this product.
 //
 // The rules for the Via entry that a server adds to a request are other cases of the catalog. They are not judged here.
 //

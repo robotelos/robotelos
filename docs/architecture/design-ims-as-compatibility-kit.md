@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the compatibility kit for the IMS Application Server
 
-> Status: TARGET | 2026-12-16 | Built: the grader with run format version 2 (robotelos/robotelos#630). No case has run yet. The owner approved the direction on 2026-12-16 ([Epic #449](https://github.com/robotelos/robotelos/issues/449), robotelos/robotelos#618 to robotelos/robotelos#623). The clauses in section 3 were read in the cited versions. The rest of the catalog still has to be mapped.
+> Status: TARGET | 2026-12-16 | Built: the grader with run format version 2 (robotelos/robotelos#630), and the first 16 cases of the catalog as tests against the finished program (`ims/compat`, part of robotelos/robotelos#621). They do not write a graded run yet, so no profile has a result. The owner approved the direction on 2026-12-16 ([Epic #449](https://github.com/robotelos/robotelos/issues/449), robotelos/robotelos#618 to robotelos/robotelos#623). The clauses in section 3 were read in the cited versions. The rest of the catalog still has to be mapped.
 
 ## Distributed controller recovery profile refinement
 
@@ -98,7 +98,7 @@ A purpose that binds us and is not met is a deviation (below).
 
 ### Known deviations of the product
 
-Found on 2026-12-16 by comparing the code with the text of the standards. The tests still have to show each one. The list is not complete: robotelos/robotelos#620 checks every purpose and adds what is missing.
+Found on 2026-12-16 by comparing the code with the text of the standards. A test has shown four of them: `SIP_CC_PR_MP_RQ_V_002`, `_005`, `_006` and `SIP_CC_PR_MP_RS_V_001`. They are the `deviations` in `ims/compat/catalog/catalog.json`, and each test fails when the product behaves in any other way. For the others a test is still missing. The list is not complete: robotelos/robotelos#620 checks every purpose and adds what is missing.
 
 | Rule | What the AS does | Tracked in |
 | --- | --- | --- |
@@ -107,6 +107,7 @@ Found on 2026-12-16 by comparing the code with the text of the standards. The te
 | RFC 3261 18.2.1: add `received` to the top `Via` when its host is a name or another address than the sender (MUST) | does not add it | robotelos/robotelos#621 |
 | RFC 3261 16.3 item 1: answer a malformed request with an error; leave other malformed headers alone | drops it without an answer, on purpose: a second reader could understand it differently | decision needed in robotelos/robotelos#620 |
 | RFC 3261 16.5 and 16.6: forward by the request address when there is no `Route`, and to a strict router (MUST), for example `SIP_CC_PR_MP_RQ_V_007`, `_015` and `_017` | answers 500, and drops an ACK without an answer, on purpose: it sends only to the core that asked (decision D4) | decision needed in robotelos/robotelos#620 |
+| RFC 3261 16.3 item 3 and 18.2.2: send the 483 for a request with `Max-Forwards` 0 to the sender (MUST), `SIP_CC_PR_MP_RQ_V_002` | sends its own answers to the configured address of the core server (decision D4) | decision needed in robotelos/robotelos#620 |
 | RFC 3261 16.11: forward a response to the location in the next `Via` (MUST), `SIP_CC_PR_MP_RS_V_001` | sends it to the configured address of the core server that sent the response (decision D4) | decision needed in robotelos/robotelos#620 |
 | RFC 3261 16.4 and 16.6 item 2: remove our own `maddr` and parameters that are not allowed from the request address (MUST), `SIP_CC_PR_MP_RQ_V_004`, `_019`, `_034`, `_052` and `SIP_CC_PR_MP_RQ_I_001` to `_004` | passes the address on unchanged if the routes are right, otherwise as in the row on 16.5 | decision needed in robotelos/robotelos#620 |
 | RFC 3261 16.5: answer 404 for a resource of this proxy that does not exist (MUST), `SIP_CC_PR_MP_RQ_V_009`, `_039`, `_057` | does not check this. It answers 500 if the routes are missing or wrong, and passes the request on if they are right. An OPTIONS to its own address gets 200, or 503 while stopping, whatever the user part is | decision needed in robotelos/robotelos#620 |
