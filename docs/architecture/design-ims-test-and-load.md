@@ -5,14 +5,13 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: end-to-end and load tests for the IMS Application Server
 
-## State and recovery verification refinement
-
-Separate stateless AS replica failover from stateful controller/voice recovery and shared-media/DB fault envelopes. Use existing #606 fault suite and #622 contract tests; two controller replicas, deterministic concurrent claims, delayed provider effects, stale epochs, event replay, independent expiry of authorization/ownership, DB/control partitions and restart sweep. Verify actual media and provider inventory, not just durable writes. Report safe detachment and fresh authorized reattachment, not seamless speech migration. Test no per-call DB/model dependency in ordinary setup and no per-packet DB operation; measure active-session capacity, ownership renewal/reconciliation overhead, jitter/loss and separate control/media/AI timing. Existing robotelos-load, TCK and grader remain common entry points. See #533/#534/#601/#614/#622.
-
-
 > Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Nothing here is built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
 The [compatibility kit](design-ims-as-compatibility-kit.md) owns the list of cases, the profiles and the evidence format. This document describes the cases on the real core and the load tests.
+
+## State and recovery verification refinement
+
+Separate stateless AS replica failover from stateful controller/voice recovery and shared-media/DB fault envelopes. Use existing robotelos/robotelos#606 fault suite and robotelos/robotelos#622 contract tests; two controller replicas, deterministic concurrent claims, delayed provider effects, stale epochs, event replay, independent expiry of authorization/ownership, DB/control partitions and restart sweep. Verify actual media and provider inventory, not just durable writes. Report safe detachment and fresh authorized reattachment, not seamless speech migration. Test no per-call DB/model dependency in ordinary setup and no per-packet DB operation; measure active-session capacity, ownership renewal/reconciliation overhead, jitter/loss and separate control/media/AI timing. Existing robotelos-load, TCK and grader remain common entry points. See robotelos/robotelos#533, robotelos/robotelos#534, robotelos/robotelos#601, robotelos/robotelos#614 and robotelos/robotelos#622.
 
 ## RTPengine fixture refinement — 2026-12-16
 
