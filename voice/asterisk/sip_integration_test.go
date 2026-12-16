@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/voice/mediatest"
 )
 
 // labDialog is a loopback-only SIP test endpoint for the workflow's PJSIP
@@ -70,15 +72,14 @@ func dialLab(t *testing.T, ctx context.Context, endpoint netip.AddrPort, extensi
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream, cancel := context.WithCancel(ctx)
+	party := mediatest.Start(ctx, media, peer, hz, ssrc, media)
 	t.Cleanup(func() {
-		cancel()
+		party.Stop()
 		if err := d.send("BYE", 2, ""); err != nil {
 			t.Errorf("end SIP dialog: %v", err)
 		}
 	})
-	go sendMarker(stream, media, peer, hz, ssrc)
-	return markerEndpoint{UDPConn: media, cancel: cancel}
+	return markerEndpoint{Endpoint: party}
 }
 
 func (d labDialog) send(method string, seq int, body string) error {

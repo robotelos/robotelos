@@ -9,6 +9,7 @@ on:
       - 'voice/asterisk/**'
       - 'voice/rtp/**'
       - 'voice/gateway/**'
+      - 'voice/mediatest/**'
       - 'voice/*.go'
       - 'voice/participation/**'
       - 'protocol/protocoltest/telephony/**'
