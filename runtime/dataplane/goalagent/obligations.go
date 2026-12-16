@@ -471,7 +471,7 @@ func (a *Agent) reopener(ctx context.Context, account string, last protocol.Even
 			if f.ID != o.ID {
 				continue
 			}
-			if len(f.Responders) > 0 && !slices.Contains(f.Responders, last.Sender) {
+			if !slices.Contains(f.Responders, last.Sender) { // a question that names no one is nobody's
 				return nil, keptOf{}, nil, nil
 			}
 			var out []map[string]any

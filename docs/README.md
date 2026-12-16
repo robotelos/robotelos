@@ -146,7 +146,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [planner-design.md](architecture/planner-design.md) | TARGET | Planner prompt, proposal contract, repair loop (work items 1 to 5 built; section 3 superseded) |
 | [design-date-fields-prompt.md](architecture/design-date-fields-prompt.md) | TARGET | New date instructions of the message interpreter (built in a branch, not merged; speed mark failed and accepted; live check done 2026-12-01) |
 | [design-partial-answers.md](architecture/design-partial-answers.md) | TARGET | The engine keeps the valid part of an answer to a question with several fields; both orders book live with qwen3:8b (3 of 3 and 2 of 2 runs) |
-| [design-delete-rollout.md](architecture/design-delete-rollout.md) | PROPOSED; explicit revoke (issue #62) built, delete not built | Stop and delete the rollout of an agent in one environment: `spec.revoked`, `revoke rollout`, then delete |
+| [design-delete-rollout.md](architecture/design-delete-rollout.md) | TARGET; revoke built (#62, PR #89); delete decided 2026-12-15 (#63); live kind check ran 2026-12-15 with partial answers; delete not built, waits for the build-design decisions | Stop and delete the rollout of an agent in one environment: `spec.revoked`, `revoke rollout`, then delete |
 | [design-released-agents-answer-chat.md](architecture/design-released-agents-answer-chat.md) | BUILT on `feat/released-agents-chat`; verified once on a local kind install | A released agent answers chat: the gateway admits the conversation to the serving release and a single model call answers with its instructions |
 | [conversation-model.md](architecture/conversation-model.md) | TARGET | Listener, workers and narrator; model-written replies, progress, interrupt and cancel |
 | [conversation-model-plan.md](architecture/conversation-model-plan.md) | PLAN | Slices and test architecture of the conversation model; slice 0 built |
@@ -209,6 +209,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
 | [ims-assistant-implementation-plan.md](architecture/ims-assistant-implementation-plan.md) | PROPOSED | Native SIP lab, IMS profile, multi-core evidence and operational verification for the personal assistant |
 | [ims-signaling-reuse-study.md](architecture/ims-signaling-reuse-study.md) | PROPOSED | Pinned Go signaling candidates, IMS profile, ownership and interoperability proof |
+| [design-ims-application-server.md](architecture/design-ims-application-server.md) | PROPOSED | The IMS Application Server as a command of the product: pass call setups on, trust to the core, failure behavior and tests (issue #542) |
+| [design-ims-test-and-load.md](architecture/design-ims-test-and-load.md) | PROPOSED | End-to-end and load tests for the IMS Application Server: lab cases with a graded result file, SIP scenarios in `robotelos-load`, decisions T1 to T5 |
 | [ims-provider-independence-review.md](architecture/ims-provider-independence-review.md) | PROPOSED | Source inspection and independent qualification gates for IMS, signaling, conference control and transport |
 | [voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | PLAN | Continuous quality tests over WebRTC; Q0 to Q3 built |
 | [voice-livekit-integration.md](architecture/voice-livekit-integration.md) | PROPOSED | LiveKit review and slices L1 to L5 |
@@ -221,7 +223,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47); F6 (issue 46) and points 1 to 3 (issue 47) IMPLEMENTED | Order and handover of fallback choices |
 | [design-reminder-day-then-time.md](architecture/design-reminder-day-then-time.md) | DRAFT (issue 43); engine slice IMPLEMENTED 2026-12-11 | Day and time of one local-date-time field given in two messages |
 | [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42); the answer side (issue 42) IMPLEMENTED | A time is taken without asking only if the person's words show it |
-| [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
+| [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49; section 4 step one IMPLEMENTED, step two not built) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
 | [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
 | [design-superseding-capabilities.md](architecture/design-superseding-capabilities.md) | DRAFT (issue 56) | A capability that supersedes another releases the idempotency key of an identical later step; nothing built |
 | [design-cancel-with-approval.md](architecture/design-cancel-with-approval.md) | DRAFT (issue 300) | Offering a cancel to the agent with the person's yes: approval text, booking check, rollover lineage, open gaps; nothing built |
@@ -269,6 +271,7 @@ Start at the `README.md` of the folder (first row); it says what each document i
 | [DESIGN-TYPED-DATE-ANSWERS.md](architecture/robotelos-agent/DESIGN-TYPED-DATE-ANSWERS.md) | TARGET |
 | [DIAGNOSIS-OLDER-SPECS-2026-11-26.md](architecture/robotelos-agent/DIAGNOSIS-OLDER-SPECS-2026-11-26.md) | PLAN |
 | [NOTE-OPEN-QUESTION-CASES.md](architecture/robotelos-agent/NOTE-OPEN-QUESTION-CASES.md) | MEASUREMENT |
+| [NOTE-LONG-PLANS-MEASURED.md](architecture/robotelos-agent/NOTE-LONG-PLANS-MEASURED.md) | MEASUREMENT |
 | [ROBOTELOS-AGENT-IMPLEMENTATION-PLAN.md](architecture/robotelos-agent/ROBOTELOS-AGENT-IMPLEMENTATION-PLAN.md) | PLAN |
 | [ROBOTELOS-AGENT-TASKS.md](architecture/robotelos-agent/ROBOTELOS-AGENT-TASKS.md) | PLAN |
 | [ROBOTELOS-AGENT-E2E-SCENARIOS.md](architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md) | TARGET |

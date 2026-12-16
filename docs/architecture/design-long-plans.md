@@ -1,6 +1,6 @@
 # Design: measuring plans of four to six steps
 
-> Status: DRAFT for agreement | 2026-12-03 | A measurement design. Nothing is built or run. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read. What is "expected to break" is a prediction from the code and from earlier numbers, to be confirmed by the red tests.
+> Status: DRAFT for agreement | 2026-12-03 | A measurement design. Its red tests are built (issue 37 and 48), M1 and M2 were run on 2026-12-14: [NOTE-LONG-PLANS-MEASURED.md](robotelos-agent/NOTE-LONG-PLANS-MEASURED.md). Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read. What is "expected to break" is a prediction from the code and from earlier numbers, to be confirmed by the red tests.
 
 ## 1. Why
 

@@ -149,6 +149,8 @@ irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1 
 & ([scriptblock]::Create((irm https://github.com/robotelos/robotelos/releases/latest/download/install.ps1))) -Version 0.1.0-rc.1
 ```
 
+To install the developer tools too, add `--tools` (`sh -s -- --tools`) or `-Tools` (the scriptblock form above with `-Tools`). The installer then puts three programs in the directory: `robotelos`, `robotelos-chat` (terminal chat client) and `robotelos-mcpmock` (mock MCP server), `.exe` on Windows, from the CLI archive and `robotelos-tools_<version>_<os>_<arch>`. With the option `cosign` is required: without it the installer stops before it downloads or writes anything. It checks both archives (checksum, signature, every entry) before it changes the directory, and puts the previous files back if replacing or checking any of the three fails. This works from the first published release on; a release without a tools archive is refused with an error that names its version. Without the option nothing changes: only `robotelos` is installed.
+
 The load test tool `robotelos-load` is a developer tool. It is not installed by the installers. Download `robotelos-load_<version>_<os>_<arch>` (tar.gz, zip for Windows) from the release page and check it against `checksums.txt` as above.
 
 The installers put `robotelos` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDATA%\robotelos\bin` (Windows). They need no `sudo` and edit no shell profile, so add that directory to your `PATH` if it is not there.
@@ -156,7 +158,7 @@ The installers put `robotelos` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDAT
 What the installer verifies:
 
 - **sha256, always.** It compares the archive with its entry in `checksums.txt` and installs nothing on a mismatch.
-- **The signature, when `cosign` is installed.** It runs `cosign verify-blob` on `checksums.txt` with the release's signature bundle and fails the install if that check fails. Without `cosign` it prints a warning that the signature was skipped and continues; the checksum is still enforced.
+- **The signature, when `cosign` is installed.** It runs `cosign verify-blob` on `checksums.txt` with the release's signature bundle and fails the install if that check fails. Without `cosign` it prints a warning that the signature was skipped and continues; the checksum is still enforced. With `--tools` / `-Tools` the signature check is required.
 
 The installer does not verify itself. Running `curl | sh` trusts what the download returns, over HTTPS. To check first, download the installer, the checksums and the signature, verify them, and only then run it:
 

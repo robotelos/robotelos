@@ -7,7 +7,7 @@ answers from a fixture file. Issue robotelos/robotelos#528.
 
 It is **test tooling, not a production MCP server**. It has no database mode: that stays in the test build
 `runtime/cmd/mcpmock`, which is never released (a test in `internal/architecture` checks that the released binary links
-no database code). It is released (issue 529, see "Download" below); the installers do not install it yet (issue 530).
+no database code). It is released (issue 529, see "Download" below); the installers install it with `--tools` (`-Tools` on Windows; issue 530), see "Download".
 
 Code: `cmd/robotelos-mcpmock` (main), `runtime/app/mcpmock` (configuration, authentication, fixture file),
 `runtime/internal/mcpmock` (the server).
@@ -17,7 +17,8 @@ Code: `cmd/robotelos-mcpmock` (main), `runtime/app/mcpmock` (configuration, auth
 - **Archive:** every release and snapshot pre-release on GitHub is configured to carry `robotelos-tools_<version>_<os>_<arch>`
   (`.tar.gz`, `.zip` on Windows; linux, darwin and windows on amd64 and arm64). It holds `robotelos-mcpmock`,
   `robotelos-chat`, `LICENSE` and the third-party license texts. Check it against the signed `checksums.txt` of the
-  release as `MAINTAINERS.md` describes for the other archives.
+  release as `MAINTAINERS.md` describes for the other archives, or install it with the CLI installer's `--tools`
+  (`-Tools`), which requires cosign and verifies the archive itself (README, "Install the CLI").
 - **Image:** `ghcr.io/robotelos/robotelos-mcpmock:<version>` (linux/amd64 and linux/arm64; snapshots also at `:main`).
   The image sets no environment, so its default address `127.0.0.1:3030` is the loopback of the container: to reach it
   from outside, set `ROBOTELOS_MCPMOCK_ADDR=0.0.0.0:3030` and an authentication mode with its credential file and TLS

@@ -99,6 +99,11 @@ func (r *Router) Route(ctx context.Context, accountID, agentID, environment stri
 			active.Candidate = nil
 		}
 	}
+	if active.RevisionError != nil && r.Logger != nil {
+		// The error says which check failed; it carries no content of the document.
+		r.Logger.WarnContext(ctx, "serving the release without an effective revision: its stored document does not hold",
+			"account_id", accountID, "agent_id", agentID, "environment", environment, "error", active.RevisionError)
+	}
 	if active.CandidateError != nil && r.Logger != nil {
 		r.Logger.WarnContext(ctx, "serving the stable release: the candidate does not verify",
 			"account_id", accountID, "agent_id", agentID, "environment", environment, "error", active.CandidateError)

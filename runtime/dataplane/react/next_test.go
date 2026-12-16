@@ -12,7 +12,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
 
-var spec = Spec{AgentID: "agent-1", ReleaseDigest: "sha256:r", MaxSteps: 10, Tools: []Tool{{
+var spec = Spec{AgentID: "agent-1", ReleaseDigest: "sha256:r", EffectiveRevision: "sha256:rev", MaxSteps: 10, Tools: []Tool{{
 	ServerID: "srv-1", ServerVersionID: "srv-v1", Server: "calc", Name: "add",
 	ToolVersionID: "tool-v1", ReadOnly: true, TimeoutMS: 60000,
 }}}
@@ -40,7 +40,7 @@ func requests(calls ...string) string {
 func invoke(key, callID string) steps.Invoke {
 	return steps.Invoke{Key: key, Tool: steps.ToolKindMCP, ReadOnly: true, Input: json.RawMessage(
 		`{"tool":{"kind":"mcp","server_id":"srv-1","server_version_id":"srv-v1","server":"calc","name":"add","tool_version_id":"tool-v1"},` +
-			`"read_only":true,"timeout_ms":60000,"agent_id":"agent-1","release_digest":"sha256:r","arguments":{"a":2,"b":3},"call_id":"` + callID + `"}`)}
+			`"read_only":true,"timeout_ms":60000,"agent_id":"agent-1","release_digest":"sha256:r","arguments":{"a":2,"b":3},"call_id":"` + callID + `","effective_revision":"sha256:rev"}`)}
 }
 
 func check(t *testing.T, ops []steps.Op, want steps.Request) {
@@ -170,7 +170,8 @@ func TestTheFrozenPinsAreCopiedIntoTheInput(t *testing.T) {
 		Server: pins.Server, Name: pins.Name, ToolVersionID: pins.ToolVersionID,
 	}
 	if in.Tool != want || in.ReadOnly != pins.ReadOnly || in.TimeoutMS != pins.TimeoutMS ||
-		in.AgentID != spec.AgentID || in.ReleaseDigest != spec.ReleaseDigest || in.CallID != "c1" {
+		in.AgentID != spec.AgentID || in.ReleaseDigest != spec.ReleaseDigest || in.CallID != "c1" ||
+		in.EffectiveRevision != spec.EffectiveRevision {
 		t.Errorf("input = %+v, want the pins of %+v", in, pins)
 	}
 }

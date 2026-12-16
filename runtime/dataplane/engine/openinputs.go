@@ -37,7 +37,8 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 	ttl := e.inputTTL()
 	request := taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)
 	// Only the principal that started the run may answer, as for an approval: the run goes on under that principal's
-	// authority, and an answer must not steer what is done with it. A run without a principal has no one to name.
+	// authority, and an answer must not steer what is done with it. A run without a principal has no one to name, and its question is
+	// answered by nobody (ADR 0050, decision 7).
 	responders := respondersOf(st.Request.Origin.Subject)
 	for _, step := range steps {
 		for i, a := range byStep[step] {

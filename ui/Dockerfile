@@ -4,7 +4,7 @@
 # The web UI as one image. Build from the repository root:
 #   docker build -f ui/Dockerfile -t robotelos-ui:dev .
 # The API address and the public origin are read at start (ROBOTELOS_WEB_API_URL, ROBOTELOS_WEB_ORIGIN).
-FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 RUN corepack enable
 WORKDIR /src
 COPY . .

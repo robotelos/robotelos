@@ -68,12 +68,15 @@ func (p *Provider) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, 
 		return nil, errors.New("mcptools: the call has no agent")
 	case in.ReleaseDigest == "":
 		return nil, errors.New("mcptools: the call has no release")
+	case in.EffectiveRevision == "":
+		// Written by react from the conversation's pin; a call without it may reach no server (ADR 0049).
+		return nil, errors.New("mcptools: the call has no effective revision")
 	}
 	arguments, err := decodeArguments(in.Arguments)
 	if err != nil {
 		return nil, err
 	}
-	key := mcpconn.Key{AccountID: c.AccountID, AgentID: in.AgentID, Environment: p.environment, ReleaseDigest: in.ReleaseDigest, ServerID: in.Tool.ServerID}
+	key := mcpconn.Key{AccountID: c.AccountID, AgentID: in.AgentID, Environment: p.environment, ReleaseDigest: in.ReleaseDigest, ServerID: in.Tool.ServerID, EffectiveRevision: in.EffectiveRevision}
 
 	ctx, span := startSpan(ctx, p.providers, in.Tool.Kind, in.Tool.Name)
 	result, err := p.runner.CallTool(ctx, key, in.Tool.Name, arguments, wireKey(c.AccountID, c.IdempotencyKey))

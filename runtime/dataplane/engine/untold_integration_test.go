@@ -55,8 +55,8 @@ func (r *untoldRig) questionOfRound(id, step, status string, round int) {
 		payload = `{"ask":[{"step":"s","capability":"shop.order","field":"x","reason":"MISSING"}],"round":` + strconv.Itoa(round) + `}`
 	}
 	r.exec(`
-		INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, status, request, payload, asked, expires_at, task_key, version)
-		VALUES ($1, 'acct_1', 'conv_stale', $2, 'INPUT', $3, 'order it', $5, 1, now() + interval '10 minutes', $4, 1)`,
+		INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, status, request, payload, asked, expires_at, task_key, version, responders)
+		VALUES ($1, 'acct_1', 'conv_stale', $2, 'INPUT', $3, 'order it', $5, 1, now() + interval '10 minutes', $4, 1, '{par_alice}')`,
 		id, r.runID, status, step, payload)
 }
 
@@ -357,7 +357,7 @@ func TestAQuestionThatClosesIsNoLongerUntold(t *testing.T) {
 		r := newUntoldRig(t)
 		r.question("w_a", "a", "OPEN")
 		r.exec(`UPDATE robotelos_engine_waits SET untold_since = now() WHERE run_id = $1`, r.runID)
-		if err := CancelWait(r.ctx, r.app, "acct_1", "conv_stale", "w_a", ""); err != nil {
+		if err := CancelWait(r.ctx, r.app, "acct_1", "conv_stale", "w_a", "par_alice"); err != nil {
 			t.Fatal(err)
 		}
 		if got := r.str(`SELECT status || ':' || (untold_since IS NOT NULL)::text FROM robotelos_engine_waits WHERE run_id = $1`); got != "CANCELLED:false" {

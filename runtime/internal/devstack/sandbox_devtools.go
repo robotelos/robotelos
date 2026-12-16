@@ -25,6 +25,12 @@ func startSandbox(addr string) (url string, stop func(), err error) {
 	if addr == "off" {
 		return "", func() {}, nil
 	}
+	// A measurement can make the sandbox refuse a booking by what it books (docs/architecture/design-long-plans.md, M2); unset, it
+	// refuses none. Only this build reads the setting.
+	rules, err := sandbox.ParseRefusals(lookupEnv("ROBOTELOS_SANDBOX_REFUSE"))
+	if err != nil {
+		return "", nil, fmt.Errorf("ROBOTELOS_SANDBOX_REFUSE: %w", err)
+	}
 	loop, err := netaddr.IsLoopback(addr)
 	if err != nil {
 		return "", nil, fmt.Errorf("the sandbox address %q: %w", addr, err)
@@ -36,7 +42,7 @@ func startSandbox(addr string) (url string, stop func(), err error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("the sandbox cannot listen on %s: %w", addr, err)
 	}
-	srv := &http.Server{Handler: sandbox.NewServer(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: sandbox.NewServerRefusing(rules), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	return "http://" + ln.Addr().String(), func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

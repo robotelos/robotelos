@@ -77,9 +77,13 @@ This was not an equal comparison:
 - Forked calls before anyone has answered (early forks).
 - A hang-up by the person who was called. The lab tested a hang-up by the caller.
 
+## Use in the Application Server
+
+The Application Server (robotelos/robotelos#542) passes calls on without memory (designed, not built or tested), as the owner accepted on 2026-12-16 ([design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)). It uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport, transactions and dialogs stay unused there, so the cleanup for late answers and forked calls is not needed in that component.
+
 ## Consequences
 
-- Robotelos does not write its own SIP parsing, transport, transactions and timers.
+- Robotelos does not write its own SIP parsing, transport, transactions and timers. Exception: the Application Server reads and writes its UDP socket itself.
 - Robotelos must write and test the cleanup for late answers and forked calls.
 - The SIP adapter must handle the `No ACK received` error when a hang-up arrives before the ACK, and still end both call legs.
 - sipgo depends mostly on one person. The exact pin and the single import point limit the cost of a change or a replacement.

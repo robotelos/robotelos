@@ -123,7 +123,10 @@ type PlannerRun struct {
 	// AlternativesFirst are, for every set of the plan (also the plan behind a question of its labels), the values of the first branch in
 	// the fields whose values differ between the branches. The grader of the sets reads them for a case with PlannerWant.AlternativesFirst.
 	AlternativesFirst []map[string]any `json:"alternatives_first,omitempty"`
-	admitErr          string
+	// PlanSteps is how many steps the plan of PlanSeen had, branches of sets included. Capabilities
+	// lists each capability once, so two taxis look like one there. No grader reads it.
+	PlanSteps int `json:"plan_steps,omitempty"`
+	admitErr  string
 }
 
 // PlannerCaseResult is every run of one case.
@@ -568,7 +571,7 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			run.Feedback = addCodes(run.Feedback, d.Feedback)
 			continue
 		case taskplanner.DecidePlan:
-			run.Got, run.PlanSeen = taskplanner.StatusPlan, true
+			run.Got, run.PlanSeen, run.PlanSteps = taskplanner.StatusPlan, true, len(d.Proposal.Steps)
 			run.Provenance = sourcesOf(raw)
 			step := d.Proposal.Steps[0]
 			run.Capability, run.Input = step.Capability, step.Input
@@ -591,7 +594,7 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			// Only the slot question of the planner's judge keeps the plan (taskplanner.judge); the other
 			// questions carry none, and ClassifyFallback counts them as other.
 			if len(d.Proposal.Steps) > 0 {
-				run.PlanSeen = true
+				run.PlanSeen, run.PlanSteps = true, len(d.Proposal.Steps)
 				_, _, run.PlanAlternatives = shapeOf(d.Proposal, kept...)
 				run.AlternativesFirst = firstValues(d.Proposal)
 			}

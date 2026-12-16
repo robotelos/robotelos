@@ -27,7 +27,7 @@ import (
 // reactAgent is a release that runs react, with the given tools.
 func reactAgent(tools ...react.Tool) engine.Agent {
 	return engine.Agent{
-		Digest: "sha256:rel", Strategy: steps.StrategyReact,
+		Digest: "sha256:rel", Strategy: steps.StrategyReact, EffectiveRevision: reactRevision,
 		React: &react.Spec{AgentID: "concierge", ReleaseDigest: "sha256:rel", MaxSteps: 10, Tools: tools},
 	}
 }
@@ -63,7 +63,7 @@ func (w *world) reactEngine(owner string, hooks engine.Hooks, sm engine.StepMode
 }
 
 // submitReact starts a conversation with the concierge and submits a react run for text in it,
-// as the gateway will.
+// as the gateway will, as alice: a run without a starter could not be stopped by anyone (ADR 0050, decision 3).
 func (w *world) submitReact(text string) (runID, convID string) {
 	w.t.Helper()
 	conv, err := w.client.Start(w.ctx, "concierge", "Chat")
@@ -72,7 +72,7 @@ func (w *world) submitReact(text string) (runID, convID string) {
 	}
 	runID, _, err = engine.Submit(w.ctx, w.appDB(), engine.Request{
 		AccountID: alice.Account, ConversationID: conv.ID(), TriggerEventID: conv.ID() + "/1",
-		AgentID: "concierge", Text: text, Strategy: steps.StrategyReact,
+		AgentID: "concierge", Text: text, Strategy: steps.StrategyReact, Origin: engine.Origin{Subject: alice.ID},
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -194,7 +194,7 @@ func (w *world) mcpMockServing(handler http.Handler, count func(tool string) int
 	for _, option := range options {
 		option(&limits, server)
 	}
-	key := mcpconn.Key{AccountID: alice.Account, AgentID: "concierge", Environment: "test", ReleaseDigest: "sha256:rel", ServerID: mcpServerID}
+	key := mcpconn.Key{AccountID: alice.Account, AgentID: "concierge", Environment: "test", ReleaseDigest: "sha256:rel", ServerID: mcpServerID, EffectiveRevision: reactRevision}
 	connections := mcpconn.Static{key: {URL: server.URL + "/mcp", Transport: mcpclient.TransportStreamableHTTP}}
 	p, err := mcptools.NewProvider(mcpconn.NewRunner(connections, mcpclient.New(policy, limits)), "test", w.telemetry)
 	if err != nil {

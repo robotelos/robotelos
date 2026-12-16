@@ -22,6 +22,8 @@ var refusalText = map[string]string{
 	steps.ReasonNotAllowed: "this tool may not be used by this account",
 	// The final step of a run offers no tools. The run pauses afterwards, so this text is stored but no model reads it.
 	steps.ReasonNoToolsInFinalStep: "no tools are available in this final step; answer in text",
+	// A conversation pinned without an effective revision may not reach any MCP server. The text names no server.
+	steps.ReasonNoRevision: "tools are not available in this conversation",
 }
 
 // neverSent says whether an Operation is a tool call that was settled without being sent: it failed
