@@ -74,7 +74,7 @@ Added 2026-12-16 with robotelos/robotelos#542, the IMS Application Server.
 - **Read by Kamailio.** On 2026-12-16 a reviewer gave 20 requests that the Application Server had sent on to Kamailio 5.6.3 in a container, with only its parser and routing, not an IMS core. It read the right next address in all 20. Of 1,430 randomly changed messages, 23 were read differently. In the 15 of them that were looked at, Kamailio could not read the `Route` header, and none named a foreign host. The test is not in the repository.
 - **Modules.** `go.mod` got sipgo v1.7.5, `gobwas/ws` v1.5.0 and `gobwas/httphead` v0.1.0. `icholy/digest` is not needed for `sipgo/sip`. No other version changed.
 - **The import test** is `internal/architecture/sipgo_import_test.go`. It allows only `sipgo/sip`, and only in `ims/isc`.
-- **Checks on 2026-12-16** (decision 6): `scripts/dependency-licenses.ps1` passed for `./...`. `govulncheck` found no vulnerabilities in `cmd/robotelos-ims-as` and `ims/...`. `make check` has not been run.
+- **Checks on 2026-12-16** (decision 6): `scripts/dependency-licenses.ps1` passed for `./...`. `govulncheck` found no vulnerabilities in `cmd/robotelos-ims-as` and `ims/...`. `make check` was run on a Windows machine that other work kept busy. It stopped at the tests: 197 packages passed and 11 failed, 22 tests, nearly all with database or start timeouts and none in the new packages. The same steps passed in CI on Linux for this pull request. Vet and lint passed on their own.
 
 ## Not proven
 
