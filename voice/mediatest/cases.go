@@ -271,7 +271,8 @@ func attachedTwice(r *room) error {
 }
 
 // attachAgain repeats the attach and checks that everybody hears the same as before, each tone as loud and no frame twice.
-// Everybody goes on sending. Between the people every frame counts from the second attach on. The assistant may need up to
+// Everybody goes on sending. Between the people every frame counts from the second attach on until the window
+// ends, about a second later. The assistant may need up to
 // hearsLimit until it hears and is heard again: a slow second joining is no failure here.
 func (r *room) attachAgain() error {
 	ws := append(r.watchSpeakingAssistant(), r.watchAssistant())

@@ -57,7 +57,8 @@ func (d *direction) finish() (err error) {
 }
 
 // reread counts again after the end of the window, while the sender goes on, and keeps the smallest number of missing
-// frames. Both counts go on, so a lost frame is missing in every reading, and one that was only late is not.
+// frames. Both counts go on, so a lost frame is missing in every reading, and one that was only late is not. The exception
+// is a backend that repeats frames after it lost some: those fill the number up.
 func (d *direction) reread() error {
 	sent, heard, err := d.count()
 	d.missing = min(d.missing, sent-d.sent-(heard-d.heard))
@@ -322,7 +323,8 @@ func (r *room) stopAndJudge(ws watches) error {
 // judgeAgain repeats the attach and judges what is lost from then on, while everybody goes on sending. Each way compares
 // two moments. At both, about as many frames are on their way, so these cancel out and newer frames hide no loss.
 //
-// The people were in the call all the time, so every frame between them counts from before the attach. A way to or from
+// The people were in the call all the time, so every frame between them counts from before the attach until the window
+// ends, about a second later. A way to or from
 // the assistant counts from when its tone is there again: a backend that joins the assistant anew cannot deliver what
 // was sent meanwhile.
 //
@@ -408,7 +410,8 @@ func (r *room) awaitLast(ways []*direction) error {
 //
 // Audio that arrives twice gives a surplus of heard frames. Its bound is lateFrames and not maxMissing, because the
 // frames that were on their way at the first moment are heard in the window too and count as surplus. So a backend that
-// repeats only a part of the packets, up to 25 of 50, is not found.
+// repeats only a part of the packets, up to 25 of 50, is not found. And a stall of more than about 0.5 s at the first
+// moment of a window puts more frames on their way than that, so a right backend then fails.
 func (r *room) judge(ws watches) error {
 	var failed error
 	for _, w := range ws {

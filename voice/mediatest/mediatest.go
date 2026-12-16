@@ -4,6 +4,19 @@
 // Package mediatest holds the cases that every media backend must pass: an assistant joins a call of two people, hears
 // and is heard, and leaves, and the people's own call goes on. Only decoded audio counts as proof. An answer of the
 // backend's control interface never does. Only tests import this package.
+//
+// What the cases do not find, shown with wrong mixers:
+//
+//   - audio between the people that is lost later than about one second after a second Attach and before Remove
+//   - lost frames that are followed by repeated ones in the same window: the repeated ones fill the number up
+//   - audio where only some packets arrive twice, up to 25 of 50
+//   - a wrong level, as long as a second Attach does not change it: no case judges the level itself, or compares it
+//     before and after the first Attach or Remove
+//   - people who hear themselves at up to about 20 % of the level
+//   - a delay: the assistant 450 ms late passes everything
+//
+// What can fail a right backend: a stall of the machine of more than about 0.5 s in a window in which everybody goes on
+// sending. At its start the frames look like audio that arrived twice, at its end like lost audio.
 package mediatest
 
 import (
