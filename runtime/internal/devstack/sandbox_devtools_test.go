@@ -129,3 +129,40 @@ func TestUpWithTheMockAgentStartsNoSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// ROBOTELOS_SANDBOX_REFUSE makes the sandbox refuse the bookings it names (a measurement of a refused step); unset, it refuses none, and a
+// setting that cannot be read stops dev up before anything listens.
+func TestTheSandboxRefusesWhatTheSettingNames(t *testing.T) {
+	t.Cleanup(func() { lookupEnv = os.Getenv })
+	book := func(url, key, body string) int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url+"/v1/operations/taxi.book", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	there := `{"date":"2026-11-20","time":"18:30","destination":"Luigi's"}`
+	for setting, want := range map[string]int{"": http.StatusCreated, "taxi.book:time=18:30": http.StatusUnprocessableEntity, "taxi.book:time=22:00": http.StatusCreated} {
+		lookupEnv = func(k string) string { return map[string]string{"ROBOTELOS_SANDBOX_REFUSE": setting}[k] }
+		url, stop, err := startSandbox("127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("%q: %v", setting, err)
+		}
+		if got := book(url, "k", there); got != want {
+			t.Errorf("setting %q: the taxi at 18:30 got %d, want %d", setting, got, want)
+		}
+		stop()
+	}
+	lookupEnv = func(k string) string { return map[string]string{"ROBOTELOS_SANDBOX_REFUSE": "taxi.book:time"}[k] }
+	if _, _, err := startSandbox("127.0.0.1:0"); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_SANDBOX_REFUSE") {
+		t.Errorf("an unreadable setting stops the sandbox: %v", err)
+	}
+}

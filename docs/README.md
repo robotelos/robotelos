@@ -270,6 +270,7 @@ Start at the `README.md` of the folder (first row); it says what each document i
 | [DESIGN-TYPED-DATE-ANSWERS.md](architecture/robotelos-agent/DESIGN-TYPED-DATE-ANSWERS.md) | TARGET |
 | [DIAGNOSIS-OLDER-SPECS-2026-11-26.md](architecture/robotelos-agent/DIAGNOSIS-OLDER-SPECS-2026-11-26.md) | PLAN |
 | [NOTE-OPEN-QUESTION-CASES.md](architecture/robotelos-agent/NOTE-OPEN-QUESTION-CASES.md) | MEASUREMENT |
+| [NOTE-LONG-PLANS-MEASURED.md](architecture/robotelos-agent/NOTE-LONG-PLANS-MEASURED.md) | MEASUREMENT |
 | [ROBOTELOS-AGENT-IMPLEMENTATION-PLAN.md](architecture/robotelos-agent/ROBOTELOS-AGENT-IMPLEMENTATION-PLAN.md) | PLAN |
 | [ROBOTELOS-AGENT-TASKS.md](architecture/robotelos-agent/ROBOTELOS-AGENT-TASKS.md) | PLAN |
 | [ROBOTELOS-AGENT-E2E-SCENARIOS.md](architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md) | TARGET |

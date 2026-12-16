@@ -53,6 +53,7 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 		"runtime/internal/evalkit/e2e/testdata/portfolio":          1,
 		"runtime/internal/evalkit/e2e/testdata/authoring":          1,
 		"runtime/internal/evalkit/e2e/testdata/live-invalid-input": 1,
+		"runtime/internal/evalkit/e2e/testdata/long-plans":         4,
 		"runtime/internal/evalkit/e2e/testdata/model-user":         1,
 		"runtime/internal/scenarios/testdata/specs":                1,
 		"voice/scripts/chain-specs":                                1,

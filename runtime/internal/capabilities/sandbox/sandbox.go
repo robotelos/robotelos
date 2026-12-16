@@ -27,7 +27,11 @@ var Capabilities = []string{capabilities.RestaurantReserve, capabilities.TaxiBoo
 
 // NewServer returns the sandbox provider server: the operations of the remote provider contract for each capability it serves, and the
 // read-back of every effect.
-func NewServer() *providerstub.Server {
+func NewServer() *providerstub.Server { return newServer(nil) }
+
+// newServer is NewServer with refused, which says whether a call that fits the schema is refused all the same; nil refuses none. Only
+// the devtools build sets it (refuse_devtools.go).
+func newServer(refused func(capability string, input json.RawMessage) error) *providerstub.Server {
 	srv := providerstub.NewServer()
 	bookings := providerstub.NewBookings()
 	reg := capabilities.Registry()
@@ -40,6 +44,11 @@ func NewServer() *providerstub.Server {
 		err := srv.Register(id, providerstub.ApplyFunc(func(_ context.Context, key string, input json.RawMessage) (json.RawMessage, error) {
 			if issues := inputschema.Validate(schema, input); len(issues) > 0 {
 				return nil, fmt.Errorf("sandbox: %s refused: %s %s", id, issues[0].Path, issues[0].Code)
+			}
+			if refused != nil {
+				if err := refused(id, input); err != nil {
+					return nil, err // the provider says no: 422, and no effect is recorded
+				}
 			}
 			sum := sha256.Sum256([]byte(id + "\x00" + key))
 			reservationID := "res_" + hex.EncodeToString(sum[:8])
