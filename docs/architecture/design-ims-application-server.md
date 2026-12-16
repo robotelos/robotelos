@@ -5,13 +5,13 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Pull request 1, the command, is built (robotelos/robotelos#617). It is tested with unit tests and real UDP sockets, not on an IMS core. Pull request 2, the lab, is not built. Facts about the older code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Pull request 1, the command, is built (robotelos/robotelos#617). It is tested with unit tests and real UDP sockets, not on an IMS core. Pull request 2 makes the lab run the command; no result of that lab is recorded here yet. Facts about the older code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
 
 ## 1. Why
 
 The IMS core is the operator's call network. For calls of a subscriber with our service, it sends the call setup to an Application Server (AS) and expects it back. This interface is called ISC.
 
-Today a test relay plays the AS in the lab ([main.go](../../scripts/testdata/ims-isc-relay/main.go)). It is not part of the product, so a Gate B result would prove only the relay. This slice replaces it with a command of the product.
+At first a test relay played the AS in the lab ([main.go at 8304dc6a](https://github.com/robotelos/robotelos/blob/8304dc6a89ba84310ce381991137111482a52cd4/scripts/testdata/ims-isc-relay/main.go)). It was not part of the product, so a Gate B result would have proven only the relay. This slice replaces it with a command of the product.
 
 **What this slice does not give:** no assistant joins a call yet. The AS receives a call setup, checks it and hands it back. Inviting the assistant needs the participation controller (robotelos/robotelos#532) and the connection to the mixer (plan item 4.2).
 
