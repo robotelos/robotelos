@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "sources": [
+    {"id": "ts-24-229", "document": "ETSI TS 124 229 (3GPP TS 24.229)", "version": "V19.7.0 (2026-08)", "state": "read"},
+    {"id": "rfc-3261", "document": "RFC 3261", "version": "June 2002", "state": "read"}
+  ],
+  "profiles": [
+    {"id": "ims-isc-as-proxy", "environments": ["standalone", "operator"]}
+  ],
+  "cases": [
+    {
+      "id": "isc-own-route-removed", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The forwarded request no longer has the entry of the Application Server at the top of Route."
+    },
+    {
+      "id": "isc-routed-by-next-route", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The request goes to the server in the Route entry that follows the entry of the Application Server."
+    },
+    {
+      "id": "isc-other-routes-kept", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "rfc-3261", "clause": "16.6 item 1", "observer": "next-hop",
+      "asserts": "If the next Route entry has the lr parameter, the entries after the entry of the Application Server arrive unchanged and in the same order."
+    },
+    {
+      "id": "isc-no-fork", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "A request with no-fork in Request-Disposition leaves the Application Server for one destination only."
+    },
+    {
+      "id": "isc-ims-body-kept", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The IMS XML body of a received request is in the forwarded request, with the same content."
+    },
+    {
+      "id": "isc-ims-body-kept-in-response", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "sender",
+      "asserts": "The IMS XML body of a received response is in the forwarded response, with the same content."
+    },
+    {
+      "id": "isc-request-orig-ioi-replaced", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The forwarded request has a type 3 orig-ioi that names the provider of the Application Server, and the received orig-ioi is gone."
+    },
+    {
+      "id": "isc-request-orig-ioi-without-received", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "A request that arrives without an orig-ioi leaves with a type 3 orig-ioi that names the provider of the Application Server."
+    },
+    {
+      "id": "isc-request-no-term-ioi", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "The forwarded request has no type 3 term-ioi."
+    },
+    {
+      "id": "isc-response-orig-ioi-restored", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "sender",
+      "asserts": "A forwarded 180, 200 and 486 have the orig-ioi that came with the request, whatever orig-ioi the response had."
+    },
+    {
+      "id": "isc-response-term-ioi-own", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "sender",
+      "asserts": "A forwarded 180, 200 and 486 have a type 3 term-ioi that names the provider of the Application Server, and a received term-ioi is gone."
+    },
+    {
+      "id": "isc-response-without-received-ioi", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.4", "observer": "sender",
+      "asserts": "If the request had no orig-ioi, a forwarded 180, 200 and 486 have none either, and still have the type 3 term-ioi of the Application Server's provider."
+    },
+    {
+      "id": "isc-charging-id-kept", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.1.2", "observer": "both",
+      "asserts": "The icid-value of an initial or standalone request is in the forwarded request and in the forwarded 180, 200 and 486."
+    },
+    {
+      "id": "isc-charging-addresses-kept", "profile": "ims-isc-as-proxy", "level": "mandatory", "source": "ts-24-229", "clause": "5.7.1.2", "observer": "next-hop",
+      "asserts": "The P-Charging-Function-Addresses of an initial or standalone request are in the forwarded request."
+    },
+    {
+      "id": "isc-fe-identifier", "profile": "ims-isc-as-proxy", "level": "optional", "source": "ts-24-229", "clause": "5.7.4", "observer": "next-hop",
+      "asserts": "If local policy asks for it, P-Charging-Vector of the forwarded request has an fe-identifier with the address or identifier and the application identifier of the Application Server."
+    },
+    {
+      "id": "isc-logme", "profile": "ims-isc-as-proxy", "level": "optional", "source": "ts-24-229", "clause": "5.7.4", "observer": "product-log",
+      "asserts": "If local policy asks for it, the Application Server logs a request when Session-ID of the request or of its response has the logme parameter."
+    }
+  ]
+}

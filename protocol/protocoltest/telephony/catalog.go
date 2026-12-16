@@ -21,6 +21,7 @@ var (
 	purposePattern = regexp.MustCompile(`^[A-Z0-9_]{1,64}$`)
 	issuePattern   = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9-]+#[1-9]\d*$`)
 	clausePattern  = regexp.MustCompile(`^[0-9A-Z][0-9A-Za-z. ]{0,39}$`)
+	assertsPattern = regexp.MustCompile(`^[^\x00-\x1f]{10,300}$`)
 )
 
 // SourceState says whether somebody has read the named version of a source.
@@ -51,6 +52,23 @@ const (
 	Recommended Level = "recommended"
 	Optional    Level = "optional"
 )
+
+// Observer says where the result of a case can be seen. The product forwards
+// messages between two peers.
+type Observer string
+
+const (
+	// ObserverSender is the peer that sent the message and reads what returns.
+	ObserverSender Observer = "sender"
+	// ObserverNextHop is the peer that receives what the product forwards.
+	ObserverNextHop Observer = "next-hop"
+	// ObserverBoth means that the case needs both peers.
+	ObserverBoth Observer = "both"
+	// ObserverProductLog means that only the log of the product shows it.
+	ObserverProductLog Observer = "product-log"
+)
+
+var observers = []Observer{ObserverSender, ObserverNextHop, ObserverBoth, ObserverProductLog}
 
 // ExclusionReason says why an ETSI test purpose has no case.
 type ExclusionReason string
@@ -105,14 +123,17 @@ type PICSItem struct {
 	Declared *bool      `json:"declared,omitempty"`
 }
 
-// CatalogCase is one case of one profile.
+// CatalogCase is one case of one profile. Asserts says in one sentence what has to
+// be observed.
 type CatalogCase struct {
-	ID          string `json:"id"`
-	Profile     string `json:"profile"`
-	Level       Level  `json:"level"`
-	Source      string `json:"source"`
-	Clause      string `json:"clause"`
-	ETSIPurpose string `json:"etsi_purpose,omitempty"`
+	ID          string   `json:"id"`
+	Profile     string   `json:"profile"`
+	Level       Level    `json:"level"`
+	Source      string   `json:"source"`
+	Clause      string   `json:"clause"`
+	Asserts     string   `json:"asserts"`
+	Observer    Observer `json:"observer"`
+	ETSIPurpose string   `json:"etsi_purpose,omitempty"`
 }
 
 // ExcludedPurpose is an ETSI test purpose without a case. PICS names an item that
@@ -237,6 +258,12 @@ func (c Catalog) checkCases(sources map[string]SourceState, profiles, purposes m
 		}
 		if !clausePattern.MatchString(item.Clause) {
 			return nil, fmt.Errorf("case %q has the invalid clause %q", item.ID, item.Clause)
+		}
+		if !assertsPattern.MatchString(item.Asserts) {
+			return nil, fmt.Errorf("case %q has an invalid assertion", item.ID)
+		}
+		if !slices.Contains(observers, item.Observer) {
+			return nil, fmt.Errorf("case %q has the unknown observer %q", item.ID, item.Observer)
 		}
 		if item.ETSIPurpose != "" {
 			if err := addPurpose(purposes, item.ETSIPurpose); err != nil {

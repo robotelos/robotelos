@@ -5,11 +5,19 @@ package e2ecli
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/pflag"
+
+	"github.com/robotelos/robotelos/ims/compat/catalog"
+	"github.com/robotelos/robotelos/protocol/protocoltest/telephony"
 )
 
 func TestTelephonyActionDoesNotPassMissingOrFailedEvidence(t *testing.T) {
@@ -76,4 +84,174 @@ type telephonyBrokenOutput struct{}
 
 func (telephonyBrokenOutput) Write([]byte) (int, error) {
 	return 0, io.ErrClosedPipe
+}
+
+// compatibilityRun is a run in which every case of the embedded catalog passes.
+// It stands for a result file. No Application Server has produced it.
+func compatibilityRun(t *testing.T) telephony.Run {
+	t.Helper()
+	cases, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := telephony.NewRun(cases.Version, telephony.Standalone, telephony.RunInfo{
+		Commit: strings.Repeat("a", 40), ProgramSHA256: "sha256:" + strings.Repeat("b", 64),
+		Driver: "driver-1", Fixture: "fixture-1",
+	})
+	for _, item := range cases.Cases {
+		if err := run.Record(item.ID, telephony.Result{Outcome: telephony.Pass}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return run
+}
+
+func writeEvidence(t *testing.T, raw string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "evidence.json")
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func writeRun(t *testing.T, run telephony.Run) string {
+	t.Helper()
+	raw, err := json.Marshal(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return writeEvidence(t, string(raw))
+}
+
+// telephonyCommand parses args with a real flag set, as both programs do.
+func telephonyCommand(t *testing.T, codes ExitCodes, stdout io.Writer, args ...string) (code int, stderr string) {
+	t.Helper()
+	flags := pflag.NewFlagSet("telephony", pflag.ContinueOnError)
+	action := ConfigureTelephony(flags, Config{Name: "telephony", Codes: codes})
+	if err := flags.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	var errOut bytes.Buffer
+	code = action(t.Context(), flags.Args(), stdout, &errOut)
+	return code, errOut.String()
+}
+
+var telephonyCodes = map[string]ExitCodes{"test codes": TestCodes, "legacy codes": LegacyCodes}
+
+func TestTelephonyProfileVerdictDecidesTheExitCode(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(telephony.Run)
+		code   func(ExitCodes) int
+		status string
+		list   string
+		ids    []string
+	}{
+		{"every case passes", func(telephony.Run) {}, func(c ExitCodes) int { return c.Pass }, "pass", "missing", nil},
+		{
+			"one mandatory case is missing", func(r telephony.Run) { delete(r.Cases, "isc-no-fork") },
+			func(c ExitCodes) int { return c.Incomplete }, "incomplete", "missing",
+			[]string{"isc-no-fork"},
+		},
+		{
+			"one case failed", func(r telephony.Run) {
+				r.Cases["isc-no-fork"] = telephony.Result{Outcome: telephony.Fail, Observation: "sent-twice"}
+			},
+			func(c ExitCodes) int { return c.Failed }, "failed", "fail",
+			[]string{"isc-no-fork"},
+		},
+	} {
+		for name, codes := range telephonyCodes {
+			t.Run(tc.name+", "+name, func(t *testing.T) {
+				run := compatibilityRun(t)
+				tc.change(run)
+				var out bytes.Buffer
+				code, stderr := telephonyCommand(t, codes, &out, "--profile", "ims-isc-as-proxy", writeRun(t, run))
+				if code != tc.code(codes) || stderr != "" {
+					t.Fatalf("exit %d, want %d, stderr %q", code, tc.code(codes), stderr)
+				}
+				var verdict map[string]any
+				if err := json.Unmarshal(out.Bytes(), &verdict); err != nil {
+					t.Fatalf("stdout is not one JSON value: %v\n%s", err, &out)
+				}
+				var ids []string
+				listed, _ := verdict[tc.list].([]any)
+				for _, id := range listed {
+					ids = append(ids, id.(string))
+				}
+				if verdict["status"] != tc.status || verdict["profile"] != "ims-isc-as-proxy" || !slices.Equal(ids, tc.ids) {
+					t.Errorf("verdict = %s", &out)
+				}
+			})
+		}
+	}
+}
+
+func TestTelephonyProfileUsageErrorsPrintNoVerdict(t *testing.T) {
+	const profile = "ims-isc-as-proxy"
+	complete := writeRun(t, compatibilityRun(t))
+	version1 := writeEvidence(t, `{"version":1,"profile":"sip-lab","checks":{}}`)
+	unknown := compatibilityRun(t)
+	unknown.Cases["isc-none"] = telephony.Result{Outcome: telephony.Pass}
+	lab := compatibilityRun(t)
+	lab.Environment = telephony.IMSLab
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"empty profile", []string{"--profile=", complete}, []string{`unknown profile ""`, profile}},
+		{"empty profile with version 1 file", []string{"--profile=", version1}, []string{`unknown profile ""`, profile}},
+		{"unknown profile", []string{"--profile", "none", complete}, []string{`unknown profile "none"`, profile}},
+		{"version 1 file with a profile", []string{"--profile", profile, version1}, []string{"read telephony run"}},
+		{"version 2 file without a profile", []string{complete}, []string{"telephony evidence"}},
+		{"admission and profile", []string{"--require-admission", "--profile", profile, complete}, []string{"--require-admission", "--profile"}},
+		{"admission and empty profile", []string{"--require-admission", "--profile=", version1}, []string{"--require-admission", "--profile"}},
+		{"unknown case", []string{"--profile", profile, writeRun(t, unknown)}, []string{`unknown case "isc-none"`}},
+		{"environment", []string{"--profile", profile, writeRun(t, lab)}, []string{`does not allow the environment "ims-lab"`}},
+		{"no file name", []string{"--profile", profile}, []string{"usage:", "--profile"}},
+		{"unreadable file", []string{"--profile", profile, filepath.Join(t.TempDir(), "none.json")}, []string{"none.json"}},
+	} {
+		for name, codes := range telephonyCodes {
+			t.Run(tc.name+", "+name, func(t *testing.T) {
+				var out bytes.Buffer
+				code, stderr := telephonyCommand(t, codes, &out, tc.args...)
+				if code != codes.Usage || out.Len() != 0 {
+					t.Errorf("exit %d, want %d, stdout %q", code, codes.Usage, &out)
+				}
+				for _, want := range tc.want {
+					if !strings.Contains(stderr, want) {
+						t.Errorf("stderr = %q, want %q in it", stderr, want)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestTelephonyAdmissionAloneStillGradesVersion1(t *testing.T) {
+	path := writeEvidence(t, `{"version":1,"profile":"sip-lab","checks":{}}`)
+	var out bytes.Buffer
+	code, stderr := telephonyCommand(t, TestCodes, &out, "--require-admission", path)
+	if code != TestCodes.Incomplete || stderr != "" || !strings.Contains(out.String(), string(telephony.LeaseRevoked)) {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, &out, stderr)
+	}
+}
+
+func TestTelephonyProfileReportsAClosedOutput(t *testing.T) {
+	path := writeRun(t, compatibilityRun(t))
+	code, stderr := telephonyCommand(t, TestCodes, telephonyBrokenOutput{}, "--profile", "ims-isc-as-proxy", path)
+	if code != TestCodes.Error || !strings.Contains(stderr, "write telephony result") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestTelephonyProfileWithABrokenCatalogIsAnError(t *testing.T) {
+	broken := func() (telephony.Catalog, error) { return telephony.Catalog{}, errors.New("broken catalog") }
+	var out, stderr bytes.Buffer
+	code := gradeProfile(writeRun(t, compatibilityRun(t)), "ims-isc-as-proxy", broken, TestCodes, &out, &stderr)
+	if code != TestCodes.Error || out.Len() != 0 || !strings.Contains(stderr.String(), "broken catalog") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, &out, &stderr)
+	}
 }
