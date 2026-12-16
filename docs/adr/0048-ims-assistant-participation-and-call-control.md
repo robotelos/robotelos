@@ -1,12 +1,13 @@
 # ADR 0048: IMS assistant participation and call control
 
-- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. Two points are the owner's own decisions. The rest was accepted with the document and was not reviewed one by one (see "What the owner decided").
+- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. Two points are the owner's own decisions, and two more were accepted as recommended on 2026-12-16. The rest was accepted with the document and was not reviewed one by one (see "What the owner decided").
 - **Implemented:** no (2026-12-15). The Asterisk External Media proof, the native transport and the participation primitive exist as lab code, and no production path uses them. Neither establishes the IMS profile or operator trust model.
 - **Drivers:** [Epic #449](https://github.com/robotelos/robotelos/issues/449), [implementation plan](https://github.com/robotelos/robotelos/pull/451), [ARC SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md). Decision: robotelos/robotelos#531.
 
 ## What the owner decided
 
 - **Decided by the owner** (Robert Winkler, 2026-12-15, in conversation, after seeing both choices and their effects): an external mixer is the first topology, and sipgo is the SIP library ([ADR 0051](0051-sipgo-as-the-sip-library.md)).
+- **Accepted by the owner as recommended** (2026-12-16, together with three other recommendations of the [Application Server design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)): the participation controller does not run in the Application Server process, and the Application Server leaves the signaling path after the answer.
 - **Accepted with the document, not reviewed one by one:** who runs the mixer, and the participation and call identity points, in "The decision in short", points 1 to 5 of "Participation authority", the table in "State names", and "When we reconsider".
 
 ## Context
@@ -25,7 +26,7 @@ The participation point is a target and is not built. Today [voice/participation
 
 The IMS core and the mixer are two different parts of the same topology. The IMS core is the operator's call network. It routes the call and can invoke the Robotelos Application Server. In task 0.3 of the [implementation plan](../architecture/ims-assistant-implementation-plan.md) this is Kamailio in the S-CSCF role (the IMS server that applies the service rules). The mixer joins the audio. The plan and this ADR therefore do not conflict.
 
-Not decided: whether the participation controller runs inside the Application Server process or next to it (robotelos/robotelos#532, robotelos/robotelos#542).
+The participation controller does not run inside the Application Server process, and the Application Server leaves the signaling path once a call is answered. The controller must therefore learn about a hang-up from the mixer. Not decided: which process runs the controller (robotelos/robotelos#532).
 
 ### Topology and options
 

@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). Nothing here is built. Section 3 lists the decisions the owner has to take. Facts about the code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Nothing here is built. Facts about the code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
 
 ## 1. Why
 
@@ -28,13 +28,15 @@ Read in ETSI TS 124 229 V19.7.0 (2026-08), the published form of 3GPP TS 24.229,
 | Does the lab core check that the AS had not yet sent the call back? | The configuration looks only at the status; the module behind it was not read. If the phone of the person called answers 5xx, the core may start the call a second time. UNKNOWN, and not specific to our AS. The lab has to show it. | the same file |
 | Must the AS change a charging header? | Yes. It replaces the operator identifiers (`orig-ioi`, `term-ioi`) in `P-Charging-Vector`. See section 6. | 5.7.4 |
 
-## 3. Decisions for the owner
+## 3. Decisions of the owner
+
+Robert Winkler accepted the five recommendations D1 to D5 together on 2026-12-16, in conversation, after seeing a table with question, recommendation and effect. The other options and the detail under each heading, such as names of settings, were not reviewed one by one.
 
 ### D1. How does the AS pass calls on?
 
 | Option | Effect |
 | --- | --- |
-| **A. Without memory (recommended).** Each message is checked and forwarded on its own (a stateless proxy, RFC 3261 section 16.11). | Small: no timers, no per-call memory, no cleanup of late or forked answers. If the process restarts while a phone rings, the new process handles the answer in the same way. It cannot act on its own later in the setup, for example end a ringing call. |
+| **A. Without memory (decided).** Each message is checked and forwarded on its own (a stateless proxy, RFC 3261 section 16.11). | Small: no timers, no per-call memory, no cleanup of late or forked answers. If the process restarts while a phone rings, the new process handles the answer in the same way. It cannot act on its own later in the setup, for example end a ringing call. |
 | B. With memory for each call setup (a transaction-stateful proxy, sipgo client and server). | The AS could wait for a decision or end a ringing call. It needs timers, CANCEL handling and the cleanup for late and forked answers that [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md) lists. A restart loses the calls that are ringing. |
 | C. In the middle of the call (B2BUA). | Excluded by [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md) for the first topology. |
 
@@ -42,19 +44,19 @@ A is enough because the assistant joins an established call through the mixer, n
 
 ### D2. Does the AS stay on the path after the call is answered?
 
-**Recommended: no.** The AS does not add itself to `Record-Route`. After the answer, the ACK, later changes and the hang-up do not pass through it. An outage of the AS then cannot affect a call that is already running.
+**Decided: no.** The AS does not add itself to `Record-Route`. After the answer, the ACK, later changes and the hang-up do not pass through it. An outage of the AS then cannot affect a call that is already running.
 
 The price: the AS does not see the hang-up. The participation controller must learn it from the mixer. That fits ADR 0048, where the mixer owns the running call, but it makes the mixer's hang-up signal mandatory for robotelos/robotelos#532 and plan item 4.2.
 
 ### D3. Where does the participation controller run?
 
-ADR 0048 leaves this open. **Recommended: in another process.** The AS is on the path of every call setup of a subscriber, so it stays small and has no access to the mixer, audio, models or the database. A fault in the assistant cannot stop phone calls. robotelos/robotelos#532 decides which process it is; the voice gateway is the natural candidate, because it already runs the voice session.
+**Decided: in another process.** The AS is on the path of every call setup of a subscriber, so it stays small and has no access to the mixer, audio, models or the database. A fault in the assistant cannot stop phone calls. robotelos/robotelos#532 decides which process it is; the voice gateway is the natural candidate, because it already runs the voice session.
 
 ### D4. How far do we trust the connection to the core?
 
 The lab core uses plain UDP. There the AS can only check the sender's IP address, and a sender can forge that address.
 
-**Recommended:**
+**Decided:**
 
 - This slice supports only UDP. The command refuses to start until the operator confirms with a separate setting that the network is isolated (`ROBOTELOS_IMS_AS_INSECURE_UDP=true`, like `ROBOTELOS_VOICE_GATEWAY_INSECURE`).
 - The AS sends only to the configured core, never to an address from the message. So nobody can use it to reach other systems.
@@ -65,24 +67,28 @@ The lab core uses plain UDP. There the AS can only check the sender's IP address
 
 | Option | Effect |
 | --- | --- |
-| **A. The call goes on without our service (recommended).** The AS answers 500, and the core skips it. | People can always phone. The assistant is not available for that call. This needs a filter rule of the operator that allows it. |
+| **A. The call goes on without our service (decided).** The AS answers 500, and the core skips it. | People can always phone. The assistant is not available for that call. This needs a filter rule of the operator that allows it. |
 | B. The call is refused. | No call without our service. This would fit a service that must check every call, such as a block list. Ours does not. If the AS is down, the operator's rule decides anyway. |
 
 A stays safe, because the AS only passes calls on. Admitting the assistant is a separate check that refuses in case of doubt (robotelos/robotelos#532).
 
 ## 4. Behavior
 
-**Accept.** The AS reads a packet only from the IP address of a configured core server. It drops any other packet before parsing it, counts it, and sends no answer. "Rejects" in the issue means this: an answer would go to a possibly forged address.
+**Accept.** The AS accepts a packet only from the IP address of a configured core server. It looks at the IP address, not the port. An IPv4 address in IPv6 form counts as the same address. It drops any other packet before parsing it, counts it, and sends no answer. "Rejects" in the issue means this: an answer would go to a possibly forged address.
 
 **Forward a request.**
 
-1. The first `Route` entry must be the AS itself. The second must be the core server that sent the request.
+1. There must be at least two `Route` entries. The first must be the AS itself, the second the core server that sent the request. Both need the scheme `sip` and the parameter `lr`, UDP or no transport, and no `maddr`. Without a port, the first means 5060 and the second the configured port of the core server. The host of the first entry must equal `ROBOTELOS_IMS_AS_HOST` and its port the port of the listener. The host of the second must equal the `name` of the core server whose IP address sent the packet, or that IP address, and its port the configured port. Host names are compared without regard to case.
 2. Remove the first entry. Leave the second unchanged, including the token the core uses to recognize the call.
-3. Lower `Max-Forwards` by one. Add it with 70 if it is missing.
-4. Add a `Via` entry. Its `branch` is computed from the incoming `branch`, so a repeated message, a CANCEL and the ACK of a failed call get the same value, also after a restart.
+3. Lower `Max-Forwards` by one. Add it with 70 if it is missing. This is checked before the routes.
+4. Add a `Via` entry with the configured name and the port of the listener. Its `branch` is computed from the incoming `branch`, so a repeated message, a CANCEL and the ACK of a failed call get the same value, also after a restart.
 5. Send it back to the configured address of the same core server.
 
-**Forward a response.** The first `Via` must be the AS. Remove it and send the response back to the core server that sent it.
+**Forward a response.** There must be at least two `Via` entries, and the first must carry the name and port of the AS. Remove it and send the response back to the core server that sent it. This holds for every status, also 100.
+
+**Answers of our own** (500, 483) go to the configured address of the core server. The tag in `To` is computed from the incoming `branch`, so a repeated request gets the same answer. An ACK never gets an answer.
+
+**Reading.** One goroutine reads and handles all packets, one after the other, with a buffer of 65535 bytes. There is no goroutine per packet. A closed socket ends the loop. After 10 read errors in a row the command stops with exit status 1.
 
 **When something is wrong** (with D5 option A):
 
@@ -90,7 +96,8 @@ A stays safe, because the AS only passes calls on. Admitting the assistant is a 
 | --- | --- | --- |
 | Request from a trusted core, but the routes are wrong | 500 | The core continues without us, if its filter rule says so |
 | `Max-Forwards` is 0 (a loop) | 483 | The call fails, as the SIP standard requires |
-| ACK, or a response that does not match | none, counted | none |
+| ACK with wrong routes, or a response whose first `Via` is not the AS | none, counted | none |
+| Request without `Via`, or with a `branch` that does not start with `z9hG4bK` | none, counted | The core continues after its timer |
 | Message cannot be parsed | none, counted | The core continues after its timer |
 | Sending to the core fails | none, counted, because an answer would take the same way | The core repeats the message or continues after its timer |
 | AS is down | none | The core continues after its timer (10 seconds in the lab) |
@@ -111,22 +118,38 @@ A stays safe, because the AS only passes calls on. Admitting the assistant is a 
 | `ims/app` | Configuration, start, stop, health |
 | `ims/isc` | The SIP adapter: checks and forwarding. The only package that imports sipgo (ADR 0051, decision 3). With D1 option A it uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport and transactions stay unused. ADR 0051 expects them from sipgo, so it gets a note about this. |
 
-- New component `ims` in `internal/architecture/components.yaml`. It may import only `internal` and `otelsetup`.
+- New component `ims` in `internal/architecture/components.yaml` with the paths `ims` and `cmd/robotelos-ims-as`. It may import only `internal`, and `otelsetup` if the counters use it.
 - A test in `internal/architecture` allows the sipgo import only in `ims/isc`.
 - `go.mod` gets sipgo v1.7.5 and `github.com/gobwas/ws` v1.5.0. The license script, `govulncheck` and `make check` run again, and ADR 0051 records the result.
 
-| Setting | Meaning |
-| --- | --- |
-| `ROBOTELOS_IMS_AS_LISTEN` | UDP address, for example `0.0.0.0:5090` |
-| `ROBOTELOS_IMS_AS_HOST` | Name under which the core calls the AS |
-| `ROBOTELOS_IMS_AS_PEERS` | Trusted core servers, `name=ip:port`, separated by commas. Required. |
-| `ROBOTELOS_IMS_AS_INSECURE_UDP` | Must be `true` (D4) |
-| `ROBOTELOS_IMS_AS_HEALTH_LISTEN` | HTTP address for health |
-| `ROBOTELOS_IMS_AS_DRAIN` | Time to keep forwarding after SIGTERM |
+| Setting | Meaning | Rule |
+| --- | --- | --- |
+| `ROBOTELOS_IMS_AS_LISTEN` | UDP address | Required. IP address and port, port not 0. |
+| `ROBOTELOS_IMS_AS_HOST` | Name under which the core calls the AS | Required. Host name or IP address, without a port. |
+| `ROBOTELOS_IMS_AS_PEERS` | Trusted core servers, `name=ip:port`, separated by commas. `name` is the host the core writes in its own `Route` entry. | Required, at least one. IP addresses only, no lookup of names. The same IP address twice is an error. |
+| `ROBOTELOS_IMS_AS_INSECURE_UDP` | The operator confirms an isolated network (D4) | Required. Read as in [ADR 0047](../adr/0047-booleans-and-prefixes-from-the-environment.md). Without a value, or with a false or invalid one, the command does not start. |
+| `ROBOTELOS_IMS_AS_HEALTH_LISTEN` | HTTP address for health and counters | Default `127.0.0.1:8091`. |
+| `ROBOTELOS_IMS_AS_DRAIN` | Time to keep forwarding after SIGTERM | Default 30 seconds, from 0 to 10 minutes. |
 
 CLI, MCP and UI: no change. This is the configuration of a server, not a function for a user. Parity for inviting and dismissing the assistant belongs to robotelos/robotelos#532.
 
 Database: none. The AS starts no external operation, so it has nothing to record in the operation ledger.
+
+### Scale, speed and failure
+
+Nothing in this part is measured yet.
+
+| Goal | How the design reaches it | Limit |
+| --- | --- | --- |
+| Scale | No memory per call and no shared store. More servers run next to each other under one name, and a core that supports it picks one for each call setup through DNS. Only call setups pass through, no audio and no running calls. | Not shown in the lab. The lab core sets `use_dns_failover`, but `use_dns_cache=off` switches it off again (Kamailio `dns_cache.c`). The lab runs only one AS. |
+| Speed | One check in memory per message. No database, no name lookup and no call to another service. | Proposed target: at most 50 ms more setup time at the 95th percentile (QR-031 in the [plan](ims-assistant-implementation-plan.md)). Measured with plan item 6.2. |
+| Nothing to lose | The AS stores nothing. The state of a running call is in the phones, the core and the mixer. The record of the assistant's participation belongs in the database of the data plane (robotelos/robotelos#533, not built). | None for the AS itself |
+| One server fails before it has passed the setup on | A core with failover tries another server. The lab core does not; it continues without us after its timer. | The caller waits until the core's timer ends: 10 seconds in the lab. An operator should set a shorter time. |
+| One server fails while a phone rings | The answer goes to the address of the server that passed the setup on. The phone repeats its final answer (200) for 64 times the timer T1: 32 seconds by the SIP default, 128 seconds with the value TS 24.229 recommends for phones (table 7.7.1). If a server is back at the same address in that time, the call can still be connected. | If not, the call fails. A server at another address takes over only if the core falls back to the name in `Via`. UNKNOWN in the lab. |
+| One server fails after the answer | No effect, because the AS has left the path (D2). | None |
+| Too many calls at once | Packets that the AS cannot read in time are lost. The core repeats them and then continues without us. | Not tested. Limits belong to plan item 6.2. |
+
+An operator runs at least two servers, each with a fixed address. The second pull request keeps one server in the lab. A lab case with two servers, one of them stopped, comes before an operator pilot.
 
 ## 6. Not in this slice
 
@@ -147,7 +170,10 @@ Each test is written first and must fail first.
 - Forwarding: routes, `Via`, `Max-Forwards`; all other headers and the body stay the same, with a message that carries realistic IMS headers.
 - The same message through two separate instances gives the same result (restart while ringing). The same for CANCEL and ACK.
 - Over real UDP sockets: a call setup and its answer; an untrusted sender gets no answer and nothing is sent on; two core servers do not mix.
-- Every row of the table "When something is wrong", except the last.
+- Every row of the table "When something is wrong", except the last. Read and send errors come from a replaced socket.
+- Repeated read errors end with status 1. After SIGTERM the AS reports not ready, still forwards, and ends after the configured time.
+- `/healthz`, `/readyz` and the counters. Logs contain no phone number, address, Call-ID or parser text.
+- Only `ims/isc` imports sipgo.
 - Missing or invalid settings end with status 2 and open no socket. An occupied port ends with status 1 and readiness is never reported.
 - A fuzz test for the packet handler, a benchmark for one message, and a check that no goroutine remains after stop.
 
