@@ -5,14 +5,13 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: end-to-end and load tests for the IMS Application Server
 
-## RTPengine fixture refinement — 2026-12-16
-
-#619 uses the common #622 media compatibility cases with a pinned userspace RTPengine fixture and independent audio probes, without changing the existing Asterisk baseline or standalone AS tests. #623 records backend/version/digest, capability profile, anchor/signalling owner and trusted lifecycle event source. Distinguish base media participation from optional selective injection and attributable streams, AI-only failures from shared-anchor faults, and media portability from IMS-core portability. Gate B uses an actually qualified backend; RTPengine promotion requires PoC and maintained adapter evidence. Reuse existing runner and grader.
-
-
 > Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Nothing here is built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
 The [compatibility kit](design-ims-as-compatibility-kit.md) owns the list of cases, the profiles and the evidence format. This document describes the cases on the real core and the load tests.
+
+## RTPengine fixture refinement — 2026-12-16
+
+robotelos/robotelos#619 will use the common robotelos/robotelos#622 media compatibility cases with a pinned userspace RTPengine fixture and independent audio probes, without changing the existing Asterisk baseline or standalone AS tests. robotelos/robotelos#623 will record backend/version/digest, capability profile, anchor/signalling owner and trusted lifecycle event source. Distinguish base media participation from optional selective injection and attributable streams, AI-only failures from shared-anchor faults, and media portability from IMS-core portability. Gate B uses an actually qualified backend; RTPengine promotion requires PoC and maintained adapter evidence. Reuse existing runner and grader.
 
 ## 1. Why
 
