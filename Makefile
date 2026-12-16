@@ -8,7 +8,9 @@ GOLANGCI_LINT ?= golangci-lint
 GO_TEST_COVERAGE ?= go run github.com/vladopajic/go-test-coverage/v2@v2.23.0
 GAPS ?= 30
 .DEFAULT_GOAL := test
-APP_BINARIES := robotelos robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-chat robotelos-mcpmock
+APP_BINARIES := robotelos robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-chat robotelos-mcpmock robotelos-ims-as
+# robotelos-ims-as has no container image yet (docs/architecture/design-ims-application-server.md, section 6).
+IMAGE_BINARIES := $(filter-out robotelos-ims-as,$(APP_BINARIES))
 DIST_DIR ?= dist
 IMAGE_PREFIX ?= robotelos
 IMAGE_TAG ?= dev
@@ -37,7 +39,7 @@ IS_PUBLISHABLE = $(call buildversion_get,IS_PUBLISHABLE)
 VERSION_PKG := github.com/robotelos/robotelos/internal/version
 LDFLAGS = -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).Commit=$(COMMIT) -X $(VERSION_PKG).TreeState=$(TREE_STATE) -X $(VERSION_PKG).Date=$(DATE)
 
-.PHONY: version binaries images $(addprefix binary-,$(APP_BINARIES)) $(addprefix image-,$(APP_BINARIES))
+.PHONY: version binaries images $(addprefix binary-,$(APP_BINARIES)) $(addprefix image-,$(IMAGE_BINARIES))
 # Prints what the binaries are stamped with. IMAGE_TAGS and CHART_VERSION are empty for a dirty tree.
 version:
 	@echo "VERSION=$(VERSION)"
@@ -50,12 +52,12 @@ version:
 	@echo "IS_STABLE=$(IS_STABLE)"
 	@echo "IS_PUBLISHABLE=$(IS_PUBLISHABLE)"
 binaries: $(addprefix binary-,$(APP_BINARIES))
-images: $(addprefix image-,$(APP_BINARIES))
+images: $(addprefix image-,$(IMAGE_BINARIES))
 
 $(addprefix binary-,$(APP_BINARIES)): binary-%:
 	$(GO) build -mod=readonly -trimpath -ldflags "$(LDFLAGS)" -o "$(DIST_DIR)/$*$(EXE)" ./cmd/$*
 
-$(addprefix image-,$(APP_BINARIES)): image-%:
+$(addprefix image-,$(IMAGE_BINARIES)): image-%:
 	docker build --build-arg APP=$* --tag "$(IMAGE_PREFIX)/$*:$(IMAGE_TAG)" --file deploy/app/Dockerfile .
 
 # A local release build with nothing pushed (ADR 0037, plan R3.8): `goreleaser release --snapshot --clean` with the
@@ -292,6 +294,7 @@ FUZZ_TARGETS = \
 	.:runtime/controlplane/internal/secretstore:FuzzValidRef \
 	.:runtime/controlplane/internal/secretstore:FuzzPutGet \
 	.:runtime/controlplane/core/page:FuzzBeginNeverPanicsAndRefusesWithAnInvalidArgument \
+	.:ims/isc:FuzzHandlePacket \
 	.:client/promptpatch:FuzzMerge \
 	.:client/skillpatch:FuzzMerge \
 	.:runtime/controlplane/internal/entityname:FuzzDuplicate \

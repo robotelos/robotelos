@@ -1,7 +1,7 @@
 # ADR 0051: sipgo as the SIP library, behind one package
 
 - **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. The choice of sipgo (decision 1) was made by the owner in conversation. Decisions 2 to 6 are defaults written by the agent. They were accepted with this document and were not reviewed one by one.
-- **Implemented:** no. No product code imports sipgo. Only lab programs under `scripts/testdata` use it, and `go.mod` does not contain it.
+- **Implemented:** partly (2026-12-16, robotelos/robotelos#542). The IMS Application Server imports the message package `sipgo/sip` in `ims/isc`. See "First product import".
 - **Date:** 2026-12-15
 - **Scope:** Which Go library Robotelos uses for SIP, the protocol that sets up and ends phone calls. This ADR covers the first topology of [ADR 0048](0048-ims-assistant-participation-and-call-control.md), where an external mixer connects the two people. It does not cover audio transport or who may add the assistant.
 - **Depends on:** [ADR 0008](0008-license-strategy.md), [ADR 0048](0048-ims-assistant-participation-and-call-control.md).
@@ -63,6 +63,18 @@ This was not an equal comparison:
 
 - One author wrote 540 of the sipgo commits. The next contributor has 10. There were four releases since 2026-11-01.
 - One of sipgo's own tests, `TestIntegrationDialog`, fails from time to time with `No ACK received`. It failed in one of the two sipgo jobs in each of the runs [49565686265](https://github.com/robotelos/robotelos/actions/runs/49565686265) and [49565694325](https://github.com/robotelos/robotelos/actions/runs/49565694325), in the second run with ws v1.5.0, the setup chosen here. The workflow reports this test but does not stop on it. One known cause is a hang-up that arrives before the caller's ACK (the message that confirms the answer): sipgo then returns an error, although both call legs still end (see "CANCEL and ACK ordering evidence" in [ADR 0048](0048-ims-assistant-participation-and-call-control.md)).
+
+## First product import
+
+Added 2026-12-16 with robotelos/robotelos#542, the IMS Application Server.
+
+- **Only the message package is used.** The Application Server forwards each message without memory, so `ims/isc` imports `github.com/emiago/sipgo/sip` and reads the UDP socket itself. The transport, transactions and timers of sipgo stay unused. The consequence "Robotelos does not write its own SIP parsing, transport, transactions and timers" does not hold for the UDP socket of this command. It has not run against an IMS core.
+- **sipgo reads, `ims/isc` writes.** With its default header parsers, sipgo changes headers when it writes a parsed message. Seen with v1.7.5: a repeated URI parameter is dropped, a `Record-Route` list is split, compact header names become long, a display name gets quotes, a `Contact` address gets angle brackets, and a `Via` entry with a quoted parameter is damaged or refused. So `ims/isc` lets sipgo find the headers and the body, and writes the received text again (`TestARequestKeepsEveryOtherByte`).
+- **Some text is checked without sipgo.** sipgo accepts text that another reader can understand in another way, for example a bare line feed inside a header or a quote inside a `Route` address. `ims/isc` therefore has its own strict checks of the start line, the line ends, the header names and the two `Route` entries it needs (`TestHostileInputsAreNotForwarded`). This is an exception to the consequence that Robotelos does not write its own SIP parsing.
+- **Read by Kamailio.** On 2026-12-16 a reviewer gave 20 requests that the Application Server had sent on to Kamailio 5.6.3 in a container, with only its parser and routing, not an IMS core. It read the right next address in all 20. Of 1,430 randomly changed messages, 23 were read differently. In the 15 of them that were looked at, Kamailio could not read the `Route` header, and none named a foreign host. The test is not in the repository.
+- **Modules.** `go.mod` got sipgo v1.7.5, `gobwas/ws` v1.5.0 and `gobwas/httphead` v0.1.0. `icholy/digest` is not needed for `sipgo/sip`. No other version changed.
+- **The import test** is `internal/architecture/sipgo_import_test.go`. It allows only `sipgo/sip`, and only in `ims/isc`.
+- **Checks on 2026-12-16** (decision 6): `scripts/dependency-licenses.ps1` passed for `./...`. `govulncheck` found no vulnerabilities in `cmd/robotelos-ims-as` and `ims/...`. `make check` was run on a Windows machine that other work kept busy. It stopped at the tests: 197 packages passed and 11 failed, 22 tests, nearly all with database or start timeouts and none in the new packages. The same steps passed in CI on Linux for this pull request. Vet and lint passed on their own.
 
 ## Not proven
 
