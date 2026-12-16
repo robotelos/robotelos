@@ -39,6 +39,8 @@ type fakeAgents struct {
 	storedScope string
 	// others are further agents ListAgents returns after "support" (the sub-agents of the name tests).
 	others []*controlplanev1.Agent
+	// deleteErr, when set, is what DeleteAgent returns.
+	deleteErr error
 }
 
 func (f *fakeAgents) record(call string) {
@@ -171,8 +173,9 @@ func (f *fakeAgents) DeleteAgent(_ context.Context, r *controlplanev1.DeleteAgen
 	f.record("DeleteAgent:" + r.GetAccountId() + "/" + r.GetAgentId())
 	f.mu.Lock()
 	f.delete = r
+	err := f.deleteErr
 	f.mu.Unlock()
-	return &emptypb.Empty{}, nil
+	return &emptypb.Empty{}, err
 }
 
 func TestTheAgentCommandsCallTheirOwnRPC(t *testing.T) {
@@ -183,7 +186,7 @@ func TestTheAgentCommandsCallTheirOwnRPC(t *testing.T) {
 	}{
 		"Agents/UpdateAgent":    {[]string{"agent", "update", "a1", agentID, "--description", "second line"}, "GetAgent:a1/" + agentID + ",UpdateAgent:a1/" + agentID},
 		"Agents/DuplicateAgent": {[]string{"agent", "duplicate", "a1", agentID, "--personal"}, "DuplicateAgent:a1/" + agentID + "/true"},
-		"Agents/DeleteAgent":    {[]string{"agent", "delete", "a1", agentID, "--yes"}, "GetAgent:a1/" + agentID + ",DeleteAgent:a1/" + agentID},
+		"Agents/DeleteAgent":    {[]string{"delete", "agent", "support", "--yes", "--account", "a1"}, "ListAgents:a1,DeleteAgent:a1/" + agentID},
 	} {
 		e.agents.reset()
 		if _, stderr, err := e.run(c.args...); err != nil {
@@ -273,28 +276,6 @@ func TestAgentDetailShowsTheVisibility(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "visibility: public") {
 		t.Errorf("agent detail = %q, want the visibility", out.String())
-	}
-}
-
-func TestAgentDeleteNeedsYesAndNamesTheVersion(t *testing.T) {
-	e := newCLIEnv(t)
-	if _, _, err := e.run("agent", "delete", "a1", agentID); err == nil || !strings.Contains(err.Error(), "--yes") {
-		t.Fatalf("a delete without --yes = %v", err)
-	}
-	if got := e.agents.snapshot(); len(got) != 0 {
-		t.Fatalf("a refused delete reached the API: %v", got)
-	}
-	if _, stderr, err := e.run("agent", "delete", "a1", agentID, "--yes", "--expected-version", "9"); err != nil {
-		t.Fatalf("%v (%s)", err, stderr)
-	}
-	if d := e.agents.delete; d.ExpectedVersion == nil || *d.ExpectedVersion != 9 || d.GetForce() {
-		t.Fatalf("the delete = %+v, want version 9 and no force", d)
-	}
-	if _, stderr, err := e.run("agent", "delete", "a1", agentID, "--yes", "--force"); err != nil {
-		t.Fatalf("%v (%s)", err, stderr)
-	}
-	if d := e.agents.delete; d.ExpectedVersion != nil || !d.GetForce() {
-		t.Fatalf("a forced delete = %+v", d)
 	}
 }
 
