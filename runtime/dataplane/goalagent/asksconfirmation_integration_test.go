@@ -6,7 +6,9 @@
 package goalagent
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
@@ -100,5 +102,83 @@ func TestThePartialAnswerReplyCarriesTheKeyOnlyWhenItAsks(t *testing.T) {
 				t.Fatalf("turn %+v, want keys %v", turn, want)
 			}
 		})
+	}
+}
+
+// An answer that is not taken because the question moved on while the turn read it (design-lost-question.md, L3) asks what the question
+// asks now: a guess still open there gets a ref and the reply carries its key when it states the guess. A question that was closed, or
+// that the person may no longer answer, asks nothing, and no key is carried (fail closed).
+func TestAnAnswerNotTakenAsksTheGuessOfTheQuestionAsItIsNow(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		values string
+		change string
+		keyed  bool
+	}{
+		{"a partial answer to a question that moved on", scenarios.InterpretValues("name", "Anna"), `version = 2`, true},
+		{"a whole answer to a question that moved on", scenarios.InterpretValues("name", "Anna", "time", "18:30 & later"), `version = 2`, true},
+		{"a partial answer to a question that was closed", scenarios.InterpretValues("name", "Anna"), `status = 'RESOLVED'`, false},
+		{"a partial answer to a question that is another person's now", scenarios.InterpretValues("name", "Anna"), `version = 2, responders = '{par_other}'`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, key := guessWaiting(t)
+			interp := scenarios.NewScriptedInterpreter().On("Anna", c.values).OnceDuring("Anna", func(ctx context.Context) {
+				if _, err := w.admin.ExecContext(ctx, `UPDATE robotelos_engine_waits SET `+c.change+` WHERE wait_id = $1`, w.waitID); err != nil {
+					t.Error(err)
+				}
+			})
+			turn, err := guessAgent(w, interp, true, true).Reply(t.Context(), w.say(t, message(t, "Anna", protocol.ModalityVoice)))
+			if err != nil {
+				t.Fatalf("Reply: %v", err)
+			}
+			var want []string
+			if c.keyed {
+				want = []string{key}
+			}
+			if !slices.Equal(turn.AsksConfirmation, want) {
+				t.Fatalf("turn %+v, want keys %v", turn, want)
+			}
+		})
+	}
+}
+
+// noQuestionModel cannot write a message that asks (it fails whenever a plan.needs_input fact is given); without one it writes a reply
+// that names the guess and reports a ref for it all the same.
+type noQuestionModel struct{}
+
+func (noQuestionModel) Generate(_ context.Context, req narrator.Request) (json.RawMessage, error) {
+	var asserts []narrator.Assertion
+	for _, f := range req.Facts {
+		if f.Kind == narrator.KindPlanNeedsInput {
+			return nil, errors.New("no model for questions today")
+		}
+		if f.Kind == narrator.KindUserMessage {
+			asserts = append(asserts, narrator.Assertion{Kind: narrator.AssertReply, Fact: f.ID})
+		}
+	}
+	return json.Marshal(map[string]any{
+		"text": "I would take 18:30 & later.", "asserts": asserts,
+		"confirms": []narrator.Confirm{{Ref: "b1", Quote: "18:30 & later"}},
+	})
+}
+
+// A turn that carries an untold question and cannot be written with it is written once more without it (design-lost-question.md): that
+// reply asks nothing, so it carries no key, whatever ref the model names.
+func TestTheReplyWrittenWithoutTheUntoldQuestionCarriesNoKey(t *testing.T) {
+	w, _ := guessWaiting(t)
+	if _, err := w.admin.ExecContext(t.Context(), `UPDATE robotelos_engine_waits SET untold_since = now() WHERE wait_id = $1`, w.waitID); err != nil {
+		t.Fatal(err)
+	}
+	a := &Agent{
+		Conversations: w.st, DB: w.app, AgentID: "concierge",
+		Interpreter: &interaction.Interpreter{Model: scenarios.NewScriptedInterpreter().On("book a taxi too", scenarios.InterpretWork)},
+		Narrator:    &narrator.Narrator{Model: noQuestionModel{}},
+	}
+	turn, err := a.Reply(t.Context(), w.say(t, message(t, "book a taxi too", "")))
+	if err != nil {
+		t.Fatalf("Reply: %v", err)
+	}
+	if turn.Silent || turn.AsksConfirmation != nil {
+		t.Fatalf("turn %+v, want a reply without keys", turn)
 	}
 }

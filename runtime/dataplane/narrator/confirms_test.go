@@ -5,6 +5,7 @@ package narrator
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -44,5 +45,23 @@ func TestQuotedRefs(t *testing.T) {
 	m := Message{Confirms: []Confirm{{Ref: "g2", Quote: "a"}, {Ref: "g1", Quote: "b"}, {Ref: "g2", Quote: "c"}}}
 	if got := m.QuotedRefs(); !slices.Equal(got, []string{"g2", "g1"}) {
 		t.Fatalf("refs %v", got)
+	}
+}
+
+// A model that reports more confirms than any question asks is read with the first MaxConfirms only; the message is kept.
+func TestDecodeKeepsAtMostMaxConfirms(t *testing.T) {
+	facts := []Fact{{ID: "f2", Kind: KindPlanNeedsInput, Data: map[string]any{"ask": []any{}}}}
+	parts := make([]string, 0, MaxConfirms+4)
+	for i := range MaxConfirms + 4 {
+		parts = append(parts, `{"ref":"g`+string(rune('a'+i))+`","quote":"18:30"}`)
+	}
+	confirms := strings.Join(parts, ",")
+	raw := `{"text":"I would book it for 18:30.","asserts":[{"kind":"NEEDS_INPUT","fact":"f2"}],"confirms":[` + confirms + `]}`
+	msg, err := Decode([]byte(raw), facts)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if len(msg.Confirms) != MaxConfirms || msg.Confirms[0].Ref != "ga" || msg.Confirms[MaxConfirms-1].Ref != "g"+string(rune('a'+MaxConfirms-1)) {
+		t.Fatalf("confirms %+v, want the first %d", msg.Confirms, MaxConfirms)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -58,6 +59,12 @@ func (m askingModel) Generate(_ context.Context, req narrator.Request) (json.Raw
 				text.WriteString(" I would take " + said + ".")
 				confirms = append(confirms, narrator.Confirm{Ref: ref, Quote: said})
 			}
+		}
+	}
+	// A turn with nothing to ask still answers the person's message.
+	for _, f := range req.Facts {
+		if len(asserts) == 0 && f.Kind == narrator.KindUserMessage {
+			asserts = append(asserts, narrator.Assertion{Kind: narrator.AssertReply, Fact: f.ID})
 		}
 	}
 	out, err := json.Marshal(map[string]any{"text": text.String(), "asserts": asserts, "confirms": confirms})
@@ -224,5 +231,48 @@ func TestATurnCarriesTheKeysOnlyOfTheGuessesItQuotes(t *testing.T) {
 				t.Fatalf("keys %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// A plan.needs_input fact whose asks cannot be read as entries names no ref: nothing is flagged for it (fail closed).
+func TestAFactWhoseAsksCannotBeReadNamesNoRef(t *testing.T) {
+	for name, ask := range map[string]any{
+		"not a list":      "time",
+		"no ask":          nil,
+		"entries without": []any{map[string]any{"field": "time"}},
+		"a ref not text":  []any{map[string]any{"field": "time", "ref": 1}},
+		"not encodable":   []any{map[string]any{"field": "time", "ref": "g1", "assumed": math.NaN()}},
+	} {
+		f := narrator.Fact{ID: "f2", Kind: narrator.KindPlanNeedsInput, Data: map[string]any{"ask": ask}}
+		if refs := factRefs(f); len(refs) != 0 {
+			t.Errorf("%s: refs %v, want none", name, refs)
+		}
+		msg := narrator.Message{
+			Asserts:  []narrator.Assertion{{Kind: narrator.AssertNeedsInput, Fact: "f2"}},
+			Confirms: []narrator.Confirm{{Ref: "g1", Quote: "x"}},
+		}
+		if keys := quotedKeys(msg, []narrator.Fact{f}, map[string]string{"g1": "cfm_1"}); keys != nil {
+			t.Errorf("%s: keys %v, want none", name, keys)
+		}
+	}
+}
+
+// Refs are given only for guesses, and only when entries and keys pair up one to one: anything else is left unmarked (fail closed).
+func TestGuessRefsMarkOnlyGuessesThatPairUp(t *testing.T) {
+	refs := newGuessRefs(partialRefPrefix)
+	entries := []map[string]any{{"field": "time"}, {"field": "name"}}
+	refs.markAll(entries, []string{"cfm_1"}) // one key for two entries
+	if len(refs.keys) != 0 || entries[0]["ref"] != nil || entries[1]["ref"] != nil {
+		t.Fatalf("a mismatched pairing marked %v / %v", refs.keys, entries)
+	}
+	refs.markAll(entries, []string{"cfm_1", ""})
+	if entries[0]["ref"] != "a1" || entries[1]["ref"] != nil || len(refs.keys) != 1 || refs.keys["a1"] != "cfm_1" {
+		t.Fatalf("refs %v, entries %v", refs.keys, entries)
+	}
+	if k := confirmKey(guessed("x", "time", `"18:30"`, "name"), taskplanner.Ask{Field: "name", Reason: taskplanner.AskMissing}); k != "" {
+		t.Errorf("a missing value has key %q", k)
+	}
+	if facts, keys := stillAskingRefs(nil); facts != nil || keys != nil {
+		t.Errorf("nothing asked: %v %v", facts, keys)
 	}
 }
