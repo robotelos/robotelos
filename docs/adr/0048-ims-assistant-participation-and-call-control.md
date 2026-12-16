@@ -81,10 +81,10 @@ The plan, the epic and the architecture pages (ARC) use other names than the cod
 | The assistant can hear and speak | active | `active` |
 | Audio is closed, but the resource is not yet confirmed as gone. Causes: hang-up, dismissal, or lost consent or lease. | leaving, "cleanup pending" | `closing`. `State()` reports it, but it is never stored. Cleanup returns `ErrCleanupUnconfirmed` when it cannot confirm the removal. |
 | The resource is confirmed as gone, or was never created | ended | `ended` |
-| It did not work | failed | **Open.** No state. A refused `Reserve` returns only an error. After a failed create or attach, the caller gets an error and the state becomes `closing` or `ended` through cleanup. |
-| The provider's result is unknown | "uncertain", `UNKNOWN` (robotelos/robotelos#533) | **Open.** No state. A private flag `allocationUncertain` marks an unknown create, and cleanup returns `ErrCleanupUnconfirmed` until the resource is observed. |
+| It did not work | failed | **Decided 2026-12-16:** no state "failed", also not in the [stored model](../architecture/design-durable-participation.md#3-what-is-stored). In the code today: a refused `Reserve` returns only an error. After a failed create or attach, the caller gets an error and the state becomes `closing` or `ended` through cleanup. |
+| The provider's result is unknown | "uncertain", `UNKNOWN` (robotelos/robotelos#533) | **Decided 2026-12-16:** no state of its own. The [stored model](../architecture/design-durable-participation.md#3-what-is-stored) has `observed = unknown` beside the state. In the code today: a private flag `allocationUncertain` marks an unknown create, and cleanup returns `ErrCleanupUnconfirmed` until the resource is observed. |
 
-The names come from [session.go](../../voice/participation/session.go) and [cleanup.go](../../voice/participation/cleanup.go). The two open rows and the stored model are decided in robotelos/robotelos#533 and robotelos/robotelos#534. This ADR changes no code.
+The names come from [session.go](../../voice/participation/session.go) and [cleanup.go](../../voice/participation/cleanup.go). The last two rows follow the stored model of robotelos/robotelos#533. Its tables exist; the code does not use them yet. This ADR changes no code.
 
 In point 4 above, "inactive" means "not active". It is not a state.
 
