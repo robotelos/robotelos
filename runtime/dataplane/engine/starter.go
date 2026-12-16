@@ -30,6 +30,21 @@ func requireStarter(request []byte, by string) error {
 	return nil
 }
 
+// RequireStarter returns ErrNotYourWork when by did not start the run, by the rule RequestApproval and the other commands apply, so that
+// a caller can know before it acts for a command that would be refused. It connects as the application role, bound to the account by row
+// level security.
+func RequireStarter(ctx context.Context, db *sql.DB, account, runID, by string) error {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("engine: begin the read of the starter: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
+		return fmt.Errorf("engine: set account: %w", err)
+	}
+	return requireStarterOf(ctx, tx, runID, by)
+}
+
 // requireStarterOf reads the request of the run in the transaction and applies requireStarter.
 func requireStarterOf(ctx context.Context, tx *sql.Tx, runID, by string) error {
 	var request []byte

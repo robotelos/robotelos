@@ -6,6 +6,7 @@ package architecture
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -61,6 +62,90 @@ func TestGoreleaserNeverBuildsTheMockToolingMain(t *testing.T) {
 		if refersToMockToolingMain(b.Main) || refersToMockToolingMain(b.Dir) {
 			t.Errorf("build %s releases runtime/cmd/mcpmock, the test build with the database mode", b.ID)
 		}
+	}
+}
+
+// The released main of the mock is built, shipped in the tools archive with robotelos-chat, and built into its image
+// (issue 529); the tooling main is not (the test above).
+func TestGoreleaserBuildsTheReleasedMockAndTheChatTool(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Builds []struct {
+			ID     string   `yaml:"id"`
+			Main   string   `yaml:"main"`
+			Binary string   `yaml:"binary"`
+			Goos   []string `yaml:"goos"`
+			Goarch []string `yaml:"goarch"`
+		} `yaml:"builds"`
+		Archives []struct {
+			ID           string   `yaml:"id"`
+			IDs          []string `yaml:"ids"`
+			NameTemplate string   `yaml:"name_template"`
+		} `yaml:"archives"`
+		Dockers []struct {
+			ID        string            `yaml:"id"`
+			IDs       []string          `yaml:"ids"`
+			BuildArgs map[string]string `yaml:"build_args"`
+		} `yaml:"dockers_v2"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("parse .goreleaser.yaml: %v", err)
+	}
+	var cliOS, cliArch []string
+	for _, b := range doc.Builds {
+		if b.ID == "robotelos" {
+			cliOS, cliArch = b.Goos, b.Goarch
+		}
+	}
+	for _, name := range []string{"robotelos-chat", "robotelos-mcpmock"} {
+		found := false
+		for _, b := range doc.Builds {
+			if b.ID != name {
+				continue
+			}
+			found = true
+			if strings.Trim(strings.TrimPrefix(b.Main, "./"), "/") != "cmd/"+name || b.Binary != name {
+				t.Errorf("build %s: main %q binary %q, want ./cmd/%s and %s", name, b.Main, b.Binary, name, name)
+			}
+			if !slices.Equal(b.Goos, cliOS) || !slices.Equal(b.Goarch, cliArch) {
+				t.Errorf("build %s targets %v/%v, want the CLI's %v/%v", name, b.Goos, b.Goarch, cliOS, cliArch)
+			}
+		}
+		if !found {
+			t.Errorf(".goreleaser.yaml has no build %s", name)
+		}
+	}
+	tools := false
+	for _, a := range doc.Archives {
+		if a.ID != "tools" {
+			continue
+		}
+		tools = true
+		if !slices.Equal(sortedSet(a.IDs), []string{"robotelos-chat", "robotelos-mcpmock"}) {
+			t.Errorf("archive tools holds %q, want robotelos-chat and robotelos-mcpmock", a.IDs)
+		}
+		if a.NameTemplate != "robotelos-tools_{{ .Version }}_{{ .Os }}_{{ .Arch }}" {
+			t.Errorf("archive tools is named %q", a.NameTemplate)
+		}
+	}
+	if !tools {
+		t.Error(".goreleaser.yaml has no archive tools")
+	}
+	image := false
+	for _, d := range doc.Dockers {
+		if d.ID != "robotelos-mcpmock" {
+			continue
+		}
+		image = true
+		if !slices.Equal(d.IDs, []string{"robotelos-mcpmock"}) || d.BuildArgs["APP"] != "robotelos-mcpmock" {
+			t.Errorf("dockers_v2 robotelos-mcpmock copies %q with APP=%q, want robotelos-mcpmock", d.IDs, d.BuildArgs["APP"])
+		}
+	}
+	if !image {
+		t.Error(".goreleaser.yaml has no dockers_v2 entry robotelos-mcpmock")
 	}
 }
 

@@ -13,7 +13,7 @@ import { A2UI_10, type ClientCapabilities } from '~/lib/robocop/types';
 import { configuredAgents, playableAgents, type PlayableAgent } from './agents';
 import { t } from './i18n';
 import { addThread, browserStore, readThreads, type Thread } from './threads';
-import { tokenSource } from './token';
+import { tokenSource } from '../../../../../lib/conversation-token';
 
 /** What a page that draws widgets reports, and what one that does not report. */
 export const capabilitiesFor = (renderWidgets: boolean): ClientCapabilities => ({ ui: { surfaces: renderWidgets ? [A2UI_10] : [] } });

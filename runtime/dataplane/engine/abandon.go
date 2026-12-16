@@ -418,10 +418,9 @@ func (e *Engine) unreadableOf(st *runState) []map[string]any {
 // reportInput builds the input of a conversation.post Operation from the person's words and one
 // fact. The event id comes from the key, so posting twice appends one message.
 func (e *Engine) reportInput(st *runState, key, said, kind string, data map[string]any) (json.RawMessage, error) {
-	sum := sha256.Sum256([]byte(st.ID + "/" + key))
 	in, err := json.Marshal(map[string]any{
 		"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
-		"event_id": "evt_" + hex.EncodeToString(sum[:12]),
+		"event_id": reportEventID(st.ID, key),
 		"facts": []map[string]any{
 			{"id": "f1", "kind": "user.message", "data": map[string]any{"text": said}},
 			{"id": "f2", "kind": kind, "data": data},
@@ -431,6 +430,12 @@ func (e *Engine) reportInput(st *runState, key, said, kind string, data map[stri
 		return nil, fmt.Errorf("engine: encode the report: %w", err)
 	}
 	return in, nil
+}
+
+// reportEventID is the event id of the message that the report Operation key of the run posts.
+func reportEventID(runID, key string) string {
+	sum := sha256.Sum256([]byte(runID + "/" + key))
+	return "evt_" + hex.EncodeToString(sum[:12])
 }
 
 func mustJSON(v any) []byte {

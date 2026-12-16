@@ -132,6 +132,11 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 		return err
 	}
 	stop.closeStep("control database pool", closePlatform)
+	// A conversation token names the environment and the fleet whose gateway verifies it; both API surfaces resolve the fleet here.
+	conversationFleets, err := conversationaccess.NewFleetStore(pool)
+	if err != nil {
+		return fmt.Errorf("configure conversation access fleets: %w", err)
+	}
 	// One verifier of bearer tokens serves the native gRPC API and the credential intake's HTTP routes.
 	var authenticator *bearerauth.Authenticator
 	var bearer func(context.Context, string) (apiidentity.Principal, error)
@@ -157,17 +162,17 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 		Issuer: cfg.issuer, ClientID: cfg.clientID, ClientSecret: cfg.clientSecret,
 		RedirectURL: cfg.redirectURL, CookieSecure: cfg.cookieSecure,
 		ProtocolJWTSecret: cfg.protocolJWTSecret, ProtocolSigner: cfg.conversationSigner(), ProtocolJWTIssuer: cfg.protocolJWTIssuer,
-		ProtocolJWTAudience: cfg.protocolJWTAudience,
-		Extensions:          []auth.Extension{extension},
-		Bearer:              bearer,
-		Serving:             serving,
+		ProtocolJWTAudience: cfg.protocolJWTAudience, ProtocolFleets: conversationFleets,
+		Extensions: []auth.Extension{extension},
+		Bearer:     bearer,
+		Serving:    serving,
 	}, pool, accountService, logger)
 	if err != nil {
 		return fmt.Errorf("configure browser authentication: %w", err)
 	}
 	onControlHandler(handler)
 	if cfg.native.enabled() {
-		native, err := startNativeAPI(ctx, cfg, stop, accountService, authenticator, platform, logger)
+		native, err := startNativeAPI(ctx, cfg, stop, accountService, conversationFleets, authenticator, platform, logger)
 		if err != nil {
 			return err
 		}

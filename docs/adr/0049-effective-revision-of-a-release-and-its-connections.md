@@ -1,9 +1,12 @@
 # ADR 0049: Effective revision of a release and its connections
 
 - **Status:** Proposed, 2026-12-14 (issue #480; the plan passed the plan check, two owner decisions are recorded below).
-- **Implemented:** partly. Part 1 (identity, protocol, verification) is built. Of part 2, slice S1 (the schema in the
-  data database, decision 7) is built; writing, pins and lookup are not; the rule that a fleet refuses an item without a
-  revision once it stored one is part 2; rollback behaviour is issue #492.
+- **Implemented:** partly. Part 1 (identity, protocol, verification) is built. Part 2 is split into slices: S1 (the
+  schema in the data database, decision 7) and S2 (the fleet rule of decision 6) are built; S3 (writing revisions with
+  the pointer, pins and lookup) is not. Until S3 nothing stores a revision, so no mark exists and the rule of S2 refuses
+  no item for a mark. It still fails closed when the mark cannot be read: the fleet agent passes the release writer as
+  the mark reader, so a read error (a database outage, a cancelled context at shutdown) turns an item without a
+  revision Degraded until the next sync; this changes the reported status only. Rollback behaviour is issue #492.
 - **Date:** 2026-12-14
 - **Scope:** How the release an agent runs and the MCP connections it reaches in one environment get one identity, how
   that identity crosses the fleet protocol, and what a fleet does when it does not hold.
@@ -38,8 +41,20 @@ the pair. A conversation pinned to a release must later call exactly the connect
    pins carry the revision and a NULL pin never gets MCP; the revision is part of the persisted tool input and of the
    MCP connection key. Persisted tool inputs already accept the optional field `effective_revision` (part 1), so an
    engine that reads inputs written later does not fail.
-6. **Owner decision 2** (part 2): once a fleet stored a revision for an agent and environment, it refuses later items
-   without one, also after a restart; a revoke is exempt. A downgrade of the control plane freezes those items.
+6. **Owner decision 2** (part 2, slice S2): once a fleet stored a revision for an agent and environment, it refuses later
+   items without one, also after a restart; a revoke is exempt. The agent (`fleet.Options.Marks`, read by
+   `releasestore.Writer.HasMark` from `effective_revision_marks`) reads the mark from the data database on every apply of
+   an item without a stable revision, before the short-circuit for an unchanged item and never from what it remembers;
+   a mark that appears later is seen at the next sync. A marked item is not loaded: the release that served keeps
+   serving and the report is Degraded. A mark that cannot be read refuses the item as well (fail closed): a revision-less
+   item that was Ready turns Degraded until a sync reads the mark again (at the latest after `ResyncEvery`, or the local
+   resync while the control plane is unreachable), and after a restart with the data database unreachable it reports
+   Degraded with no digest, because nothing was applied since the start. An agent whose runtime stores revisions
+   (`fleet.RevisionRuntime`) is not built without marks. There is no escape: a mark is never removed (trigger, no
+   DELETE grant), so a downgrade of the control plane, an item the control plane sends without a revision because it
+   could not compute one, and a revoke followed by a reactivation without a revision all stay refused until items carry
+   revisions again. The check and the load are two steps, so a mark set between them is not seen by that apply; that is
+   harmless while nothing stores revisions, and S3 must check the mark again inside the transaction of its `Activate`.
 7. **Storage schema** (part 2, slice S1, `db/data/migrations/20261215090000_effective_revisions.sql`). The data database
    keeps each revision document in `effective_revisions` as text, not jsonb, so the exact bytes can be hashed again on
    read; the database re-hashes it on insert, checks that it names the account it is stored under, and never changes or

@@ -59,9 +59,13 @@ const (
 	// KindApprovalRequested asks for the person's yes before a step is sent:
 	// data {"objective", "what", "details"}.
 	KindApprovalRequested = "approval.requested"
-	// KindSpokenYesRefused says that the person's yes was not typed, so nothing was approved, and that a typed yes is needed
+	// KindApprovalAskedAgain asks the whole approval question again, because the person's spoken yes did not follow a question they were
+	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
+	// no fixed sentence (Fallback): the question is written by a model, or not asked again.
+	KindApprovalAskedAgain = "approval.asked_again"
+	// KindSpokenYesGaveUp says that the person's spoken yes approved nothing, after the question was asked again as often as allowed
 	// (robotelos/robotelos#522). It carries no data: nothing of the approval and no words.
-	KindSpokenYesRefused = "approval.spoken_yes_refused"
+	KindSpokenYesGaveUp = "approval.spoken_yes_gave_up"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -116,8 +120,10 @@ const (
 	AssertWorkResumed     = "WORK_RESUMED"
 	AssertWorkLimit       = "WORK_LIMIT"
 	AssertWhichWork       = "WHICH_WORK"
-	// AssertSpokenYesRefused: the message says that nothing was approved, that a spoken yes cannot approve, and asks the person to type it.
-	AssertSpokenYesRefused = "SPOKEN_YES_REFUSED"
+	// AssertAsksApprovalAgain: the message says that nothing was approved yet and asks the whole approval question again.
+	AssertAsksApprovalAgain = "ASKS_APPROVAL_AGAIN"
+	// AssertSpokenYesGaveUp: the message says plainly that nothing was approved.
+	AssertSpokenYesGaveUp = "SPOKEN_YES_GAVE_UP"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -192,8 +198,9 @@ var needs = map[string][]string{
 	AssertWorkResumed:     {KindWorkResumed},
 	AssertWorkLimit:       {KindWorkLimit},
 	AssertWhichWork:       {KindWhichWork},
-	// A refused spoken yes (robotelos/robotelos#522).
-	AssertSpokenYesRefused: {KindSpokenYesRefused},
+	// A spoken yes that did not follow a question heard in full (robotelos/robotelos#522).
+	AssertAsksApprovalAgain: {KindApprovalAskedAgain},
+	AssertSpokenYesGaveUp:   {KindSpokenYesGaveUp},
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -201,7 +208,7 @@ var needs = map[string][]string{
 var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
-	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertSpokenYesRefused,
+	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order

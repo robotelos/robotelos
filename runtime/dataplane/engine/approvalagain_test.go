@@ -45,6 +45,47 @@ func TestEachQuestionOfAStepHasItsOwnNames(t *testing.T) {
 	}
 }
 
+// The open approval names the event id of the question that opened it: the id the report Operation of that question posts with, so
+// that what the person heard of it can be looked up (robotelos/robotelos#522). A wait id that is not the one of that question, or a node
+// that is no step, names none: such a question cannot be shown heard.
+func TestTheOpenApprovalNamesTheEventOfItsQuestion(t *testing.T) {
+	e := &Engine{}
+	st := &runState{ID: "run_1", Conversation: "conv_1", Request: Request{AgentID: "agent_1"}}
+	posted := func(n int) string {
+		t.Helper()
+		in, err := e.reportInput(st, approvalReportKey("ride", n), "words", "approval.requested", map[string]any{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var data struct {
+			EventID string `json:"event_id"`
+		}
+		if err := json.Unmarshal(in, &data); err != nil || data.EventID == "" {
+			t.Fatalf("the report input names no event id: %s (%v)", in, err)
+		}
+		return data.EventID
+	}
+	first := questionEventID("run_1", approvalWaitID("run_1", "await:ride", 0), "await:ride", 0)
+	again := questionEventID("run_1", approvalWaitID("run_1", "await:ride", 1), "await:ride", 1)
+	if first == "" || first != posted(0) {
+		t.Errorf("the first question is %q, the report posts %q", first, posted(0))
+	}
+	if again == "" || again != posted(1) || again == first {
+		t.Errorf("the question asked again is %q (first %q), the report posts %q", again, first, posted(1))
+	}
+	for name, got := range map[string]string{
+		"another wait id":       questionEventID("run_1", approvalWaitID("run_1", "await:ride", 1), "await:ride", 0),
+		"another run":           questionEventID("run_2", approvalWaitID("run_1", "await:ride", 0), "await:ride", 0),
+		"no await prefix":       questionEventID("run_1", approvalWaitID("run_1", "ride", 0), "ride", 0),
+		"an empty step":         questionEventID("run_1", approvalWaitID("run_1", "await:", 0), "await:", 0),
+		"a negative ask number": questionEventID("run_1", approvalWaitID("run_1", "await:ride", 0), "await:ride", -1),
+	} {
+		if got != "" {
+			t.Errorf("%s: names %q, want none", name, got)
+		}
+	}
+}
+
 // rideAt is a plan of one step that needs a yes, pinned to a version of its capability.
 func rideAt(t *testing.T, version string) *taskplanner.Plan {
 	t.Helper()

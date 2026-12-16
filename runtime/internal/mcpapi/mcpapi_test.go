@@ -520,7 +520,7 @@ func (f *fakeAccounts) AcceptInvitation(ctx context.Context, request *controlpla
 }
 
 func (f *fakeAccounts) IssueConversationToken(ctx context.Context, request *controlplanev1.IssueConversationTokenRequest) (*controlplanev1.ConversationToken, error) {
-	f.called(ctx, "IssueConversationToken:"+request.GetAccountId())
+	f.called(ctx, "IssueConversationToken:"+request.GetAccountId()+"/"+request.GetEnvironment()+"/"+request.GetFleetId())
 	return &controlplanev1.ConversationToken{AccountId: request.GetAccountId()}, nil
 }
 
@@ -552,7 +552,7 @@ func TestEveryToolCallsItsOwnRPC(t *testing.T) {
 		"RevokeAccountInvitation": {map[string]any{"account_id": "a1", "invitation_id": "i1"}, "RevokeAccountInvitation:a1/i1"},
 		"GetInvitation":           {map[string]any{"token": "t1"}, "GetInvitation:t1"},
 		"AcceptInvitation":        {map[string]any{"token": "t2"}, "AcceptInvitation:t2"},
-		"IssueConversationToken":  {map[string]any{"account_id": "a2"}, "IssueConversationToken:a2"},
+		"IssueConversationToken":  {map[string]any{"account_id": "a2", "environment": "stg", "fleet_id": "f-1"}, "IssueConversationToken:a2/stg/f-1"},
 		"IssueApiToken":           {map[string]any{"account_id": "a2", "scopes": []any{"agents:read", "models:read"}}, "IssueApiToken:a2/agents:read,models:read"},
 		"UpdatePersonalAccount":   {map[string]any{"name": "Alex"}, "UpdatePersonalAccount:Alex"},
 		"DeletePersonalAccount":   {map[string]any{"confirm_email": "alex@example.test"}, "DeletePersonalAccount:alex@example.test"},
@@ -572,6 +572,16 @@ func TestEveryToolCallsItsOwnRPC(t *testing.T) {
 		if len(got) != 1 || got[0] != test.want {
 			t.Errorf("tool %s reached %v, want [%s]", tool, got, test.want)
 		}
+	}
+	// A conversation token names its environment: without one the tool is refused before the Control API.
+	h.api.mu.Lock()
+	h.api.calls = nil
+	h.api.mu.Unlock()
+	if result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "issue_conversation_token", Arguments: map[string]any{"account_id": "a2"}}); err == nil && !result.IsError {
+		t.Errorf("issue_conversation_token without an environment = %+v, want an error", result)
+	}
+	if got := calledTools(h); len(got) != 0 {
+		t.Errorf("a conversation token without an environment reached %v", got)
 	}
 	// The three RPCs with their own tests above complete the set.
 	if len(tests)+3 != len(ToolForMethod) {

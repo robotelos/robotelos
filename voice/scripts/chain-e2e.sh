@@ -10,24 +10,27 @@
 #   voice/scripts/chain-e2e.sh up     start the stack and leave it running (the inner loop)
 #   voice/scripts/chain-e2e.sh run    run the specs against a running stack, as often as you like
 #   voice/scripts/chain-e2e.sh down   stop it
-#   voice/scripts/chain-e2e.sh stop-repeat [K]  run only the barge-in spec stop, K times (default 30), with BARGE_IN=on
+#   voice/scripts/chain-e2e.sh stop-repeat [K]  run only the barge-in spec stop, K times (default 30), with ROBOTELOS_VOICE_BARGE_IN=on
 #                                     against a running stack, to measure its failure rate
 #   voice/scripts/chain-e2e.sh unheard [--k 10]  run only the unheard-answer specs (chain-specs-unheard) against a running
-#                                     stack, by voice with BARGE_IN=off; extra arguments go to the runner
+#                                     stack, by voice with ROBOTELOS_VOICE_BARGE_IN=off; extra arguments go to the runner
 #
-# The barge-in specs (chain-specs-bargein) run in the verbatim profile only: by text, by voice with BARGE_IN=on
-# (must pass) and by voice with BARGE_IN=off (interrupt and typed must fail on agent_quiet_within_ms only, stop and
+# The barge-in specs (chain-specs-bargein) run in the verbatim profile only: by text, by voice with ROBOTELOS_VOICE_BARGE_IN=on
+# (must pass) and by voice with ROBOTELOS_VOICE_BARGE_IN=off (interrupt and typed must fail on agent_quiet_within_ms only, stop and
 # noise on agent_paused_and_resumed only; choice must pass, an open choice is not interrupted either way). All three
 # use a second mock server (:8789) whose replies come 1.5 s late.
 #
-# The unheard-answer specs (chain-specs-unheard: unheard and its control heard) run by voice with BARGE_IN=off against the
+# The unheard-answer specs (chain-specs-unheard: unheard and its control heard) run by voice with ROBOTELOS_VOICE_BARGE_IN=off against the
 # same late mock server, verbatim profile only, and must all pass: an answer spoken while the question still plays is not
-# taken, the agent asks again, and the answer after the question was heard is taken. Each spec states BARGE_IN=off in its
+# taken, the agent asks again, and the answer after the question was heard is taken. Each spec states ROBOTELOS_VOICE_BARGE_IN=off in its
 # use_case.
 #
-# CHAIN_PROFILE=local uses real speech from a Speaches server on the host (SPEACHES_URL, default
+# CHAIN_PROFILE=local uses real speech from a Speaches server on the host (ROBOTELOS_VOICE_SPEACHES_URL, default
 # http://host.docker.internal:8000/v1; the models of voice/README.md must be downloaded) instead of the
 # fake speech services. Specs that match exact words may then fail on what recognition made of the speech.
+# ROBOTELOS_VOICE_STT_LANGUAGE and ROBOTELOS_VOICE_QUIET_MS are passed to the container as well. The names before issue
+# #483 (SPEACHES_URL, STT_LANGUAGE, QUIET_MS) stop the script, so that a setting is never dropped unnoticed. No CI job
+# runs CHAIN_PROFILE=local.
 # ROBOTELOS_EXTRA_URL (for example ws://host.docker.internal:8791/v1/ws, a goal agent from "robotelos dev up") is added to
 # the addresses the voice gateway may call, so the runner can target a real agent instead of the mock.
 #
@@ -42,13 +45,22 @@ common=(--url ws://127.0.0.1:8788/v1/ws --transport ws --agent mock --quiet 2s -
 tmp="$(cd "${TMPDIR:-/tmp}" && { pwd -W 2>/dev/null || pwd; })"
 
 up() {
+  local pair old new
+  for pair in SPEACHES_URL:ROBOTELOS_VOICE_SPEACHES_URL STT_LANGUAGE:ROBOTELOS_VOICE_STT_LANGUAGE QUIET_MS:ROBOTELOS_VOICE_QUIET_MS; do
+    old="${pair%%:*}" new="${pair#*:}"
+    # Only the name is printed, never the value.
+    if [ -n "$(printf '%s' "${!old:-}" | tr -d '[:space:]')" ]; then
+      echo "$old was renamed to $new; set $new and remove $old" >&2
+      exit 2
+    fi
+  done
   docker network create "$net" >/dev/null 2>&1 || true
   docker rm -f robotelos-chain-lk robotelos-chain >/dev/null 2>&1 || true
   docker run -d --name robotelos-chain-lk --network "$net" livekit/livekit-server:v1.8.4 --dev --bind 0.0.0.0 >/dev/null
   docker run -d --name robotelos-chain --network "$net" -p 127.0.0.1:8788:8788 -p 127.0.0.1:8789:8789 -p 127.0.0.1:8091:8091 \
     -p 127.0.0.1:8093:8093 -p 127.0.0.1:8094:8094 \
     -v "$root:/src" -v robotelos-voice-gomod:/go/pkg/mod -e GOTOOLCHAIN=auto -e CHAIN_PROFILE="${CHAIN_PROFILE:-verbatim}" \
-    -e SPEACHES_URL -e STT_LANGUAGE -e QUIET_MS -e ROBOTELOS_EXTRA_URL \
+    -e ROBOTELOS_VOICE_SPEACHES_URL -e ROBOTELOS_VOICE_STT_LANGUAGE -e ROBOTELOS_VOICE_QUIET_MS -e ROBOTELOS_EXTRA_URL \
     golang:1.25-bookworm bash /src/voice/scripts/chain-run.sh >/dev/null
   local deadline=$((SECONDS + 480))
   until docker logs robotelos-chain 2>&1 | grep -q 'chain ready'; do
@@ -73,7 +85,7 @@ bargein_voice() {
     --listen 10s --specs "$here/chain-specs-bargein" --out "$2"
 }
 
-# The unheard-answer specs (chain-specs-unheard) by voice against the BARGE_IN=off pair (caller :8094, the late mock
+# The unheard-answer specs (chain-specs-unheard) by voice against the ROBOTELOS_VOICE_BARGE_IN=off pair (caller :8094, the late mock
 # server :8789): every spec must pass. Extra arguments go to the runner, for example --k 10.
 unheard_voice() {
   e2e "${common[@]}" --url ws://127.0.0.1:8789/v1/ws --channel voice --caller-url http://127.0.0.1:8094 --voice-robotelos-url ws://robotelos-chain:8789/v1/ws \
@@ -118,7 +130,7 @@ bargein_off_must_fail() {
     echo 'as expected: choice passed, every other spec failed on its expected criterion only'
     return 0
   fi
-  echo "with BARGE_IN=off choice must pass and every other spec fail on its expected criterion only (exit $code)" >&2
+  echo "with ROBOTELOS_VOICE_BARGE_IN=off choice must pass and every other spec fail on its expected criterion only (exit $code)" >&2
   return 1
 }
 
@@ -139,18 +151,18 @@ run() {
   if [ "${CHAIN_PROFILE:-verbatim}" = verbatim ]; then
     echo '--- barge-in: text'
     e2e "${common[@]}" --url ws://127.0.0.1:8789/v1/ws --specs "$here/chain-specs-bargein" || status=1
-    echo '--- barge-in: voice with BARGE_IN=on'
+    echo '--- barge-in: voice with ROBOTELOS_VOICE_BARGE_IN=on'
     bargein_voice 8093 "$tmp/robotelos-chain-bargein-on.json" || status=1
     quiet_of "$tmp/robotelos-chain-bargein-on.json"
-    echo '--- barge-in: voice with BARGE_IN=off, the control'
+    echo '--- barge-in: voice with ROBOTELOS_VOICE_BARGE_IN=off, the control'
     bargein_off_must_fail || status=1
-    echo '--- unheard answers: voice with BARGE_IN=off, every spec must pass'
+    echo '--- unheard answers: voice with ROBOTELOS_VOICE_BARGE_IN=off, every spec must pass'
     unheard_voice || status=1
   fi
   return $status
 }
 
-# Only the stop spec, K times, run like the BARGE_IN=on pass of bargein_voice, against a running stack.
+# Only the stop spec, K times, run like the ROBOTELOS_VOICE_BARGE_IN=on pass of bargein_voice, against a running stack.
 # The runner prints "N of K runs passed" and its exit code is ours.
 stop_repeat() {
   local k="${1:-30}" d specs

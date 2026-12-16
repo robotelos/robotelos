@@ -60,6 +60,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Repository layout and package ownership | [architecture/project-structure.md](architecture/project-structure.md), [ADR 0033](adr/0033-monorepo-application-boundaries.md) | [Migration plan](architecture/monorepo-migration.md), dependency checks in `internal/architecture` |
 | Release versioning, artifacts, publishing and snapshots (accepted 2026-12-03: owner decisions 1 to 10 and decisions 11 to 23 agreed; the manual release job amends decision 2; R1 to R3 built) | [ADR 0037](adr/0037-release-versioning-and-publishing.md) (Accepted) | Plan and tasks: [architecture/release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) |
 | Documents and packages marked for deletion | [architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md](architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md) | |
+| IMS personal assistant: how it joins a phone call, who owns its participation | [ADR 0048](adr/0048-ims-assistant-participation-and-call-control.md) | SIP library: [ADR 0051](adr/0051-sipgo-as-the-sip-library.md) |
 
 ## 3. All documents
 
@@ -129,9 +130,10 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0045](adr/0045-cobra-for-command-lines-no-viper-for-now.md) | Cobra for every command line through `internal/clikit`, no Viper for now (issue #337) | Accepted | partly |
 | [0046](adr/0046-workload-specific-isolation-profiles.md) | Workload-specific isolation profiles: a ladder of minimum levels, one placement per workload class, refusal instead of downgrade (issue #409) | Proposed | no |
 | [0047](adr/0047-booleans-and-prefixes-from-the-environment.md) | Booleans from the environment are parsed with `ParseBool` and junk stops the start; our settings start with `ROBOTELOS_`; the `ROBOCOP_` and voice gateway names are renamed without alias (issue #416) | Accepted | partly |
-| [0048](adr/0048-ims-assistant-participation-and-call-control.md) | IMS assistant call topology, participation and profile qualification | Proposed | no |
+| [0048](adr/0048-ims-assistant-participation-and-call-control.md) | IMS assistant call topology, participation and profile qualification: an external mixer connects the two people, and Robotelos adds or removes only the assistant (issue #531) | Accepted | no |
 | [0049](adr/0049-effective-revision-of-a-release-and-its-connections.md) | One identity for a release and the MCP connections it reaches in an environment; the fleet recomputes it and refuses a mismatch, keeping what serves (issue #480) | Proposed | partly |
 | [0050](adr/0050-who-may-give-an-agent-a-task.md) | Who may give an agent a task: a personal agent only its owner, a team agent only the account's members; others may talk but not task; interim state for account members in the conversation (team agent) or the owner (personal agent); actions and answers on a run without a starter are refused; these owner-decided rules are defaults of a proposed per-action decision model; proposed Workplace and Publisher modes; engine choice left open (issue #389) | Proposed | no |
+| [0051](adr/0051-sipgo-as-the-sip-library.md) | sipgo as the SIP library for the first IMS topology, behind one package (issue #531) | Accepted | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 

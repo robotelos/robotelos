@@ -83,26 +83,27 @@ func exitStatus(ctx context.Context, logger *slog.Logger, err error) int {
 }
 
 // newRuntime activates releases in a data database when one is configured (ADR 0013), else in a
-// directory. The returned function releases what the runtime holds.
-func newRuntime(ctx context.Context, cfg config) (fleet.Runtime, func(), error) {
+// directory. With a data database the writer also reads the revision marks (ADR 0049); a directory has none. The
+// returned function releases what the runtime holds.
+func newRuntime(ctx context.Context, cfg config) (fleet.Runtime, fleet.RevisionMarks, func(), error) {
 	if cfg.dataDatabaseURL == "" {
 		rt, err := fleet.NewDirRuntime(cfg.releaseDir)
-		return rt, func() {}, err
+		return rt, nil, func() {}, err
 	}
 	pool, err := pgxpool.New(ctx, cfg.dataDatabaseURL)
 	if err != nil {
-		return nil, nil, fmt.Errorf("configure the data database pool: %w", err)
+		return nil, nil, nil, fmt.Errorf("configure the data database pool: %w", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		return nil, nil, fmt.Errorf("connect to the data database: %w", err)
+		return nil, nil, nil, fmt.Errorf("connect to the data database: %w", err)
 	}
 	w, err := releasestore.NewWriter(pool)
 	if err != nil {
 		pool.Close()
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return w, pool.Close, nil
+	return w, w, pool.Close, nil
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
@@ -141,7 +142,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("prepare the connection to the coordinator: %w", err)
 	}
 	defer closeWithin(logger, "coordinator connection", func() { _ = control.Close() }, shutdownBound)
-	runtimeAdapter, closeRuntime, err := newRuntime(ctx, cfg)
+	runtimeAdapter, marks, closeRuntime, err := newRuntime(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -176,7 +177,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	defer closeRevoker()
-	agent, err := fleet.New(control, runtimeAdapter, infra, cache, fleet.Options{Logger: logger, SecretRevoker: revoker})
+	agent, err := fleet.New(control, runtimeAdapter, infra, cache, fleet.Options{Logger: logger, SecretRevoker: revoker, Marks: marks})
 	if err != nil {
 		return err
 	}

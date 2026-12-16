@@ -157,7 +157,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: release
-    # For the jobs smoke and promote: the version, the commit and the six digest lines of the step digests.
+    # For the jobs smoke and promote: the version, the commit and the seven digest lines of the step digests.
     outputs:
       version: ${{ inputs.version }}
       commit: ${{ github.sha }}
@@ -230,7 +230,7 @@ jobs:
           release_env="$(bash scripts/release-env.sh release "$RELEASE_VERSION")"
           eval "$release_env"
           goreleaser release --clean
-      - name: Digests of the six images
+      - name: Digests of the seven images
         id: digests
         run: |
           set -euo pipefail
@@ -241,7 +241,7 @@ jobs:
             name="${name##*/}"
             echo "$name=${ref#*@}" >> "$GITHUB_OUTPUT"
           done < "$RUNNER_TEMP/digests.txt"
-          # The six lines as one multi-line output for the jobs smoke and promote. The delimiter cannot occur in the
+          # The seven lines as one multi-line output for the jobs smoke and promote. The delimiter cannot occur in the
           # data (the lines are image references). GitHub drops the final newline of the value.
           {
             echo "all<<RELEASE_DIGESTS_END_OF_DATA"
@@ -302,6 +302,11 @@ jobs:
         with:
           subject-name: ghcr.io/robotelos/robotelos-migrate
           subject-digest: ${{ steps.digests.outputs.robotelos-migrate }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/robotelos/robotelos-mcpmock
+          subject-digest: ${{ steps.digests.outputs.robotelos-mcpmock }}
           push-to-registry: true
       # Deletes only a DRAFT of this version (never the tag, never a published release). See release-delete-draft.sh.
       - name: Delete the draft release after a failure

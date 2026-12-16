@@ -21,8 +21,8 @@
 #   5. the tagged commit is an ancestor of origin/main
 #
 # Both modes then run, and both need the environment the workflow sets:
-#   6. none of the six images ghcr.io/robotelos/robotelos-{control-plane,data-plane,fleet-agent,operator,mcp-server,
-#      migrate}:<version> exists (docker buildx imagetools inspect). Only a clear "not found" means absent; an
+#   6. none of the seven images ghcr.io/robotelos/robotelos-{control-plane,data-plane,fleet-agent,operator,mcp-server,
+#      migrate,mcpmock}:<version> exists (docker buildx imagetools inspect). Only a clear "not found" means absent; an
 #      authorization error, a network error or any other output fails the check. The workflow must log in to GHCR
 #      (docker/login-action) BEFORE it runs this script and then set GHCR_AUTHENTICATED=true; without that variable the
 #      check refuses, because an anonymous "not found" is not trustworthy for a private package. UNVERIFIED: what GHCR
@@ -42,7 +42,7 @@ set -uo pipefail
 
 BUILDVERSION="${BUILDVERSION:-go run ./scripts/buildversion}"
 IMAGE_REGISTRY="ghcr.io/robotelos"
-IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 
 fail() {
   echo "release-preflight: FAIL: $*" >&2
@@ -69,7 +69,7 @@ image_absent() {
   return 0
 }
 
-# check_images VERSION: check 6 for all six images.
+# check_images VERSION: check 6 for all seven images.
 check_images() {
   local version="$1" img ref rc
   [ "${GHCR_AUTHENTICATED:-}" = "true" ] || fail "GHCR_AUTHENTICATED is not 'true': the image check needs a logged-in docker (the workflow logs in to GHCR before the preflight and then sets it); an anonymous 'not found' is not trusted"

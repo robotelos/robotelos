@@ -38,6 +38,13 @@ type selector struct {
 	err     error
 }
 
+// oneFleet resolves every conversation token to one fleet.
+type oneFleet struct{}
+
+func (oneFleet) ResolveFleet(context.Context, string, string, string) (string, error) {
+	return "6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f", nil
+}
+
 func (s selector) SelectableAccount(context.Context, string, string) (accounts.Account, error) {
 	return s.account, s.err
 }
@@ -109,11 +116,11 @@ func TestATokenForTheAPICarriesTheUserTheAccountTheRoleAndTheScopes(t *testing.T
 // for the other.
 func TestTheControlAPIRefusesTheConversationTokenAndTheGatewayRefusesTheAPIToken(t *testing.T) {
 	r := ring(t)
-	conv, err := conversationaccess.New(selector{account: accounts.Account{ID: "acct-1", AccountRole: "owner"}}, conversationaccess.Config{Signer: r})
+	conv, err := conversationaccess.New(selector{account: accounts.Account{ID: "acct-1", AccountRole: "owner"}}, conversationaccess.Config{Signer: r, Fleets: oneFleet{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	convToken, err := conv.Issue(t.Context(), apiidentity.Principal{UserID: "user-1"}, "acct-1")
+	convToken, err := conv.Issue(t.Context(), apiidentity.Principal{UserID: "user-1"}, conversationaccess.Request{AccountID: "acct-1", Environment: "dev"})
 	if err != nil {
 		t.Fatal(err)
 	}

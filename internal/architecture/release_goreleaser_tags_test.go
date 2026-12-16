@@ -28,7 +28,7 @@ import (
 
 var (
 	goreleaserEnvTag    = regexp.MustCompile(`\{\{-?\s*\.Env\.IMAGE_TAG_(\d+)\s*-?\}\}`)
-	goreleaserImageIDs  = []string{"robotelos-control-plane", "robotelos-data-plane", "robotelos-fleet-agent", "robotelos-operator", "robotelos-mcp-server", "robotelos-migrate"}
+	goreleaserImageIDs  = []string{"robotelos-control-plane", "robotelos-data-plane", "robotelos-fleet-agent", "robotelos-operator", "robotelos-mcp-server", "robotelos-migrate", "robotelos-mcpmock"}
 	goreleaserBadTopKey = []string{"dockers", "docker_manifests"}
 )
 
@@ -100,7 +100,7 @@ func TestGoreleaserImageTagsAreOnlyTheVersion(t *testing.T) {
 	}
 }
 
-// goreleaserDoc builds a configuration with the six expected images; tags replaces the tag lines of
+// goreleaserDoc builds a configuration with the seven expected images; tags replaces the tag lines of
 // the image robotelos-migrate, and extra is appended at the top level.
 func goreleaserDoc(tags []string, skipID, extra string) []byte {
 	var b strings.Builder
