@@ -37,7 +37,7 @@ func parseFleets(specs []string) ([]fleetSpec, error) {
 	out := make([]fleetSpec, 0, len(specs))
 	for _, s := range specs {
 		fields := map[string]string{}
-		for _, part := range strings.Split(s, ",") {
+		for part := range strings.SplitSeq(s, ",") {
 			k, v, ok := strings.Cut(part, "=")
 			if _, seen := fields[k]; !ok || seen || (k != "name" && k != "class" && k != "hash" && k != "id") {
 				return nil, clikit.Usagef("--fleet %q: %s", s, fleetFormat)
