@@ -88,7 +88,7 @@ If step 3 fails, nothing is sent. If step 4 gives no clear answer, the row stays
 
 **Dismissal and withdrawn consent.** Any replica sets `wanted = absent` and sends a database notification to the owner, which closes the audio at once. If the notification is lost, the owner sees the wish at its next renewal. When the owner itself receives the event, no database is involved. The proposed 100 ms of QR-032 are measured for both ways.
 
-**Other replicas.** A replica that does not own the call answers from the row: the same receipt, or "pending" while the state is changing. No routing between replicas is needed.
+**Other replicas.** A replica that does not own the call answers from the row: the same receipt, or "pending" while the state is changing. Requests are not forwarded; control reaches the owner through the row and the notification.
 
 **Removing needs no permission from the database.** The owner may always close the audio and remove its own resource, also when the database is down or its lease has ended. This can only take the assistant out. It writes the result later. This is an exception from "write the intent first", and the owner of the product has to agree to it (section 6).
 
@@ -114,7 +114,7 @@ The settle time is a property of each media server and has to be shown by a test
 - After a restore the operator sets a new store epoch with a command of `robotelos-migrate`, as [db/AGENTS.md](../../db/AGENTS.md) asks for the other chains. Rows of an older store epoch can only be cleaned up. New invitations start after one full lease plus the settle time, and after the sweep has listed the media server once.
 - A failover without a new store epoch must not lose a confirmed write. The operator profile demands a synchronous standby. Without one, every failover counts as a restore.
 
-**A media server that does not answer.** The activation stays in `closing`: no new assistant in this call, and an alarm. When the media server answers again, also after its restart, the rule for "proven gone" applies as always. When it is gone for good, an operator can mark the activation as `written_off`, with the name of the person in the audit log. This ends the alarm. It is not `ended`, it is reported apart, and the call stays blocked for an assistant.
+**A media server that does not answer.** The activation stays in `closing`: no new assistant in this call, and an alarm. When the media server answers again, also after its restart, the rule for "proven gone" applies as always. When it is gone for good, an operator can mark the activation as `written_off`, with the name of the person in an audit record that slice P3 defines. This ends the alarm. It is not `ended`, it is reported apart, and the call stays blocked for an assistant.
 
 **What remains open after these rules:** a command that a media server runs even later than the settle time. Then a silent resource can be in the call until the next sweep, and a copy of the call's audio goes to a port that nobody reads. If that port is used again, `voice/rtp` drops the packets because they come from another address. The tests measure this, and the result belongs in the profile of the media server.
 
@@ -132,7 +132,9 @@ The settle time is a property of each media server and has to be shown by a test
 
 The proposed targets of QR-030 to QR-034 stay as they are. The 5 s of QR-030 for a confirmed removal start at the detection of the fault. The settle time can make the proof of absence later than the removal, so both are measured separately.
 
-**Which process holds the database access?** robotelos/robotelos#532 says that one process owns the participation, the media server's client and the voice gateway for a call. Proposal: this process gets two database roles with rights on these tables only. `robotelos_participation` sees one account at a time, as `robotelos_app` does. `robotelos_participation_sweeper` sees all accounts, because it has to find what crashed processes left behind. It reads only which calls have an ended lease, and writes nothing; the claim itself runs with the first role and one account. No login is a member of both. Neither can read conversations, goals or secrets.
+**Which process holds the database access?** robotelos/robotelos#532 says that one process owns the participation, the media server's client and the voice gateway for a call. Proposal: this process gets two database roles with rights on these tables only. `robotelos_participation` sees one account at a time, as `robotelos_app` does. `robotelos_participation_sweeper` sees all accounts, because it has to find what crashed processes left behind. It reads only which calls have an ended lease and the resource names of activations that are not `ended`, and writes nothing. It needs the names of all accounts, or it would take a live assistant of another account for a leftover. If it cannot read them, it removes nothing; the claim itself runs with the first role and one account. No login is a member of both. Neither can read conversations, goals or secrets.
+
+**How long rows stay.** A row names a person's account, an agent and a call. Nothing deletes it today, because `db/AGENTS.md` allows no deletion without the owner's decision. Before a pilot with real people, the owner has to set how long these rows stay.
 
 **Removing without a written intent.** The owner's rule is to write the intent before each external media operation. Proposal: one exception, for taking our own assistant out. Otherwise a database outage would keep an assistant in the call longer than needed.
 
