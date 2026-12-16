@@ -174,6 +174,49 @@ builds:
     goarch:
       - amd64
       - arm64
+  # The tools archive (issue 529): the terminal chat client and the mock MCP server, on the CLI's targets.
+  - id: robotelos-chat
+    main: ./cmd/robotelos-chat
+    binary: robotelos-chat
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+  # The released mock has no database mode; runtime/cmd/mcpmock (the test build with it) is never released
+  # (internal/architecture/mcpmock_release_test.go).
+  - id: robotelos-mcpmock
+    main: ./cmd/robotelos-mcpmock
+    binary: robotelos-mcpmock
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
   - id: robotelos-operator
     main: ./cmd/robotelos-operator
     binary: robotelos-operator
@@ -235,6 +278,19 @@ archives:
       - src: LICENSE
       - src: build/licenses/robotelos-load/third-party
         dst: third-party
+  - id: tools
+    ids: [robotelos-chat, robotelos-mcpmock]
+    name_template: "robotelos-tools_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - src: LICENSE
+      - src: build/licenses/robotelos-chat/third-party
+        dst: third-party/robotelos-chat
+      - src: build/licenses/robotelos-mcpmock/third-party
+        dst: third-party/robotelos-mcpmock
 
 checksum:
   name_template: checksums.txt
@@ -431,6 +487,39 @@ dockers_v2:
       - db/migrations
       - db/control/migrations
       - db/data/migrations
+  # The mock MCP server (issue 529). The image sets no environment (deploy/release/Dockerfile is copy-only): the
+  # default address 127.0.0.1:3030 is the container's own loopback, so a user sets ROBOTELOS_MCPMOCK_ADDR and an
+  # authentication mode; AUTH=none off loopback is refused (checked by scripts/release-smoke.sh).
+  - id: robotelos-mcpmock
+    ids: [robotelos-mcpmock]
+    dockerfile: deploy/release/Dockerfile
+    images:
+      - ghcr.io/robotelos/robotelos-mcpmock
+    # Tags come only from the four slots that scripts/buildversion fills (a slot that is empty is dropped).
+    tags:
+      - "{{ .Env.IMAGE_TAG_1 }}"
+      - "{{ .Env.IMAGE_TAG_2 }}"
+      - "{{ .Env.IMAGE_TAG_3 }}"
+      - "{{ .Env.IMAGE_TAG_4 }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    # Signed SBOMs are made by scripts/release-sbom.sh after the push (ADR 0037 decision 21), not by buildx.
+    # UNVERIFIED: the spelling --provenance=false until the CI job release-build runs a snapshot build.
+    sbom: false
+    flags:
+      - --provenance=false
+    build_args:
+      APP: robotelos-mcpmock
+    labels:
+      org.opencontainers.image.title: robotelos-mcpmock
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.source: https://github.com/robotelos/robotelos
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.created: "{{ .Env.DATE }}"
+    extra_files:
+      - build/licenses/robotelos-mcpmock
 
 release:
   github:

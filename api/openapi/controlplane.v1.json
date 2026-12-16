@@ -1960,7 +1960,7 @@
     },
     "/api/v1/accounts/{accountId}/conversation-token": {
       "post": {
-        "summary": "IssueConversationToken returns a short-lived bearer credential for the\nconversation gateway. The caller must be a member of the account.",
+        "summary": "IssueConversationToken returns a short-lived bearer credential for the\nconversation gateway of one environment of one fleet. The caller must be a\nmember of the account, the environment enabled for it, and the fleet active,\ngranted to the account and of the class that serves the environment. The\ntoken's audience names the environment and the fleet, so no other gateway\naccepts it.",
         "operationId": "Accounts_IssueConversationToken",
         "responses": {
           "200": {
@@ -1994,6 +1994,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountsIssueConversationTokenBody"
+              }
+            }
+          },
+          "required": true
+        },
         "tags": [
           "Accounts"
         ]
@@ -7462,6 +7472,19 @@
               "type": "string"
             },
             "description": "The scopes the token carries, each of the form resource:action (for example agents:read). At least one; no wildcard."
+          }
+        }
+      },
+      "AccountsIssueConversationTokenBody": {
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string",
+            "description": "The environment of the gateway: dev, stg or prod."
+          },
+          "fleetId": {
+            "type": "string",
+            "description": "The id (UUID) of the fleet whose gateway will verify the token. When it is\nempty the only active fleet granted to the account that serves the\nenvironment is chosen; with more than one the request is refused."
           }
         }
       },

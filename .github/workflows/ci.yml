@@ -425,7 +425,7 @@ jobs:
           args: --timeout=10m
 
   # A snapshot release build with nothing published (ADR 0037, plan R3.7): GoReleaser builds the archives, the SBOMs
-  # and the six images for linux amd64 and arm64, then scripts/release-verify.sh checks them. No registry login,
+  # and the seven images for linux amd64 and arm64, then scripts/release-verify.sh checks them. No registry login,
   # no secrets, no upload.
   release-build:
     name: release build (snapshot)

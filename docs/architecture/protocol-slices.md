@@ -26,7 +26,7 @@ Run it:
 
 ```sh
 robotelos dev up                                      # PostgreSQL, migrations, gateway with the mock agent
-go run ./protocol/cmd/robotelos-chat --transport sse  # or ws, grpc
+go run ./cmd/robotelos-chat --transport sse  # or ws, grpc
 ```
 
 ### Streaming patterns (built, from the Durable Streams review)
@@ -89,7 +89,7 @@ Not built: cancelled/dismissed answers, edited arguments, `required_assurance`, 
 | 9 | Gateway (webhook ingress, `command_id = <gateway>:<id>`), parties and verification levels | slice 2 |
 | 10 | Adapters: AG-UI, A2A, A2UI surface payload, AHP | slice 4 |
 | 11 | WebRTC and IMS data channel bindings, chunking | slice 5 |
-| 12 | **Heard marker** (proposed, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), not built): event `robotelos.heard` with relation `robotelos.annotation`, command `robotelos.mark_heard`, `question_event_id` on the choice obligation, and the rule that a voice answer binds only to a question this listener heard. Tasks A1 to A13 in [design-voice-barge-in.md](design-voice-barge-in.md), section 4 | slices 2 and 7 (built) |
+| 12 | **Heard marker** (proposed, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), not built): event `robotelos.heard` with relation `robotelos.annotation`, command `robotelos.mark_heard`, `question_event_id` on the choice obligation, and the rule that a voice answer binds only to a question this listener heard. Tasks A1 to A13 in [design-voice-barge-in.md](design-voice-barge-in.md), section 4. Approvals by voice (M14, issue #522, A14): PR 1 built (`asks_approval` on agent messages, `spoke_before_end` on the marker, feature `heard_spoke_before_end`); the decision (PR 2 and 3) not built | slices 2 and 7 (built) |
 
 More ideas, with reasons, are in [learnings-durable-streams.md](learnings-durable-streams.md): conversation forks, bracketed snapshots, a `closed` marker, the conformance suite as a standalone tool, retention with a sweeper, and the TypeScript reactive store.
 

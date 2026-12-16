@@ -2,31 +2,39 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# The smoke test of a release (ADR 0037 decisions 19 and 21, plan R6): it checks the DRAFT release v<version> and the six
+# The smoke test of a release (ADR 0037 decisions 19 and 21, plan R6): it checks the DRAFT release v<version> and the seven
 # images by digest before anything is published. READ-ONLY: it never writes to GitHub or to a registry. The first
 # failure ends the run with a non-zero status and a message that names the check.
 #
 # Usage: release-smoke.sh <owner/repo> <version> <commit>
 # Environment: GH_TOKEN, RELEASE_TOKEN_CAN_WRITE=true (drafts are listed only to a token with push access; the same
-# statement the other release scripts need), IMAGE_DIGESTS = the exact output of scripts/release-digests.sh (six lines
-# ghcr.io/robotelos/<image>@sha256:<64 hex>). gh, cosign, docker, tar and sha256sum are called by name.
+# statement the other release scripts need), IMAGE_DIGESTS = the exact output of scripts/release-digests.sh (seven lines
+# ghcr.io/robotelos/<image>@sha256:<64 hex>), optional RELEASE_SMOKE_REFUSAL_TIMEOUT (seconds, default 60, a positive
+# integer). gh, cosign, docker, tar, sha256sum and timeout are called by name.
 #
 # Checks:
-#   1. the draft release holds the 18 archives (robotelos_, robotelos-server_ and robotelos-load_ for linux, darwin, windows on amd64
-#      and arm64), one .sbom.json per archive, checksums.txt, checksums.txt.sigstore.json and the installers install.sh and
-#      install.ps1: 40 assets
+#   1. the draft release holds the 24 archives (robotelos_, robotelos-server_, robotelos-load_ and robotelos-tools_ for
+#      linux, darwin, windows on amd64 and arm64), one .sbom.json per archive, checksums.txt, checksums.txt.sigstore.json
+#      and the installers install.sh and install.ps1: 52 assets
 #   2. the assets are downloaded into a fresh temporary directory (removed on exit; each by asset id, because a draft has
 #      no tag URL) and `sha256sum -c checksums.txt` passes
 #   3. cosign verify-blob --bundle of checksums.txt; cosign verify of each image digest; both with the identity of the
 #      release workflow at refs/heads/main or refs/tags/v* (ADR decision 2)
-#   4. gh attestation verify of the linux_amd64 CLI archive and of each image (oci://<digest>)
-#   5. `robotelos version` of the extracted linux_amd64 CLI and `docker run --rm <digest> --version` of each image print
-#      exactly the prefix `<name> <version> (commit <first 7 of the commit>, built `. A dirty build prints `dirty, `
-#      there (internal/version/version.go) and fails. <name> is robotelos for the CLI and the image name for an image.
+#   4. gh attestation verify of the linux_amd64 CLI and tools archives and of each image (oci://<digest>). The archives
+#      are attested through checksums.txt (release.yml, subject-checksums), so every archive it lists is covered.
+#   5. `robotelos version` of the extracted linux_amd64 CLI, `robotelos-chat --version` and `robotelos-mcpmock --version`
+#      of the extracted linux_amd64 tools archive (a missing tool fails), and `docker run --rm <digest> --version` of
+#      each image print exactly the prefix `<name> <version> (commit <first 7 of the commit>, built `. A dirty build
+#      prints `dirty, ` there (internal/version/version.go) and fails. <name> is the binary name, for an image the
+#      image name.
+#   5b. the mock image refuses to start unauthenticated off loopback: run with ROBOTELOS_MCPMOCK_ADDR=0.0.0.0:3030 and
+#      ROBOTELOS_MCPMOCK_AUTH=none it must exit non-zero within RELEASE_SMOKE_REFUSAL_TIMEOUT seconds and print the text of
+#      runtime/app/mcpmock/config.go (checkAuth). A run that does not end in time is a failure: a regressed guard would
+#      start the server and never return. The container then is removed by name.
 #   6. docker buildx imagetools inspect lists linux/amd64 and linux/arm64 for each image
 #   7. SBOM attestations: the platform digests of each image come from `docker buildx imagetools inspect <ref> --format
 #      '{{json .Manifest}}'` (parsed with jq; only linux/amd64 and linux/arm64 entries count, any other entry is ignored;
-#      exactly one of each). For each of the 12 platform digests `cosign verify-attestation --type spdxjson` with the
+#      exactly one of each). For each of the 14 platform digests `cosign verify-attestation --type spdxjson` with the
 #      same issuer and identity as above must print in-toto statements (JSON lines with a base64 `payload`) whose subject
 #      digest equals that platform digest, with `predicate.spdxVersion` and at least one entry in `predicate.packages`.
 #      jq and base64 are called by name; without jq the script fails (no other JSON parser is used).
@@ -37,12 +45,16 @@
 set -uo pipefail
 
 IMAGE_REGISTRY="ghcr.io/robotelos"
-IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 OIDC_ISSUER="https://token.actions.githubusercontent.com"
 IDENTITY_REGEXP='^https://github.com/robotelos/robotelos/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$'
 ATTEST_REPO="robotelos/robotelos"
 ATTEST_SIGNER="robotelos/robotelos/.github/workflows/release.yml"
 PLATFORM_FILTER='.manifests[]? | select(.platform.os == "linux" and (.platform.architecture == "amd64" or .platform.architecture == "arm64")) | "\(.platform.architecture) \(.digest)"'
+# The binaries of the tools archive.
+TOOLS="robotelos-chat robotelos-mcpmock"
+# The text runtime/app/mcpmock/config.go (checkAuth) logs when AUTH is none off loopback.
+MOCK_REFUSAL_TEXT="ROBOTELOS_MCPMOCK_AUTH is none, which is accepted only on a loopback address"
 # The same pattern as scripts/release-preflight.sh: the version is checked before any command uses it.
 semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'
 
@@ -53,7 +65,7 @@ fail() {
 
 declare -A DIGEST_REF=()
 
-# parse_digests TEXT: exactly six distinct known images, each ghcr.io/robotelos/<image>@sha256:<64 lowercase hex>.
+# parse_digests TEXT: exactly seven distinct known images, each ghcr.io/robotelos/<image>@sha256:<64 lowercase hex>.
 parse_digests() {
   local line img n=0 known k
   while IFS= read -r line; do
@@ -63,12 +75,12 @@ parse_digests() {
     img="${BASH_REMATCH[1]}"
     known=0
     for k in $IMAGES; do [ "$k" = "$img" ] && known=1; done
-    [ "$known" = 1 ] || fail "IMAGE_DIGESTS: '$img' is not one of the six release images"
+    [ "$known" = 1 ] || fail "IMAGE_DIGESTS: '$img' is not one of the seven release images"
     [ -z "${DIGEST_REF[$img]:-}" ] || fail "IMAGE_DIGESTS: image '$img' appears twice"
     DIGEST_REF[$img]="$line"
     n=$((n + 1))
   done <<<"$1"
-  [ "$n" -eq 6 ] || fail "IMAGE_DIGESTS holds $n images, want exactly six"
+  [ "$n" -eq 7 ] || fail "IMAGE_DIGESTS holds $n images, want exactly seven"
 }
 
 # expect_line WHAT OUTPUT NAME VERSION COMMIT7: OUTPUT is one line that starts with the exact release prefix.
@@ -93,6 +105,8 @@ main() {
   esac
   [[ "$version" =~ $semver_re ]] || fail "'$version' is not Semantic Versioning (<major>.<minor>.<patch>[-<pre-release>], no leading v, no build metadata)"
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "the commit must be a full 40-character lowercase sha, got '$commit'"
+  local refusal_timeout="${RELEASE_SMOKE_REFUSAL_TIMEOUT:-60}"
+  [[ "$refusal_timeout" =~ ^[1-9][0-9]{0,3}$ ]] || fail "RELEASE_SMOKE_REFUSAL_TIMEOUT must be a whole number of seconds from 1 to 9999, got '$refusal_timeout'"
   parse_digests "$IMAGE_DIGESTS"
   c7="${commit:0:7}"
 
@@ -122,7 +136,7 @@ main() {
     for arch in amd64 arm64; do
       ext=tar.gz
       [ "$os" = windows ] && ext=zip
-      for base in robotelos robotelos-server robotelos-load; do
+      for base in robotelos robotelos-server robotelos-load robotelos-tools; do
         a="${base}_${version}_${os}_${arch}.$ext"
         required+=("$a" "$a.sbom.json")
       done
@@ -165,7 +179,9 @@ main() {
 
   # --- 4. build provenance ---
   local cli="robotelos_${version}_linux_amd64.tar.gz"
+  local tools="robotelos-tools_${version}_linux_amd64.tar.gz"
   gh attestation verify "$dir/$cli" --repo "$ATTEST_REPO" --signer-workflow "$ATTEST_SIGNER" || fail "gh attestation verify of $cli failed"
+  gh attestation verify "$dir/$tools" --repo "$ATTEST_REPO" --signer-workflow "$ATTEST_SIGNER" || fail "gh attestation verify of $tools failed"
   for img in $IMAGES; do
     ref="${DIGEST_REF[$img]}"
     gh attestation verify "oci://$ref" --repo "$ATTEST_REPO" --signer-workflow "$ATTEST_SIGNER" || fail "gh attestation verify of $ref failed"
@@ -178,12 +194,32 @@ main() {
   tar -xzf "$dir/$cli" -C "$dir/cli" || fail "cannot extract $cli"
   out="$("$dir/cli/robotelos" version 2>&1)" || fail "'robotelos version' of $cli failed: $out"
   expect_line "'robotelos version' of $cli" "$out" robotelos "$version" "$c7"
+  local t
+  mkdir "$dir/tools" || fail "cannot create $dir/tools"
+  tar -xzf "$dir/$tools" -C "$dir/tools" || fail "cannot extract $tools"
+  for t in $TOOLS; do
+    [ -f "$dir/tools/$t" ] || fail "$tools holds no $t"
+    out="$("$dir/tools/$t" --version 2>&1)" || fail "'$t --version' of $tools failed: $out"
+    expect_line "'$t --version' of $tools" "$out" "$t" "$version" "$c7"
+  done
   for img in $IMAGES; do
     ref="${DIGEST_REF[$img]}"
     out="$(docker run --rm "$ref" --version 2>&1)" || fail "docker run $ref --version failed: $out"
     expect_line "$img ($ref) --version" "$out" "$img" "$version" "$c7"
   done
   echo "release-smoke: ok: version lines"
+
+  # --- 5b. the mock image refuses to start unauthenticated off loopback ---
+  local mock="${DIGEST_REF[robotelos-mcpmock]}" cname="release-smoke-mcpmock-$$" code
+  out="$(timeout -k 10 "$refusal_timeout" docker run --rm --name "$cname" -e ROBOTELOS_MCPMOCK_ADDR=0.0.0.0:3030 -e ROBOTELOS_MCPMOCK_AUTH=none "$mock" 2>&1)"
+  code=$?
+  if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+    docker rm -f "$cname" >/dev/null 2>&1 || true
+    fail "$mock with ROBOTELOS_MCPMOCK_AUTH=none on 0.0.0.0 did not exit within ${refusal_timeout}s: the guard against an unauthenticated server off loopback may be gone. Output: $out"
+  fi
+  [ "$code" -ne 0 ] || fail "$mock started with ROBOTELOS_MCPMOCK_AUTH=none on 0.0.0.0 (exit 0); it must refuse. Output: $out"
+  [[ "$out" == *"$MOCK_REFUSAL_TEXT"* ]] || fail "$mock exited $code with ROBOTELOS_MCPMOCK_AUTH=none on 0.0.0.0 but without '$MOCK_REFUSAL_TEXT' (the refusal of an unauthenticated server off loopback). Output: $out"
+  echo "release-smoke: ok: the mock image refuses to start unauthenticated off loopback"
 
   # --- 6. platforms ---
   local p

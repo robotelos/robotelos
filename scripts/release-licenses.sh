@@ -7,7 +7,7 @@
 # The output is outside dist/ because a hook that writes into dist/ makes the run fail. The texts are generated for
 # linux amd64: go-licenses output differs by platform when build tags differ.
 # Runs under git bash and Linux, from any directory.
-# Usage: release-licenses.sh [app]   (no argument: all eight apps; an unknown app exits non-zero)
+# Usage: release-licenses.sh [app]   (no argument: all ten apps; an unknown app exits non-zero)
 set -euo pipefail
 
 # The version of go-licenses is the one of .github/workflows/license.yml.
@@ -26,6 +26,8 @@ apps=(
 	robotelos-mcp-server:./cmd/robotelos-mcp-server
 	robotelos-migrate:./cmd/robotelos-migrate
 	robotelos-load:./cmd/robotelos-load
+	robotelos-chat:./cmd/robotelos-chat
+	robotelos-mcpmock:./cmd/robotelos-mcpmock
 )
 
 if [ "$#" -gt 1 ]; then

@@ -81,3 +81,67 @@ describe("proxyRoboCoPRequest", () => {
     expect(u.seen[0]!.url).toBe("http://127.0.0.1:8787/v1/stream");
   });
 });
+
+describe("the conversation target", () => {
+  const fleet = "6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f";
+  const target = (environment?: string, fleetId?: string) => ({
+    ...env, ROBOTELOS_WEB_API_URL: "http://cp.internal:8090", ROBOTELOS_PROTOCOL_ENVIRONMENT: environment, ROBOTELOS_PROTOCOL_FLEET_ID: fleetId,
+  });
+  const cookie = { Cookie: "__Host-robotelos_session=s1" };
+  // The Control API as the generated client calls it: one Request per call. It knows one session.
+  function controlAPI() {
+    const seen: Request[] = [];
+    const fetchImpl = (async (input: Request | string | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      seen.push(request);
+      if (new URL(request.url).pathname !== "/api/v1/users/me") return new Response("never", { status: 500 });
+      return request.headers.get("cookie") === cookie.Cookie
+        ? Response.json({ userId: "u1", email: "u1@example.test" })
+        : Response.json({ code: 16, message: "authentication required" }, { status: 401 });
+    }) as typeof fetch;
+    return { seen, fetchImpl };
+  }
+
+  it("names the environment and the fleet of the gateway to a signed-in person, from the server's settings", async () => {
+    const api = controlAPI();
+    const res = await proxyRoboCoPRequest(req("/target", { headers: cookie }), api.fetchImpl, target("stg", fleet.toUpperCase()));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ environment: "stg", fleetId: fleet });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(api.seen.map((r) => `${r.method} ${r.url}`)).toEqual(["GET http://cp.internal:8090/api/v1/users/me"]);
+  });
+
+  it("refuses a request without a session and asks nothing upstream", async () => {
+    const api = controlAPI();
+    const res = await proxyRoboCoPRequest(req("/target"), api.fetchImpl, target("dev", fleet));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "unauthenticated" });
+    expect(api.seen).toHaveLength(0);
+  });
+
+  it("refuses a session the Control API does not know", async () => {
+    const api = controlAPI();
+    const res = await proxyRoboCoPRequest(req("/target", { headers: { Cookie: "__Host-robotelos_session=forged" } }), api.fetchImpl, target("dev", fleet));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "unauthenticated" });
+  });
+
+  it.each([
+    ["no environment", undefined, fleet],
+    ["local", "local", fleet],
+    ["no fleet", "dev", undefined],
+    ["fleet not an id", "dev", "nonprod-1"],
+  ])("is not configured with %s", async (_name, environment, fleetId) => {
+    const api = controlAPI();
+    const res = await proxyRoboCoPRequest(req("/target", { headers: cookie }), api.fetchImpl, target(environment, fleetId));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "conversation_target_not_configured" });
+  });
+
+  it("is read only", async () => {
+    const api = controlAPI();
+    const res = await proxyRoboCoPRequest(req("/target", { method: "POST", headers: cookie }), api.fetchImpl, target("dev", fleet));
+    expect(res.status).toBe(404);
+    expect(api.seen).toHaveLength(0);
+  });
+});

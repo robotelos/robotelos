@@ -313,7 +313,7 @@ checked only against stubs until a live run.
 
 The owner's live order, on a host with kind and Docker, with the clusters from an earlier `up`:
 
-1. `make release-snapshot`, then `kind load docker-image` the six images, tagged without the architecture suffix, into
+1. `make release-snapshot`, then `kind load docker-image` the six images of `release_images` in `scripts/k8s-install.sh` (not the mock MCP server image, which has no chart yet), tagged without the architecture suffix, into
    both clusters (`robotelos-install-nonprod` and `robotelos-install-prod`). Build the UI image
    `ghcr.io/robotelos/robotelos-ui:<tag>` from `ui/Dockerfile` and load it into the nonprod cluster, as `up` does: the
    control plane chart runs with `ui.enabled=true` and names the UI image with the same tag.

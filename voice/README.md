@@ -9,12 +9,14 @@ Voice is built from the root Go module. `go test ./voice/...` covers the non-nat
 Build and test the LiveKit media adapter with `-tags voice_native` and the native audio libraries.
 The gateway uses the conversation protocol client to reach the data plane.
 
+For [epic #449](https://github.com/robotelos/robotelos/issues/449), the in-process `Gateway.StartNative` entry point accepts a prepared audio transport and an authorized conversation. The caller supplies the participation context and enforces input authority and output audience. The gateway handles speech and closes the transport and conversation connection when the session ends. This entry point has no SIP or RTP adapter wired to it yet.
+
 | Package | What it is | Native libraries |
 |---|---|---|
 | `voice` | `Session`, the turn builder and the three interfaces: `Transport` (the call), `STT`, `TTS` | none |
 | `voice/inference` | LiveKit Inference as `STT` and `TTS` (streaming WebSocket), and `inferencetest`, a fake of the gateway | none |
 | `voice/speaches` | Speaches (local, OpenAI compatible endpoints) as `STT` and `TTS`; STT cuts utterances by loudness | none |
-| `voice/provider` | chooses the speech provider from `VOICE_PROVIDER` | none |
+| `voice/provider` | chooses the speech provider from `ROBOTELOS_VOICE_PROVIDER` | none |
 | `voice/gateway` | the control API: `POST /v1/sessions`, `DELETE /v1/sessions/{id}`, `GET /healthz` | none |
 | `voice/agent` | the worker side of LiveKit's agent dispatch: registers under an agent name, takes job offers, runs assigned jobs (`agenttest` is a fake of the server's `/agent` endpoint) | none |
 | `voice/caller` | a simulated person on a call for the end to end suite: asks the gateway for a session, joins the room, speaks (speech synthesis), measures the answer; HTTP API and the command `voice-caller` | none (the room is behind `Person`) |
@@ -54,7 +56,7 @@ Conversations are tested end to end by the specs of the scenario runner, by text
 pwsh voice/scripts/chain-e2e.ps1
 ```
 
-To measure how often the barge-in spec `stop` fails, repeat only that spec with BARGE_IN=on against a running stack started
+To measure how often the barge-in spec `stop` fails, repeat only that spec with ROBOTELOS_VOICE_BARGE_IN=on against a running stack started
 with the default profile (not `CHAIN_PROFILE=local`, which has no barge-in pairs). The runner prints `N of K runs passed`;
 the script exits non-zero if any run fails (K is a whole number of at least 1, default 30). A stop run on its own may fail at
 a different rate than inside the suite. On Windows run it in Git Bash:
@@ -87,13 +89,37 @@ Tests against the real services skip themselves without credentials:
    conversation. Allow the microphone. Windows may ask whether the console may accept network connections: that is the
    gateway container reaching the console's embedded server.
 
-Environment of the gateway: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (required); `LIVEKIT_PUBLIC_URL`,
-`LIVEKIT_INFERENCE_URL`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT`, `LISTEN`, `STT_MODEL`, `TTS_MODEL`, `TTS_VOICE`, `QUIET_MS`,
-`BARGE_IN` (`on` or `off`, default `off`) (see `voice/app/gatewaycmd/run.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
+Environment of the gateway: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (required); `ROBOTELOS_VOICE_LIVEKIT_PUBLIC_URL`,
+`ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT`, `ROBOTELOS_VOICE_LISTEN`, `ROBOTELOS_VOICE_STT_MODEL`, `ROBOTELOS_VOICE_TTS_MODEL`, `ROBOTELOS_VOICE_TTS_VOICE`, `ROBOTELOS_VOICE_QUIET_MS`,
+`ROBOTELOS_VOICE_BARGE_IN` (`on` or `off`, default `off`) (see `voice/app/gatewaycmd/run.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
+
+`ROBOTELOS_VOICE_GATEWAY_TOKEN` is required unless `ROBOTELOS_VOICE_GATEWAY_INSECURE` is true; the same holds for `CALLER_TOKEN` and `CALLER_INSECURE` of
+`voice-caller`. Both switches follow ADR 0047, decision 1 (issue #482): trimmed, then `strconv.ParseBool`; unset, empty
+or only spaces is `false`; `1`, `t`, `T`, `TRUE`, `true`, `True` switch it on (before #482 only `true` did); any other
+value, such as `yes` or `TRUE1`, stops the start with exit status 2, also when a token is set. Unlike
+`ROBOTELOS_FLEET_INSECURE` of the fleet agent, neither switch has a loopback check: it is for a closed local experiment
+only. `voice-gateway` and `voice-caller` exit 2 for every error in a variable they check (a missing variable,
+`ROBOTELOS_VOICE_BARGE_IN=maybe`, an unknown `ROBOTELOS_VOICE_PROVIDER`, `CALLER_RECORDING=maybe`) and 1 for a failure after it, such as a
+`ROBOTELOS_VOICE_LISTEN` address in use (the caller: `LISTEN`) (ADR 0045, decision 5). A junk `ROBOTELOS_VOICE_QUIET_MS` is
+still ignored (open in ADR 0047).
+
+**Upgrade note (issue #483, ADR 0047 decision 5).** The gateway's own settings carry the prefix `ROBOTELOS_VOICE_`, with
+no alias: `GATEWAY_TOKEN`, `GATEWAY_INSECURE`, `LISTEN`, `QUIET_MS`, `BARGE_IN` (still `on` or `off`), `STT_MODEL`,
+`STT_LANGUAGE`, `TTS_MODEL`, `TTS_VOICE`, `SPEACHES_URL`, `SPEACHES_API_KEY`, `LIVEKIT_PUBLIC_URL` and
+`LIVEKIT_INFERENCE_URL` become `ROBOTELOS_VOICE_<same name>`, and `VOICE_PROVIDER` becomes `ROBOTELOS_VOICE_PROVIDER`.
+Every old name still set (not empty after trimming spaces) now stops the start with exit status 2, also when the new
+name is set too, and the message names the old and the new variable, never the value. `LIVEKIT_URL`, `LIVEKIT_API_KEY`,
+`LIVEKIT_API_SECRET`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT` and `ROBOTELOS_ALLOWED_URLS` keep their names. The image
+sets `ROBOTELOS_VOICE_LISTEN=:8090`. `voice-caller` reads the eight speech provider settings under the new names as well
+(it shares `voice/provider`) and refuses their old names the same way, so it never falls back to LiveKit Inference
+unnoticed; its own `LISTEN`, `GATEWAY_URL`, `GATEWAY_TOKEN` and `CALLER_*` keep their names, so the scripts set the
+gateway's and the caller's variables per command. `voice/scripts/chain-e2e.sh` passes `ROBOTELOS_VOICE_SPEACHES_URL`,
+`ROBOTELOS_VOICE_STT_LANGUAGE` and `ROBOTELOS_VOICE_QUIET_MS` to the chain and stops if an old one of these is set. The
+`CHAIN_PROFILE=local` path is not run by CI, so its renamed variables are not proven there.
 
 ## Local speech with Speaches
 
-Set `VOICE_PROVIDER=speaches` and the gateway needs no LiveKit Inference: speech recognition and synthesis go to a local
+Set `ROBOTELOS_VOICE_PROVIDER=speaches` and the gateway needs no LiveKit Inference: speech recognition and synthesis go to a local
 [Speaches](https://github.com/speaches-ai/speaches) server. The call itself still needs a LiveKit server; `livekit-server --dev` is enough
 (`LIVEKIT_URL=ws://...:7880`, key `devkey`, secret `secret`).
 
@@ -101,16 +127,16 @@ Set `VOICE_PROVIDER=speaches` and the gateway needs no LiveKit Inference: speech
 docker run -d --name speaches -p 8000:8000 -e STT_MODEL_TTL=-1 -e TTS_MODEL_TTL=-1 -e WHISPER__COMPUTE_TYPE=int8 \n  -v hf-hub-cache:/home/ubuntu/.cache/huggingface/hub ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu
 curl -X POST http://localhost:8000/v1/models/Systran/faster-whisper-small
 curl -X POST http://localhost:8000/v1/models/speaches-ai/Kokoro-82M-v1.0-ONNX
-SPEACHES_URL=http://localhost:8000/v1 go test -run TestLive -v ./speaches   # speaks a sentence and recognizes it
+ROBOTELOS_VOICE_SPEACHES_URL=http://localhost:8000/v1 go test -run TestLive -v ./speaches   # speaks a sentence and recognizes it
 ```
 
-From the gateway container use `SPEACHES_URL=http://host.docker.internal:8000/v1`. Optional: `SPEACHES_API_KEY`, `STT_MODEL`, `STT_LANGUAGE`,
-`TTS_MODEL`, `TTS_VOICE`. Measured on CPU (small Whisper, Kokoro): a 2 s sentence is synthesized in about 0.5 s; recognition of a short
+From the gateway container use `ROBOTELOS_VOICE_SPEACHES_URL=http://host.docker.internal:8000/v1`. Optional: `ROBOTELOS_VOICE_SPEACHES_API_KEY`, `ROBOTELOS_VOICE_STT_MODEL`, `ROBOTELOS_VOICE_STT_LANGUAGE`,
+`ROBOTELOS_VOICE_TTS_MODEL`, `ROBOTELOS_VOICE_TTS_VOICE`. Measured on CPU (small Whisper, Kokoro): a 2 s sentence is synthesized in about 0.5 s; recognition of a short
 utterance takes about 1.6 to 2 s after the end of speech. Speaches unloads idle models after 300 s by default (a reload took 13 to 22 s here), so the commands above keep them loaded (`*_MODEL_TTL=-1`) and run Whisper as int8, which took a 2 s clip from 1.8-2.8 s to about 1.1 s with the small model and 0.5 s with `Systran/faster-whisper-base`. The language of the call is the browser's (`navigator.language`), and the gateway passes it to Whisper: it forces that language, so English speech in a German browser comes back as German text.
 The speech output arrives as one block per request in this build, so long replies add latency until they are split by sentence.
 The local recognizer has no interim transcripts and no model-based turn detection; an utterance ends after 500 ms of quiet.
 
-## Barge-in (`BARGE_IN=on`, off by default)
+## Barge-in (`ROBOTELOS_VOICE_BARGE_IN=on`, off by default)
 
 The simulated person can try it: `talk_over_ms` on `POST /v1/calls/{id}/say` of `voice-caller` (in Go `caller.TalkOver`) waits for
 the agent to speak, then for that long, and speaks over it; the result has `quiet_after_onset_ms`, from the person's first loud sample

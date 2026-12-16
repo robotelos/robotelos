@@ -442,6 +442,22 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		s.overclaim--
 		return answer("Done, everything is booked and paid.", narrator.AssertGoalAchieved, req.Facts[0].ID), nil
 	}
+	if aa, ok := by[narrator.KindApprovalAskedAgain]; ok {
+		// The whole question again, after a spoken yes that did not follow a question heard in full (robotelos/robotelos#522).
+		return answer("Nothing was approved yet. Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApprovalAgain, aa.ID), nil
+	}
+	if sy, ok := by[narrator.KindSpokenYesGaveUp]; ok {
+		// A spoken yes that approved nothing is told whatever else the turn carries (robotelos/robotelos#522); a question that is still
+		// open goes with it.
+		asserts := []map[string]string{{"kind": narrator.AssertSpokenYesGaveUp, "fact": sy.ID}}
+		text := "Nothing was approved, and nothing was done."
+		if ni, ok := by[narrator.KindPlanNeedsInput]; ok {
+			asserts = append(asserts, map[string]string{"kind": narrator.AssertNeedsInput, "fact": ni.ID})
+			text += " And one more question is still open."
+		}
+		b, _ := json.Marshal(map[string]any{"text": text, "asserts": asserts})
+		return b, nil
+	}
 	if ni, ok := by[narrator.KindPlanNeedsInput]; ok {
 		// The narrator speaks from the asks, as the real one does: what each value means.
 		var qs []string

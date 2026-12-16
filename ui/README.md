@@ -126,8 +126,10 @@ stub specs go away.
 ## Agent playground
 
 `/workspace/<account>/chat` is the place to talk to a deployed agent over the conversation protocol (RoboCoP), as the playground
-does. The page asks the Control API for a short-lived conversation token
-(`POST /api/v1/accounts/{account}/conversation-token`, with the session cookie), then speaks RoboCoP to the gateway through
+does. The page asks the Control API, through the generated client, for a short-lived conversation token
+(`POST /api/v1/accounts/{account}/conversation-token`, with the session cookie) for the environment and the fleet of the
+gateway: the UI server names them in `ROBOTELOS_PROTOCOL_ENVIRONMENT` (`dev`, `stg` or `prod`) and `ROBOTELOS_PROTOCOL_FLEET_ID`
+(the fleet's UUID) and answers `GET /robocop/target` with both; without them no token is asked for. Then it speaks RoboCoP to the gateway through
 the UI's own origin: `/robocop/v1/stream` (server sent events) and `/robocop/v1/rpc`. The proxy (`lib/robocop-proxy.ts`) passes only
 those two routes, with the bearer token and without the cookie, to `ROBOTELOS_PROTOCOL_URL` (default `http://127.0.0.1:8787`).
 

@@ -123,7 +123,7 @@ func TestLive(t *testing.T) {
 	if key == "" || secret == "" {
 		t.Skip("LIVEKIT_API_KEY and LIVEKIT_API_SECRET are not set")
 	}
-	c := inference.Client{BaseURL: os.Getenv("LIVEKIT_INFERENCE_URL"), Key: key, Secret: secret}
+	c := inference.Client{BaseURL: os.Getenv("ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL"), Key: key, Secret: secret}
 	var pcm []int16
 	err := c.Synthesize(ctx(t), "Hallo, das ist ein Test mit zwei Personen im Raum.", voice.TTSOptions{Model: "cartesia/sonic-2", Language: "de"},
 		func(p []int16) error { pcm = append(pcm, p...); return nil })

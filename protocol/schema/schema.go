@@ -130,6 +130,10 @@ func Generate() ([]byte, error) {
 	if err := addType[protocol.HeardContent](defs, opts, "HeardContent"); err != nil {
 		return nil, err
 	}
+	// The generator cannot see a closed enum in a Go string; the server refuses any other value (ADR 0038 M14).
+	if err := setEnum(defs, "HeardContent", "spoke_before_end", protocol.SpokeYes, protocol.SpokeNo, protocol.SpokeUnknown); err != nil {
+		return nil, err
+	}
 	if err := addType[protocol.MarkHeardTarget](defs, opts, "MarkHeardTarget"); err != nil {
 		return nil, err
 	}
@@ -245,5 +249,21 @@ func addType[T any](defs map[string]any, opts *jsonschema.ForOptions, name strin
 		delete(m, "definitions")
 	}
 	defs[name] = m
+	return nil
+}
+
+// setEnum gives the property field of the definition name the closed set of values.
+func setEnum(defs map[string]any, name, field string, values ...string) error {
+	def, _ := defs[name].(map[string]any)
+	props, _ := def["properties"].(map[string]any)
+	prop, ok := props[field].(map[string]any)
+	if !ok {
+		return fmt.Errorf("schema: %s has no property %s", name, field)
+	}
+	enum := make([]any, len(values))
+	for i, v := range values {
+		enum[i] = v
+	}
+	prop["enum"] = enum
 	return nil
 }

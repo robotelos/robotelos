@@ -59,6 +59,13 @@ const (
 	// KindApprovalRequested asks for the person's yes before a step is sent:
 	// data {"objective", "what", "details"}.
 	KindApprovalRequested = "approval.requested"
+	// KindApprovalAskedAgain asks the whole approval question again, because the person's spoken yes did not follow a question they were
+	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
+	// no fixed sentence (Fallback): the question is written by a model, or not asked again.
+	KindApprovalAskedAgain = "approval.asked_again"
+	// KindSpokenYesGaveUp says that the person's spoken yes approved nothing, after the question was asked again as often as allowed
+	// (robotelos/robotelos#522). It carries no data: nothing of the approval and no words.
+	KindSpokenYesGaveUp = "approval.spoken_yes_gave_up"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -113,6 +120,10 @@ const (
 	AssertWorkResumed     = "WORK_RESUMED"
 	AssertWorkLimit       = "WORK_LIMIT"
 	AssertWhichWork       = "WHICH_WORK"
+	// AssertAsksApprovalAgain: the message says that nothing was approved yet and asks the whole approval question again.
+	AssertAsksApprovalAgain = "ASKS_APPROVAL_AGAIN"
+	// AssertSpokenYesGaveUp: the message says plainly that nothing was approved.
+	AssertSpokenYesGaveUp = "SPOKEN_YES_GAVE_UP"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -187,6 +198,9 @@ var needs = map[string][]string{
 	AssertWorkResumed:     {KindWorkResumed},
 	AssertWorkLimit:       {KindWorkLimit},
 	AssertWhichWork:       {KindWhichWork},
+	// A spoken yes that did not follow a question heard in full (robotelos/robotelos#522).
+	AssertAsksApprovalAgain: {KindApprovalAskedAgain},
+	AssertSpokenYesGaveUp:   {KindSpokenYesGaveUp},
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -194,7 +208,7 @@ var needs = map[string][]string{
 var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
-	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel,
+	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -372,6 +386,9 @@ type HistoryItem struct {
 type Input struct {
 	Facts   []Fact
 	History []HistoryItem
+	// Require lists assertion kinds the message must make: a message without one of them is rejected and written again with the
+	// reason, and if it still lacks one, Compose fails. Each must be supported by the facts.
+	Require []string
 }
 
 // Request is everything the model sees. Render turns it into text for a provider.
@@ -422,8 +439,14 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	if len(in.Facts) == 0 {
 		return Message{}, fmt.Errorf("%w: no facts", ErrRejected)
 	}
-	if len(AllowedAsserts(in.Facts)) == 0 {
+	allowed := AllowedAsserts(in.Facts)
+	if len(allowed) == 0 {
 		return Message{}, fmt.Errorf("%w: the facts allow no kind of assertion", ErrRejected)
+	}
+	for _, kind := range in.Require {
+		if !slices.Contains(allowed, kind) {
+			return Message{}, fmt.Errorf("%w: the required assertion %s is not supported by the facts", ErrRejected, kind)
+		}
 	}
 	prompt := n.Prompt
 	if prompt.ID == "" {
@@ -461,6 +484,9 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 			continue
 		}
 		msg, err := Decode(raw, in.Facts)
+		if err == nil {
+			err = missing(msg, in.Require)
+		}
 		if err != nil {
 			last = err
 			req.Feedback = err.Error()
@@ -470,6 +496,16 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 		return msg, nil
 	}
 	return Message{}, last
+}
+
+// missing rejects a message that does not make every required assertion: what the person must be told is not left to the model.
+func missing(msg Message, require []string) error {
+	for _, kind := range require {
+		if !slices.ContainsFunc(msg.Asserts, func(a Assertion) bool { return a.Kind == kind }) {
+			return fmt.Errorf("%w: the message must say what the assertion %s stands for, and declare it", ErrRejected, kind)
+		}
+	}
+	return nil
 }
 
 // Decode parses a model answer strictly and verifies it against the facts.

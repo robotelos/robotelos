@@ -84,6 +84,9 @@ func TestNarrateRelyOnTheMostTellingFact(t *testing.T) {
 		`<fact id="f3" kind="progress.plan_ready">{}</fact>`:                                         `"PROGRESS"`,
 		`<fact id="f1" kind="user.message">{}</fact>`:                                                `"REPLY"`,
 		`nothing recognisable`: `"REPLY"`,
+		// A spoken yes that approved nothing must be told (robotelos/robotelos#522), even beside a question that is still open.
+		`<fact id="f1" kind="user.message">{}</fact><fact id="f2" kind="plan.needs_input">{}</fact><fact id="v1" kind="approval.spoken_yes_gave_up">{}</fact>`: `"SPOKEN_YES_GAVE_UP"`,
+		`<fact id="f1" kind="user.message">{}</fact><fact id="q1" kind="approval.asked_again">{}</fact>`:                                                       `"ASKS_APPROVAL_AGAIN"`,
 	}
 	for user, want := range cases {
 		if got := modelstest.Narrate(user); !strings.Contains(got, want) {
