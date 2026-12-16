@@ -97,7 +97,7 @@ type Config struct {
 	Log *slog.Logger
 }
 
-// ParseBargeIn reads the BARGE_IN setting: "on" or "off"; empty means off.
+// ParseBargeIn reads the ROBOTELOS_VOICE_BARGE_IN setting: "on" or "off"; empty means off.
 func ParseBargeIn(v string) (bool, error) {
 	switch v {
 	case "on":
@@ -105,7 +105,7 @@ func ParseBargeIn(v string) (bool, error) {
 	case "off", "":
 		return false, nil
 	default:
-		return false, fmt.Errorf("gateway: BARGE_IN is %q, use on or off", v)
+		return false, fmt.Errorf("gateway: ROBOTELOS_VOICE_BARGE_IN is %q, use on or off", v)
 	}
 }
 

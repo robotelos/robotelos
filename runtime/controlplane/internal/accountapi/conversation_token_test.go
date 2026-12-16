@@ -26,13 +26,13 @@ type fakeConversationTokens struct {
 	token     conversationaccess.Token
 	err       error
 	principal apiidentity.Principal
-	accountID string
+	request   conversationaccess.Request
 	calls     int
 }
 
-func (f *fakeConversationTokens) Issue(_ context.Context, principal apiidentity.Principal, accountID string) (conversationaccess.Token, error) {
+func (f *fakeConversationTokens) Issue(_ context.Context, principal apiidentity.Principal, request conversationaccess.Request) (conversationaccess.Token, error) {
 	f.calls++
-	f.principal, f.accountID = principal, accountID
+	f.principal, f.request = principal, request
 	return f.token, f.err
 }
 
@@ -51,7 +51,7 @@ func TestIssueConversationTokenRequiresPrincipalAndMapsTheToken(t *testing.T) {
 		AccessToken: "jwt", TokenType: "Bearer", ExpiresAt: expires, ParticipantID: "par_user-1", AccountID: "account-1",
 	}}
 	server := newTokenServer(t, tokens)
-	request := &controlplanev1.IssueConversationTokenRequest{AccountId: "account-1"}
+	request := &controlplanev1.IssueConversationTokenRequest{AccountId: "account-1", Environment: "stg", FleetId: "fleet-1"}
 
 	if _, err := server.IssueConversationToken(context.Background(), request); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("unauthenticated code = %v, want %v", status.Code(err), codes.Unauthenticated)
@@ -64,8 +64,8 @@ func TestIssueConversationTokenRequiresPrincipalAndMapsTheToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tokens.principal != principal || tokens.accountID != "account-1" {
-		t.Fatalf("issuer got %+v for %q", tokens.principal, tokens.accountID)
+	if want := (conversationaccess.Request{AccountID: "account-1", Environment: "stg", FleetID: "fleet-1"}); tokens.principal != principal || tokens.request != want {
+		t.Fatalf("issuer got %+v for %+v", tokens.principal, tokens.request)
 	}
 	if response.GetAccessToken() != "jwt" || response.GetTokenType() != "Bearer" || response.GetParticipantId() != "par_user-1" ||
 		response.GetAccountId() != "account-1" || !response.GetExpiresAt().AsTime().Equal(expires) {
@@ -83,6 +83,11 @@ func TestIssueConversationTokenMapsFailuresToStatusCodes(t *testing.T) {
 	}{
 		{"not a member", fmt.Errorf("authorize: %w", accounts.ErrAccountNotFound), codes.NotFound},
 		{"signing not configured", conversationaccess.ErrNotConfigured, codes.FailedPrecondition},
+		{"malformed request", fmt.Errorf("%w: environment", conversationaccess.ErrInvalidRequest), codes.InvalidArgument},
+		{"environment not enabled", fmt.Errorf("resolve: %w", conversationaccess.ErrEnvironmentUnavailable), codes.InvalidArgument},
+		{"fleet not usable", fmt.Errorf("resolve: %w", conversationaccess.ErrFleetNotFound), codes.NotFound},
+		{"fleet ambiguous", fmt.Errorf("resolve: %w", conversationaccess.ErrFleetAmbiguous), codes.InvalidArgument},
+		{"production without a signer", conversationaccess.ErrProductionNeedsSigner, codes.FailedPrecondition},
 		{"unexpected", errors.New("database password=hunter2 unreachable"), codes.Internal},
 	}
 	for _, test := range tests {

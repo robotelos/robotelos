@@ -97,9 +97,9 @@ func loadNativeConfig(getenv func(string) string) (nativeConfig, error) {
 // startNativeAPI serves the Control API over gRPC for non-browser clients.
 // The caller stops the returned server (the accounts role's stop sequence bounds it); the listener is registered with
 // stop as soon as it is open, so it is closed on every return path, also when the start fails after the listen.
-func startNativeAPI(ctx context.Context, cfg accountsConfig, stop *roleStop, accountService *accounts.Service, authenticator *bearerauth.Authenticator, platform platformapi.Services, logger *slog.Logger) (*grpc.Server, error) {
+func startNativeAPI(ctx context.Context, cfg accountsConfig, stop *roleStop, accountService *accounts.Service, conversationFleets conversationaccess.FleetResolver, authenticator *bearerauth.Authenticator, platform platformapi.Services, logger *slog.Logger) (*grpc.Server, error) {
 	conversationTokens, err := conversationaccess.New(accountService, conversationaccess.Config{
-		Signer: cfg.conversationSigner(), Secret: cfg.protocolJWTSecret, Issuer: cfg.protocolJWTIssuer, Audience: cfg.protocolJWTAudience,
+		Signer: cfg.conversationSigner(), Secret: cfg.protocolJWTSecret, Fleets: conversationFleets, Issuer: cfg.protocolJWTIssuer, Audience: cfg.protocolJWTAudience,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("configure conversation access: %w", err)

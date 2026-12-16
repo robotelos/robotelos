@@ -13,7 +13,10 @@ The gateway reads its configuration from the environment at startup and validate
 | `ROBOTELOS_GATEWAY_DATABASE_URL` | required | PostgreSQL connection as `robotelos_app` |
 | `ROBOTELOS_GATEWAY_WORKER_DATABASE_URL` | required | PostgreSQL connection as `robotelos_worker` |
 | `ROBOTELOS_GATEWAY_DATA_URL` | unset | Optional. PostgreSQL connection to `robotelos_data` as a member of `robotelos_app`. Set it and the gateway also answers for released agents (an agent id that is a control-plane UUID). Needs `ROBOTELOS_GATEWAY_ENVIRONMENT` and the goal agent. It is a secret and never appears in a log or an error. The gateway does not start when the database is down, its role bypasses row level security (unless `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` is set) or its schema is not migrated. `/readyz` does not check it |
-| `ROBOTELOS_GATEWAY_TOKENS_FILE` | required | Path to the bearer-token file (JSON). Tokens must be at least 8 characters |
+| `ROBOTELOS_GATEWAY_TOKENS_FILE` | one of these | Path to the bearer-token file (JSON), for development. Tokens must be at least 8 characters. Refused when `ROBOTELOS_GATEWAY_ENVIRONMENT` is `prod` |
+| `ROBOTELOS_GATEWAY_JWT_JWKS_URL` or `ROBOTELOS_GATEWAY_JWT_SECRET_FILE` | one of these | JWT sign-in: the control plane's (or your identity provider's) published keys, or a shared secret file (HS256). A `prod` gateway accepts only the JWKS URL |
+| `ROBOTELOS_GATEWAY_JWT_ISSUER`, `ROBOTELOS_GATEWAY_JWT_AUDIENCE` | required with JWT | The issuer and the base audience. A token is accepted only with the audience `<base>:<environment>:<fleet id>`, for example `robotelos-gateway:dev:6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f`; the bare base audience is refused |
+| `ROBOTELOS_GATEWAY_ENVIRONMENT`, `ROBOTELOS_GATEWAY_FLEET_ID` | required with JWT | The environment of the gateway (`dev`, `stg` or `prod`; `local` and unset are refused with JWT) and the id (UUID) of its fleet, as the control plane knows it. A token for another environment or fleet is refused |
 | `ROBOTELOS_GATEWAY_HTTP_ADDR` | `:8787` | SSE, WebSocket, `/healthz` and `/readyz` |
 | `ROBOTELOS_GATEWAY_GRPC_ADDR` | `:8788` | gRPC listener; `off` disables it |
 | `ROBOTELOS_GATEWAY_ALLOWED_ORIGINS` | none | Comma separated origins whose web pages may open a WebSocket, for example `app.example.com,*.partner.test`. A `*` matches any characters except a slash, dots included. Empty allows only pages served from the gateway's own host. A bare `*` is refused at startup |
@@ -30,6 +33,8 @@ The gateway reads its configuration from the environment at startup and validate
 | `ROBOTELOS_GATEWAY_MAX_CONNS` | `20` | Connection pool size per role |
 | `ROBOTELOS_GATEWAY_MOCK_AGENT_DELAY` | `0` | Artificial reply delay of the mock agent |
 | `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | Allows an application role that can bypass row level security. Only for local experiments |
+
+The four boolean settings (`ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE`, `ROBOTELOS_GATEWAY_INSPECT`, `ROBOTELOS_GATEWAY_A2A`, `ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE`) are read with Go's `strconv.ParseBool` after surrounding spaces are trimmed (ADR 0047, decision 1): `1`, `t`, `T`, `TRUE`, `true`, `True` and `0`, `f`, `F`, `FALSE`, `false`, `False`. Unset, empty or only spaces keeps the default `false`. Any other value, such as `yes`, stops the start with exit code `2`. Changed by #482: a value with spaces around it, such as ` true `, was refused before and is accepted now.
 
 The two SSE settings and the process queue limit had other names before; the old names have no alias. If one is still set, the gateway does not start, exits with code `2` and names the new name. See the [upgrade note](/docs/specification/migration/#gateway-settings-renamed).
 

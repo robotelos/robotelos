@@ -52,6 +52,25 @@ The agent prefers gRPC. Where a proxy breaks it, the agent falls back to WebSock
 
 You can run two clusters, one for non-production and one for production, and even break the network between them on purpose. See [Run it locally on Kubernetes](/docs/concepts/fleets/local-kubernetes/).
 
+## Upgrade: conversation tokens name their gateway
+
+A conversation token is now issued for the gateway of one environment of one fleet, and its audience says so:
+`<base audience>:<environment>:<fleet id>`, for example `robotelos-gateway:dev:6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f`. A gateway
+accepts no other token, and no token with the bare base audience. When you upgrade:
+
+1. Give every gateway its environment and fleet: `gateway.environment` (`dev`, `stg` or `prod`) and `gateway.fleetID` (the
+   fleet's id, a lower-case UUID) in the `robotelos-data` chart, or `ROBOTELOS_GATEWAY_ENVIRONMENT` and
+   `ROBOTELOS_GATEWAY_FLEET_ID` with `gateway.externalConfig`. A gateway with JWT sign-in does not start without both.
+2. To fix a fleet's id in advance, set `fleets[].id` (or `devFleet.id`) in the `robotelos-control` chart to the same UUID. A
+   fleet that is already registered keeps its id: use that one, or the bootstrap stops with "exists with another id".
+3. A `prod` gateway accepts only the control plane's published keys: remove a shared secret or a tokens file from it. A
+   control plane that signs only with a shared secret issues no `prod` token.
+4. Tell the UI which gateway it serves: `ui.gatewayEnvironment` and `ui.gatewayFleetID` with `ui.gatewayURL` in the
+   `robotelos-control` chart (`ROBOTELOS_PROTOCOL_ENVIRONMENT` and `ROBOTELOS_PROTOCOL_FLEET_ID` outside the chart).
+5. Callers name the environment: `robotelos account conversation-token ID --environment ENV [--fleet FLEET-ID]`, the MCP tool
+   `issue_conversation_token` with `environment` and `fleet_id`, and the Control API with a JSON body. Tokens from your own
+   identity provider must carry the composed audience as well.
+
 ## Next steps
 
 - [Fleets](/docs/concepts/fleets/)

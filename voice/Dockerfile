@@ -17,6 +17,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
  && useradd --system --uid 10001 gateway
 COPY --from=build /out/voice-gateway /usr/local/bin/voice-gateway
 USER gateway
-ENV LISTEN=:8090
+ENV ROBOTELOS_VOICE_LISTEN=:8090
 EXPOSE 8090
 ENTRYPOINT ["/usr/local/bin/voice-gateway"]

@@ -1,7 +1,7 @@
 {
   "id": "unheard",
   "version": 1,
-  "use_case": "BARGE_IN=off: the person answers a long choice question while it is still being played; the answer is not taken, the agent asks again, and the answer after the person heard that question is taken",
+  "use_case": "ROBOTELOS_VOICE_BARGE_IN=off: the person answers a long choice question while it is still being played; the answer is not taken, the agent asks again, and the answer after the person heard that question is taken",
   "goal": "a spoken answer binds only to a question the person heard",
   "persona": {"name": "Alice"},
   "start": {"say": "longpick tea,coffee", "intent": "work"},

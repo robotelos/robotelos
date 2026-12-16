@@ -45,6 +45,10 @@ ctx_nonprod="kind-${nonprod}"
 ctx_prod="kind-${prod}"
 control_ns=robotelos-control
 data_ns=robotelos-data
+# Fixed fleet ids on both sides: the control chart registers each fleet with its id (fleets[].id), and the gateway names
+# its fleet (gateway.fleetID), because a conversation token carries the fleet id in its audience.
+fleet_id_nonprod=6e2c0f5a-1b3d-4c7e-9a8f-0d1e2f3a4b5c
+fleet_id_prod=7f3d1a6b-2c4e-4d8f-8b9a-1e2f3a4b5c6d
 obs_ns=robotelos-observability
 grafana_port="${ROBOTELOS_GRAFANA_PORT:-3330}"
 ui_port="${ROBOTELOS_UI_PORT:-3100}"
@@ -620,10 +624,10 @@ up)
     --set "fleetEndpoint.hosts={${endpoint_host}}" \
     --set "mcp.publicURL=https://127.0.0.1:${mcp_port}" \
     --set "ui.protocolURL=http://robotelos-gateway.${data_ns}.svc:8787" \
-    --set "ui.gatewayURL=http://robotelos-gateway.${data_ns}.svc:8787" \
+    --set "ui.gatewayURL=http://robotelos-gateway.${data_ns}.svc:8787" --set ui.gatewayEnvironment=dev --set "ui.gatewayFleetID=${fleet_id_nonprod}" \
     --set "ui.origin=http://127.0.0.1:${ui_port}" --set "oidc.redirectURL=http://127.0.0.1:${ui_port}/auth/callback" \
-    --set "fleets[0].name=nonprod" --set "fleets[0].class=nonprod" --set "fleets[0].credentialHash=$(hash_of "${tok_nonprod}")" \
-    --set "fleets[1].name=prod" --set "fleets[1].class=prod" --set "fleets[1].credentialHash=$(hash_of "${tok_prod}")"
+    --set "fleets[0].name=nonprod" --set "fleets[0].class=nonprod" --set "fleets[0].credentialHash=$(hash_of "${tok_nonprod}")" --set "fleets[0].id=${fleet_id_nonprod}" \
+    --set "fleets[1].name=prod" --set "fleets[1].class=prod" --set "fleets[1].credentialHash=$(hash_of "${tok_prod}")" --set "fleets[1].id=${fleet_id_prod}"
   if [ "${sso_on}" = true ]; then
     say "Grafana's sign-in with Keycloak (the secret of the client robotelos-grafana)"
     kubectl --context "${ctx_nonprod}" -n "${control_ns}" rollout status deploy/robotelos-keycloak --timeout=180s
@@ -656,7 +660,8 @@ up)
     # Chat: one UI, so one gateway, in the nonprod cluster, with its own development database.
     if [ "${fleet}" = nonprod ]; then
       create_conversation_db_secret "${ctx}"
-      gateway=(--set gateway.enabled=true --set "gateway.jwksURL=http://robotelos-controlplane.${control_ns}.svc:8090/.well-known/jwks.json" "${telemetry[@]}")
+      gateway=(--set gateway.enabled=true --set "gateway.jwksURL=http://robotelos-controlplane.${control_ns}.svc:8090/.well-known/jwks.json" \
+        --set gateway.environment=dev --set "gateway.fleetID=${fleet_id_nonprod}" "${telemetry[@]}")
       # The gateway and the fleet agent of this cluster; the prod cluster is not profiled.
       gateway+=("${profiling[@]}")
       if [ "${engine}" = true ]; then

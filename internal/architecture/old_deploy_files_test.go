@@ -21,6 +21,9 @@ import (
 const (
 	oldRuntimeDir = "deploy/" + "runtime"
 	oldGatewayDir = "deploy/" + "gateway"
+
+	retiredRuntimeTag = "robotelos-" + "runtime:dev"
+	retiredGatewayTag = "robotelos-" + "gateway:dev"
 )
 
 var retiredDeployPaths = []string{
@@ -38,8 +41,8 @@ var retiredReferences = []string{
 	oldGatewayDir + "/Dockerfile",
 	oldRuntimeDir + "/k8s",
 	oldGatewayDir + "/k8s",
-	"robotelos-" + "runtime:dev",
-	"robotelos-" + "gateway:dev",
+	retiredRuntimeTag,
+	retiredGatewayTag,
 }
 
 // historicalRecords may name the retired files: decisions and the plan describe what was removed.
@@ -133,6 +136,48 @@ func retiredDirsIn(dirs []string) []string {
 	return out
 }
 
+// refersTo reports whether data refers to the retired string ref. The retired gateway tag is also the start
+// of the token audience "<base>:<environment>:<fleet id>", so an occurrence of it followed by ":" is not a
+// reference. Every occurrence is checked.
+func refersTo(data []byte, ref string) bool {
+	if ref != retiredGatewayTag {
+		return bytes.Contains(data, []byte(ref))
+	}
+	// The first piece precedes the first occurrence; each later piece is what follows one.
+	for _, after := range bytes.Split(data, []byte(ref))[1:] {
+		if !bytes.HasPrefix(after, []byte(":")) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRefersToRetiredImageTags(t *testing.T) {
+	audience := retiredGatewayTag + ":stg:fleet"
+	cases := []struct {
+		name string
+		data string
+		ref  string
+		want bool
+	}{
+		{"bare at end of file", "image: " + retiredGatewayTag, retiredGatewayTag, true},
+		{"bare before space", retiredGatewayTag + " up", retiredGatewayTag, true},
+		{"bare before quote", `"` + retiredGatewayTag + `"`, retiredGatewayTag, true},
+		{"bare before newline", retiredGatewayTag + "\n", retiredGatewayTag, true},
+		{"audience form", `aud: "` + audience + `"`, retiredGatewayTag, false},
+		{"audience form first, bare tag later", audience + "\nimage: " + retiredGatewayTag + "\n", retiredGatewayTag, true},
+		{"runtime tag stays strict", retiredRuntimeTag + ":x", retiredRuntimeTag, true},
+		{"absent", "nothing here", retiredGatewayTag, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := refersTo([]byte(c.data), c.ref); got != c.want {
+				t.Fatalf("refersTo(%q) = %v, want %v", c.data, got, c.want)
+			}
+		})
+	}
+}
+
 func TestNothingReferencesRetiredDeployFiles(t *testing.T) {
 	root := repoRoot(t)
 	for _, f := range listedFiles(t, root) {
@@ -150,7 +195,7 @@ func TestNothingReferencesRetiredDeployFiles(t *testing.T) {
 			continue // deleted in the working tree, or binary
 		}
 		for _, ref := range retiredReferences {
-			if bytes.Contains(data, []byte(ref)) {
+			if refersTo(data, ref) {
 				t.Errorf("%s refers to %s", f, ref)
 			}
 		}

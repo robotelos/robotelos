@@ -35,6 +35,13 @@ import (
 // roleSelector answers the issuer as the control plane would after reading a membership: this role, in this account.
 type roleSelector struct{ account accounts.Account }
 
+// oneFleet resolves every conversation token to one fleet.
+type oneFleet struct{}
+
+func (oneFleet) ResolveFleet(context.Context, string, string, string) (string, error) {
+	return "6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f", nil
+}
+
 func (r roleSelector) SelectableAccount(context.Context, string, string) (accounts.Account, error) {
 	return r.account, nil
 }
@@ -144,11 +151,11 @@ func TestATokenForOneAccountDoesNothingInAnother(t *testing.T) {
 
 func TestTheControlAPIDoesNotAcceptTheConversationToken(t *testing.T) {
 	c := newClaimedAPI(t)
-	conv, err := conversationaccess.New(roleSelector{account: accounts.Account{ID: c.tn.Account.ID, AccountRole: "owner"}}, conversationaccess.Config{Signer: c.ring})
+	conv, err := conversationaccess.New(roleSelector{account: accounts.Account{ID: c.tn.Account.ID, AccountRole: "owner"}}, conversationaccess.Config{Signer: c.ring, Fleets: oneFleet{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok, err := conv.Issue(context.Background(), apiidentity.Principal{UserID: c.tn.Owner.UserID}, c.tn.Account.ID)
+	tok, err := conv.Issue(context.Background(), apiidentity.Principal{UserID: c.tn.Owner.UserID}, conversationaccess.Request{AccountID: c.tn.Account.ID, Environment: "dev"})
 	if err != nil {
 		t.Fatal(err)
 	}
