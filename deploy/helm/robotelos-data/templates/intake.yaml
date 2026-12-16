@@ -37,18 +37,16 @@ spec:
         fsGroup: 65532
         seccompProfile: {type: RuntimeDefault}
       initContainers:
-        # The fleet agent's writer-login init container creates the login after the migration; wait for it.
+        # The fleet agent's writer-login init container creates the login after the migration; wait for it. The URL stays
+        # in the environment; after 5 minutes the container fails and the kubelet starts it again.
         - name: wait-for-login
-          image: {{ .Values.images.postgres }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [sh, -c, "until [ \"$(psql -X -At \"$INTAKE_URL\" -c \"SELECT pg_has_role(current_user, 'robotelos_secret_intake', 'member') AND to_regclass('fleet_secret_versions') IS NOT NULL\" 2>/dev/null)\" = t ]; do sleep 1; done"]
+          args: [wait, --wait, 5m, --member-of, robotelos_secret_intake, --relation, fleet_secret_versions]
           env:
-            - name: INTAKE_URL
+            - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: intake-url}}
           securityContext:
-            # The postgres user of the postgres image.
-            runAsUser: 70
-            runAsGroup: 70
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
