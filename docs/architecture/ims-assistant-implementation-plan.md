@@ -1,5 +1,10 @@
 # Implementation plan for the IMS personal assistant
 
+## Approved scope update — 2026-12-16
+
+See [IMS AS compatibility kit](design-ims-as-compatibility-kit.md) and epic #449. #618–#623 add the provider-independent contract, topology feasibility, standards catalog, standalone wire suite, reusable native media/AI suite and CI integration. Keep every existing work item; amend #532/#537/#600/#601/#611/#616 and reuse #539/#540/#545/#546/#587/#610. Asterisk remains the reference; IMS CONF, B2BUA, LiveKit and WebRTC optional. Gate 0 establishes applicability/feasibility; A+ runs independently of native Gate A. Gate B requires both, applicable media/AI tests and the existing actual IMS/quality gates. Gate C and operator pilot remain unchanged in rigor. Synthetic charging identifiers unblock implementation; real provisioning still pilot-dependent. #537 measures human audio across assistant removal, not after human hang-up. The compatibility kit is a derived suite, not formal certification. This update supersedes conflicting older wording.
+
+
 > Status: PROPOSED | 2026-12-15 | The first topology and the SIP library are decided in [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md) and [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md). The rest of this plan is still a proposal. It was reviewed against the voice gateway, PRD and accepted engine ADRs on 2026-12-12. Lab code exists for some tasks; no product code implements the IMS integration.
 
 [Implementation epic #449](https://github.com/robotelos/robotelos/issues/449) · [ARC PR #6](https://github.com/robotelos/robotelos-arc/pull/6) · [SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md)
