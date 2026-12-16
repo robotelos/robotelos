@@ -28,6 +28,10 @@ type Key struct {
 	EffectiveRevision string
 }
 
+// ErrNotSent means that CallTool failed before its tools/call request was sent: the key was incomplete, no
+// connection was found, or the session could not be opened. Any other error of CallTool may follow a sent request.
+var ErrNotSent = mcpclient.ErrNotSent
+
 // ErrIncompleteKey means a part of a key is empty. Nothing was looked up and nothing was sent.
 var ErrIncompleteKey = errors.New("the key of the MCP connection is incomplete")
 
@@ -83,11 +87,11 @@ func NewRunner(connections Connections, client *mcpclient.Client) *Runner {
 // idempotencyKey is sent to the server in _meta (mcpclient.IdempotencyKeyMeta); it is never part of an error.
 func (r *Runner) CallTool(ctx context.Context, key Key, tool string, arguments map[string]any, idempotencyKey string) (mcpclient.CallResult, error) {
 	if err := key.validate(); err != nil {
-		return mcpclient.CallResult{}, err
+		return mcpclient.CallResult{}, mcpclient.NotSent(err)
 	}
 	connection, err := r.connections.Connection(ctx, key)
 	if err != nil {
-		return mcpclient.CallResult{}, fmt.Errorf("mcpconn: find the connection of server %q: %w", key.ServerID, err)
+		return mcpclient.CallResult{}, mcpclient.NotSent(fmt.Errorf("mcpconn: find the connection of server %q: %w", key.ServerID, err))
 	}
 	result, err := r.client.CallToolKeyed(ctx, mcpclient.Target{URL: connection.URL, Transport: connection.Transport}, tool, arguments, idempotencyKey)
 	if err != nil {

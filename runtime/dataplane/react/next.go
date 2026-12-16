@@ -31,6 +31,11 @@ type Tool struct {
 	ToolVersionID   string `json:"tool_version_id"`
 	ReadOnly        bool   `json:"read_only"`
 	TimeoutMS       int64  `json:"timeout_ms"`
+	// NeedsApproval says whether a call needs the person's approval. Omitted means it does, so a release that
+	// does not say is never sent. ForwardsUserToken says whether a call carries the user's token. A call that
+	// needs either is settled and never sent: neither exists for ReAct yet.
+	NeedsApproval     *bool `json:"needs_approval,omitempty"`
+	ForwardsUserToken bool  `json:"forwards_user_token,omitempty"`
 	// InputSchema and Description are what the model is offered. The release does not carry them
 	// yet: task 11 fills them.
 	InputSchema json.RawMessage `json:"input_schema,omitempty"`
@@ -103,7 +108,7 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 			for i, r := range res.Requests {
 				call, settled := exists[steps.ToolKey(k, i)]
 				if !settled {
-					return settledCall(steps.ToolKey(k, i), r, steps.ReasonNoToolsInFinalStep)
+					return settledCall(steps.ToolKey(k, i), r, spec, steps.ReasonNoToolsInFinalStep)
 				}
 				if call.Capability != steps.ToolKindMCP {
 					return stop(whyKeyConflict)
@@ -146,9 +151,13 @@ func Next(view steps.Ledger, spec Spec) steps.Request {
 func stop(why string) steps.Stop { return steps.Stop{Code: steps.StopInternal, Why: why} }
 
 // settledCall builds a call the engine records as failed without sending it. The input holds what was
-// asked for and no pin, so the settled Operation can show the request and nothing can send it.
-func settledCall(key string, r request, reason string) steps.Invoke {
-	input, _ := json.Marshal(steps.ToolInput{Tool: steps.ToolPin{Name: r.Name}, Arguments: r.Input, CallID: r.CallID})
+// asked for, the agent and the release it was asked for, and no pin, so the settled Operation can show
+// the request and nothing can send it.
+func settledCall(key string, r request, spec Spec, reason string) steps.Invoke {
+	input, _ := json.Marshal(steps.ToolInput{
+		Tool: steps.ToolPin{Name: r.Name}, Arguments: r.Input, CallID: r.CallID,
+		AgentID: spec.AgentID, ReleaseDigest: spec.ReleaseDigest,
+	})
 	return steps.Invoke{
 		Key: key, Tool: steps.ToolKindMCP, Input: input,
 		Local: &steps.Settled{State: steps.StateFailed, Reason: reason},
@@ -167,14 +176,14 @@ func toolCall(key string, r request, spec Spec) steps.Invoke {
 		}
 	}
 	if found != 1 {
-		return settledCall(key, r, steps.ReasonNotLinked)
+		return settledCall(key, r, spec, steps.ReasonNotLinked)
 	}
 	// Without the revision of the pin the connections the call may reach are not known (ADR 0049).
 	if spec.EffectiveRevision == "" {
-		return settledCall(key, r, steps.ReasonNoRevision)
+		return settledCall(key, r, spec, steps.ReasonNoRevision)
 	}
 	// The arguments come out of a decoded document, so encoding cannot fail.
-	input, _ := json.Marshal(steps.ToolInput{
+	in := steps.ToolInput{
 		Tool: steps.ToolPin{
 			Kind: steps.ToolKindMCP, ServerID: tool.ServerID, ServerVersionID: tool.ServerVersionID,
 			Server: tool.Server, Name: tool.Name, ToolVersionID: tool.ToolVersionID,
@@ -182,6 +191,12 @@ func toolCall(key string, r request, spec Spec) steps.Invoke {
 		ReadOnly: tool.ReadOnly, TimeoutMS: tool.TimeoutMS,
 		AgentID: spec.AgentID, ReleaseDigest: spec.ReleaseDigest,
 		Arguments: r.Input, CallID: r.CallID, EffectiveRevision: spec.EffectiveRevision,
-	})
+		NeedsApproval: tool.NeedsApproval, ForwardsUserToken: tool.ForwardsUserToken,
+	}
+	// A call the send flags refuse is settled here already; the engine checks the stored flags again when it sends.
+	if reason := in.MaySend(); reason != "" {
+		return settledCall(key, r, spec, reason)
+	}
+	input, _ := json.Marshal(in)
 	return steps.Invoke{Key: key, Tool: steps.ToolKindMCP, Input: input, ReadOnly: tool.ReadOnly}
 }

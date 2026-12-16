@@ -41,7 +41,26 @@ var (
 	ErrResponseTooLarge = errors.New("the answer of the server is too large")
 	// ErrTooManyTools means the server offers more tools than the limit.
 	ErrTooManyTools = errors.New("the server offers too many tools")
+	// ErrNotSent means a call of a tool failed before its tools/call request was sent: the target was refused or
+	// the session could not be opened (open sends only initialize). It is decided by position, never by the kind
+	// of the error; it is matched in addition to the error's own class.
+	ErrNotSent = errors.New("the call of the tool was not sent")
 )
+
+// notSentError marks err as ErrNotSent without changing its text.
+type notSentError struct{ err error }
+
+func (e *notSentError) Error() string   { return e.err.Error() }
+func (e *notSentError) Unwrap() []error { return []error{e.err, ErrNotSent} }
+
+// NotSent marks err as a failure before the tools/call request was sent; errors.Is matches both err and ErrNotSent.
+// A nil err stays nil.
+func NotSent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &notSentError{err: err}
+}
 
 // Limits bound what a server can make the platform wait for or read.
 type Limits struct {
@@ -399,7 +418,8 @@ func (c *Client) CallToolKeyed(ctx context.Context, target Target, name string, 
 func (c *Client) callTool(ctx context.Context, target Target, name string, arguments map[string]any, idempotencyKey string) (CallResult, error) {
 	opCtx, s, err := c.open(ctx, target, c.limits.Call)
 	if err != nil {
-		return CallResult{}, err
+		// Only initialize was sent: the tool did not run.
+		return CallResult{}, NotSent(err)
 	}
 	defer s.close()
 	params := &mcp.CallToolParams{Name: name, Arguments: arguments}
