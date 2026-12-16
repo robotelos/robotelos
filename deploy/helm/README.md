@@ -309,6 +309,40 @@ superuser and without BYPASSRLS, and the agent gets its URL as `ROBOTELOS_FLEET_
 its snapshot with it. Off, the agent writes none and reports every revocation `UNRESOLVED`. `scripts/k8s-install.sh` does
 not create these keys or set the value yet.
 
+### Login and wait steps
+
+Every init container that creates a login or waits for one runs `robotelos-migrate` from the migrate image (distroless; the
+container sets `args`, the entrypoint is the binary), as user and group 65532 (the image's `nonroot`, set as a number because
+the kubelet cannot check a user name against `runAsNonRoot`), with a read-only root file system, no privilege escalation and no
+capabilities. The database URL (`ROBOTELOS_DATABASE_URL`) and every password (`ROBOTELOS_ROLE_PASSWORD_<LOGIN>`) come from
+secrets into its environment: none is a process argument, which every user of the node can read.
+
+| Chart, pod | Init container | Command |
+|---|---|---|
+| control, `robotelos-controlplane` | `logins` | `roles --role svc_web=robotelos_app --role svc_control=robotelos_control --role svc_fleet=robotelos_fleet` |
+| data, `robotelos-fleet-agent` | `writer-login` | `roles --role robotelos_release_writer_login=robotelos_release_writer`, plus `robotelos_fleet_revoker=robotelos_secret_revoker` with `releaseStore.revoker` and `robotelos_fleet_intake=robotelos_secret_intake` with `intake.enabled` |
+| data, `robotelos-gateway` | `logins` | `roles --role svc_gateway=robotelos_app --role svc_gateway_worker=robotelos_worker`, plus `svc_engine_role=robotelos_engine` with `engine.enabled` |
+| data, `robotelos-gateway` | `wait-for-data-database` | `wait --wait 5m --column public.serving_releases.allowed_subject` (with `gateway.releasedAgents.environment`) |
+| data, `robotelos-engine` | `wait-for-login` | `wait --wait 5m --member-of robotelos_engine --relation robotelos_engine_runs` |
+| data, `robotelos-intake` | `wait-for-login` | `wait --wait 5m --member-of robotelos_secret_intake --relation fleet_secret_versions` |
+
+`roles` runs after the migration that creates the groups, and changes all logins of one call in one transaction: a missing or
+empty password, or any failure, leaves every role as it was. It sends `NOSUPERUSER` or `NOBYPASSRLS` only to a login that has
+that attribute (PostgreSQL refuses either clause from an owner without it, such as a `CREATEROLE` owner), then checks that the
+login has neither. A password that Unicode normalisation (SASLprep, NFKC) would change is refused: the stored verifier hashes the
+raw bytes. A `CREATEROLE` owner needs ADMIN on a login it did not create itself, for example one made by the earlier psql step as
+a superuser. `wait` retries a failed connection, a failed query (a group that does not exist yet) and an unmet condition once a
+second; after 5 minutes the container fails and the kubelet starts it again. Neither command prints the URL or a password. The
+gateway's and the control plane's `wait-for-database` stay `pg_isready`, which needs no secret. Still a `psql` argument, out of
+the scope of issue 425: `$OWNER_URL` in the control plane's `bootstrap` init container, which registers the fleets
+(`fleet.sql`).
+
+Rollout from an older chart: the login SQL is gone from the ConfigMaps (`robotelos-gateway-logins`, the login keys of
+`robotelos-release-db-sql`, and `logins.sql` in the control chart's roles ConfigMap). The upgrade replaces those ConfigMaps
+before every old pod has stopped, so an old-version pod that restarts in the middle of the rollout cannot run its old psql
+login step and stays in `Init` until the new ReplicaSet replaces it. Let the rollout finish (`kubectl rollout status`) instead
+of restarting old pods by hand; a rollback with `helm rollback` restores the old ConfigMaps together with the old pods.
+
 MCP mock: the control chain creates the NOLOGIN group `robotelos_mcpmock` (migration `20261211161035_mcp_mock.sql`), and
 `robotelos-migrate roles --role <login>=robotelos_mcpmock` creates a login for it (LOGIN, no superuser, without BYPASSRLS).
 No chart renders that login or wires it to the mock yet.
@@ -331,16 +365,13 @@ What the chart renders:
   TCP connection only: the intake serves `/v1/intake` and nothing else. The pod has no service account token, a read-only root
   file system, no privilege escalation and no capabilities in each container, and runs as a non-root user under the runtime's
   default seccomp profile.
-- Its login `robotelos_fleet_intake` (`NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake`), created or updated by the fleet
-  agent's `writer-login` init container from `intake-login.sql` in the ConfigMap `robotelos-release-db-sql`, as the owner. The
-  intake's password reaches `psql` through its environment (`\getenv` in the SQL file), not as an argument. Unset or empty
-  (a `secretKeyRef` to an empty key sets it empty), the SQL file raises an error before it creates the role or changes its
-  password, so the init container fails and an existing password stays. Still in `psql`
-  arguments, unchanged by this chart: `$OWNER_URL` in `writer-login` and `$INTAKE_URL` in the intake's `wait-for-login` init
-  container, so a password inside either URL is visible in that process's arguments while it runs; the release writer's and the
-  revoker's passwords are still passed with `-v` too. The
-  intake's pod gets only the key `intake-url` of `releaseStore.databaseSecret`, never the owner's URL. The intake checks the login
-  at start and refuses a superuser, a login that bypasses row level security, or one with more than its rights.
+- Its login `robotelos_fleet_intake` (a member of `robotelos_secret_intake`, no superuser, without BYPASSRLS), created or
+  updated by the fleet agent's `writer-login` init container (`robotelos-migrate roles`, see "Login and wait steps" below). Unset
+  or empty (a `secretKeyRef` to an empty key sets it empty), the intake's password makes that call fail before it changes any
+  role, so an existing password stays. The intake's `wait-for-login` init container runs `robotelos-migrate wait` with the
+  intake's URL in its environment. The intake's pod gets only the key `intake-url` of `releaseStore.databaseSecret`, never the
+  owner's URL. The intake checks the login at start and refuses a superuser, a login that bypasses row level security, or one
+  with more than its rights.
 - An Ingress (`intake.ingress`: class `traefik`, host `intake.robotelos.localhost`, TLS from the Secret `robotelos-intake-tls`)
   on the path `/v1/intake` (`Exact`), with the annotations `traefik.ingress.kubernetes.io/router.entrypoints: websecure` and
   `traefik.ingress.kubernetes.io/router.tls: "true"`, so it binds only Traefik's `websecure` entry point.
