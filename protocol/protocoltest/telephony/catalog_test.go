@@ -32,7 +32,7 @@ func testCatalog() Catalog {
 			{ID: "reject", Profile: "proxy", Level: Mandatory, Source: "read-doc", Clause: "16.3 item 5", Asserts: "The peer sees the required behavior.", Observer: ObserverSender},
 			{ID: "options", Profile: "proxy", Level: Recommended, Source: "read-doc", Clause: "11", Asserts: "The peer sees the required behavior.", Observer: ObserverBoth},
 			{ID: "hints", Profile: "proxy", Level: Optional, Source: "read-doc", Clause: "A.2", Asserts: "The peer sees the required behavior.", Observer: ObserverProductLog},
-			{ID: "audio", Profile: "media", Level: Mandatory, Source: "read-doc", Clause: "5", Asserts: "The peer sees the required behavior.", Observer: ObserverNextHop},
+			{ID: "audio", Profile: "media", Level: Mandatory, Source: "read-doc", Clause: "5", Asserts: "The peer sees the required behavior.", Observer: ObserverAddressedPeer},
 		},
 		Excluded: []ExcludedPurpose{
 			{Purpose: "EX_PR_900", Reason: ExcludedVoid, Source: "read-doc"},

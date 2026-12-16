@@ -22,10 +22,13 @@ func TestCatalogHasExactlyTheseCases(t *testing.T) {
 		t.Errorf("version = %d", catalog.Version)
 	}
 	var got []string
+	cases := casesOf(catalog, "ims-isc-as-proxy")
 	for _, source := range catalog.Sources {
-		got = append(got, fmt.Sprintf("%s: %s, %s, %s", source.ID, source.Document, source.Version, source.State))
+		if slices.ContainsFunc(cases, func(item telephony.CatalogCase) bool { return item.Source == source.ID }) {
+			got = append(got, fmt.Sprintf("%s: %s, %s, %s", source.ID, source.Document, source.Version, source.State))
+		}
 	}
-	for _, item := range catalog.Cases {
+	for _, item := range cases {
 		got = append(got, fmt.Sprintf("%s %s %s %s %s %s: %s", item.ID, item.Profile, item.Level, item.Observer, item.Source, item.Clause, item.Asserts))
 	}
 	want := []string{
@@ -53,14 +56,22 @@ func TestCatalogHasExactlyTheseCases(t *testing.T) {
 	}
 }
 
-func TestProfileAllowsOnlyStandaloneAndOperator(t *testing.T) {
+func casesOf(catalog telephony.Catalog, profile string) []telephony.CatalogCase {
+	return slices.DeleteFunc(slices.Clone(catalog.Cases), func(item telephony.CatalogCase) bool { return item.Profile != profile })
+}
+
+func TestProfilesAllowOnlyStandaloneAndOperator(t *testing.T) {
 	catalog, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Profiles) != 1 || catalog.Profiles[0].ID != "ims-isc-as-proxy" ||
-		!slices.Equal(catalog.Profiles[0].Environments, []telephony.Environment{telephony.Standalone, telephony.Operator}) {
-		t.Errorf("profiles = %+v", catalog.Profiles)
+	var got []string
+	for _, profile := range catalog.Profiles {
+		got = append(got, fmt.Sprintf("%s %v", profile.ID, profile.Environments))
+	}
+	want := []string{"ims-isc-as-proxy [standalone operator]", "sip-stateless-proxy [standalone operator]"}
+	if !slices.Equal(got, want) {
+		t.Errorf("profiles = %q, want %q", got, want)
 	}
 }
 
