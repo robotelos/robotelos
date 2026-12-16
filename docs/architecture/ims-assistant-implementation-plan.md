@@ -1,6 +1,6 @@
 # Implementation plan for the IMS personal assistant
 
-> Status: PROPOSED | 2026-12-15 | The first topology and the SIP library are decided in [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md) and [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md). The rest of this plan is still a proposal. It was reviewed against the voice gateway, PRD and accepted engine ADRs on 2026-12-12. Lab code exists for some tasks; no product code implements the IMS integration.
+> Status: PROPOSED | 2026-12-15 | The first topology and the SIP library are decided in [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md) and [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md). The split of work for [native audio](#native-audio-who-does-what) is the owner's decision of 2026-12-16. The rest of this plan is still a proposal. It was reviewed against the voice gateway, PRD and accepted engine ADRs on 2026-12-12. Lab code exists for some tasks; no product code implements the IMS integration.
 
 [Implementation epic #449](https://github.com/robotelos/robotelos/issues/449) · [ARC PR #6](https://github.com/robotelos/robotelos-arc/pull/6) · [SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md)
 
@@ -15,12 +15,12 @@ Owner's decision of 2026-12-16: RTPengine and Pion complement each other. Pion i
 | Part | Job | State |
 | --- | --- | --- |
 | `voice/rtp`, with `pion/rtp`, behind `voice.Transport` | The assistant's own audio: packets, pace, source check, PCMU to and from PCM | Built and tested for the lab profile (PCMU, 20 ms, one peer) |
-| External media server: Asterisk today, RTPengine as the preferred candidate | The people's audio, forwarding, mixing, transcoding | Asterisk works in the lab. RTPengine is to be proven in robotelos/robotelos#619. |
+| External media server: Asterisk today, RTPengine as the preferred candidate | The people's audio, forwarding, mixing, transcoding | Asterisk mixes PCMU in the lab; transcoding between call codecs is not tested. RTPengine is to be proven in robotelos/robotelos#619. |
 | Go adapter for RTPengine's control protocol (NG) | Creates, connects and removes only the assistant's resources. Carries no audio. | Not built |
 
 We write no media server, no mixer and no second RTP transport in Go.
 
-**The assistant's leg at RTPengine** (expected; robotelos/robotelos#619 has to show it): the assistant gets a call of its own at RTPengine. RTPengine mixes both people into it and the assistant into the people's audio. `voice/rtp` then has one peer, as with Asterisk, and needs no change. Separate streams for each person are an optional extra and would need one transport for each stream.
+**The assistant's leg at RTPengine** (expected; robotelos/robotelos#619 has to show it): the assistant gets a call of its own at RTPengine. RTPengine mixes both people into it and the assistant into the people's audio. `voice/rtp` then has one peer, as with Asterisk, and needs no change. RTPengine merges the two calls internally, so the proof must show that removing the assistant leaves the people's call intact. Separate streams for each person are an optional extra and would need one transport for each stream.
 
 **Pion packages.** Checked on 2026-12-16 in the versions of `go.mod`. All are under the MIT license. A package is added only for a gap that a test has shown.
 
@@ -28,11 +28,11 @@ We write no media server, no mixer and no second RTP transport in Go.
 | --- | --- | --- | --- |
 | `pion/rtp` v1.10.6 | by `voice/rtp` | none | keep |
 | `pion/sdp/v3` v3.0.20 | only inside LiveKit and WebRTC | RTPengine describes ports and formats in SDP, and our native code has no SDP reader | candidate for the NG adapter (robotelos/robotelos#619) and for offer and answer (robotelos/robotelos#600) |
-| `pion/rtcp` v1.2.20 | only inside LiveKit and WebRTC | `voice/rtp` neither sends nor reads RTCP, so it knows no loss or jitter of its own leg | open: first see whether the numbers of RTPengine and Asterisk are enough |
+| `pion/rtcp` v1.2.20 | only inside LiveKit and WebRTC | `voice/rtp` neither sends nor reads RTCP, so it reports no loss or jitter and cannot learn the loss of what it sends | open: first see whether the numbers of RTPengine and Asterisk are enough |
 | `pion/srtp/v3` v3.1.3 | only inside LiveKit and WebRTC | the native leg is not encrypted | belongs to robotelos/robotelos#613. Needs `pion/transport` and `pion/logging`, but not WebRTC, ICE or DTLS. |
-| `pion/webrtc/v4` v4.2.29, ICE, DTLS | by `voice/livekit` only | none for native audio | not used in the native profile; robotelos/robotelos#619 adds a test that forbids the import |
+| `pion/webrtc/v4` v4.2.29, ICE, DTLS | imported directly by `voice/livekit` only | none for native audio | not used by `voice/rtp`, `voice/asterisk` and `voice/participation`; a test that keeps it so is still to be added |
 
-**How it is tested:** the people in a test are independent probes that write and read RTP themselves, without Pion. The assistant is the real `voice/rtp`. The measurements keep three cases apart: forwarding only, transcoding, and mixing the assistant in.
+**How it has to be tested** (robotelos/robotelos#619 and robotelos/robotelos#622; not built for RTPengine): the people are independent probes that write and read RTP without Pion, as in the Asterisk lab today. The assistant is the real `voice/rtp`. Forwarding only, transcoding, and mixing the assistant in are measured separately.
 
 ## Outcome and delivery gates
 
