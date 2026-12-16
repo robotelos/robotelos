@@ -83,7 +83,7 @@ Added 2026-12-16 with robotelos/robotelos#542, the IMS Application Server.
 - Call transfer and replacement (REFER and Replaces).
 - Recovery of calls after a process restart.
 - The TLS profile (encrypted signaling) of an operator.
-- Return to the IMS service chain over ISC with the product's own Application Server. ISC is the SIP interface between the IMS core and an Application Server. The earlier lab relay used only the message package `sipgo/sip`, not the dialog code of sipgo.
+- Answered calls over ISC with the product's own Application Server. ISC is the SIP interface between the IMS core and an Application Server. Calls that end with "busy" passed on one open-source core on 2026-12-16 ([what is tested](../architecture/design-ims-application-server.md#what-is-tested-today)). The earlier lab relay used only the message package `sipgo/sip`, not the dialog code of sipgo.
 - Behavior under overload, and shutdown without losing running calls.
 - Calls forked through a SIP router, and several final answers at the same moment.
 - Forked calls before anyone has answered (early forks).

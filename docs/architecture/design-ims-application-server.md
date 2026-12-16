@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Pull request 1, the command, is built (robotelos/robotelos#617). It is tested with unit tests and real UDP sockets, not on an IMS core. Pull request 2 makes the lab run the command; no result of that lab is recorded here yet. Facts about the older code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Pull request 1, the command, is built (robotelos/robotelos#617). Pull request 2 makes the lab run the command. The command passed the five lab cases in section 2 on one open-source core (2026-12-16). Answered calls are not tested. Facts about the older code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
 
 ## 1. Why
 
@@ -30,14 +30,17 @@ Read in ETSI TS 124 229 V19.7.0 (2026-08), the published form of 3GPP TS 24.229,
 
 ### What is tested today
 
-Only these points are tested, all with the **test relay**, not with the product. The lab ran on one open-source core, with one AS and calls that end with "busy" ([run 49546154296](https://github.com/robotelos/robotelos/actions/runs/49546154296) and three earlier runs).
+Only these points are tested on an IMS core, with the product command `robotelos-ims-as`. The lab runs one open-source core (Kamailio), one AS, and calls that end with "busy" ([run 49827365092](https://github.com/robotelos/robotelos/actions/runs/49827365092), 2026-12-16).
 
-| Tested | Result |
-| --- | --- |
-| A call by our subscriber goes through the AS | passed |
-| A call to our subscriber goes through the AS | passed |
-| A call where no rule matches (the caller has only the rule for incoming calls, the person called has none) does not reach the AS | passed |
-| A call by our subscriber with the AS process stopped and its host still reachable | passed, with our patch of the core configuration. The whole test call took about 5.1 seconds in each of the four runs. |
+| Tested | Result | How it was seen |
+| --- | --- | --- |
+| A call by our subscriber goes through the AS | passed | The `Via` of the AS is in the call setup that the called phone receives. The AS counted it for this direction only, and an answer came back through it. |
+| A call to our subscriber goes through the AS | passed | the same, for the other direction |
+| A call where no rule matches (the caller has only the rule for incoming calls, the person called has none) does not reach the AS | passed | No `Via` of the AS, and no request counted |
+| A call by our subscriber with the AS process stopped and its host still reachable | passed, with our patch of the core configuration. The whole test call took about 5.2 seconds. | The core's setup for this call was seen on the network, and the called phone was reached. |
+| A call by our subscriber that the AS refuses with 500 | passed | The AS counted the 500 and the core's confirmation, and the called phone was reached. |
+
+With a deliberate fault the lab fails: once it expected the wrong direction, once the server was not stopped ([run 49830612474](https://github.com/robotelos/robotelos/actions/runs/49830612474)). Before the product existed, a test relay passed the first four cases ([run 49546154296](https://github.com/robotelos/robotelos/actions/runs/49546154296) and three earlier runs).
 
 **Everything else in this document about how the AS, the core or a phone behaves is an expectation** from the standard, the configuration or the source code. It counts as working only after a test of section 7 has shown it.
 
@@ -225,7 +228,7 @@ The other lab cases have their own issues (decision T5 of 2026-12-16): robotelos
 
 The lab needs Linux and Docker and is not part of `make check`. It proves the profile of one open-source core, not an operator's.
 
-**Risks:** the core could read a message in another way than the AS. The AS uses sipgo to parse and writes the received text itself, because sipgo changes headers when it writes. The rules under "Check the text" and for the `Route` entries refuse the ambiguous forms we know; tests and a fuzz test with a second reader cover them. No real core has read these messages yet. UNKNOWN: how the pinned core treats an answered call through the AS, because the lab has never run one.
+**Risks:** the core could read a message in another way than the AS. The AS uses sipgo to parse and writes the received text itself, because sipgo changes headers when it writes. The rules under "Check the text" and for the `Route` entries refuse the ambiguous forms we know; tests and a fuzz test with a second reader cover them. The lab core has read the five calls of section 2, not the unusual forms. UNKNOWN: how the pinned core treats an answered call through the AS, because the lab has never run one.
 
 ## 8. Changes to the issue text
 
