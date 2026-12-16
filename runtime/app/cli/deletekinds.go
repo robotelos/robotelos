@@ -20,7 +20,7 @@ import (
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 )
 
-// `robotelos delete KIND NAME` deletes one of the four kinds `apply -f` writes: Prompt, Model, Skill and McpServer. It
+// `robotelos delete KIND NAME` deletes a Prompt, Model, Skill, McpServer or Agent (with its draft and releases). It
 // finds the resource by its exact name as get does, reads the stored version and sends it as the precondition, so a
 // resource that moved in between is refused by the server. A deletion cannot be undone: the command asks
 // first and reads the answer from standard input, a terminal or a pipe, unless --yes is given.
@@ -93,6 +93,22 @@ var (
 			return err //nolint:wrapcheck // deleteRequest.deleteFailed adds the operation
 		},
 	}
+	// An agent goes with its draft and its releases. Its name is unique in the account, so there is no --scope, and a
+	// name is never taken as an id.
+	agentDelete = &deleteKind{
+		noun: "agent",
+		lookup: func(ctx context.Context, c platformClients, acct, name, _ string) (string, int32, bool, error) {
+			a, err := agentByName(ctx, c, acct, name)
+			if errors.Is(err, errAgentNotFound) {
+				return "", 0, false, nil
+			}
+			return found(a, a != nil, err)
+		},
+		remove: func(ctx context.Context, c platformClients, acct, id string, version int32) error {
+			_, err := c.Agents.DeleteAgent(ctx, &controlplanev1.DeleteAgentRequest{AccountId: acct, AgentId: id, ExpectedVersion: &version})
+			return err //nolint:wrapcheck // deleteRequest.deleteFailed adds the operation
+		},
+	}
 )
 
 // deleteKinds are the kinds delete knows, under the names get uses for them.
@@ -101,6 +117,7 @@ var deleteKinds = map[string]*deleteKind{
 	"model": modelDelete, "models": modelDelete,
 	"skill": skillDelete, "skills": skillDelete,
 	"mcp-server": mcpServerDelete, "mcp-servers": mcpServerDelete,
+	"agent": agentDelete, "agents": agentDelete,
 }
 
 func deleteKindNames() []string {
@@ -121,9 +138,9 @@ type deleteFlags struct {
 
 func newDeleteFlags(cmd *cobra.Command) *deleteFlags {
 	setCommandUsage(cmd, "delete KIND NAME [--yes] [--ignore-not-found] [--scope S] [--account ID]")
-	cmd.Short = "Delete a prompt, model, skill or MCP server by name"
+	cmd.Short = "Delete a prompt, model, skill, MCP server or agent by name"
 	cmd.Long = cmd.Short + ".\n\nA deletion cannot be undone. It asks first and reads the answer from standard input (a terminal or a pipe); --yes skips the question.\n" +
-		"Archive a model or an MCP server instead to keep it. KIND is prompt, model, skill or mcp-server."
+		"An agent goes with its draft and its releases. Archive a model or an MCP server instead to keep it. KIND is prompt, model, skill, mcp-server or agent."
 	f := &deleteFlags{cmd: cmd}
 	flags := cmd.Flags()
 	flags.BoolVar(&f.yes, "yes", false, "delete without asking")

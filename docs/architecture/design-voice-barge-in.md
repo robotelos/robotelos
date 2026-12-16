@@ -175,10 +175,32 @@ for word in the text. A missing or unknown ref, a blank passage or one not in th
 message; a fixed sentence is never flagged. The goal agent's reply that asks a question again (after a partial answer, or the open
 question) is flagged the same way; the retry without the question is not. Limit: the code proves that the passage is in the message, not
 that it means the value. Only a plain reply carries the keys: the question of a choice, a re-ask and an acknowledgement drop them. The question
-asked before a plan exists cannot carry a guess. Played in full, the gateway gives such a message the marker of an approval
+asked before a plan exists carries no keys (see the gate below). Played in full, the gateway gives such a message the marker of an approval
 question (`spoke_before_end`, the turn waits for it); unlike an approval question it stays interruptible, and cut it gets the plain cut
-marker. An outcome and the failure sentence never carry the keys (`OutcomeContent` has no such field). And `server.HeardInFull` judges it. Not built
-(PR 3b): taking a spoken yes as a confirmation only after such a question heard in full.
+marker. An outcome and the failure sentence never carry the keys (`OutcomeContent` has no such field). And `server.HeardInFull` judges it.
+
+The gate on a spoken answer (PR 3b, built; ADR 0038 M14). An answer that was not typed (`typed()` of the goal agent) takes a guessed
+value, or a part of it, without the person's words showing it (`engine.Obligation.UnshownGuesses`) only when the latest agent message
+before the answer whose `asks_confirmation` lists the guess key was heard in full (`server.HeardInFull`). What "shows" means: a date or
+local date-time is composed as the engine composes it; a day equal to the guess's day (also one taken from the guess for a time alone)
+is never shown by words, and a day kept as a half earlier was judged when it was kept; the guess's time is shown only when
+`taskplanner.TimeShown` finds it in the words. A local time is judged by its time; any other value is compared, as the contract takes it,
+with the guess and shown only by its whole words in the message. The heard check comes first: heard, the value is taken and nothing is
+counted. Otherwise the field is left out of the answer, the other fields are taken as before, and the question stays open; its entry in
+the question asked again carries `not_heard` and the narrator says it was not taken and asks the whole question again (prompt rule 23).
+The reply must assert `NEEDS_INPUT` and carry every withheld key that has a ref, or the turn fails and is tried again. A withheld
+correction of a kept field holds back the whole answer of that question, as a refused correction does (a `refused` entry with
+`not_heard`). After two of the agent's replies to spoken messages listed the key (the engine's own report and replies to typed messages
+do not count), the next unheard spoken answer is given up on: fact `guess.spoken_gave_up`, required assert `GUESS_SPOKEN_GAVE_UP`, the
+person is asked to type it; the question stays open, and a later spoken yes after a question heard in full is taken. A withheld or given
+up guess always makes the turn reply. Counted in `robotelos.agent.spoken_guesses` (heard, unheard, gave_up). Typed answers, a "no",
+other values and other fields are unchanged. A guess whose key cannot be made is never taken from a spoken answer, and the turn replies.
+Not covered: the question asked before a plan exists (a planless `plan.needs_input` report, answered with `SubmitAnswer`) is not judged
+by this rule. Its wait would keep a guess (reason `CONFIRM` with `assumed`) if the decision's asks held one, and its report carries no
+keys. No path that gives that question a guess was found (code read 2026-12-16): a first planning whose slot asks come with steps adopts
+the plan (`engine/planning.go`), a revision that asks is refused (`refuseReplan`, `engine/replan.go`), the invalid-value and missing-day
+asks are `INVALID` and `MISSING` only, and a clarification the model writes allows only `MISSING` and `INVALID` and carries no guess. Not
+checked: whether a plan answer without steps can reach the slot asks.
 
 ### 3.7 Configuration and timings
 
@@ -351,7 +373,7 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 | A12 | Runner: criterion `agent_heard_marker` | A4 |
 | A13 | Runner: a spoken answer before the question was played is not taken (specs built, issue #207: `voice/scripts/chain-specs-unheard`, `unheard` and its control `heard`, by voice with `ROBOTELOS_VOICE_BARGE_IN` off against the test-only answering agent of `robotelos-mockserver`; run by `chain-e2e.sh` and `chain-e2e.ps1`, alone with `chain-e2e.sh unheard`; the `ROBOTELOS_VOICE_BARGE_IN` on case is not a spec) | A6, A7 |
 | G1 | Gate Q6 ([voice-quality-test-plan.md](voice-quality-test-plan.md)) | A12, A13 |
-| A14 | Approvals by voice (issue #522, ADR 0038 M14). PR 1 built: `asks_approval` on the message, `spoke_before_end` on the marker, the feature `heard_spoke_before_end`, the gateway's marker of an approval question (section 3.6). PR 2 built: the goal agent approves on a spoken yes only after a question heard in full, else asks it again (twice at most). PR 3a built: `asks_confirmation` on a question of guessed values, its marker and `HeardInFull`. PR 3b (the gate on a spoken yes) not built | A4, A6 |
+| A14 | Approvals by voice (issue #522, ADR 0038 M14). PR 1 built: `asks_approval` on the message, `spoke_before_end` on the marker, the feature `heard_spoke_before_end`, the gateway's marker of an approval question (section 3.6). PR 2 built: the goal agent approves on a spoken yes only after a question heard in full, else asks it again (twice at most). PR 3a built: `asks_confirmation` on a question of guessed values, its marker and `HeardInFull`. PR 3b built: a spoken answer takes a guess its words do not show only after the question that asked it was heard in full (section 3.6) | A4, A6 |
 
 Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply turn (B4), word-aligned timing, the
 `ROBOTELOS_VOICE_BARGE_IN` default (approvals by voice are task A14). LiveKit Inference word timing is not read today and is unverified.

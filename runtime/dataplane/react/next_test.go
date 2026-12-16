@@ -14,7 +14,7 @@ import (
 
 var spec = Spec{AgentID: "agent-1", ReleaseDigest: "sha256:r", EffectiveRevision: "sha256:rev", MaxSteps: 10, Tools: []Tool{{
 	ServerID: "srv-1", ServerVersionID: "srv-v1", Server: "calc", Name: "add",
-	ToolVersionID: "tool-v1", ReadOnly: true, TimeoutMS: 60000,
+	ToolVersionID: "tool-v1", ReadOnly: true, TimeoutMS: 60000, NeedsApproval: no(),
 }}}
 
 func op(key, capability string, state steps.OpState, result string) steps.Op {
@@ -40,7 +40,7 @@ func requests(calls ...string) string {
 func invoke(key, callID string) steps.Invoke {
 	return steps.Invoke{Key: key, Tool: steps.ToolKindMCP, ReadOnly: true, Input: json.RawMessage(
 		`{"tool":{"kind":"mcp","server_id":"srv-1","server_version_id":"srv-v1","server":"calc","name":"add","tool_version_id":"tool-v1"},` +
-			`"read_only":true,"timeout_ms":60000,"agent_id":"agent-1","release_digest":"sha256:r","arguments":{"a":2,"b":3},"call_id":"` + callID + `","effective_revision":"sha256:rev"}`)}
+			`"read_only":true,"timeout_ms":60000,"agent_id":"agent-1","release_digest":"sha256:r","arguments":{"a":2,"b":3},"call_id":"` + callID + `","effective_revision":"sha256:rev","needs_approval":false}`)}
 }
 
 func check(t *testing.T, ops []steps.Op, want steps.Request) {
@@ -101,7 +101,7 @@ func TestAToolThatIsNotListedIsSettledAndNeverSendable(t *testing.T) {
 	check(t, []steps.Op{model("m1", requests(call("c1", "drop")))}, steps.Invoke{
 		Key: "m1/t0", Tool: steps.ToolKindMCP,
 		Input: json.RawMessage(`{"tool":{"kind":"","server_id":"","server_version_id":"","server":"","name":"drop","tool_version_id":""},` +
-			`"read_only":false,"timeout_ms":0,"agent_id":"","release_digest":"","arguments":{"a":2,"b":3},"call_id":"c1"}`),
+			`"read_only":false,"timeout_ms":0,"agent_id":"agent-1","release_digest":"sha256:r","arguments":{"a":2,"b":3},"call_id":"c1"}`),
 		Local: &steps.Settled{State: steps.StateFailed, Reason: steps.ReasonNotLinked},
 	})
 }

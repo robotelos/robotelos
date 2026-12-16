@@ -86,3 +86,50 @@ func TestDeleteOfAModelOrSkillInUseIsRefusedOnTheRealDatabase(t *testing.T) {
 		}
 	}
 }
+
+// delete agent removes a team agent and an own personal agent by name; get reports each missing afterwards.
+func TestDeleteAgentRemovesATeamAndAPersonalAgentOnTheRealDatabase(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner := tn.Account.ID, tn.Owner.UserID
+	model := "apiVersion: robotelos.io/v1\nkind: Model\nmetadata:\n  name: smart\nspec:\n  type: chat\n  provider: openai\n  providerModelId: gpt-4.1\n  authStrategy: api_key\n"
+	if out, err := h.applyDoc(owner, acct, model); err != nil {
+		t.Fatalf("apply model: %v\n%s", err, out)
+	}
+	for name, scope := range map[string]string{"team-bot": "team", "my-bot": "personal"} {
+		doc := "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: " + name + "\n  scope: " + scope + "\nspec:\n  model: smart\n"
+		if out, err := h.applyDoc(owner, acct, doc+"---\napiVersion: robotelos.io/v1\nkind: AgentRelease\nmetadata:\n  agent: "+name+"\n"); err != nil {
+			t.Fatalf("apply %s agent: %v\n%s", scope, err, out)
+		}
+		out, err := h.runArgs(owner, "delete", "agent", name, "--yes", "--account", acct)
+		if err != nil || out != "agent/"+name+" deleted\n" {
+			t.Fatalf("delete %s agent %s: %v\n%s", scope, name, err, out)
+		}
+		if _, err := h.runArgs(owner, "get", "agent", name, "--account", acct); err == nil || !strings.Contains(err.Error(), "not found") {
+			t.Errorf("get agent %s after delete = %v, want not found", name, err)
+		}
+	}
+}
+
+// An agent whose release another agent's release links as a sub-agent is refused by the server (the sub-agent link
+// pins it, not a rollout); the refusal is shown and the agent is still there.
+func TestDeleteAgentInUseIsRefusedOnTheRealDatabase(t *testing.T) {
+	h := newCLIHarness(t)
+	tn := h.s.NewTenant()
+	acct, owner := tn.Account.ID, tn.Owner.UserID
+	model := "apiVersion: robotelos.io/v1\nkind: Model\nmetadata:\n  name: smart\nspec:\n  type: chat\n  provider: openai\n  providerModelId: gpt-4.1\n  authStrategy: api_key\n"
+	helper := "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: helper\nspec:\n  model: smart\n---\napiVersion: robotelos.io/v1\nkind: AgentRelease\nmetadata:\n  agent: helper\n"
+	lead := "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: lead\nspec:\n  model: smart\n  subAgents: [helper]\n---\napiVersion: robotelos.io/v1\nkind: AgentRelease\nmetadata:\n  agent: lead\n"
+	for _, doc := range []string{model, helper, lead} {
+		if out, err := h.applyDoc(owner, acct, doc); err != nil {
+			t.Fatalf("apply: %v\n%s", err, out)
+		}
+	}
+	_, err := h.runArgs(owner, "delete", "agent", "helper", "--yes", "--account", acct)
+	if err == nil || !strings.Contains(err.Error(), "FailedPrecondition") || !strings.Contains(err.Error(), "sub-agent link") {
+		t.Errorf("delete of an agent in use = %v, want the refusal of the server with its reason", err)
+	}
+	if _, err := h.runArgs(owner, "get", "agent", "helper", "--account", acct); err != nil {
+		t.Errorf("the refused delete removed the agent: %v", err)
+	}
+}

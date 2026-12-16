@@ -325,6 +325,8 @@ secrets into its environment: none is a process argument, which every user of th
 | data, `robotelos-gateway` | `wait-for-data-database` | `wait --wait 5m --column public.serving_releases.allowed_subject` (with `gateway.releasedAgents.environment`) |
 | data, `robotelos-engine` | `wait-for-login` | `wait --wait 5m --member-of robotelos_engine --relation robotelos_engine_runs` |
 | data, `robotelos-intake` | `wait-for-login` | `wait --wait 5m --member-of robotelos_secret_intake --relation fleet_secret_versions` |
+| control, `robotelos-controlplane` | `bootstrap` | `fleets --fleet name=NAME,class=CLASS,hash=HASH,id=UUID` for each of `fleets[]`, plus `name=dev` with `devFleet.enabled` |
+| control, CronJob `robotelos-dev-fleet-grants` (with `database.dev`) | container `grant` | `dev-grants`, with `ROBOTELOS_ENVIRONMENT=development` set by the CronJob itself |
 
 `roles` runs after the migration that creates the groups, and changes all logins of one call in one transaction: a missing or
 empty password, or any failure, leaves every role as it was. It sends `NOSUPERUSER` or `NOBYPASSRLS` only to a login that has
@@ -333,9 +335,18 @@ login has neither. A password that Unicode normalisation (SASLprep, NFKC) would 
 raw bytes. A `CREATEROLE` owner needs ADMIN on a login it did not create itself, for example one made by the earlier psql step as
 a superuser. `wait` retries a failed connection, a failed query (a group that does not exist yet) and an unmet condition once a
 second; after 5 minutes the container fails and the kubelet starts it again. Neither command prints the URL or a password. The
-gateway's and the control plane's `wait-for-database` stay `pg_isready`, which needs no secret. Still a `psql` argument, out of
-the scope of issue 425: `$OWNER_URL` in the control plane's `bootstrap` init container, which registers the fleets
-(`fleet.sql`).
+gateway's and the control plane's `wait-for-database` stay `pg_isready`, which needs no secret.
+
+`fleets` (issue 634) registers every fleet of one call, its revision and the SHA-256 of its credential in one transaction; a
+fleet that exists with another id than the one given is refused and nothing of the call is written. It can run again. The
+chart still refuses an id that is not a lower-case UUID and a `devFleet` hash that is not 64 lower-case hex characters, and
+reads that hash from the ConfigMap `robotelos-fleet-credential-hash` when `devFleet.credentialHash` is empty. `dev-grants`
+gives every account every fleet and refuses unless `ROBOTELOS_ENVIRONMENT` is `development`. Neither prints the URL. No chart
+step passes a database URL or a password to `psql`; `scripts/helm-check.sh` fails on one. `scripts/k8s-install.sh` sends its
+Secrets to `kubectl apply -f -` as manifests on stdin, so no password is an argument of `kubectl` either.
+
+Rollout from an older chart: the ConfigMap `robotelos-bootstrap` (`fleet.sql`, `bootstrap.sh`) is gone; as below, an old pod
+that restarts during the rollout stays in `Init` until the new ReplicaSet replaces it.
 
 Rollout from an older chart: the login SQL is gone from the ConfigMaps (`robotelos-gateway-logins`, the login keys of
 `robotelos-release-db-sql`, and `logins.sql` in the control chart's roles ConfigMap). The upgrade replaces those ConfigMaps

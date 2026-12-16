@@ -103,7 +103,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	notice := addMarker(t, lab.ctx, lab.client, lab.bridge, noticeID, lab.host, 1250, 4)
 	observe(evidence, func() { a.hears(t, []int{550, 1250}, []int{350, 850}) }, telephony.NoticeToA)
 	observe(evidence, func() { b.hears(t, []int{350, 1250}, []int{550, 850}) }, telephony.NoticeToB)
-	notice.cancel()
+	notice.Stop()
 	if err := lab.client.Remove(lab.ctx, noticeID); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 	notice := addMarker(t, lab.ctx, lab.client, lab.bridge, noticeID, lab.host, 1250, 5)
 	a.hears(t, []int{550, 1250}, []int{350, 850})
 	b.hears(t, []int{350, 1250}, []int{550, 850})
-	notice.cancel()
+	notice.Stop()
 	if err := lab.client.Remove(lab.ctx, noticeID); err != nil {
 		t.Fatal(err)
 	}

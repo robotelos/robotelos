@@ -84,6 +84,13 @@ type AgentAdmitter interface {
 	Admit(ctx context.Context, accountID, agentID, conversationID string, origin Origin) (Agent, error)
 }
 
+// ReleaseChecker says whether a release of an agent is active in an environment. The engine asks it right before
+// it sends a ReAct tool call, uncached, so a release that was revoked after the call was decided sends nothing. An
+// error is no answer: nothing is sent and nothing is written, and the call is decided again on the next pass.
+type ReleaseChecker interface {
+	ReleaseActive(ctx context.Context, accountID, agentID, environment, releaseDigest string) (bool, error)
+}
+
 // Call is one attempt to run a capability. IdempotencyKey is the same on every
 // attempt of one Operation, so a provider that honours it cannot repeat the effect.
 type Call struct {
@@ -197,6 +204,10 @@ type Config struct {
 	Agents AgentAdmitter
 	// StepModel answers the model steps of a ReAct run; without it such a run stops and sends nothing.
 	StepModel StepModel
+	// Releases says, right before a ReAct tool call would be sent, whether the release the call was decided under
+	// is still active in Environment. Without it no tool call is sent: each is settled release_inactive.
+	Releases    ReleaseChecker
+	Environment string
 	// Progress selects the progress lines. Without a provider for ProgressCapability none are made.
 	Progress ProgressPolicy
 	// MaxAsks is how often a person is asked for values about one request before the run is

@@ -19,8 +19,10 @@ spec:
     metadata:
       labels: {app: robotelos-controlplane}
       annotations:
-        # A changed bootstrap script or certificate restarts the pod.
-        checksum/bootstrap: {{ include (print $.Template.BasePath "/roles.yaml") . | sha256sum }}
+        {{- if include "robotelos.hasFleets" . }}
+        # A changed fleet list restarts the pod.
+        checksum/bootstrap: {{ include "robotelos.bootstrapArgs" . | sha256sum }}
+        {{- end }}
         {{- if .Values.profiling.enabled }}
         checksum/alloy: {{ include "robotelos.alloyConfig" (dict "service" "robotelos-controlplane" "url" .Values.profiling.pyroscopeURL "error" "profiling.pyroscopeURL is required with profiling.enabled: where the sidecar sends the profiles of robotelos-controlplane") | sha256sum }}
         {{- end }}
@@ -74,15 +76,25 @@ spec:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
+        {{- if include "robotelos.hasFleets" . }}
+        # The fleets of this installation (roles.yaml), only when there is one: robotelos-migrate fleets refuses to run
+        # without --fleet. It reads the owner's URL from its environment, never from an argument (issue #634).
         - name: bootstrap
-          image: {{ .Values.images.postgres }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [sh, /bootstrap/bootstrap.sh]
+          args:
+            {{- include "robotelos.bootstrapArgs" . | nindent 12 }}
           env:
-            - name: OWNER_URL
+            - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
-          volumeMounts:
-            - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+        {{- end }}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
         - name: controlplane
@@ -191,7 +203,6 @@ spec:
             - {name: alloy-data, mountPath: /var/lib/alloy/data}
         {{- end }}
       volumes:
-        - {name: bootstrap, configMap: {name: robotelos-bootstrap}}
         - {name: fleet-tls, secret: {secretName: robotelos-fleet-tls}}
         {{- if .Values.controlAPI.enabled }}
         - {name: api-tls, secret: {secretName: {{ default "robotelos-api-tls" .Values.controlAPI.existingTLSSecret }}}}

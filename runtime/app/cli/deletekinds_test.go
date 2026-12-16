@@ -378,7 +378,7 @@ func TestDeleteScopeIsForPromptsAndSkillsOnly(t *testing.T) {
 
 func TestDeleteRefusesAnUnknownKindAndAMissingName(t *testing.T) {
 	e := newCLIEnv(t)
-	if _, _, err := e.runDelete(t.Context(), nil, "delete", "agent", "x", "--yes"); err == nil || !strings.Contains(err.Error(), "mcp-server") {
+	if _, _, err := e.runDelete(t.Context(), nil, "delete", "goal", "x", "--yes"); err == nil || !strings.Contains(err.Error(), "mcp-server") || !strings.Contains(err.Error(), "agent") {
 		t.Errorf("unknown kind: err = %v, want the kinds delete knows", err)
 	}
 	if _, _, err := e.runDelete(t.Context(), nil, "delete", "prompt", "--yes"); err == nil || !strings.Contains(err.Error(), "usage") {
@@ -441,5 +441,109 @@ func TestTheDeleteInvocationRefusesWithoutYes(t *testing.T) {
 	_, err := buildPlatformForTest(spec, rest)
 	if err == nil || !strings.Contains(err.Error(), "--yes") || strings.Contains(err.Error(), "terminal") {
 		t.Errorf("err = %v, want a refusal that names --yes and does not talk of a terminal", err)
+	}
+}
+
+// ---- delete agent --------------------------------------------------------------------------------------------
+
+// supportBot is an agent named support-bot that ListAgents of the fake returns besides "support".
+func supportBot(e *cliEnv) {
+	e.agents.others = []*controlplanev1.Agent{{Id: "bot-1", Name: "support-bot", Scope: "team", Version: 7}}
+	e.agents.reset()
+}
+
+func TestDeleteAgentWithYesSendsOneDeleteWithTheListedVersion(t *testing.T) {
+	e := newCLIEnv(t)
+	supportBot(e)
+	out, errOut, err := e.runDelete(t.Context(), nil, "delete", "agent", "support-bot", "--account", "a1", "--yes")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, errOut)
+	}
+	if out != "agent/support-bot deleted\n" || errOut != "" {
+		t.Errorf("stdout %q stderr %q, want agent/support-bot deleted", out, errOut)
+	}
+	if got := strings.Join(e.agents.snapshot(), ","); got != "ListAgents:a1,DeleteAgent:a1/bot-1" {
+		t.Errorf("RPCs %s, want one lookup and exactly one delete", got)
+	}
+	if d := e.agents.delete; d.ExpectedVersion == nil || *d.ExpectedVersion != 7 || d.GetForce() {
+		t.Errorf("the delete = %+v, want the listed version 7 and no force", d)
+	}
+}
+
+func TestDeleteAgentWithoutYesAndClosedInputSendsNothing(t *testing.T) {
+	e := newCLIEnv(t)
+	supportBot(e)
+	out, _, err := e.runDelete(t.Context(), strings.NewReader(""), "delete", "agent", "support-bot", "--account", "a1")
+	if err == nil || !strings.Contains(err.Error(), "nothing was deleted") || !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("err = %v, want a refusal that says nothing was deleted and names --yes", err)
+	}
+	if strings.Contains(strings.Join(e.agents.snapshot(), ","), "DeleteAgent") || out != "" {
+		t.Errorf("stdout %q, RPCs %v: a delete without an answer reached the server", out, e.agents.snapshot())
+	}
+}
+
+func TestDeleteAgentOfAMissingNameSendsNoDelete(t *testing.T) {
+	e := newCLIEnv(t)
+	supportBot(e)
+	out, _, err := e.runDelete(t.Context(), nil, "delete", "agent", "missing-bot", "--yes", "--account", "a1")
+	if err == nil || !strings.Contains(err.Error(), "agent") || !strings.Contains(err.Error(), "missing-bot") || !strings.Contains(err.Error(), "not found") || out != "" {
+		t.Errorf("out %q err %v, want a not-found error naming the kind and the name", out, err)
+	}
+	out, _, err = e.runDelete(t.Context(), nil, "delete", "agent", "missing-bot", "--yes", "--ignore-not-found", "--account", "a1")
+	if err != nil || out != "agent/missing-bot not found; nothing was deleted\n" {
+		t.Errorf("--ignore-not-found: out %q err %v", out, err)
+	}
+	if got := strings.Join(e.agents.snapshot(), ","); strings.Contains(got, "DeleteAgent") {
+		t.Errorf("RPCs %s: a missing name sent a delete", got)
+	}
+}
+
+func TestDeleteAgentReportsAVersionConflictAndDoesNotRetry(t *testing.T) {
+	e := newCLIEnv(t)
+	supportBot(e)
+	e.agents.deleteErr = versionConflict("8")
+	_, _, err := e.runDelete(t.Context(), nil, "delete", "agent", "support-bot", "--yes", "--account", "a1")
+	if err == nil || !strings.Contains(err.Error(), "nothing was deleted") || !strings.Contains(err.Error(), "read version 7") || !strings.Contains(err.Error(), "stored version 8") {
+		t.Errorf("err = %v, want a conflict that says nothing was deleted", err)
+	}
+	if got := strings.Join(e.agents.snapshot(), ","); got != "ListAgents:a1,DeleteAgent:a1/bot-1" {
+		t.Errorf("RPCs %s, want exactly one delete and no retry", got)
+	}
+}
+
+func TestDeleteAgentShowsTheRefusalOfTheServer(t *testing.T) {
+	e := newCLIEnv(t)
+	supportBot(e)
+	e.agents.deleteErr = status.Error(codes.FailedPrecondition, "a rollout, a deployment or a promotion of this agent, or a sub-agent link of another agent, still uses one of its releases: remove it first")
+	_, _, err := e.runDelete(t.Context(), nil, "delete", "agent", "support-bot", "--yes", "--account", "a1")
+	if err == nil || !strings.Contains(err.Error(), "FailedPrecondition") || !strings.Contains(err.Error(), "a rollout") || !strings.Contains(err.Error(), "delete agent/support-bot") {
+		t.Errorf("err = %v, want the refusal of the server with its reason", err)
+	}
+}
+
+// Names are never id-shaped: the id of the agent "support" is a name that no agent has.
+func TestDeleteAgentTakesAUUIDAsAName(t *testing.T) {
+	e := newCLIEnv(t)
+	supportBot(e)
+	_, _, err := e.runDelete(t.Context(), nil, "delete", "agent", agentID, "--yes", "--account", "a1")
+	if err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("err = %v, want not found for an id given as the name", err)
+	}
+	if got := strings.Join(e.agents.snapshot(), ","); got != "ListAgents:a1" {
+		t.Errorf("RPCs %s, want only the lookup by name", got)
+	}
+}
+
+func TestTheOldAgentDeletePointsToDeleteAgent(t *testing.T) {
+	e := newCLIEnv(t)
+	supportBot(e)
+	for _, args := range [][]string{{"agent", "delete", "a1", "support-bot", "--yes"}, {"agent", "delete", "a1", "support-bot"}, {"agent", "delete", "a1", "support-bot", "--force", "--yes"}} {
+		_, _, err := e.runDelete(t.Context(), nil, args...)
+		if err == nil || !strings.Contains(err.Error(), `unknown command "delete"`) || !strings.Contains(err.Error(), "robotelos delete agent NAME") {
+			t.Errorf("%v: err = %v, want unknown command with a pointer to robotelos delete agent NAME", args, err)
+		}
+	}
+	if got := e.agents.snapshot(); len(got) != 0 {
+		t.Errorf("the old command reached the server: %v", got)
 	}
 }

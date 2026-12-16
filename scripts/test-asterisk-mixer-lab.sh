@@ -46,6 +46,9 @@ sudo systemctl restart asterisk
 export ROBOTELOS_TEST_ASTERISK_ARI=http://127.0.0.1:8088/ari
 export ROBOTELOS_TEST_ASTERISK_RTP_HOST=127.0.0.1
 export ROBOTELOS_TEST_ASTERISK_SIP="${ROBOTELOS_TEST_ASTERISK_SIP:-127.0.0.1:5068}"
+# The test log names the exact server binary.
+digest="$(sha256sum "$(command -v asterisk)" | cut -d' ' -f1)"
+export ROBOTELOS_TEST_ASTERISK_DIGEST="sha256:$digest"
 export ROBOTELOS_TEST_ASTERISK_ARI_USER=mixer-lab
 export ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD="$password"
 curl --silent --show-error --fail --retry 5 --retry-connrefused --retry-max-time 15 \

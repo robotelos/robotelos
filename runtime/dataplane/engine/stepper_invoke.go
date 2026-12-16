@@ -88,7 +88,7 @@ func toolResultsOf(st *runState, after []settled) ([]ToolResult, error) {
 		if !ok {
 			return nil, fmt.Errorf("the key %s of a tool call is unreadable", o.Key)
 		}
-		out = append(out, ToolResult{CallID: in.CallID, Name: in.Tool.Name, Input: in.Arguments, Step: k, Index: i, IsError: res.IsError || neverSent(o), Refused: neverSent(o), Text: res.Text})
+		out = append(out, ToolResult{CallID: in.CallID, Name: in.Tool.Name, Input: in.Arguments, Step: k, Index: i, IsError: res.IsError || neverSent(o), Refused: refusedCall(o), Text: res.Text})
 	}
 	// The keys are ordered by their numbers: as strings, m10 sorts before m2.
 	sort.SliceStable(out, func(a, b int) bool {

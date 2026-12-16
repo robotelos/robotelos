@@ -91,7 +91,9 @@ for want in 'name: ROBOTELOS_WEB_CREDENTIAL_KEY_FILE' 'name: ROBOTELOS_WEB_SECRE
   has "${store}" "${want}" || fail "the development secret store is incomplete: no ${want}"
 done
 pass "the development secret store has its key, directory, environment and volume"
-store="$(helm template robotelos-control "${control}" "${control_args[@]}" --set secretStore.dev=false --set webAPI.nodePortEnabled=false)"
+# The CronJob of the development fleet grants (database.dev) sets ROBOTELOS_ENVIRONMENT for itself; it is not the store's.
+store="$(helm template robotelos-control "${control}" "${control_args[@]}" --set secretStore.dev=false --set webAPI.nodePortEnabled=false |
+  awk '/^---/{f=0} /^kind: CronJob$/{f=1} !f')"
 for not in ROBOTELOS_WEB_CREDENTIAL_KEY_FILE ROBOTELOS_WEB_SECRET_STORE_DIR ROBOTELOS_ENVIRONMENT robotelos-secret-store; do
   has "${store}" "${not}" && fail "secretStore.dev=false still renders ${not}"
 done
@@ -233,6 +235,29 @@ check_login_step "intake" "$(helm template robotelos-data "${data}" "${full_args
 all_rendered="${c}
 $(helm template robotelos-data "${data}" "${full_args[@]}")"
 has "${all_rendered}" "(-v [a-z_]*password=)|PASSWORD :'|\\\\getenv [a-z_]*password" && login_problem "a chart still hands a password to psql"
+# The fleet registration and the development fleet grants (issue #634) run robotelos-migrate as well: the owner URL, which
+# carries the most privileged password, is in their environment only. No rendered psql takes a URL as an argument.
+boot_hash=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+cboot="$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=true --set "devFleet.credentialHash=${boot_hash}")"
+check_login_step "control bootstrap" "${cboot}" bootstrap \
+  "fleets --fleet \"name=nonprod,class=nonprod,hash=00,id=\" --fleet \"name=dev,class=nonprod,hash=${boot_hash},id=\""
+grants="$(awk '/^---/{f=0} /^kind: CronJob$/{f=1} f' <<<"${c}")"
+if [ -z "${grants}" ]; then login_problem "database.dev=true renders no CronJob for the development fleet grants"; else
+  has "${grants}" '^  name: robotelos-dev-fleet-grants$' || login_problem "the CronJob is not robotelos-dev-fleet-grants"
+  has "${grants}" 'image: "?ghcr\.io/robotelos/robotelos-migrate:' || login_problem "the development fleet grants do not run the migrate image"
+  has "${grants}" 'psql|command:|postgres://|"\$\{?[A-Z_]*URL' && login_problem "the development fleet grants pass a URL or run psql on their command line"
+  has "${grants}" '^ +args: \[dev-grants\]$' || login_problem "the development fleet grants do not run 'dev-grants'"
+  grep -A1 -E '^ +- name: ROBOTELOS_DATABASE_URL$' <<<"${grants}" | grep -qE 'valueFrom: \{secretKeyRef: \{name: [a-z-]+, key: owner-url\}\}' \
+    || login_problem "the development fleet grants do not read ROBOTELOS_DATABASE_URL from the owner-url secret key"
+  has "${grants}" '[-] \{name: ROBOTELOS_ENVIRONMENT, value: development\}' || login_problem "the development fleet grants do not set ROBOTELOS_ENVIRONMENT=development"
+  for want in 'runAsNonRoot: true$' 'runAsUser: 65532$' 'runAsGroup: 65532$' 'readOnlyRootFilesystem: true$' 'allowPrivilegeEscalation: false$' 'capabilities: \{drop: \[ALL\]\}$'; do
+    has "${grants}" "${want}" || login_problem "the development fleet grants lack ${want}"
+  done
+fi
+helm template x "${control}" "${control_args[@]}" --set database.dev=false --set database.existingSecret=db | grep -q '^kind: CronJob$' \
+  && login_problem "database.dev=false still renders the development fleet grants"
+has "${all_rendered}
+${cboot}" 'psql[^#]*("?\$\{?[A-Z_]*URL|postgres://)' && login_problem "a chart passes a database URL to psql as an argument"
 if [ "${#login_problems[@]}" -gt 0 ]; then
   printf 'FAIL: %s\n' "${login_problems[@]}" >&2
   fail "${#login_problems[@]} problems with the login and wait steps"
@@ -440,8 +465,13 @@ rv_keys="$( { grep -oE 'name: robotelos-release-db, key: [a-z-]+' <<<"${rv}" | s
   grep -E 'secretName: robotelos-release-db' <<<"${rv}" | grep -oE 'key: [a-z-]+' | sed -E 's/key: //'; } | sort -u)"
 [ -n "${rv_keys}" ] || fail "the revoker render reads no key of robotelos-release-db"
 install_script="${root}/scripts/k8s-install.sh"
+# The script sends each Secret as a manifest on stdin (apply_secret, issue #634): a key is followed by its value in the
+# call of create_release_db_secret, and no value is ever an argument of kubectl.
+grep -qE -- '--from-literal' "${install_script}" && fail "scripts/k8s-install.sh puts a secret value on the kubectl command line (--from-literal)"
+release_secret_fn="$(awk '/^create_release_db_secret\(\) /{f=1} f; f && /^}$/{exit}' "${install_script}")"
+grep -qE '^[[:space:]]+apply_secret ' <<<"${release_secret_fn}" || fail "scripts/k8s-install.sh does not create robotelos-release-db with apply_secret"
 for k in ${rv_keys}; do
-  grep -qE -- "--from-literal=${k}=" "${install_script}" || fail "scripts/k8s-install.sh creates robotelos-release-db without the key ${k}"
+  grep -qE -- "(^|[[:space:]])${k} \"" <<<"${release_secret_fn}" || fail "scripts/k8s-install.sh creates robotelos-release-db without the key ${k}"
 done
 grep -qE -- '--set releaseStore\.revoker=true' "${install_script}" || fail "scripts/k8s-install.sh does not turn releaseStore.revoker on"
 pass "scripts/k8s-install.sh creates every key of robotelos-release-db the fleet agent reads with releaseStore.revoker, and turns it on"
@@ -1041,13 +1071,13 @@ pass "controlPlane.namespace moves the in-cluster address, a given address wins,
 dev_args=("${control_args[@]}" --set devFleet.enabled=true --set "devFleet.credentialHash=${hash}")
 cdev="$(helm template robotelos-control "${control}" "${dev_args[@]}" 2>&1)" || fail "the control chart does not render with devFleet.enabled=true: ${cdev}"
 printf '%s\n' "${cdev}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the control chart with devFleet.enabled=true renders invalid Kubernetes"
-has "${cdev}" "psql -v fleet_id=\"\" -v fleet_name=\"dev\" -v fleet_class=\"nonprod\" -v fleet_hash=\"${hash}\" -f /bootstrap/fleet.sql" \
+has "${cdev}" "^            - \"name=dev,class=nonprod,hash=${hash},id=\"$" \
   || fail "devFleet.enabled=true does not register the fleet dev of class nonprod with the data chart's hash"
-has "${cdev}" 'psql -v fleet_id="" -v fleet_name="nonprod" -v fleet_class="nonprod" -v fleet_hash="00"' || fail "devFleet.enabled=true drops the fleets that are listed"
+has "${cdev}" '^            - "name=nonprod,class=nonprod,hash=00,id="$' || fail "devFleet.enabled=true drops the fleets that are listed"
 # A fleet id on both sides: the control chart registers the fleet with the id its gateway names (gateway.fleetID).
 cid="$(helm template robotelos-control "${control}" "${dev_args[@]}" --set devFleet.id=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f --set "fleets[0].id=7f3d1a6b-2c4e-4d8f-8b9a-1e2f3a4b5c6d")"
-has "${cid}" 'psql -v fleet_id="6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f" -v fleet_name="dev"' || fail "devFleet.id does not reach the registration of the fleet dev"
-has "${cid}" 'psql -v fleet_id="7f3d1a6b-2c4e-4d8f-8b9a-1e2f3a4b5c6d" -v fleet_name="nonprod"' || fail "fleets[].id does not reach the registration of its fleet"
+has "${cid}" "^            - \"name=dev,class=nonprod,hash=${hash},id=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f\"\$" || fail "devFleet.id does not reach the registration of the fleet dev"
+has "${cid}" '^            - "name=nonprod,class=nonprod,hash=00,id=7f3d1a6b-2c4e-4d8f-8b9a-1e2f3a4b5c6d"$' || fail "fleets[].id does not reach the registration of its fleet"
 helm template x "${control}" "${dev_args[@]}" --set devFleet.id=dev-1 >/dev/null 2>&1 && fail "devFleet.id renders although it is not a UUID"
 helm template x "${control}" "${dev_args[@]}" --set "fleets[0].id=NONPROD" >/dev/null 2>&1 && fail "fleets[].id renders although it is not a UUID"
 pass "fleets[].id and devFleet.id register a fleet with the id its gateway names, and only a lower-case UUID"
@@ -1071,7 +1101,34 @@ done
 out="$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=true 2>&1)" && fail "devFleet.enabled=true renders without a hash"
 has "${out}" 'install the robotelos-data chart first with controlPlane.inCluster=true' || fail "devFleet.enabled=true without a hash fails without naming the data chart: ${out}"
 pass "devFleet.enabled=true refuses a hash that is not 64 lower-case hex, and a missing one with the data chart to install first"
-for not in 'name: robotelos-fleet-ca$' 'fleet_name="dev"'; do
+# Without a fleet (the defaults: fleets [] and devFleet.enabled false) there is nothing to register: robotelos-migrate fleets
+# refuses to run without --fleet (exit 2), so the chart renders no bootstrap container, or the control plane never starts.
+nofleet="$(helm template robotelos-control "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" 2>&1)" \
+  || fail "the control chart does not render without a fleet: ${nofleet}"
+[ -z "$(init_container bootstrap "${nofleet}")" ] || fail "the control chart without a fleet renders the bootstrap container, which exits without --fleet"
+has "${nofleet}" '^ *- fleets$|\[fleets' && fail "the control chart without a fleet still runs robotelos-migrate fleets"
+has "${nofleet}" 'checksum/bootstrap' && fail "the control chart without a fleet still renders the checksum of the fleet list"
+pass "without a fleet the control chart renders no bootstrap container"
+# Each --fleet is name=...,class=...,hash=...,id=...: a missing or empty field, or a comma in one, would register another
+# fleet than the one listed or fail at start, so the chart refuses it at render. An "=" inside a value parses.
+for f in name class credentialHash; do
+  set_args=()
+  for g in name class credentialHash; do [ "${g}" = "${f}" ] || set_args+=(--set-string "fleets[0].${g}=x"); done
+  out="$(helm template x "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" "${set_args[@]}" 2>&1)" \
+    && fail "fleets[0] without ${f} renders"
+  has "${out}" "fleets: fleet 0 has no ${f}" || fail "fleets[0] without ${f} fails without the clear message: ${out}"
+  out="$(helm template x "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" "${set_args[@]}" --set-string "fleets[0].${f}=" 2>&1)" \
+    && fail "fleets[0] with an empty ${f} renders"
+  has "${out}" "fleets: fleet 0 has no ${f}" || fail "fleets[0] with an empty ${f} fails without the clear message: ${out}"
+  out="$(helm template x "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" "${set_args[@]}" --set-string "fleets[0].${f}=a\\,b" 2>&1)" \
+    && fail "fleets[0] with a comma in ${f} renders"
+  has "${out}" "fleets: the ${f} .* of fleet 0 contains a comma" || fail "fleets[0] with a comma in ${f} fails without the clear message: ${out}"
+done
+out="$(helm template x "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" --set-string "fleets[0].name=a=b" \
+  --set-string fleets[0].class=nonprod --set-string fleets[0].credentialHash=00 2>&1)" || fail "fleets[0] with an = in its name does not render: ${out}"
+has "${out}" '^            - "name=a=b,class=nonprod,hash=00,id="$' || fail "fleets[0] with an = in its name does not reach its --fleet"
+pass "fleets[] refuses a missing or empty name, class or credentialHash and a comma in one; an = inside a value renders"
+for not in 'name: robotelos-fleet-ca$' '"name=dev,'; do
   has "${c}" "${not}" && fail "devFleet.enabled=false still renders ${not}"
 done
 mask_random() { sed -E 's/^( *(ca\.crt|tls\.crt|tls\.key|signing-key|credential-key):).*/\1 RANDOM/'; }

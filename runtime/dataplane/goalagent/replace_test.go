@@ -105,7 +105,7 @@ func TestAValueForAKeptFieldIsACorrection(t *testing.T) {
 // The refusal of a correction is told beside what is asked: which value, what it means, and what the field accepts.
 func TestARefusedCorrectionIsToldWithItsConstraint(t *testing.T) {
 	o := asks("reserve", "date")
-	got := refusedEntries([]refusedOf{{o, "time", "the time", []engine.FieldFault{{Path: "/time", Code: "pattern", Constraint: "HH:MM"}}}})
+	got := refusedEntries([]refusedOf{{o, "time", "the time", []engine.FieldFault{{Path: "/time", Code: "pattern", Constraint: "HH:MM"}}, false}})
 	want := []map[string]any{{"field": "time", "description": "the time", "constraint": "HH:MM"}}
 	if len(got) != 1 || !maps.Equal(got[0], want[0]) {
 		t.Errorf("refused %v, want %v", got, want)
