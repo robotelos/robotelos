@@ -41,7 +41,7 @@ An agent points at a **model** and a **prompt**. If your account has none yet, c
 Tools (MCP servers) and skills are optional. Add them when the agent needs to act on something.
 
 {{% alert title="Everything is a file" color="info" %}}
-Everything is a file you apply with `robotelos apply -f`, so you can review it, keep it in Git and repeat it: agents, versions, rollouts, evaluations, environments, models, prompts, skills and MCP servers. The separate create and update commands for these were removed, with no aliases (`mcp-server update` and `mcp-server binding …` stay). A file names things by name: an agent file names its model, prompt, personality, skills and sub-agents, and `apply` resolves each name to its current version and prints it. Delete a prompt, model, skill or MCP server with `robotelos delete KIND NAME`.
+Everything is a file you apply with `robotelos apply -f`, so you can review it, keep it in Git and repeat it: agents, versions, rollouts, evaluations, environments, models, prompts, skills and MCP servers. The separate create and update commands for these were removed, with no aliases (`mcp-server update` and `mcp-server binding …` stay). A file names things by name: an agent file names its model, prompt, personality, skills and sub-agents, and `apply` resolves each name to its current version and prints it. Delete a prompt, model, skill, MCP server or agent with `robotelos delete KIND NAME`.
 {{% /alert %}}
 
 ## Way 1: the web console

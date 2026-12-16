@@ -108,6 +108,7 @@ func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 	removedCommands(commandPath(root, "model"), "model", "Model", "model")
 	removedCommands(commandPath(root, "skill"), "skill", "Skill", "skill")
 	removedCommands(commandPath(root, "mcp-server"), "MCP server", "McpServer", "mcp-server")
+	removedCommands(commandPath(root, "agent"), "agent", "Agent", "agent")
 	return root
 }
 
