@@ -60,6 +60,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Repository layout and package ownership | [architecture/project-structure.md](architecture/project-structure.md), [ADR 0033](adr/0033-monorepo-application-boundaries.md) | [Migration plan](architecture/monorepo-migration.md), dependency checks in `internal/architecture` |
 | Release versioning, artifacts, publishing and snapshots (accepted 2026-12-03: owner decisions 1 to 10 and decisions 11 to 23 agreed; the manual release job amends decision 2; R1 to R3 built) | [ADR 0037](adr/0037-release-versioning-and-publishing.md) (Accepted) | Plan and tasks: [architecture/release-and-publishing-plan.md](architecture/release-and-publishing-plan.md) |
 | Documents and packages marked for deletion | [architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md](architecture/robotelos-agent/CLEANUP-MARKED-FOR-DELETION.md) | |
+| IMS personal assistant: how it joins a phone call, who owns its participation | [ADR 0048](adr/0048-ims-assistant-participation-and-call-control.md) | SIP library: [ADR 0051](adr/0051-sipgo-as-the-sip-library.md) |
 
 ## 3. All documents
 

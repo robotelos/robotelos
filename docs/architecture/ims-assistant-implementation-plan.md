@@ -2,7 +2,7 @@
 
 > Status: PROPOSED | 2026-12-15 | The first topology and the SIP library are decided in [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md) and [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md). The rest of this plan is still a proposal. It was reviewed against the voice gateway, PRD and accepted engine ADRs on 2026-12-12. Lab code exists for some tasks; no product code implements the IMS integration.
 
-[Implementation epic #449](https://github.com/robotelos/robotelos/issues/449) · [ARC PR #6](https://github.com/robotelos/robotelos-arc/pull/6) · [SOL-014](https://github.com/robotelos/robotelos-arc/blob/8910f488c2f743a206bcb024bcbc789192bf3210/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md)
+[Implementation epic #449](https://github.com/robotelos/robotelos/issues/449) · [ARC PR #6](https://github.com/robotelos/robotelos-arc/pull/6) · [SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md)
 
 ## Outcome and delivery gates
 
@@ -31,6 +31,8 @@ DTMF activation, wake word, IMS Data Channel, direct-to-conference re-anchoring 
 Keep SIP dialogs, provider resources, assistant participation, conversations and engine operations under separate identities. Start with one Go module and existing composition conventions. Introduce a consumer-owned conference controller seam only where Asterisk and deterministic fault fixtures exercise it. Keep SIP/media provider DTOs inside their adapters. Persist participation reconciliation metadata and stable provider identifiers before remote allocation. Store no RTP frames, credentials or sensitive transcript payloads in operational records.
 
 ## Participation, identity and access contract
+
+The participation controller owns the assistant's participation, and Robotelos gives each human call its own stable ID. [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md#the-decision-in-short) decides both, together with the topology.
 
 - Bind an opaque call reference to the operator profile, live dialog or conference context, eligible subscriber and ownership generation. The authenticated activation must match the network-established membership and the account-to-agent binding. Tenant, principal, agent release or allowed agent reference, call reference, consent version, activation ID, expiry and permitted audience are fixed at admission. Use synthetic issuer/identity fixtures in the lab and explicitly reject raw caller ID as authority.
 - Define request semantics before exposing an API. A valid retry with the same activation ID and same authenticated intent returns the current or terminal participation. A conflicting payload or unrelated principal gets a refusal. A call has at most one nonterminal assistant participation. A second invite after completed dismissal carries a fresh ID. Keep replay records long enough to cover the accepted retry/grant window.
