@@ -15,6 +15,8 @@ Today a test relay plays the AS in the lab ([main.go](../../scripts/testdata/ims
 
 **What this slice does not give:** no assistant joins a call yet. The AS receives a call setup, checks it and hands it back. Inviting the assistant needs the participation controller (robotelos/robotelos#532) and the connection to the mixer (plan item 4.2).
 
+This server does not meet every rule of the standards yet. The [compatibility kit](design-ims-as-compatibility-kit.md#known-deviations-of-the-product) lists what is missing and describes the independent tests.
+
 ## 2. What the standard and the lab say
 
 Read in ETSI TS 124 229 V19.7.0 (2026-08), the published form of 3GPP TS 24.229, and in the S-CSCF configuration of the pinned lab core. The S-CSCF is the server of the core that calls the AS.
@@ -59,7 +61,7 @@ A is enough because the assistant joins an established call through the mixer, n
 
 **Decided: no.** The AS does not add itself to `Record-Route`. After the answer, the ACK, later changes and the hang-up should not pass through it. An outage of the AS should then not affect a call that is already running. The lab has not tested an answered call yet.
 
-The price: the AS does not see the hang-up. The participation controller must learn it from the mixer. That fits ADR 0048, where the mixer owns the running call, but it makes the mixer's hang-up signal mandatory for robotelos/robotelos#532 and plan item 4.2.
+The price: the AS does not see the hang-up. The participation controller must learn it from the element that carries the audio (the mixer in the lab) or from another trusted source in the network. That fits ADR 0048, where that element owns the running call, but it makes a trusted hang-up signal mandatory for robotelos/robotelos#532 and plan item 4.2.
 
 ### D3. Where does the participation controller run?
 
@@ -190,7 +192,7 @@ The second pull request keeps one server in the lab. Before an operator pilot, t
 
 ## 6. Not in this slice
 
-- **Charging header.** The AS passes `P-Charging-Vector` on unchanged, which differs from 5.7.4. A correct value needs the identifiers of a real operator. Answers also need the value from the request, which the AS would have to carry in its own `Via` entry or store. Needed before an operator pilot.
+- **Charging header.** The AS passes `P-Charging-Vector` on unchanged, which differs from 5.7.4. The rule is built and tested with synthetic identifiers before Gate B (robotelos/robotelos#616). Real values come from the operator. Answers also need the value from the request, which the AS would have to carry in its own `Via` entry or store. The real values are needed before an operator pilot.
 - TCP and TLS to the core. Large messages over UDP can be split or lost; the lab core sends over UDP regardless of size.
 - A lab test of status requests. The AS answers them (section 4), but the lab core sends them only to the servers on its dispatcher list, and that list is empty.
 - The third-party REGISTER that a core can send to an AS. The filter rules of the lab match only call setups (INVITE), so it does not come. The AS would answer it with 500.
