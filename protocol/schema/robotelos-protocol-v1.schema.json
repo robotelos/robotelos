@@ -845,6 +845,15 @@
         "asks_approval": {
           "type": "boolean"
         },
+        "asks_confirmation": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
         "mentions": {
           "items": {
             "type": "string"

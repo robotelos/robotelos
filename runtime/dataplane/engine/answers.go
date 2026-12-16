@@ -753,7 +753,11 @@ func (e *Engine) askAgain(ctx context.Context, tx *sql.Tx, st *runState, cmdID, 
 		return nil
 	}
 	key := "r/ask/again/" + strings.TrimPrefix(cmdID, "cmd_")
-	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", needsInputData(reaskEntries(o.Asks, faults), o.Kept())))
+	// The guesses still asked to confirm get refs, with their keys beside the facts: a refused one is asked as INVALID.
+	entries := reaskEntries(o.Asks, faults)
+	confirm := guessRefs{}
+	confirm.mark(entries, o.Asks, func(taskplanner.Ask) string { return o.ID }, faults)
+	in, err := reportInputAsking(st, key, narratorFact("plan.needs_input", needsInputData(entries, o.Kept())), confirm)
 	if err != nil {
 		return err
 	}

@@ -35,6 +35,9 @@ type spoken struct {
 	// approval is an approval question (ADR 0038 M14): played in full it gets a marker with spoke_before_end, and it is not paused or
 	// interrupted during its own playout.
 	approval bool
+	// confirm is a question that asks to confirm a guessed value (issue #522): played in full it gets the same marker, but it is
+	// interruptible like any reply, and cut it gets the plain cut marker.
+	confirm bool
 }
 
 // awaited is a synthesized message whose playback is to be recorded.
@@ -76,7 +79,7 @@ func (s *Session) admit(ctx context.Context, t *bargeTrigger, choices ChoiceRepo
 	if agent {
 		// Speaking from now on, before its choice can be read: an answer to it waits for its marker (forwardTurn).
 		s.mu.Lock()
-		s.marks.reading(m.EventID, m.AsksApproval)
+		s.marks.reading(m.EventID, heardQuestion(m))
 		s.mu.Unlock()
 	}
 	for {
@@ -106,12 +109,12 @@ func (s *Session) admit(ctx context.Context, t *bargeTrigger, choices ChoiceRepo
 		}
 		// While a choice is open nothing is dropped. A message that may be a question, because not everything has arrived, is spoken.
 		keep := stale && (late || choiceOpen)
-		next, nowStale := s.stampEpoch(spoken{text: m.Text, eventID: m.EventID, approval: m.AsksApproval}, m.ReplyTo, keep)
+		next, nowStale := s.stampEpoch(spoken{text: m.Text, eventID: m.EventID, approval: m.AsksApproval, confirm: len(m.AsksConfirmation) > 0}, m.ReplyTo, keep)
 		switch {
 		case !nowStale || keep:
 			return next, true, nil
 		case stale || choices == nil:
-			s.dropUnspoken(spoken{text: m.Text, eventID: m.EventID, approval: m.AsksApproval})
+			s.dropUnspoken(spoken{text: m.Text, eventID: m.EventID, approval: m.AsksApproval, confirm: len(m.AsksConfirmation) > 0})
 			return spoken{}, false, nil
 		}
 		// An interrupt came after CatchUp was asked without a wait: ask again, with one.
@@ -371,4 +374,11 @@ func (s *Session) settlePlayback(a awaited, log *slog.Logger) {
 	if res.outcome == playoutFailed {
 		log.Warn("voice: the agent's message could not be played", "error", res.err)
 	}
+}
+
+// heardQuestion reports whether an agent message is a question whose hearing a yes is judged by (ADR 0038 M14, issue #522): one that
+// asks for an approval, or one that asks to confirm a guessed value. Such a message gets a marker with spoke_before_end when
+// played in full, a plain marker when cut, and a turn that waits for its marker. Only an approval question is protected from barge-in.
+func heardQuestion(m client.Message) bool {
+	return m.AsksApproval || len(m.AsksConfirmation) > 0
 }

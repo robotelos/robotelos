@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
-# What runs in the database after the migrations: a login for each part of the control plane, and the
+# What runs in the database after the migrations and the logins (the init container logins of controlplane.yaml): the
 # fleets this installation knows. All of it can be repeated.
 apiVersion: v1
 kind: ConfigMap
@@ -8,15 +8,6 @@ metadata:
   name: robotelos-bootstrap
   labels: {{- include "robotelos.labels" . | nindent 4 }}
 data:
-  logins.sql: |
-    SELECT format('CREATE ROLE %I LOGIN', r) FROM (VALUES ('svc_web'), ('svc_control'), ('svc_fleet')) v(r)
-      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = v.r) \gexec
-    ALTER ROLE svc_web LOGIN PASSWORD :'web_password';
-    ALTER ROLE svc_control LOGIN PASSWORD :'control_password';
-    ALTER ROLE svc_fleet LOGIN PASSWORD :'fleet_password';
-    GRANT robotelos_app TO svc_web;
-    GRANT robotelos_control TO svc_control;
-    GRANT robotelos_fleet TO svc_fleet;
   fleet.sql: |
     -- fleet_id is optional: empty lets the database choose. Given, it must be the id of the fleet of that name, because the
     -- fleet's gateway names it (gateway.fleetID of robotelos-data) and a conversation token carries it in its audience.
@@ -30,7 +21,6 @@ data:
   bootstrap.sh: |
     set -eu
     psql() { command psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" "$@"; }
-    psql -v web_password="$WEB_PASSWORD" -v control_password="$CONTROL_PASSWORD" -v fleet_password="$FLEET_PASSWORD" -f /bootstrap/logins.sql
     {{- range .Values.fleets }}
     {{- if and .id (not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" (toString .id))) }}{{ fail (printf "fleets: the id %q of fleet %s is not a lower-case UUID" (toString .id) .name) }}{{ end }}
     psql -v fleet_id={{ .id | default "" | quote }} -v fleet_name={{ .name | quote }} -v fleet_class={{ .class | quote }} -v fleet_hash={{ .credentialHash | quote }} -f /bootstrap/fleet.sql
