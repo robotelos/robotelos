@@ -1,5 +1,10 @@
 # ADR 0048: IMS assistant participation and call control
 
+## Native RTP component clarification — 2026-12-16
+
+Pion and RTPengine are complementary: retain the existing Pion-based native RTP/PCM transport behind voice.Transport; qualify RTPengine as external anchor, forwarding and media processing, controlled through a separate scoped Go NG adapter. No new in-process media server or mandatory WebRTC stack. Reuse standalone Pion protocol packages only where needed; #613 owns secure-media qualification. The external provider retains human-media ownership and trusted lifecycle remains a separate responsibility. See #618, #619, #600 and #622.
+
+
 - **Status:** Accepted, 2026-12-15; amended 2026-12-16 (owner, robotelos/robotelos#618). Decision owner: Robert Winkler. Two points are the owner's own decisions, and two more were accepted as recommended on 2026-12-16. The rest was accepted with the document and was not reviewed one by one (see "What the owner decided").
 - **Implemented:** no (2026-12-15). The Asterisk External Media proof, the native transport and the participation primitive exist as lab code, and no production path uses them. Neither establishes the IMS profile or operator trust model.
 - **Drivers:** [Epic #449](https://github.com/robotelos/robotelos/issues/449), [implementation plan](https://github.com/robotelos/robotelos/pull/451), [ARC SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md). Decision: robotelos/robotelos#531.
