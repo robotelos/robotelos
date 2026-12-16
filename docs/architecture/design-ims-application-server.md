@@ -7,6 +7,10 @@ SPDX-License-Identifier: Apache-2.0
 
 > Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Pull request 1, the command, is built (robotelos/robotelos#617). Pull request 2 makes the lab run the command. The command passed the five lab cases in section 2 on one open-source core (2026-12-16). Answered calls are not tested. Facts about the older code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
 
+## State boundary clarification — 2026-12-16
+
+D1–D5 remain unchanged. The product AS holds configuration, sockets, readiness/drain and metrics, not per-call transaction/dialog or participation state. Ordinary forwarding must not depend on a database, AI, media backend or participation controller. Trusted network/call owner, not the AS, supplies live membership/generation/lifecycle. Stateful participation and voice are separate: one logical owner per tenant/call/generation, durable PostgreSQL intent and resource receipts, separate ownership and authorization leases, local media affinity and fail-closed gates (robotelos/robotelos#532, robotelos/robotelos#533, robotelos/robotelos#534 and robotelos/robotelos#601). AS replica routing/failover and participation recovery are independently qualified (robotelos/robotelos#614 and robotelos/robotelos#622); deterministic SIP branches alone do not prove network failover. No automatic B2BUA/Record-Route change, no seamless active AI speech migration requirement.
+
 ## 1. Why
 
 The IMS core is the operator's call network. For calls of a subscriber with our service, it sends the call setup to an Application Server (AS) and expects it back. This interface is called ISC.

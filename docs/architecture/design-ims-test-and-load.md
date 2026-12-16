@@ -9,6 +9,10 @@ SPDX-License-Identifier: Apache-2.0
 
 The [compatibility kit](design-ims-as-compatibility-kit.md) owns the list of cases, the profiles and the evidence format. This document describes the cases on the real core and the load tests.
 
+## State and recovery verification refinement
+
+Separate stateless AS replica failover from stateful controller/voice recovery and shared-media/DB fault envelopes. Use the planned fault suite of robotelos/robotelos#606 and robotelos/robotelos#622 contract tests; two controller replicas, deterministic concurrent claims, delayed provider effects, stale epochs, event replay, independent expiry of authorization/ownership, DB/control partitions and restart sweep. Verify actual media and provider inventory, not just durable writes. Report safe detachment and fresh authorized reattachment, not seamless speech migration. Test no per-call DB/model dependency in ordinary setup and no per-packet DB operation; measure active-session capacity, ownership renewal/reconciliation overhead, jitter/loss and separate control/media/AI timing. Existing robotelos-load, TCK and grader remain common entry points. See robotelos/robotelos#533, robotelos/robotelos#534, robotelos/robotelos#601, robotelos/robotelos#614 and robotelos/robotelos#622.
+
 ## RTPengine fixture refinement — 2026-12-16
 
 robotelos/robotelos#619 will use the common robotelos/robotelos#622 media compatibility cases with a pinned userspace RTPengine fixture and independent audio probes, without changing the existing Asterisk baseline or standalone AS tests. robotelos/robotelos#623 will record backend/version/digest, capability profile, anchor/signalling owner and trusted lifecycle event source. Distinguish base media participation from optional selective injection and attributable streams, AI-only failures from shared-anchor faults, and media portability from IMS-core portability. Gate B uses an actually qualified backend; RTPengine promotion requires PoC and maintained adapter evidence. Reuse existing runner and grader.
