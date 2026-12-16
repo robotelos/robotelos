@@ -1,5 +1,10 @@
 # Implementation plan for the IMS personal assistant
 
+## RTPengine qualification refinement — 2026-12-16
+
+Prioritize #619 executable RTPengine PoC in parallel with Asterisk Gate A and standalone protocol work. Clarify ownership in #618, extract common #622 tests early, reuse them in #619. Only after successful qualification record a promotion decision and create a production-quality Go NG adapter issue. #600/#601 use qualified media participation and independently trusted lifecycle events; #610 may qualify Gate B with Asterisk if RTPengine is not ready. Preserve existing work and all gates. Distinguish media-provider compatibility from IMS-core portability. See [compatibility kit](design-ims-as-compatibility-kit.md) and #449 for the detailed checklist.
+
+
 > Status: PROPOSED | 2026-12-15 | The first topology and the SIP library are decided in [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md) and [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md). The rest of this plan is still a proposal. It was reviewed against the voice gateway, PRD and accepted engine ADRs on 2026-12-12. Lab code exists for some tasks; no product code implements the IMS integration.
 
 [Implementation epic #449](https://github.com/robotelos/robotelos/issues/449) · [ARC PR #6](https://github.com/robotelos/robotelos-arc/pull/6) · [SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md)
