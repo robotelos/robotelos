@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: end-to-end and load tests for the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Nothing here is built, and the decisions in section 3 are open. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Nothing here is built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
 ## 1. Why
 
@@ -30,13 +30,15 @@ Neither `robotelos-e2e` nor `robotelos-load` can answer them today.
 
 No workflow runs `robotelos-load`. No test puts SIP load on anything.
 
-## 3. Decisions for the owner
+## 3. Decisions of the owner
 
-| | Question | Recommendation | Effect |
+Robert Winkler accepted the five recommendations T1 to T5 together on 2026-12-16, in conversation, after seeing a table with question and recommendation. The other options and the detail in the later sections were not reviewed one by one.
+
+| | Question | Decision | Effect |
 | --- | --- | --- | --- |
 | T1 | Who makes the phone calls in the end-to-end test? | The lab. It writes one result file per run, and `robotelos-e2e telephony` grades it. | One place decides passed or failed, so there is still one e2e solution. No SIP steps in the conversation specs. |
 | T2 | What sends the SIP load? | A new scenario in `robotelos-load`, with its own small SIP message code. | One load tool, one result format. The load tool does not share a parser with the AS, so a parser error cannot hide on both sides. |
-| T3 | Which call rate must the AS reach? | No pass or fail on a rate yet. The first runs report the highest rate that held. | A target needs a number from an operator or from you. A guessed number would look like a requirement. |
+| T3 | Which call rate must the AS reach? | No pass or fail on a rate yet. The first runs report the highest rate that held. | A target needs a number from an operator or from the owner. A guessed number would look like a requirement. |
 | T4 | Where do load numbers come from? | A dedicated Linux host, as the measurement design says. A pull request runs only a short correctness check. | Numbers from a shared CI machine or from Windows are indicative. The host does not exist yet. |
 | T5 | Which issue brings which lab case? | robotelos/robotelos#542 only swaps the relay for the product and adds the 500 answer. The new call types move to robotelos/robotelos#539 and #540. | The second pull request of #542 gets small. The case list of the IMS design stays, spread over three issues. |
 
@@ -185,25 +187,28 @@ No new dependency, and no change to the rule that only `ims/isc` imports sipgo. 
 | --- | --- | --- |
 | 1 | The lab runs the product instead of the relay; AS answers 500 (#542, second pull request) | the AS on `main` |
 | 2 | The grade respects the profile (#545) | nothing |
-| 3 | The lab writes the result file and the runner grades it; takes over the reusable part of pull request 487 (new issue A) | 1, 2 |
+| 3 | The lab writes the result file and the runner grades it; takes over the reusable part of pull request 487 (robotelos/robotelos#587) | 1, 2 |
 | 4 | Answered calls, both subscribers, CANCEL, 5xx (#539). The failure cases that are still missing (#540) | 3 |
-| 5 | L1 with the correctness check in CI (new issue B) | the AS on `main` |
-| 6 | L2 and L3 (new issue C) | 5 |
-| 7 | L4 and L5 (new issue D) | 5 |
-| 8 | With and without the AS (new issue E) | 4 |
+| 5 | L1 with the correctness check in CI (robotelos/robotelos#588) | the AS on `main` |
+| 6 | L2 and L3 (robotelos/robotelos#589) | 5 |
+| 7 | L4 and L5 (robotelos/robotelos#590) | 5 |
+| 8 | With and without the AS (robotelos/robotelos#591) | 4 |
 
 Steps 2 and 5 can start in parallel with the others. Each step writes its failing test first.
 
 ## 7. Changes to existing issues and documents
 
-After the owner has accepted section 3:
+Done on 2026-12-16 in the issue texts:
 
-- **robotelos/robotelos#542** says that the lab call "is answered". With decision T5, answered calls move to #539, and the text has to say so.
-- **robotelos/robotelos#539** asks that ACK, BYE and later changes of a call pass the AS. Decision D2 says the opposite. The text has to change: they must not reach the AS.
-- **robotelos/robotelos#540** gets the AS that does not react, the 500 answer for calls to a subscriber, and the restart while the phone rings.
-- **robotelos/robotelos#545 and #546** name pull request 458 as open. It is closed; its content reached `main` with pull request 486.
+- **robotelos/robotelos#542** said that the lab call "is answered". Answered calls moved to #539 (decision T5).
+- **robotelos/robotelos#539** asked that ACK, BYE and later changes of a call pass the AS. Decision D2 says the opposite: they must not reach the AS.
+- **robotelos/robotelos#540** got the AS that does not react, the 500 answer for calls to a subscriber, and the restart while the phone rings.
+- **robotelos/robotelos#545 and #546** named pull request 458 as open. It is closed; its content reached `main` with pull request 486.
+
+Still to do:
+
 - **Pull request 487** stays a draft until step 3, which takes over its reusable part. Then it is closed.
-- The [IMS design](design-ims-application-server.md), section 7, gets the new division of the lab cases. The [measurement design](measurement-design.md) gets the SIP scenarios.
+- The [IMS design](design-ims-application-server.md), section 7, gets the new division of the lab cases with the first pull request of #542. The [measurement design](measurement-design.md) gets the SIP scenarios with step 5.
 
 ## 8. Risks
 
