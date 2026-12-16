@@ -1,6 +1,6 @@
 # ADR 0048: IMS assistant participation and call control
 
-- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. Two points are the owner's own decisions, and two more were accepted as recommended on 2026-12-16. The rest was accepted with the document and was not reviewed one by one (see "What the owner decided").
+- **Status:** Accepted, 2026-12-15; amended 2026-12-16 (owner, robotelos/robotelos#618). Decision owner: Robert Winkler. Two points are the owner's own decisions, and two more were accepted as recommended on 2026-12-16. The rest was accepted with the document and was not reviewed one by one (see "What the owner decided").
 - **Implemented:** no (2026-12-15). The Asterisk External Media proof, the native transport and the participation primitive exist as lab code, and no production path uses them. Neither establishes the IMS profile or operator trust model.
 - **Drivers:** [Epic #449](https://github.com/robotelos/robotelos/issues/449), [implementation plan](https://github.com/robotelos/robotelos/pull/451), [ARC SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md). Decision: robotelos/robotelos#531.
 
@@ -8,11 +8,8 @@
 
 - **Decided by the owner** (Robert Winkler, 2026-12-15, in conversation, after seeing both choices and their effects): an external mixer is the first topology, and sipgo is the SIP library ([ADR 0051](0051-sipgo-as-the-sip-library.md)).
 - **Accepted by the owner as recommended** (2026-12-16, together with three other recommendations of the [Application Server design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)): the participation controller does not run in the Application Server process, and the Application Server leaves the signaling path after the answer (designed, not built or tested).
+- **Approved by the owner** (2026-12-16, robotelos/robotelos#618): the mixer is one kind of *media participation provider*, an external media element that Robotelos may ask to add and remove the assistant. An IMS conference service, a B2BUA, LiveKit, WebRTC and a named media product are optional. Asterisk stays the reference in the lab. The [compatibility kit](../architecture/design-ims-as-compatibility-kit.md#the-provider-contract-robotelosrobotelos618) describes the contract.
 - **Accepted with the document, not reviewed one by one:** who runs the mixer, and the participation and call identity points, in "The decision in short", points 1 to 5 of "Participation authority", the table in "State names", and "When we reconsider".
-
-## Amendment — 2026-12-16 (#618–#623)
-
-The external pre-anchored media topology remains the initial accepted topology. Generalize the external mixer/focus to a capability-based media participation provider: trusted call/generation and membership correlation, supported attachment capabilities, assistant-only resource reservation/attach/detach, media gating, authoritative lifecycle and reconciliation. The reference Asterisk ARI lab is not a mandatory deployment backend. A standard IMS CONF service, LiveKit, WebRTC and B2BUA are not mandatory. The controller does not depend on a vendor API or assume it can attach to arbitrary established calls. An authoritative network/media event source (not necessarily the mixer itself) must supply hang-up/membership events because the AS leaves the signalling path; uncertain state closes AI media access. #619 qualifies actual operator/media feasibility early; change to in-path B2BUA requires separate evidence-based ADR. See [IMS AS compatibility kit](../architecture/design-ims-as-compatibility-kit.md). This amendment supersedes narrower terminology below, not historical evidence.
 
 ## Context
 
@@ -22,7 +19,7 @@ An optional personal assistant joins one established two-person call and can be 
 
 ### The decision in short
 
-- **Topology:** The two people are connected through an external mixer or conference focus (the server that joins the audio of a call). The operator runs it and it owns its media resources. Robotelos only asks it to add or remove the assistant's leg, which is the assistant's own connection to the call.
+- **Topology:** The two people are connected through an external media participation provider: a server that carries the audio of the call and can connect the assistant to it. In the lab it is an Asterisk mixer; an IMS conference focus is another option. The operator runs it and it owns its media resources. Robotelos only asks it to add or remove the assistant's leg, which is the assistant's own connection to the call.
 - **Participation:** The participation controller owns the assistant's participation. It admits the assistant only with a grant from the data plane, call membership attested by the trusted network integration, and current consent of both people.
 - **Call identity:** Robotelos gives each human call its own stable ID. SIP is the protocol that sets up and ends calls. SIP Call-IDs, tags and dialog IDs stay inside the SIP adapter.
 
@@ -30,11 +27,11 @@ The participation point is a target and is not built. Today [voice/participation
 
 The IMS core and the mixer are two different parts of the same topology. The IMS core is the operator's call network. It routes the call and can invoke the Robotelos Application Server. In task 0.3 of the [implementation plan](../architecture/ims-assistant-implementation-plan.md) this is Kamailio in the S-CSCF role (the IMS server that applies the service rules). The mixer joins the audio. The plan and this ADR therefore do not conflict.
 
-The participation controller does not run inside the Application Server process, and the Application Server leaves the signaling path once a call is answered. The controller must therefore learn about a hang-up from the mixer. Not decided: which process runs the controller (robotelos/robotelos#532).
+The participation controller does not run inside the Application Server process, and the Application Server leaves the signaling path once a call is answered. The controller must therefore learn about a hang-up from an authoritative source in the network or the media element; in the lab this is the mixer. When that source is silent or uncertain, the assistant's audio is closed and the people keep talking. Access to the Application Server does not give access to a running call: robotelos/robotelos#619 has to show which real setups allow it. Not decided: which process runs the controller (robotelos/robotelos#532).
 
 ### Topology and options
 
-Use an external mixing bridge or conference focus with established human media paths for the first supported topology. The controller adds or removes only the assistant leg. The isolated native-media lab uses Asterisk ARI with fixed PCMU over UDP/RTP and synthetic participants and permissions. Qualify an actual IMS profile only after its iFC/ISC and conference control are observed on a pinned core. An in-path signaling B2BUA requires a separate topology decision supported by service-chain and rollback traces.
+Use an external mixing bridge or conference focus with established human media paths for the first supported topology. The controller adds or removes only the assistant leg. The isolated native-media lab uses Asterisk ARI with fixed PCMU over UDP/RTP and synthetic participants and permissions. Qualify an actual IMS profile only after its iFC/ISC and the provider's attach, detach and hang-up signals are observed on a pinned core. An in-path signaling B2BUA requires a separate topology decision supported by service-chain and rollback traces.
 
 | Option | Effect on call control and failure |
 | --- | --- |

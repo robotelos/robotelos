@@ -7,9 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 > Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Nothing here is built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
-## Compatibility kit amendment — 2026-12-16
-
-[IMS AS compatibility kit](design-ims-as-compatibility-kit.md) (#620–#623) extends the existing lab producers, SDK and CLI as single grading authority. Standalone SIPp/raw Go wire cases run against the product on PRs; native media/AI contract cases use existing Asterisk fixture, real core qualification remains separate. Versioned role/capability plus environment applicability, stable test IDs, independent observations and provenance are required; missing/blocked mandatory cases never pass. Reuse #545/#546/#587/#610 and PR #487, no competing runner. Preserve robotelos-load and all existing real-core quality gates. No TITAN dependency.
+The [compatibility kit](design-ims-as-compatibility-kit.md) owns the list of cases, the profiles and the evidence format. This document describes the cases on the real core and the load tests.
 
 ## 1. Why
 
@@ -68,7 +66,7 @@ The criterion in pull request 487 needs the assistant, audio and consent. No run
 | `ims-ordinary-calls` (new) | Calls of subscribers work with our AS on the path, and also when it fails | After #542, #539 and #540 |
 | `ims-participation-qualification` (from pull request 487) | The assistant joins and leaves a call on this core | After #532 and the mixer |
 
-**Gate B needs both.** A pass of the first one is not a Gate B result, and the verdict says so. How often a case has to run for Gate B is decided with the first Gate B run; until then each case runs once.
+**Gate B needs both**, and also Gate A+ and the audio and assistant profiles of the [compatibility kit](design-ims-as-compatibility-kit.md). A pass of the first one is not a Gate B result, and the verdict says so. How often a case has to run for Gate B is decided with the first Gate B run; until then each case runs once.
 
 ### 4.3 Cases of `ims-ordinary-calls`
 

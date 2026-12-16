@@ -7,10 +7,6 @@ SPDX-License-Identifier: Apache-2.0
 
 > Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Nothing here is built. Facts about the code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
 
-## Compatibility scope amendment — 2026-12-16
-
-Preserve D1–D5 and the accepted stateless/no-Record-Route topology. [IMS AS compatibility kit](design-ims-as-compatibility-kit.md) (#620/#621) defines independent role-appropriate protocol tests without a mandatory real core or media stack. Simulated ISC does not qualify real iFC/default handling. Authoritative lifecycle/correlation comes from trusted network/media integration, not necessarily a conference focus. No mandatory CONF/B2BUA/LiveKit. Implement applicable charging rules with synthetic identifiers (#616); operator provisioning remains separate. Restricted UDP lab evidence is not full conformance.
-
 ## 1. Why
 
 The IMS core is the operator's call network. For calls of a subscriber with our service, it sends the call setup to an Application Server (AS) and expects it back. This interface is called ISC.
