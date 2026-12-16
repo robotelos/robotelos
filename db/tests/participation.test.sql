@@ -11,6 +11,7 @@
 --     exact error, so that it cannot pass for another reason,
 --   * four traces from start to end: join and leave, take-over during a create, a restored database, dismissal during a create,
 --   * only the owner that reserved an activation can bring it in; after a takeover it can only be removed,
+--   * one UPDATE that switches the account between two rows does not get past the guards,
 --   * three traces that must not come to their end: a repeated create, a take-over that ends too early, a call without an owner.
 --
 -- The guards compare with the clock of the database, and the file is one long transaction. So every lease, deadline and settle
@@ -54,7 +55,7 @@ COMMIT;
 
 BEGIN;
 
-SELECT plan(349);
+SELECT plan(363);
 
 -- pgTAP keeps its results in temporary tables owned by the session user. The role switches below need access to them.
 DO $$
@@ -123,6 +124,23 @@ BEGIN
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n <> 1 THEN
         RAISE EXCEPTION 'the update of call % reached % rows', name, n;
+    END IF;
+END
+$$;
+
+-- Changes the calls (or the activations) <name>1 and <name>2 in one UPDATE, and sets the account to <account> before the guard looks
+-- at the second row. Row level security read the account at the start of the UPDATE and does not read it again.
+CREATE FUNCTION t_pair(tab text, name text, change text, account text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    n bigint;
+BEGIN
+    EXECUTE format('UPDATE %I SET %s, %s CASE call_id WHEN %L THEN set_config(''robotelos.account_id'', %L, true) ELSE '''' END) '
+                   'WHERE call_id IN (%L, %L)',
+                   tab, change, CASE tab WHEN 'robotelos_participation_calls' THEN 'event_cursor = (' ELSE 'checks = length(' END,
+                   'call-0000000000-' || name || '2', account, 'call-0000000000-' || name || '1', 'call-0000000000-' || name || '2');
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n <> 2 THEN
+        RAISE EXCEPTION 'the update of % reached % rows', name, n;
     END IF;
 END
 $$;
@@ -476,6 +494,16 @@ SELECT lives_ok($$ SELECT t_set_call('back', 'owner = '''', lease_until = NULL')
 SELECT results_eq($$ SELECT epoch FROM robotelos_participation_calls WHERE call_id = 'call-0000000000-back' $$, $$ VALUES (1::bigint) $$,
   'the epoch stays');
 
+-- The account is switched inside one UPDATE: the guard does not see the second call, so it does not see its open activation either.
+SELECT t_call('both1'), t_call('both2');
+SELECT lives_ok($$ SELECT t_pair('robotelos_participation_calls', 'both', 'owner = '''', lease_until = NULL', 'a') $$,
+  'two calls without an activation are given back in one update');
+SELECT t_call('swap1');
+SELECT t_open('swap2');
+SELECT throws_ok($$ SELECT t_pair('robotelos_participation_calls', 'swap', 'owner = '''', lease_until = NULL', 'b') $$, '23514',
+  'a call that the caller does not see keeps its owner and its store epoch', 'an account that is switched inside the update does not hide an open activation');
+SELECT set_config('robotelos.account_id', 'a', true);
+
 -- An activation: how it starts --------------------------------------------------------------------------------------
 
 SELECT throws_ok(format('SELECT t_start(''call'', %L)', change), '23514',
@@ -519,7 +547,7 @@ SELECT throws_ok($$ SELECT t_begin('wish', 'create') $$, '23514',
   'a create or attach needs a reserved and wanted activation', 'no create for an unwanted activation');
 SELECT throws_ok($$ SELECT t_begin('wish', 'attach') $$, '23514',
   'a create or attach needs a reserved and wanted activation', 'no attach for an unwanted activation');
-SELECT throws_ok($$ SELECT t_set('wish', 'state = ''active'', observed = ''present''') $$, '23514',
+SELECT throws_ok($$ SELECT t_set('wish', 'state = ''active'', observed = ''present'', settle_after = clock_timestamp()') $$, '23514',
   'only a wanted activation becomes active', 'an unwanted activation does not become active');
 SELECT lives_ok($$ SELECT t_set('wish', 'operation = ''remove'', operation_deadline = now()') $$, 'a remove for an unwanted activation');
 
@@ -563,9 +591,15 @@ SELECT throws_ok(format('SELECT t_to(''states'', %L)', s), '23514', 'an activati
 SELECT t_open('early');
 SELECT throws_ok($$ SELECT t_to('early', 'written_off') $$, '23514',
   'an activation does not go from reserved to written_off', 'reserved is not written off');
-SELECT throws_ok($$ SELECT t_set('early', 'state = ''active'', operation_epoch = 1') $$, '23514',
+SELECT throws_ok($$ SELECT t_set('early', 'state = ''active'', settle_after = clock_timestamp()') $$, '23514',
   t_check('robotelos_participations', 'robotelos_participations_active_present'), 'reserved does not become active without a resource');
 SELECT lives_ok($$ SELECT t_to('early', 'ended') $$, 'when no operation was ever begun, reserved ends at once, without a settle time');
+
+SELECT t_open('unsettled');
+SELECT throws_ok($$ SELECT t_set('unsettled', 'state = ''active'', observed = ''present''') $$, '23514',
+  t_check('robotelos_participations', 'robotelos_participations_active_settled'), 'reserved does not become active without a settle time');
+SELECT lives_ok($$ SELECT t_set('unsettled', 'state = ''active'', observed = ''present'', settle_after = clock_timestamp()') $$,
+  'reserved becomes active with a resource that was seen and a settle time');
 
 -- written_off belongs to the operator, and the call stays blocked.
 SELECT t_open('lost');
@@ -686,7 +720,8 @@ SELECT t_open('late1');
 SELECT t_open('late2');
 SELECT t_set('late2', 'observed = ''present''');
 SELECT t_open('late3');
-SELECT t_set('late3', 'observed = ''present''');
+SELECT t_begin('late3', 'create');
+SELECT t_finish('late3', 'present');
 SELECT t_active('late4');
 SELECT t_lapse(n) FROM unnest(ARRAY['late1', 'late2', 'late3', 'late4']) n;
 SELECT throws_ok($$ SELECT t_begin('late1', 'create') $$, '23514',
@@ -793,6 +828,23 @@ SELECT t_set_call('raised', 'epoch = 2');
 SELECT throws_ok($$ SELECT t_begin('raised', 'create') $$, '23514',
   'only the owner that reserved an activation brings it in', 'no create after the same owner raised the epoch');
 SELECT lives_ok($$ SELECT t_to('raised', 'ended') $$, 'it can only end it');
+
+-- The guard does not see the call --------------------------------------------------------------------------------------
+-- The account is switched inside one UPDATE, as for the calls above. A call that is not visible counts as one that allows nothing.
+
+SELECT t_open(n || i) FROM unnest(ARRAY['dark-grow', 'dark-create', 'dark-active', 'dark-end']) n, generate_series(1, 2) i;
+SELECT t_begin('dark-active' || i, 'create'), t_finish('dark-active' || i, 'present') FROM generate_series(1, 2) i;
+CREATE TEMPORARY TABLE dark (name text, change text, refusal text);
+INSERT INTO dark VALUES
+  ('dark-grow', 'permission_until = permission_until + interval ''1 second''', 'the permission does not grow in a call of an older store epoch'),
+  ('dark-create', 'operation = ''create'', operation_epoch = 1, observed = ''unknown'', operation_deadline = clock_timestamp() + interval ''1 second'', '
+                  'settle_after = clock_timestamp() + interval ''1 second''', 'a call of an older store epoch can only be cleaned up'),
+  ('dark-active', 'state = ''active''', 'a call of an older store epoch can only be cleaned up'),
+  ('dark-end', 'state = ''ended'', wanted = ''absent'', ended_at = now()', 'an activation of an older store epoch ends only when its resource is absent');
+SELECT throws_ok(format('SELECT t_pair(''robotelos_participations'', %L, %L, ''b'')', name, change), '23514', refusal,
+                 name || ': refused when the guard does not see the call') FROM dark;
+SELECT set_config('robotelos.account_id', 'a', true);
+SELECT lives_ok(format('SELECT t_pair(''robotelos_participations'', %L, %L, ''a'')', name, change), name || ': allowed when it sees the call') FROM dark;
 
 -- No time without an end --------------------------------------------------------------------------------------------
 
@@ -976,6 +1028,8 @@ SELECT t_open('waiting');
 SELECT t_open('seen');
 SELECT t_set('seen', 'observed = ''present''');
 SELECT t_call('idle');
+SELECT t_call('old1'), t_call('old2'), t_call('stale1');
+SELECT t_open('stale2');
 SELECT lives_ok($$ SELECT t_set('trace3', 'permission_until = permission_until + interval ''1 second''') $$,
   'the permission grows while the store epoch is current');
 SELECT throws_ok($$ SELECT t_set('creating', 'operation_epoch = operation_epoch + 1') $$, '23514',
@@ -1016,7 +1070,7 @@ SELECT throws_ok($$ SELECT t_begin('seen', 'attach') $$, '23514',
   'a call of an older store epoch can only be cleaned up', 'no attach in an old call');
 SELECT throws_ok($$ SELECT t_set('creating', 'operation_epoch = operation_epoch + 1') $$, '23514',
   'a call of an older store epoch can only be cleaned up', 'a create in an old call gets no other sender');
-SELECT throws_ok($$ SELECT t_to('seen', 'active') $$, '23514',
+SELECT throws_ok($$ SELECT t_set('seen', 'state = ''active'', settle_after = clock_timestamp()') $$, '23514',
   'a call of an older store epoch can only be cleaned up', 'no activation of an old call becomes active');
 SELECT throws_ok($$ SELECT t_to('waiting', 'ended') $$, '23514',
   'an activation of an older store epoch ends only when its resource is absent', 'in an old call "none" does not end the activation');
@@ -1026,6 +1080,11 @@ SELECT lives_ok(
 SELECT lives_ok($$ SELECT t_to('creating', 'closing'); SELECT t_finish('creating', 'none') $$, 'the create of an old call can end');
 SELECT lives_ok($$ SELECT t_set_call('idle', 'epoch = 2, store_epoch = (SELECT epoch FROM robotelos_participation_store)') $$,
   'an old call without an activation gets the current store epoch');
+SELECT lives_ok($$ SELECT t_pair('robotelos_participation_calls', 'old', 'epoch = 2, store_epoch = (SELECT epoch FROM robotelos_participation_store)', 'a') $$,
+  'two old calls get the current store epoch in one update');
+SELECT throws_ok($$ SELECT t_pair('robotelos_participation_calls', 'stale', 'epoch = 2, store_epoch = (SELECT epoch FROM robotelos_participation_store)', 'b') $$,
+  '23514', 'a call that the caller does not see keeps its owner and its store epoch', 'nor when the account is switched inside the update');
+SELECT set_config('robotelos.account_id', 'a', true);
 
 -- A temporary table with the name of the store, holding the old epoch, does not deceive the guards: their search path is fixed.
 -- The plans are discarded, because a plan made before the temporary table would not look at it.

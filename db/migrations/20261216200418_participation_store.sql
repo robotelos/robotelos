@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS robotelos_participations (
     CONSTRAINT robotelos_participations_start_unsettled CHECK (operation NOT IN ('create', 'attach')
         OR (observed = 'unknown' AND settle_after IS NOT NULL AND settle_after >= operation_deadline)),
     CONSTRAINT robotelos_participations_active_present CHECK (state <> 'active' OR observed = 'present'),
+    CONSTRAINT robotelos_participations_active_settled CHECK (state <> 'active' OR settle_after IS NOT NULL),
     CONSTRAINT robotelos_participations_ended_gone CHECK (state <> 'ended'
         OR (wanted = 'absent' AND operation = '' AND observed IN ('none', 'absent'))),
     CONSTRAINT robotelos_participations_ended_at_set CHECK ((state = 'ended') = (ended_at IS NOT NULL))
@@ -118,8 +119,9 @@ CREATE INDEX IF NOT EXISTS robotelos_participations_next_check_idx ON robotelos_
     WHERE state NOT IN ('ended', 'written_off');
 
 -- Guards --------------------------------------------------------------------------------------------------------------------------
--- They run with the rights of the caller, so they see the rows of its account only. A missing row counts as an older store epoch:
--- the guard then refuses.
+-- They run with the rights of the caller, so they see the rows of its account only. One UPDATE can switch the account between two
+-- rows, and then a guard does not see the row it checks. Both refuse in that case: for an activation, a call that is not visible
+-- counts as one of an older store epoch; for a call, the guard looks for the row itself before it looks for open activations.
 --
 -- The guard of an activation locks the row of the call before it trusts it. A release, a take-over or a new store epoch beside it
 -- then waits, and the guard of the call sees the new activation. This works only under READ COMMITTED: with an older snapshot a
@@ -169,6 +171,12 @@ BEGIN
     END IF;
     IF NEW.owner IS DISTINCT FROM OLD.owner AND NEW.owner <> '' AND OLD.owner <> '' AND (OLD.lease_until <= clock_timestamp()) IS NOT TRUE THEN
         RAISE EXCEPTION 'a call gets another owner only after the lease of the old one has ended' USING ERRCODE = 'check_violation';
+    END IF;
+    -- Without this, "no activation found" could also mean that the caller does not see this account.
+    IF ((NEW.owner IS DISTINCT FROM OLD.owner AND NEW.owner = '') OR NEW.store_epoch IS DISTINCT FROM OLD.store_epoch) AND NOT EXISTS (
+        SELECT FROM robotelos_participation_calls c
+         WHERE c.account_id = OLD.account_id AND c.call_id = OLD.call_id AND c.generation = OLD.generation) THEN
+        RAISE EXCEPTION 'a call that the caller does not see keeps its owner and its store epoch' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.owner IS DISTINCT FROM OLD.owner AND NEW.owner = '' AND EXISTS (
         SELECT FROM robotelos_participations p
