@@ -8,6 +8,32 @@
 
 Prioritize robotelos/robotelos#619 executable RTPengine PoC in parallel with Asterisk Gate A and standalone protocol work. Clarify ownership in robotelos/robotelos#618, extract common robotelos/robotelos#622 tests early, reuse them in robotelos/robotelos#619. Only after successful qualification record a promotion decision and create a production-quality Go NG adapter issue. robotelos/robotelos#600 and robotelos/robotelos#601 start with Asterisk and use qualified media participation and independently trusted lifecycle events; robotelos/robotelos#610 may qualify Gate B with Asterisk if RTPengine is not ready. Preserve existing work and all gates. Distinguish media-provider compatibility from IMS-core portability. See [compatibility kit](design-ims-as-compatibility-kit.md) and robotelos/robotelos#449 for the detailed checklist.
 
+## Native audio: who does what
+
+Owner's decision of 2026-12-16: RTPengine and Pion complement each other. Pion is a library inside our program. RTPengine is a separate server that carries the audio of the call.
+
+| Part | Job | State |
+| --- | --- | --- |
+| `voice/rtp`, with `pion/rtp`, behind `voice.Transport` | The assistant's own audio: packets, pace, source check, PCMU to and from PCM | Built and tested for the lab profile (PCMU, 20 ms, one peer) |
+| External media server: Asterisk today, RTPengine as the preferred candidate | The people's audio, forwarding, mixing, transcoding | Asterisk works in the lab. RTPengine is to be proven in robotelos/robotelos#619. |
+| Go adapter for RTPengine's control protocol (NG) | Creates, connects and removes only the assistant's resources. Carries no audio. | Not built |
+
+We write no media server, no mixer and no second RTP transport in Go.
+
+**The assistant's leg at RTPengine** (expected; robotelos/robotelos#619 has to show it): the assistant gets a call of its own at RTPengine. RTPengine mixes both people into it and the assistant into the people's audio. `voice/rtp` then has one peer, as with Asterisk, and needs no change. Separate streams for each person are an optional extra and would need one transport for each stream.
+
+**Pion packages.** Checked on 2026-12-16 in the versions of `go.mod`. All are under the MIT license. A package is added only for a gap that a test has shown.
+
+| Package | Used today | Gap | Decision |
+| --- | --- | --- | --- |
+| `pion/rtp` v1.10.6 | by `voice/rtp` | none | keep |
+| `pion/sdp/v3` v3.0.20 | only inside LiveKit and WebRTC | RTPengine describes ports and formats in SDP, and our native code has no SDP reader | candidate for the NG adapter (robotelos/robotelos#619) and for offer and answer (robotelos/robotelos#600) |
+| `pion/rtcp` v1.2.20 | only inside LiveKit and WebRTC | `voice/rtp` neither sends nor reads RTCP, so it knows no loss or jitter of its own leg | open: first see whether the numbers of RTPengine and Asterisk are enough |
+| `pion/srtp/v3` v3.1.3 | only inside LiveKit and WebRTC | the native leg is not encrypted | belongs to robotelos/robotelos#613. Needs `pion/transport` and `pion/logging`, but not WebRTC, ICE or DTLS. |
+| `pion/webrtc/v4` v4.2.29, ICE, DTLS | by `voice/livekit` only | none for native audio | not used in the native profile; robotelos/robotelos#619 adds a test that forbids the import |
+
+**How it is tested:** the people in a test are independent probes that write and read RTP themselves, without Pion. The assistant is the real `voice/rtp`. The measurements keep three cases apart: forwarding only, transcoding, and mixing the assistant in.
+
 ## Outcome and delivery gates
 
 A subscriber explicitly invites one personal assistant into an established two-person call. Both humans can hear and address the assistant with the required permissions. Dismissal leaves the same human call usable. A separately authorized action can complete after hang-up in the subscriber's authenticated Robotelos conversation.
