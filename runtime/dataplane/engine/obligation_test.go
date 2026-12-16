@@ -37,8 +37,9 @@ func createDraftDef() taskplanner.CapabilityDef {
 func modelObligation() Obligation {
 	return Obligation{
 		ID: "obl_1", Version: 1, Kind: ObligationInformation, Task: "m1",
-		Asks:      []taskplanner.Ask{{Capability: "agent.create_draft", Field: "model_id", Reason: taskplanner.AskMissing}},
-		ExpiresAt: obligationNow.Add(30 * time.Minute),
+		Asks:       []taskplanner.Ask{{Capability: "agent.create_draft", Field: "model_id", Reason: taskplanner.AskMissing}},
+		ExpiresAt:  obligationNow.Add(30 * time.Minute),
+		Responders: []string{"par_1"}, // the principal that started the run
 	}
 }
 
@@ -86,13 +87,12 @@ func TestAnAnswerThatCannotAdvanceTheWorkIsRefusedWithItsOwnReason(t *testing.T)
 	}
 }
 
-func TestAnyMemberMayAnswerWhenNoResponderIsNamed(t *testing.T) {
+// Only a named responder answers; a question that names no one is answered by no one (starter_test.go).
+func TestOnlyTheNamedResponderMayAnswer(t *testing.T) {
 	o := modelObligation()
-	o.Responders = nil
-	if err := o.Accept(answerOf(o, "par_anyone", map[string]string{"model_id": "large"}), obligationNow); err != nil {
-		t.Fatalf("a member was refused: %v", err)
+	if err := o.Accept(answerOf(o, "par_anyone", map[string]string{"model_id": "large"}), obligationNow); !errors.Is(err, ErrWrongResponder) {
+		t.Fatalf("another member = %v, want ErrWrongResponder", err)
 	}
-	o.Responders = []string{"par_1"}
 	if err := o.Accept(answerOf(o, "par_1", map[string]string{"model_id": "large"}), obligationNow); err != nil {
 		t.Fatalf("the named responder was refused: %v", err)
 	}

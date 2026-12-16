@@ -177,21 +177,31 @@ func TestAnAnswerFromAnotherConversationDoesNotCloseTheQuestion(t *testing.T) {
 	}
 }
 
-func TestAQuestionWithoutAStarterStaysOpenToTheMembers(t *testing.T) {
+// A question of a run that was started without a principal names no responder, and a question that names no one is answered by no one
+// (ADR 0050, decisions 3 and 7): no member, and no caller that does not say who asks, answers it, puts it aside or is shown it.
+func TestNobodyAnswersOrPutsAsideAQuestionWithoutAStarter(t *testing.T) {
 	r := newResponderRig(t)
-	first := r.ask("evt_nobody", "")
-	if err := CancelWait(r.ctx, r.app, "acct_1", responderConv, first.ID, "par_bob"); err != nil {
-		t.Fatalf("a member's cancel of an ownerless question: %v", err)
+	w := r.ask("evt_nobody", "")
+	for _, by := range []string{"", "par_bob", "par_alice"} {
+		if err := CancelWait(r.ctx, r.app, "acct_1", responderConv, w.ID, by); !errors.Is(err, ErrNotYourWork) {
+			t.Errorf("a cancel by %q of a question without a starter = %v, want ErrNotYourWork", by, err)
+		}
+		if err := r.answer(w, "evt_answer_"+by, by); !errors.Is(err, ErrNotYourWork) {
+			t.Errorf("an answer by %q to a question without a starter = %v, want ErrNotYourWork", by, err)
+		}
+		got, err := OpenInput(r.ctx, r.app, "acct_1", responderConv, by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != nil {
+			t.Errorf("%q is shown the question %s that nobody may answer", by, got.ID)
+		}
 	}
-	if got := r.status(first.ID); got != "CANCELLED" {
-		t.Errorf("the ownerless question is %s after a member's cancel, want CANCELLED", got)
+	if got := r.status(w.ID); got != "OPEN" {
+		t.Errorf("the question is %s, want it still OPEN: nothing that was refused closes it", got)
 	}
-	second := r.ask("evt_nobody_again", "")
-	if err := r.answer(second, "evt_bob_answer", "par_bob"); err != nil {
-		t.Fatalf("a member's answer to an ownerless question: %v", err)
-	}
-	if got := r.status(second.ID); got != "RESOLVED" {
-		t.Errorf("the ownerless question is %s after a member's answer, want RESOLVED", got)
+	if n := r.answersOf(w.ID); n != 0 {
+		t.Errorf("%d runs carry an answer to it, want 0", n)
 	}
 }
 
@@ -215,13 +225,14 @@ func TestOpenInputShowsAPersonOnlyTheQuestionsTheyMayAnswer(t *testing.T) {
 	if err := CancelWait(r.ctx, r.app, "acct_1", responderConv, w.ID, "par_alice"); err != nil {
 		t.Fatal(err)
 	}
+	// A question that names no one is nobody's to answer, so it is shown to nobody.
 	ownerless := r.ask("evt_nobody", "")
 	got, err = OpenInput(r.ctx, r.app, "acct_1", responderConv, "par_bob")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got == nil || got.ID != ownerless.ID {
-		t.Errorf("bob is shown %v, want the ownerless question %s", got, ownerless.ID)
+	if got != nil {
+		t.Errorf("bob is shown %s, want nothing: the ownerless question %s names no one", got.ID, ownerless.ID)
 	}
 }
 

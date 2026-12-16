@@ -69,8 +69,8 @@ func (w Wait) Descriptions() []string {
 
 // OpenInput returns the question of the conversation that is open, has not lapsed and that principal may answer, or nil. A
 // question names the person who started the run as its responder: what another member of a shared conversation says is not read
-// against it. A question that names no one is open to every member. It connects as the application role, bound to the account by
-// row level security.
+// against it. A question that names no one is nobody's to answer and is shown to nobody. It connects as the application role, bound
+// to the account by row level security.
 func OpenInput(ctx context.Context, db *sql.DB, account, conversation, principal string) (*Wait, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -86,7 +86,7 @@ func OpenInput(ctx context.Context, db *sql.DB, account, conversation, principal
 		SELECT wait_id, account_id, conversation_id, run_id, request, asked, payload::text, expires_at
 		  FROM robotelos_engine_waits
 		 WHERE conversation_id = $1 AND kind = 'INPUT' AND status = 'OPEN' AND task_key = '' AND expires_at > now()
-		   AND (responders = '{}' OR $2 = ANY(responders))
+		   AND $2 = ANY(responders)
 		 ORDER BY created_at DESC LIMIT 1`, conversation, principal).
 		Scan(&w.ID, &w.AccountID, &w.ConversationID, &w.RunID, &w.Request, &w.Asked, &payload, &w.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -178,20 +178,17 @@ func CancelWait(ctx context.Context, db *sql.DB, account, conversation, waitID, 
 	return nil
 }
 
-// requireResponder refuses by unless the question names no responder or names by: as for requireStarter, an empty by is refused
-// for a question that names someone. responders is the column as array_to_string(responders, ',') gives it.
+// requireResponder refuses by unless the question names by: as for requireStarter, an empty by is refused, and a question that names
+// no responder (its run has no starter) is answered by nobody. responders is the column as array_to_string(responders, ',') gives it.
 func requireResponder(responders, by string) error {
-	if responders == "" {
-		return nil
-	}
-	if by == "" || !slices.Contains(strings.Split(responders, ","), by) {
+	if responders == "" || by == "" || !slices.Contains(strings.Split(responders, ","), by) {
 		return ErrNotYourWork
 	}
 	return nil
 }
 
 // respondersOf is the text[] literal of the responders of a question that a run of subject asks: the subject, or no one when the run
-// was started without a principal.
+// was started without a principal. A question that names no one is answered by no one (requireResponder, Obligation.admits).
 func respondersOf(subject string) string {
 	if subject == "" {
 		return "{}"
