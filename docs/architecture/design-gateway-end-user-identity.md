@@ -1,0 +1,165 @@
+<!--
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Design: a gateway call acts as the verified end user
+
+> Status: PROPOSED | 2026-12-14, revised 2026-12-16 | Issue robotelos/robotelos#521. Owner decisions of 2026-12-14 are in section 2. Items marked "owner to confirm" and section 12 are open. Code read on `main` at b0961394 (after robotelos/robotelos#570). Every file:line was read. Nothing was built or run. Consistent with [ADR 0050](../adr/0050-who-may-give-an-agent-a-task.md) (Proposed), decisions 3 and 7.
+
+## 1. Why
+
+A gateway (a product in front of Robotelos) logs in with its own credential in `Authorization` and passes the end user's token in `X-Auth-Identity`. Today the engine sees the credential, not the end user.
+
+- `WithIdentity` verifies the end-user token and the account, then copies only its `Claims` and sets `CallerClass=gateway`. The principal ID stays the credential's (`protocol/server/auth/auth.go:130-144`). The end-user ID that `jwt.go:199-219` computes is dropped.
+- The identity verifier exists only when label claims are configured. Without them the header is ignored (`runtime/dataplane/gateway/config.go:529-536`). The identity verifier is the credential verifier: same issuer, same audience (`config.go:503-527`, `:535`).
+- Everything that asks "who is this" uses `Principal.ID`: conversation access (`protocol/server/session.go:338-342`), sender and owner of a new conversation (`protocol/server/commands.go:305-322`), sender of a message (`commands.go:350-358`), receipts (`commands.go:146`, `:261`) and their lookup by `get_receipt` (key `Sender: se.p.ID`, `session.go:678`), limits (`protocol/server/limits.go:160`, used at `session.go:113`, `:400`), the run's subject (`runtime/dataplane/goalagent/agent.go:90`) and so run commands (`runtime/dataplane/engine/starter.go:20-31`, called from `abandon.go:104`, `approvals.go:195`, `changes.go:75`, `replan.go:120`, `suspend.go:122`) and answers (`waits.go:122`, `:167`, `obligation.go:160-173`).
+- A2A and inspect authenticate without identity (`runtime/dataplane/gateway/a2a_route.go:31`, `inspect_route.go:24`).
+
+So all end users behind one gateway credential are one participant. They can read and post in each other's conversations and answer each other's approvals.
+
+Since robotelos/robotelos#570 (ADR 0050 decisions 3 and 7), `requireStarter`, `requireResponder` and `Obligation.admits` refuse an empty caller and a run without a starter (read: `starter.go:27`, `waits.go:183-189`, `obligation.go:170`). This design extends that rule (section 4).
+
+**Assumed, not verified:** that a real deployment uses one shared credential per gateway. No deployment was checked.
+
+## 2. Owner decisions (2026-12-14)
+
+1. Behind a gateway, the verified end user is the principal ID everywhere. The account stays the gateway credential's. The ID has the same form as for a direct login (configured ID claim, `par_` prefix, default claim `sub`; `jwt.go:91-103`, `:205-207`).
+2. Gateway credentials are marked explicitly in config. A marked credential without a verified end-user token is rejected at authentication, on every route.
+3. Identity verification is enabled independently of label claims.
+
+Out of scope: parties (ADR 0036), an authorization store (ADR 0035, Proposed), the cancel of #300. ADR 0023, ADR 0029 and ADR 0050 apply.
+
+## 3. The principal and the path
+
+`server.Principal` (`protocol/server/server.go:52-68`) gets one field, `Via`, set only by the server's authentication, never read from a token claim, like `Channel` and `CallerClass` (`auth.go:168`):
+
+- `"direct"` for a direct login;
+- `"gateway:"` followed by the gateway credential's principal ID for a gateway call, for example `gateway:par_gw-shop`.
+
+This encoded string is the only form stored or compared anywhere: the durable `via` on events and approval decisions, `engine.Call`, `SameIdentity`, the per-gateway limit key and audit. The raw credential ID is never stored as `Via`. The prefix keeps a credential whose ID is literally `direct` (static tokens accept any ID, `LoadTokens`, `runtime/dataplane/gateway/config.go:468-475`) apart from a direct login. After authentication it is never empty. An empty or missing `Via` anywhere downstream means **unknown**, never direct.
+
+For a marked credential with a verified end-user token:
+
+| Field | Value |
+|---|---|
+| `ID`, `Display` | from the end-user token |
+| `Account` | the credential's. The end-user token must name the same account, else 401 (as today, `auth.go:138-140`) |
+| `Claims` | from the end-user token (as today) |
+| `CallerClass` | `gateway` |
+| `Via` | `gateway:` plus the credential's ID |
+| `ExpiresAt` | the earlier of both tokens. A credential without expiry (static) gives the end-user token's |
+
+`SameIdentity` (`server.go:71-73`) also compares `Via`. A direct login and a gateway call of the same person are not the same connection identity.
+
+**Durable record (requirement e).** The server writes `Via` on every message and participant event it appends, next to `sender` (envelope, `protocol/wire.go:196`), and the engine records it with every approval decision, answer and command it stores. A trace attribute or metric label is added too, but it is not the audit record.
+
+**`CallerClass` is not the path.** It is fixed on the conversation event at creation (`commands.go:305-307`) and copied into every run of that conversation (`goalagent/agent.go:563-564`, `:581-601`). A later message through another path keeps it. No check in this design reads it.
+
+## 4. The engine: origin, commands and calls
+
+- `engine.Origin` (`runtime/dataplane/engine/types.go:70-77`) gets `Via`, copied by `goalagent` from the triggering message event's stored `via` next to `Subject = last.Sender` (`agent.go:90`). Every command the agent derives from a message (`By: last.Sender` at `agent.go:331`, `:372`, `obligations.go:205`, `:242`, `:271`, `:326`; `req.Origin.Subject` at `:630`, `:649`, `:663`) carries the `Via` of that message the same way.
+- **Advancing a run** (answer, approval, change, replan, resume, `KeepPartial`): `requireStarter`, `requireResponder` and `Obligation.admits` compare Subject **and** Via with the run's stored origin. A command through another path, or with unknown Via, or for a run with unknown Via or no subject, is `ErrNotYourWork` / `ErrWrongResponder`. A run is advanced only through the path it was started on. This extends the ADR 0050 rule in `starter.go`; it does not relax it.
+- **Responders stay ID lists** (`robotelos_engine_waits.responders`, `Obligation.Responders`, `obligation.go:83-85`). The Via check reads the asking run's origin through the wait's `run_id`. No migration of waits.
+- **Reducing a run** (suspend, abandon, `CancelWait`): compare Subject only, because they only reduce effects. A non-empty subject is still required (ADR 0050 decision 3). **Owner to confirm.** Suspend and resume share `requestPause` (`suspend.go:69-122`), so the check there depends on the kind.
+- **Calls.** `engine.Call` (`types.go:89-102`, built at `engine.go:933`) gets `Via` from the run's origin. The delegation guard sits in the shared path: `UserIDOf` (`runtime/dataplane/capabilities/agentauthoring/provider.go:221-231`), called by both `WithDelegation` (`agentauthoring/provider.go:238`, `capabilities/platform/provider.go:209`), takes subject and Via and refuses (`ErrNoSubject`, wrapped as `engine.ErrRefused`, before any call) unless Via is exactly the encoded value `"direct"`. Unknown Via and every `gateway:` value never delegate, including `gateway:direct`.
+
+## 5. Marking and verification
+
+- **Static credential:** the tokens file entry gets `"gateway": true` (`LoadTokens`, `config.go:447-479`; `DisallowUnknownFields` at `:460` already refuses unknown keys, so an old binary refuses a new file instead of ignoring the mark).
+- **JWT credential:** a new setting `ROBOTELOS_GATEWAY_CREDENTIALS` lists account-qualified principal IDs, for example `acct_1/par_gw-shop`. A JWT credential is a gateway if its account and ID (after the prefix) are in the list. The mark is in operator config, not in a token claim, so an identity provider cannot make a token a gateway.
+- **Identity verifier:** built whenever JWT and the identity audience are configured, independent of label claims (decision 3). End-user tokens are JWT only. A static token is never accepted as an identity.
+- **Separate audience (requirement; owner to confirm).** End-user identity tokens have their own audience (new setting, for example `ROBOTELOS_GATEWAY_IDENTITY_JWT_AUDIENCE`, scoped by environment and fleet like the credential's, `config.go:517`), checked by a second verifier. It is required only when at least one credential is marked as a gateway, by either source: the config list or `"gateway": true` in the tokens file. When no credential is marked, a request carrying `X-Auth-Identity` is refused (401). Whenever an identity audience is set, each verifier refuses a token whose `aud` contains the other's audience: `aud` may be an array and `hasAudience` accepts any matching element (`protocol/server/auth/jwt.go:196`, `:255-267`), so a two-audience token would pass both today. Startup fails when a credential is marked and the identity audience is empty, and whenever a set identity audience equals the credential audience.
+  - The delegation guard, the Via audit and the per-gateway aggregate limit depend on it: they are only as good as the server's decision "credential or end user".
+  - Residual risk without it: an end-user token is also a valid credential. Presented alone in `Authorization` it authenticates as a direct login with `Via="direct"`: no gateway in the audit, outside the gateway's aggregate limit, and delegation allowed if the ID is `par_`+UUID. The other refusals below catch only known IDs and identical tokens.
+- **Client binding (O8, open).** Whether each marked credential accepts only identity tokens with listed `azp`/`client_id` values is open (section 12).
+- **A gateway credential is never an identity.** An end-user token whose account and ID are a marked credential is refused. The same token in both headers is refused.
+- **ID collision.** An end-user ID equal to the ID of any static token, or of any marked credential, is refused (401). Without this, an end user with `sub=bot` becomes `par_bot` and joins the conversations of a configured `par_bot`. The collision between a direct JWT login and a static token exists today and is not changed here.
+- **Unmarked credential with `X-Auth-Identity`:** refused (401), not ignored. This catches a forgotten mark.
+- **Marked credential without `X-Auth-Identity`, or with a token that fails or names another account:** refused (401) on every route.
+- **Startup fails closed** when: a list entry is not `account/id`; the list is set without JWT; a static entry is marked and JWT is not configured; a credential is marked (list or tokens file) and the identity audience is empty; a set identity audience equals the credential audience; `ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS` is set without JWT (as today, `config.go:353-354`).
+
+One function in `protocol/server/auth` applies these rules for HTTP and gRPC metadata. `auth.HTTP` stays for a server without gateways, and the gateway uses the new function on every route (section 7).
+
+## 6. Refresh and per-request checks (requirement a)
+
+Today `refresh_auth` re-authenticates one token with the credential authenticator and compares `SameIdentity` (`protocol/server/expiry.go:73-82`, wired at `runtime/dataplane/gateway/gateway.go:120`). Under the new principal a refresh with only the end user's token would pass as a direct principal with the same ID and account. That is closed so:
+
+- `RefreshAuthRequest` (`protocol/wire.go:463-465`) gets `identity_token`. A direct connection sends `token` only, as today.
+- On a gateway connection the server requires both. `token` must authenticate as the same marked credential (`Via`), and `identity_token` as the same end user and account. Otherwise `not_authenticated`; the connection keeps its old expiry (as today, `expiry.go:58-59`).
+- On a direct connection a refresh with `identity_token` is refused.
+- The new expiry is the earlier of both tokens.
+- SSE: every `POST /v1/rpc` authenticates again and compares `SameIdentity` with the stream's principal (`protocol/transport/httpsse/server.go:392-398`). With `Via` in the comparison, a POST with only the end user's token, or through another credential, gets "unknown connection". `X-Auth-Identity` is already forwarded between pods (`httpsse/routing.go:93`).
+
+## 7. Routes and transports
+
+| Route | Auth today | Change | Checked |
+|---|---|---|---|
+| HTTP `/v1/rpc` and `/v1/stream` (SSE) | `cfg.httpAuth()`, identity only if set (`protocol/server/serve/serve.go:93-97`, `:170`) | new rules; `Via` in the per-POST check | read |
+| WebSocket `/v1/ws` | same, once at upgrade (`serve.go:201`) | new rules; refresh needs both tokens | read |
+| gRPC | `grpcbind.FromAuthWithIdentity` (`serve.go:126`, `protocol/transport/grpcbind/grpcbind.go:76-94`) | new rules on metadata | read |
+| A2A | `auth.HTTP(authn)`, no identity (`a2a_route.go:31`); reads only `p.Account` (`runtime/dataplane/internal/a2abinding/binding.go:118-137`) | new rules; a marked credential without a token is refused | read |
+| Inspect | `auth.HTTP(authn)` (`inspect_route.go:24`); participant is `p.ID` | new rules; participant is the end user | read |
+| Voice | the voice gateway dials with the person's own `RobotelosToken` (`voice/app/gatewaycmd/run.go:122`, `:133`), a direct login | none | read; not run |
+| MCP API | `runtime/app/mcpserver` talks to the Control API with its own clients (ADR 0029 decision 9), not to this gateway | none | read `main.go:95-98` only |
+
+## 8. Rights (requirement c)
+
+| Place | Today | After |
+|---|---|---|
+| Tenant isolation: row level security, agent directory, A2A cards (ADR 0023 decision 4) | credential's account | **credential's account** (unchanged) |
+| Conversation membership, sender, owner, receipts, inspect | credential ID | **end user** |
+| Advance a run: answer, approve, change, replan, resume (ADR 0029 decision 8, ADR 0050 decisions 3, 7) | starter's subject, so the credential | **end user, through the same path** (section 4) |
+| Reduce a run: suspend, abandon, put a question aside | starter's subject | **end user, any path** (owner to confirm) |
+| Personal agent and rollout subject match (ADR 0023 decision 5; `configprovider/engine.go:28`, `releaseagent/agent.go:114`) | credential ID | **end user** |
+| Delegated Control API calls (ADR 0029 decisions 3, 5) | subject is the credential's ID; acts if it is `par_`+UUID, else refused | **only for `Via="direct"`**; gateway and unknown-path runs refused before any call (section 4, O1) |
+
+## 9. Limits (requirement d)
+
+The per-principal key (`limits.go:160`) becomes the end user. So a second set of counters is kept per gateway credential (key: account and the encoded `Via`, `gateway:<credential ID>`): connections and command rate, checked after the per-user one. A refusal names which limit was hit. New settings: `ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_GATEWAY`, `..._COMMAND_RATE_PER_GATEWAY`, `..._COMMAND_BURST_PER_GATEWAY`; zero selects a default, negative turns it off, as for the existing ones (`newPrincipalLimits`, `limits.go:44-74`). Defaults are O3. A2A keeps its per-account limit (`a2abinding/binding.go:124`). This limit holds only with the separate audience (section 5).
+
+## 10. Existing data and cut-over
+
+- Conversations, receipts and runs created before the change carry the credential's ID as owner, member, sender and run subject, and no `via`. After the change no end user is a member, so they are "unknown conversation" (`session.go:338-342`). The credential cannot act as itself any more (section 5). Not migrated: nothing records which end user was behind a past call.
+- **In-flight runs without a stored Via** (gateway and direct alike) lose delegation and cannot be advanced by any command (unknown Via, section 4). A direct run can still be suspended or abandoned by its subject (if the owner confirms section 4). Their open questions and approvals lapse at their expiry (`robotelos_engine_waits.expires_at`; protocol-server obligations after `s.ttl`, default 15 minutes, `server.go:281-282`).
+- **No run-level expiry.** `robotelos_engine_runs` has `lease_until` and `wake_at`, no expiry (read: `db/migrations/20261113130000_goals_and_engine.sql:85-88`); a waiting run wakes at its earliest open wait's expiry (`engine.go:356-357`). A run that nobody may command stays until the engine ends it.
+- **Retries.** Receipts are keyed by sender (`commands.go:146`, `:261`), and `get_receipt` looks them up by the caller's ID (`session.go:678`). After the cut-over a lookup for a command sent before finds nothing, because the receipt carries the credential's ID: for a create it answers "no receipt for this command" (`session.go:726-727`), so the client resends and the create is applied twice; for a command on an existing conversation it answers "unknown conversation" (`session.go:724-725`), and the resent command is refused the same way. Across the cut-over only a create command can be applied twice. So gateway traffic is drained for at least the client retry horizon before the change is enabled.
+- A gateway that sends `X-Auth-Identity` today is refused after the upgrade until its credential is marked and its end-user tokens carry the identity audience. The operator marks credentials in the same deploy.
+
+Operator steps: list gateway credentials; mark them; configure the identity audience and have the issuer mint end-user tokens for it; drain gateway traffic; deploy; check the 401 metric (`robotelos.auth.requests` result `denied`). Proposed for O2: old gateway-owned conversations stay in the database and are unreachable.
+
+**Runs without a subject.** ADR 0050 open question 2 (whether `engine.Submit` refuses an empty subject) is still open; `submit` does not require one (`submit.go:88-89`). Whether any production path creates such a run is **not verified** (`goalagent` sets `Subject = last.Sender`, `agent.go:90`; whether a sender can be empty was not traced). Such a run cannot be commanded by any person (section 4) and never delegates (empty subject and unknown Via are both refused).
+
+## 11. Build slices, in order
+
+Each slice starts with a failing test. Integration tests run with a real database and a real gateway configuration, not a mocked authenticator (as `gateway_identity_integration_test.go`).
+
+1. **Marking, audiences and refusal.** Config, tokens file, startup validation, the second verifier, the shared auth function. Tests: each startup error, including an empty identity audience with a credential marked only by the list and with one marked only in the tokens file, and an identity audience equal to the credential audience; startup succeeds without an identity audience when nothing is marked, and then a request with `X-Auth-Identity` is refused; a token with both audiences refused by both verifiers; an end-user token in `Authorization` refused; unmarked plus header refused; gateway credential token as identity refused; collision refused; marked without token refused on `/v1/rpc`, `/v1/stream`, `/v1/ws`, gRPC, A2A and inspect, with no engine call; token of another account refused; direct login and unmarked credential without header unchanged.
+2. **End user as principal, durable Via.** `WithIdentity` sets `ID`, `Display`, `Via`, `ExpiresAt`; direct sets `Via="direct"`; `SameIdentity` with `Via`; `via` on message and participant events; A2A and inspect on the new function. Tests: two end users behind one credential, B cannot subscribe to, post in, or inspect A's conversation; owner and participant are A's `par_` ID; stored events carry `via="gateway:<credential ID>"`; receipts keyed per user; direct login unchanged with `via="direct"`.
+3. **Engine path check.** `Origin.Via`, `Call.Via`, the checks of section 4, Via recorded with decisions and answers. Tests: a gateway run's answer, approval, change, replan and resume refused from a direct login of the same subject and accepted through the same credential; another credential refused; a run with unknown Via refused for all advancing commands; suspend, abandon and `CancelWait` by the subject through any path accepted (if confirmed), by another subject refused, with no subject refused; the recorded decision carries Via.
+4. **Delegation guard.** `UserIDOf` with Via. Tests: gateway run and unknown-Via run refused before any call, for both providers; a gateway credential whose ID is literally `direct` (a static token, `"gateway": true`) yields `Via="gateway:direct"`, is not treated as direct by `SameIdentity`, the engine checks or the limit key, and its runs never delegate; direct run unchanged.
+5. **Refresh.** Wire field, server rules, SSE per-POST check. Tests: both tokens accepted, expiry is the earlier; user token alone, credential alone, another end user, another credential refused; identity token on a direct connection refused; SSE POST with only the user token, or through another credential, refused.
+6. **Limits.** Aggregate per credential. Tests: per-user limit hit by one user; aggregate hit by many users each under their own limit; release on disconnect.
+7. **Docs and cut-over.** Config docs, operator steps; tests that an old gateway-owned conversation is unknown to an end user and that a pre-change run (no Via) is neither advanced nor delegates.
+
+## 12. Open decisions for the owner
+
+- **O1. Delegated Control API calls of gateway runs.** Built rule: only `Via="direct"` delegates. Recommendation: keep it. Alternative: act as the end user with their own live rights, as ADR 0029 allows for a direct login, once the separate audience (O4) is built.
+- **O2. Old gateway-owned conversations.** Recommendation: no migration; unreachable after cut-over; a later close command.
+- **O3. Aggregate limit defaults.** Recommendation: 10 times the per-principal defaults (200 connections, 200 commands per second, burst 400), tuned with `robotelos.limit.rejected`.
+- **O4. Separate identity audience (section 5).** Stated as a requirement. Recommendation: confirm it; without it the delegation guard, the Via audit and the aggregate limit can be bypassed with an end-user token.
+- **O5. Marking JWT credentials by config list.** Recommendation: config list, not a token claim.
+- **O6. Reducing commands by subject on any path** (suspend, abandon, `CancelWait`). Recommendation: confirm; they only reduce effects, and it keeps pre-change direct runs stoppable.
+- **O7. Protocol-server obligations and membership.** Approvals and choices raised by the protocol server compare only the participant ID (`protocol/server/approvals.go:166`, `bindings.go:47`, `:116`, `reask.go:83`, `:139`), and membership keys on ID (`session.go:339`). A direct login of the same end user is therefore a member of the gateway conversation and can answer those. Recommendation: apply the same Subject-and-Via rule to these obligations in slice 3; leave reading by the same person as is.
+- **O8. Bind each gateway credential to the identity token's client.** Each marked credential lists the allowed `azp`/`client_id` values of end-user tokens it may present; a token with another or no value is refused (401). Recommendation: yes, fail closed; an empty list refuses every identity token for that credential. `protocol/server/auth/jwt.go` reads no `azp` or `client_id` today, so this is new verifier code. Whether the issuer emits either claim in end-user tokens is not verified. Residual risk without it: any gateway credential can present any end-user token of its account that carries the identity audience, including one minted for another gateway's client, and so act as that user through its own path.
+
+## 13. What is not verified
+
+- That any deployment shares one credential across end users.
+- That a gateway user can reach a delegating capability today.
+- Whether any production path creates a run without a subject (section 10).
+- That the issuer used by gateways can mint end-user tokens with a separate audience, and whether it emits `azp` or `client_id` in them (O8).
+- Whether external gateway products can send a second token on `refresh_auth`.
+- The voice and MCP API rows: read, not run. The `ui/` and web client paths were not checked.
+- How every engine command, answer and decision row stores Via (column or recorded body) is left to slice 3.
+- Nothing was built or run; all line numbers are from `main` at b0961394.
