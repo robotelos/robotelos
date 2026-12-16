@@ -47,12 +47,12 @@ Use an external mixing bridge or conference focus with established human media p
 
 The first topology does not fit an operator in these two cases:
 
-- The operator's call audio does not run through such a mixer.
-- The operator does not let Robotelos ask the mixer to add or remove the assistant.
+- The operator's call audio does not run through a media participation provider.
+- The operator does not let Robotelos ask that provider to add or remove the assistant.
 
 Then we need a separate decision about an in-path B2BUA, a program in the middle of the call that owns both call legs. sipgo and Sippy are compared again for that decision.
 
-It is not proven that an operator has such a mixer and lets Robotelos use it. The calls in our lab go through the mixer from the start, so the lab does not answer this question.
+It is not proven that an operator has such a provider and lets Robotelos use it. The calls in our lab go through the mixer from the start, so the lab does not answer this question.
 
 ## Participation authority
 

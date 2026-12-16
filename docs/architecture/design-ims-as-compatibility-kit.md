@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the compatibility kit for the IMS Application Server
 
-> Status: TARGET | 2026-12-16 | Built: none. The owner approved the direction on 2026-12-16 ([Epic #449](https://github.com/robotelos/robotelos/issues/449), robotelos/robotelos#618 to robotelos/robotelos#623). The clauses in section 3 were read in the cited versions. The rest of the catalog still has to be mapped.
+> Status: TARGET | 2026-12-16 | Built: the grader with run format version 2 (robotelos/robotelos#630). No case has run yet. The owner approved the direction on 2026-12-16 ([Epic #449](https://github.com/robotelos/robotelos/issues/449), robotelos/robotelos#618 to robotelos/robotelos#623). The clauses in section 3 were read in the cited versions. The rest of the catalog still has to be mapped.
 
 ## RTPengine qualification refinement — 2026-12-16
 
@@ -47,7 +47,7 @@ The interfaces belong to their consumer, `voice/participation`. `voice/asterisk`
 
 **The audio gate is not a capability of the provider.** It stays in `voice/participation`, because it must close when the provider cannot be reached. When identity, membership or state is uncertain, the gate closes and the people keep talking.
 
-If a capability is missing, the assistant is refused before anything is created.
+If neither the provider nor another trusted source in the network supplies a required capability, the assistant is refused before anything is created.
 
 ## 3. Standards and what applies
 
@@ -119,7 +119,7 @@ The first three are built and tested before Gate B. The others stay visible and 
 | `ai-failure-isolation` | a fault of the assistant does not end the human call (QR-030, QR-034) | robotelos/robotelos#622, robotelos/robotelos#606 |
 | `ims-interoperability` | real filter rules, ISC and audio path on a qualified core (QR-033) | robotelos/robotelos#539, robotelos/robotelos#540, robotelos/robotelos#603, robotelos/robotelos#610 |
 
-Optional, and graded only if declared: IMS conference, B2BUA, SIPREC, LiveKit and WebRTC.
+Optional, and graded only if declared: separate audio streams per speaker, selective injection (only one person hears the assistant), IMS conference, B2BUA, SIPREC, LiveKit and WebRTC.
 
 A profile says what is tested. The **environment** says where: `standalone`, `native-lab`, `ims-lab` or `operator`. The two are separate fields.
 
@@ -152,7 +152,7 @@ Apart from that exception, a failed or open case counts against the verdict even
 
 ### Evidence (robotelos/robotelos#545, robotelos/robotelos#546, robotelos/robotelos#587)
 
-The current format is version 1. Version 2 is a type of its own with the case IDs and their outcome, the versions of the catalog and of the fixtures and drivers, the environment, the commit and the digests of the tested programs. The digest checks of pull request 487 are reused. Version 1 files stay readable, but cannot earn a verdict for a profile of this kit. Evidence never contains SIP text, audio or secrets.
+The evidence of the lab still uses version 1. Version 2 (robotelos/robotelos#630) is a type of its own with the case IDs and their outcome, the versions of the catalog and of the fixtures and drivers, the environment, the commit and the digests of the tested programs. The digest checks of pull request 487 are reused. Version 1 files stay readable, but cannot earn a verdict for a profile of this kit. Evidence never contains SIP text, audio or secrets.
 
 ## 6. Where the tests run
 
