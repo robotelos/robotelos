@@ -5,10 +5,10 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
-import { McopClient, CommandRefused, type ConnectionState } from '~/lib/mcop/client';
-import type { ConversationProjection } from '~/lib/mcop/projection';
-import type { SurfaceCommand } from '~/lib/mcop/a2ui';
-import { A2UI_10, type ClientCapabilities } from '~/lib/mcop/types';
+import { RoboCoPClient, CommandRefused, type ConnectionState } from '~/lib/robocop/client';
+import type { ConversationProjection } from '~/lib/robocop/projection';
+import type { SurfaceCommand } from '~/lib/robocop/a2ui';
+import { A2UI_10, type ClientCapabilities } from '~/lib/robocop/types';
 
 import { configuredAgents, playableAgents, type PlayableAgent } from './agents';
 import { t } from './i18n';
@@ -41,7 +41,7 @@ const explain = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** usePlayground holds the connection to the protocol server, the agents to talk to, the earlier conversations and the one that is open. */
 export function usePlayground(accountId: string, initialId: string, onOpened: (id: string) => void): Playground {
   const [, bump] = useReducer((n: number) => n + 1, 0);
-  const clientRef = useRef<McopClient | null>(null);
+  const clientRef = useRef<RoboCoPClient | null>(null);
   const [agents, setAgents] = useState<PlayableAgent[] | null>(null);
   const [agentsError, setAgentsError] = useState('');
   const [agentsFromSetting, setFromSetting] = useState(false);
@@ -52,7 +52,7 @@ export function usePlayground(accountId: string, initialId: string, onOpened: (i
   const [error, setError] = useState('');
   const renderRef = useRef(true);
 
-  const client = useCallback((): McopClient => {
+  const client = useCallback((): RoboCoPClient => {
     if (!clientRef.current) throw new Error('not connected yet');
     return clientRef.current;
   }, []);
@@ -70,7 +70,7 @@ export function usePlayground(accountId: string, initialId: string, onOpened: (i
 
   // The connection lives as long as the page. The widgets setting is read when it starts and told to the server when it changes.
   useEffect(() => {
-    const c = new McopClient({ token: tokenSource(accountId), capabilities: capabilitiesFor(renderRef.current), name: 'robotelos-ui-playground' });
+    const c = new RoboCoPClient({ token: tokenSource(accountId), capabilities: capabilitiesFor(renderRef.current), name: 'robotelos-ui-playground' });
     clientRef.current = c;
     const off = c.onChange(bump);
     setThreads(readThreads(browserStore(), accountId));

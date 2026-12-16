@@ -60,13 +60,14 @@ func NewRunner(connections Connections, client *mcpclient.Client) *Runner {
 }
 
 // CallTool calls one tool of the server of the key, in a session of its own. A tool that answers with an error
-// is a result (IsError). An error of the client is passed on as it is classified there.
-func (r *Runner) CallTool(ctx context.Context, key Key, tool string, arguments map[string]any) (mcpclient.CallResult, error) {
+// is a result (IsError). An error of the client is passed on as it is classified there. A non-empty
+// idempotencyKey is sent to the server in _meta (mcpclient.IdempotencyKeyMeta); it is never part of an error.
+func (r *Runner) CallTool(ctx context.Context, key Key, tool string, arguments map[string]any, idempotencyKey string) (mcpclient.CallResult, error) {
 	connection, err := r.connections.Connection(ctx, key)
 	if err != nil {
 		return mcpclient.CallResult{}, fmt.Errorf("mcpconn: find the connection of server %q: %w", key.ServerID, err)
 	}
-	result, err := r.client.CallTool(ctx, mcpclient.Target{URL: connection.URL, Transport: connection.Transport}, tool, arguments)
+	result, err := r.client.CallToolKeyed(ctx, mcpclient.Target{URL: connection.URL, Transport: connection.Transport}, tool, arguments, idempotencyKey)
 	if err != nil {
 		return mcpclient.CallResult{}, fmt.Errorf("mcpconn: call a tool of server %q: %w", key.ServerID, err)
 	}

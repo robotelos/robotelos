@@ -4,7 +4,30 @@
 # Documentation site for Robotelos, built with Hugo and the Docsy theme. Pages are
 # Markdown under content/docs/. See README.md for building and writing pages.
 baseURL: 'https://robotelos.dev/'
-locale: 'en-US'
+defaultContentLanguage: en
+defaultContentLanguageInSubdir: false
+
+# Four languages. English is the source. A page that has no translation is not generated in the other
+# languages; links from a translated page to an untranslated one go to the English page (see
+# layouts/_partials/lang-url.html). Translated pages are `name.<lang>.md` next to the English file; translated
+# data files live in data/<lang>/ and replace the English file of the same name (layouts/_partials/site-data.html).
+languages:
+  en:
+    label: 'English'
+    locale: 'en-US'
+    weight: 1
+  de:
+    label: 'Deutsch'
+    locale: 'de-DE'
+    weight: 2
+  zh:
+    label: '简体中文'
+    locale: 'zh-Hans-CN'
+    weight: 3
+  ja:
+    label: '日本語'
+    locale: 'ja-JP'
+    weight: 4
 title: 'Robotelos'
 
 enableRobotsTXT: true
@@ -107,36 +130,26 @@ menu:
       url: "/docs/"
       pre: "Concepts, guides and reference"
       weight: 2
-    - name: "CLI and SDKs"
+    - name: "API and protocol reference"
       parent: developers
-      url: "/developers/#sdks"
-      pre: "robotelos CLI and MCP server"
+      url: "/docs/specification/"
+      pre: "Conversation protocol and Control API"
       weight: 3
-    - name: "Create your first agent"
+    - name: "Deployment guides"
       parent: developers
-      url: "/docs/getting-started/create-your-first-agent/"
-      pre: "Console, command line or Claude"
+      url: "/docs/deploy/"
+      pre: "Gateways, fleets and gradual releases"
       weight: 4
     - name: "Console tour"
       parent: developers
       url: "/tour/#tour-console"
       pre: "Click through it, nothing to install"
       weight: 5
-    - name: "API and protocol reference"
+    - name: "Architecture and requirements"
       parent: developers
-      url: "/docs/specification/"
-      pre: "Conversation protocol and Control API"
+      url: "https://arc.robotelos.dev/"
+      pre: "Goals, requirements and decisions, linked"
       weight: 6
-    - name: "Deployment guides"
-      parent: developers
-      url: "/docs/deploy/"
-      pre: "Gateways, fleets and gradual releases"
-      weight: 7
-    - name: "Test and evaluate agents"
-      parent: developers
-      url: "/docs/test/"
-      pre: "Scenario specs, personas and verdicts"
-      weight: 8
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"
@@ -185,21 +198,11 @@ menu:
       url: "/community/#governance"
       pre: "Maintainers, decisions and conduct"
       weight: 2
-    - name: "Roadmap"
-      parent: community
-      url: "/docs/project/roadmap/"
-      pre: "What is planned next"
-      weight: 3
     - name: "Engineering blog"
       parent: community
       url: "/blog/"
       pre: "Why Robotelos exists, and how it works"
-      weight: 4
-    - name: "Releases"
-      parent: community
-      url: "/community/#releases"
-      pre: "Versions and change history"
-      weight: 5
+      weight: 3
     - identifier: enterprise
       name: "Enterprise"
       url: "/enterprise/"
@@ -319,7 +322,7 @@ params:
   github_subdir: "site"
   github_branch: "main"
 
-  copyright: "Robotelos contributors · Apache-2.0 · Go gopher by [Renee French](https://reneefrench.blogspot.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)"
+  # The footer text is the i18n key "copyright" (layouts/_partials/footer/copyright.html).
 
   offlineSearch: true
 

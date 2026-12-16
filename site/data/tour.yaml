@@ -1,0 +1,115 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Interactive tour page copy. Presentation: layouts/partials/tour/page.html.
+# The console screenshots and steps of chapter 2 are in data/console_tour.yaml.
+# Keys "key" and "value" are identifiers used by assets/js/tour.js; do not translate them.
+# Text may contain <code> and <strong>. Links are site paths.
+
+hero:
+  eyebrow: "Interactive tour"
+  title: "Goal-driven agents."
+  title_accent: "Durable. Connected."
+  lead: "See how Robotelos runs agents toward real goals. Durable, so work survives crashes and lost replies. Connected, so people reach the same conversation from any device. Click through the console, the platform, the pipeline and the governance."
+  hint: "Use the chapters on the left, ← → keys, or Next below. Click through the console in chapter 2, pick stacks in chapter 3 and scrub the pipeline in chapter 4."
+  nav_label: "Tour navigation"
+  previous: "Previous"
+  next: "Next chapter"
+  progress: "1 / 6"
+
+rail:
+  label: "Tour chapters"
+  # One entry per chapter, in order.
+  items:
+    - { id: tour-control-plane, label: "One control plane" }
+    - { id: tour-console, label: "Create an agent" }
+    - { id: tour-stack, label: "Your stack" }
+    - { id: tour-pipeline, label: "Durable pipeline" }
+    - { id: tour-govern, label: "Govern & observe" }
+    - { id: tour-start, label: "Start building" }
+
+control_plane:
+  kicker: "Chapter 1"
+  title: "Your agents. One control plane."
+  lead: "Same tenancy and durability rules whether you use the console, CLI, MCP server or protocol clients."
+  details: "Layer stack & gateway path"
+  bullets:
+    - "<strong>Control API:</strong> accounts, agents, releases, catalogs, policies."
+    - "<strong>Gateway:</strong> conversations, deliveries, approvals, multi-client state."
+    - "<strong>Engine:</strong> run ledger, operations, effect evidence (<code>UNKNOWN</code> until proven)."
+
+console:
+  kicker: "Chapter 2"
+  title: "Create an agent in the console"
+  lead: "From an empty project to a published release, step by step. These are real screenshots of the console; nothing here needs a running service."
+  end_label: "Start building"
+  bullets:
+    - "<strong>Everything is a description:</strong> the same agent can be written as a file for <code>robotelos apply -f</code> or requested in plain language through the MCP server."
+    - "<strong>Publishing and running are separate:</strong> a release is frozen; a rollout decides where it runs."
+  link: { label: "Create your first agent, step by step", url: "docs/getting-started/create-your-first-agent/" }
+
+stack:
+  kicker: "Chapter 3"
+  title: "Your stack. Your rules."
+  lead: "Run it yourself. The same platform works on a laptop and in your own cloud."
+  groups:
+    - label: "Surface"
+      id: surface
+      items:
+        - { value: console, label: "Console" }
+        - { value: cli, label: "CLI" }
+        - { value: mcp, label: "MCP" }
+        - { value: sdk, label: "TypeScript SDK" }
+        - { value: protocol, label: "Protocol" }
+    - label: "Plane"
+      id: plane
+      items:
+        - { value: control, label: "Control API" }
+        - { value: gateway, label: "Gateway" }
+        - { value: engine, label: "Engine" }
+    - label: "Runtime"
+      id: runtime
+      items:
+        - { value: local, label: "Local dev" }
+        - { value: postgres, label: "PostgreSQL + RLS" }
+        - { value: fleet, label: "Fleet / K8s" }
+  # The panel shown before the first click.
+  panel:
+    title: "Console on Control API"
+    body: "Workspace settings and agent operations in the browser. Every change goes through the same API as your automation."
+    meta: "Runtime: laptop or VM with Docker · data stays on your Postgres"
+
+pipeline:
+  kicker: "Chapter 4"
+  title: "From request to record"
+  lead: "Click each step. This is the path every consequential task follows (not a single chat reply)."
+  label: "Execution pipeline"
+  steps:
+    - { key: ask, label: "Ask" }
+    - { key: plan, label: "Plan" }
+    - { key: approve, label: "Approve" }
+    - { key: act, label: "Act" }
+    - { key: record, label: "Record" }
+  # The detail shown before the first click.
+  detail:
+    title: "Ask"
+    text: "A person states a goal on the web, by voice or through the API. Robotelos binds it to an account and conversation, not to one browser tab."
+
+govern:
+  kicker: "Chapter 5"
+  title: "Govern agents at scale"
+  cards:
+    - title: "Tenant isolation"
+      text: "Row-level security on PostgreSQL; the application role cannot bypass policies. Team and personal scopes stay explicit."
+    - title: "Pinned releases"
+      text: "Agents run immutable versions. Models, skills, tools and policies are pinned for each rollout."
+    - title: "Audit-friendly effects"
+      text: "Operations ledger and approvals; external outcomes stay <code>UNKNOWN</code> until there is evidence, so nothing gets booked twice."
+
+start:
+  kicker: "Chapter 6"
+  title: "Ready to run it yourself?"
+  lead: "Self-host the gateway, open the console, or talk to Robotelos from your own client."
+  primary: { label: "Run locally", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "Product map", url: "docs/overview/surfaces/" }
+  tertiary: { label: "Back to home", url: "/" }

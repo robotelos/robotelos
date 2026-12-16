@@ -186,3 +186,44 @@ func TestTheProviderTellsTheConversationAndTheTrace(t *testing.T) {
 		t.Errorf("traceparent header = %q", trace)
 	}
 }
+
+// The provider of the cancel is built from the same endpoint as the booking. A cancel of a reservation the provider issued is applied and
+// reads back; a cancel of an id it never issued is refused (not applied), so the engine records a refusal and not an unknown outcome.
+func TestTheCancelProviderAppliesACancelOfAKnownReservationAndRefusesAnUnknownOne(t *testing.T) {
+	server := providerstub.NewServer()
+	if err := providerstub.RegisterRestaurant(server, providerstub.RestaurantConfirm); err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(server)
+	defer httpServer.Close()
+	reserve, err := New(httpServer.URL, httpServer.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel, err := NewFor(capabilities.RestaurantCancel, httpServer.URL, httpServer.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	booked, err := reserve.Invoke(context.Background(), reservationCall())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b struct {
+		ReservationID string `json:"reservation_id"`
+	}
+	if err := json.Unmarshal(booked, &b); err != nil {
+		t.Fatal(err)
+	}
+	call := engine.Call{Capability: capabilities.RestaurantCancel, IdempotencyKey: "conv/c/x/cancel/aaaaaaaaaaaa", Input: json.RawMessage(`{"reservation_id":"` + b.ReservationID + `"}`)}
+	outcome, err := cancel.InvokeOutcome(context.Background(), call)
+	if err != nil || outcome.Status != engine.OutcomeApplied {
+		t.Fatalf("cancel = (%+v, %v), want applied", outcome, err)
+	}
+	if _, found, err := cancel.Lookup(context.Background(), call); err != nil || !found {
+		t.Errorf("the cancel reads back: found=%v err=%v", found, err)
+	}
+	unknown := engine.Call{Capability: capabilities.RestaurantCancel, IdempotencyKey: "conv/c/x/cancel/bbbbbbbbbbbb", Input: json.RawMessage(`{"reservation_id":"res_never_issued"}`)}
+	if outcome, err := cancel.InvokeOutcome(context.Background(), unknown); err != nil || outcome.Status != engine.OutcomeNotApplied {
+		t.Errorf("an unknown reservation = (%+v, %v), want not applied", outcome, err)
+	}
+}

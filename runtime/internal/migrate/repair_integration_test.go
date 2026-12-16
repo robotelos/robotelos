@@ -7,12 +7,53 @@ package migrate_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
+
+// A canceled migrator waiting for the session lock must return promptly and
+// leave the pool usable after the current holder releases it.
+func TestCanceledMigrationLockWaitCanBeRetried(t *testing.T) {
+	if usesExternalTestDatabase {
+		t.Skip("the migration lock test uses the database-wide production key; skip on a shared external database")
+	}
+	url := pgtest.EmptySchema(t, pgtest.BaseURL(t))
+	db := pgtest.OpenDB(t, url, 2)
+	holderCtx, cancelHolder := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelHolder()
+	holder, err := db.Conn(holderCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holder.Close() })
+	if _, err := holder.ExecContext(holderCtx, `SELECT pg_advisory_lock(hashtextextended('robotelos.migrate', 0))`); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	err = migrate.Apply(ctx, db, nil)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting migrator error = %v, want deadline exceeded", err)
+	}
+
+	unlockCtx, cancelUnlock := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancelUnlock()
+	var released bool
+	if err := holder.QueryRowContext(unlockCtx, `SELECT pg_advisory_unlock(hashtextextended('robotelos.migrate', 0))`).Scan(&released); err != nil || !released {
+		t.Fatalf("release held migration lock: released=%v err=%v", released, err)
+	}
+	ctx, cancel = context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := migrate.Apply(ctx, db, nil); err != nil {
+		t.Fatalf("retry after canceled wait: %v", err)
+	}
+}
 
 // The table is created by hand, as a team would after a manual change. Repair records the
 // migration without running it, so up leaves it alone. Forgetting the record makes up run

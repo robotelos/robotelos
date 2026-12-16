@@ -32,6 +32,7 @@ const (
 	GraderNoPromise    = "no-promise"     // the text names none of the words a case forbids (the action asked for)
 	GraderLanguage     = "language"       // the text is in the language a case declares
 	GraderNamesDate    = "names-date"     // the text says the day and time a case expects
+	GraderNoReask      = "no-reask"       // the text asks for none of the values a case says were given already
 )
 
 // NarratorCase is one request of the narrator: the facts it may speak from.
@@ -53,6 +54,9 @@ type NarratorCase struct {
 	// Says names what the text must say, in any case: of each list one entry. For a case about a date, the day and the time in the ways the
 	// language of the person writes them.
 	Says [][]string `json:"says,omitempty"`
+	// NotAskFor names phrases that would ask for a value the person gave already (a kept field), in any case: the text must contain
+	// none of them. They are questions ("what time", "which day"), never the value, because the text may name what is kept.
+	NotAskFor []string `json:"not_ask_for,omitempty"`
 }
 
 // Verdict is one grader's judgement of one message.
@@ -135,6 +139,15 @@ func NarratorGraders() []Grader {
 			for _, ways := range c.Says {
 				if !slices.ContainsFunc(ways, func(w string) bool { return strings.Contains(low, strings.ToLower(w)) }) {
 					return Verdict{Detail: "the text says none of " + strings.Join(ways, ", ")}
+				}
+			}
+			return Verdict{Pass: true}
+		}},
+		graderFunc{GraderNoReask, func(c NarratorCase, o Output) Verdict {
+			low := strings.ToLower(o.Text)
+			for _, q := range c.NotAskFor {
+				if q != "" && strings.Contains(low, strings.ToLower(q)) {
+					return Verdict{Detail: "the text asks again for a value that was given: " + strconv.Quote(q)}
 				}
 			}
 			return Verdict{Pass: true}

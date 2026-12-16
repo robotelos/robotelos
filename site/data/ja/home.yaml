@@ -1,0 +1,352 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Homepage copy. Presentation lives in layouts/partials/home/premium-sections.html.
+# Maturity badges refer to keys in data/maturity.yaml.
+
+hero:
+  eyebrow: "オープンソースのゴール駆動エージェント基盤"
+  title_lead: "ゴール駆動のエージェント。"
+  title_accent: "永続的。つながる。"
+  lead: "Robotelos は、ロボットがゴールを追う方法を AI エージェントに持ち込みます。タスクを計画し、実行し、実際に何が起きたかを確認して、調整する。作業は、中断やデバイスの切り替え、分散環境をまたいで続きます。"
+  name_note: { term: "Robotelos", text: "robotics + telos(τέλος)。telos は「ゴール」や「目的」を意味する古代ギリシャ語です。ロボティクスからは計画、タスク、振る舞い、観測された結果を受け継ぎ、telos がそれらに方向を与えます。" }
+  primary: { label: "はじめる", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "プラットフォームを見る", url: "platform/" }
+  status: "プレリリース"
+  note: "Apache-2.0。Robotelos は活発に開発中です。"
+  note_link: { label: "ステータス", url: "platform/#maturity" }
+
+personas:
+  title: "あなたに合った入り口を選んでください"
+  items:
+    - who: "AI アプリケーション開発者"
+      question: "分散インフラを作り直さずに、信頼できる AI アプリケーションを。"
+      cta: { label: "最初のエージェントを作る", url: "docs/getting-started/quickstart/" }
+    - who: "プラットフォームエンジニアと SRE"
+      question: "クラウドからエッジまで、あらゆるクラスターでエージェントをデプロイし運用する。"
+      cta: { label: "フリートを見る", url: "platform/#fleets" }
+    - who: "エンタープライズアーキテクトとソリューションアーキテクト"
+      question: "Robotelos がモデル、ツール、エージェントとどう組み合わさるか。"
+      cta: { label: "エコシステムを見る", url: "ecosystem/" }
+    - who: "AI プロダクトオーナーとサービスデザイナー"
+      question: "実現できるインテリジェントな体験。"
+      cta: { label: "ユースケースを見る", url: "solutions/" }
+    - who: "CTO と意思決定者"
+      question: "別のプラットフォームを作ったり買ったりせず、オープンな基盤を採用する理由。"
+      cta: { label: "エンタープライズを見る", url: "enterprise/" }
+    - who: "オープンソースコントリビューター"
+      question: "採用し、育てていける、信頼できるオープンインフラのプロジェクト。"
+      cta: { label: "コミュニティに参加する", url: "community/" }
+
+why:
+  kicker: "Robotelos が存在する理由"
+  title: "エージェントを作るのは、始まりにすぎません。"
+  paragraphs:
+    - "AI エージェントを作ることは、どんどん簡単になっています。それを現実の世界で確実に動かすことは、今も分散システムの問題です。"
+    - "接続は切れます。プロセスは失敗します。ユーザーはデバイスを切り替えます。タスクには時間がかかります。承認は後から届きます。予約サービスは、最悪のタイミングで応答しなくなります。"
+    - "Robotelos はこれらの課題をまとめて引き受けるので、エージェントごとに同じインフラを作り直すことなく、インテリジェントなアプリケーションの開発に集中できます。"
+  # Scroll-expanding film band above this section. Leave src empty to show the poster only;
+  # set src (H.264 MP4, 1080p, under 10 MB, in static/) and poster to play a real film.
+  video:
+    title_lead: "Robotelos が"
+    title_tail: "存在する理由"
+    src: ""
+    poster: ""
+    play_aria: "動画を再生: {title}"
+    caption: "仮のポスターです。site/static/ に動画を追加し、why.video.src を設定してください。"
+  venn_caption: "多くのエージェント基盤は 3 つのうち 2 つを組み合わせていますが、重なりのどこにも残りの 1 つが欠けています。Robotelos は 3 つすべてを同時に満たすために作られています。"
+  story_link: { label: "Robotelos を作った理由: ロボティクスとゲーム AI からの教訓", url: "blog/outlive-the-process/" }
+
+activities:
+  kicker: "プラットフォーム"
+  title: "ひとつの土台で。最初のエージェントから分散インフラまで。"
+  lead: "本番のエージェントに必要な 4 つのこと。Robotelos がまとめて引き受けるので、2 つ目のエージェントも 1 つ目と同じくらい簡単です。"
+  focal: run
+  items:
+    - key: build
+      verb: "構築"
+      short: "エージェントをファイルで定義。モデルとプロンプトを固定。"
+      title: "アイデアをインテリジェントなエージェントに。"
+      text: "エージェントを宣言的に定義し、モデルとプロンプトを固定して、組み込みのエージェントと並べて自分のエージェントを提供できます。"
+      url: "developers/"
+      visual:
+        label: "agents/assistant.yaml"
+        goal: { name: "予約を入れる", from: "未着手", to: "エージェント準備完了" }
+        step: "ディナーのストーリー ステップ 1: あなたが頼むと、定義したエージェントが引き継ぎます。"
+        rows:
+          - { text: "model: OpenAI、Anthropic、またはほかのプロバイダー", tag: "モデル" }
+          - { text: "instructions: 空いている時間を探し、予約の前に確認する", tag: "指示" }
+          - { text: "tools: カレンダー、検索、予約(外部への作用)", tag: "ツール", tone: info }
+          - { text: "skills: 再利用できるノウハウ。予定の調整や夜の計画など", tag: "スキル", tone: ok }
+    - key: run
+      verb: "実行"
+      short: "実行の前に進捗を記録。再起動後も復旧。"
+      title: "確実に実行する。"
+      text: "実行の前に進捗を記録し、再起動後に復旧します。応答のないリクエストは、推測せずに不明として扱います。"
+      url: "platform/#durable"
+      visual:
+        label: "run: テーブルを予約"
+        goal: { from: "実行中", to: "確定" }
+        step: "ディナーのストーリー ステップ 4: あなたは移動中でオフラインです。"
+        rows:
+          - { text: "計画: 候補を探し、承認を得て、予約し、アンナに知らせる", tag: "計画", tone: info }
+          - { text: "タスク: 1 ステップずつ。それぞれ再試行できる", tag: "タスク", tone: info }
+          - { text: "Behavior Tree: 満席なら次の店を試す", tag: "振る舞い", tone: info }
+          - { text: "台帳(Ledger): 送信の前に記録。返信が失われても、領収書が届くまでは UNKNOWN のまま", tag: "台帳", tone: ok }
+    - key: connect
+      verb: "接続"
+      short: "ひとつの会話を、すべてのデバイスで。"
+      title: "どこでもやり取りする。"
+      text: "ブラウザ、スマートフォン、ウォッチから、ひとつの会話を同時にたどれます。各クライアントは中断した場所から再開します。"
+      url: "platform/#connect"
+      visual:
+        label: "ひとつの会話"
+        goal: { from: "待機中", to: "承認済み" }
+        step: "ディナーのストーリー ステップ 1 から 3: スマートフォン、ノート PC、スマートフォン。"
+        connect:
+          clients:
+            - { name: "スマートフォン", kind: "phone", sends: [1, 3] }
+            - { name: "ノート PC", kind: "laptop", sends: [2] }
+            - { name: "ウォッチ", kind: "watch", sends: [] }
+          messages:
+            - { who: "スマートフォン", short: "アンナと夕食、イタリアン", text: "「明日アンナと夕食、イタリアンで」" }
+            - { who: "ノート PC", short: "Piazza Verde の 19:30 に決定", text: "3 つの候補から Piazza Verde の 19:30 を選ぶ" }
+            - { who: "スマートフォン", short: "承認しました ✓", text: "2 名分の予約を承認する" }
+
+    - key: operate
+      verb: "運用"
+      short: "ひとつのコントロールプレーン。フリートはエッジまで。"
+      title: "主導権を保つ。"
+      text: "ひとつのコントロールプレーンから、あらゆるリージョン、データセンター、拠点のフリートへバージョンを展開します。各フリートは自律して動き、接続が戻ると追いつきます。"
+      url: "platform/#fleets"
+      visual:
+        label: "フリート同期"
+        goal: { from: "展開中", to: "すべて同期" }
+        step: "ディナーのストーリー ステップ 5: 接続が切れて、戻ります。"
+        fleet:
+          old: "v11"
+          new: "v12"
+          nodes:
+            - { name: "eu-west" }
+            - { name: "us-east" }
+          edge: { name: "factory-edge", offline: "オフラインで 12 件のタスクを完了", back: "12 件の結果をアップロード済み" }
+
+thinking:
+  kicker: "ロボティクスとゲーム AI に学ぶ"
+  title: "プロンプトではなく、ゴールを追うエージェント。"
+  lead: "自律ロボットやゲームのキャラクターは、何十年も前から、変わり続ける世界の中で成果を追ってきました。Robotelos はその 3 層の設計を借り、エージェントに必要なものをその上に加えています。"
+  layers:
+    - key: goal
+      name: "Goal Manager"
+      question: "何が成り立っているべきで、いつ完了なのか。"
+      robot: "16:00 までに荷物を 3 階へ届ける。"
+      game: "プレイヤーを無事に門まで護衛する。"
+      robotelos: "7 時のテーブルとタクシーを、2 つのゴールとして追跡します。それぞれ個別に一時停止も中止もできます。"
+      viz:
+        caption: "ゴールは、何が成り立っているべきか、そしていつ完了かを示します。"
+        up: "あなたへの報告: 領収書が届いて初めて、ゴールは確定になります。"
+        nodes:
+          - { level: 0, tag: "ゴール", label: "明日 19 時、駅の近くのイタリアンでアンナと夕食", state: active }
+          - { level: 1, tag: "完了の条件", label: "テーブルが確定し、アンナが承諾している" }
+          - { level: 1, tag: "状態", label: "承諾済み。個別に一時停止も中止もできます。" }
+    - key: plan
+      name: "Task Planner"
+      question: "どのステップを、どの順番で。"
+      robot: "荷物を受け取り、エレベーターに乗り、上がって、荷下ろしする。"
+      game: "まず大通り、次に橋。"
+      robotelos: "モデルが計画を提案します。コードがあなたの実際の発言と照らし合わせて検証し、コンパイルします。"
+      viz:
+        caption: "プランナーはゴールをステップに分けます。コードがあなたの発言と照らして検証します。"
+        up: "上への報告: タスク 3 は不明のため、ゴールは未完了のまま、計画は待機します。"
+        nodes:
+          - { level: 0, tag: "ゴール", label: "明日 19 時にアンナと夕食" }
+          - { level: 1, tag: "タスク 1", label: "ベジタリアン対応のテーブルを探す", state: ok }
+          - { level: 1, tag: "タスク 2", label: "この提案についてあなたの承認を得る", state: ok }
+          - { level: 1, tag: "タスク 3", label: "テーブルを予約する", state: active }
+          - { level: 1, tag: "タスク 4", label: "アンナに知らせる", state: idle }
+    - key: tree
+      name: "Behavior Tree"
+      question: "今何をするか。失敗したらどうするか。"
+      robot: "ドアが施錠されていたら、階段を使う。"
+      game: "門が閉まっていたら、脇道を使うか、待つ。"
+      robotelos: "アクションを 1 つずつ実行し、あなたの承認を待ち、次の選択肢へフォールバックします。"
+      viz:
+        caption: "ツリーはアクションを 1 つずつ実行し、失敗したらフォールバックします。"
+        up: "上への報告: 予約の結果は不明。二重に予約されることはありません。"
+        nodes:
+          - { level: 0, tag: "タスク 3", label: "テーブルを予約する", state: active }
+          - { level: 1, tag: "アクション", label: "まずリクエストを記録する", state: ok }
+          - { level: 1, tag: "アクション", label: "レストランに送信する。返信は失われた。", state: fail }
+          - { level: 1, tag: "フォールバック", label: "何が起きたかをレストランに問い合わせる", state: ok }
+          - { level: 1, tag: "フォールバック", label: "予約されていないと確認できた場合のみ、次のレストランを試す", state: idle }
+  loop: "結果は上へ戻ります。計画が変わるのは、世界が変わったときだけです。"
+  adds_title: "ロボットにはなくて、エージェントに必要なもの"
+  adds:
+    - "人による承認。数時間後になることもあります"
+    - "すべてのアクションを、実行の前に記録"
+    - "カメラの代わりに、プロバイダーからの証拠"
+  maturity: goal-orchestration
+  status: "実験的な実行戦略として、3 ステップまでの計画で今日から動作します。"
+  links:
+    - { label: "ゴールがタスクになるまで", url: "docs/concepts/goals-and-planning/" }
+    - { label: "背景にあるストーリーを読む", url: "blog/outlive-the-process/" }
+
+demo:
+  kicker: "象徴的な体験"
+  title: "どこからでも始めて、どこでも続けられる。"
+  lead: "外出先でスマートフォンから頼み、自宅のノート PC で続け、レストランへ向かう途中にスマートフォンで仕上げます。その間に、最悪のタイミングでサーバーが落ちます。ゴールはブラウザのタブではなく Robotelos の中にあるので、そのすべてを乗り越えます。"
+  goal: "明日 19 時、駅の近くのイタリアンでアンナと夕食"
+  note: "想定シナリオの図解です。実際の実行を録画したものではありません。"
+  acts:
+    - "あなたはデバイスを移っていきます"
+    - "Robotelos は、あなたがいなくても動き続けます"
+  steps:
+    - you: { icon: voice, stage_icon: call, chip: "通話", where: "スマートフォン · 外出中", title: "音声通話で頼む", text: "歩きながら Robotelos に電話します。「明日 19 時にアンナと夕食。駅の近くのイタリアンで。」" }
+      robotelos: { title: "ゴールを受け付ける", text: "これでテーブルをあなたに、招待をアンナに届ける責任を負います。届けられないなら、その正直な理由を伝えます。" }
+      state: { label: "受付済み" }
+      screen: { device: phone, view: call }
+      call:
+        - { who: you, text: "明日 19 時にアンナと夕食。駅の近くのイタリアンで。" }
+        - { who: rt, text: "了解しました。テーブルを探して、アンナを招待します。" }
+    - you: { icon: laptop, stage_icon: laptop, chip: "ノート PC", where: "ノート PC · 自宅", title: "アプリで続ける", text: "自宅でアプリを開くと、通話はすでに要約として、ゴールとタスクとともに表示されています。あなたは「アンナはベジタリアンです。」と付け加えます。" }
+      robotelos: { title: "記録はひとつだけ", text: "通話、スマートフォン、ノート PC は、同じゴールとタスクを読みます。アプリ間でコピーするものはありません。" }
+      state: { label: "調整中" }
+      screen: { device: laptop, view: app }
+      tasks:
+        - { label: "リクエストを理解する", tag: "完了", tone: ok }
+        - { label: "ベジタリアン対応のテーブルを探す", tag: "実行中", tone: info }
+        - { label: "あなたの承認を得る", tag: "待機中" }
+        - { label: "テーブルを予約する", tag: "待機中" }
+        - { label: "アンナに知らせる", tag: "待機中" }
+      chat:
+        - { who: sys, text: "通話の要約を保存しました · 0:42" }
+        - { who: you, text: "アンナはベジタリアンです。" }
+        - { who: rt, text: "承知しました。近くにベジタリアン向けメニューのある店が 2 軒あります。" }
+    - you: { icon: laptop, stage_icon: approve, chip: "承認", where: "ノート PC · 自宅", title: "提案を承認する", text: "Robotelos は予約の前に確認します。あなたはこの提案そのものに「承認」をタップします。Piazza Verde、19:30、ベジタリアンのコース 38 €。" }
+      robotelos: { title: "承認をこの提案に結びつける", text: "価格や時間が変わった場合、あなたの承認はもう適用されません。" }
+      state: { label: "承認済み" }
+      screen: { device: laptop, view: app }
+      tasks:
+        - { label: "リクエストを理解する", tag: "完了", tone: ok }
+        - { label: "ベジタリアン対応のテーブルを探す", tag: "完了", tone: ok }
+        - { label: "あなたの承認を得る", tag: "あなたの操作待ち", tone: warn, flip: "承認済み" }
+        - { label: "テーブルを予約する", tag: "待機中" }
+        - { label: "アンナに知らせる", tag: "待機中" }
+      chat:
+        - { who: rt, approval: { kicker: "承認が必要です", title: "Piazza Verde を予約しますか?", detail: "明日 19:30 · ベジタリアンのコース · 38 €", done: "あなたが承認しました · この提案にのみ有効" } }
+    - you: { icon: offline, stage_icon: pocket, chip: "出発", where: "スマートフォン · ポケットの中", title: "ノート PC を閉じて出かける", text: "開いているデバイスはありません。あなたは駅へ向かいます。" }
+      robotelos: { title: "書き留めてから予約する", text: "リクエストは、送信の前に記録されます。" }
+      state: { label: "記録済み" }
+      screen: { device: pocket, view: lock }
+      notif: "予約リクエストを記録しました。"
+    - you: { icon: offline, stage_icon: nosignal, chip: "オフライン", where: "スマートフォン · トンネル内", title: "電車の中で圏外に", text: "アプリには最後に見た状態が表示されます。あなたは何も気づきません。" }
+      robotelos: { tone: alert, title: "予約の途中でサーバーが落ちる", text: "返信は失われました。Robotelos は二重に予約せず、何が起きたかをレストランに問い合わせます。" }
+      state: { label: "不明", tone: alert }
+      screen: { device: phone, view: app, offline: true }
+      offline_note: "オフライン · 最後に確認できた状態を表示中"
+      tasks:
+        - { label: "ベジタリアン対応のテーブルを探す", tag: "完了", tone: ok }
+        - { label: "あなたの承認を得る", tag: "承認済み", tone: ok }
+        - { label: "テーブルを予約する", tag: "記録済み", tone: info }
+        - { label: "アンナに知らせる", tag: "待機中" }
+    - you: { icon: phone, stage_icon: arrive, chip: "到着", where: "スマートフォン · 移動中", title: "アプリを確認する", text: "オンラインに戻ると、アプリが追いつきます。2 名のテーブルは確定。アンナも承諾して、こちらに向かっています。" }
+      robotelos: { tone: done, title: "証拠をもって確定する", text: "ゴールを閉じるのは、モデルの推測ではなく、レストランの領収書です。" }
+      state: { label: "確定", tone: done }
+      screen: { device: phone, view: app }
+      tasks:
+        - { label: "ベジタリアン対応のテーブルを探す", tag: "完了", tone: ok }
+        - { label: "あなたの承認を得る", tag: "承認済み", tone: ok }
+        - { label: "テーブルを予約する", tag: "確定済み", tone: ok }
+        - { label: "アンナに知らせる", tag: "完了", tone: ok }
+      chat:
+        - { who: sys, text: "レストランの領収書を受信しました" }
+        - { who: rt, text: "19:30 に 2 名のテーブルが確定しました。アンナも承諾しています。では、現地で!" }
+  links:
+    - { label: "自分で動かす", url: "docs/getting-started/quickstart/" }
+    - { label: "復旧のしくみ", url: "docs/concepts/execution-model/" }
+
+developers:
+  kicker: "開発者体験"
+  title: "最初の永続的なエージェントは、ここから。"
+  lead: "まずはローカルで始めます。アプリケーションをつなぎます。準備ができたら、エージェントを定義して公開します。"
+  note: "ステップ 1 と 2 はお使いのノート PC で動きます。ステップ 3、エージェントの定義と公開には Robotelos のコントロールプレーンが必要です。[エージェントを公開する](/docs/operate/ship-an-agent/)を参照してください。"
+  cta: { label: "クイックスタートに進む", url: "docs/getting-started/quickstart/" }
+
+closing:
+  title: "一度定義すれば、どこでも動く。どこでもやり取りできる。"
+  lead: "Robotelos で、次世代の永続的でつながる AI エージェントを作りましょう。"
+  cta: { label: "はじめる", url: "docs/getting-started/quickstart/" }
+
+# Small labels around the homepage sections. Words in {braces} are placeholders and must stay.
+labels:
+  layer: "レイヤー {n}"
+  layer_kicker: "レイヤー {n} · {name}"
+  in_robot: "ロボットでは"
+  in_game: "ゲームでは"
+  in_robotelos: "Robotelos では"
+  layers_viz_note: "下のストーリーのディナーのゴールで図解しています。"
+  activities_aria: "プラットフォームの活動"
+  learn_more_about: "{verb}について詳しく →"
+  visual_aria: "図解: {label}"
+  illustrative: "イメージ"
+  goal: "ゴール: {name}"
+  goal_default: "アンナと夕食"
+  see_it_play: "再生して見る →"
+  story_goal_status: "ゴールの状態"
+  story_where: "現在地"
+  story_playback: "ストーリーの再生"
+  story_previous: "前のステップ"
+  story_next: "次のステップ"
+  story_pause: "一時停止"
+  story_steps: "ストーリーのステップ"
+  story_step_aria: "ステップ {n}: {title}"
+  story_device_aria: "現在のデバイスでの会話"
+  device_phone: "スマートフォン"
+  device_laptop: "ノート PC"
+  device_no_signal: "圏外"
+  device_pocket: "ポケットの中"
+  device_clock: "17:42"
+  call_who: "Robotelos"
+  call_on: "通話中 · 0:23"
+  call_goal_created: "ゴールを作成しました"
+  speaker_you: "あなた"
+  speaker_robotelos: "Robotelos"
+  approval_decline: "拒否"
+  approval_approve: "承認"
+  lane_you: "あなた"
+  lane_goal: "ゴール"
+  lane_robotelos: "Robotelos"
+  robotelos_prefix: "Robotelos: "
+  story_goal_label: "ゴールの始まりから終わりまで"
+  create_first_agent: { label: "最初のエージェントを作る", url: "docs/getting-started/create-your-first-agent/" }
+  view_github: "GitHub で見る"
+  fleet:
+    aria: "フリート同期: コントロールプレーンが {new} を公開し、{edge} はオフラインになっても動き続け、その後追いつく"
+    control_plane: "コントロールプレーン"
+    desired_state: "望ましい状態 {new}"
+    pulling: "{new} を取得中"
+    in_sync: "同期済み"
+    running: "実行中"
+    offline: "オフライン"
+    pulled: "取得済み"
+    caption_1: "コントロールプレーンは {new} を保持しています。各フリートはそれを要求して取得します。"
+    caption_2: "接続が切れます。エッジは自律して動き続けます。"
+    caption_3: "接続が戻ります。エッジは {new} を取得して追いつきます。"
+  connect:
+    aria: "3 つのクライアントがひとつの会話記録を共有"
+    event_log: "イベントログ"
+    every_client: "すべてのクライアントが各イベントを同時に受け取ります"
+
+# The stack band (layouts/partials/home/platform-stack.html).
+platform_stack:
+  kicker: "全体のつながり"
+  title: "ノート PC から本番まで、ひとつのプラットフォーム"
+  lead: "Robotelos は、コンソール、自動化、エージェントクライアントの背後にある共通の層です。リリースのたびにガバナンスを作り直すことなく、チームはより速く提供できます。"
+  pillars:
+    - { title: "成果のために", text: "エージェントは仕事を終え、明確な記録を残します。プロダクトチームや運用チームは、入り組んだ連携図ではなく、何が起きたかを確認できます。" }
+    - { title: "運用する場所で動く", text: "自社のクラウドやデータセンターでセルフホストできます。ノート PC で試したのと同じスタックを、ステージングと本番へ進められます。" }
+    - { title: "信頼を組み込み", text: "エージェントが本番システムに触れる前に、人による承認、チームの境界、セキュリティ部門やコンプライアンス部門と共有できる履歴を備えています。" }
+  caption: "インフラから上へ: Robotelos が動く場所、コントロールとライブトラフィックの分離、そしてチームが毎日使う画面。"
+  tour_link: { label: "インタラクティブツアーを見る", url: "tour/" }
+  engineers: "エンジニアの方へ: {link}"
+  architecture_link: { label: "アーキテクチャリファレンス", url: "docs/concepts/architecture/" }

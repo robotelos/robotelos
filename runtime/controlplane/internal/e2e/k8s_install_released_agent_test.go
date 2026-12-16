@@ -100,7 +100,7 @@ func TestInstallReleasedAgentAnswersChatThroughTheGateway(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
-	c, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/mcop", Token: installConversationToken(t, ui)})
+	c, err := dial.Client(ctx, dial.Options{Transport: dial.SSE, URL: ui + "/robocop", Token: installConversationToken(t, ui)})
 	if err != nil {
 		t.Fatalf("connect through the UI: %v", err)
 	}

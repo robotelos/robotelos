@@ -40,7 +40,7 @@ func (li *listener) enqueue(body []byte) bool {
 			for {
 				select {
 				case b := <-li.out:
-					_ = li.se.send(protocol.Push{Push: protocol.PushEphemeral, Body: b})
+					_ = li.se.sendContext(li.ctx, protocol.Push{Push: protocol.PushEphemeral, Body: b}, false)
 				case <-li.ctx.Done():
 					return
 				}
@@ -152,7 +152,7 @@ func (s *Server) deliverLocal(ctx context.Context, f protocol.EphemeralFrame) in
 	readCtx, cancel := context.WithTimeout(ctx, ephemeralAuthorizationTimeout)
 	defer cancel()
 	var members map[string]store.Member
-	if err := s.store.View(readCtx, f.ConversationID, func(r store.Reader) error {
+	if err := s.store.View(store.AsSystem(readCtx), f.ConversationID, func(r store.Reader) error {
 		members = r.Members()
 		return nil
 	}); err != nil || readCtx.Err() != nil {
@@ -240,7 +240,7 @@ func (s *Server) Listening(ctx context.Context, convID string) (bool, error) {
 	if s.presence == nil {
 		return s.HasListeners(convID), nil
 	}
-	account, err := s.homeAccount(ctx, convID)
+	account, err := s.homeAccount(store.AsSystem(ctx), convID)
 	if err != nil {
 		return false, err
 	}
@@ -304,13 +304,9 @@ func (s *Server) holdListener(ctx context.Context, se *session, convID string) {
 		<-ctx.Done()
 		return
 	}
-	account, err := s.homeAccount(ctx, convID)
-	if err != nil {
-		s.log.Warn("presence: not recorded", "conversation", convID, "error", err)
-		<-ctx.Done()
-		return
-	}
-	l := store.Listener{AccountID: account, ConversationID: convID, ConnectionID: se.connID, ClientKind: se.clientKind, Ephemeral: true}
+	// The subscribe that started this listener reached the conversation in the principal's
+	// account, so that account is the conversation's home account.
+	l := store.Listener{AccountID: se.p.Account, ConversationID: convID, ConnectionID: se.connID, ClientKind: se.clientKind, Ephemeral: true}
 	if err := s.presence.Touch(ctx, l, s.presenceLease); err != nil && ctx.Err() == nil {
 		s.log.Warn("presence: record failed", "conversation", convID, "error", err)
 	}
@@ -327,7 +323,7 @@ func (s *Server) holdListener(ctx context.Context, se *session, convID string) {
 	s.live.mu.Lock()
 	delete(s.live.rows, key)
 	s.live.mu.Unlock()
-	_ = s.presence.Leave(context.WithoutCancel(ctx), account, convID, se.connID)
+	_ = s.presence.Leave(context.WithoutCancel(ctx), l.AccountID, convID, se.connID)
 }
 
 type presenceKey struct{ conversation, connection string }

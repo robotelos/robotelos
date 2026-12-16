@@ -333,10 +333,10 @@ SELECT throws_ok($$ DELETE FROM mcp_tool_versions WHERE id = '00000000-0000-0000
   '55000', NULL, 'a tool version cannot be deleted while its server lives');
 SELECT set_config('robotelos.deleting_mcp_server', '00000000-0000-0000-0000-0000000000c1', true);
 SELECT throws_ok($$ DELETE FROM mcp_tool_versions WHERE mcp_tool_id = '00000000-0000-0000-0000-0000000000e1' $$,
-  '23503', NULL, 'a tool version that an agent version pins cannot be deleted, even with its server going');
+  '23001', NULL, 'a tool version that an agent version pins cannot be deleted, even with its server going');
 SELECT set_config('robotelos.deleting_mcp_server', '', true);
 SELECT throws_ok($$ DELETE FROM mcp_tools WHERE id = '00000000-0000-0000-0000-0000000000e1' $$,
-  '23503', NULL, 'a tool that a skill version allows cannot be deleted (RESTRICT)');
+  '23001', NULL, 'a tool that a skill version allows cannot be deleted (RESTRICT)');
 
 -- Grants (the table privileges the application role has) -----------------------------------------------------
 
@@ -484,7 +484,7 @@ SELECT is_empty($$ DELETE FROM mcp_server_versions WHERE server_id = '00000000-0
   'a reporter cannot delete versions, whatever the transaction says');
 SELECT set_config('robotelos.user_id', '00000000-0000-0000-0000-0000000000a1', true);
 SELECT throws_ok($$ DELETE FROM mcp_tools WHERE id = '00000000-0000-0000-0000-0000000000e3' $$,
-  '23503', NULL, 'a tool that a skill version allows cannot be deleted, even by an owner');
+  '23001', NULL, 'a tool that a skill version allows cannot be deleted, even by an owner');
 SELECT set_config('robotelos.deleting_mcp_server', '', true);
 
 -- A binding is removed with its versions, once the service has named it.

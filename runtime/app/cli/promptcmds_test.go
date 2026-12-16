@@ -37,10 +37,10 @@ func (f *fakePrompts) record(call string) {
 	f.calls = append(f.calls, call)
 }
 
-func (f *fakePrompts) snapshot() ([]string, *int32, bool) {
+func (f *fakePrompts) snapshot() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]string(nil), f.calls...), f.expected, f.force
+	return append([]string(nil), f.calls...)
 }
 
 func (f *fakePrompts) reset() {
@@ -114,7 +114,10 @@ func (f *fakePrompts) DuplicatePrompt(_ context.Context, r *controlplanev1.Dupli
 	return storedPrompt("copy"), nil
 }
 
-func (f *fakePrompts) DeletePrompt(_ context.Context, r *controlplanev1.DeletePromptRequest) (*emptypb.Empty, error) {
+func (f *fakePrompts) DeletePrompt(ctx context.Context, r *controlplanev1.DeletePromptRequest) (*emptypb.Empty, error) {
+	if f.hook != nil {
+		return f.hook.DeletePrompt(ctx, r)
+	}
 	f.record("DeletePrompt:" + r.GetAccountId() + "/" + r.GetPromptId())
 	f.mu.Lock()
 	f.expected, f.force = r.ExpectedVersion, r.GetForce()
@@ -137,7 +140,7 @@ func TestThePromptCommandsAreTheOnesTheRegistryNames(t *testing.T) {
 	want := map[string]string{
 		"Prompts/ListPrompts": "prompt list", "Prompts/GetPrompt": "prompt show", "Prompts/ListPromptVersions": "prompt versions",
 		"Prompts/CreatePrompt": "apply Prompt", "Prompts/UpdatePrompt": "apply Prompt", "Prompts/DuplicatePrompt": "prompt duplicate",
-		"Prompts/DeletePrompt": "prompt delete",
+		"Prompts/DeletePrompt": "delete prompt",
 	}
 	for rpc, path := range want {
 		if got := platformCommandForMethod[rpc]; got != path {
@@ -156,13 +159,13 @@ func TestEveryPromptCommandCallsItsOwnRPC(t *testing.T) {
 		"GetPrompt":          {[]string{"prompt", "show", "a1", "p1", "--version", "3"}, "GetPrompt:a1/p1/3"},
 		"ListPromptVersions": {[]string{"prompt", "versions", "a1", "p1"}, "ListPromptVersions:a1/p1"},
 		"DuplicatePrompt":    {[]string{"prompt", "duplicate", "a1", "p1"}, "DuplicatePrompt:a1/p1"},
-		"DeletePrompt":       {[]string{"prompt", "delete", "a1", "p1", "--yes"}, "GetPrompt:a1/p1/0,DeletePrompt:a1/p1"},
+		"DeletePrompt":       {[]string{"delete", "prompt", "greeter", "--yes", "--account", "a1"}, "ListPrompts:a1/greeter///100//,DeletePrompt:a1/p1"},
 	} {
 		e.prompts.reset()
 		if _, stderr, err := e.run(c.args...); err != nil {
 			t.Fatalf("%s: %v (%s)", strings.Join(c.args, " "), err, stderr)
 		}
-		if calls, _, _ := e.prompts.snapshot(); strings.Join(calls, ",") != c.want {
+		if calls := e.prompts.snapshot(); strings.Join(calls, ",") != c.want {
 			t.Errorf("%s (%s) reached %v, want [%s]", strings.Join(c.args, " "), rpc, calls, c.want)
 		}
 	}
@@ -172,8 +175,6 @@ func TestPromptUsageErrorsReachNoRPC(t *testing.T) {
 	e := newCLIEnv(t)
 	e.prompts.reset()
 	for _, args := range [][]string{
-		{"prompt", "delete", "a1", "p1"},
-		{"prompt", "delete", "a1", "p1", "--yes", "--expected-version", "-1"},
 		{"prompt", "list"},
 		{"prompt", "show", "a1"},
 		{"prompt", "show", "a1", "p1", "--version", "abc"},
@@ -185,7 +186,7 @@ func TestPromptUsageErrorsReachNoRPC(t *testing.T) {
 			t.Errorf("%v: accepted invalid arguments", args)
 		}
 	}
-	if calls, _, _ := e.prompts.snapshot(); len(calls) != 0 {
+	if calls := e.prompts.snapshot(); len(calls) != 0 {
 		t.Fatalf("invalid commands reached the API: %v", calls)
 	}
 }
@@ -211,32 +212,6 @@ func TestPromptOutputIsATableOrTheRESTJSONShape(t *testing.T) {
 	}
 }
 
-func TestADeleteNamesTheVersionItReadTheOneGivenOrForces(t *testing.T) {
-	e := newCLIEnv(t)
-	for name, c := range map[string]struct {
-		extra  []string
-		expect int32
-		force  bool
-		reads  bool
-	}{
-		"nothing named": {nil, 4, false, true},
-		"a version":     {[]string{"--expected-version", "7"}, 7, false, false},
-		"force":         {[]string{"--force"}, 0, true, false},
-	} {
-		e.prompts.reset()
-		if _, stderr, err := e.run(append([]string{"prompt", "delete", "a1", "p1", "--yes"}, c.extra...)...); err != nil {
-			t.Fatalf("delete %s: %v (%s)", name, err, stderr)
-		}
-		calls, expected, force := e.prompts.snapshot()
-		if reads := len(calls) == 2; reads != c.reads {
-			t.Errorf("delete with %s: calls %v", name, calls)
-		}
-		if force != c.force || (!c.force && (expected == nil || *expected != c.expect)) {
-			t.Errorf("delete with %s locked on %v, force %v", name, expected, force)
-		}
-	}
-}
-
 func TestAListPrintsOnePageAndTheTokenOfTheNextOne(t *testing.T) {
 	e := newCLIEnv(t)
 	e.prompts.reset()
@@ -244,7 +219,7 @@ func TestAListPrintsOnePageAndTheTokenOfTheNextOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v (%s)", err, stderr)
 	}
-	if calls, _, _ := e.prompts.snapshot(); len(calls) != 1 {
+	if calls := e.prompts.snapshot(); len(calls) != 1 {
 		t.Fatalf("a list without --all made %d calls, want 1: %v", len(calls), calls)
 	}
 	if !strings.Contains(stdout, "1 of 3 shown") || !strings.Contains(stdout, "next page: --page-token t2") {
@@ -263,7 +238,7 @@ func TestAllFollowsTheTokensToTheEndAndPrintsEveryRow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list --all: %v (%s)", err, stderr)
 	}
-	calls, _, _ := e.prompts.snapshot()
+	calls := e.prompts.snapshot()
 	if len(calls) != 3 || !strings.HasSuffix(calls[1], "/t2/") || !strings.HasSuffix(calls[2], "/t3/") {
 		t.Fatalf("calls = %v, want three, each with the token of the one before", calls)
 	}
@@ -293,7 +268,7 @@ func TestAPageSizeThatIsNotANumberIsRefusedBeforeAnythingIsSent(t *testing.T) {
 			t.Errorf("--page-size %s = %v, want a refusal naming the flag", size, err)
 		}
 	}
-	if calls, _, _ := e.prompts.snapshot(); len(calls) != 0 {
+	if calls := e.prompts.snapshot(); len(calls) != 0 {
 		t.Fatalf("a bad flag reached the server: %v", calls)
 	}
 }
@@ -325,7 +300,7 @@ func TestPromptCreateAndUpdateAreGone(t *testing.T) {
 			t.Errorf("%v: err = %q, want an unknown command that points to apply -f", args, err)
 		}
 	}
-	if calls, _, _ := e.prompts.snapshot(); len(calls) != 0 {
+	if calls := e.prompts.snapshot(); len(calls) != 0 {
 		t.Fatalf("a removed command reached the API: %v", calls)
 	}
 }

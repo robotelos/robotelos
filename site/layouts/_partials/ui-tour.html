@@ -4,9 +4,10 @@ SPDX-License-Identifier: Apache-2.0
 The console tour: screenshots and two text panels, steps from data/console_tour.yaml. No backend.
 Optional dict keys: end_url and end_label turn the last "Next" into a link. Used by the shortcode and the /tour page.
 */ -}}
-{{- $t := site.Data.console_tour -}}
+{{- $t := (partial "site-data.html" "console_tour") -}}
+{{- $js18 := (partial "site-data.html" "tour_js").ui_tour -}}
 {{- $js := resources.Get "js/ui-tour.js" | minify | fingerprint -}}
-<div class="ui-tour" data-ui-tour data-w="{{ $t.width }}" data-h="{{ $t.height }}"{{ with .end_url }} data-end-url="{{ . | relURL }}"{{ end }}{{ with .end_label }} data-end-label="{{ . }}"{{ end }}>
+<div class="ui-tour" data-ui-tour data-i18n="{{ $js18 | jsonify }}" data-w="{{ $t.width }}" data-h="{{ $t.height }}"{{ with .end_url }} data-end-url="{{ partial "lang-url.html" . }}"{{ end }}{{ with .end_label }} data-end-label="{{ . }}"{{ end }}>
   {{ range $i, $s := $t.steps }}
   {{- $kind := $s.kind | default "shot" }}
   <figure class="ui-tour__step ui-tour__step--{{ $kind }}"{{ if eq $kind "shot" }} data-box="{{ delimit $s.box "," }}"{{ end }} data-title="{{ $s.title }}">
@@ -19,8 +20,8 @@ Optional dict keys: end_url and end_label turn the last "Next" into a link. Used
     <div class="ui-tour__panel"><pre><code>{{ $s.code }}</code></pre>{{ with $s.command }}<p class="ui-tour__cmd"><span aria-hidden="true">$</span> <code>{{ . }}</code></p>{{ end }}</div>
     {{- else if eq $kind "chat" -}}
     <div class="ui-tour__panel ui-tour__chat">
-      {{- range $s.messages }}<p class="ui-tour__msg ui-tour__msg--{{ lower .who }}"><span class="ui-tour__who">{{ .who }}</span>{{ .text }}</p>{{ end -}}
-      <p class="ui-tour__note">Illustration</p>
+      {{- range $s.messages }}<p class="ui-tour__msg ui-tour__msg--{{ .role | default (lower .who) }}"><span class="ui-tour__who">{{ .who }}</span>{{ .text }}</p>{{ end -}}
+      <p class="ui-tour__note">{{ $t.illustration }}</p>
     </div>
     {{- end }}
   </figure>

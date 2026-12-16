@@ -1,0 +1,115 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Interactive tour page copy. Presentation: layouts/partials/tour/page.html.
+# The console screenshots and steps of chapter 2 are in data/console_tour.yaml.
+# Keys "key" and "value" are identifiers used by assets/js/tour.js; do not translate them.
+# Text may contain <code> and <strong>. Links are site paths.
+
+hero:
+  eyebrow: "交互式导览"
+  title: "目标驱动的智能体。"
+  title_accent: "持久。互联。"
+  lead: "看看 Robotelos 如何让智能体朝着真实目标运行。持久，所以崩溃和丢失回复都不会让工作中断。互联，所以人们可以从任何设备进入同一个对话。点击浏览控制台、平台、流水线和治理。"
+  hint: "使用左侧的章节、← → 键，或下方的“下一章”。在第 2 章中点击浏览控制台，在第 3 章中选择技术栈，在第 4 章中拖动查看流水线。"
+  nav_label: "导览导航"
+  previous: "上一章"
+  next: "下一章"
+  progress: "1 / 6"
+
+rail:
+  label: "导览章节"
+  # One entry per chapter, in order.
+  items:
+    - { id: tour-control-plane, label: "一个控制平面" }
+    - { id: tour-console, label: "创建智能体" }
+    - { id: tour-stack, label: "你的技术栈" }
+    - { id: tour-pipeline, label: "持久流水线" }
+    - { id: tour-govern, label: "治理与观测" }
+    - { id: tour-start, label: "开始构建" }
+
+control_plane:
+  kicker: "第 1 章"
+  title: "你的智能体，一个控制平面。"
+  lead: "无论使用控制台、CLI、MCP 服务器还是协议客户端，租户和持久性规则都相同。"
+  details: "分层结构与网关路径"
+  bullets:
+    - "<strong>Control API：</strong>账户、智能体、发布、目录、策略。"
+    - "<strong>Gateway：</strong>对话、投递、审批、多客户端状态。"
+    - "<strong>Engine：</strong>运行账本（ledger）、操作、副作用证据（在证实之前保持 <code>UNKNOWN</code>）。"
+
+console:
+  kicker: "第 2 章"
+  title: "在控制台中创建智能体"
+  lead: "从空项目到已发布的版本，一步一步来。这些都是控制台的真实截图；无需运行任何服务。"
+  end_label: "开始构建"
+  bullets:
+    - "<strong>一切皆为描述：</strong>同一个智能体既可以写成文件，用 <code>robotelos apply -f</code> 应用，也可以通过 MCP 服务器用自然语言提出请求。"
+    - "<strong>发布与运行是两回事：</strong>发布版本是冻结的；由滚动发布决定它在哪里运行。"
+  link: { label: "创建你的第一个智能体，分步说明", url: "docs/getting-started/create-your-first-agent/" }
+
+stack:
+  kicker: "第 3 章"
+  title: "你的技术栈，你的规则。"
+  lead: "自己运行。同一个平台，既能在笔记本上运行，也能在你自己的云上运行。"
+  groups:
+    - label: "界面"
+      id: surface
+      items:
+        - { value: console, label: "控制台" }
+        - { value: cli, label: "CLI" }
+        - { value: mcp, label: "MCP" }
+        - { value: sdk, label: "TypeScript SDK" }
+        - { value: protocol, label: "协议" }
+    - label: "平面"
+      id: plane
+      items:
+        - { value: control, label: "Control API" }
+        - { value: gateway, label: "Gateway" }
+        - { value: engine, label: "Engine" }
+    - label: "运行时"
+      id: runtime
+      items:
+        - { value: local, label: "本地开发" }
+        - { value: postgres, label: "PostgreSQL + RLS" }
+        - { value: fleet, label: "Fleet / K8s" }
+  # The panel shown before the first click.
+  panel:
+    title: "基于 Control API 的控制台"
+    body: "在浏览器中完成工作区设置和智能体操作。每一次变更都经过与你的自动化相同的 API。"
+    meta: "运行时：装有 Docker 的笔记本或虚拟机 · 数据留在你自己的 Postgres 中"
+
+pipeline:
+  kicker: "第 4 章"
+  title: "从请求到记录"
+  lead: "点击每一步。每个影响重大的任务都遵循这条路径（而不是一次简单的聊天回复）。"
+  label: "执行流水线"
+  steps:
+    - { key: ask, label: "提问" }
+    - { key: plan, label: "规划" }
+    - { key: approve, label: "审批" }
+    - { key: act, label: "执行" }
+    - { key: record, label: "记录" }
+  # The detail shown before the first click.
+  detail:
+    title: "提问"
+    text: "用户通过网页、语音或 API 提出目标。Robotelos 将它绑定到账户和对话，而不是某一个浏览器标签页。"
+
+govern:
+  kicker: "第 5 章"
+  title: "大规模治理智能体"
+  cards:
+    - title: "租户隔离"
+      text: "PostgreSQL 行级安全；应用角色无法绕过策略。团队范围和个人范围保持明确。"
+    - title: "固定版本的发布"
+      text: "智能体运行不可变的版本。每次滚动发布都会固定模型、技能、工具和策略。"
+    - title: "便于审计的副作用"
+      text: "操作账本与审批；外部结果在有证据之前保持 <code>UNKNOWN</code>，因此不会重复记账。"
+
+start:
+  kicker: "第 6 章"
+  title: "准备好自己动手了吗？"
+  lead: "自托管网关，打开控制台，或者用你自己的客户端与 Robotelos 对话。"
+  primary: { label: "在本地运行", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "产品地图", url: "docs/overview/surfaces/" }
+  tertiary: { label: "返回首页", url: "/" }

@@ -90,3 +90,19 @@ partnership:
     - "Early access to enterprise capabilities as they are built"
     - "Direct work with the maintainers on your architecture"
     - "Your requirements in the roadmap"
+
+# Navigation and call-to-action labels of the page.
+nav:
+  aria_label: "Enterprise sections"
+  label: "Enterprise"
+  links:
+    - { label: "Deployment", url: "#deployment" }
+    - { label: "Governance", url: "#governance" }
+    - { label: "Fleet operations", url: "#fleet-operations" }
+    - { label: "Editions", url: "#editions" }
+    - { label: "Design partners", url: "#partnership" }
+
+partnership_cta:
+  contact: { label: "Talk to us" }
+  github: { label: "Start the conversation on GitHub" }
+  try: { label: "Try Robotelos first", url: "docs/getting-started/quickstart/" }

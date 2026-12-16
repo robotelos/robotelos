@@ -57,7 +57,10 @@ var (
 	quotedValue     = regexp.MustCompile("`[^`]*`")
 	variableName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	environmentName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]{0,62}[A-Za-z0-9_-])?$`)
-	deviceName      = regexp.MustCompile(`(?i)^(con|prn|aux|nul|comd|lptd)(\..*)?$`)
+	// reservedDeviceName is a name Windows reserves for a device, in any case, with or without
+	// an extension: CON, PRN, AUX, NUL, COM0 to COM9 and LPT0 to LPT9. It is refused for every
+	// name that becomes a path segment: an environment, a suite, a case and an agent.
+	reservedDeviceName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$`)
 )
 
 // LoadTargets reads a target file. Unknown keys are refused, so that a token written into the
@@ -124,7 +127,7 @@ func CheckDisposable(environment string) error {
 // ValidEnvironmentName reports whether name can name an environment: it becomes one directory
 // (stress/baselines/<env>/), on every operating system.
 func ValidEnvironmentName(name string) bool {
-	return environmentName.MatchString(name) && !deviceName.MatchString(name)
+	return environmentName.MatchString(name) && !reservedDeviceName.MatchString(name)
 }
 
 // CheckTokenTransport refuses to send a token in plain text to another host. transport is pipe,

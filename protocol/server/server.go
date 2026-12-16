@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package server is the MCoP server core. It is written against
+// Package server is the RoboCoP server core. It is written against
 // transport.Conn and has no dependency on HTTP, and against store.Store, so it
 // has no idea whether conversations live in memory or in a database. By
 // default it uses memstore.
@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/internal/delivery/budget"
 	"github.com/robotelos/robotelos/protocol/server/memstore"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/telemetry"
@@ -111,6 +112,12 @@ type Config struct {
 	// subscriptions on one connection. A subscription that cannot reserve space leaves the feed and
 	// pulls from the journal. Zero selects four times the message limit.
 	ConnectionQueueBytes int
+	// ProcessQueueBytes bounds queued plus in-flight live-feed event bytes across this server
+	// process. A connection that cannot reserve space leaves live fan-out and pulls from the journal.
+	// Zero selects the per-connection limit multiplied by the default connection limit; a negative
+	// value disables this aggregate bound. This estimate covers feed queue charges through completion
+	// of transport Send, not bytes retained by the transport after Send returns.
+	ProcessQueueBytes int
 	// FeedLinger is how long a feed is kept after its last subscription left, so that a client that
 	// reconnects does not make it come and go. Zero selects one second.
 	FeedLinger time.Duration
@@ -176,7 +183,7 @@ type Config struct {
 	AuthGrace time.Duration
 }
 
-// Server is an MCoP server.
+// Server is a RoboCoP server.
 type Server struct {
 	agents  map[string]AgentSpec
 	resolve func(agentID string) (AgentSpec, bool)
@@ -199,6 +206,7 @@ type Server struct {
 	feedsClosed     bool
 	feedQueue       int
 	connectionQueue int
+	processQueue    *budget.ConnectionQueue
 	feedLinger      time.Duration
 	maxAttempts     int
 	trafficClass    func(t *store.Turn) string
@@ -289,11 +297,23 @@ func New(cfg Config) (*Server, error) {
 	s.principals = newPrincipalLimits(cfg.MaxConnectionsPerPrincipal, cfg.MaxSubscriptionsPerConnection, cfg.CommandRate, cfg.CommandBurst, s.now)
 	s.feedQueue, s.feedLinger = cfg.FeedQueueBytes, cfg.FeedLinger
 	if s.feedQueue <= 0 {
-		s.feedQueue = 4 * s.limits.MaxMessageBytes
+		s.feedQueue = scaledMessageQueueBytes(s.limits.MaxMessageBytes, 4)
 	}
 	s.connectionQueue = cfg.ConnectionQueueBytes
 	if s.connectionQueue <= 0 {
-		s.connectionQueue = 4 * s.limits.MaxMessageBytes
+		s.connectionQueue = scaledMessageQueueBytes(s.limits.MaxMessageBytes, 4)
+	}
+	processQueueBytes := cfg.ProcessQueueBytes
+	if processQueueBytes == 0 {
+		maxInt := int(^uint(0) >> 1)
+		if s.connectionQueue > maxInt/defaultMaxConnections {
+			processQueueBytes = maxInt
+		} else {
+			processQueueBytes = s.connectionQueue * defaultMaxConnections
+		}
+	}
+	if processQueueBytes > 0 {
+		s.processQueue = budget.NewConnectionQueue(processQueueBytes)
 	}
 	if s.feedLinger <= 0 {
 		s.feedLinger = time.Second
@@ -336,6 +356,17 @@ func New(cfg Config) (*Server, error) {
 		go s.worker(i)
 	}
 	return s, nil
+}
+
+func scaledMessageQueueBytes(messageBytes, multiplier int) int {
+	if messageBytes <= 0 || multiplier <= 0 {
+		return 0
+	}
+	maxInt := int(^uint(0) >> 1)
+	if messageBytes > maxInt/multiplier {
+		return maxInt
+	}
+	return messageBytes * multiplier
 }
 
 // agent finds an agent by id: the fixed set first, then the resolver.
@@ -404,6 +435,7 @@ func (s *Server) Close() {
 	s.feedMu.Lock()
 	s.feedsClosed = true // no feed is added after this, so that wg.Wait does not race an Add
 	s.feedMu.Unlock()
+	s.snaps.close()
 	s.wg.Wait()
 	for _, u := range s.unregister {
 		_ = u()
@@ -500,6 +532,7 @@ func eventFor(st store.StoredEvent, reader string) protocol.Event {
 // takes it.
 func (s *Server) enqueueReplies(ctx context.Context, tx store.Tx, convID, sender, triggerEventID string, mentions []string) {
 	traceparent := traceparentOf(ctx)
+	runID := runIDFrom(ctx)
 	head := tx.Head()
 	kind := conversationKind(tx)
 	for id, m := range tx.Members() {
@@ -514,6 +547,7 @@ func (s *Server) enqueueReplies(ctx context.Context, tx store.Tx, convID, sender
 			ParticipantID: id, AgentID: m.AgentID, TriggerEventID: triggerEventID, HistoryUpTo: head,
 			Subject:     sender,
 			Traceparent: traceparent,
+			RunID:       runID,
 		})
 	}
 }
@@ -579,11 +613,19 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 
 	// The turn is its own trace, linked to the command that caused it: a slow
 	// command must not make the turn look slow.
+	turnAttrs := []attribute.KeyValue{
+		telemetry.KeyConversationID.String(t.ConversationID), telemetry.KeyTurnID.String(t.ID),
+		telemetry.KeyParticipantID.String(t.ParticipantID), telemetry.KeyAgentID.String(t.AgentID),
+		attribute.Int("robotelos.turn.attempt", t.Attempts), telemetry.KeyKind.String(string(t.Kind)),
+	}
+	// The load run id of the request that queued the turn goes on the turn span only: not on a metric,
+	// not in a log field. The stored value is checked again; an invalid one is dropped.
+	if protocol.ValidRunID(t.RunID) {
+		turnAttrs = append(turnAttrs, attribute.String(protocol.RunIDBaggageKey, t.RunID))
+	}
 	ctx, span := s.tracer.Start(ctx, "robotelos.turn", trace.WithSpanKind(trace.SpanKindConsumer),
 		trace.WithLinks(linkFrom(t.Traceparent)...),
-		trace.WithAttributes(telemetry.KeyConversationID.String(t.ConversationID), telemetry.KeyTurnID.String(t.ID),
-			telemetry.KeyParticipantID.String(t.ParticipantID), telemetry.KeyAgentID.String(t.AgentID),
-			attribute.Int("robotelos.turn.attempt", t.Attempts), telemetry.KeyKind.String(string(t.Kind))))
+		trace.WithAttributes(turnAttrs...))
 	// Whatever calls a model with this context, or one derived from it, is counted for this turn.
 	ctx, usage := telemetry.WithModelUsage(ctx)
 	ctx = s.withUsageOrigin(ctx, t)
@@ -623,6 +665,8 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 	var turn protocol.AgentTurn
 	var err error
 	var history []protocol.Event
+	var unheard []protocol.UnheardChoice
+	var heard []HeardReply
 	if t.Attempts > s.maxAttempts {
 		err = fmt.Errorf("gave up after %d attempts", t.Attempts-1)
 		s.metrics.Count(ctx, s.metrics.TurnDeadLettered, 1, agentAttr)
@@ -630,8 +674,8 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		// Reading the history can fail because the database is briefly unreachable.
 		// That says nothing about the agent: retry a little, and if it still fails
 		// leave the turn alone, so its lease expires and it is claimed again.
-		hist, choices, herr := s.readHistory(ctx, t)
-		history = hist
+		hist, choices, unh, hrd, herr := s.readHistory(ctx, t)
+		history, unheard, heard = hist, unh, hrd
 		if herr != nil {
 			if ctx.Err() == nil {
 				s.log.Warn("could not read the history of a turn; giving it back to the queue", "turn", t.ID, "error", herr)
@@ -640,6 +684,9 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 			}
 			return
 		}
+		// What the person heard of earlier replies is set once on the turn context, so every agent
+		// call of the turn sees it: this one, the further calls and the acknowledgement below.
+		ctx = context.WithValue(ctx, heardKey{}, heard)
 		// The OpenTelemetry GenAI conventions for an agent run, so tools that know
 		// them show it. No messages or arguments are recorded.
 		actx, aspan := s.tracer.Start(ctx, "invoke_agent "+spec.ID, trace.WithAttributes(
@@ -647,7 +694,7 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 			attribute.String("gen_ai.agent.id", spec.ID),
 			attribute.String("gen_ai.agent.name", spec.Display),
 			attribute.String("gen_ai.agent.version", spec.Version)))
-		actx = context.WithValue(actx, choicesKey{}, choices)
+		actx = context.WithValue(context.WithValue(actx, choicesKey{}, choices), unheardKey{}, unheard)
 		called = true
 		turn, err = s.callAgent(actx, spec, t, func(ctx context.Context) (protocol.AgentTurn, error) {
 			if t.Kind == store.TurnResume && t.Resume != nil {
@@ -680,54 +727,124 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 	// came first, it expired, the checks failed) the person's message still deserves its
 	// normal reply, so the turn is left open and the agent answers again without binding.
 	// If it was applied, the agent may acknowledge it afterwards.
-	var notApplied, applied bool
+	// A re-ask the server refused (ADR 0038 M9) is handled the same way: nothing was written, and a
+	// further call answers the message without open or unheard choices.
+	// A refused spoken answer and a re-ask are logged and counted after the commit, because the store
+	// may run the transaction function more than once.
+	var notApplied, applied, reaskRefused bool
+	var refusal *bindRefusal
+	var reask *reaskResult
+	reset := func() { notApplied, applied, reaskRefused, refusal, reask = false, false, false, nil, nil }
 	commit := func() error {
-		notApplied, applied = false, false
-		return s.store.Update(cctx, t.ConversationID, func(tx store.Tx) error {
-			notApplied, applied = false, false
-			if err != nil {
+		reset()
+		return s.store.Update(store.AsSystem(cctx), t.ConversationID, func(tx store.Tx) error {
+			reset()
+			switch {
+			case err != nil:
 				s.log.Warn("agent turn failed", "agent", spec.ID, "conversation", t.ConversationID, "turn", t.ID, "error", err)
 				if _, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{
 					Parts: []protocol.Part{protocol.TextPart("The agent could not answer.")}, Outcome: "failed",
 				}, cause); cerr != nil {
 					return cerr
 				}
-			} else if turn.Approval != nil && t.Kind == store.TurnReply {
+			case turn.Reask != nil && t.Kind == store.TurnReply:
+				res, rerr := s.applyReask(tx, t, spec, turn)
+				if rerr != nil {
+					return rerr
+				}
+				reask = &res
+				if res.rejected() {
+					reaskRefused = true
+					return nil // nothing was written; the turn stays open
+				}
+			case turn.Approval != nil && t.Kind == store.TurnReply:
 				if rerr := s.raiseApproval(tx, t, spec, turn); rerr != nil {
 					return rerr
 				}
-			} else if turn.Answers != nil && t.Kind == store.TurnReply {
-				ok, aerr := s.applyAnswerEffect(tx, t, *turn.Answers)
+			case turn.Answers != nil && t.Kind == store.TurnReply:
+				ok, why, aerr := s.applyAnswerEffect(tx, t, *turn.Answers)
 				if aerr != nil {
 					return aerr
 				}
 				if !ok {
-					notApplied = true
+					notApplied, refusal = true, why
 					return nil // nothing was written; the turn stays open
 				}
 				applied = true
-			} else if turn.Choice != nil && t.Kind == store.TurnReply {
+			case turn.Choice != nil && t.Kind == store.TurnReply:
 				if rerr := s.raiseChoice(tx, t, spec, turn); rerr != nil {
 					return rerr
 				}
-			} else if _, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, turn, cause); cerr != nil {
-				return cerr
+			default:
+				if turn.Reask != nil {
+					// A Resume turn: Resume is never called again (it would repeat the approved action),
+					// so the re-ask is ignored and the turn's words are its reply.
+					reask = &reaskResult{outcome: reaskRejectedPrefix + reaskResume, obligation: turn.Reask.ObligationID, version: turn.Reask.Version}
+				}
+				if _, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, turn, cause); cerr != nil {
+					return cerr
+				}
 			}
 			return tx.CompleteTurn(t.ID, owner)
 		})
 	}
+	// committed logs and counts what the last commit decided. It runs once per commit that succeeded,
+	// never inside the transaction function.
+	committed := func() {
+		if refusal != nil {
+			// Silent for the person: no error, no event, no acknowledgement. The message is still
+			// answered below. Never the text of the message here.
+			s.log.Warn("a spoken answer was not bound: no heard evidence", "agent", spec.ID, "conversation", t.ConversationID,
+				"turn", t.ID, "obligation", refusal.obligation, "version", refusal.version, "reason", refusal.reason)
+			s.metrics.Count(ctx, s.metrics.BindRefused, 1, attr(telemetry.KeyReason, refusal.reason))
+		}
+		if reask != nil {
+			// Never the words of the question here.
+			if reask.rejected() {
+				s.log.Warn("re-ask: refused, nothing was written", "agent", spec.ID, "conversation", t.ConversationID,
+					"turn", t.ID, "obligation", reask.obligation, "version", reask.version, "outcome", reask.outcome)
+			} else {
+				s.log.Info("re-ask: an unheard choice was asked again", "agent", spec.ID, "conversation", t.ConversationID,
+					"turn", t.ID, "obligation", reask.obligation, "version", reask.newVersion, "outcome", reask.outcome)
+			}
+			s.metrics.Count(ctx, s.metrics.Reasked, 1, attr(telemetry.KeyOutcome, reask.outcome))
+		}
+	}
+	// again calls Reply once more for the same message, with these open and unheard choices. It is a
+	// fresh call with its own time limit: it must not inherit the first call's deadline.
+	again := func(open []protocol.OpenChoice, unh []protocol.UnheardChoice) bool {
+		rctx := context.WithValue(context.WithValue(ctx, choicesKey{}, open), unheardKey{}, unh)
+		turn, err = s.callAgent(rctx, spec, t, func(ctx context.Context) (protocol.AgentTurn, error) { return spec.Agent.Reply(ctx, history) })
+		return ctx.Err() == nil
+	}
 	uerr := commit()
+	if uerr == nil {
+		committed()
+	}
 	if uerr == nil && notApplied {
-		// A fresh call with its own time limit: it must not inherit the first call's deadline.
-		turn, err = s.callAgent(context.WithValue(ctx, choicesKey{}, []protocol.OpenChoice(nil)), spec, t,
-			func(ctx context.Context) (protocol.AgentTurn, error) { return spec.Agent.Reply(ctx, history) })
-		if ctx.Err() != nil {
+		// No open choice: an agent that binds again would loop. The unheard choices stay, so the agent
+		// can ask the question again that the person answered without hearing it.
+		if !again(nil, unheard) {
 			return
 		}
 		if err == nil && turn.Answers != nil {
 			err, turn = errors.New("the agent bound an answer although no choice is open"), protocol.AgentTurn{}
 		}
-		uerr = commit()
+		if uerr = commit(); uerr == nil {
+			committed()
+		}
+	}
+	if uerr == nil && reaskRefused {
+		// The last call of a turn: at most three (the first, one after a refused answer, this one).
+		if !again(nil, nil) {
+			return
+		}
+		if err == nil && (turn.Answers != nil || turn.Reask != nil) {
+			err, turn = errors.New("the agent bound an answer or asked again although no choice is offered"), protocol.AgentTurn{}
+		}
+		if uerr = commit(); uerr == nil {
+			committed()
+		}
 	}
 	if uerr == nil && applied {
 		s.acknowledge(ctx, spec, t, history, cause, *turn.Answers)
@@ -765,29 +882,41 @@ func (s *Server) releaseTurn(ctx context.Context, owner string, t *store.Turn) {
 	}
 }
 
-// readHistory reads the messages a turn works on, retrying briefly on failure.
-func (s *Server) readHistory(ctx context.Context, t *store.Turn) ([]protocol.Event, []protocol.OpenChoice, error) {
+// readHistory reads the messages a turn works on, retrying briefly on failure. For a reply to a
+// message it also lists the open choices the sender may answer and, when the message was spoken, the
+// choices of this agent whose question the sender has not heard (UnheardChoices), and the agent
+// messages of the history the sender did not hear in full (Heard), all in the same read. A failed
+// read of the markers fails the read, so the turn goes back to the queue (fail closed).
+func (s *Server) readHistory(ctx context.Context, t *store.Turn) ([]protocol.Event, []protocol.OpenChoice, []protocol.UnheardChoice, []HeardReply, error) {
 	var history []protocol.Event
 	var choices []protocol.OpenChoice
+	var unheard []protocol.UnheardChoice
+	var heard []HeardReply
 	var err error
 	for i := range 5 {
-		err = s.store.View(ctx, t.ConversationID, func(r store.Reader) error {
+		err = s.store.View(store.AsSystem(ctx), t.ConversationID, func(r store.Reader) error {
 			history = r.Messages(t.HistoryUpTo)
+			choices, unheard, heard = nil, nil, nil
 			if t.Kind == store.TurnReply && len(history) > 0 {
-				choices = s.openChoicesFor(r, history[len(history)-1].Sender)
+				trigger := history[len(history)-1]
+				choices = s.openChoicesFor(r, trigger.Sender)
+				if spoken(trigger) {
+					unheard = s.unheardChoicesFor(r, t.ParticipantID, trigger)
+				}
+				heard = heardRepliesFor(r, t.HistoryUpTo, history)
 			}
 			return nil
 		})
 		if err == nil || ctx.Err() != nil {
-			return history, choices, err
+			return history, choices, unheard, heard, err
 		}
 		select {
 		case <-time.After(time.Duration(i+1) * 50 * time.Millisecond):
 		case <-ctx.Done():
-			return nil, nil, ctx.Err()
+			return nil, nil, nil, nil, ctx.Err()
 		}
 	}
-	return nil, nil, err
+	return nil, nil, nil, nil, err
 }
 
 // heartbeat extends the lease while the turn runs and cancels the agent's

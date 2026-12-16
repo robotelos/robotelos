@@ -1,7 +1,7 @@
 ---
 title: "Run your first load test"
 linkTitle: "Quick start"
-description: "Run a small fanout load test on the in-process pipe with no server, read its JSON result and exit code, and write a run record with -out."
+description: "Run a small fanout load test on the in-process pipe with no server, read its JSON result and exit code, and write a run record with --out."
 weight: 2
 ---
 
@@ -15,7 +15,7 @@ This page takes you from a clone of the repository to a first result in a few mi
 ## Run it
 
 ```bash
-go run ./protocol/cmd/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5
+go run ./cmd/robotelos-load --scenario fanout --followers 3 --events 20 --warmup 5
 ```
 
 The tool starts a server on an in-memory store, with a mock agent that never answers. It opens one conversation, subscribes 3 followers, sends 5 warm-up events and then 20 measured events 10 ms apart. It prints one JSON document to stdout.
@@ -91,7 +91,7 @@ The numbers above are rounded examples. Yours differ on every run.
 | `steady.percentiles`, `max_ns` | Delivery latency in nanoseconds, from the intended send time to the arrival at a follower. |
 | `steady.max_schedule_lag_ns` | The largest delay between the intended send time and the moment the generator sent. |
 | `usable` | `true` when the generator stayed within 5 ms of its schedule and nothing was lost, repeated, reordered or failed. |
-| `server` | What the server counted over the whole run, set-up and drain included. Present for a server the tool started, or with `-metrics-url`. |
+| `server` | What the server counted over the whole run, set-up and drain included. Present for a server the tool started, or with `--metrics-url`. |
 | `process` | CPU time, goroutines and heap of the `robotelos-load` process for the run. |
 
 The latency is taken from the intended send time, so a stalled command shows in the events behind it. A generator that falls behind its schedule measures itself, which is why `usable` exists. Compare only usable runs.
@@ -101,27 +101,27 @@ The latency is taken from the intended send time, so a stalled command shows in 
 `go run` does not pass the exit code of the program on. It exits with 1 for every failure and prints `exit status N`. To read the real code, build the tool once and run the binary (`bin/` is ignored by git):
 
 ```bash
-go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load
-./bin/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5 > result.json
+go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load
+./bin/robotelos-load --scenario fanout --followers 3 --events 20 --warmup 5 > result.json
 echo $?
 ```
 
-In PowerShell, run `.\bin\robotelos-load.exe` and read `$LASTEXITCODE` instead of `$?`. Without `-out`, the codes are:
+In PowerShell, run `.\bin\robotelos-load.exe` and read `$LASTEXITCODE` instead of `$?`. Without `--out`, the codes are:
 
 | Exit | Meaning |
 |---|---|
-| 0 | No event was lost, repeated or reordered, no error was counted, and `-slo-p99` (if given) was met. |
+| 0 | No event was lost, repeated or reordered, no error was counted, and `--slo-p99` (if given) was met. |
 | 1 | One of those failed, or the run could not be carried out. |
-| 2 | Bad arguments. `-h` also exits with 2. |
+| 2 | Bad arguments, such as an unknown flag, a long flag with one dash or a stray positional argument. `-h` and `--help` exit with 0. |
 
-A run whose generator fell behind its schedule still exits 0. It prints a `WARNING` line on stderr and sets `"usable": false`. Its numbers are inconclusive, not wrong. To fail a run on latency, add an objective such as `-slo-p99 5ms`.
+A run whose generator fell behind its schedule still exits 0. It prints a `WARNING` line on stderr and sets `"usable": false`. Its numbers are inconclusive, not wrong. To fail a run on latency, add an objective such as `--slo-p99 5ms`.
 
 ## Write a run record
 
-Add `-out DIR` to keep the run as a record:
+Add `--out DIR` to keep the run as a record:
 
 ```bash
-go run ./protocol/cmd/robotelos-load -scenario fanout -followers 3 -events 20 -warmup 5 -out stress-runs
+go run ./cmd/robotelos-load --scenario fanout --followers 3 --events 20 --warmup 5 --out stress-runs
 ```
 
 `DIR` is relative to your working directory. The tool creates it. Stdout still holds the JSON result. On stderr it prints one line with the verdict and the directory of the record:
@@ -140,16 +140,16 @@ stress-runs/20260101T120000Z-unknown-fanout-1a2b3c4d/
   runs/1.json  the full result of the run
 ```
 
-With `-out` the exit code is that of the record, not the table above: 0 PASS, 1 FAIL, 3 INCOMPLETE, 4 TECHNICAL_ERROR, 5 cancelled, 2 bad arguments. Use the built binary to see them. The record of this run is PASS because the server lived in the process and was gone when the record was written. The `<run_id>` has `unknown` where the commit goes, because `go run` did not stamp the build. Build with `-buildvcs=true` to record the commit; see [Judged runs and baselines](/docs/operate/load-kit/judged-runs/).
+With `--out` the exit code is that of the record, not the table above: 0 PASS, 1 FAIL, 3 INCOMPLETE, 4 TECHNICAL_ERROR, 5 cancelled, 2 bad arguments. Use the built binary to see them. The record of this run is PASS because the server lived in the process and was gone when the record was written. The `<run_id>` has `unknown` where the commit goes, because `go run` did not stamp the build. Build with `-buildvcs=true` to record the commit; see [Judged runs and baselines](/docs/operate/load-kit/judged-runs/).
 
 Git ignores `stress-runs/` and `stress-runs-slowed/`. Any other directory name is yours to keep out of a commit.
 
 ## Try the other transports
 
-Add `-transport ws`, `grpc` or `sse` to measure that binding. With no `-url` the tool starts a server on `127.0.0.1` for it:
+Add `--transport ws`, `grpc` or `sse` to measure that binding. With no `--url` the tool starts a server on `127.0.0.1` for it:
 
 ```bash
-go run ./protocol/cmd/robotelos-load -transport ws -followers 3 -events 20 -warmup 5
+go run ./cmd/robotelos-load --transport ws --followers 3 --events 20 --warmup 5
 ```
 
 ## Next steps

@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -90,6 +91,7 @@ func Run(t *testing.T, newStore Factory) {
 	}{
 		{"create, append and read", testCreateAppendRead},
 		{"unknown conversation", testUnknownConversation},
+		{"a conversation is reached only from its home account", testAccountScope},
 		{"a failed transaction leaves nothing behind", testRollback},
 		{"a duplicate event id is rejected atomically", testDuplicateEventID},
 		{"receipts become visible with the transaction", testReceipts},
@@ -100,12 +102,17 @@ func Run(t *testing.T, newStore Factory) {
 		{"membership follows participant events", testMembership},
 		{"state keeps the newest event per slot", testState},
 		{"timeline tail and the older marker", testTimelineTail},
+		{"an event is found by id in its own conversation only", testEventLookup},
+		{"heard markers: the latest per sender, in sequence order", testHeardMarkers},
+		{"heard markers of a message: every marker of every sender, in sequence order", testHeardMarkersOf},
+		{"heard markers up to a sequence: every marker, in sequence order", testHeardMarkersUpTo},
 		{"pending approvals are transactional", testPending},
 		{"a queued turn is claimed once and completed by its owner", testTurnLifecycle},
 		{"a turn queued by a rolled-back transaction does not exist", testTurnQueuedInRollback},
 		{"queueing the same turn twice queues it once", testTurnIdempotentEnqueue},
 		{"concurrent claimers never get the same turn", testTurnExclusiveClaims},
 		{"an expired lease makes a turn claimable again", testTurnLeaseExpiry},
+		{"a turn keeps its run id, also when claimed again after a lease expiry", testTurnRunID},
 		{"a released turn is queued again without counting an attempt", testTurnReleaseDoesNotCountAnAttempt},
 		{"a turn has a budget of releases", testTurnReleaseBudget},
 		{"a rolled-back completion leaves the turn claimed", testTurnRolledBackCompletion},
@@ -336,7 +343,7 @@ func testConcurrentUpdates(t *testing.T, s store.Store) {
 	for w := range writers {
 		wg.Go(func() {
 			for i := range each {
-				err := s.Update(context.Background(), "conv_c", func(tx store.Tx) error {
+				err := s.Update(store.WithAccount(context.Background(), Account), "conv_c", func(tx store.Tx) error {
 					_, err := tx.Append("par_owner", fmt.Sprintf("w%d-%d", w, i), []protocol.Event{message("conv_c", "par_owner", "x")})
 					return err
 				})
@@ -377,7 +384,7 @@ func testNoDirtyReads(t *testing.T, s store.Store) {
 					return
 				default:
 				}
-				_ = s.View(context.Background(), "conv_v", func(r store.Reader) error {
+				_ = s.View(store.WithAccount(context.Background(), Account), "conv_v", func(r store.Reader) error {
 					if r.Head() != 3 {
 						bad.Add(1)
 					}
@@ -412,7 +419,7 @@ func testWait(t *testing.T, s store.Store) {
 		t.Fatalf("wait below head: %v", err)
 	}
 	// Nothing new: honors the context.
-	short, cancel := context.WithTimeout(t.Context(), 80*time.Millisecond)
+	short, cancel := context.WithTimeout(store.WithAccount(t.Context(), Account), 80*time.Millisecond)
 	defer cancel()
 	if err := s.Wait(short, "conv_w", 3); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("wait at head must end with the context, got %v", err)
@@ -524,6 +531,245 @@ func testTimelineTail(t *testing.T, s store.Store) {
 	})
 }
 
+// heard builds a robotelos.heard event related to target by the annotation relation.
+func heard(conv, sender, target string, playedMs int) protocol.Event {
+	e := ev(conv, protocol.TypeHeard, sender, nil, protocol.HeardContent{PlayedMs: playedMs, TotalMs: 1000, Method: protocol.HeardMethodEstimate})
+	e.Relations = []protocol.Relation{{EventID: target, RelType: protocol.RelAnnotation}}
+	return e
+}
+
+func testEventLookup(t *testing.T, s store.Store) {
+	t.Helper()
+	Seed(t, s, "conv_ea")
+	Seed(t, s, "conv_eb")
+	msg := message("conv_ea", "par_agent", "hello")
+	other := message("conv_eb", "par_agent", "elsewhere")
+	if err := s.Update(ctx(t), "conv_ea", func(tx store.Tx) error { _, err := tx.Append("o", "c", []protocol.Event{msg}); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(ctx(t), "conv_eb", func(tx store.Tx) error { _, err := tx.Append("o", "c", []protocol.Event{other}); return err }); err != nil {
+		t.Fatal(err)
+	}
+	err := s.View(ctx(t), "conv_ea", func(r store.Reader) error {
+		got, ok := r.Event(msg.EventID)
+		if !ok || got.Seq != 4 || got.Event.EventID != msg.EventID || string(got.Event.Content) != string(msg.Content) || got.Origin != "o" || got.CommandID != "c" {
+			t.Errorf("Event(%s) = %+v, %v", msg.EventID, got, ok)
+		}
+		if _, ok := r.Event(other.EventID); ok {
+			t.Error("an event of another conversation must not be found")
+		}
+		if _, ok := r.Event("evt_nope"); ok {
+			t.Error("an unknown event must not be found")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A transaction sees the event it appended itself.
+	err = s.Update(ctx(t), "conv_ea", func(tx store.Tx) error {
+		n := message("conv_ea", "par_agent", "second")
+		if _, err := tx.Append("o", "c2", []protocol.Event{n}); err != nil {
+			return err
+		}
+		if got, ok := tx.Event(n.EventID); !ok || got.Seq != 5 {
+			t.Errorf("a transaction must see its own write: %+v, %v", got, ok)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testHeardMarkers(t *testing.T, s store.Store) {
+	t.Helper()
+	Seed(t, s, "conv_h")
+	a, b := message("conv_h", "par_agent", "first"), message("conv_h", "par_agent", "second")
+	m1, m2 := heard("conv_h", "par_owner", a.EventID, 100), heard("conv_h", "par_owner", a.EventID, 300)
+	m3 := heard("conv_h", "par_other", a.EventID, 200)
+	mb := heard("conv_h", "par_owner", b.EventID, 50)
+	// Not markers of a: the wrong type with the annotation relation, the right type with another relation,
+	// and the right type without any relation.
+	wrongType := ev("conv_h", protocol.TypeMessage, "par_owner", nil, protocol.MessageContent{Parts: []protocol.Part{protocol.TextPart("x")}})
+	wrongType.Relations = []protocol.Relation{{EventID: a.EventID, RelType: protocol.RelAnnotation}}
+	wrongRel := heard("conv_h", "par_owner", a.EventID, 999)
+	wrongRel.Relations[0].RelType = protocol.RelReply
+	noRel := heard("conv_h", "par_owner", a.EventID, 998)
+	noRel.Relations = nil
+	err := s.Update(ctx(t), "conv_h", func(tx store.Tx) error {
+		_, err := tx.Append("o", "c", []protocol.Event{a, b, m1, m3, mb, wrongType, wrongRel, noRel, m2})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.View(ctx(t), "conv_h", func(r store.Reader) error {
+		got := r.HeardMarkers(a.EventID)
+		// The latest marker per sender, in sequence order: par_other (m3) came before par_owner's last (m2).
+		if len(got) != 2 || got[0].Event.EventID != m3.EventID || got[1].Event.EventID != m2.EventID || got[0].Seq >= got[1].Seq {
+			t.Fatalf("markers of a: %+v", got)
+		}
+		if got := r.HeardMarkers(b.EventID); len(got) != 1 || got[0].Event.EventID != mb.EventID {
+			t.Errorf("markers of b: %+v", got)
+		}
+		if got := r.HeardMarkers("evt_nope"); len(got) != 0 {
+			t.Errorf("markers of an unknown message: %+v", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A marker of another conversation that names the same event id is not counted.
+	Seed(t, s, "conv_h2")
+	err = s.Update(ctx(t), "conv_h2", func(tx store.Tx) error {
+		_, err := tx.Append("o", "c", []protocol.Event{heard("conv_h2", "par_owner", a.EventID, 1)})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.View(ctx(t), "conv_h", func(r store.Reader) error {
+		if got := r.HeardMarkers(a.EventID); len(got) != 2 {
+			t.Errorf("markers of another conversation leaked: %+v", got)
+		}
+		return nil
+	})
+}
+
+// HeardMarkersOf keeps every marker, so a later marker with played_ms 0 does not hide an earlier
+// one of the same sender with played_ms above 0 (ADR 0038 M4, M8).
+func testHeardMarkersOf(t *testing.T, s store.Store) {
+	t.Helper()
+	Seed(t, s, "conv_ho")
+	a, b := message("conv_ho", "par_agent", "first"), message("conv_ho", "par_agent", "second")
+	played, silent := heard("conv_ho", "par_owner", a.EventID, 400), heard("conv_ho", "par_owner", a.EventID, 0)
+	other := heard("conv_ho", "par_other", a.EventID, 200)
+	mb := heard("conv_ho", "par_owner", b.EventID, 50)
+	wrongRel := heard("conv_ho", "par_owner", a.EventID, 999)
+	wrongRel.Relations[0].RelType = protocol.RelReply
+	err := s.Update(ctx(t), "conv_ho", func(tx store.Tx) error {
+		_, err := tx.Append("o", "c", []protocol.Event{a, b, played, mb, other, wrongRel, silent})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A marker of another conversation that names the same event id is not counted.
+	Seed(t, s, "conv_ho2")
+	err = s.Update(ctx(t), "conv_ho2", func(tx store.Tx) error {
+		_, err := tx.Append("o", "c", []protocol.Event{heard("conv_ho2", "par_owner", a.EventID, 1)})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.View(ctx(t), "conv_ho", func(r store.Reader) error {
+		got := r.HeardMarkersOf(a.EventID)
+		want := []string{played.EventID, other.EventID, silent.EventID}
+		if len(got) != len(want) {
+			t.Fatalf("markers of a: %+v, want %v", got, want)
+		}
+		for i, st := range got {
+			if st.Event.EventID != want[i] || (i > 0 && got[i-1].Seq >= st.Seq) {
+				t.Fatalf("markers of a, at %d: %+v, want %v in sequence order", i, got, want)
+			}
+		}
+		var hc protocol.HeardContent
+		if err := json.Unmarshal(got[0].Event.Content, &hc); err != nil || hc.PlayedMs != 400 {
+			t.Errorf("the first marker lost its content: %+v (%v)", hc, err)
+		}
+		if got := r.HeardMarkersOf(b.EventID); len(got) != 1 || got[0].Event.EventID != mb.EventID {
+			t.Errorf("markers of b: %+v", got)
+		}
+		if got := r.HeardMarkersOf("evt_nope"); len(got) != 0 {
+			t.Errorf("markers of an unknown message: %+v", got)
+		}
+		// HeardMarkers keeps its reduction: the latest of every sender.
+		if got := r.HeardMarkers(a.EventID); len(got) != 2 || got[0].Event.EventID != other.EventID || got[1].Event.EventID != silent.EventID {
+			t.Errorf("HeardMarkers changed: %+v", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// HeardMarkersUpTo returns every robotelos.heard event of the conversation up to a sequence, of every
+// message and every sender, in sequence order (ADR 0038 A8). It is one read for the model note.
+func testHeardMarkersUpTo(t *testing.T, s store.Store) {
+	t.Helper()
+	Seed(t, s, "conv_hu")
+	a, b := message("conv_hu", "par_agent", "first"), message("conv_hu", "par_agent", "second")
+	m1, m2 := heard("conv_hu", "par_owner", a.EventID, 400), heard("conv_hu", "par_other", b.EventID, 200)
+	noRel := heard("conv_hu", "par_owner", a.EventID, 300)
+	noRel.Relations = nil
+	late := heard("conv_hu", "par_owner", a.EventID, 0)
+	var stored []store.StoredEvent
+	err := s.Update(ctx(t), "conv_hu", func(tx store.Tx) error {
+		var err error
+		stored, err = tx.Append("o", "c", []protocol.Event{a, m1, b, m2, noRel, late})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A marker of another conversation is not counted.
+	Seed(t, s, "conv_hu2")
+	err = s.Update(ctx(t), "conv_hu2", func(tx store.Tx) error {
+		_, err := tx.Append("o", "c", []protocol.Event{heard("conv_hu2", "par_owner", a.EventID, 1)})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(got []store.StoredEvent) []string {
+		out := make([]string, 0, len(got))
+		for i, st := range got {
+			if i > 0 && got[i-1].Seq >= st.Seq {
+				t.Errorf("not in sequence order: %+v", got)
+			}
+			out = append(out, st.Event.EventID)
+		}
+		return out
+	}
+	noRelSeq := stored[4].Seq
+	err = s.View(ctx(t), "conv_hu", func(r store.Reader) error {
+		for _, c := range []struct {
+			upTo uint64
+			want []string
+		}{
+			{^uint64(0), []string{m1.EventID, m2.EventID, noRel.EventID, late.EventID}},
+			{r.Head(), []string{m1.EventID, m2.EventID, noRel.EventID, late.EventID}},
+			{noRelSeq, []string{m1.EventID, m2.EventID, noRel.EventID}}, // the bound is inclusive
+			{noRelSeq - 1, []string{m1.EventID, m2.EventID}},
+			{stored[0].Seq, []string{}},
+			{0, []string{}},
+		} {
+			got := ids(r.HeardMarkersUpTo(c.upTo))
+			if !slices.Equal(got, c.want) {
+				t.Errorf("up to %d: %v, want %v", c.upTo, got, c.want)
+			}
+		}
+		all := r.HeardMarkersUpTo(r.Head())
+		var hc protocol.HeardContent
+		if len(all) == 0 || json.Unmarshal(all[0].Event.Content, &hc) != nil || hc.PlayedMs != 400 ||
+			all[0].Event.Sender != "par_owner" || len(all[0].Event.Relations) != 1 || all[0].Event.Relations[0].EventID != a.EventID {
+			t.Errorf("the first marker lost its content, sender or relation: %+v", all)
+		}
+		// Messages is unchanged: no marker among the messages.
+		if got := r.Messages(r.Head()); len(got) < 2 || got[len(got)-1].EventID != b.EventID {
+			t.Errorf("messages changed: %+v", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func testPending(t *testing.T, s store.Store) {
 	t.Helper()
 	Seed(t, s, "conv_q")
@@ -572,7 +818,7 @@ func enqueue(t *testing.T, s store.Store, tn store.Turn) {
 }
 
 func complete(s store.Store, convID, turnID, owner string) error {
-	return s.Update(context.Background(), convID, func(tx store.Tx) error { return tx.CompleteTurn(turnID, owner) })
+	return s.Update(store.WithAccount(context.Background(), Account), convID, func(tx store.Tx) error { return tx.CompleteTurn(turnID, owner) })
 }
 
 func testTurnLifecycle(t *testing.T, s store.Store) {
@@ -627,7 +873,7 @@ func testTurnQueuedInRollback(t *testing.T, s store.Store) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = s.Update(context.Background(), "conv_t2", func(tx store.Tx) error {
+		_ = s.Update(store.WithAccount(context.Background(), Account), "conv_t2", func(tx store.Tx) error {
 			tx.EnqueueTurn(turn("conv_t2", "evt_y", store.TurnReply))
 			close(inside)
 			<-release
@@ -735,6 +981,29 @@ func testTurnLeaseExpiry(t *testing.T, s store.Store) {
 	}
 	if err := complete(s, "conv_l", tn.ID, "w2"); err != nil {
 		t.Fatalf("the new owner completes: %v", err)
+	}
+}
+
+func testTurnRunID(t *testing.T, s store.Store) {
+	t.Helper()
+	Seed(t, s, "conv_rid")
+	tn := turn("conv_rid", "evt_rid", store.TurnReply)
+	tn.RunID = "run-1"
+	enqueue(t, s, tn)
+	plain := turn("conv_rid", "evt_rid_none", store.TurnResume)
+	enqueue(t, s, plain)
+	first, err := s.ClaimTurn(ctx(t), "dead-worker", 150*time.Millisecond)
+	if err != nil || first == nil || first.ID != tn.ID || first.RunID != "run-1" {
+		t.Fatalf("the claimed turn lost its run id: %+v %v", first, err)
+	}
+	other, err := s.ClaimTurn(ctx(t), "w1", time.Minute)
+	if err != nil || other == nil || other.ID != plain.ID || other.RunID != "" {
+		t.Fatalf("a turn queued without a run id has none: %+v %v", other, err)
+	}
+	time.Sleep(300 * time.Millisecond) // the lease expires: the worker is presumed dead
+	second, err := s.ClaimTurn(ctx(t), "w2", time.Minute)
+	if err != nil || second == nil || second.ID != tn.ID || second.Owner != "w2" || second.Attempts != 2 || second.RunID != "run-1" {
+		t.Fatalf("the turn claimed again keeps its run id: %+v %v", second, err)
 	}
 }
 

@@ -1,6 +1,6 @@
 ---
 title: "Changelog"
-description: "A summary of what MCoP version 1 includes, and how changes are versioned."
+description: "A summary of what RoboCoP version 1 includes, and how changes are versioned."
 weight: 13
 ---
 
@@ -22,10 +22,16 @@ weight: 13
 
 Changes that add optional fields or event types, and that older clients can ignore, stay within version 1. Changes that remove or rename a field, or change the meaning of an existing one, start a new version. The rules are in [Versioning](/docs/specification/versioning/).
 
+## Product name
+
+The protocol's official name is RoboCoP (Robotelos Conversation Protocol). The former working name was MCoP. This branding change does not change the v1 wire contract. The UI's same-origin `/mcop` proxy, TypeScript client identifiers, and protocol-specific environment variables were renamed; see the [upgrade notes](/docs/specification/migration/). The former UI route and configuration names have no compatibility aliases.
+
 ## Additions within version 1
 
 - The discovery document may carry two optional fields, `environment` (`local`, `dev`, `stg` or `prod`) and `effects_mode` (`sandbox` or `real`). A server that does not set them leaves them out, which means it does not state them.
 - The request `trace` object may carry `baggage`, a W3C baggage string. A server reads only the member `robotelos.load.run.id` (see [Base protocol](/docs/specification/base-protocol/)). `trace.traceparent` is now optional, so a trace may carry only `baggage`. An older server that selects one whole trace per request may ignore the connection's `traceparent` for a request that has only `baggage`.
+
+- A server may also record the run id on the span of each agent turn the request queues, so a search by run id finds the turns. The turn runs in a trace of its own, and the id is still read from the request only.
 
 ## Next steps
 

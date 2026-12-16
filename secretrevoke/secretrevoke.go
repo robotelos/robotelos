@@ -183,3 +183,33 @@ func serverWentDown(e *pgconn.PgError) bool {
 	return e.SeverityUnlocalized == "FATAL" || e.SeverityUnlocalized == "PANIC" ||
 		strings.HasPrefix(e.Code, "08") || strings.HasPrefix(e.Code, "57P")
 }
+
+// RevokerRole is the role whose INSERT on fleet_secret_revocations a revoker's login uses.
+const RevokerRole = "robotelos_secret_revoker"
+
+// CheckRole refuses a pool whose login is not held to the revoker's one right. It looks at session_user (who logged in)
+// and at current_user (who the statements run as, which a SET ROLE can change): neither may be a superuser or bypass
+// row-level security, and both must be able to use the privileges of robotelos_secret_revoker. The fleet agent calls it
+// at start, before it writes a revocation. The message names the problem and never the URL, the login or the password.
+func CheckRole(ctx context.Context, pool *pgxpool.Pool) error {
+	var super, bypass bool
+	if err := pool.QueryRow(ctx, `SELECT COALESCE(bool_or(rolsuper), true), COALESCE(bool_or(rolbypassrls), true)
+		FROM pg_roles WHERE rolname IN (session_user, current_user)`).Scan(&super, &bypass); err != nil {
+		return errors.New("revoker database: cannot read the role of the login")
+	}
+	if super {
+		return errors.New("revoker database: the login is a superuser; use a login that is a member of " + RevokerRole)
+	}
+	if bypass {
+		return errors.New("revoker database: the login bypasses row-level security; use a login that is a member of " + RevokerRole)
+	}
+	var sessionMember, currentMember bool
+	if err := pool.QueryRow(ctx, `SELECT pg_has_role(session_user, $1, 'USAGE'), pg_has_role(current_user, $1, 'USAGE')`,
+		RevokerRole).Scan(&sessionMember, &currentMember); err != nil {
+		return errors.New("revoker database: cannot read the membership of the login (is the data schema migrated?)")
+	}
+	if !sessionMember || !currentMember {
+		return errors.New("revoker database: the login is not a member of " + RevokerRole)
+	}
+	return nil
+}

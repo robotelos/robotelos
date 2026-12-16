@@ -20,6 +20,7 @@ import (
 	fleetv1 "github.com/robotelos/robotelos/api/robotelos/fleet/v1"
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // ErrSuperseded means the stream's epoch is no longer the fleet's: a newer stream began. The old
@@ -95,7 +96,7 @@ func (c *Coordinator) inFleetTx(ctx context.Context, fleetID string, fn func(pgx
 		return fn(tx)
 	})
 	if err != nil {
-		return fmt.Errorf("fleet transaction: %w", err)
+		return fmt.Errorf("fleet transaction: %w", pglock.Classify(err))
 	}
 	return nil
 }

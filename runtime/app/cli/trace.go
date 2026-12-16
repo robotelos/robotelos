@@ -22,6 +22,7 @@ func (c envCarrier) Get(key string) string { return c(strings.ToUpper(key)) }
 func (envCarrier) Set(string, string)      {}
 func (envCarrier) Keys() []string          { return []string{"traceparent", "tracestate"} }
 
+// tracerScope is an identifier of the telemetry, not a package path; it keeps its value so traces stay comparable.
 const tracerScope = "github.com/robotelos/robotelos/runtime/cmd/robotelos"
 
 // startCommandSpan makes the command one span. When the environment carries a trace (TRACEPARENT),

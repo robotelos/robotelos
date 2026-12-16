@@ -1,0 +1,108 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Enterprise page copy. Presentation: layouts/partials/marketing/enterprise-page.html.
+# Do not state pricing, SLAs, certifications or commercial availability here
+# until they exist.
+
+hero:
+  eyebrow: "Enterprise"
+  title: "Ihre Agents. Ihre Infrastruktur. Ihre Kontrolle."
+  lead: "Setzen Sie auf offene Agent-Infrastruktur, die zu Ihrer Architektur, Ihren Deployment-Anforderungen und Ihrer Arbeitsweise passt."
+  primary: { label: "Design-Partner werden", url: "#partnership" }
+  secondary: { label: "Plattform entdecken", url: "platform/" }
+
+why:
+  title: "Warum offene Infrastruktur"
+  lead: "Agent-Plattformen werden Teil jedes Produkts. Die Infrastruktur darunter sollte nicht über Ihren Anbieter, Ihre Cloud oder den Speicherort Ihrer Daten entscheiden."
+  points:
+    - { title: "Weniger Fragmentierung", text: "Eine Grundlage für Ausführung, Interaktion und Betrieb statt eines neuen Stacks pro Team." }
+    - { title: "Technologiehoheit", text: "Apache-2.0-Quellcode, den Sie lesen, betreiben, erweitern und behalten können." }
+    - { title: "Anbieterunabhängigkeit", text: "Modelle, Tools, Hosts und Transporte lassen sich am Rand austauschen." }
+    - { title: "Betriebliche Kontrolle", text: "Deklarative Ressourcen, versionierte Releases und Nachweise für jede externe Aktion." }
+
+sections:
+  - id: deployment
+    kicker: "Verteiltes Deployment"
+    title: "Dort betreiben, wo Ihre Anforderungen es verlangen"
+    lead: "Robotelos läuft auf Infrastruktur, die Sie selbst betreiben, vom Laptop bis zu Fleets in mehreren Umgebungen."
+    points:
+      - "Selbst gehostet: Die Control Plane und jede Data Plane laufen in Ihrem Netzwerk, auf einer PostgreSQL-Datenbank, die Sie betreiben."
+      - "Verteilt: Jede Umgebung betreibt ihre eigene Data Plane und einen Fleet Agent; der Management-Verkehr ist von der Live-Interaktion getrennt."
+      - "Portabel: ein Binary pro Plane, Container-Images und Kubernetes, wenn Sie es möchten."
+      - "Ihre Daten bleiben Ihre Daten: Unterhaltungen und Ausführung liegen in der Datenbank Ihrer Data Plane."
+    maturity: [durable-conversations, fleet-sync, runtime-pools]
+    illustration: "distributed-fleets"
+    alt: "Fleets in mehreren Umgebungen, verbunden mit einer Control Plane"
+  - id: governance
+    kicker: "Governance und Sicherheit"
+    title: "Steuern Sie, wer handeln darf, und sehen Sie, was geschehen ist"
+    lead: "Folgenreiche Arbeit braucht Berechtigung, Isolation und eine Aufzeichnung, der ein Prüfer folgen kann."
+    points:
+      - "Mandantenisolation, in der Datenbank mit Row-Level Security durchgesetzt."
+      - "Freigaben, die an die genaue Aktion und ihre Bedingungen gebunden sind und nur von der richtigen Person erteilt werden."
+      - "Jede externe Aktion wird vor dem Senden aufgezeichnet, samt Ergebnis und Nachweis."
+      - "Änderungen an der Control Plane werden mit ihrem Urheber festgehalten; Traces und Metriken über OpenTelemetry."
+    maturity: [tenant-isolation, approvals, audit, opentelemetry, identity-oidc, execution-policy]
+    illustration: "fleet-reconciliation"
+    alt: "Soll-Zustand in der Control Plane im Vergleich zum beobachteten Zustand in jeder Fleet"
+  - id: fleet-operations
+    kicker: "Fleet-Betrieb"
+    title: "Agents ausliefern wie Software"
+    lead: "Agents gelangen vom Entwurf in die Produktion durch denselben Review, den Ihre Services bereits durchlaufen."
+    points:
+      - "Unveränderliche, inhaltsadressierte Versionen; Fleets prüfen den Digest, bevor sie ein Release anwenden."
+      - "Rollouts je Umgebung mit sofortiger, Canary- und Blue/Green-Strategie."
+      - "Promotions, die an aufgezeichnete Evaluierungen geknüpft sind."
+      - "Alles als Dateien in Git, aus der CI angewendet."
+    maturity: [declarative-resources, fleet-sync, serve-releases]
+    illustration: "platform-architecture"
+    alt: "Control Plane, Fleet Agents und Runtime-Worker"
+
+editions:
+  title: "Community und Enterprise"
+  lead: "Community ist die Open-Source-Plattform. Enterprise ergänzt, was große Organisationen darum herum brauchen."
+  community:
+    name: "Robotelos Community"
+    status: "Apache-2.0"
+    text: "Die Open-Source-Plattform. Frei nutzbar, veränderbar und überall betreibbar."
+    points:
+      - "Dauerhafte Ausführung, Orchestrierung und Echtzeit-Interaktion"
+      - "Control Plane, CLI, SDKs und MCP-Server"
+      - "Fleet Agents und Kubernetes-Runtime-Pools"
+      - "Freigaben, Mandantenisolation und OpenTelemetry"
+    cta: { label: "Loslegen", url: "docs/getting-started/quickstart/" }
+  enterprise:
+    name: "Robotelos Enterprise"
+    status: "In Entwicklung"
+    text: "Für Organisationen, die Agents über viele Teams und Umgebungen hinweg betreiben, gemeinsam mit unseren Design-Partnern entwickelt."
+    points:
+      - "Erweiterter Fleet-Betrieb über Regionen und Cluster hinweg"
+      - "Integration von Identität, Policies und Audit in Ihre bestehenden Systeme"
+      - "Kommerzieller Support"
+      - "Einfluss auf die Roadmap als Design-Partner"
+    cta: { label: "Design-Partner werden", url: "#partnership" }
+
+partnership:
+  title: "Gestalten Sie Robotelos Enterprise mit uns"
+  lead: "Wir suchen eine kleine Zahl von Teams, die Agents in der Produktion betreiben oder planen und eine Infrastruktur wollen, die sie selbst kontrollieren."
+  points:
+    - "Früher Zugang zu Enterprise-Funktionen, sobald sie entstehen"
+    - "Direkte Zusammenarbeit mit den Maintainern an Ihrer Architektur"
+    - "Ihre Anforderungen in der Roadmap"
+
+# Navigation and call-to-action labels of the page.
+nav:
+  aria_label: "Enterprise-Abschnitte"
+  label: "Enterprise"
+  links:
+    - { label: "Deployment", url: "#deployment" }
+    - { label: "Governance", url: "#governance" }
+    - { label: "Fleet-Betrieb", url: "#fleet-operations" }
+    - { label: "Editionen", url: "#editions" }
+    - { label: "Design-Partner", url: "#partnership" }
+
+partnership_cta:
+  contact: { label: "Sprechen Sie uns an" }
+  github: { label: "Gespräch auf GitHub beginnen" }
+  try: { label: "Robotelos zuerst ausprobieren", url: "docs/getting-started/quickstart/" }

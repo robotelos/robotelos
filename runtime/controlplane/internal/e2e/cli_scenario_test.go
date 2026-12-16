@@ -47,7 +47,7 @@ func buildCLI(t *testing.T) string {
 			return
 		}
 		cliPath = filepath.Join(dir, "robotelos"+exeSuffix())
-		out, err := exec.Command("go", "build", "-o", cliPath, "github.com/robotelos/robotelos/runtime/cmd/robotelos").CombinedOutput()
+		out, err := exec.Command("go", "build", "-o", cliPath, "github.com/robotelos/robotelos/cmd/robotelos").CombinedOutput()
 		if err != nil {
 			cliErr = &buildError{err: err, out: string(out)}
 		}

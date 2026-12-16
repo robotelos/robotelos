@@ -27,7 +27,7 @@ func TestCountsOfTheSameBlockAreAddedAndBlocksOfOneProfileAreKept(t *testing.T) 
 	b := write(t, dir, "b.out", "mode: atomic\nm/x/x.go:1.1,2.2 1 4\nm/untested/u.go:1.1,2.2 5 0\n")
 	out := filepath.Join(dir, "cover.out")
 	var stderr bytes.Buffer
-	if code := run([]string{"-o", out, a, b}, &stderr); code != 0 {
+	if code := run([]string{"--output", out, a, b}, &bytes.Buffer{}, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	got, err := os.ReadFile(out)
@@ -45,7 +45,7 @@ func TestSetModeKeepsABlockCoveredIfAnyProfileCoveredIt(t *testing.T) {
 	a := write(t, dir, "a.out", "mode: set\nm/x/x.go:1.1,2.2 1 1\n")
 	b := write(t, dir, "b.out", "mode: set\nm/x/x.go:1.1,2.2 1 0\n")
 	out := filepath.Join(dir, "cover.out")
-	if code := run([]string{"-o", out, a, b}, &bytes.Buffer{}); code != 0 {
+	if code := run([]string{"--output", out, a, b}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	if got, _ := os.ReadFile(out); string(got) != "mode: set\nm/x/x.go:1.1,2.2 1 1\n" {
@@ -65,13 +65,13 @@ func TestProfilesThatCannotBeMergedAreRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			bad := write(t, dir, strings.ReplaceAll(name, " ", "-")+".out", body)
 			var stderr bytes.Buffer
-			if code := run([]string{"-o", filepath.Join(dir, "cover.out"), atomic, bad}, &stderr); code != 1 {
+			if code := run([]string{"--output", filepath.Join(dir, "cover.out"), atomic, bad}, &bytes.Buffer{}, &stderr); code != 1 {
 				t.Fatalf("exit %d, want 1 (%s)", code, stderr.String())
 			}
 		})
 	}
-	if code := run([]string{atomic}, &bytes.Buffer{}); code != 2 {
-		t.Fatalf("without -o: exit %d, want 2", code)
+	if code := run([]string{atomic}, &bytes.Buffer{}, &bytes.Buffer{}); code != 2 {
+		t.Fatalf("without --output: exit %d, want 2", code)
 	}
 }
 
@@ -79,14 +79,14 @@ func TestFilesThatCannotBeReadOrWrittenFailTheMerge(t *testing.T) {
 	dir := t.TempDir()
 	good := write(t, dir, "good.out", "mode: atomic\nm/x/x.go:1.1,2.2 1 1\n")
 	for name, args := range map[string][]string{
-		"a missing profile":     {"-o", filepath.Join(dir, "cover.out"), filepath.Join(dir, "missing.out")},
-		"an unwritable output":  {"-o", filepath.Join(dir, "no-such-dir", "cover.out"), good},
-		"a line without counts": {"-o", filepath.Join(dir, "cover.out"), write(t, dir, "nocount.out", "mode: atomic\nm/x/x.go:1.1,2.2\n")},
-		"a negative count":      {"-o", filepath.Join(dir, "cover.out"), write(t, dir, "negative.out", "mode: atomic\nm/x/x.go:1.1,2.2 1 -1\n")},
+		"a missing profile":     {"--output", filepath.Join(dir, "cover.out"), filepath.Join(dir, "missing.out")},
+		"an unwritable output":  {"--output", filepath.Join(dir, "no-such-dir", "cover.out"), good},
+		"a line without counts": {"--output", filepath.Join(dir, "cover.out"), write(t, dir, "nocount.out", "mode: atomic\nm/x/x.go:1.1,2.2\n")},
+		"a negative count":      {"--output", filepath.Join(dir, "cover.out"), write(t, dir, "negative.out", "mode: atomic\nm/x/x.go:1.1,2.2 1 -1\n")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var stderr bytes.Buffer
-			if code := run(args, &stderr); code != 1 {
+			if code := run(args, &bytes.Buffer{}, &stderr); code != 1 {
 				t.Fatalf("exit %d, want 1", code)
 			}
 			if stderr.Len() == 0 {
@@ -94,8 +94,33 @@ func TestFilesThatCannotBeReadOrWrittenFailTheMerge(t *testing.T) {
 			}
 		})
 	}
-	if code := run([]string{"-unknown"}, &bytes.Buffer{}); code != 2 {
+	if code := run([]string{"--unknown"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 2 {
 		t.Fatalf("an unknown flag: exit %d, want 2", code)
+	}
+}
+
+func TestUsageMistakesExitTwoAndHelpExitsZero(t *testing.T) {
+	dir := t.TempDir()
+	good := write(t, dir, "good.out", "mode: atomic\nm/x/x.go:1.1,2.2 1 1\n")
+	for name, args := range map[string][]string{
+		"no profile":        {"--output", filepath.Join(dir, "cover.out")},
+		"no --output":       {good},
+		"an empty --output": {"--output", "", good},
+		"an unknown flag":   {"--out", filepath.Join(dir, "cover.out"), good},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := run(args, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.HasPrefix(stderr.String(), "covermerge: ") {
+				t.Fatalf("exit %d, want 2; stdout %q stderr %q", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cover.out")); !os.IsNotExist(err) {
+		t.Fatalf("a usage mistake wrote the output: %v", err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--help"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "--output") {
+		t.Fatalf("--help: exit %d stdout %q stderr %q", code, stdout.String(), stderr.String())
 	}
 }
 
@@ -110,5 +135,12 @@ func TestAWriteThatFailsIsReported(t *testing.T) {
 	}
 	if err := m.write(failingWriter{}); err == nil {
 		t.Fatal("a failed write was not reported")
+	}
+}
+
+func TestRunRejectsASingleDashLongFlag(t *testing.T) {
+	var stderr bytes.Buffer
+	if code := run([]string{"-output", filepath.Join(t.TempDir(), "x.out"), "a.out"}, &bytes.Buffer{}, &stderr); code != 2 {
+		t.Fatalf("exit code = %d, want 2; stderr: %s", code, stderr.String())
 	}
 }

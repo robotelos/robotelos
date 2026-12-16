@@ -94,6 +94,9 @@ func receiptFor(convID string, cmd protocol.Command, appended []store.StoredEven
 // command saves its receipt in the same transaction as its events (INV-05);
 // a rejection saves nothing, so a retry is evaluated again.
 func (s *Server) execute(ctx context.Context, p Principal, cmd protocol.Command) (protocol.Receipt, *protocol.Error) {
+	// The request context is rooted in the server's, so it carries no scope: the command acts
+	// for the principal's account.
+	ctx = store.WithAccount(ctx, p.Account)
 	kind := commandKind(cmd.Type)
 	ctx, span := s.tracer.Start(ctx, "robotelos.command "+kind, trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(telemetry.KeyCommandType.String(kind), telemetry.KeyCommandID.String(cmd.CommandID),
@@ -130,7 +133,7 @@ func (s *Server) executeCommand(ctx context.Context, p Principal, cmd protocol.C
 	switch cmd.Type {
 	case protocol.CmdCreateConversation:
 		return s.createConversation(ctx, p, cmd, digest)
-	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant:
+	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard:
 		return s.inConversation(ctx, p, cmd, digest)
 	}
 	return reject(cmd, protocol.CodeInvalidCommand, fmt.Sprintf("unknown command type %q", cmd.Type)), nil
@@ -143,19 +146,29 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 	key := store.ReceiptKey{Sender: p.ID, ConversationID: cmd.ConversationID, CommandID: cmd.CommandID}
 	var rcp protocol.Receipt
 	err := s.store.Update(ctx, cmd.ConversationID, func(tx store.Tx) error {
-		if rec, ok := tx.Receipt(key); ok {
-			if rec.Digest == digest {
-				rcp = rec.Receipt
-				s.metrics.Count(ctx, s.metrics.CommandsReplayed, 1, attr(telemetry.KeyCommandType, commandKind(cmd.Type)))
-			} else {
-				rcp = conflictReceipt(cmd)
+		// Resolve current membership before reading any receipt. The membership
+		// decision and receipt share this transaction, so removal is ordered with
+		// both replay and new command admission.
+		joined := joinedMember(tx, p.ID)
+		rec, hasReceipt := tx.Receipt(key)
+		switch {
+		case joined:
+			if hasReceipt {
+				if rec.Digest == digest {
+					rcp = rec.Receipt
+					s.metrics.Count(ctx, s.metrics.CommandsReplayed, 1, attr(telemetry.KeyCommandType, commandKind(cmd.Type)))
+				} else {
+					rcp = conflictReceipt(cmd)
+				}
+				return nil
 			}
+		case hasReceipt && canRecoverReceipt(tx, p.ID, cmd, rec, digest):
+			// Preserve a lost response to the exact self-leave that produced the
+			// current leave projection. Other revoked receipts stay inaccessible.
+			rcp = rec.Receipt
+			s.metrics.Count(ctx, s.metrics.CommandsReplayed, 1, attr(telemetry.KeyCommandType, commandKind(cmd.Type)))
 			return nil
-		}
-		// A conversation the principal cannot see is reported as unknown.
-		// An invited member may answer the invitation, so for update_participant an
-		// invitation counts as a way in.
-		if m, ok := tx.Member(p.ID); !ok || (m.Membership != "join" && (m.Membership != "invite" || cmd.Type != protocol.CmdUpdateParticipant)) {
+		case hasReceipt || !canIssueCommand(tx, p.ID, cmd):
 			rcp = unknownConversation(cmd)
 			return nil
 		}
@@ -171,6 +184,8 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 			rcp, err = s.answerObligation(ctx, tx, p, cmd)
 		case protocol.CmdUpdateParticipant:
 			rcp, err = s.updateParticipant(ctx, tx, p, cmd)
+		case protocol.CmdMarkHeard:
+			rcp, err = s.markHeard(ctx, tx, p, cmd)
 		}
 		if err != nil {
 			return err
@@ -187,6 +202,59 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 		return commitFailure(cmd, err)
 	}
 	return rcp, nil
+}
+
+func joinedMember(r store.Reader, participantID string) bool {
+	m, ok := r.Member(participantID)
+	return ok && m.Membership == "join"
+}
+
+// canIssueCommand preserves the invited-member path for accepting or declining
+// an invitation. An invitation does not authorize receipt recovery.
+func canIssueCommand(r store.Reader, participantID string, cmd protocol.Command) bool {
+	m, ok := r.Member(participantID)
+	if !ok {
+		return false
+	}
+	if m.Membership == "join" {
+		return true
+	}
+	if m.Membership != "invite" || cmd.Type != protocol.CmdUpdateParticipant {
+		return false
+	}
+	var change protocol.UpdateParticipantContent
+	if json.Unmarshal(cmd.Content, &change) != nil || change.AgentID != "" ||
+		(change.Membership != "join" && change.Membership != "leave") {
+		return false
+	}
+	var target protocol.UpdateParticipantTarget
+	if len(cmd.Target) > 0 && json.Unmarshal(cmd.Target, &target) != nil {
+		return false
+	}
+	return target.ParticipantID == "" || target.ParticipantID == participantID
+}
+
+func canRecoverReceipt(r store.Reader, participantID string, cmd protocol.Command, rec store.ReceiptRecord, digest string) bool {
+	return joinedMember(r, participantID) || (rec.Digest == digest && selfLeaveReceipt(r, participantID, cmd.CommandID))
+}
+
+// selfLeaveReceipt is the narrow idempotency exception for a lost response to
+// a successful self-leave: the matching journal event must still be the current
+// membership projection and must have been produced by this exact command.
+func selfLeaveReceipt(r store.Reader, participantID, commandID string) bool {
+	m, ok := r.Member(participantID)
+	if !ok || m.Membership != "leave" {
+		return false
+	}
+	st, ok := r.Latest(protocol.TypeParticipant, participantID)
+	if !ok || st.Origin != participantID || st.CommandID != commandID {
+		return false
+	}
+	var content protocol.ParticipantContent
+	if err := json.Unmarshal(st.Event.Content, &content); err != nil || content.Membership != "leave" {
+		return false
+	}
+	return true
 }
 
 func (s *Server) createConversation(ctx context.Context, p Principal, cmd protocol.Command, digest string) (protocol.Receipt, *protocol.Error) {
@@ -313,6 +381,9 @@ func (s *Server) validateMessage(r store.Reader, in protocol.SubmitMessageConten
 		return bad(protocol.CodeInvalidCommand, "too many relations")
 	}
 	for _, rel := range in.Relations {
+		if rel.RelType == protocol.RelAnnotation {
+			return bad(protocol.CodeInvalidCommand, "the relation "+protocol.RelAnnotation+" is written by the server only")
+		}
 		if !r.HasEvent(rel.EventID) || rel.RelType == "" {
 			return bad(protocol.CodeInvalidCommand, "a relation must reference an earlier event of this conversation")
 		}

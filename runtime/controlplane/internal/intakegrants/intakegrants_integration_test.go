@@ -396,3 +396,78 @@ func TestASigningErrorIsNeverHiddenByAFailedAuditWrite(t *testing.T) {
 type signerFunc func()
 
 func (s signerFunc) Sign(any) (string, error) { s(); return "", errors.New("hsm said no") }
+
+// countingSigner counts the calls and signs with the ring.
+type countingSigner struct {
+	ring  *signingkeys.Ring
+	calls *atomic.Int32
+}
+
+func (s countingSigner) Sign(claims any) (string, error) {
+	s.calls.Add(1)
+	return s.ring.Sign(claims)
+}
+
+func (f *fixture) versionRows(accountID string) int64 {
+	return f.env.Count(`SELECT count(*) FROM secret_versions WHERE account_id = $1`, accountID)
+}
+
+// An issued grant records the version for the fleet in the same transaction (plan-secrets-3b.md D3, v5): one row of
+// secret_versions with the fleet, the environment, the reference and the version id of the signed grant.
+func TestAnIssuedGrantRecordsTheVersionForTheFleet(t *testing.T) {
+	f := newFixture(t, nil)
+	tok, err := f.svc.Issue(f.env.Ctx(), f.owner, f.request())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := f.env.Count(`SELECT count(*) FROM secret_versions WHERE account_id = $1 AND fleet_id = $2 AND environment = 'dev'
+		AND secret_ref = $3 AND version_id = $4`, f.acct.ID, f.fleet.ID, f.model.SecretRef, tok.Claims.VersionID); n != 1 {
+		t.Fatalf("%d grant records of the issued version, want 1", n)
+	}
+	if n := f.versionRows(f.acct.ID); n != 1 {
+		t.Errorf("%d grant records in the account, want 1", n)
+	}
+}
+
+// When the record cannot be written there is no grant: the transaction rolls back (no audit entry), the signer is never
+// called, and no token comes back.
+func TestAFailedRecordIssuesNoGrantAndNeverSigns(t *testing.T) {
+	calls := &atomic.Int32{}
+	ring := newRing(t)
+	f := newFixture(t, countingSigner{ring: ring, calls: calls})
+	f.env.Exec(`ALTER TABLE secret_versions ADD CONSTRAINT refuse_every_record CHECK (false) NOT VALID`)
+	tok, err := f.svc.Issue(f.env.Ctx(), f.owner, f.request())
+	if err == nil || tok.Value != "" {
+		t.Fatalf("Issue = %v with a token %v, want an error and none", err, tok.Value != "")
+	}
+	if calls.Load() != 0 {
+		t.Errorf("the signer was called %d times after a failed record", calls.Load())
+	}
+	if f.auditRows(f.acct.ID) != 0 || f.versionRows(f.acct.ID) != 0 {
+		t.Errorf("audit %d, records %d after a failed record, want 0 and 0", f.auditRows(f.acct.ID), f.versionRows(f.acct.ID))
+	}
+}
+
+// A refused request records nothing: a check that fails before the id, and a fleet of another account.
+func TestARefusedRequestRecordsNoVersion(t *testing.T) {
+	f := newFixture(t, nil)
+	foreign := f.request()
+	foreign.FleetID = f.otherFleet.ID
+	noEnv := f.request()
+	noEnv.Environment = "qa"
+	for name, c := range map[string]struct {
+		actor core.Actor
+		req   intakegrants.Request
+	}{
+		"a fleet of another account": {f.owner, foreign},
+		"a reporter":                 {f.reporter, f.request()},
+		"an unknown environment":     {f.owner, noEnv},
+	} {
+		if _, err := f.svc.Issue(f.env.Ctx(), c.actor, c.req); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if n := f.versionRows(f.acct.ID) + f.versionRows(f.other.ID); n != 0 {
+		t.Errorf("%d grant records after refused requests, want 0", n)
+	}
+}

@@ -1,0 +1,80 @@
+# Console tour: prepared screenshots and two text panels, no running service.
+# box is x, y, width, height in pixels of the 1360 x 820 image. kind is shot (default), file or chat.
+# Label on the chat illustration (the chat is made up).
+illustration: "イメージ"
+width: 1360
+height: 820
+steps:
+  - image: /images/create-agent/2-new-project.png
+    title: "プロジェクトから始める"
+    text: "プロジェクトには、エージェントと、それを作る人たちがまとまります。このあと作るものはすべて、選択中のプロジェクトに属します。"
+    box: [425, 286, 510, 248]
+  - image: /images/create-agent/3a-models.png
+    title: "モデルを追加する"
+    text: "モデルは、どの AI モデルを、どのプロバイダー経由で呼び出すかを表します。認証情報は別に設定するので、ファイルに残ることはありません。"
+    box: [536, 272, 800, 84]
+  - image: /images/create-agent/3-prompt.png
+    title: "プロンプトを追加する"
+    text: "プロンプトには、エージェントが最初に受け取る指示を書きます。バージョン管理され、複数のエージェントで共有できます。"
+    box: [536, 226, 800, 50]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "5つのステップのウィザード"
+    text: "ID、モデル、プロンプト、スキル、確認の順です。保存する前なら、どのステップにも戻れます。"
+    box: [385, 145, 475, 38]
+  - image: /images/create-agent/4-agent-identity.png
+    title: "エージェントに名前を付ける"
+    text: "小文字、数字、ハイフンが使えます。スコープによって見える人が決まり、チームのエージェントはワークスペース全体から見えます。"
+    box: [393, 308, 830, 62]
+  - image: /images/create-agent/5-agent-review.png
+    title: "確認してから保存する"
+    text: "保存するまでは何も作られません。保存すると、エージェントが最初のリリースとともに作成されます。"
+    box: [393, 308, 500, 205]
+  - image: /images/create-agent/6-agent-created.png
+    title: "エージェントはプロンプトのバージョンを指す"
+    text: "プロンプトはバージョンとともに読み取り専用で表示されます。あとでプロンプトを編集しても、このエージェントが知らないうちに変わることはありません。"
+    box: [561, 321, 750, 196]
+  - image: /images/create-agent/7-releases.png
+    title: "リリースは固定されたコピー"
+    text: "リリース v1 は公開済みで、ダイジェストを持ちます。作業中の下書きは編集でき、保存した変更はすべて下書きに対して記録されます。"
+    box: [536, 362, 800, 70]
+  - kind: file
+    title: "同じエージェントをファイルで"
+    text: "ここまでの内容は、記述として書き、1つのコマンドで適用することもできます。2回適用しても何も変わらないので、ファイルを Git で管理できます。"
+    code: |
+      apiVersion: robotelos.io/v1
+      kind: Agent
+      metadata:
+        name: support-triage
+      spec:
+        model: <model id>
+        prompt: <prompt version id>
+        maxSteps: 20
+    command: "robotelos apply -f support-triage.yaml"
+  - kind: chat
+    title: "または Claude に頼む"
+    text: "Robotelos の MCP サーバーにつなげば、Claude が日常の言葉で同じことをしてくれます。この会話はイメージです。実際の応答は環境によって変わります。"
+    # role picks the CSS class (you or claude) and is not translated; who is the visible name.
+    messages:
+      - { role: you, who: "あなた", text: "チーム向けのサポートエージェント support-triage を作って。デフォルトのモデルと、support というプロンプトを使って、20ステップまでに制限してください。" }
+      - { role: claude, who: "Claude", text: "できました。support-triage の下書きを作成し、デフォルトのモデルと support プロンプトを使い、20ステップまでに制限しています。まだ何も動いていません。dev で試せるテスト用のバージョンを作りましょうか?" }
+      - { role: you, who: "あなた", text: "お願いします。それと、下書きで何が変わったかも見せてください。" }
+  - image: /images/create-agent/8-deploy-dev.png
+    title: "デプロイは、適用するファイル"
+    text: "ロールアウトを適用するまで、dev では何も動きません。コンソールにコマンドが表示されるので、コンソールとコマンドラインの内容は一致したままです。"
+    box: [313, 308, 990, 50]
+  - kind: file
+    title: "ロールアウトは、エージェント、場所、リリースを指定する"
+    text: "このファイルは、dev でエージェントのリリース1を動かすことを表します。本番も同じ方法で変更しますが、証跡と承認を待ってからになります。"
+    code: |
+      apiVersion: robotelos.io/v1
+      kind: AgentRollout
+      metadata:
+        agent: support-triage
+        environment: dev
+      spec:
+        version: 1
+    command: "robotelos apply -f rollout-dev.yaml"
+  - image: /images/create-agent/9-deployed-dev.png
+    title: "ロールアウト後: 動いていて、正常"
+    text: "デプロイボードに、dev のリリース v1 がフリート上で同期済み、正常と表示されます。本番は、プロモーションするまで未デプロイのままです。"
+    box: [561, 645, 215, 80]

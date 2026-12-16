@@ -34,11 +34,11 @@ import (
 
 // wantHTTPRules is the number of HTTP rules of package robotelos.controlplane.v1 (the 5 of fleet.v1 belong to the
 // fleetsync gateway).
-const wantHTTPRules = 149
+const wantHTTPRules = 152
 
 // wantServices is the number of services the fixture registers. A service added without a stub and a handler
 // registration below fails TestTheRESTRouteTableHasEveryHTTPRule.
-const wantServices = 23
+const wantServices = 24
 
 // maxFuzzBody is the largest body the fuzz sends. The behaviour of a large body is a separate matter: the REST
 // path has no http.MaxBytesReader.
@@ -122,6 +122,7 @@ func registerStubServices(s grpc.ServiceRegistrar) {
 	controlplanev1.RegisterUsageAdminServer(s, controlplanev1.UnimplementedUsageAdminServer{})
 	controlplanev1.RegisterPlanAdminServer(s, controlplanev1.UnimplementedPlanAdminServer{})
 	controlplanev1.RegisterBillingServer(s, controlplanev1.UnimplementedBillingServer{})
+	controlplanev1.RegisterSecretsServer(s, controlplanev1.UnimplementedSecretsServer{})
 }
 
 func registerGatewayHandlers(tb testing.TB, mux *runtime.ServeMux, conn *grpc.ClientConn) {
@@ -151,6 +152,7 @@ func registerGatewayHandlers(tb testing.TB, mux *runtime.ServeMux, conn *grpc.Cl
 		"UsageAdmin":    controlplanev1.RegisterUsageAdminHandler,
 		"PlanAdmin":     controlplanev1.RegisterPlanAdminHandler,
 		"Billing":       controlplanev1.RegisterBillingHandler,
+		"Secrets":       controlplanev1.RegisterSecretsHandler,
 	} {
 		if err := register(ctx, mux, conn); err != nil {
 			tb.Fatalf("register the %s gateway handler: %v", name, err)

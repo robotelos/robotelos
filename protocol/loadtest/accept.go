@@ -25,8 +25,23 @@ type StoredRun struct {
 	Record RunRecord
 }
 
-// BaselineID names one baseline file.
-type BaselineID struct{ Environment, Suite, Case string }
+// BaselineID names one baseline file. An empty Agent is the mock, as "mock" is; AcceptBaselines
+// names it.
+type BaselineID struct{ Environment, Suite, Case, Agent string }
+
+// segments are the parts of the path of the baseline below <dir>/baselines: the agent is a
+// directory of its own when it is not the mock, so that the files of the mock keep their place.
+func (id BaselineID) segments() []string {
+	if agent := AgentOrMock(id.Agent); agent != MockAgent {
+		return []string{id.Environment, id.Suite, agent, id.Case + ".json"}
+	}
+	return []string{id.Environment, id.Suite, id.Case + ".json"}
+}
+
+// name is the path of the baseline below <dir>/baselines without its extension, for a message.
+func (id BaselineID) name() string {
+	return strings.TrimSuffix(strings.Join(id.segments(), "/"), ".json")
+}
 
 // ReadRecord reads a run.json. The schema is checked before anything else is read.
 func ReadRecord(path string) (StoredRun, error) {
@@ -72,7 +87,9 @@ func AcceptBaselines(runs []StoredRun, set QuerySet) (map[BaselineID]Baseline, e
 		}
 		runIDs[r.RunID] = run.Path
 		env, ok := BaselineKey(r.Target)
-		id := BaselineID{Environment: env, Suite: r.Suite, Case: r.BaselineCase()}
+		// The agent is part of the id: runs of two agents are two groups, and the baseline of one
+		// is never filed over that of the other.
+		id := BaselineID{Environment: env, Suite: r.Suite, Case: r.BaselineCase(), Agent: agentOf(r.Load)}
 		switch {
 		case !ok:
 			refuse(run.Path, "no environment to file the baseline under (expected %q, stated %q)", r.Target.ExpectedEnvironment, r.Target.StatedEnvironment)
@@ -80,6 +97,8 @@ func AcceptBaselines(runs []StoredRun, set QuerySet) (map[BaselineID]Baseline, e
 			refuse(run.Path, "the suite %q cannot be a path segment", id.Suite)
 		case !ValidEnvironmentName(id.Case):
 			refuse(run.Path, "the case %q cannot be a path segment", id.Case)
+		case !ValidAgentName(id.Agent):
+			refuse(run.Path, "the agent %q cannot be a path segment", id.Agent)
 		default:
 			groups[id] = append(groups[id], run)
 		}
@@ -96,8 +115,8 @@ func AcceptBaselines(runs []StoredRun, set QuerySet) (map[BaselineID]Baseline, e
 			for _, run := range group {
 				paths = append(paths, run.Path)
 			}
-			refused = append(refused, fmt.Errorf("%s/%s/%s has %d runs, %d are needed: %s",
-				id.Environment, id.Suite, id.Case, len(group), minBaselineRuns, strings.Join(paths, ", ")))
+			refused = append(refused, fmt.Errorf("%s has %d runs, %d are needed: %s",
+				id.name(), len(group), minBaselineRuns, strings.Join(paths, ", ")))
 		}
 		for _, run := range group[1:] {
 			if !sameLoad(run.Record.Load, first.Record.Load) {
@@ -227,14 +246,18 @@ func baselineOf(env string, group []StoredRun, set QuerySet) Baseline {
 	return b
 }
 
-// baselinePath is <dir>/baselines/<env>/<suite>/<case>.json.
+// baselinePath is <dir>/baselines/<env>/<suite>/<case>.json for the mock and
+// <dir>/baselines/<env>/<suite>/<agent>/<case>.json for another agent.
 func baselinePath(dir string, id BaselineID) (string, error) {
 	for _, part := range []string{id.Environment, id.Suite, id.Case} {
 		if !ValidEnvironmentName(part) {
 			return "", errors.New("the environment, suite and case must each be one path segment")
 		}
 	}
-	return filepath.Join(dir, "baselines", id.Environment, id.Suite, id.Case+".json"), nil
+	if !ValidAgentName(AgentOrMock(id.Agent)) {
+		return "", fmt.Errorf("the agent %q cannot be a path segment", id.Agent)
+	}
+	return filepath.Join(append([]string{dir, "baselines"}, id.segments()...)...), nil
 }
 
 // WriteBaselines writes the baselines below dir, over those there may be, and returns the
@@ -248,6 +271,10 @@ func WriteBaselines(dir string, baselines map[BaselineID]Baseline) ([]string, er
 		path, err := baselinePath(dir, id)
 		if err != nil {
 			return nil, fmt.Errorf("write baseline: %w", err)
+		}
+		// The mock named and the mock left out are one file.
+		if slices.Contains(paths, path) {
+			return nil, fmt.Errorf("write baseline: two baselines are for %s", path)
 		}
 		paths = append(paths, path)
 	}
@@ -289,7 +316,7 @@ func checkCase(dir string, ids []BaselineID) error {
 	named := map[string]string{} // the path in lower case to the path as named
 	for _, id := range ids {
 		path := filepath.Join(dir, "baselines")
-		for _, part := range []string{id.Environment, id.Suite, id.Case + ".json"} {
+		for _, part := range id.segments() {
 			parent := path
 			path = filepath.Join(parent, part)
 			folded := strings.ToLower(path)
@@ -340,6 +367,7 @@ func writeTemp(path string, b Baseline) (string, error) {
 
 func sortedIDs[V any](m map[BaselineID]V) []BaselineID {
 	return slices.SortedFunc(maps.Keys(m), func(a, b BaselineID) int {
-		return cmp.Or(strings.Compare(a.Environment, b.Environment), strings.Compare(a.Suite, b.Suite), strings.Compare(a.Case, b.Case))
+		return cmp.Or(strings.Compare(a.Environment, b.Environment), strings.Compare(a.Suite, b.Suite),
+			strings.Compare(a.Case, b.Case), strings.Compare(a.Agent, b.Agent))
 	})
 }

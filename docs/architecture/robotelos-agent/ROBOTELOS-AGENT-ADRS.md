@@ -41,7 +41,7 @@ Related project ADRs that the agent platform rests on: 0001 (Runtime, Harness, h
 | ADR-MA-003 | Agent strategy is a typed AgentSpec choice with a Goal/Task default | Recommended; owner confirmation required | Accepted and superseded. The strategies are now also declared separate and comparable (owner decision O2) | ADR 0020 |
 | ADR-MA-004 | Release-scoped typed capability catalog in PostgreSQL | Recommended; owner confirmation required | Accepted in direction (study decision 1) and superseded. No stored graph; a list of ids first; `goal_task` only | ADR 0019 |
 | ADR-MA-005 | Genkit manual tool requests; compare ADK before framework adoption | Genkit accepted by ADR 0009; manual requests recommended | The model-call decision is carried. The storage decision of 2026-11-22 is replaced by the answers of 2026-11-25. The ADK comparison is closed: no ADK | ADR 0021 (loop and model step); ADR 0024 (storage) |
-| ADR-MA-006 | MCoP is canonical, A2UI is a projection, WebRTC is audio transport | Recommended direction; owner confirmation required | Unchanged and still unconfirmed. No numbered ADR | OPEN (owner); the text in section 4 |
+| ADR-MA-006 | RoboCoP is canonical, A2UI is a projection, WebRTC is audio transport | Recommended direction; owner confirmation required | Unchanged and still unconfirmed. No numbered ADR | OPEN (owner); the text in section 4 |
 | ADR-MA-007 | B1 request receipt precedes lightweight deployment status | Accepted work ordering | Executed; a record, not a standing decision. No numbered ADR | The progress ledger |
 | ADR-MA-008 | Goal revisions preserve prior effects | Accepted product invariant | Carried unchanged | ADR 0030, decision 3 |
 | ADR-MA-009 | Delegated Broker identity after reconnect or revocation | Approved 2026-11-22 (design first) | Carried. The `forwardUserToken` path for customer MCP servers is split off and still open; its round-one behaviour (`needs_live_session`) differs from proposal point 2 of the original and is recorded there | ADR 0029 (decided and built); ADR 0025 (Proposed) |
@@ -135,10 +135,10 @@ The decision text below is the original wording. For ADR-MA-001 to 005 and 008 t
 - **Carried by:** [ADR 0021](../../adr/0021-in-process-step-executor-and-the-harness-message-set.md) for the decision (one model step with returned tool requests, no framework loop, no ADK).
 - **Storage paragraph superseded by:** [ADR 0024](../../adr/0024-react-on-the-operation-ledger.md), which lists what changed (the answers of 2026-11-25 replace the decision of 2026-11-22; consolidation default A-Q6).
 
-### ADR-MA-006: MCoP is canonical, A2UI is a projection, WebRTC is audio transport
+### ADR-MA-006: RoboCoP is canonical, A2UI is a projection, WebRTC is audio transport
 
 - **Status when written:** Recommended direction based on approved plan correction; owner confirmation required if not already covered elsewhere.
-- **Decision:** Use MCoP for canonical conversation commands, events, receipts, ordering, and resume. Project committed surfaces to A2UI. Use WebRTC for audio transport while routing accepted content and actions through the same conversation authority.
+- **Decision:** Use RoboCoP for canonical conversation commands, events, receipts, ordering, and resume. Project committed surfaces to A2UI. Use WebRTC for audio transport while routing accepted content and actions through the same conversation authority.
 - **Alternatives:** AG-UI as canonical state; independent voice conversation store; UI widget state as business state.
 - **Rationale:** One durable interaction model enables text/voice convergence and reliable replay. A2UI describes UI surfaces, not execution authority.
 - **Consequences:** Adapters must preserve identity, authorization, and uncertainty; audio transport cannot grant approval.

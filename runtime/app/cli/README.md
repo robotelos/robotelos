@@ -5,7 +5,7 @@ Long options use two dashes, such as `--context`. Use `robotelos completion <she
 
 Use `robotelos --version` for a one-line build summary, or `robotelos version [-o text|json]` for the version, commit, tree state, build date, Go version and platform. Neither needs a context, a login or a network.
 
-The operator's command line tool. Build it with `go build -o robotelos ./runtime/cmd/robotelos`, or run it with `go run ./runtime/cmd/robotelos`.
+The operator's command line tool. Build it with `go build -o robotelos ./cmd/robotelos`, or run it with `go run ./cmd/robotelos`.
 
 ## Instances (`context`)
 
@@ -24,7 +24,7 @@ robotelos context delete prod
 - Tokens are never stored in the file. `--token-file` names a file that holds the token, and `--token-env` names an environment variable. The token is read each time it is needed.
 - A context is chosen in this order: `--context NAME` (before or after the command), then `ROBOTELOS_CONTEXT`, then `current-context`. An unknown name is an error. The CLI never falls back to the current context, because that would send a command to the wrong instance.
 
-Commands that talk to an instance use the resolved context. `db rotate-epoch` is different: it works on the database named by `ROBOTELOS_DATABASE_URL`, not on a context.
+Commands that talk to an instance use the resolved context.
 
 ## Signing in (`login`, `logout`)
 
@@ -68,11 +68,11 @@ robotelos invitation accept <token>
 
 ## Database migrations
 
-The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repair`, `new`, `roles`) from the server archive; it embeds the engine, control and data chains. `ROBOTELOS_DATABASE_URL` is read from the environment. The rules are in [db/README.md](../../../db/README.md). `robotelos db rotate-epoch` stays until it moves into the control-plane binary.
+The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repair`, `new`, `roles`) from the server archive; it embeds the engine, control and data chains. `ROBOTELOS_DATABASE_URL` is read from the environment. The rules are in [db/README.md](../../../db/README.md). The control epoch is rotated after a restore by `robotelos-control-plane rotate-epoch --yes`, a command of the control-plane binary that reads `ROBOTELOS_CONTROL_DATABASE_URL`; the CLI links no control-plane code.
 
 ## Local stack (`dev`)
 
-`robotelos dev` runs a complete Robotelos instance on this machine, for testing. It needs Docker for PostgreSQL (or `--database-url`) and the released `robotelos-data-plane` and `robotelos-migrate`, found next to `robotelos` or on `PATH`; a binary whose `--version` differs from the CLI is refused. The CLI links no server code.
+`robotelos dev` runs a complete Robotelos instance on this machine, for testing. It needs Docker for PostgreSQL (or an existing PostgreSQL, given by `--database-url-file` or `ROBOTELOS_DEV_DATABASE_URL`) and the released `robotelos-data-plane` and `robotelos-migrate`, found next to `robotelos` or on `PATH`; a binary whose `--version` differs from the CLI is refused. The CLI links no server code.
 
 ```bash
 robotelos dev up        # PostgreSQL in Docker, robotelos-migrate, robotelos-data-plane (Ctrl-C stops it)
@@ -94,10 +94,10 @@ Secrets are generated on the first run and kept in `~/.robotelos/dev/state.json`
 Try it with a client that accepts the token:
 
 ```bash
-robotelos-chat --transport sse --url http://127.0.0.1:8787 --token "$(cat ~/.robotelos/dev/token)"
+robotelos-chat --transport sse --url http://127.0.0.1:8787
 ```
 
-Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`, `--database-url` (or `--database-url-file`, or `ROBOTELOS_DEV_DATABASE_URL`, never `ROBOTELOS_DATABASE_URL`; the flag value is visible in process lists), and (devtools build only, with `ROBOTELOS_GATEWAY_AGENT=goal`) `--sandbox`. If the volume was created with another superuser password, run `robotelos dev down --volumes` and start again.
+Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`, `--database-url-file FILE` (a file holding the owner URL of an existing PostgreSQL; or set `ROBOTELOS_DEV_DATABASE_URL`, the file takes precedence; `ROBOTELOS_DATABASE_URL` is never used), and (devtools build only, with `ROBOTELOS_GATEWAY_AGENT=goal`) `--sandbox`. If the volume was created with another superuser password, run `robotelos dev down --volumes` and start again. The former `--database-url URL` flag is removed, because its value was visible in process lists and shell history: every `dev` command refuses it with exit status 2 and starts nothing.
 
 ## Checks, scripting and dry runs
 

@@ -38,10 +38,16 @@ func NewWindow(start time.Time, measured, export time.Duration) Window {
 	}
 }
 
-// ReadBaseline reads <dir>/baselines/<env>/<suite>/<case>.json. Without the file there is no
-// baseline and no error. Every part must be usable as one path segment.
+// ReadBaseline reads the baseline of the mock agent, <dir>/baselines/<env>/<suite>/<case>.json.
 func ReadBaseline(dir, env, suite, caseName string) (*Baseline, error) {
-	path, err := baselinePath(dir, BaselineID{Environment: env, Suite: suite, Case: caseName})
+	return ReadBaselineOf(dir, BaselineID{Environment: env, Suite: suite, Case: caseName, Agent: MockAgent})
+}
+
+// ReadBaselineOf reads the baseline of id, <dir>/baselines/<env>/<suite>[/<agent>]/<case>.json
+// with the agent segment for an agent other than the mock. Without the file there is no baseline
+// and no error. Every part must be usable as one path segment.
+func ReadBaselineOf(dir string, id BaselineID) (*Baseline, error) {
+	path, err := baselinePath(dir, id)
 	if err != nil {
 		return nil, fmt.Errorf("read baseline: %w", err)
 	}

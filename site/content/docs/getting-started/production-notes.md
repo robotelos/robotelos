@@ -51,7 +51,7 @@ The Quickstart gets an instance running on your machine. Before other people dep
 | Agent Substrate hosting | Not verified on a live cluster |
 | Serving released versions from the gateway | Planned |
 
-The full list is in [What you can do today](/docs/overview/status/) and the [Roadmap](/docs/project/roadmap/).
+The full list is in [What you can do today](/docs/overview/status/).
 
 ## Next steps
 

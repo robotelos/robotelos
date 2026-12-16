@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 多个页面共用的界面文案（简体中文）：导航、首页跳转栏、步骤栏、404 页面、
+# 文档页面辅助项，以及 home-scroll.js 写入页面的文本。
+# 花括号中的词是占位符，必须保留。
+
+common:
+  github: "GitHub"
+  github_aria: "Robotelos 的 GitHub 仓库"
+
+jump:
+  aria: "本页内容"
+  label: "本页内容"
+  links:
+    - { anchor: "why-robotelos", label: "为什么选择 Robotelos？" }
+    - { anchor: "how-it-thinks", label: "它如何思考" }
+    - { anchor: "platform", label: "平台" }
+    - { anchor: "demo", label: "演示" }
+    - { anchor: "developers-home", label: "开发者" }
+
+steps:
+  learn_more: "了解更多"
+  learn_more_about: "关于{verb}"
+
+maturity_table:
+  capability: "能力"
+  status: "状态"
+  meaning: "目前的含义"
+
+docs:
+  status_link: "目前可用的功能"
+  ai:
+    aria: "向 AI 询问本页内容"
+    label: "询问本页内容"
+    prompt: "我正在查看 {url}\n\n请解释这个页面，并回答我关于它的任何问题。"
+    chatgpt: "ChatGPT"
+    claude: "Claude"
+    chatgpt_aria: "向 ChatGPT 询问本页内容"
+    claude_aria: "向 Claude 询问本页内容"
+
+not_found:
+  eyebrow: "404 · 页面未找到"
+  title: "这个页面不存在。"
+  lead: "链接可能已过期，或页面已被移动。请从下面任一入口重新开始。"
+  home: "首页"
+  docs: "文档"
+  report: "报告失效链接"
+
+# 以 JSON 形式写入首页，供 assets/js/home-scroll.js 使用。脚本自带英文回退文本。
+js:
+  previous: "上一个"
+  next: "下一个"
+  play: "播放"
+  pause: "暂停"
+  replay: "重播"
+  playback: "{label}回放"
+  platform: "平台"
+  three_layers: "三个层次"
+  step: "第 {n} 步"
+  layer: "第 {n} 层"

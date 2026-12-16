@@ -3,10 +3,10 @@ SPDX-License-Identifier: Apache-2.0
 
 Role specific Robotelos Gopher art for every site page. */ -}}
 {{- $pose := .pose | default "default" -}}
-{{- $asset := index site.Data.gopher_assets $pose -}}
+{{- $asset := index (partial "site-data.html" "gopher_assets") $pose -}}
 {{- if not $asset }}{{ errorf "robotelos-gopher.html: unknown pose %q" $pose }}{{ end -}}
 {{- $class := .class | default "gopher--robot" -}}
-{{- $alt := index site.Data.gopher_alt $pose -}}
+{{- $alt := index (partial "site-data.html" "gopher_alt") $pose -}}
 {{- if isset . "alt" }}{{ $alt = .alt }}{{ end -}}
 <img class="gopher robotelos-gopher {{ $class }}"
   src="{{ printf "images/robotelos-gopher/%s-1x.png" $asset | relURL }}"

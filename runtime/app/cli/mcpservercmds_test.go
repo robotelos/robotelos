@@ -173,7 +173,10 @@ func (f *fakeMcpServers) UnarchiveMcpServer(_ context.Context, r *controlplanev1
 	return storedMcpServer(r.GetServerId()), nil
 }
 
-func (f *fakeMcpServers) DeleteMcpServer(_ context.Context, r *controlplanev1.DeleteMcpServerRequest) (*emptypb.Empty, error) {
+func (f *fakeMcpServers) DeleteMcpServer(ctx context.Context, r *controlplanev1.DeleteMcpServerRequest) (*emptypb.Empty, error) {
+	if f.hook != nil {
+		return f.hook.DeleteMcpServer(ctx, r)
+	}
 	f.record("DeleteMcpServer:" + r.GetAccountId() + "/" + r.GetServerId())
 	f.change(nil, r.ExpectedVersion, r.GetForce())
 	return &emptypb.Empty{}, nil
@@ -226,7 +229,7 @@ func TestTheMcpServerCommandsAreTheOnesTheRegistryNames(t *testing.T) {
 	want := map[string]string{
 		"McpServers/ListMcpServers": "mcp-server list", "McpServers/GetMcpServer": "mcp-server show", "McpServers/CreateMcpServer": "apply McpServer",
 		"McpServers/UpdateMcpServer": "mcp-server update", "McpServers/ArchiveMcpServer": "mcp-server archive", "McpServers/UnarchiveMcpServer": "mcp-server unarchive",
-		"McpServers/DeleteMcpServer": "mcp-server delete", "McpServers/SyncMcpServerTools": "mcp-server sync-tools", "McpServers/CheckMcpServerHealth": "mcp-server check-health",
+		"McpServers/DeleteMcpServer": "delete mcp-server", "McpServers/SyncMcpServerTools": "mcp-server sync-tools", "McpServers/CheckMcpServerHealth": "mcp-server check-health",
 		"McpServers/ListMcpTools": "mcp-tool list", "McpServers/GetMcpTool": "mcp-tool show", "McpServers/CallMcpTool": "mcp-tool call",
 		"McpServers/ListMcpBindings": "mcp-server binding list", "McpServers/GetMcpBinding": "mcp-server binding show",
 		"McpServers/CreateMcpBinding": "mcp-server binding create", "McpServers/UpdateMcpBinding": "mcp-server binding update",
@@ -249,7 +252,6 @@ func TestEveryMcpServerCommandCallsItsOwnRPC(t *testing.T) {
 		"GetMcpServer":                   {[]string{"mcp-server", "show", "a1", "s1"}, "GetMcpServer:a1/s1"},
 		"ArchiveMcpServer":               {[]string{"mcp-server", "archive", "a1", "s1", "--expected-version", "2"}, "ArchiveMcpServer:a1/s1"},
 		"UnarchiveMcpServer":             {[]string{"mcp-server", "unarchive", "a1", "s1", "--force"}, "UnarchiveMcpServer:a1/s1"},
-		"DeleteMcpServer":                {[]string{"mcp-server", "delete", "a1", "s1", "--yes", "--force"}, "DeleteMcpServer:a1/s1"},
 		"SyncMcpServerTools":             {[]string{"mcp-server", "sync-tools", "a1", "s1", "--environment", "stg"}, "SyncMcpServerTools:a1/s1/stg"},
 		"CheckMcpServerHealth":           {[]string{"mcp-server", "check-health", "a1", "s1"}, "CheckMcpServerHealth:a1/s1/"},
 		"ListMcpBindings":                {[]string{"mcp-server", "binding", "list", "a1", "s1"}, "ListMcpBindings:a1/s1"},
@@ -283,11 +285,8 @@ func TestEveryMcpServerCommandCallsItsOwnRPC(t *testing.T) {
 
 func TestAMcpServerChangeNamesTheVersionItReadTheOneGivenOrForces(t *testing.T) {
 	e := newCLIEnv(t)
-	for _, verb := range []string{"archive", "unarchive", "delete"} {
+	for _, verb := range []string{"archive", "unarchive"} {
 		base := []string{"mcp-server", verb, "a1", "s1"}
-		if verb == "delete" {
-			base = append(base, "--yes")
-		}
 		for name, c := range map[string]struct {
 			extra  []string
 			expect int32
@@ -362,7 +361,6 @@ func TestMcpServerUsageErrorsReachNoRPC(t *testing.T) {
 	e := newCLIEnv(t)
 	e.mcp.reset()
 	for _, args := range [][]string{
-		{"mcp-server", "delete", "a1", "s1"},
 		{"mcp-server", "list"},
 		{"mcp-server", "show", "a1"},
 		{"mcp-server", "binding", "create", "a1", "s1", "--url", "https://x.test"},

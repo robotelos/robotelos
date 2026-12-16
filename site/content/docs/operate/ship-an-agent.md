@@ -49,12 +49,12 @@ kind: Agent
 metadata:
   name: support
 spec:
-  model: <model version id>
-  prompt: <prompt version id>
+  model: main
+  prompt: support-prompt
   maxSteps: 20
 ```
 
-The model, prompt, tools and skills are referred to by their own version ids, so an agent always points at exact, unchanging parts.
+`model` and `prompt` are names. `apply` resolves each to the id of the current version and stores that id, so an agent always points at exact, unchanging parts; write a version id instead to pin one yourself.
 
 ```bash
 robotelos apply -f support.yaml
@@ -141,6 +141,24 @@ metadata:
   environment: dev
   generation: 3      # refused if the rollout has moved on since you read it
 ```
+
+### Pin a binding version
+
+A deployment pins the binding version of every MCP server the version uses: the address and credential that apply at the moment the release starts to serve. A later change to a binding does not reach a running environment by itself. To roll it out to the release that already serves, name the binding version under `spec.connections`:
+
+```yaml
+spec:
+  version: 1
+  connections:
+  - server: docs            # the MCP server's name
+    bindingVersion: 2       # the binding version to pin; an older one rolls a binding back
+    scope: default          # default (all environments) or environment: the binding that applies here
+```
+
+- A version that differs from what the environment runs makes one new generation of the same release (the digest stays). Servers you do not name keep their pins. Naming what already runs, or leaving `connections` out, writes nothing.
+- It runs at once: with a canary or a blue/green strategy, or while a candidate runs, it is refused.
+- Only `dev` and `stg` accept a binding change. Production is gated and refuses connections that differ from what it runs, because approving a binding change there is not built yet.
+- Apply it with the CLI (`robotelos apply -f`); the console shows the pinned connections read-only. MCP has no rollout apply, so an assistant cannot change them.
 
 ## 4. Record what you checked
 

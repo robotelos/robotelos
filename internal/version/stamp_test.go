@@ -15,14 +15,17 @@ import (
 
 const stampCommit = "0123456789abcdef0123456789abcdef01234567"
 
-// TestLinkerStampReachesEveryBinary builds the real cmd/* binaries with -X flags and reads the values
-// back. A typo in the package path of a -X flag is ignored silently by the linker, and a main in a
-// temporary directory could not import internal packages, so only the real binaries prove the path.
-// It also proves that --version needs no configuration (the environment is minimal).
-func TestLinkerStampReachesEveryBinary(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds binaries")
-	}
+// stampTarget is one binary for buildAndCheckStamp. tags is passed to go build -tags when not empty.
+type stampTarget struct {
+	name string
+	pkg  string
+	tags string
+}
+
+// buildAndCheckStamp builds target with the -X stamps, checks its exact --version line under a
+// minimal environment, and returns the path of the binary.
+func buildAndCheckStamp(t *testing.T, target stampTarget) string {
+	t.Helper()
 	const pkg = "github.com/robotelos/robotelos/internal/version."
 	ldflags := strings.Join([]string{
 		"-X " + pkg + "Version=9.9.9-test",
@@ -30,6 +33,42 @@ func TestLinkerStampReachesEveryBinary(t *testing.T) {
 		"-X " + pkg + "TreeState=dirty",
 		"-X " + pkg + "Date=2026-01-02T03:04:05Z",
 	}, " ")
+	bin := filepath.Join(t.TempDir(), target.name)
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	args := []string{"build", "-buildvcs=false"}
+	if target.tags != "" {
+		args = append(args, "-tags", target.tags)
+	}
+	args = append(args, "-ldflags", ldflags, "-o", bin, target.pkg)
+	build := exec.CommandContext(t.Context(), "go", args...)
+	build.Dir = filepath.Join("..", "..")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	run := exec.CommandContext(t.Context(), bin, "--version")
+	run.Env = minimalEnv()
+	out, err := run.CombinedOutput()
+	if err != nil {
+		t.Fatalf("--version: %v\n%s", err, out)
+	}
+	want := target.name + " 9.9.9-test (commit 0123456, dirty, built 2026-01-02T03:04:05Z, " + runtime.Version() + ")\n"
+	if string(out) != want {
+		t.Fatalf("--version output %q, want %q", out, want)
+	}
+	return bin
+}
+
+// TestLinkerStampReachesEveryBinary builds the real cmd/* binaries with -X flags and reads the values
+// back. A typo in the package path of a -X flag is ignored silently by the linker, and a main in a
+// temporary directory could not import internal packages, so only the real binaries prove the path.
+// It also proves that --version needs no configuration (the environment is minimal).
+// voice-gateway needs the voice_native tag and native libraries: TestVoiceGatewayStamp covers it.
+func TestLinkerStampReachesEveryBinary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds binaries")
+	}
 	packages := map[string]string{
 		"robotelos":               "./cmd/robotelos",
 		"robotelos-control-plane": "./cmd/robotelos-control-plane",
@@ -37,35 +76,17 @@ func TestLinkerStampReachesEveryBinary(t *testing.T) {
 		"robotelos-fleet-agent":   "./cmd/robotelos-fleet-agent",
 		"robotelos-operator":      "./cmd/robotelos-operator",
 		"robotelos-mcp-server":    "./cmd/robotelos-mcp-server",
-		"robotelos-migrate":       "./runtime/cmd/migrate",
+		"robotelos-migrate":       "./cmd/robotelos-migrate",
 	}
 	for name, pkgPath := range packages {
 		t.Run(name, func(t *testing.T) {
-			bin := filepath.Join(t.TempDir(), name)
-			if runtime.GOOS == "windows" {
-				bin += ".exe"
-			}
-			build := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-ldflags", ldflags, "-o", bin, pkgPath)
-			build.Dir = filepath.Join("..", "..")
-			if out, err := build.CombinedOutput(); err != nil {
-				t.Fatalf("build: %v\n%s", err, out)
-			}
-			run := exec.CommandContext(t.Context(), bin, "--version")
-			run.Env = minimalEnv()
-			out, err := run.CombinedOutput()
-			if err != nil {
-				t.Fatalf("--version: %v\n%s", err, out)
-			}
-			want := name + " 9.9.9-test (commit 0123456, dirty, built 2026-01-02T03:04:05Z, " + runtime.Version() + ")\n"
-			if string(out) != want {
-				t.Fatalf("--version output %q, want %q", out, want)
-			}
+			bin := buildAndCheckStamp(t, stampTarget{name: name, pkg: pkgPath})
 			if name != "robotelos" {
 				return
 			}
-			run = exec.CommandContext(t.Context(), bin, "version", "-o", "json")
+			run := exec.CommandContext(t.Context(), bin, "version", "-o", "json")
 			run.Env = minimalEnv()
-			out, err = run.Output()
+			out, err := run.Output()
 			if err != nil {
 				t.Fatalf("version -o json: %v", err)
 			}

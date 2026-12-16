@@ -1,5 +1,11 @@
 # ADR 0010: Delivery layer for the Robotelos Conversation Protocol
 
+> **Terminology note (2026-12-07):** This historical ADR was drafted when the
+> protocol was called MCoP. The official name is now RoboCoP (Robotelos
+> Conversation Protocol). Former-name references below are retained where they
+> describe the original decision text or historical implementation context;
+> current code, SDKs and public documentation use RoboCoP.
+
 - **Status:** Accepted, 2026-11-25 (owner decision O7 of the architecture consolidation). Written 2026-11-14 as a draft; the decision it proposed (keep the in-house delivery layer, option A; reject option C; revisit option B on a measured need) is what was built.
 - **Implemented:** yes, for decisions 1, 2 and 5. Decisions 3 and 4 are rules for a later change and need no code. See "Amendments" at the end.
 - **Date:** 2026-11-14

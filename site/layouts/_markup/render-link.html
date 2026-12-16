@@ -4,11 +4,12 @@ SPDX-License-Identifier: Apache-2.0
 */ -}}
 {{- /* Site-relative links such as /docs/concepts/ are written as absolute paths in
      Markdown. Prefix them with the base URL path, so the site also works when it
-     is published under a sub-path (GitHub Pages project sites). */ -}}
+     is published under a sub-path (GitHub Pages project sites), and with the language of the page
+     when the target page exists in that language. */ -}}
 {{- $dest := .Destination -}}
 {{- $u := urls.Parse $dest -}}
 {{- if and (not $u.IsAbs) (strings.HasPrefix $dest "/") -}}
-  {{- $dest = relURL (strings.TrimPrefix "/" $dest) -}}
+  {{- $dest = partial "lang-url.html" $dest -}}
 {{- end -}}
 <a href="{{ $dest | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if $u.IsAbs }} target="_blank" rel="noopener"{{ end }}>{{ .Text | safeHTML }}</a>
 {{- /* chomp trailing newline */ -}}

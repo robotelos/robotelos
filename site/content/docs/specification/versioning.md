@@ -1,10 +1,10 @@
 ---
 title: "Versioning"
-description: "How MCoP versions are negotiated at initialize, how conversation schema versions and downgrades work, and what changes need a new version."
+description: "How RoboCoP versions are negotiated at initialize, how conversation schema versions and downgrades work, and what changes need a new version."
 weight: 11
 ---
 
-MCoP has two version numbers: the **protocol version** of the message layer, and the **conversation version** of the event schema. Both are negotiated once per connection, at `initialize`.
+RoboCoP has two version numbers: the **protocol version** of the message layer, and the **conversation version** of the event schema. Both are negotiated once per connection, at `initialize`.
 
 ## Protocol version
 

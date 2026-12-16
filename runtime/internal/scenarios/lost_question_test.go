@@ -35,7 +35,7 @@ const MixedOpen = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statemen
 // own call, made by a person who may answer.
 func (w *world) whileAsking(by string, o engine.Obligation, account, conversation string, values map[string]string) func(context.Context) {
 	return func(ctx context.Context) {
-		kept, err := engine.KeepPartial(ctx, w.appDB(), engine.PartialAnswerRequest{
+		kept, _, err := engine.KeepPartial(ctx, w.appDB(), engine.PartialAnswerRequest{
 			AccountID: account, ConversationID: conversation, TriggerEventID: "evt_meanwhile", ObligationID: o.ID, Version: o.Version,
 			By: by, Values: rawValues(values), Now: func() time.Time { return answeredAt },
 		})

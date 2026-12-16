@@ -12,3 +12,5 @@ export type { PageRequest, PagingOptions } from "./paging.js";
 export type { components, operations, paths } from "./generated/schema.js";
 export { revokeAgentRollout } from "./rollout.js";
 export type { AgentRollout, RevokeAgentRolloutInput } from "./rollout.js";
+export { getSecret, revokeSecretVersion } from "./secret.js";
+export type { GetSecretInput, RevokeSecretVersionInput, Secret, SecretVersion, SecretVersionState } from "./secret.js";

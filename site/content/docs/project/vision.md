@@ -59,4 +59,3 @@ The work is organized into phases. Each phase must prove its guarantees before t
 - [What is Robotelos?](/docs/overview/what-is-robotelos/) for what exists today.
 - [Journeys Robotelos is designed for](/docs/concepts/journeys/) for four everyday scenarios.
 - [Goals, tasks and planning](/docs/concepts/goals-and-planning/), [Accounts and memory](/docs/concepts/accounts-and-memory/), [Agents, versions and environments](/docs/concepts/agents-and-environments/) and [Execution model](/docs/concepts/execution-model/) for the ideas that used to be on this page.
-- [Roadmap](/docs/project/roadmap/) for what is planned next.

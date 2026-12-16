@@ -33,6 +33,9 @@ type telemetry struct {
 	stops     metric.Int64Counter     // robotelos.engine.pause_reports by reason: a run that stopped by itself and told the person
 	replans   metric.Int64Counter     // robotelos.engine.replans by outcome: a change of the plan of a run
 	fallbacks metric.Int64Counter     // robotelos.engine.fallbacks by capability: a branch took over after a refusal
+	// pauses is robotelos.engine.pauses by class: a run that paused, revisable (a business stop a revised plan could take up) or
+	// operator (everything else), counted after the pause committed (robotelos/robotelos#293).
+	pauses metric.Int64Counter
 	// reactSteps is robotelos.react.steps by outcome, recorded when a ReAct run ends.
 	reactSteps metric.Int64Histogram
 	// toolCalls is robotelos.react.tool.calls by tool kind and outcome.
@@ -61,6 +64,7 @@ func newTelemetry(p obs.Providers) *telemetry {
 		commands:   counter("robotelos.engine.commands", "Commands to a run that the engine decided, by kind and outcome", "{command}"),
 		stops:      counter("robotelos.engine.pause_reports", "Runs that stopped by themselves and told the person, by reason (refused, uncertain, not_allowed, internal)", "{report}"),
 		replans:    counter("robotelos.engine.replans", "Changes of the plan of a run that the person asked for, by outcome (applied, rejected)", "{replan}"),
+		pauses:     counter("robotelos.engine.pauses", "Runs that paused, by class (revisable, operator)", "{run}"),
 		fallbacks:  counter("robotelos.engine.fallbacks", "Branches of a set of alternatives that were started because the one before was refused, by capability", "{fallback}"),
 		rejected:   counter("robotelos.plan.rejected", "Plans the planner sent back to the model, by the code of the fault (one count per code)", "{plan}"),
 		waits:      counter("robotelos.waits", "Waits for a person, by kind and state (opened, resolved, cancelled)", "{wait}"),
@@ -103,6 +107,15 @@ func (t *telemetry) fallback(ctx context.Context, capability string, branch int)
 // replan counts a change of the plan that was decided, by how it ended.
 func (t *telemetry) replan(ctx context.Context, outcome, kind string) {
 	t.replans.Add(ctx, 1, attrs(obs.KeyOutcome.String(outcome), obs.KeyKind.String(kind)))
+}
+
+// paused counts a run that paused, after the pause committed, by its class: revisable or operator.
+func (t *telemetry) paused(ctx context.Context, revisable bool) {
+	class := "operator"
+	if revisable {
+		class = "revisable"
+	}
+	t.pauses.Add(ctx, 1, attrs(obs.KeyClass.String(class)))
 }
 
 // stopReport counts the report of a run that stops by itself, by its reason from the closed set.

@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Product hub and resources hub copy, and the product navigation strips.
+# Presentation: layouts/product/list.html, layouts/resources/list.html,
+# layouts/partials/marketing/product-strip.html, layouts/_partials/marketing/product-subnav.html.
+# The product pages themselves and the menu entries come from content/ and hugo.yaml.
+
+hub:
+  eyebrow: "产品"
+  title: "以你的方式构建并运行持久智能体"
+  lead: "一个控制平面。可在浏览器、终端、IDE、协议客户端或你的运维工具中使用。"
+  tour: { label: "开始导览", url: "tour/" }
+  card_cta: "了解更多 →"
+  fit:
+    title: "各部分如何协同"
+    lead: "Control API 负责目录与策略。Gateway 负责对话与审批。Engine 负责持久推进。"
+    links:
+      - { label: "架构 →", url: "docs/concepts/architecture/" }
+      - { label: "产品地图（文档）→", url: "docs/overview/surfaces/" }
+
+resources:
+  eyebrow: "资源"
+  title: "文档、规范与参考"
+  lead: "运行 Robotelos、构建客户端和运维智能体所需的一切。"
+  card_cta: "打开 →"
+
+strip:
+  aria: "产品界面"
+  items:
+    - { url: "product/console/", name: "Console", note: "运维人员" }
+    - { url: "product/cli/", name: "CLI", note: "自动化" }
+    - { url: "product/mcp/", name: "MCP", note: "IDE" }
+    - { url: "product/sdk/", name: "SDK", note: "API" }
+    - { url: "product/gateway/", name: "Gateway", note: "RoboCoP" }
+    - { url: "product/fleet/", name: "Fleet", note: "K8s" }
+
+subnav:
+  aria: "产品"

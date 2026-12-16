@@ -137,10 +137,22 @@ func (c *conn) Send(ctx context.Context, msg []byte) error {
 	}
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
+	// A subscription can be revoked while it waits behind another stream write.
+	// Recheck at the handoff boundary so that canceled queued frames never reach
+	// SendMsg. Once SendMsg has begun, its individual write is not cancellable.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := c.st.SendMsg(&message{data: msg}); err != nil {
 		return mapErr(err)
 	}
 	return nil
+}
+
+// SendGeneration implements transport.GenerationSender. An active SendMsg is
+// governed by the gRPC stream. The generation is checked at the write lock.
+func (c *conn) SendGeneration(ctx context.Context, msg []byte, _ bool) error {
+	return c.Send(ctx, msg)
 }
 
 func (c *conn) Recv(_ context.Context) ([]byte, error) {

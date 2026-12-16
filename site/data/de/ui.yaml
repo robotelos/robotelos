@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Interface copy shared by several pages: navigation, the homepage jump bar, step rails, the 404 page,
+# the documentation page helpers and the text that home-scroll.js writes into the page.
+# English is the source. A translation is a copy of this file at data/<lang>/ui.yaml with the values translated.
+# Words in {braces} are placeholders and must stay.
+
+common:
+  github: "GitHub"
+  github_aria: "Robotelos auf GitHub"
+
+jump:
+  aria: "Auf dieser Seite"
+  label: "Auf dieser Seite"
+  links:
+    - { anchor: "why-robotelos", label: "Warum Robotelos?" }
+    - { anchor: "how-it-thinks", label: "Wie es denkt" }
+    - { anchor: "platform", label: "Plattform" }
+    - { anchor: "demo", label: "Demo" }
+    - { anchor: "developers-home", label: "Entwickler" }
+
+steps:
+  learn_more: "Mehr erfahren"
+  learn_more_about: "zu {verb}"
+
+maturity_table:
+  capability: "Fähigkeit"
+  status: "Status"
+  meaning: "Was das heute bedeutet"
+
+docs:
+  status_link: "Was heute funktioniert"
+  ai:
+    aria: "Eine KI zu dieser Seite fragen"
+    label: "Zu dieser Seite fragen"
+    prompt: "Ich sehe mir {url} an\n\nBitte erkläre diese Seite und beantworte meine Fragen dazu."
+    chatgpt: "ChatGPT"
+    claude: "Claude"
+    chatgpt_aria: "ChatGPT zu dieser Seite fragen"
+    claude_aria: "Claude zu dieser Seite fragen"
+
+not_found:
+  eyebrow: "404 · Seite nicht gefunden"
+  title: "Diese Seite gibt es nicht."
+  lead: "Der Link ist vielleicht veraltet oder die Seite wurde verschoben. Starten Sie von einer dieser Seiten neu."
+  home: "Startseite"
+  docs: "Dokumentation"
+  report: "Defekten Link melden"
+
+# Written into the homepage as JSON for assets/js/home-scroll.js. The script keeps English fallbacks.
+js:
+  previous: "Zurück"
+  next: "Weiter"
+  play: "Abspielen"
+  pause: "Pause"
+  replay: "Erneut abspielen"
+  playback: "Wiedergabe: {label}"
+  platform: "Plattform"
+  three_layers: "Die drei Schichten"
+  step: "Schritt {n}"
+  layer: "Schicht {n}"

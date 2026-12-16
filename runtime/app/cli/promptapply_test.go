@@ -37,8 +37,9 @@ type storePrompts struct {
 	updates  []*controlplanev1.UpdatePromptRequest
 	creates  []*controlplanev1.CreatePromptRequest
 	// accounts is the account id of every call, in order; fail makes the named RPC answer with an error.
-	accounts []string
-	fail     map[string]error
+	accounts  []string
+	fail      map[string]error
+	deadlines map[string]time.Time // the deadline of the context of the named RPC
 	// beforeUpdate runs when an update arrives, to let someone else change the prompt first.
 	beforeUpdate func(s *storePrompts)
 }
@@ -84,9 +85,20 @@ func (s *storePrompts) callLog() []string {
 	return append([]string(nil), s.calls...)
 }
 
-func (s *storePrompts) ListPrompts(_ context.Context, r *controlplanev1.ListPromptsRequest) (*controlplanev1.ListPromptsResponse, error) {
+// noteDeadline keeps the deadline of the call as the server saw it; the caller holds s.mu.
+func (s *storePrompts) noteDeadline(ctx context.Context, rpc string) {
+	if d, ok := ctx.Deadline(); ok {
+		if s.deadlines == nil {
+			s.deadlines = map[string]time.Time{}
+		}
+		s.deadlines[rpc] = d
+	}
+}
+
+func (s *storePrompts) ListPrompts(ctx context.Context, r *controlplanev1.ListPromptsRequest) (*controlplanev1.ListPromptsResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.noteDeadline(ctx, "ListPrompts")
 	s.calls = append(s.calls, fmt.Sprintf("ListPrompts:%s/%s/%s", r.GetQuery(), r.GetScope(), r.GetPageToken()))
 	s.accounts = append(s.accounts, r.GetAccountId())
 	if err := s.fail["ListPrompts"]; err != nil {
@@ -148,6 +160,7 @@ func (s *storePrompts) CreatePrompt(_ context.Context, r *controlplanev1.CreateP
 		p.Scope = "team"
 	}
 	p.Version, p.VersionCount, p.UpdatedAt = 1, 1, s.tick()
+	p.VersionId = "pv-" + p.Id
 	s.prompts = append(s.prompts, p)
 	return &controlplanev1.SavedPrompt{Prompt: proto.Clone(p).(*controlplanev1.Prompt), Warnings: s.warnings}, nil
 }
@@ -180,6 +193,7 @@ func (s *storePrompts) UpdatePrompt(_ context.Context, r *controlplanev1.UpdateP
 			return nil, with.Err()
 		}
 		next := promptFromSpec(p.GetId(), r.GetSpec())
+		next.VersionId = p.GetVersionId()
 		if next.GetPromptType() == "" {
 			next.PromptType = p.GetPromptType()
 		}

@@ -2,6 +2,31 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Ecosystem page, grouped by purpose. Presentation: layouts/ecosystem/list.html.
+# Text may contain <strong>. Links are site paths, rendered in the page language.
+
+hero:
+  eyebrow: "Ecosystem"
+  title: "Connect without lock-in."
+  lead: "Your choice of models, protocols, tools and infrastructure should remain yours. Integrations are grouped by what they help you do."
+
+nav:
+  aria: "Ecosystem sections"
+  label: "Ecosystem"
+  story: "Open by design"
+  maturity: "Maturity"
+
+story:
+  kicker: "Open by design"
+  title: "Open interfaces, replaceable parts"
+  lead: "Robotelos owns goals, execution and tenant-isolated state. Models, tools, transports and hosts sit at the edge behind small contracts, so each can change without rewriting your agents."
+  link: { label: "Platform architecture →", url: "platform/#architecture" }
+  image_alt: "Models, protocols, tools and hosts connected to Robotelos through open interfaces"
+
+maturity:
+  kicker: "Integration maturity"
+  title: "Available, experimental, planned"
+  lead: "<strong>Available</strong>: ready to use and documented. <strong>Experimental</strong>: works today, with limits. <strong>Planned</strong>: on the roadmap."
+  primary: { label: "Read the protocol specification", url: "docs/specification/" }
 
 groups:
   - id: models

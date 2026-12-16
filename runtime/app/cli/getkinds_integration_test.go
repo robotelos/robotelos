@@ -52,10 +52,13 @@ func TestGetPromptRoundTripsThroughApplyOnTheRealDatabase(t *testing.T) {
 	if !strings.Contains(yaml, "outputStrict: false") || strings.Contains(yaml, "generation") {
 		t.Errorf("yaml:\n%s", yaml)
 	}
-	// two documents, a name in two scopes, a substring that is not a name
-	h.applyDoc(owner, acct, promptDoc("full", "team", "", "team copy", ""))
-	if _, err := h.runArgs(owner, "get", "prompt", "full", "--account", acct); err == nil || !strings.Contains(err.Error(), "--scope") {
-		t.Errorf("ambiguous = %v", err)
+	// a name is unique in the account (#227): a team prompt of a personal prompt's name is refused with the service's
+	// conflict text, and the name resolves without a scope; a substring is not a name
+	if out, err := h.applyDoc(owner, acct, promptDoc("full", "team", "", "team copy", "")); err == nil || !strings.Contains(err.Error(), "a prompt with this name already exists") {
+		t.Errorf("a team prompt of a personal prompt's name = %v\n%s", err, out)
+	}
+	if out, err := h.runArgs(owner, "get", "prompt", "full", "-o", "yaml", "--account", acct); err != nil || !strings.Contains(out, "scope: personal") {
+		t.Errorf("get without a scope = %v\n%s", err, out)
 	}
 	if _, err := h.runArgs(owner, "get", "prompt", "ful", "--account", acct); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("substring = %v", err)
@@ -107,12 +110,16 @@ func TestGetSkillRoundTripsThroughApplyOnTheRealDatabase(t *testing.T) {
 	h.roundTrip(owner, acct, skillDoc("minimal", "", "", "Explain", ""), "skill/minimal unchanged version 1", "skill", "minimal")
 	full := skillDoc("full", "personal", "", "Explain refunds", "  description: refunds\n  modality: both\n  channels: [web, phone]\n  examples: [refund my order]\n  features:\n    contextDependent: true\n")
 	h.roundTrip(owner, acct, full, "skill/full unchanged version 1", "skill", "full", "--scope", "personal")
-	h.applyDoc(owner, acct, skillDoc("full", "team", "", "team copy", ""))
-	if _, err := h.runArgs(owner, "get", "skill", "full", "--account", acct); err == nil || !strings.Contains(err.Error(), "--scope") {
-		t.Errorf("ambiguous = %v", err)
+	// a name is unique in the account (#227): a team skill of a personal skill's name is refused with the service's
+	// conflict text, and the name resolves without a scope
+	if out, err := h.applyDoc(owner, acct, skillDoc("full", "team", "", "team copy", "")); err == nil || !strings.Contains(err.Error(), "a skill with this name already exists") {
+		t.Errorf("a team skill of a personal skill's name = %v\n%s", err, out)
+	}
+	if out, err := h.runArgs(owner, "get", "skill", "full", "-o", "yaml", "--account", acct); err != nil || !strings.Contains(out, "scope: personal") {
+		t.Errorf("get without a scope = %v\n%s", err, out)
 	}
 	list, err := h.runArgs(owner, "get", "skills", "-o", "yaml", "--account", acct)
-	if err != nil || strings.Count(list, "kind: Skill") < 3 {
+	if err != nil || strings.Count(list, "kind: Skill") < 2 {
 		t.Errorf("list: %v\n%s", err, list)
 	}
 	if out, err := h.applyDoc(owner, acct, skillDoc("minimal", "", "", "Explain", "")+"status:\n  version: 9\n"); err != nil || !strings.Contains(out, "unchanged") {

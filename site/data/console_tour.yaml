@@ -1,5 +1,7 @@
 # Console tour: prepared screenshots and two text panels, no running service.
 # box is x, y, width, height in pixels of the 1360 x 820 image. kind is shot (default), file or chat.
+# Label on the chat illustration (the chat is made up).
+illustration: "Illustration"
 width: 1360
 height: 820
 steps:
@@ -51,10 +53,11 @@ steps:
   - kind: chat
     title: "Or ask Claude"
     text: "Connected to the Robotelos MCP server, Claude can do the same in plain language. This conversation is an illustration; the real answers depend on your setup."
+    # role picks the CSS class (you or claude) and is not translated; who is the visible name.
     messages:
-      - { who: "You", text: "Create a support agent called support-triage for our team, using our default model and the prompt called support. Limit it to 20 steps." }
-      - { who: "Claude", text: "Done. support-triage now has a draft that uses the default model and the support prompt, limited to 20 steps. Nothing runs yet. Want me to make a test version you can try in dev?" }
-      - { who: "You", text: "Yes, and show me what changed in the draft." }
+      - { role: you, who: "You", text: "Create a support agent called support-triage for our team, using our default model and the prompt called support. Limit it to 20 steps." }
+      - { role: claude, who: "Claude", text: "Done. support-triage now has a draft that uses the default model and the support prompt, limited to 20 steps. Nothing runs yet. Want me to make a test version you can try in dev?" }
+      - { role: you, who: "You", text: "Yes, and show me what changed in the draft." }
   - image: /images/create-agent/8-deploy-dev.png
     title: "Deploying is a file you apply"
     text: "Nothing runs in dev until a rollout is applied. The console shows the command, so the console and the command line stay consistent."

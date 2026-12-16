@@ -46,6 +46,18 @@ type Decision struct {
 	// written later, in the person's language.
 	Asks      []Ask
 	FromSlots bool
+	// Dropped lists, for NextFactRevision, every DROPPED_OUTCOME issue that one of the answers so far raised, whatever the decision is:
+	// a revision that ends without a plan after an outcome was left out stops the run (the engine), it does not leave it going.
+	Dropped []Issue
+	// ModelOrder names, for a decision that carries a plan, the sets of alternatives whose branches stay in the order the model wrote them,
+	// because the words of the request did not decide it (orderBranches): a quote is missing or not in the request, the quotes hold one
+	// another, another quoted field of the answer quotes a branch's words, two or more branch quotes repeat in the request, or the
+	// revision follows a fact change, whose words are code's and not the person's. It is for the reports and is not part of the plan:
+	// the plan, its digest and its keys are the same whether the order was decided or kept.
+	ModelOrder []string
+	// chained are the CHAINED_ALTERNATIVE issues of a plan that is otherwise fine (ChainedAlternatives). decide gives them back once in a
+	// planning while a call is left, and otherwise takes the plan; a decision that leaves decide never has them.
+	chained []Issue
 }
 
 // NextPlanning decides from the answers of the planning calls so far, oldest first. It is a
@@ -76,7 +88,8 @@ func NextPlanningFor(answers []json.RawMessage, cat Catalog, w When) Decision {
 		if err != nil {
 			return Decision{Kind: DecideStop, Reason: "the answer is not a proposal: " + err.Error()}
 		}
-		return Decision{Kind: DecideLegacy, Proposal: p}
+		// A proposal has no labels: a step that names a booking by reference keeps nothing the model wrote for it (references.go).
+		return Decision{Kind: DecideLegacy, Proposal: StripReferences(p, cat)}
 	}
 	return decide(answers, func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) { return judge(raw, cat, w, retried) })
 }
@@ -91,6 +104,12 @@ func decide(answers []json.RawMessage, judgeOne func(raw json.RawMessage, retrie
 		return Decision{Kind: DecideStop, Reason: "the answer of the planner cannot be used: " + err.Error()}
 	}
 	if len(issues) == 0 {
+		// A chain that looks like a choice goes back once, and only while a call is left: a person who wants two bookings one after the
+		// other gets them when the model writes the chain again, and the run is never stopped for it.
+		if len(decision.chained) > 0 && len(answers) < MaxPlanningCalls && !chainRaised(answers[:len(answers)-1], judgeOne) {
+			return Decision{Kind: DecideAsk, Feedback: decision.chained}
+		}
+		decision.chained = nil
 		return decision
 	}
 	if len(answers) >= MaxPlanningCalls {
@@ -102,6 +121,17 @@ func decide(answers []json.RawMessage, judgeOne func(raw json.RawMessage, retrie
 		}
 	}
 	return Decision{Kind: DecideAsk, Feedback: issues}
+}
+
+// chainRaised says whether one of the earlier answers of a planning had a chain given back: an earlier answer without other faults was
+// not taken only because its chain went back.
+func chainRaised(earlier []json.RawMessage, judgeOne func(raw json.RawMessage, retried bool) ([]Issue, Decision, error)) bool {
+	for i, raw := range earlier {
+		if issues, d, err := judgeOne(raw, i > 0); err == nil && len(issues) == 0 && len(d.chained) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // NextRevisionFor is NextPlanningFor for a plan that is revised in the middle of a run: the answer is
@@ -117,7 +147,14 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 	if len(answers) == 0 {
 		return Decision{Kind: DecideStop, Reason: "no answer of the planner to decide on"}
 	}
-	return decide(answers, func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
+	return decide(answers, reviseJudge(cat, w, old, kept, stale, false, nil))
+}
+
+// reviseJudge judges one answer of a revision. With demand, the revision must keep every outcome the goal still promises
+// (DroppedOutcomes): only a revision caused by a changed fact sets it, never one the person asked for. A revision whose new action steps
+// only repeat one of refused is a fault (RepeatsRefusal), judged after the outcomes so that a dropped outcome is not hidden by it.
+func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand bool, refused []RefusedStep) func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
+	return func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) {
 		a, err := DecodeAnswer(raw)
 		if err != nil {
 			return nil, Decision{}, err
@@ -127,6 +164,18 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 		}
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
+		// The branches of a set are tried in the order the person named them, when their words decide it (order.go). A fact change's
+		// request is written by code from the change (the engine's factPayload.Words), not said by the person, so it does not decide
+		// the order: demand is set only for such a revision. Every other check keeps w.Request.
+		request := w.Request
+		if demand {
+			request = ""
+		}
+		var modelOrder []string
+		*a.Plan, modelOrder = orderBranches(*a.Plan, request)
+		written := a.Plan.Steps // as the model wrote them, for the paths of CHAINED_ALTERNATIVE
+		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
+		GroundReferences(w, a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}
@@ -160,6 +209,16 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 			}
 			return ve.Issues, Decision{}, nil
 		}
+		if demand {
+			if issues := DroppedOutcomes(old, rev, stale, cat); len(issues) > 0 {
+				return issues, Decision{}, nil
+			}
+		}
+		// A chain of new steps that looks like a choice is feedback for decide, never a fault of its own (it does not reach RaisedDroppedOutcomes).
+		chained := ChainedAlternatives(written, rev.Proposal, cat, rev.Added)
+		if issues := RepeatsRefusal(rev, cat, refused); len(issues) > 0 {
+			return issues, Decision{}, nil
+		}
 		fresh := rev.Proposal
 		fresh.Steps = nil
 		for _, s := range rev.Proposal.Steps {
@@ -172,10 +231,10 @@ func NextRevisionStale(answers []json.RawMessage, cat Catalog, w When, old Plan,
 		}
 		// A step planned again quotes the original request, and the request of a revision is only the words of the change.
 		if asks := planAsks(*a.Plan, cat, strings.TrimSpace(old.Goal.Statement+" "+w.Request)); len(asks) > 0 {
-			return nil, Decision{Kind: DecideClarify, Asks: asks, FromSlots: true}, nil
+			return nil, Decision{Kind: DecideClarify, Asks: asks, FromSlots: true, chained: chained}, nil
 		}
-		return nil, Decision{Kind: DecidePlan, Proposal: rev.Proposal, Revision: rev}, nil
-	})
+		return nil, Decision{Kind: DecidePlan, Proposal: rev.Proposal, Revision: rev, ModelOrder: modelOrder, chained: chained}, nil
+	}
 }
 
 // judge decodes one answer and checks it. It returns the issues to give back, or the
@@ -191,6 +250,12 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 	case StatusPlan:
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
+		// The branches of a set are tried in the order the person named them, when their words decide it (order.go).
+		var modelOrder []string
+		*a.Plan, modelOrder = orderBranches(*a.Plan, w.Request)
+		written := a.Plan.Steps // as the model wrote them, for the paths of CHAINED_ALTERNATIVE
+		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
+		GroundReferences(w, a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}
@@ -208,7 +273,7 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 		*a.Plan = expanded
 		var p Proposal
 		p, check = DerivePlan(*a.Plan, cat)
-		ok = Decision{Kind: DecidePlan, Proposal: p}
+		ok = Decision{Kind: DecidePlan, Proposal: p, ModelOrder: modelOrder}
 		if check != nil {
 			var ve *ValidationError
 			if errors.As(check, &ve) && onlyInputValueIssues(ve.Issues) {
@@ -222,12 +287,13 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 				}
 			}
 		} else {
+			ok.chained = ChainedAlternatives(written, p, cat, nil)
 			if issues := CheckDates(w, p, cat); len(issues) > 0 {
 				return issues, Decision{}, nil
 			}
 			if asks := planAsks(*a.Plan, cat, w.Request); len(asks) > 0 {
 				// The plan is kept: an engine that adopts a plan with open slots needs it, and one that asks first does not look at it.
-				ok = Decision{Kind: DecideClarify, Proposal: p, Asks: asks, FromSlots: true}
+				ok = Decision{Kind: DecideClarify, Proposal: p, Asks: asks, FromSlots: true, ModelOrder: modelOrder, chained: ok.chained}
 			}
 		}
 	case StatusClarify:

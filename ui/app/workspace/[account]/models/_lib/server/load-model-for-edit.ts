@@ -6,6 +6,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 
 import { ControlApiError } from "~/lib/control-api";
+import { secretIdOf } from "~/lib/secrets/secret-versions";
 
 import { type ModelFormData, toFormData } from "../model-wire";
 import { getApiModel } from "./model-api";
@@ -20,6 +21,8 @@ export async function loadModelForEdit(accountId: string, id: string): Promise<{
   configVersion: number;
   authConfigLoadError: boolean;
   needsCredential: boolean;
+  /** The id segment of the credential reference (secret://models/{id}): what the credential versions are read by. */
+  secretId?: string;
 }> {
   let model;
   try {
@@ -30,5 +33,5 @@ export async function loadModelForEdit(accountId: string, id: string): Promise<{
     throw error;
   }
   const { form, configVersion, needsCredential } = toFormData(model);
-  return { form, configVersion, authConfigLoadError: false, needsCredential };
+  return { form, configVersion, authConfigLoadError: false, needsCredential, secretId: secretIdOf(model.secretRef, "secret://models/") };
 }

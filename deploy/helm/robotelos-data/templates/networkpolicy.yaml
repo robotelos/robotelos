@@ -7,8 +7,34 @@ metadata:
   name: robotelos-data-ingress
   labels: {{- include "robotelos.labels" . | nindent 4 }}
 spec:
+  {{- if .Values.intake.enabled }}
+  # The intake is not open to the namespace: its own rule below admits the ingress controller alone.
+  podSelector:
+    matchExpressions: [{key: app, operator: NotIn, values: [robotelos-intake]}]
+  {{- else }}
   podSelector: {}
+  {{- end }}
   policyTypes: [Ingress]
   ingress:
     - from:
         - podSelector: {}
+{{- if .Values.intake.enabled }}
+{{- /* helm's required lets an empty map through, and an empty selector admits every pod of the controller's namespace. */}}
+{{- if not .Values.intake.ingress.controller.podLabels }}{{ fail "intake.ingress.controller.podLabels must name the ingress controller's pods with intake.enabled: an empty map admits every pod of its namespace" }}{{ end }}
+---
+# The fleet's credential intake takes traffic from the ingress controller's pods alone, on its port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: robotelos-intake-ingress
+  labels: {{- include "robotelos.labels" . | nindent 4 }}
+spec:
+  podSelector: {matchLabels: {app: robotelos-intake}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ required "intake.ingress.controller.namespace is required with intake.enabled" .Values.intake.ingress.controller.namespace }}}}
+          podSelector: {matchLabels: {{ .Values.intake.ingress.controller.podLabels | toJson }}}
+      ports:
+        - {port: {{ int .Values.intake.port }}, protocol: TCP}
+{{- end }}

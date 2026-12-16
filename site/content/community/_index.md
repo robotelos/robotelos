@@ -1,6 +1,6 @@
 ---
 title: "Community"
-description: "Contribute to Robotelos, follow its roadmap and read why it exists."
+description: "Contribute to Robotelos and read why it exists."
 type: community
 params:
   ui:

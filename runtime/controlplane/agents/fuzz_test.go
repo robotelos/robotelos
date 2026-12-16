@@ -6,12 +6,14 @@ package agents
 import (
 	"slices"
 	"testing"
+
+	"github.com/robotelos/robotelos/runtime/controlplane/core"
 )
 
 // FuzzValidName: the rule of an agent name never panics, and a name it accepts is what the database accepts too: 1 to 64
-// characters of lower case letters, digits and single hyphens, not starting or ending with one.
+// characters of lower case letters, digits and single hyphens, not starting or ending with one, and not shaped like an id (issue #230).
 func FuzzValidName(f *testing.F) {
-	for _, seed := range []string{"support", "a", "a-b", "a--b", "-a", "a-", "A", "", "ü", "a b", "a\x00", "0", "x-1-y"} {
+	for _, seed := range []string{"support", "a", "a-b", "a--b", "-a", "a-", "A", "", "ü", "a b", "a\x00", "0", "x-1-y", "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
@@ -20,6 +22,9 @@ func FuzzValidName(f *testing.F) {
 		}
 		if len(name) < 1 || len(name) > 64 {
 			t.Fatalf("%q is accepted with %d characters", name, len(name))
+		}
+		if core.IsUUID(name) {
+			t.Fatalf("%q is accepted although it looks like an id", name)
 		}
 		for i, r := range name {
 			ok := r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-'

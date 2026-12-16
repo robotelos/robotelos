@@ -45,7 +45,7 @@ Start the local stack first (needs Docker); it writes the users Alice and Bob, e
 robotelos dev up
 ```
 
-The release build serves the mock agent only; the goal agent with the sandbox of the table and the taxi (`ROBOTELOS_GATEWAY_AGENT=goal`) needs a build with `go build -tags devtools ./runtime/cmd/robotelos`.
+The release build serves the mock agent only; the goal agent with the sandbox of the table and the taxi (`ROBOTELOS_GATEWAY_AGENT=goal`) needs a build with `go build -tags devtools ./cmd/robotelos`.
 
 The console reads that file. `CONSOLE_SERVER` (default `http://127.0.0.1:8787`), `CONSOLE_GRPC` (default `127.0.0.1:8788`) and `CONSOLE_STATE_DIR` point it elsewhere. If the stack is not running, the window says so.
 

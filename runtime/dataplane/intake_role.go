@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/intake"
 	"github.com/robotelos/robotelos/runtime/internal/fleetsecrets"
@@ -85,6 +86,11 @@ func loadIntakeConfig(getenv func(string) string) (IntakeConfig, error) {
 	} else if _, err := pgxpool.ParseConfig(cfg.DatabaseURL); err != nil {
 		// The parse error is not shown: a URL holds a password.
 		problems = append(problems, envIntakeDB+" is not a valid PostgreSQL URL")
+	} else if bounded, err := pgdsn.DSNFromEnv(getenv, cfg.DatabaseURL); err != nil {
+		// Every pool carries the process lock wait bound (ROBOTELOS_DB_LOCK_TIMEOUT), like the other roles.
+		problems = append(problems, err.Error())
+	} else {
+		cfg.DatabaseURL = bounded
 	}
 	if cfg.Issuer == "" {
 		problems = append(problems, envIntakeIssuer+" is required: the issuer of the control plane's grants")

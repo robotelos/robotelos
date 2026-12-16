@@ -88,6 +88,10 @@ type Metrics struct {
 	DeliveryQueueBytes  metric.Int64UpDownCounter
 	TransportBytes      metric.Int64Counter
 
+	EphemeralBusFrames  metric.Int64UpDownCounter
+	EphemeralBusBytes   metric.Int64UpDownCounter
+	EphemeralBusDropped metric.Int64Counter
+
 	RequestDuration  metric.Float64Histogram
 	Commands         metric.Int64Counter
 	CommandsReplayed metric.Int64Counter
@@ -100,15 +104,16 @@ type Metrics struct {
 	Resnapshots     metric.Int64Counter
 	SessionsDrained metric.Int64Counter
 
-	StoreDuration  metric.Float64Histogram
-	StoreLockWait  metric.Float64Histogram
-	StoreErrors    metric.Int64Counter
-	ListenWakeups  metric.Int64Counter
-	PoolConns      metric.Int64ObservableGauge
-	PoolWaitTime   metric.Float64ObservableCounter
-	TurnQueueDepth metric.Int64ObservableGauge
-	TurnQueueAge   metric.Float64ObservableGauge
-	ApprovalsOpen  metric.Int64UpDownCounter
+	StoreDuration        metric.Float64Histogram
+	StoreLockWait        metric.Float64Histogram
+	StoreErrors          metric.Int64Counter
+	ListenWakeups        metric.Int64Counter
+	CommitHintsCoalesced metric.Int64Counter
+	PoolConns            metric.Int64ObservableGauge
+	PoolWaitTime         metric.Float64ObservableCounter
+	TurnQueueDepth       metric.Int64ObservableGauge
+	TurnQueueAge         metric.Float64ObservableGauge
+	ApprovalsOpen        metric.Int64UpDownCounter
 
 	TurnWait         metric.Float64Histogram
 	TurnDuration     metric.Float64Histogram
@@ -125,6 +130,8 @@ type Metrics struct {
 
 	ApprovalsRaised     metric.Int64Counter
 	ApprovalsAnswered   metric.Int64Counter
+	BindRefused         metric.Int64Counter
+	Reasked             metric.Int64Counter
 	ApprovalTimeToReply metric.Float64Histogram
 
 	ParticipantChanges metric.Int64Counter
@@ -180,7 +187,10 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 	m.AuthRequests = i64c("robotelos.auth.requests", "{request}", "Authentication decisions by provider and result")
 	m.SubscriptionsActive = i64u("robotelos.subscriptions.active", "{subscription}", "Open conversation streams")
 	m.FeedsActive = i64u("robotelos.feeds.active", "{feed}", "Conversation feeds in this process: one reader of the journal per followed conversation")
-	m.FeedFallbacks = i64c("robotelos.feed.fallbacks", "{subscription}", "Subscriptions that left the feed and read the journal themselves, by reason (overflow: per-subscription budget; connection_budget: aggregate connection budget; gap: missed event; stopped: feed ended)")
+	m.EphemeralBusFrames = i64u("robotelos.ephemeral.bus.frames", "{frame}", "Ephemeral bus frames queued or in a PostgreSQL send")
+	m.EphemeralBusBytes = i64u("robotelos.ephemeral.bus.bytes", "By", "Ephemeral bus payload and channel bytes queued or in a PostgreSQL send")
+	m.EphemeralBusDropped = i64c("robotelos.ephemeral.bus.dropped", "{frame}", "Ephemeral frames dropped by the PostgreSQL bus, by reason")
+	m.FeedFallbacks = i64c("robotelos.feed.fallbacks", "{subscription}", "Subscriptions that left the feed and read the journal themselves, by reason (overflow: per-subscription budget; connection_budget: aggregate connection budget; process_budget: aggregate process budget; gap: missed event; stopped: feed ended)")
 	m.DeliveryQueueBytes = i64u("robotelos.connection.delivery_queue.bytes", "By", "Feed event bytes queued or in-flight across active connections")
 	m.TransportBytes = i64c("robotelos.transport.bytes", "By", "Bytes carried by the message layer")
 
@@ -202,6 +212,7 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 	m.StoreDuration = f64h("robotelos.store.operation.duration", "Duration of a store operation")
 	m.StoreLockWait = f64h("robotelos.store.lock.wait", "Time waiting for a conversation lock")
 	m.StoreErrors = i64c("robotelos.store.errors", "{error}", "Store failures by kind")
+	m.CommitHintsCoalesced = i64c("robotelos.commit.hint.coalesced", "{hint}", "Exact commit hints replaced by shard reconciliation on the notification limit")
 	m.ListenWakeups = i64c("robotelos.listen.wakeups", "{wakeup}", "Wake-ups of waiters by source")
 	m.PoolConns, e = m.meter.Int64ObservableGauge("db.client.connection.count", metric.WithUnit("{connection}"),
 		metric.WithDescription("Database connections by pool and state"))
@@ -235,6 +246,8 @@ func New(mp metric.MeterProvider) (*Metrics, error) {
 
 	m.ApprovalsRaised = i64c("robotelos.approvals.raised", "{approval}", "Approvals requested by agents")
 	m.ApprovalsAnswered = i64c("robotelos.approvals.answered", "{approval}", "Approvals by answer")
+	m.BindRefused = i64c("robotelos.approvals.bind.refused", "{answer}", "Spoken answers an agent bound to a choice that the server refused for lack of heard evidence, by reason (not_heard, no_question)")
+	m.Reasked = i64c("robotelos.approvals.reasked", "{question}", "Requests of agents to ask an unheard choice again, by outcome (reasked, or rejected_<reason>)")
 	m.ApprovalTimeToReply = f64h("robotelos.approval.time_to_answer", "Time from raising an approval to its answer",
 		1, 5, 15, 30, 60, 120, 300, 600, 900)
 

@@ -13,11 +13,19 @@ spec:
   ingress:
     - from:
         - podSelector: {}
-{{- if .Values.ui.protocolURL }}
+{{- if .Values.ui.gatewayURL }}
     # The gateway of the data plane fetches the public key that verifies conversation tokens.
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.gatewayNamespace }}}}
           podSelector: {matchLabels: {app: robotelos-gateway}}
+      ports:
+        - {port: 8090, protocol: TCP}
+{{- end }}
+{{- with .Values.intakeNamespace }}
+    # The fleet's credential intake fetches the public key that verifies its grants.
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+          podSelector: {matchLabels: {app: robotelos-intake}}
       ports:
         - {port: 8090, protocol: TCP}
 {{- end }}

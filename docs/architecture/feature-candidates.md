@@ -53,7 +53,7 @@ Priority is my judgement of value against effort for Robotelos as it is now.
 
 | Feature | Why not |
 |---|---|
-| Centrifuge client protocol, channels, namespaces, subscription tokens | MCoP has its own envelope; access is by membership, not channel names (ADR 0010). |
+| Centrifuge client protocol, channels, namespaces, subscription tokens | RoboCoP has its own envelope; access is by membership, not channel names (ADR 0010). |
 | Keyed and map brokers, shared poll, channel medium (experimental in Centrifuge) | Experimental, and they solve problems Robotelos does not have. |
 | Delta and dictionary compression | Bandwidth saving for large repeated payloads; Robotelos's frames are small. Revisit for voice only with a measurement. |
 | Centrifugo proxy to a backend, admin UI, Swagger UI, usage statistics | Robotelos hosts agents behind a port, has its own console, and sends no usage statistics. |

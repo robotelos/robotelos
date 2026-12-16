@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Shown on pages that exist only in English (docs, blog) to readers who came from a translated page.
+# One entry per language; each text is written in that language, so this file is not copied to data/<lang>/.
+de:
+  text: "Diese Seite gibt es nur auf Englisch."
+  link: "Zur deutschen Startseite"
+  close: "Hinweis schließen"
+zh:
+  text: "此页面仅提供英文版本。"
+  link: "返回中文首页"
+  close: "关闭提示"
+ja:
+  text: "このページは英語のみです。"
+  link: "日本語のトップページへ"
+  close: "お知らせを閉じる"

@@ -51,7 +51,7 @@ A change of desired state writes an audit entry in the same transaction as the c
 
 ## Report a vulnerability
 
-The project does not yet publish a security policy. Do not open a public issue for a vulnerability. Contact a maintainer listed in [MAINTAINERS.md](https://github.com/robotelos/robotelos/blob/main/MAINTAINERS.md) directly.
+Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/robotelos/robotelos/security/advisories/new), following the project's [security policy](https://github.com/robotelos/robotelos/blob/main/SECURITY.md). Do not open a public issue or post details publicly before a fix is available.
 
 ## Next steps
 

@@ -1,6 +1,6 @@
 # Gateway deployment example
 
-The gateway is a role of the data plane server: this image runs `/dataplane` with
+The gateway is a role of the data plane server: the `robotelos-data-plane` image runs `/dataplane` with
 `ROBOTELOS_DATAPLANE_ROLES=gateway` (docs/adr/0011). The `ROBOTELOS_GATEWAY_*` variables
 below are unchanged.
 
@@ -13,11 +13,11 @@ other through `LISTEN/NOTIFY` with a poll fallback.
 As a database owner (not the gateway's roles):
 
 ```sh
-ROBOTELOS_DATABASE_URL=postgres://owner@host/robotelos ROBOTELOS_MIGRATIONS_DIR=db/migrations:db/control/migrations go run ./runtime/cmd/migrate
+ROBOTELOS_DATABASE_URL=postgres://owner@host/robotelos ROBOTELOS_MIGRATIONS_DIR=db/migrations:db/control/migrations go run ./cmd/robotelos-migrate
 ```
 
 The migrations create the roles `robotelos_app` (bound by row level security) and
-`robotelos_worker` (claims queued turns across accounts). Give each a login or
+`robotelos_worker` (claims queued turns across accounts through its own policies; no `BYPASSRLS`). Give each a login or
 let a login role `SET ROLE` to it.
 
 ## 2. Tokens
@@ -70,7 +70,9 @@ material. Model settings continue to come from the environment.
 | `ROBOTELOS_GATEWAY_TURN_LEASE` | `30s` | a turn not finished by then is claimed again |
 | `ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS` | `3` | then the turn ends as failed |
 | `ROBOTELOS_GATEWAY_MAX_CONNS` | `20` | pool size per role |
-| `ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT` | `30s` | on SIGTERM or Ctrl-C the gateway drains: `/readyz` turns 503, new connections are refused, open streams end (clients reconnect and resume on another replica); it waits this long for requests in flight |
+| `ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT` | `30s` | on SIGTERM or Ctrl-C the gateway drains: `/readyz` turns 503, new connections are refused, open streams end (clients reconnect and resume on another replica); it waits this long for requests in flight; `0` means 30s |
+| `ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT` | `10s` | one deadline for all closes after the drain, in ordered groups: the profiler and the listeners by a quarter of the bound (the gRPC listener waits at most 100ms for gRPC's stop, so a client stuck in its handshake cannot hold it; the stop left behind ends when that handshake times out after 10s and only then closes the established gRPC connections, so gRPC streams the drain did not end may outlive the close by up to 10s, until the process exits; with a bound under `400ms` the listener group gets less than those 100ms and can fail on a hung handshake), then the protocol server (turn workers stop, presence is unregistered) by half the bound; the live-frame bus and the conversation store by three quarters; the notifier and the database pools by the end. A close that does not end in time is logged by name and the process exits 1. At least `100ms`; may be set in the configuration file |
+| `ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS` | `60` | the pod's `terminationGracePeriodSeconds`. The gateway refuses to start (exit 2) unless drain + close + telemetry flush 5 s + a 10 s margin fit it: the defaults need 55 of 60 s. **Breaking:** at the default grace period a drain above `35s` is now refused; raise the grace period with it |
 | `ROBOTELOS_GATEWAY_PUBLIC_URL` | from the request | how clients reach the HTTP listener (for `/.well-known/robotelos`), e.g. `https://gateway.example.com` |
 | `ROBOTELOS_GATEWAY_PUBLIC_GRPC_ADDR` | request host + gRPC port | `host:port` of gRPC as clients see it |
 | `ROBOTELOS_GATEWAY_ENVIRONMENT` | unset | `local`, `dev`, `stg` or `prod`: the environment the gateway states in `/.well-known/robotelos`. Unset says nothing. `robotelos test run` treats a gateway that says nothing as production and does not run against it (since B5b). Any other value stops the start |
@@ -116,10 +118,10 @@ code 2).
 
 ## 4. Run
 
-```sh
-docker build -f deploy/gateway/Dockerfile -t robotelos-gateway:dev .
-kubectl apply -f deploy/gateway/k8s/gateway.yaml
-```
+Install the gateway with the `robotelos-data` Helm chart: it runs the released `robotelos-data-plane` image with
+`ROBOTELOS_DATAPLANE_ROLES=gateway`. See "Independent application images" in
+[deploy/helm/README.md](../helm/README.md) for `gateway.enabled`, `gateway.externalConfig` and `gateway.envFrom`.
+The Dockerfile and the example manifests that used to live here were removed (ADR 0037, decision 16).
 
 ## The engine role
 
@@ -138,7 +140,10 @@ AgentExecutions on the Substrate host, is now `dispatch`; it is still the defaul
 | `ROBOTELOS_ENGINE_ENVIRONMENT` | empty | `local`, `dev`, `stg` or `prod`: the environment this engine serves. It is stamped on every usage row, so the Usage page can split credits by environment. `local` and empty state none |
 | `ROBOTELOS_ENGINE_OWNER` | host name and process id | names the process in a run's claim |
 | `ROBOTELOS_ENGINE_LEASE`, `ROBOTELOS_ENGINE_POLL` | `75s`, `100ms` | how long a claim lasts without a heartbeat, how often the engine looks for work. The lease must be at least `75s`: one model call of a run is limited to 60 s, and the claim must outlast it by 15 s |
-| `ROBOTELOS_ENGINE_HTTP_ADDR` | off | serves only `GET /healthz` and `GET /readyz`, for the kubelet; need not be loopback. `/healthz` is 503 when the work loop has stopped or the current pass runs longer than the pass limit (a pass that fails has ended, so a database outage keeps it 200); `/readyz` is 503 when the engine or application database does not answer or the schema is too old. The model is not checked |
+| `ROBOTELOS_ENGINE_HTTP_ADDR` | off | serves only `GET /healthz` and `GET /readyz`, for the kubelet; need not be loopback. `/healthz` is 503 when the work loop has stopped or the current pass runs longer than the pass limit (a pass that fails has ended, so a database outage keeps it 200); `/readyz` is 503 as soon as the engine is asked to stop, and when the engine or application database does not answer or the schema is too old. The model is not checked |
+| `ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT` | `10s` | at shutdown, how long the engine waits for live progress lines still in flight; then they are cancelled and the stop goes on (logged, exit 0). At least `100ms`; may be set in the engine's configuration file |
+| `ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT` | `10s` | one deadline for all closes at shutdown: the progress bus, the conversation store and the providers, then the two database pools (a quarter of the bound is kept for the pools). A close that does not end in time is logged by name and the process exits 1. At least `100ms`; may be set in the engine's configuration file |
+| `ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS` | `60` | the pod's `terminationGracePeriodSeconds`. The engine refuses to start (exit 2) when run exit 10 s + health listener 5 s + the progress bound + the close bound + profiler 5 s + telemetry 5 s + a fixed 10 s margin exceed it; the defaults need 55 s |
 | `ROBOTELOS_ENGINE_PASS_LIMIT` | the larger of `30m` and ten times `ROBOTELOS_MODELS_TIMEOUT` | how long one pass of the work loop may run before `/healthz` fails |
 | `ROBOTELOS_ENGINE_DIAG_ADDR` | off | serves the Go profiler (pprof); a loopback address only, because a profile holds memory and stacks |
 
@@ -150,14 +155,19 @@ the database. The engine refuses to start on a database older than the code need
 `ROBOTELOS_DATAPLANE_ROLES=intake` runs the fleet's own credential intake (docs/architecture/design-secrets.md, section 4; issue 181). It serves
 `POST /v1/intake` on its own listener: `Authorization: Bearer <grant>`, `Content-Type: application/octet-stream` or `text/plain`, the raw value as the
 body (at most 64 KiB). The grant is the control plane's signed single-use grant; account, environment, secret and version come only from it. The
-answer is `{"has_credential":true,"version_id":"..."}`. Exposure (Service, Ingress, TLS, NetworkPolicy, CORS, rate limits) is not part of this role yet.
+answer is `{"has_credential":true,"version_id":"..."}`. The listener is plain HTTP; CORS and rate limits are not part of this role.
+The Helm chart `robotelos-data` runs it with `intake.enabled` (off by default, development only, needs `releaseStore.dev`): a
+Deployment, a ClusterIP Service, an Ingress with TLS on `/v1/intake` and a network rule that admits only the ingress controller.
+Its ingress defaults are for Traefik on a local kind cluster, where the intake ran once on 2026-12-11 (no reviewer's acceptance).
+See "The fleet's credential intake" in `deploy/helm/README.md` (issue robotelos/robotelos#181). Elsewhere, run it with the
+settings below.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `ROBOTELOS_INTAKE_JWKS_URL` | required | the control plane's published keys, an absolute http or https URL |
 | `ROBOTELOS_INTAKE_FLEET_ID` | required | this fleet's id (UUID); a grant for another fleet is refused |
 | `ROBOTELOS_INTAKE_FLEET_CLASS` | required | `prod` (serves environment prod) or `nonprod` (serves dev and stg); a grant for an environment of the other class is refused |
-| `ROBOTELOS_INTAKE_ISSUER` | required | the issuer of the control plane's grants (`robotelos-web` in the control plane's default) |
+| `ROBOTELOS_INTAKE_ISSUER` | required | the issuer of the control plane's grants: the control plane's `ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER`, or `robotelos-web` when that is unset (the code default, `runtime/internal/intakegrant`). The Helm chart `robotelos-control` sets `robotelos-control`, so an intake beside a Helm control plane sets `ROBOTELOS_INTAKE_ISSUER=robotelos-control` |
 | `ROBOTELOS_INTAKE_DATABASE_URL` | required | a login that is a member of `robotelos_secret_intake` (INSERT only on `fleet_secret_versions`, SELECT only on `fleet_secret_revocations`). Never an owner or a superuser: row-level security would not apply. The login role itself is created by the deployment, not by a migration |
 | `ROBOTELOS_INTAKE_KEY_FILE` | required | the base64 master key of the development file key provider; the process refuses to start unless `ROBOTELOS_ENVIRONMENT` is `development` or `test` |
 | `ROBOTELOS_INTAKE_ADDR` | required | the listener, `host:port` |

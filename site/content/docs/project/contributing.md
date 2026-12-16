@@ -29,4 +29,3 @@ The people who review contributions and make decisions about direction are liste
 ## Next steps
 
 - [Get help](/docs/troubleshooting/support/)
-- [Roadmap](/docs/project/roadmap/)

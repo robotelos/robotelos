@@ -102,7 +102,7 @@ groups:
         noDataState: OK
         execErrState: Error
         annotations:
-          summary: Database operations fail (see the kind on the store dashboard).
+          summary: Database operations fail (see the reason on the store dashboard; a caller that left is not counted here).
         data:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
@@ -110,7 +110,7 @@ groups:
             model:
               refId: A
               instant: true
-              expr: sum(rate(robotelos_store_errors_total[5m]))
+              expr: sum(rate(robotelos_store_errors_total{robotelos_reason!="caller_gone"}[5m]))
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}

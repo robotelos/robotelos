@@ -123,7 +123,10 @@ func (f *fakeModels) UnarchiveModel(_ context.Context, r *controlplanev1.Unarchi
 	return storedModel(r.GetModelId()), nil
 }
 
-func (f *fakeModels) DeleteModel(_ context.Context, r *controlplanev1.DeleteModelRequest) (*emptypb.Empty, error) {
+func (f *fakeModels) DeleteModel(ctx context.Context, r *controlplanev1.DeleteModelRequest) (*emptypb.Empty, error) {
+	if f.hook != nil {
+		return f.hook.DeleteModel(ctx, r)
+	}
 	f.record("DeleteModel:"+r.GetAccountId()+"/"+r.GetModelId(), nil, r.ExpectedVersion, r.GetForce())
 	return &emptypb.Empty{}, nil
 }
@@ -204,6 +207,11 @@ func TestEveryAuthoringRPCHasExactlyOneCLICommand(t *testing.T) {
 				t.Errorf("RPC %s maps to %q, but get does not know the kind %q", rpc, path, kind)
 			}
 			continue
+		case "delete":
+			if _, ok := deleteKinds[kind]; !ok || !registered[verb] {
+				t.Errorf("RPC %s maps to %q, but delete does not know the kind %q", rpc, path, kind)
+			}
+			continue
 		}
 		if seen[path] {
 			t.Fatalf("the command %q serves two RPCs", path)
@@ -230,7 +238,6 @@ func TestEveryModelCommandCallsItsOwnRPC(t *testing.T) {
 		"Models/GetModel":                  {[]string{"model", "show", "a1", "m1"}, "GetModel:a1/m1"},
 		"Models/ArchiveModel":              {[]string{"model", "archive", "a1", "m1", "--expected-version", "2"}, "ArchiveModel:a1/m1"},
 		"Models/UnarchiveModel":            {[]string{"model", "unarchive", "a1", "m1", "--force"}, "UnarchiveModel:a1/m1"},
-		"Models/DeleteModel":               {[]string{"model", "delete", "a1", "m1", "--yes", "--force"}, "DeleteModel:a1/m1"},
 		"Models/CreateModelCredentialLink": {[]string{"model", "credential-link", "a1", "m1"}, "CreateModelCredentialLink:a1/m1"},
 	}
 	for rpc, test := range tests {
@@ -273,11 +280,8 @@ func TestEveryModelCommandCallsItsOwnRPC(t *testing.T) {
 
 func TestAChangeNamesTheVersionItReadTheOneGivenOrForces(t *testing.T) {
 	e := newCLIEnv(t)
-	for _, verb := range []string{"archive", "unarchive", "delete"} {
+	for _, verb := range []string{"archive", "unarchive"} {
 		base := []string{"model", verb, "a1", "m1"}
-		if verb == "delete" {
-			base = append(base, "--yes")
-		}
 		for name, c := range map[string]struct {
 			extra  []string
 			expect int32
@@ -316,7 +320,6 @@ func TestDeleteNeedsConfirmationAndUsageErrorsReachNoRPC(t *testing.T) {
 	e := newCLIEnv(t)
 	e.models.reset()
 	for _, args := range [][]string{
-		{"model", "delete", "a1", "m1"},
 		{"model", "list"},
 		{"model", "show", "a1"},
 		{"model", "archive", "a1"},

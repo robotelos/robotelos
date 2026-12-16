@@ -26,6 +26,7 @@ import (
 
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // Service administers fleets and runtime pools.
@@ -99,8 +100,11 @@ func (s *Service) inTx(ctx context.Context, a Admin, fn func(context.Context, pg
 	if err := s.require(a); err != nil {
 		return err
 	}
-	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return fn(ctx, tx) }); err != nil {
-		return err //nolint:wrapcheck // fn returns the service's own vocabulary errors; pgx adds only the transaction failure
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return fn(ctx, tx)
+	})
+	if err != nil {
+		return pglock.Classify(err) //nolint:wrapcheck // fn returns the service's own vocabulary errors; pgx adds only the transaction failure
 	}
 	return nil
 }
@@ -135,6 +139,10 @@ func newToken() (token, hash string, err error) {
 func (s *Service) CreateFleet(ctx context.Context, a Admin, name, class string) (Fleet, error) {
 	if !nameFormat.MatchString(name) || len(name) > 63 {
 		return Fleet{}, core.Errorf(core.ErrInvalid, "a fleet name is 1 to 63 lower-case letters, digits and hyphens")
+	}
+	// A fleet named like an id would be read as one (issue #230). Pool names keep nameFormat alone.
+	if err := core.CheckNameIsNoID(name); err != nil {
+		return Fleet{}, err
 	}
 	if class != "nonprod" && class != "prod" {
 		return Fleet{}, core.Errorf(core.ErrInvalid, "a fleet class is nonprod or prod")
@@ -247,7 +255,7 @@ func (s *Service) GrantAccount(ctx context.Context, a Admin, fleetID, accountID 
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO fleet_account_grants (fleet_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, fleetID, accountID)
 		if err != nil {
-			if core.PgCode(err) == "23503" {
+			if core.IsForeignKeyViolation(err) {
 				return core.Errorf(core.ErrInvalid, "the account does not exist")
 			}
 			return fmt.Errorf("grant account: %w", err)

@@ -32,7 +32,7 @@ type mcpServerFlags struct {
 }
 
 func (s *mcpServerFlags) register(flags *pflag.FlagSet) {
-	flags.Var(&s.name, "name", "letters, digits, dots, underscores and hyphens, 1 to 64 characters")
+	flags.Var(&s.name, "name", "letters, digits, dots, underscores and hyphens, 1 to 64 characters; not shaped like an id")
 	flags.Var(&s.title, "title", "a display title")
 	flags.Var(&s.description, "description", "what the server is for")
 	flags.Var(&s.transport, "transport", "streamable_http or sse")
@@ -282,39 +282,6 @@ func buildMcpServerUpdate(cmd *cobra.Command) argumentBuilder[platformInvocation
 				return err
 			}
 			return emit(stdout, format, s, func(w io.Writer) error { return mcpServerDetail(w, s) })
-		}, nil
-	}
-}
-
-func buildMcpServerDelete(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var yes bool
-	var lock lockFlags
-	output := commandOutput(cmd, "mcp-server delete <account-id> <server-id> --yes [--expected-version N | --force]", 2)
-	{
-		f := cmd.Flags()
-		f.BoolVar(&yes, "yes", false, "confirm that the server, its bindings, its tools and their credentials are deleted for good")
-		lock.register(f)
-	}
-	return func(positional []string) (platformInvocation, error) {
-		if _, err := output(); err != nil {
-			return nil, err
-		}
-		if !yes {
-			return nil, errors.New("deleting an MCP server cannot be undone (archive it to keep its history); repeat the command with --yes")
-		}
-		if err := lock.validate(); err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			expected, err := mcpServerVersion(ctx, c, &lock, positional[0], positional[1])
-			if err != nil {
-				return err
-			}
-			if _, err := c.McpServers.DeleteMcpServer(ctx, &controlplanev1.DeleteMcpServerRequest{AccountId: positional[0], ServerId: positional[1], ExpectedVersion: expected, Force: lock.force}); err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(stdout, "deleted MCP server %s\n", positional[1])
-			return err
 		}, nil
 	}
 }

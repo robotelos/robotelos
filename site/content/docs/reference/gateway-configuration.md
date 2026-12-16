@@ -4,7 +4,7 @@ description: "Every ROBOTELOS_GATEWAY_* environment variable of the gateway, wit
 weight: 4
 ---
 
-The gateway is a role of the data plane server (`runtime/dataplane/cmd/dataplane`). Set `ROBOTELOS_DATAPLANE_ROLES` to the roles a process runs: `gateway` serves the conversation protocol, `engine` advances accepted work, and `gateway,engine` runs both. Unset means `engine` alone. A role name that is misspelled, repeated or empty stops the process with exit code `2`.
+The gateway is a role of the data plane server (`cmd/robotelos-data-plane`). Set `ROBOTELOS_DATAPLANE_ROLES` to the roles a process runs: `gateway` serves the conversation protocol, `engine` advances accepted work, and `gateway,engine` runs both. Unset means `engine` alone. A role name that is misspelled, repeated or empty stops the process with exit code `2`.
 
 The gateway reads its configuration from the environment at startup and validates all of it before it starts. Problems are reported together, and the process exits with code `2`.
 
@@ -21,12 +21,17 @@ The gateway reads its configuration from the environment at startup and validate
 | `ROBOTELOS_GATEWAY_MAX_SUBSCRIPTIONS_PER_CONNECTION` | `100` | Conversations one connection may follow. Subscribing again to one already followed does not count. `off` removes the limit |
 | `ROBOTELOS_GATEWAY_COMMAND_RATE` | `20` | Commands per second one principal may send over all its connections. Over the limit a command is answered with `rate_limited` and the wait. `off` removes the limit |
 | `ROBOTELOS_GATEWAY_COMMAND_BURST` | twice the rate | Commands a principal may send at once before the rate applies |
+| `ROBOTELOS_SSE_OWNER` | unset | Name of this gateway replica for routing an SSE stream between replicas on the HTTP port, for example the pod name. Set it together with `ROBOTELOS_SSE_PEER_DOMAIN`; both unset switches routing off. Environment only: the gateway config file refuses this key |
+| `ROBOTELOS_SSE_PEER_DOMAIN` | unset | DNS domain under which the other replicas are reached by their names, for example the headless peer service. Environment only: the gateway config file refuses this key |
+| `ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES` | connection queue bytes × 20 | Estimated live-feed queue bytes shared by the gateway process. `0` uses the default; `off` disables the process cap. The same setting is `gateway.processQueueBytes` in Helm and may be used in the gateway config file. Quote large exact byte counts in YAML values files. It does not account for transport buffers after `Send` returns. |
 | `ROBOTELOS_GATEWAY_WORKERS` | `8` | Concurrent agent turns per replica |
 | `ROBOTELOS_GATEWAY_TURN_LEASE` | `30s` | A turn not finished within this time is claimed again |
 | `ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS` | `3` | After this many attempts the turn ends as failed |
 | `ROBOTELOS_GATEWAY_MAX_CONNS` | `20` | Connection pool size per role |
 | `ROBOTELOS_GATEWAY_MOCK_AGENT_DELAY` | `0` | Artificial reply delay of the mock agent |
 | `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | Allows an application role that can bypass row level security. Only for local experiments |
+
+The two SSE settings and the process queue limit had other names before; the old names have no alias. If one is still set, the gateway does not start, exits with code `2` and names the new name. See the [upgrade note](/docs/specification/migration/#gateway-settings-renamed).
 
 ## Startup checks
 

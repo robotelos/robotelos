@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Text that the tour scripts write into the page. Rendered as JSON by layouts/_partials/ui-tour.html and
+# layouts/partials/tour/page.html; the scripts keep English defaults. Translate the values only.
+ui_tour:
+  aria: "Console tour"
+  start_building: "Start building"
+  back: "Back"
+  next: "Next"
+  previous_aria: "Previous step"
+  next_aria: "Next step"
+  whole_screen: "Whole screen"
+  whole_screen_aria: "Show the whole screen"
+  zoom_in: "Zoom in"
+  zoom_in_aria: "Zoom to the highlighted area"
+  start_over: "Start over"
+  step_aria: "Step {n}: {title}"
+  position: "Step {n} of {total}"
+tour:
+  surface:
+    console: "Console"
+    cli: "CLI"
+    mcp: "MCP"
+    sdk: "TypeScript SDK"
+    protocol: "Protocol"
+  on: "{surface} on {plane}"
+  plane:
+    control: "Control API"
+    gateway: "Gateway"
+    engine: "Engine"
+  stack:
+    console: "Workspace settings and agent operations in the browser\u2014every mutation goes through the same REST gateway as automation tools."
+    cli: "Script deploys, members, and profiles with `robotelos`\u2014parity-tested against the same RPC surface as MCP and the console."
+    mcp: "IDE and agent hosts call account-scoped tools; no service-role shortcuts into the database."
+    sdk: "OpenAPI-generated client for portals and internal tools\u2014typed errors map to gRPC semantics."
+    protocol: "WebSocket, gRPC, or HTTP+SSE\u2014conversations, cursor recovery, and approvals without owning run state in the client."
+  runtime:
+    local: "Runtime: laptop or VM with Docker \u00b7 ideal for quickstart"
+    postgres: "Runtime: PostgreSQL with RLS \u00b7 robotelos_app role, integration-tested policies"
+    fleet: "Runtime: Kubernetes fleet adapters \u00b7 placement and observed status"
+  pipeline:
+    ask: { title: "Ask", body: "A person states a goal in any channel. Robotelos binds it to an account and conversation, not to one browser tab." }
+    plan: { title: "Plan", body: "The goal becomes ordered tasks with dependencies\u2014visible steps, not a single opaque model reply." }
+    approve: { title: "Approve", body: "Before consequential effects, the exact payload is shown once. A yes applies only to those details and can expire." }
+    act: { title: "Act", body: "Each operation is recorded in the ledger. Retries fence stale attempts; ambiguous externals stay UNKNOWN." }
+    record: { title: "Record", body: "Confirmations and audit trail travel with the goal. Any client can resume the same durable view." }

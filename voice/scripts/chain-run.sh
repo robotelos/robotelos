@@ -11,7 +11,7 @@ apt-get update -qq >/dev/null
 apt-get install -y -qq libopus-dev libopusfile-dev libsoxr-dev pkg-config gcc >/dev/null 2>&1
 export CGO_ENABLED=1 GOWORK=off
 mkdir -p /out
-cd /src/voice && go build -tags voice_native -buildvcs=false -o /out/ ./cmd/voice-gateway ./cmd/voice-caller ./cmd/voice-fakeinference
+cd /src && go build -tags voice_native -buildvcs=false -o /out/ ./cmd/voice-gateway ./voice/cmd/voice-caller ./voice/cmd/voice-fakeinference
 # The mock server is in the platform module.
 cd /src && go build -tags voice_native -buildvcs=false -o /out/robotelos-mockserver ./protocol/cmd/robotelos-mockserver
 

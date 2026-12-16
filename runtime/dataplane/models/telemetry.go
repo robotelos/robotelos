@@ -38,7 +38,7 @@ type callTelemetry struct {
 	tracer   trace.Tracer
 	calls    metric.Int64Counter     // robotelos.model.calls by role, provider, result and error type
 	duration metric.Float64Histogram // robotelos.model.duration by role and provider
-	tokens   metric.Int64Counter     // robotelos.model.tokens by role, provider and token type
+	tokens   metric.Int64Histogram   // gen_ai.client.token.usage by role, provider and token type
 	// usage records one row per call for the tenant's usage (ADR 0041); nil records nothing.
 	usage        UsageRecorder
 	unattributed metric.Int64Counter // robotelos.usage.unattributed: a call that ran with no origin
@@ -47,6 +47,10 @@ type callTelemetry struct {
 	refused    metric.Int64Counter // robotelos.usage.refused: a call the gate refused, by reason
 	gateFailed metric.Int64Counter // robotelos.usage.gate_failed: a call the gate could not decide, which ran
 }
+
+// tokenBuckets are the bucket bounds of gen_ai.client.token.usage, the powers of 4 from 1 to 67108864
+// that the GenAI semantic conventions advise.
+var tokenBuckets = []float64{1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864}
 
 // UsageCall is what a tenant's usage needs of one model call: identifiers and counts, never content.
 type UsageCall struct {
@@ -71,7 +75,10 @@ func newCallTelemetry(p obs.Providers, recorder UsageRecorder, gate usage.Gate) 
 	m := p.MeterOf(obs.ScopeModels)
 	calls, _ := m.Int64Counter("robotelos.model.calls", metric.WithDescription("Calls to a language model"), metric.WithUnit("{call}"))
 	d, _ := m.Float64Histogram("robotelos.model.duration", metric.WithDescription("Time of a call to a language model"), metric.WithUnit("s"))
-	tokens, _ := m.Int64Counter("robotelos.model.tokens", metric.WithDescription("Tokens of the calls to a language model, as the provider states them"), metric.WithUnit("{token}"))
+	// The GenAI histogram, with this project's bounded attribute names for role and provider instead of
+	// the convention's (docs/architecture/observability.md).
+	tokens, _ := m.Int64Histogram("gen_ai.client.token.usage", metric.WithDescription("Tokens of one call to a language model per direction, as the provider states them"),
+		metric.WithUnit("{token}"), metric.WithExplicitBucketBoundaries(tokenBuckets...))
 	unattributed, _ := m.Int64Counter("robotelos.usage.unattributed", metric.WithDescription("Model calls that ran with no origin and so recorded no usage"), metric.WithUnit("{call}"))
 	refused, _ := m.Int64Counter("robotelos.usage.refused", metric.WithDescription("Model calls the usage gate refused before they reached the provider"), metric.WithUnit("{call}"))
 	gateFailed, _ := m.Int64Counter("robotelos.usage.gate_failed", metric.WithDescription("Model calls the usage gate could not decide, which ran"), metric.WithUnit("{call}"))
@@ -112,7 +119,7 @@ func (c *callTelemetry) observe(ctx context.Context, role, provider, model, dige
 			if t.n > 0 {
 				used += t.n
 				span.SetAttributes(t.key.Int(t.n))
-				c.tokens.Add(ctx, int64(t.n), metric.WithAttributes(obs.KeyRole.String(role), obs.KeyProvider.String(provider), obs.KeyTokenType.String(t.kind)))
+				c.tokens.Record(ctx, int64(t.n), metric.WithAttributes(obs.KeyRole.String(role), obs.KeyProvider.String(provider), obs.KeyTokenType.String(t.kind)))
 			}
 		}
 	}

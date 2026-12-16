@@ -1,18 +1,18 @@
+{{- $d := partial "site-data.html" "tour" -}}
+{{- $h := $d.hero -}}
 <header class="tour-hero tour-hero--premium band--hero-midnight tour-hero--mascot">
   <div class="tour-hero__inner band__inner">
     <div class="tour-hero__copy">
-    <p class="eyebrow eyebrow--prompt"><span class="eyebrow__dot"></span>Interactive tour</p>
-    <h1>Goal-driven agents. <span class="accent accent--periwinkle">Durable. Connected.</span></h1>
+    <p class="eyebrow eyebrow--prompt"><span class="eyebrow__dot"></span>{{ $h.eyebrow }}</p>
+    <h1>{{ $h.title }} <span class="accent accent--periwinkle">{{ $h.title_accent }}</span></h1>
     <p class="hero__lead">
-      See how Robotelos runs agents toward real goals. Durable, so work survives crashes and lost replies.
-      Connected, so people reach the same conversation from any device. Click through the console,
-      the platform, the pipeline and the governance.
+      {{ $h.lead }}
     </p>
-    <p class="tour-hero__hint">Use the chapters on the left, ← → keys, or Next below. Click through the console in chapter 2, pick stacks in chapter 3 and scrub the pipeline in chapter 4.</p>
-    <div class="tour-hero__nav" aria-label="Tour navigation">
-      <button type="button" class="btn tour-nav-btn" id="tour-prev" disabled>Previous</button>
-      <span class="tour-progress" id="tour-progress" aria-live="polite">1 / 6</span>
-      <button type="button" class="btn btn--primary tour-nav-btn" id="tour-next">Next chapter</button>
+    <p class="tour-hero__hint">{{ $h.hint }}</p>
+    <div class="tour-hero__nav" aria-label="{{ $h.nav_label }}">
+      <button type="button" class="btn tour-nav-btn" id="tour-prev" disabled>{{ $h.previous }}</button>
+      <span class="tour-progress" id="tour-progress" aria-live="polite">{{ $h.progress }}</span>
+      <button type="button" class="btn btn--primary tour-nav-btn" id="tour-next">{{ $h.next }}</button>
     </div>
     </div>
     {{ partial "marketing/robotelos-gopher.html" (dict "pose" "guide" "class" "gopher--hero" "eager" true) }}
@@ -20,144 +20,125 @@
 </header>
 
 <div class="tour-shell">
-  <nav class="tour-rail" aria-label="Tour chapters">
+  <nav class="tour-rail" aria-label="{{ $d.rail.label }}">
     <ol class="tour-rail__list">
-      <li><a class="tour-rail__link is-active" href="#tour-control-plane" data-tour-chapter="tour-control-plane">One control plane</a></li>
-      <li><a class="tour-rail__link" href="#tour-console" data-tour-chapter="tour-console">Create an agent</a></li>
-      <li><a class="tour-rail__link" href="#tour-stack" data-tour-chapter="tour-stack">Your stack</a></li>
-      <li><a class="tour-rail__link" href="#tour-pipeline" data-tour-chapter="tour-pipeline">Durable pipeline</a></li>
-      <li><a class="tour-rail__link" href="#tour-govern" data-tour-chapter="tour-govern">Govern &amp; observe</a></li>
-      <li><a class="tour-rail__link" href="#tour-start" data-tour-chapter="tour-start">Start building</a></li>
+      {{- range $i, $c := $d.rail.items }}
+      <li><a class="tour-rail__link{{ if eq $i 0 }} is-active{{ end }}" href="#{{ $c.id }}" data-tour-chapter="{{ $c.id }}">{{ $c.label }}</a></li>
+      {{- end }}
     </ol>
   </nav>
 
   <div class="tour-stage">
+    {{- $s := $d.control_plane }}
     <section class="tour-chapter" id="tour-control-plane" data-tour-chapter>
-      <p class="section-kicker">Chapter 1</p>
-      <h2>Your agents. One control plane.</h2>
-      <p class="band__lead">Same tenancy and durability rules whether you use the console, CLI, MCP server or protocol clients.</p>
+      <p class="section-kicker">{{ $s.kicker }}</p>
+      <h2>{{ $s.title }}</h2>
+      <p class="band__lead">{{ $s.lead }}</p>
       <div class="tour-visual tour-visual--diagram">
         {{ partial "diagrams/platform-overview.html" . }}
       </div>
       <details class="tour-details">
-        <summary>Layer stack &amp; gateway path</summary>
+        <summary>{{ $s.details }}</summary>
         {{ partial "diagrams/control-plane-stack.html" . }}
         {{ partial "diagrams/architecture.html" . }}
       </details>
       <ul class="tour-bullets">
-        <li><strong>Control API:</strong> accounts, agents, releases, catalogs, policies.</li>
-        <li><strong>Gateway:</strong> conversations, deliveries, approvals, multi-client state.</li>
-        <li><strong>Engine:</strong> run ledger, operations, effect evidence (<code>UNKNOWN</code> until proven).</li>
+        {{- range $s.bullets }}
+        <li>{{ . | safeHTML }}</li>
+        {{- end }}
       </ul>
     </section>
 
+    {{- $s = $d.console }}
     <section class="tour-chapter" id="tour-console" data-tour-chapter>
-      <p class="section-kicker">Chapter 2</p>
-      <h2>Create an agent in the console</h2>
-      <p class="band__lead">From an empty project to a published release, step by step. These are real screenshots of the console; nothing here needs a running service.</p>
-      {{ partial "ui-tour.html" (dict "end_url" "docs/getting-started/create-your-first-agent/" "end_label" "Start building") }}
+      <p class="section-kicker">{{ $s.kicker }}</p>
+      <h2>{{ $s.title }}</h2>
+      <p class="band__lead">{{ $s.lead }}</p>
+      {{ partial "ui-tour.html" (dict "end_url" "docs/getting-started/create-your-first-agent/" "end_label" $s.end_label) }}
       <ul class="tour-bullets">
-        <li><strong>Everything is a description:</strong> the same agent can be written as a file for <code>robotelos apply -f</code> or requested in plain language through the MCP server.</li>
-        <li><strong>Publishing and running are separate:</strong> a release is frozen; a rollout decides where it runs.</li>
+        {{- range $s.bullets }}
+        <li>{{ . | safeHTML }}</li>
+        {{- end }}
       </ul>
-      <p><a href="{{ "docs/getting-started/create-your-first-agent/" | relURL }}">Create your first agent, step by step</a></p>
+      <p><a href="{{ partial "lang-url.html" $s.link.url }}">{{ $s.link.label }}</a></p>
     </section>
 
+    {{- $s = $d.stack }}
     <section class="tour-chapter" id="tour-stack" data-tour-chapter>
-      <p class="section-kicker">Chapter 3</p>
-      <h2>Your stack. Your rules.</h2>
-      <p class="band__lead">Run it yourself. The same platform works on a laptop and in your own cloud.</p>
+      <p class="section-kicker">{{ $s.kicker }}</p>
+      <h2>{{ $s.title }}</h2>
+      <p class="band__lead">{{ $s.lead }}</p>
 
       <div class="tour-stack" id="tour-stack-widget">
+        {{- range $s.groups }}
+        {{- $gid := .id }}
         <div class="tour-stack__group">
-          <p class="tour-stack__label">Surface</p>
-          <div class="tour-pills" role="tablist" aria-label="Surface">
-            <button type="button" class="tour-pill is-active" data-stack-group="surface" data-stack-value="console" aria-selected="true">Console</button>
-            <button type="button" class="tour-pill" data-stack-group="surface" data-stack-value="cli">CLI</button>
-            <button type="button" class="tour-pill" data-stack-group="surface" data-stack-value="mcp">MCP</button>
-            <button type="button" class="tour-pill" data-stack-group="surface" data-stack-value="sdk">TypeScript SDK</button>
-            <button type="button" class="tour-pill" data-stack-group="surface" data-stack-value="protocol">Protocol</button>
+          <p class="tour-stack__label">{{ .label }}</p>
+          <div class="tour-pills" role="tablist" aria-label="{{ .label }}">
+            {{- range $i, $it := .items }}
+            <button type="button" class="tour-pill{{ if eq $i 0 }} is-active{{ end }}" data-stack-group="{{ $gid }}" data-stack-value="{{ $it.value }}"{{ if eq $i 0 }} aria-selected="true"{{ end }}>{{ $it.label | safeHTML }}</button>
+            {{- end }}
           </div>
         </div>
-        <div class="tour-stack__group">
-          <p class="tour-stack__label">Plane</p>
-          <div class="tour-pills" role="tablist" aria-label="Plane">
-            <button type="button" class="tour-pill is-active" data-stack-group="plane" data-stack-value="control" aria-selected="true">Control API</button>
-            <button type="button" class="tour-pill" data-stack-group="plane" data-stack-value="gateway">Gateway</button>
-            <button type="button" class="tour-pill" data-stack-group="plane" data-stack-value="engine">Engine</button>
-          </div>
-        </div>
-        <div class="tour-stack__group">
-          <p class="tour-stack__label">Runtime</p>
-          <div class="tour-pills" role="tablist" aria-label="Runtime">
-            <button type="button" class="tour-pill is-active" data-stack-group="runtime" data-stack-value="local" aria-selected="true">Local dev</button>
-            <button type="button" class="tour-pill" data-stack-group="runtime" data-stack-value="postgres">PostgreSQL + RLS</button>
-            <button type="button" class="tour-pill" data-stack-group="runtime" data-stack-value="fleet">Fleet / K8s</button>
-          </div>
-        </div>
+        {{- end }}
 
         <div class="tour-stack__panel" aria-live="polite">
-          <h3 class="tour-stack__title" id="tour-stack-title">Console on Control API</h3>
+          <h3 class="tour-stack__title" id="tour-stack-title">{{ $s.panel.title }}</h3>
           <p class="tour-stack__body" id="tour-stack-body">
-            Workspace settings and agent operations in the browser. Every change goes through the same API as your automation.
+            {{ $s.panel.body }}
           </p>
-          <p class="tour-stack__meta" id="tour-stack-meta">Runtime: laptop or VM with Docker · data stays on your Postgres</p>
+          <p class="tour-stack__meta" id="tour-stack-meta">{{ $s.panel.meta }}</p>
         </div>
       </div>
     </section>
 
+    {{- $s = $d.pipeline }}
     <section class="tour-chapter" id="tour-pipeline" data-tour-chapter>
-      <p class="section-kicker">Chapter 4</p>
-      <h2>From request to record</h2>
-      <p class="band__lead">Click each step. This is the path every consequential task follows (not a single chat reply).</p>
+      <p class="section-kicker">{{ $s.kicker }}</p>
+      <h2>{{ $s.title }}</h2>
+      <p class="band__lead">{{ $s.lead }}</p>
 
       <div class="tour-pipeline" id="tour-pipeline-widget">
-        <ol class="tour-pipeline__steps" role="tablist" aria-label="Execution pipeline">
-          <li><button type="button" class="tour-pipeline__step is-active" data-pipeline-step="ask" aria-selected="true"><span class="tour-pipeline__num">1</span> Ask</button></li>
+        <ol class="tour-pipeline__steps" role="tablist" aria-label="{{ $s.label }}">
+          {{- range $i, $st := $s.steps }}
+          {{- if $i }}
           <li class="tour-pipeline__arrow" aria-hidden="true"></li>
-          <li><button type="button" class="tour-pipeline__step" data-pipeline-step="plan"><span class="tour-pipeline__num">2</span> Plan</button></li>
-          <li class="tour-pipeline__arrow" aria-hidden="true"></li>
-          <li><button type="button" class="tour-pipeline__step" data-pipeline-step="approve"><span class="tour-pipeline__num">3</span> Approve</button></li>
-          <li class="tour-pipeline__arrow" aria-hidden="true"></li>
-          <li><button type="button" class="tour-pipeline__step" data-pipeline-step="act"><span class="tour-pipeline__num">4</span> Act</button></li>
-          <li class="tour-pipeline__arrow" aria-hidden="true"></li>
-          <li><button type="button" class="tour-pipeline__step" data-pipeline-step="record"><span class="tour-pipeline__num">5</span> Record</button></li>
+          {{- end }}
+          <li><button type="button" class="tour-pipeline__step{{ if eq $i 0 }} is-active{{ end }}" data-pipeline-step="{{ $st.key }}"{{ if eq $i 0 }} aria-selected="true"{{ end }}><span class="tour-pipeline__num">{{ add $i 1 }}</span> {{ $st.label }}</button></li>
+          {{- end }}
         </ol>
         <div class="tour-pipeline__detail" id="tour-pipeline-detail">
-          <h3>Ask</h3>
-          <p>A person states a goal on the web, by voice or through the API. Robotelos binds it to an account and conversation, not to one browser tab.</p>
+          <h3>{{ $s.detail.title }}</h3>
+          <p>{{ $s.detail.text }}</p>
         </div>
       </div>
     </section>
 
+    {{- $s = $d.govern }}
     <section class="tour-chapter" id="tour-govern" data-tour-chapter>
-      <p class="section-kicker">Chapter 5</p>
-      <h2>Govern agents at scale</h2>
+      <p class="section-kicker">{{ $s.kicker }}</p>
+      <h2>{{ $s.title }}</h2>
       <div class="pillars pillars--three">
+        {{- range $s.cards }}
         <div class="pillar pillar--static">
-          <h3>Tenant isolation</h3>
-          <p>Row-level security on PostgreSQL; the application role cannot bypass policies. Team and personal scopes stay explicit.</p>
+          <h3>{{ .title }}</h3>
+          <p>{{ .text | safeHTML }}</p>
         </div>
-        <div class="pillar pillar--static">
-          <h3>Pinned releases</h3>
-          <p>Agents run immutable versions. Models, skills, tools and policies are pinned for each rollout.</p>
-        </div>
-        <div class="pillar pillar--static">
-          <h3>Audit-friendly effects</h3>
-          <p>Operations ledger and approvals; external outcomes stay <code>UNKNOWN</code> until there is evidence, so nothing gets booked twice.</p>
-        </div>
+        {{- end }}
       </div>
     </section>
 
+    {{- $s = $d.start }}
     <section class="tour-chapter tour-chapter--cta" id="tour-start" data-tour-chapter>
-      <p class="section-kicker">Chapter 6</p>
-      <h2>Ready to run it yourself?</h2>
-      <p class="band__lead">Self-host the gateway, open the console, or talk to Robotelos from your own client.</p>
+      <p class="section-kicker">{{ $s.kicker }}</p>
+      <h2>{{ $s.title }}</h2>
+      <p class="band__lead">{{ $s.lead }}</p>
       <div class="hero__cta">
-        <a class="btn btn--primary" href="{{ "docs/getting-started/quickstart/" | relURL }}">Run locally</a>
-        <a class="btn" href="{{ "docs/overview/surfaces/" | relURL }}">Product map</a>
-        <a class="btn btn--ghost" href="{{ "/" | relURL }}">Back to home</a>
+        <a class="btn btn--primary" href="{{ partial "lang-url.html" $s.primary.url }}">{{ $s.primary.label }}</a>
+        <a class="btn" href="{{ partial "lang-url.html" $s.secondary.url }}">{{ $s.secondary.label }}</a>
+        <a class="btn btn--ghost" href="{{ partial "lang-url.html" $s.tertiary.url }}">{{ $s.tertiary.label }}</a>
       </div>
     </section>
   </div>
 </div>
+<script type="application/json" id="tour-strings">{{ (partial "site-data.html" "tour_js").tour | jsonify | safeJS }}</script>

@@ -259,7 +259,7 @@ SELECT throws_ok($$ DELETE FROM agent_releases WHERE id = '00000000-0000-0000-00
   '55000', NULL, 'nor can its release');
 SELECT set_config('robotelos.deleting_mcp_server', '00000000-0000-0000-0000-000000000051', true);
 SELECT throws_ok($$ DELETE FROM mcp_server_versions WHERE id = '00000000-0000-0000-0000-000000000062' $$,
-  '23503', NULL, 'a server version that an agent version pins cannot be deleted, even with its server going');
+  '23001', NULL, 'a server version that an agent version pins cannot be deleted, even with its server going');
 SELECT set_config('robotelos.deleting_mcp_server', '', true);
 
 -- Grants (the table privileges the application role has) -----------------------------------------------
@@ -336,7 +336,7 @@ SELECT lives_ok(
 SELECT lives_ok(
   $$ UPDATE agents SET description = 'edited', updated_at = now() WHERE id = '00000000-0000-0000-0000-0000000000f9' $$,
   'and the record of the agent');
-SELECT throws_ok($$ DELETE FROM agents WHERE id = '00000000-0000-0000-0000-0000000000f9' $$, '23503', NULL,
+SELECT throws_ok($$ DELETE FROM agents WHERE id = '00000000-0000-0000-0000-0000000000f9' $$, '23001', NULL,
   'a developer may delete an agent (agents.update), but its draft version holds it until the versions go with it');
 SELECT is_empty($$ DELETE FROM agent_releases WHERE id = '00000000-0000-0000-0000-0000000000f8' RETURNING 1 $$,
   'nor a release');

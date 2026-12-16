@@ -4,11 +4,11 @@ description: "Read a verdict, an exit code and a run record, follow the Explore 
 weight: 5
 ---
 
-A run with `-out` ends with a verdict, an exit code and a directory of files. This page tells you what each of them means and what to do when the verdict is not PASS.
+A run with `--out` ends with a verdict, an exit code and a directory of files. This page tells you what each of them means and what to do when the verdict is not PASS.
 
 ## Before you start
 
-- You ran a load test with `-out`, as in the [quick start](/docs/operate/load-kit/quick-start/).
+- You ran a load test with `--out`, as in the [quick start](/docs/operate/load-kit/quick-start/).
 - For queries and findings you ran a [judged run](/docs/operate/load-kit/judged-runs/).
 
 ## Verdicts and exit codes
@@ -16,7 +16,7 @@ A run with `-out` ends with a verdict, an exit code and a directory of files. Th
 | Verdict | Exit | Meaning |
 |---|---|---|
 | PASS | 0 | Everything that was checked is within its limit. |
-| FAIL | 1 | An event was lost, repeated or reordered, an error was counted, `-slo-p99` was missed, or a query is above its limit. |
+| FAIL | 1 | An event was lost, repeated or reordered, an error was counted, `--slo-p99` was missed, or a query is above its limit. |
 | (bad arguments) | 2 | The command was refused before it ran. No record. |
 | INCOMPLETE | 3 | The run cannot say. The generator was not usable, the cleanup is unknown, a query could not be judged, or nothing was measured. |
 | TECHNICAL_ERROR | 4 | The run could not be carried out: an error, or a Grafana or Prometheus query that could not be asked. |
@@ -26,7 +26,7 @@ When several things are true, a FAIL wins over a technical error, and a technica
 
 `go run` turns every non-zero code into 1 and prints `exit status N`. Build the binary to see the real code (see the quick start).
 
-Without `-out` there is no record and only the codes 0, 1 and 2 exist. See [Quick start](/docs/operate/load-kit/quick-start/#check-the-exit-code).
+Without `--out` there is no record and only the codes 0, 1 and 2 exist. See [Quick start](/docs/operate/load-kit/quick-start/#check-the-exit-code).
 
 ## What the terminal shows
 
@@ -48,7 +48,7 @@ run record PASS: /path/to/stress-runs/20260101T120000Z-abc12345-smoke-fanout-fol
 
 ## The files
 
-For a single run, `-out DIR` gives `DIR/<run_id>/`. For a suite, `DIR` also holds the suite's own files.
+For a single run, `--out DIR` gives `DIR/<run_id>/`. For a suite, `DIR` also holds the suite's own files.
 
 | File | Content |
 |---|---|
@@ -107,7 +107,7 @@ Read the reasons. The usual ones:
 
 | Reason | What to do |
 |---|---|
-| `the generator was not usable` | Lower the rate (a longer `-interval`) or the number of followers, close other programs, or give the generator its own machine. |
+| `the generator was not usable` | Lower the rate (a longer `--interval`) or the number of followers, close other programs, or give the generator its own machine. |
 | `the cleanup was not done` | The target is not marked `disposable`. Mark a throwaway target in the target file. Never mark a shared one. |
 | a query `no baseline ...` or `not compared ...` | Accept a baseline for this environment, suite, case and load. |
 | `above the limit once, not confirmed` | A repetition could not be made, so the run is INCOMPLETE. Rerun when the target is quiet. The same text also appears on a query that passed: the value was above the limit once, but the repetitions were not. That is a PASS and needs no action. |
@@ -123,7 +123,7 @@ Read the `error` field of `run.json` or the reason in the record. Typical causes
 - **Rerun.** Repeat a suspicious run on the same machine, with the same flags, right after the first. A real regression repeats.
 - **Confirmation.** A judged timing above its limit is rerun twice automatically and fails only when the median of three is above the limit. A count is never confirmed.
 - **Counts before times.** A count of store operations or journal events does not drift with the machine. A count FAIL is stronger evidence than a timing FAIL.
-- **Compare with `benchstat`.** With `-bench`, run each side at least six times and compare. A difference counts only with a p-value below 0.05.
+- **Compare with `benchstat`.** With `--bench`, run each side at least six times and compare. A difference counts only with a p-value below 0.05.
 - **One machine.** A developer machine runs the generator, the server and your editor together. Treat a single number as indicative. In an earlier series of judged runs on unchanged code, some timing FAILs were not explained.
 
 ## Next steps

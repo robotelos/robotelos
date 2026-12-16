@@ -218,7 +218,7 @@ func TestRobotelosE2eDoesNotAskTheTarget(t *testing.T) {
 	if code != 0 || strings.Contains(out, "target states") {
 		t.Fatalf("legacy exit %d:\n%s", code, out)
 	}
-	if code, out = exec(t, "--url", url, "--discovery-url", "http://x"); code != 2 || !strings.Contains(out, "not defined") {
+	if code, out = exec(t, "--url", url, "--discovery-url", "http://x"); code != 2 || !strings.Contains(out, "unknown flag: --discovery-url") {
 		t.Errorf("the legacy flag set has no --discovery-url: exit %d\n%s", code, out)
 	}
 }

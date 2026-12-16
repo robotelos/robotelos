@@ -161,6 +161,14 @@ func TestAdministratorsCreateTeamAccountsAndInviteMembers(t *testing.T) {
 	if _, err := svc.CreateTeamAccount(env.Ctx(), adminID, platformadmin.NewTeamAccount{Name: "Bad", Slug: "Bad Slug!", OwnerEmail: existing.Owner.Email}); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("a malformed slug: %v, want invalid", err)
 	}
+	// Issue #230: a slug shaped like an id is refused before the database function runs, naming the rule.
+	uuidSlug := "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b"
+	if _, err := svc.CreateTeamAccount(env.Ctx(), adminID, platformadmin.NewTeamAccount{Name: "Id", Slug: uuidSlug, OwnerEmail: existing.Owner.Email}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), core.NameIsNoIDRule) {
+		t.Fatalf("a slug like an id: %v, want invalid naming the rule", err)
+	}
+	if n := env.Count(`SELECT count(*) FROM accounts WHERE slug = $1`, uuidSlug); n != 0 {
+		t.Fatalf("a refused slug wrote %d accounts", n)
+	}
 
 	if _, _, err := svc.Invite(env.Ctx(), existing.Owner.ID, created.ID, "new.person@example.test", "developer"); !errors.Is(err, core.ErrForbidden) {
 		t.Fatalf("an account owner invites through the platform: %v, want forbidden", err)

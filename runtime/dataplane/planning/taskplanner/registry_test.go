@@ -177,3 +177,74 @@ func TestInternalOutputsAreMarkedInTheCatalogEntryAndMustBeOutputs(t *testing.T)
 		t.Error("the output that the outcome reads cannot be internal: the Goal would be judged on what nobody may see")
 	}
 }
+
+// bookDef and cancelDef are a booking and the capability that cancels it: the cancel takes the id the booking returned.
+func bookDef() CapabilityDef {
+	d := restaurantDef()
+	d.ID = "table.book"
+	return d
+}
+
+func cancelDef() CapabilityDef {
+	return CapabilityDef{
+		ID: "table.cancel", Version: "1", Description: "Cancels a table.",
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"reservation_id"},
+			"properties": map[string]any{"reservation_id": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 100.0}},
+		},
+		Outputs:    []string{"status", "reservation_id"},
+		Outcome:    &Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
+		Kind:       KindAction,
+		Supersedes: []Supersede{{Capability: "table.book", Field: "reservation_id"}},
+	}
+}
+
+// A capability that declares what it supersedes is accepted when the declaration can be read: the superseded capability is in the
+// registry, and the field is an input of the superseding one and an output of the superseded one.
+func TestARegistryAcceptsAWellFormedSupersedeDeclarationAndFindsTheSuperseders(t *testing.T) {
+	r, err := NewRegistry(bookDef(), cancelDef(), reminderDef())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Superseders(r, "table.book")
+	if len(got) != 1 || got[0].ID != "table.cancel" {
+		t.Errorf("superseders of table.book = %v, want table.cancel", got)
+	}
+	if got := Superseders(r, "reminder.create"); len(got) != 0 {
+		t.Errorf("nothing supersedes a reminder: %v", got)
+	}
+	// No declaration, no change of the digest: a catalog that declares nothing digests as it did before the field existed.
+	plain, _ := NewRegistry(bookDef())
+	if d, _ := plain.Lookup("table.book"); len(d.Supersedes) != 0 {
+		t.Errorf("a capability that declares nothing has no supersedes: %v", d.Supersedes)
+	}
+}
+
+func TestARegistryRefusesASupersedeDeclarationThatCannotBeRead(t *testing.T) {
+	with := func(s ...Supersede) CapabilityDef { d := cancelDef(); d.Supersedes = s; return d }
+	selfLoop := with(Supersede{Capability: "table.cancel", Field: "reservation_id"})
+	noInputField := with(Supersede{Capability: "table.book", Field: "missing_field"})
+	emptyField := with(Supersede{Capability: "table.book", Field: ""})
+	notAnOutput := func() CapabilityDef { b := bookDef(); b.Outputs = []string{"status"}; return b }()
+	cases := map[string][]CapabilityDef{
+		"an unknown capability": {with(Supersede{Capability: "table.nowhere", Field: "reservation_id"})},
+		"itself":                {selfLoop, bookDef()},
+		"an empty field":        {emptyField, bookDef()},
+		"a field that is no input of the superseding capability": {noInputField, bookDef()},
+		"a field that is no output of the superseded capability": {cancelDef(), notAnOutput},
+		"a cycle": {cancelDef(), func() CapabilityDef {
+			b := bookDef()
+			b.InputSchema = map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{"reservation_id": map[string]any{"type": "string", "maxLength": 10.0}},
+			}
+			b.Supersedes = []Supersede{{Capability: "table.cancel", Field: "reservation_id"}}
+			return b
+		}()},
+	}
+	for name, defs := range cases {
+		if _, err := NewRegistry(defs...); err == nil {
+			t.Errorf("%s: the registry accepted the declaration", name)
+		}
+	}
+}

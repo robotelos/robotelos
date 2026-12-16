@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+ui_tour:
+  aria: "Console ツアー"
+  start_building: "構築を始める"
+  back: "戻る"
+  next: "次へ"
+  previous_aria: "前のステップ"
+  next_aria: "次のステップ"
+  whole_screen: "画面全体"
+  whole_screen_aria: "画面全体を表示"
+  zoom_in: "拡大"
+  zoom_in_aria: "ハイライトした部分を拡大"
+  start_over: "最初から"
+  step_aria: "ステップ {n}：{title}"
+  position: "ステップ {n} / {total}"
+tour:
+  surface:
+    console: "Console"
+    cli: "CLI"
+    mcp: "MCP"
+    sdk: "TypeScript SDK"
+    protocol: "プロトコル"
+  on: "{plane} 上の {surface}"
+  plane:
+    control: "Control API"
+    gateway: "ゲートウェイ"
+    engine: "エンジン"
+  stack:
+    console: "ワークスペース設定とエージェントの運用をブラウザーから。すべての変更は、自動化ツールと同じ REST ゲートウェイを通ります。"
+    cli: "`robotelos` でデプロイ、メンバー、プロファイルをスクリプト化。MCP や Console と同じ RPC インターフェースに対して同等性をテスト済みです。"
+    mcp: "IDE やエージェントホストがアカウント単位のツールを呼び出します。サービスロールでデータベースに直接アクセスする近道はありません。"
+    sdk: "ポータルや社内ツール向けの、OpenAPI から生成されたクライアント。型付きエラーは gRPC のセマンティクスに対応します。"
+    protocol: "WebSocket、gRPC、HTTP+SSE。会話、カーソルによる再開、承認を、クライアントが実行状態を持たずに扱えます。"
+  runtime:
+    local: "ランタイム：Docker を備えたノート PC または VM · クイックスタートに最適"
+    postgres: "ランタイム：RLS 付き PostgreSQL · robotelos_app ロール、統合テスト済みのポリシー"
+    fleet: "ランタイム：Kubernetes フリートアダプター · 配置と観測された状態"
+  pipeline:
+    ask: { title: "依頼", body: "ユーザーがどのチャネルからでもゴールを伝えます。Robotelos はそれをブラウザーのタブではなく、アカウントと会話に結び付けます。" }
+    plan: { title: "計画", body: "ゴールは依存関係を持つ順序付きのタスクになります。不透明な 1 回のモデル応答ではなく、見えるステップです。" }
+    approve: { title: "承認", body: "影響の大きい操作の前に、正確な内容が一度だけ表示されます。承認はその内容にだけ有効で、期限切れにもなります。" }
+    act: { title: "実行", body: "各操作は台帳に記録されます。再試行では古い試行を排除し、結果が曖昧な外部操作は UNKNOWN のままです。" }
+    record: { title: "記録", body: "確認と監査証跡はゴールとともに残ります。どのクライアントからでも同じ永続的なビューを再開できます。" }

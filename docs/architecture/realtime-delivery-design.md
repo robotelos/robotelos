@@ -7,7 +7,7 @@ Status when written: **design for agreement**, 2026-11-14. Nothing here is built
 (keep the in-house delivery layer) with a source-level reading of the upstream code, and proposes which patterns and which
 code to adopt so that Robotelos gets the scaling properties of these systems **without** taking on their message models.
 
-The rule for every proposal below: the MCoP wire protocol, the `store.Store` seam, the journal and the command model stay
+The rule for every proposal below: the RoboCoP wire protocol, the `store.Store` seam, the journal and the command model stay
 as they are. What changes is how a server process moves committed events and ephemeral frames to its own connections, and
 how background work is wrapped.
 
@@ -276,7 +276,7 @@ honors it.
 
 | Upstream piece | Why not |
 |---|---|
-| Centrifuge client protocol, channels, history streams with TTL, recovery limit of 300 | MCoP has its own envelope, cursors and a durable journal (ADR 0010, option C rejected). |
+| Centrifuge client protocol, channels, history streams with TTL, recovery limit of 300 | RoboCoP has its own envelope, cursors and a durable journal (ADR 0010, option C rejected). |
 | Centrifuge `PubSubSync` and periodic position checks | They repair loss and reordering in at-most-once pub/sub. Robotelos's contiguous sequence and journal make a gap check sufficient. |
 | Channel medium, map broker, delta compression, shared poll | Experimental or solving problems Robotelos does not have yet. |
 | Watermill `Message`, Publisher/Subscriber, topics, CQRS component | They would force Robotelos's commands, receipts and ledger into a broker model. |
@@ -502,7 +502,7 @@ Issue #151 calls for independently reviewable changes. This slice covers listene
 The remaining P0 slices focus on authorization, subscription lifecycle, SSE routing and resource
 bounds. Complete the workload and fault baselines before setting production latency objectives or
 making the later performance changes. Keep ADR 0010 as the delivery-layer decision.
-### 10.9 Aggregate live-feed queue budget per connection (issue #151, R5)
+### 10.10 Aggregate live-feed queue budget per connection (issue #151, R5)
 
 `FeedQueueBytes` continues to cap one subscription's live queue. The new
 `ConnectionQueueBytes` cap is shared by every live subscription on the same
@@ -518,16 +518,42 @@ When a connection has no budget for another feed event, that subscription
 leaves the shared feed and reads from the journal, preserving durable replay.
 The `robotelos.connection.delivery_queue.bytes` up-down counter reports charged
 feed bytes across the process; `robotelos.feed.fallbacks` reports
-`connection_budget` transitions.
+`connection_budget` or `process_budget` transitions, according to which
+aggregate limit refused admission.
 
 The per-subscription feed budget still admits one event when the queue is empty,
 even if that event exceeds `FeedQueueBytes`, so every subscriber can make
-progress. The aggregate connection budget is enforced for that event as well.
+progress. The aggregate connection and process budgets are enforced for that
+event as well. `ProcessQueueBytes` defaults to the per-connection cap multiplied
+by the default per-principal connection limit; Go embedders can set a different
+process cap or disable it with a negative value. The gateway exposes this as
+`ROBOTELOS_GATEWAY_PROCESS_QUEUE_BYTES` (or `gateway.processQueueBytes` in Helm,
+with `off` disabling the cap). A value of `0` selects the default. The shared
+process and per-connection counters are locked together and both limits are
+checked before either counter changes.
 
-This bounds the live-feed queue and synchronous sends. It does not yet include
-pull-mode batches, bytes retained after a transport's `Send` enqueues data into
-its own buffers, aggregate process or tenant budgets, or blocked-write time.
-Those need transport-aware accounting and remain open on #151.
+This bounds estimated live-feed queue bytes and synchronous sends across a
+server process. It does not include pull-mode batches, bytes retained after a
+transport's `Send` enqueues data into its own buffers, aggregate tenant budgets
+across gateways, or blocked-write time. Queue fallback preserves replay but
+increases journal reads; catch-up throttling and transport-owned buffer
+accounting remain open on #151.
+
+The focused `BenchmarkDeliveryReads` comparison used Go 1.27.4 on an AMD EPYC
+9V45 runner (`GOMAXPROCS=4`), with three samples each on the PR #228 parent and
+the process-budget change. Command: `go test ./protocol/server -run '^$' -bench '^BenchmarkDeliveryReads$' -benchmem -count=3`. Medians are shown; the
+short shared-runner samples vary enough that they do not establish a latency
+improvement or a stable p99 change.
+
+| Followers | Median ns/event (before → after) | Median benchmark p99 ns (before → after) | Median allocs/event (before → after) | Journal views/event |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 152,912 → 157,559 | 552,309 → 626,639 | 193 → 193 | 1.0 → 1.0 |
+| 10 | 235,136 → 242,142 | 1,006,016 → 1,026,410 | 494 → 494 | 1.0 → 1.0 |
+| 100 | 924,239 → 1,022,034 | 4,653,402 → 4,441,859 | 3,492 → 3,490 | 1.0 → 1.0 |
+
+These memstore measurements exercise delivery-read fan-out; they do not measure
+PostgreSQL, blocked transports, process-budget saturation, or multi-gateway
+loads. The bound is a correctness/resource limit, not a performance claim.
 
 ### SSE owner routing (issue #151, R4)
 
@@ -558,8 +584,30 @@ that already reached the protocol engine can still commit, including after
 the relay times out while waiting for a receipt. A retry of the
 same command ID and payload recovers the original receipt from the journal.
 
+### PostgreSQL ephemeral producer limits (issue #151, R5)
 
-### Live delivery after a feed observes removal (issue #151, R2)
+A PostgreSQL ephemeral bus admits up to 1,024 frames and 4 MiB of payload
+and channel bytes per producer process. The charge includes the active SQL
+batch. The sender writes at most 128 notifications per statement in
+admission order. When the budget fills, the arriving frame is dropped.
+Overflow increments a counter without producing a warning per frame.
+A failed SQL batch is dropped because ephemeral delivery is best effort.
+Shutdown closes admission and gives remaining queued frames one shared
+two-second drain deadline.
+
+Use `robotelos.ephemeral.bus.frames` and `robotelos.ephemeral.bus.bytes` to
+observe retained work, including the active batch. The counter
+`robotelos.ephemeral.bus.dropped` reports overflow, payload limits, SQL
+failure, and attempted or outstanding delivery during shutdown. The byte
+limit covers admitted payload and channel strings. Field sizes are checked
+before JSON serialization, and each bounded SQL batch has additional
+array encoding and driver allocation overhead. The shared process budget
+does not divide capacity among producers.
+
+
+### 10.11 Live delivery after a feed observes removal (issue #151, R2)
+
+### 10.11 Live delivery after a feed observes removal (issue #151, R2)
 
 The feed's removal transition clears queued frames. It also fences chunks of a
 batch that the subscription already dequeued. The subscription admits each
@@ -601,3 +649,302 @@ recorded zero journal views per frame on main `c6a9a70` and one after this
 change at 1, 10 and 100 subscribers. This replaces stale membership with a
 constant read cost per frame. The memstore test does not measure PostgreSQL
 latency or durable wake-up latency under a flood.
+
+### 10.10 WebSocket disconnect observation during a blocked handler (issue #151, R3)
+
+The WebSocket binding opts into `transport.SessionInputPump`: one reader keeps
+observing the socket while the session dispatches requests serially. The
+session input queue preserves received order and is bounded by both 64
+messages and `MaxMessageBytes` of queued payload, in addition to the one
+request currently handled. A peer close cancels the session context, which
+stops session-scoped journal reads. gRPC, SSE and lane retain the inline read
+path because their current receive/close behavior does not satisfy this pump
+contract.
+
+If the WebSocket input queue exceeds either limit, the session closes the
+socket immediately and may discard requests still waiting in the bounded
+queue. Those requests have not been dispatched by the protocol handler. A
+request already being handled may have committed before the disconnect; for
+durable commands, clients must use their command ID and receipt recovery to
+resolve a lost response. Two near-maximum-size frames pipelined behind a
+blocked handler can exceed the queued-byte limit, so clients can see a close
+in that case. The queue's drop/overflow metrics and process/tenant-level
+aggregation remain part of the broader R5 work.
+
+### 10.11 SSE subscription request admission (issue #151, R3)
+
+SSE RPC replies stay on the POST that issued them. For the connection-scoped
+`subscribe` and `unsubscribe` operations, the server checks the POST request
+context at the state-change admission point. A `subscribe` admits only after
+its snapshot read and immediately before replying and replacing the current
+subscription generation; `unsubscribe` admits immediately before cancellation.
+If the POST was canceled before that point, the server discards the operation
+without changing subscription state. Cancellation after admission only drops
+the reply; the admitted state change completes. Durable commands retain their
+separate rule: once received by the protocol session, a lost response does not
+cancel the command.
+
+### 10.12 SSE RPC read and response bounds (issue #151, R5)
+
+Each SSE connection admits at most 64 RPCs across request-body reads and
+pending protocol replies. A handler reserves one of those slots before reading
+the body, so overload returns HTTP 429 without consuming caller-controlled
+body bytes. The reservation transfers to the pending-reply entry after parsing;
+malformed, pre-enqueue canceled, oversized, duplicate-ID, or otherwise rejected
+requests release it. Request bodies remain capped by `MaxMessageBytes`,
+including after trace-header propagation. A canceled POST that was already
+enqueued retains its request-ID tombstone and slot until the late response
+arrives. For an active POST, its slot stays occupied through the HTTP response
+write, which uses the configured per-write timeout when the ResponseWriter
+supports deadlines. The same deadline applies to HTTP error responses.
+
+This bounds SSE RPC work per connection, including up to 64 bounded body reads,
+pending replies, or response writes at once. It does not impose a process-wide
+or tenant-wide budget across separate connections, and the response write
+deadline is only effective for HTTP servers whose ResponseWriter exposes
+deadline control. Those aggregate budgets and runtime-specific behavior remain
+part of the wider R5 acceptance work.
+
+### 10.13 WebSocket command lifecycle across input overflow (issue #151, R3)
+
+The WebSocket input pump dispatches requests serially. A command already
+dispatched to the protocol handler runs with the server lifetime context and
+can finish its journal transaction after the socket closes; the client recovers
+its receipt after reconnect using the same command ID. Requests still in the
+bounded input queue when the pump detects overflow are not dispatched, so they
+have no receipt. Clients retry those commands with the same IDs to determine
+whether execution began. The deterministic transport test gates the first
+command's transaction, fills the queue with a second create command and other
+requests, observes the overflow close, then verifies that the admitted command
+committed and its receipt is recoverable while the queued command has no
+receipt.
+
+### Leave and rejoin in a single feed batch (issue #151, R2)
+
+A feed records the removal sequence while applying a batch, even if a later
+event in that batch rejoins the participant. It ends a live subscription that
+has not yet reached that removal. A subscription whose position already covers
+the removal can continue if membership is joined at the batch head. Other
+participants receive the batch in journal order. Removal is terminal for that
+subscription even if it races the transition from pull mode to live delivery.
+
+This rule covers live feed subscribers. Pull-mode authorization, the time from
+commit to feed observation, and ephemeral delivery require their own checks.
+
+
+### Subscription generation lifetime (issue #151, R3)
+
+A successful replacement invalidates the previous generation before the server
+admits the subscribe reply. The replacement pump starts after reply admission.
+SSE replies and pushes take different paths and can reach the client in a
+different order. Unsubscribe invalidates the generation before replying.
+An ended pump retires only its own registry entry, so late cleanup cannot
+remove a replacement.
+
+Subscription pushes check generation cancellation before server admission.
+SSE also drops canceled pushes still in its stream queue and waits for the
+terminal resnapshot write before normal pump cleanup. gRPC checks the
+generation again after taking its write lock. WebSocket and other bindings
+without scoped admission keep admitted writes on the connection context so
+retiring one subscription cannot close the connection.
+
+A write that passed its final binding check can still finish. Presence
+renewal ownership and feed reacquisition after failure remain separate work.
+
+### Snapshot admission and membership changes (issue #151, R2)
+
+A subscribe or resume is authorized at the membership view taken by its journal
+read. The read starts after the request reaches the server. A request that arrives
+during another subscribe's read waits with that cohort. Once the cohort closes,
+one fresh journal read serves the waiting requests. A burst of already waiting
+requests therefore needs one follow-up read in addition to the initial read.
+Each conversation has at most one snapshot read in flight. A caller can cancel
+its wait independently while the read serves the remaining requests.
+
+A removal committed before the admitted read makes the conversation unknown to
+the removed participant. A failed read returns a protocol error. A removal that
+commits after the admitted read is concurrent with that response. Existing feed
+and replay checks govern subsequent delivery. The authorization boundary for
+established subscriptions, especially queued or in-flight frames and ephemeral
+traffic, remains a separate part of R2.
+
+### Journal waiter lifetime (issue #151, R3)
+
+Waiters share a wake-up per conversation while waiting for the journal head.
+Each waiter registers before reading the head, then releases its reference on
+every exit from that wait, including a poll, a read error or cancellation.
+A signal closes the old wake-up and lets the next read register a replacement.
+Late cleanup releases only the original wake-up, so it cannot remove an active
+replacement for the same conversation. Idle conversations without waiters
+hold no wake-up entry. Polling remains channel-aware: a reader chooses its
+fallback interval before the head read, so a newly registered listener can use
+the short poll until its LISTEN is applied.
+
+### 10.14 Receipt recovery after membership revocation (issue #151, R2)
+
+Command idempotency remains scoped to the sender and conversation, but a
+previously accepted receipt does not bypass current membership authorization.
+Command retries check membership in the same serialized conversation
+transaction before returning a stored receipt or a digest conflict. `get_receipt`
+checks membership and reads the receipt from one read-only journal snapshot, so
+receipt recovery does not take the PostgreSQL writer lock or outlive the
+requesting connection.
+
+receipt recovery does not take the PostgreSQL writer lock. PostgreSQL scopes
+create receipts, which have no conversation membership yet, to the caller's
+account in the uniqueness key. Conversation receipts retain a sender/conversation
+unique index. The advisory lock key stays stable across old and new binaries
+during rolling deployment, so the same subject and create command ID can be
+briefly serialized across accounts. Old binaries still query the three-column
+key, but their `robotelos_app` transactions set the account and remain scoped by
+FORCE RLS until they drain; the PostgreSQL integration test verifies that read
+path. Do not run old application binaries with a BYPASSRLS role. The in-memory
+store is not a tenant-isolation test. The migration builds replacement unique
+indexes concurrently, then takes
+an access-exclusive lock for the metadata swap with a two-second timeout. A
+busy database can retry the migration rather than hold up writes indefinitely.
+Under that lock the swap verifies both indexes are valid, ready, unique, and
+have the exact key columns and predicate before removing the old primary key.
+If a failed concurrent build left an invalid index or a same-named index has
+the wrong definition, the swap fails with the original key intact. Repair by
+drop only that mismatched index with `DROP INDEX CONCURRENTLY`, then
+recreating it with the matching migration's `CREATE UNIQUE INDEX CONCURRENTLY`
+statement. Rerun migrations after repair; the swap remains pending until it
+succeeds. The normal migration command has a two-minute total timeout, and
+`up --dry-run` cannot run these online migrations because PostgreSQL forbids
+`CREATE INDEX CONCURRENTLY` inside its rollback transaction. For a receipts
+table whose two index builds may exceed that budget, schedule the index builds
+as a controlled upgrade step before running `robotelos-migrate up`: execute the
+two `CREATE UNIQUE INDEX CONCURRENTLY` statements from migrations
+`20261206100000` and `20261206100001`, using their exact names and definitions,
+then verify both indexes are valid. Do not start the application migration
+until both builds finish. If a build is canceled, inspect `pg_index.indisvalid`;
+drop only an invalid index with `DROP INDEX CONCURRENTLY`, rebuild it with the
+matching migration statement, and retry `up`. The migration runner's metadata
+swap performs the definitive definition and validity checks before removing
+the old key.
+Receipt reads use the session context; when the session is drained, the lookup
+is canceled and no synthetic protocol error is sent to the disconnected client.
+
+An invited participant can submit only their own `update_participant` join or
+leave to accept or decline an invitation. The invitation does not expose a
+previously stored receipt. The exact accepted self-leave remains recoverable
+only while that leave event is the current membership projection, preserving
+retry behavior when its response is lost. A subsequent re-invitation replaces
+the projection and does not restore access to the prior receipt. A deterministic server test
+reproduces receipt retrieval and retry after removal, and verifies self-leave
+recovery before re-invitation and denial afterward. This slice does not define
+the remaining live-frame revocation propagation boundary.
+
+
+
+### 10.15 First production delivery-kernel boundary (issue #151, R6a)
+
+Connection queue admission and release now live in the internal package
+`protocol/internal/delivery/budget`, in the `ConnectionQueue` type. The protocol
+server owns the connection lifetime, creates the budget on first use, and
+reports accepted and released estimates to telemetry. The internal package
+owns only the concurrent byte limit and usage counter; it has no dependency on
+protocol policy, storage, transport or telemetry. A strict Depguard rule limits
+the extracted delivery-kernel packages to standard-library imports until a
+reviewed component needs an explicit additional dependency.
+
+The production dependency is one-way: `protocol/server` composes the internal
+budget. Callers must release each charge exactly once after the queued or
+in-flight send ends. The aggregate counter refuses underflow but cannot detect
+a duplicate release while other reservations remain outstanding. The parent
+connection queue remains shared by all subscriptions on that session. This is
+a first extracted resource-accounting component, not a claim that the full
+delivery kernel has been extracted. Feed/fan-out, subscription
+lifecycle, catch-up/recovery, writer scheduling, delivery-class ordering and
+prepared encoding remain in `protocol/server` and are separate R6a work.
+
+recovery before re-invitation and denial afterward. The same removal and exact
+self-leave checks run through the PostgreSQL integration path with its RLS
+application role. This slice does not define the remaining live-frame
+revocation propagation boundary.
+
+
+### 10.16 Cancel a blocked subscription write on local revocation (issue #151, R2)
+
+When a local feed applies a committed leave or removal, it marks that
+subscription terminal and cancels its subscription-scoped send context. Each
+stream frame push uses this context, so a transport write that is still
+blocked can stop, and later frame batches from the same detached catch-up batch
+are not admitted for feed-live subscriptions. Bindings must check the context
+after any writer mutex or queue wait and immediately before handing data to a
+non-cancellable transport operation; this final successful context check is
+the logical handoff point. The gRPC binding rechecks after acquiring its send
+mutex and before calling `SendMsg`. A write whose non-cancellable operation
+already began may still finish after revocation; the application cannot
+retract data already handed to the transport. The active session context
+remains available for the `resnapshot_required` notice, after which the
+subscription ends. Connection shutdown also cancels the scoped context through
+its session parent. This does not claim immediate revocation across nodes whose
+feed has not yet observed the journal change.
+
+A deterministic regression blocks the first transport send, applies a leave
+through the feed, then releases the writer. It asserts that a context-aware
+transport cancels that frame and sends only the resnapshot notice. A second
+case models a non-cancellable in-flight write: that handed-off frame may
+complete after removal, but no later frame from the batch is admitted and the
+resnapshot follows.
+The gRPC binding test cancels a send while it waits on the per-stream writer
+mutex and proves the frame never reaches `SendMsg`.
+If such a transport remains blocked, only that subscription's send goroutine
+can remain blocked; the feed lock is not held. The three server cases and the
+gRPC mutex case each passed 100 repetitions under the race detector.
+The feed tracks both live subscriptions and subscriptions catching up from a
+snapshot, so its observed leave cancels an unsent catch-up batch as well. It
+registers a non-stopped subscription even when its cached membership view says
+left: a rapid rejoin may already be committed but not yet observed by the
+feed. The authoritative pull view decides whether catch-up data is allowed,
+and the registration lets a later feed-observed leave fence that batch. A
+deterministic test gates the store view after membership and the batch have
+been read, commits a leave, applies it to the feed, then releases the view; the
+first transport push is the resnapshot notice. Another test starts from a
+stale leave projection, commits a rejoin, holds a catch-up view, then verifies a
+second leave cancels it. Pull-only subscriptions after feed acquisition
+failure or feed shutdown have no current feed observer and still rely on the
+next store view to detect removal. Multi-node revocation delay, that fallback
+timing, transport/session identity checks and the remaining R2 fault matrix
+are still open.
+
+
+### 10.17 Feed recovery and startup cancellation (issue #151, R3)
+
+A subscription releases a stopped feed and acquires the shared replacement
+before returning to journal catch-up. Subscribers continue from their own
+sent positions. A pull already waiting for new journal entries wakes when
+its feed ends, even for an idle conversation. Startup reads membership
+without holding the feed or registry lock and retries transient failures using the
+existing backoff. Each subscriber can cancel its wait for startup and release
+its reference independently. The feed continues for any remaining subscribers
+and follows the existing linger policy after the last release.
+
+### 10.18 PostgreSQL commit hint limits (issue #151, R5)
+
+A sender retains up to 1,024 exact heads waiting for SQL, coalescing
+successive heads of the same conversation. It detaches up to 128 hints
+per statement, including the turn signal and any reconciliation hints.
+PostgreSQL receives two array parameters regardless of the number of hints.
+Retry merges pending and in-flight hints without exceeding the pending
+limit or overwriting newer heads. Failed SQL sends retry with a capped delay
+from 250 ms to 2 s; a successful send resets the delay. Journal polling remains
+the fallback for lost or delayed notifications.
+
+A commit that cannot reserve an exact hint marks its shard for
+reconciliation. The sender retains at most one pending marker per
+configured shard. The listener wakes the active waiters of that shard
+without supplying a head, so they read the authoritative journal. The
+metric `robotelos.commit.hint.coalesced` counts exact hints converted to
+shard reconciliation. By default there are 64 shards, with a supported
+configuration range of 1 through 1,024.
+
+Reconciliation can wake idle conversations that share the shard. The
+current receiver scans the local waiter map when it handles a shard
+marker. This work occurs only under notification overflow or when an ID
+is too large for an exact notification. During a mixed-version rollout,
+older peers ignore shard markers and discover those commits through the
+existing polling fallback. Polling still covers a lost notification or
+a sender that stops after committing.

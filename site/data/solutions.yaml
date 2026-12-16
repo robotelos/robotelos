@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Copy of the solutions list page and the labels around each solution page.
+# The solution texts themselves are the front matter of content/solutions/*.md.
+
+list:
+  eyebrow: "Solutions"
+  title: "One foundation. Many agent experiences."
+  read_more: "Read the scenario →"
+  foundation:
+    kicker: "Shared foundation"
+    title: "Every solution runs on the same four parts"
+    items:
+      - { title: "Durable execution", text: "Work survives restarts; unknown outcomes are checked, not repeated.", url: "platform/#durable" }
+      - { title: "Goal orchestration", text: "Models propose; code validates and runs the plan.", url: "platform/#orchestrate" }
+      - { title: "Real-time interaction", text: "Every client follows one conversation.", url: "platform/#connect" }
+      - { title: "Control plane and fleets", text: "Define once, run in every environment.", url: "platform/#fleets" }
+  by_role:
+    title: "Building one of these?"
+    lead: "Developers start with the quickstart; architects start with the platform."
+    primary: { label: "Build your first agent", url: "docs/getting-started/quickstart/" }
+    secondary: { label: "Explore the platform", url: "platform/" }
+
+page:
+  nav_label: "Solution"
+  nav:
+    - { id: problem, label: "Problem" }
+    - { id: scenario, label: "Scenario" }
+    - { id: fit, label: "Is it for you?" }
+    - { id: how, label: "How it works" }
+    - { id: next, label: "Next step" }
+  sections_aria: "{tag} sections"
+  problem_kicker: "The problem"
+  scenario_kicker: "Scenario"
+  fit_kicker: "Fit"
+  fit_title: "Is this for you?"
+  fit_yes: "A good fit when"
+  fit_no: "Probably not when"
+  how_kicker: "How Robotelos makes it work"
+  how_title: "The capabilities behind the scenario"
+  architecture: "Architecture"
+  next_title: "Next step"
+  all_solutions: { label: "All solutions", url: "solutions/" }
+  related: "Related:"

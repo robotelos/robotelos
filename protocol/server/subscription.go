@@ -24,10 +24,13 @@ import (
 //     When the queue overflows, or an event is missing, it goes back to pull mode from the last
 //     sequence it sent. It is never disconnected for it.
 type subscription struct {
-	se          *session
-	convID      string
-	participant string
-	f           *feed // nil when no feed could be had: the subscription then only pulls
+	se            *session
+	convID        string
+	participant   string
+	f             *feed // nil when no feed could be had: the subscription then only pulls
+	sendCtx       context.Context
+	resnapshotted bool // guarded by mu
+	cancelSend    context.CancelFunc
 
 	// Owned by the sending goroutine.
 	sent         uint64 // the sequence of the last event handed to the connection
@@ -45,9 +48,15 @@ type subscription struct {
 }
 
 func newSubscription(se *session, convID string, next uint64, upToDate bool) *subscription {
+	parent := se.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	sendCtx, cancelSend := context.WithCancel(parent)
 	return &subscription{
 		se: se, convID: convID, participant: se.p.ID,
 		sent: next, sentUpToDate: upToDate, signal: make(chan struct{}, 1),
+		sendCtx: sendCtx, cancelSend: cancelSend,
 	}
 }
 
@@ -66,6 +75,12 @@ func (sub *subscription) isLive() bool {
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
 	return sub.live
+}
+
+func (sub *subscription) isRemoved() bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	return sub.removed
 }
 
 // offer queues the events of a batch that the subscription does not hold yet. It reports whether
@@ -90,8 +105,8 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 			sub.leaveLocked("overflow")
 			return false
 		}
-		if !sub.se.reserveDeliveryQueueBytes(n) {
-			sub.leaveLocked("connection_budget")
+		if ok, reason := sub.se.reserveDeliveryQueueBytes(n); !ok {
+			sub.leaveLocked(reason)
 			return false
 		}
 		sub.queue = append(sub.queue, st)
@@ -103,10 +118,22 @@ func (sub *subscription) offer(batch []store.StoredEvent, reachedHead bool) bool
 	return true
 }
 
+// hasUnseenRemoval checks whether a removal is beyond the live position already
+// established by this subscription. The caller holds the feed lock.
+func (sub *subscription) hasUnseenRemoval(seq uint64) bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	return seq > sub.qtail
+}
+
 // remove ends the subscription because its participant is no longer a member.
 func (sub *subscription) remove() {
 	sub.mu.Lock()
 	queued := sub.queueBytes
+	// Cancel while holding the same lock used by sendBatch's removed check. A
+	// sender that checked first will observe cancellation at the binding's
+	// handoff boundary; a sender checking later will see removed.
+	sub.cancelSend()
 	sub.removed, sub.live, sub.queue, sub.queueBytes = true, false, nil, 0
 	sub.mu.Unlock()
 	sub.se.releaseDeliveryQueueBytes(queued)
@@ -143,22 +170,51 @@ func (sub *subscription) leaveLocked(reason string) {
 
 // run is the sending goroutine.
 func (sub *subscription) run(ctx context.Context) {
-	s := sub.se.s
-	if f, err := s.acquireFeed(sub.convID); err == nil {
-		sub.f = f
-		defer func() {
-			f.leave(sub)
-			sub.discardQueued()
-			s.releaseFeed(f)
-		}()
-	} // otherwise the subscription pulls for as long as it lives, as it did before the feed
+	parent := ctx
+	runCtx, cancelRun := context.WithCancel(ctx)
+	stopOnSubCancel := context.AfterFunc(sub.sendCtx, cancelRun)
+	defer func() {
+		stopOnSubCancel()
+		cancelRun()
+		sub.cancelSend()
+		// A removal cancels sendCtx, and with it runCtx, so any wait or check of the loop can end
+		// on the cancellation before it sees the removal. Tell the client on every exit: the notice
+		// is sent once and carries only the conversation id, and no send of this goroutine is left.
+		if sub.isRemoved() {
+			sub.resnapshot(parent)
+		}
+	}()
+	ctx = runCtx
+	defer sub.releaseFeed()
 	for ctx.Err() == nil {
 		if !sub.isLive() && !sub.pull(ctx) {
 			return
 		}
-		if sub.isLive() && !sub.drain(ctx) {
+		// If removal raced with joining the feed, drain observes it before
+		// we consider falling back to pulling.
+		if !sub.drain(ctx) {
 			return
 		}
+	}
+}
+
+func (sub *subscription) releaseFeed() {
+	if f := sub.f; f != nil {
+		f.leave(sub)
+		sub.discardQueued()
+		sub.se.s.releaseFeed(f)
+		sub.f = nil
+	}
+}
+
+func (sub *subscription) reacquireFeed(ctx context.Context) {
+	if sub.f != nil && !sub.f.isStopped() {
+		return
+	}
+	sub.releaseFeed()
+	if f, err := sub.se.s.acquireFeed(ctx, sub.convID); err == nil {
+		sub.f = f
+		f.register(sub)
 	}
 }
 
@@ -168,6 +224,21 @@ func (sub *subscription) run(ctx context.Context) {
 func (sub *subscription) pull(ctx context.Context) bool {
 	s := sub.se.s
 	for {
+		// A removal cancels the subscription's context, so the removal check comes before the context check.
+		if sub.isRemoved() {
+			sub.resnapshot(ctx)
+			return false
+		}
+		if ctx.Err() != nil {
+			return false
+		}
+		sub.reacquireFeed(ctx)
+		if ctx.Err() != nil || sub.isRemoved() {
+			if sub.isRemoved() {
+				sub.resnapshot(ctx)
+			}
+			return false
+		}
 		if sub.sentUpToDate && sub.f != nil && sub.f.tryJoin(sub, sub.sent) {
 			return true
 		}
@@ -182,12 +253,20 @@ func (sub *subscription) pull(ctx context.Context) bool {
 			return nil
 		})
 		if err != nil {
+			if sub.isRemoved() {
+				sub.resnapshot(ctx)
+				return false
+			}
 			if !sub.retry(ctx, err) {
 				return false
 			}
 			continue
 		}
 		sub.pullFailures = 0
+		if sub.isRemoved() {
+			sub.resnapshot(ctx)
+			return false
+		}
 		if removed {
 			sub.resnapshot(ctx)
 			return false
@@ -195,6 +274,9 @@ func (sub *subscription) pull(ctx context.Context) bool {
 		if len(batch) > 0 {
 			reachedHead := len(batch) < feedFetch
 			if !sub.sendBatch(ctx, batch, reachedHead) {
+				if sub.isRemoved() {
+					sub.resnapshot(ctx)
+				}
 				return false
 			}
 			sub.sentUpToDate = reachedHead
@@ -202,6 +284,9 @@ func (sub *subscription) pull(ctx context.Context) bool {
 		}
 		if !sub.sentUpToDate {
 			if !sub.sendBatch(ctx, nil, true) {
+				if sub.isRemoved() {
+					sub.resnapshot(ctx)
+				}
 				return false
 			}
 			sub.sentUpToDate = true
@@ -209,10 +294,33 @@ func (sub *subscription) pull(ctx context.Context) bool {
 		}
 		// At the head, told so, and the feed did not take the subscription (there is none, it is
 		// behind, or it has stopped): wait for news from the store.
-		if err := s.store.Wait(ctx, sub.convID, sub.sent); err != nil && !sub.retry(ctx, err) {
-			return false
+		if err := sub.waitForJournal(ctx); err != nil {
+			if sub.isRemoved() {
+				sub.resnapshot(ctx)
+				return false
+			}
+			if !sub.retry(ctx, err) {
+				return false
+			}
 		}
 	}
+}
+
+// waitForJournal also wakes a pulling subscription when its feed stops, even on an idle journal.
+func (sub *subscription) waitForJournal(ctx context.Context) error {
+	f := sub.f
+	if f == nil {
+		return sub.se.s.store.Wait(ctx, sub.convID, sub.sent)
+	}
+	wait, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(f.ctx, cancel)
+	defer cancel()
+	defer stop()
+	err := sub.se.s.store.Wait(wait, sub.convID, sub.sent)
+	if f.isStopped() {
+		return nil // the pull loop will reacquire
+	}
+	return err
 }
 
 // retry decides what a store error means for a pulling subscription: the end of it (the context
@@ -255,6 +363,9 @@ func (sub *subscription) drain(ctx context.Context) bool {
 		sent := sub.sendBatch(ctx, batch, atHead)
 		sub.se.releaseDeliveryQueueBytes(batchBytes)
 		if !sent {
+			if sub.isRemoved() {
+				sub.resnapshot(ctx)
+			}
 			return false
 		}
 		sub.sentUpToDate = atHead
@@ -266,6 +377,11 @@ func (sub *subscription) drain(ctx context.Context) bool {
 // It reports whether the connection took everything.
 func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEvent, upToDate bool) bool {
 	se, s := sub.se, sub.se.s
+	// A write that a binding can cancel stops when the caller's context ends or the subscription is removed.
+	// It uses sendCtx itself, which a removal cancels before remove returns. A binding may queue the push and
+	// return, so the context must outlive this call; a per-batch child canceled on return would drop the push.
+	writeCtx := sub.sendCtx
+	defer context.AfterFunc(ctx, sub.cancelSend)()
 	budget := s.limits.MaxMessageBytes / 4
 	var frames []protocol.Frame
 	size := 0
@@ -292,7 +408,14 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 		}
 		sent := frames
 		frames, size = nil, 0
-		if se.send(protocol.Push{Push: protocol.PushFrames, Body: body}) != nil {
+		if sub.isRemoved() {
+			sub.resnapshot(ctx)
+			return false
+		}
+		if se.sendContext(writeCtx, protocol.Push{Push: protocol.PushFrames, Body: body}, false) != nil {
+			if sub.isRemoved() { // the removal canceled the blocked write: still tell the client to start over
+				sub.resnapshot(ctx)
+			}
 			return false
 		}
 		if len(sent) > 0 {
@@ -327,12 +450,20 @@ func (sub *subscription) sendBatch(ctx context.Context, batch []store.StoredEven
 	return true
 }
 
-// resnapshot tells the client that it must start over: its participant is no longer a member.
+// resnapshot tells the client once that its subscription ended by removal. Both the sender that
+// notices the removal and the pull loop that sees a canceled write call it, so it is sent only once.
 func (sub *subscription) resnapshot(ctx context.Context) {
+	sub.mu.Lock()
+	already := sub.resnapshotted
+	sub.resnapshotted = true
+	sub.mu.Unlock()
+	if already {
+		return
+	}
 	se := sub.se
 	se.s.metrics.Count(ctx, se.s.metrics.Resnapshots, 1, attr(telemetry.KeyReason, "removed"))
 	body, _ := json.Marshal(struct {
 		ConversationID string `json:"conversation_id"`
 	}{sub.convID})
-	_ = se.send(protocol.Push{Push: protocol.PushResnapshot, Body: body})
+	_ = se.sendContext(se.ctx, protocol.Push{Push: protocol.PushResnapshot, Body: body}, true)
 }

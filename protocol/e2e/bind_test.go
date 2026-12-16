@@ -256,6 +256,15 @@ func TestAnAnswerBoundFromASpokenMessageIsRecordedAsVoice(t *testing.T) {
 			conv := newConversation(t, c, "binder")
 			sub, _ := c.Subscribe(ctx(t), conv, nil)
 			oblID := startChoice(t, c, sub, conv, "Tea,Coffee")
+			if tc.kind == "voice" {
+				// A spoken answer binds only to a question the speaker heard (ADR 0038 M8); the
+				// gateway records that before it forwards the answer (M12).
+				oc, _ := sub.View().Obligation(oblID)
+				in := protocol.HeardContent{PlayedMs: 500, TotalMs: 1000, Method: protocol.HeardMethodEstimate}
+				if r := markHeard(t, c, conv, "heard-"+tc.kind, oc.QuestionEventID, in); r.Disposition != protocol.Accepted {
+					t.Fatalf("marker: %+v", r)
+				}
+			}
 			said, err := c.SendText(ctx(t), conv, "say-coffee-"+tc.kind, "coffee")
 			if err != nil {
 				t.Fatal(err)

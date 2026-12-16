@@ -10,28 +10,35 @@ import (
 	"testing"
 )
 
-func TestTokenComesFromFlagThenEnvironmentThenDevFile(t *testing.T) {
-	home := t.TempDir()
+// writeDevToken writes the token file of robotelos dev up under home.
+func writeDevToken(t *testing.T, home, token string) {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Join(home, ".robotelos", "dev"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".robotelos", "dev", "token"), []byte("from-file\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".robotelos", "dev", "token"), []byte(token), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := func(v string) func(string) string {
-		return func(k string) string {
-			if k == "ROBOTELOS_TOKEN" {
-				return v
-			}
-			return ""
+}
+
+// tokenEnv returns a getenv that knows only ROBOTELOS_TOKEN.
+func tokenEnv(v string) func(string) string {
+	return func(k string) string {
+		if k == "ROBOTELOS_TOKEN" {
+			return v
 		}
+		return ""
 	}
-	for _, c := range []struct{ name, flag, env, want string }{
-		{"flag wins", "from-flag", "from-env", "from-flag"},
-		{"environment next", "", "from-env", "from-env"},
-		{"dev file last, newline trimmed", "", "", "from-file"},
+}
+
+func TestTokenComesFromEnvironmentThenDevFile(t *testing.T) {
+	home := t.TempDir()
+	writeDevToken(t, home, "from-file\n")
+	for _, c := range []struct{ name, env, want string }{
+		{"environment first", "from-env", "from-env"},
+		{"dev file next, newline trimmed", "", "from-file"},
 	} {
-		got, err := resolveToken(c.flag, env(c.env), home)
+		got, err := resolveToken(tokenEnv(c.env), home)
 		if err != nil || got != c.want {
 			t.Fatalf("%s: got %q %v, want %q", c.name, got, err, c.want)
 		}
@@ -39,8 +46,10 @@ func TestTokenComesFromFlagThenEnvironmentThenDevFile(t *testing.T) {
 }
 
 func TestMissingTokenSaysWhereToGetOne(t *testing.T) {
-	_, err := resolveToken("", func(string) string { return "" }, t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "robotelos dev up") {
-		t.Fatalf("got %v, want an error that names robotelos dev up", err)
+	_, err := resolveToken(tokenEnv(""), t.TempDir())
+	for _, want := range []string{"ROBOTELOS_TOKEN", "~/.robotelos/dev/token", "robotelos dev up"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("got %v, want an error that names %s", err, want)
+		}
 	}
 }

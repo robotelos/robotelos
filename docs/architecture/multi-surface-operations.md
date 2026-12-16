@@ -1,6 +1,6 @@
 # Shared Control API across Next.js, CLI, and MCP
 
-> Status: TARGET | 2026-11-25 | Decision, amended 2026-11-16, together with ADR 0012. Built: parts; verified by existence: the Control API services under `api/proto/robotelos/controlplane/v1`, the CLI `runtime/cmd/robotelos`, the MCP server `runtime/cmd/mcp`. The migration plan part was not checked.
+> Status: TARGET | 2026-11-25 | Decision, amended 2026-11-16, together with ADR 0012. Built: parts; verified by existence: the Control API services under `api/proto/robotelos/controlplane/v1`, the CLI `cmd/robotelos`, the MCP server `cmd/robotelos-mcp-server`. The migration plan part was not checked.
 
 Status: **architecture decision and migration plan**, amended 2026-11-16.
 
@@ -303,7 +303,7 @@ Foundation status, in dependency order:
    client `robotelos-cli` enables the device authorization grant and an audience
    mapper. Its default scopes must include `basic`, otherwise access tokens have
    no `sub` claim.
-3. **MCP server over HTTP (done).** `runtime/cmd/mcp` serves streamable HTTP on
+3. **MCP server over HTTP (done).** `cmd/robotelos-mcp-server` serves streamable HTTP on
    `/mcp` using `github.com/modelcontextprotocol/go-sdk`. `auth.RequireBearerToken`
    checks the token with `bearerauth.Verifier` (no database) and
    `ProtectedResourceMetadataHandler` names Keycloak as the authorization

@@ -157,7 +157,9 @@ func TestAReactAndAGoalRunMakeAKnownNumberOfDatabaseRoundTrips(t *testing.T) {
 			}
 			return runID
 		}, nil)
-		if want := (roundTrips{Query: 125, Exec: 29, Begin: 12, Commit: 12}); got != want {
+		// One query and one exec more than before superseding capabilities: the decide transaction takes the
+		// per-conversation lock and reads the resources a superseding step released (design-superseding-capabilities.md).
+		if want := (roundTrips{Query: 126, Exec: 30, Begin: 12, Commit: 12}); got != want {
 			t.Errorf("a one-step goal run made %+v, want %+v", got, want)
 		}
 	})

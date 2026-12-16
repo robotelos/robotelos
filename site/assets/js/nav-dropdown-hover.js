@@ -86,9 +86,22 @@
     });
   }
 
+  // Language switcher: a button that opens a small list; closes on outside click, Escape, or choosing a language.
+  function bindLang() {
+    document.querySelectorAll("[data-lang-switch]").forEach(function (box) {
+      var btn = box.querySelector(".lang-switch__btn"), menu = box.querySelector(".lang-switch__menu");
+      if (!btn || !menu) return;
+      function set(open) { menu.hidden = !open; btn.setAttribute("aria-expanded", open ? "true" : "false"); }
+      btn.addEventListener("click", function (ev) { ev.stopPropagation(); set(menu.hidden); });
+      document.addEventListener("click", function (ev) { if (!box.contains(ev.target)) set(false); });
+      box.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { set(false); btn.focus(); } });
+    });
+  }
+
   function init() {
     bind();
     bindMenu();
+    bindLang();
   }
 
   if (document.readyState === "loading") {

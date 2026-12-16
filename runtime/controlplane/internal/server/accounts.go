@@ -19,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/runtime/controlplane/accounts"
 	"github.com/robotelos/robotelos/runtime/controlplane/agents"
 	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
@@ -33,11 +34,13 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/credentialseal"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetevents"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetstatus"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/intakegrants"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/keycloakadmin"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/mcpservers"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformadmin"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/prompts"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretintake"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/secrets"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretstore"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/signingkeys"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/signingkeys/openbao"
@@ -50,6 +53,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
@@ -87,13 +91,20 @@ type accountsConfig struct {
 	pages *page.Codec
 }
 
-// runAccounts serves the Control API and the browser login until ctx ends.
-func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) error {
+// onControlHandler sees the Control API handler a role built; a test uses it to see the role stop what is behind it.
+var onControlHandler = func(http.Handler) {}
+
+// runAccounts serves the Control API and the browser login until ctx ends, and then through the drain pause of
+// bounds.ReadinessDelay, with readiness at 503. Whatever path it returns by, one bounded stop
+// sequence stops what it started: the HTTP server, the native gRPC server, then the pools at once (roleStop).
+func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds, logger *slog.Logger) (err error) {
+	stop := newRoleStop(logger, bounds.Close)
+	defer func() { err = errors.Join(err, stop.run()) }()
 	pool, err := obs.NewPool(ctx, cfg.databaseURL, obs.Providers{})
 	if err != nil {
 		return fmt.Errorf("configure web database pool: %w", err)
 	}
-	defer pool.Close()
+	stop.closeStep("web database pool", pool.Close)
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("connect web database: %w", err)
 	}
@@ -125,7 +136,7 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 	if err != nil {
 		return err
 	}
-	defer closePlatform()
+	stop.closeStep("control database pool", closePlatform)
 	// One verifier of bearer tokens serves the native gRPC API and the credential intake's HTTP routes.
 	var authenticator *bearerauth.Authenticator
 	var bearer func(context.Context, string) (apiidentity.Principal, error)
@@ -142,6 +153,11 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 			credentialIntake.Register(mux, authenticate)
 		}
 	}
+	// The in-process gRPC server behind the REST gateway serves until this ends, not until ctx ends, so the Control API
+	// keeps answering through the drain pause. A close step ends it: it runs after the HTTP Shutdown on every return
+	// path, and the stop itself runs in a goroutine of the gateway.
+	serving, stopServing := context.WithCancel(context.WithoutCancel(ctx))
+	stop.closeStep("Control API in-process gRPC", stopServing)
 	handler, err := auth.Handler(ctx, auth.Config{
 		Issuer: cfg.issuer, ClientID: cfg.clientID, ClientSecret: cfg.clientSecret,
 		RedirectURL: cfg.redirectURL, CookieSecure: cfg.cookieSecure,
@@ -149,16 +165,18 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 		ProtocolJWTAudience: cfg.protocolJWTAudience,
 		Extensions:          []auth.Extension{extension},
 		Bearer:              bearer,
+		Serving:             serving,
 	}, pool, accountService, logger)
 	if err != nil {
 		return fmt.Errorf("configure browser authentication: %w", err)
 	}
+	onControlHandler(handler)
 	if cfg.native.enabled() {
-		stopNative, err := startNativeAPI(ctx, cfg, accountService, authenticator, platform, logger)
+		native, err := startNativeAPI(ctx, cfg, stop, accountService, authenticator, platform, logger)
 		if err != nil {
 			return err
 		}
-		defer stopNative()
+		stop.grpc("native gRPC", native, bounds.NativeGRPC)
 	}
 	cleanupCtx, stopCleanup := context.WithCancel(ctx)
 	defer stopCleanup()
@@ -172,15 +190,18 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 		// The public keys that verify conversation tokens: a gateway or fleet needs nothing else. No authentication, no secret.
 		mux.Handle("/.well-known/jwks.json", cfg.tokenSigner.Handler())
 	}
+	// Liveness stays 200 through the stop: a failing liveness probe would restart the pod in the middle of it.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	mux.HandleFunc("GET /readyz", readiness(ctx))
 	server := &http.Server{
 		Addr: cfg.address, Handler: mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	stop.httpServer("accounts HTTP", server, bounds.AccountsHTTP)
 	errorsCh := make(chan error, 1)
 	go func() {
 		logger.Info("accounts role listening", "address", cfg.address)
@@ -188,17 +209,50 @@ func runAccounts(ctx context.Context, cfg accountsConfig, logger *slog.Logger) e
 	}()
 	select {
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shutdown accounts role: %w", err)
-		}
-		return nil
+		// The drain pause: readiness answers 503 from now on while the role keeps serving, then the deferred stop
+		// sequence shuts the servers down within their bounds. roles.Run also ends ctx when another role fails, so the
+		// role pauses then too; an error of this role's own server returns at once below, without a pause.
+		return drainPause(bounds.ReadinessDelay, errorsCh)
 	case err := <-errorsCh:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+		return servedErr(err)
+	}
+}
+
+// drainPause waits delay before the HTTP Shutdown, or less if the server ends on its own first; that result is returned.
+func drainPause(delay time.Duration, served <-chan error) error {
+	if delay <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case err := <-served:
+		return servedErr(err)
+	}
+}
+
+func servedErr(err error) error {
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return fmt.Errorf("serve accounts role: %w", err)
+}
+
+// readiness answers the readiness probe: 200 while the role runs, 503 from the moment its context ends. The role keeps
+// serving through its drain pause after that (ROBOTELOS_SHUTDOWN_READINESS_DELAY), a window in which probes and load
+// balancers can see the 503 while requests still succeed. The kubelet probes every 10 s by default, so a short window
+// often goes unseen; whether an endpoint is removed on pod deletion before the pause ends is not verified here.
+func readiness(ctx context.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if ctx.Err() != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("stopping\n"))
+			return
 		}
-		return fmt.Errorf("serve accounts role: %w", err)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
 	}
 }
 
@@ -277,6 +331,12 @@ func loadAccountsConfig(getenv func(string) string) (accountsConfig, error) {
 	}
 	cfg.controlDatabaseURL = value("ROBOTELOS_CONTROL_DATABASE_URL")
 	cfg.meterURL, cfg.meterTokenFile = value("ROBOTELOS_OPENMETER_URL"), value("ROBOTELOS_OPENMETER_TOKEN_FILE")
+	if cfg.databaseURL, err = pgdsn.DSNFromEnv(getenv, cfg.databaseURL); err != nil {
+		return accountsConfig{}, err
+	}
+	if cfg.controlDatabaseURL, err = pgdsn.DSNFromEnv(getenv, cfg.controlDatabaseURL); err != nil {
+		return accountsConfig{}, err
+	}
 	cfg.voiceProviderBaseURL = value("ROBOTELOS_ELEVENLABS_API_BASE_URL")
 	for id := range strings.SplitSeq(value("ROBOTELOS_PLATFORM_ADMINS"), ",") {
 		if id = strings.TrimSpace(id); id != "" {
@@ -388,6 +448,21 @@ func buildPlatform(ctx context.Context, cfg accountsConfig, pool *pgxpool.Pool, 
 			return platformapi.Services{}, nil, nil, fmt.Errorf("configure credential intake: %w", err)
 		}
 		services.CredentialLinks = credentialIntake
+	}
+	credentialKinds := []secretintake.Kind{models.CredentialKind{}, mcpservers.CredentialKind{}}
+	secretService, err := secrets.New(pool, models.CredentialKind{}, mcpservers.CredentialKind{})
+	if err != nil {
+		return platformapi.Services{}, nil, nil, fmt.Errorf("configure secret service: %w", err)
+	}
+	services.Secrets = secretService
+	// The intake grants are signed with the control plane's token signing key and carry its configured issuer, which the
+	// fleet's intake verifies; without a key the grant RPC says so.
+	if cfg.tokenSigner != nil {
+		grantService, err := intakegrants.New(intakegrants.Config{Pool: pool, Signer: cfg.tokenSigner, Kinds: credentialKinds, Grant: cfg.intakeGrantOptions()})
+		if err != nil {
+			return platformapi.Services{}, nil, nil, fmt.Errorf("configure intake grants: %w", err)
+		}
+		services.IntakeGrants = grantService
 	}
 	closeAll := func() {}
 	services.PlatformAdmin = platformadmin.New(nil, nil)
@@ -629,4 +704,13 @@ func (c accountsConfig) apiAccessOptions() []apiaccess.Option {
 		return nil
 	}
 	return []apiaccess.Option{apiaccess.WithIssuer(c.protocolJWTIssuer)}
+}
+
+// intakeGrantOptions carries the issuer the deployment configured for the control plane's tokens to the intake grant, so
+// the fleet's intake (ROBOTELOS_INTAKE_ISSUER) is told the same string. Without one the default applies.
+func (c accountsConfig) intakeGrantOptions() []intakegrant.Option {
+	if c.protocolJWTIssuer == "" {
+		return nil
+	}
+	return []intakegrant.Option{intakegrant.WithIssuer(c.protocolJWTIssuer)}
 }

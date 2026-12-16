@@ -1,14 +1,11 @@
-<nav class="home-jump home-jump--platform" id="platform-jump" aria-label="Platform sections">
+{{- $l := (partial "site-data.html" "platform").labels -}}
+<nav class="home-jump home-jump--platform" id="platform-jump" aria-label="{{ $l.nav_aria }}">
   <div class="home-jump__bar">
-    <span class="home-jump__label">Platform</span>
+    <span class="home-jump__label">{{ $l.nav_title }}</span>
     <div class="home-jump__inner">
-      <a class="home-jump__link" href="#overview">Overview</a>
-      <a class="home-jump__link" href="#durable">Durable execution</a>
-      <a class="home-jump__link" href="#orchestrate">Orchestration</a>
-      <a class="home-jump__link" href="#connect">Interaction</a>
-      <a class="home-jump__link" href="#fleets">Fleets</a>
-      <a class="home-jump__link" href="#architecture">Architecture</a>
-      <a class="home-jump__link" href="#maturity">Status</a>
+      {{- range $l.nav }}
+      <a class="home-jump__link" href="#{{ .id }}">{{ .label }}</a>
+      {{- end }}
     </div>
   </div>
 </nav>

@@ -52,6 +52,8 @@ type platformClients struct {
 	Plans controlplanev1.PlanAdminClient
 	// Billing is the plan page and the moves between plans of an account.
 	Billing controlplanev1.BillingClient
+	// Secrets revokes secret versions and reads their state; it never carries a value.
+	Secrets controlplanev1.SecretsClient
 	// Intake writes credential values to the accounts server's intake over HTTP; the Control API never takes one.
 	Intake *intakeClient
 	Getenv func(string) string
@@ -141,7 +143,7 @@ var platformCommandForMethod = map[string]string{
 	"Models/UpdateModel":                        "apply Model",
 	"Models/ArchiveModel":                       "model archive",
 	"Models/UnarchiveModel":                     "model unarchive",
-	"Models/DeleteModel":                        "model delete",
+	"Models/DeleteModel":                        "delete model",
 	"Models/CreateModelCredentialLink":          "model credential-link",
 	"Prompts/ListPrompts":                       "prompt list",
 	"Prompts/GetPrompt":                         "prompt show",
@@ -149,21 +151,21 @@ var platformCommandForMethod = map[string]string{
 	"Prompts/CreatePrompt":                      "apply Prompt",
 	"Prompts/UpdatePrompt":                      "apply Prompt",
 	"Prompts/DuplicatePrompt":                   "prompt duplicate",
-	"Prompts/DeletePrompt":                      "prompt delete",
+	"Prompts/DeletePrompt":                      "delete prompt",
 	"Skills/ListSkills":                         "skill list",
 	"Skills/GetSkill":                           "skill show",
 	"Skills/ListSkillVersions":                  "skill versions",
 	"Skills/CreateSkill":                        "apply Skill",
 	"Skills/UpdateSkill":                        "apply Skill",
 	"Skills/DuplicateSkill":                     "skill duplicate",
-	"Skills/DeleteSkill":                        "skill delete",
+	"Skills/DeleteSkill":                        "delete skill",
 	"McpServers/ListMcpServers":                 "mcp-server list",
 	"McpServers/GetMcpServer":                   "mcp-server show",
 	"McpServers/CreateMcpServer":                "apply McpServer",
 	"McpServers/UpdateMcpServer":                "mcp-server update",
 	"McpServers/ArchiveMcpServer":               "mcp-server archive",
 	"McpServers/UnarchiveMcpServer":             "mcp-server unarchive",
-	"McpServers/DeleteMcpServer":                "mcp-server delete",
+	"McpServers/DeleteMcpServer":                "delete mcp-server",
 	"McpServers/SyncMcpServerTools":             "mcp-server sync-tools",
 	"McpServers/CheckMcpServerHealth":           "mcp-server check-health",
 	"McpServers/ListMcpBindings":                "mcp-server binding list",
@@ -196,6 +198,9 @@ var platformCommandForMethod = map[string]string{
 	"VoiceCatalog/ListVoiceCatalog":             "voice-catalog list",
 	"VoiceCatalog/SetVoiceCuration":             "voice-catalog curate",
 	"VoiceCatalog/SyncVoiceCatalog":             "voice-catalog sync",
+	// The Secrets service, except IssueSecretIntakeGrant: no request or response carries a value.
+	"Secrets/GetSecret":           "get secret",
+	"Secrets/RevokeSecretVersion": "revoke secret",
 }
 
 // platformCommands are the commands of the lifecycle API. Desired state has one way in and one way
@@ -204,6 +209,7 @@ var platformCommandForMethod = map[string]string{
 var platformCommands = []platformCommand{
 	{"apply", buildApply},
 	{"get", buildGet},
+	{"delete", buildDelete},
 	{"advance", buildAdvance},
 	{"revoke", buildRevoke},
 	{"approve", buildDecide("approve")},
@@ -244,13 +250,11 @@ var platformCommands = []platformCommand{
 	{"model show", buildModelShow},
 	{"model archive", buildModelState("model archive", archiveModel)},
 	{"model unarchive", buildModelState("model unarchive", unarchiveModel)},
-	{"model delete", buildModelDelete},
 	{"model credential-link", buildModelCredentialLink},
 	{"prompt list", buildPromptList},
 	{"prompt show", buildPromptShow},
 	{"prompt versions", buildPromptVersions},
 	{"prompt duplicate", buildPromptDuplicate},
-	{"prompt delete", buildPromptDelete},
 	{"persona list", buildPersonaList},
 	{"persona show", buildPersonaShow},
 	{"persona create", buildPersonaCreate},
@@ -276,13 +280,11 @@ var platformCommands = []platformCommand{
 	{"skill show", buildSkillShow},
 	{"skill versions", buildSkillVersions},
 	{"skill duplicate", buildSkillDuplicate},
-	{"skill delete", buildSkillDelete},
 	{"mcp-server list", buildMcpServerList},
 	{"mcp-server show", buildMcpServerShow},
 	{"mcp-server update", buildMcpServerUpdate},
 	{"mcp-server archive", buildMcpServerArchive},
 	{"mcp-server unarchive", buildMcpServerUnarchive},
-	{"mcp-server delete", buildMcpServerDelete},
 	{"mcp-server sync-tools", buildMcpServerSyncTools},
 	{"mcp-server check-health", buildMcpServerCheckHealth},
 	{"mcp-server binding list", buildMcpBindingList},
@@ -313,7 +315,7 @@ func runPlatformCommand(ctx context.Context, invoke platformInvocation, stdout i
 		Accounts: controlplanev1.NewAccountsClient(conn), Agents: controlplanev1.NewAgentsClient(conn),
 		Deployments: controlplanev1.NewDeploymentsClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Permissions: controlplanev1.NewPermissionsClient(conn), Audit: controlplanev1.NewAuditClient(conn), Promotions: controlplanev1.NewPromotionsClient(conn),
 		Fleets: controlplanev1.NewFleetsClient(conn), FleetEvents: controlplanev1.NewFleetEventsClient(conn), AccountFleets: controlplanev1.NewAccountFleetsClient(conn),
-		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Billing: controlplanev1.NewBillingClient(conn), Intake: newIntakeClient(opened), Getenv: getenv,
+		Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Billing: controlplanev1.NewBillingClient(conn), Secrets: controlplanev1.NewSecretsClient(conn), Intake: newIntakeClient(opened), Getenv: getenv,
 	}
 	if err := invoke(ctx, clients, stdout); err != nil {
 		return apiError(err)
@@ -353,19 +355,28 @@ func agentOf(ctx context.Context, c platformClients, account, ref string) (strin
 	if uuidPattern.MatchString(ref) {
 		return ref, nil
 	}
+	a, err := agentByName(ctx, c, account, ref)
+	if err != nil {
+		return "", err
+	}
+	return a.GetId(), nil
+}
+
+// agentByName returns the agent of that exact name.
+func agentByName(ctx context.Context, c platformClients, account, ref string) (*controlplanev1.Agent, error) {
 	agentsOf, err := allPages(ctx, func(ctx context.Context, token string) (pageResult[*controlplanev1.Agent], error) {
 		page, err := c.Agents.ListAgents(ctx, &controlplanev1.ListAgentsRequest{AccountId: account, PageSize: 100, PageToken: token})
 		return pageResult[*controlplanev1.Agent]{page.GetAgents(), page.GetNextPageToken(), page.GetTotalSize()}, err
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	for _, a := range agentsOf {
 		if a.GetName() == ref {
-			return a.GetId(), nil
+			return a, nil
 		}
 	}
-	return "", fmt.Errorf("agent %q %w", ref, errAgentNotFound)
+	return nil, fmt.Errorf("agent %q %w", ref, errAgentNotFound)
 }
 
 func versionArg(s string) (int32, error) {
@@ -440,6 +451,8 @@ type agentFile struct {
 		RuntimeBehavior map[string]any `yaml:"runtimeBehavior"`
 		VoiceSettings   map[string]any `yaml:"voiceSettings"`
 	} `yaml:"spec"`
+	// Status is what `get agent -o yaml` writes for people to read; apply ignores it.
+	Status any `yaml:"status"`
 }
 
 func loadAgentFile(path string) (*agentFile, *controlplanev1.AgentSpec, error) {

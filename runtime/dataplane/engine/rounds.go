@@ -80,6 +80,7 @@ func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) 
 	defer func() { _ = rows.Close() }()
 	next := 0
 	var entries []map[string]any
+	var kept []KeptField
 	for rows.Next() {
 		var round int
 		var payload string
@@ -97,6 +98,7 @@ func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) 
 			return false, err
 		}
 		entries = append(entries, reaskEntries(o.Asks, nil)...)
+		kept = append(kept, o.Kept()...)
 	}
 	if err := rows.Err(); err != nil {
 		return false, err
@@ -111,7 +113,7 @@ func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) 
 	if _, told := st.Ops[key]; told {
 		return false, nil
 	}
-	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", map[string]any{"ask": entries}))
+	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", needsInputData(entries, kept)))
 	if err != nil {
 		return false, err
 	}

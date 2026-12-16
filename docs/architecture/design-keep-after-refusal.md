@@ -1,6 +1,6 @@
 # Design: keep what was valid after a refusal, and tell the narrator what was kept
 
-> Status: PART A BUILT (issue 39), PART B NOT BUILT (issue 41) | 2026-12-07 | Builds on `design-partial-answers.md`. Part A: `restoreKept(refused)` and `refusedFields` in `runtime/dataplane/engine`; tests in `runtime/internal/scenarios/keep_partial_test.go`. Part B (the `kept` list in the narrator facts, the narrator prompt rule and its measurement) is not built. The sections below are the original text of 2026-12-03. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run.
+> Status: PART A BUILT (issue 39), PART B BUILT (issue 41) | 2026-12-07 | Builds on `design-partial-answers.md`. Part A: `restoreKept(refused)` and `refusedFields` in `runtime/dataplane/engine`; tests in `runtime/internal/scenarios/keep_partial_test.go`. Part B: the `kept` list is in five facts (partial answer, a turn that answered nothing, re-ask after a refusal, reopening a question, the next round); prompt rule 19 (narrator@20); grader `no-reask`. Measured 2026-12-11 (qwen3:8b, set dev, k=3, 147 runs per arm): the three new cases passed 9 of 9 with and without the rule, so the model did not re-ask once `kept` was in the facts; the rule makes the reply name the kept value. Behavior without `kept` in the facts and the live booking dialog were not measured. The sections below are the original text of 2026-12-03. Code read on branch `fix/date-without-time` (`894e9d8b`); every file:line below was read, nothing was run.
 
 ## 1. Why
 
@@ -20,7 +20,7 @@ Two faults remain after partial answers:
 
 **Part B: tell the narrator what was kept.**
 - Every `plan.needs_input` fact about a question that keeps values carries a `kept` list next to `ask`: field, description and the value in the form the contract uses (a day as `2026-12-04`, a time as `20:00`), not the day object the model wrote. The narrator writes the sentence; no wording is fixed in code.
-- The list is in all three places that speak about an open question: after a partial answer, on a turn that answered nothing, and in the engine's re-ask after a refusal.
+- The list is in five places that speak about an open question: after a partial answer, on a turn that answered nothing, in the engine's re-ask after a refusal, when a question is reopened, and when the next round opens.
 
 ## 3. How
 
@@ -61,7 +61,7 @@ Engine scenarios (`runtime/internal/scenarios`):
 
 Goal agent: the fact after a partial answer lists the kept field with the composed value; no `kept` member when nothing is kept; the same for `stillAsking`.
 
-Narrator: three new cases in `evalkit/testdata/narrator.json` (kept time and asked day; kept day and asked time; refusal that kept one). Pass mark fixed before the run: the reply asks for no kept field in 3 of 3 runs, and no committed narrator case gets worse.
+Narrator: three new cases in `evalkit/testdata/narrator.json` (kept time and asked day; kept day and asked time; refusal that kept one). Each lists under the case member `not_ask_for` the question phrases that would ask for the kept field again (never the value, which the reply may name); the grader `no-reask` fails a reply that contains any of them, in any case, and a case without the member is not judged on it. Pass mark fixed before the run: the reply asks for no kept field in 3 of 3 runs, and no committed narrator case gets worse.
 
 Live with `qwen3:8b`: "Please book a table for four.", "at 8 pm", "on the 31st of February", "on Friday". Expected: the third reply asks only for the day; the booking is Friday 20:00 after the confirmation. Three runs; technical errors are reported apart.
 

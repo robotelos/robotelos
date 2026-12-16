@@ -34,10 +34,10 @@ func (f *fakeSkills) record(call string) {
 	f.calls = append(f.calls, call)
 }
 
-func (f *fakeSkills) snapshot() ([]string, *int32, bool) {
+func (f *fakeSkills) snapshot() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]string(nil), f.calls...), f.expected, f.force
+	return append([]string(nil), f.calls...)
 }
 
 func (f *fakeSkills) reset() {
@@ -99,7 +99,10 @@ func (f *fakeSkills) DuplicateSkill(_ context.Context, r *controlplanev1.Duplica
 	return storedSkill("copy"), nil
 }
 
-func (f *fakeSkills) DeleteSkill(_ context.Context, r *controlplanev1.DeleteSkillRequest) (*emptypb.Empty, error) {
+func (f *fakeSkills) DeleteSkill(ctx context.Context, r *controlplanev1.DeleteSkillRequest) (*emptypb.Empty, error) {
+	if f.hook != nil {
+		return f.hook.DeleteSkill(ctx, r)
+	}
 	f.record("DeleteSkill:" + r.GetAccountId() + "/" + r.GetSkillId())
 	f.mu.Lock()
 	f.expected, f.force = r.ExpectedVersion, r.GetForce()
@@ -113,7 +116,7 @@ func TestTheSkillCommandsAreTheOnesTheRegistryNames(t *testing.T) {
 	want := map[string]string{
 		"Skills/ListSkills": "skill list", "Skills/GetSkill": "skill show", "Skills/ListSkillVersions": "skill versions",
 		"Skills/CreateSkill": "apply Skill", "Skills/UpdateSkill": "apply Skill", "Skills/DuplicateSkill": "skill duplicate",
-		"Skills/DeleteSkill": "skill delete",
+		"Skills/DeleteSkill": "delete skill",
 	}
 	for rpc, path := range want {
 		if got := platformCommandForMethod[rpc]; got != path {
@@ -132,13 +135,13 @@ func TestEverySkillCommandCallsItsOwnRPC(t *testing.T) {
 		"GetSkill":          {[]string{"skill", "show", "a1", "s1", "--version", "3"}, "GetSkill:a1/s1/3"},
 		"ListSkillVersions": {[]string{"skill", "versions", "a1", "s1"}, "ListSkillVersions:a1/s1"},
 		"DuplicateSkill":    {[]string{"skill", "duplicate", "a1", "s1"}, "DuplicateSkill:a1/s1"},
-		"DeleteSkill":       {[]string{"skill", "delete", "a1", "s1", "--yes"}, "GetSkill:a1/s1/0,DeleteSkill:a1/s1"},
+		"DeleteSkill":       {[]string{"delete", "skill", "refund-policy", "--yes", "--account", "a1"}, "ListSkills:a1/refund-policy//100//,DeleteSkill:a1/s1"},
 	} {
 		e.skills.reset()
 		if _, stderr, err := e.run(c.args...); err != nil {
 			t.Fatalf("%s: %v (%s)", strings.Join(c.args, " "), err, stderr)
 		}
-		if calls, _, _ := e.skills.snapshot(); strings.Join(calls, ",") != c.want {
+		if calls := e.skills.snapshot(); strings.Join(calls, ",") != c.want {
 			t.Errorf("%s (%s) reached %v, want [%s]", strings.Join(c.args, " "), rpc, calls, c.want)
 		}
 	}
@@ -148,8 +151,6 @@ func TestSkillUsageErrorsReachNoRPC(t *testing.T) {
 	e := newCLIEnv(t)
 	e.skills.reset()
 	for _, args := range [][]string{
-		{"skill", "delete", "a1", "s1"},
-		{"skill", "delete", "a1", "s1", "--yes", "--expected-version", "-1"},
 		{"skill", "list"},
 		{"skill", "show", "a1"},
 		{"skill", "show", "a1", "s1", "--version", "abc"},
@@ -161,7 +162,7 @@ func TestSkillUsageErrorsReachNoRPC(t *testing.T) {
 			t.Errorf("%v: accepted invalid arguments", args)
 		}
 	}
-	if calls, _, _ := e.skills.snapshot(); len(calls) != 0 {
+	if calls := e.skills.snapshot(); len(calls) != 0 {
 		t.Fatalf("invalid commands reached the API: %v", calls)
 	}
 }
@@ -184,32 +185,6 @@ func TestSkillOutputIsATableOrTheRESTJSONShape(t *testing.T) {
 	versions, _, err := e.run("skill", "versions", "a1", "s1")
 	if err != nil || !strings.Contains(versions, "v4") || !strings.Contains(versions, "current") {
 		t.Fatalf("versions = %q, err = %v", versions, err)
-	}
-}
-
-func TestASkillDeleteNamesTheVersionItReadTheOneGivenOrForces(t *testing.T) {
-	e := newCLIEnv(t)
-	for name, c := range map[string]struct {
-		extra  []string
-		expect int32
-		force  bool
-		reads  bool
-	}{
-		"nothing named": {nil, 4, false, true},
-		"a version":     {[]string{"--expected-version", "7"}, 7, false, false},
-		"force":         {[]string{"--force"}, 0, true, false},
-	} {
-		e.skills.reset()
-		if _, stderr, err := e.run(append([]string{"skill", "delete", "a1", "s1", "--yes"}, c.extra...)...); err != nil {
-			t.Fatalf("delete %s: %v (%s)", name, err, stderr)
-		}
-		calls, expected, force := e.skills.snapshot()
-		if reads := len(calls) == 2; reads != c.reads {
-			t.Errorf("delete with %s: calls %v", name, calls)
-		}
-		if force != c.force || (!c.force && (expected == nil || *expected != c.expect)) {
-			t.Errorf("delete with %s locked on %v, force %v", name, expected, force)
-		}
 	}
 }
 
@@ -251,7 +226,7 @@ func TestSkillCreateAndUpdateAreGone(t *testing.T) {
 			t.Errorf("%v: err = %q, want an unknown command that points to apply -f with a Skill file", args, err)
 		}
 	}
-	if calls, _, _ := e.skills.snapshot(); len(calls) != 0 {
+	if calls := e.skills.snapshot(); len(calls) != 0 {
 		t.Fatalf("a removed command reached the API: %v", calls)
 	}
 }

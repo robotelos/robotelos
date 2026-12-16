@@ -26,6 +26,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/retention"
 )
@@ -45,8 +46,11 @@ func run(ctx context.Context, logger *slog.Logger, getenv func(string) string) e
 	if url == "" {
 		return errors.New("ROBOTELOS_RETENTION_DATABASE_URL is required")
 	}
+	url, err := pgdsn.DSNFromEnv(getenv, url)
+	if err != nil {
+		return err
+	}
 	var cfg retention.Config
-	var err error
 	if cfg.Interval, err = duration(getenv, "ROBOTELOS_RETENTION_INTERVAL"); err != nil {
 		return err
 	}

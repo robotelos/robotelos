@@ -18,13 +18,13 @@ This guide runs one scenario against the mock agent on your machine. You finish 
 PowerShell:
 
 ```powershell
-go build -o robotelos.exe ./runtime/cmd/robotelos
+go build -o robotelos.exe ./cmd/robotelos
 ```
 
 bash:
 
 ```bash
-go build -o robotelos ./runtime/cmd/robotelos
+go build -o robotelos ./cmd/robotelos
 ```
 
 The command succeeds when it prints nothing and the file exists. The commands below use `.\robotelos.exe` in PowerShell and `./robotelos` in bash.

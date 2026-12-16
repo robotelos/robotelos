@@ -118,3 +118,28 @@ func TestAMessageThatDoesNotNameTheDateBreaksTheDateGrader(t *testing.T) {
 		t.Error("a case without a date was judged")
 	}
 }
+
+// A question that keeps a value the person gave must not ask for it again: the case lists the phrases that would ask for it, never the
+// value itself, because a message may name what it keeps.
+func TestAMessageThatAsksForAKeptValueAgainBreaksTheNoReaskGrader(t *testing.T) {
+	c := acceptedCase(nil, "")
+	c.NotAskFor = []string{"what time", "which time", "at what time"}
+	for text, wantPass := range map[string]bool{
+		"What time would you like the table?":                    false,
+		"For 20:00, and AT WHAT TIME exactly?":                   false, // the check ignores case
+		"I have 20:00 for you. Which day would you like?":        true,  // names the kept time and asks for the day
+		"Your table at 20:00: on which day should I book it?":    true,
+		"Which day would you like? I'll keep the time at 20:00.": true,
+	} {
+		v := grade(t, evalkit.GraderNoReask, c, text)
+		if v.Pass != wantPass || (!v.Pass && v.Detail == "") {
+			t.Errorf("%q: pass %v detail %q, want pass %v and a reason when it fails", text, v.Pass, v.Detail, wantPass)
+		}
+	}
+}
+
+func TestACaseThatKeepsNothingPassesTheNoReaskGrader(t *testing.T) {
+	if v := grade(t, evalkit.GraderNoReask, acceptedCase(nil, ""), "What time would you like the table?"); !v.Pass {
+		t.Errorf("a case that lists nothing kept is not judged on asking again: %+v", v)
+	}
+}

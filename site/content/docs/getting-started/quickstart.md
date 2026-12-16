@@ -15,7 +15,7 @@ Clone the repository and build the two command-line programs:
 ```bash
 git clone https://github.com/robotelos/robotelos.git robotelos
 cd robotelos
-go build -o robotelos ./runtime/cmd/robotelos
+go build -o robotelos ./cmd/robotelos
 go build -o robotelos-chat ./protocol/cmd/robotelos-chat
 ```
 
@@ -53,10 +53,10 @@ The line marked `*` is the current instance.
 In the second terminal, connect with the development token that `dev up` saved:
 
 ```bash
-./robotelos-chat --transport sse --url http://127.0.0.1:8787 --token "$(cat ~/.robotelos/dev/token)"
+./robotelos-chat --transport sse --url http://127.0.0.1:8787
 ```
 
-On PowerShell, use `--token (Get-Content ~\.robotelos\dev\token)` instead.
+The client reads that token from `~/.robotelos/dev/token` by itself. To use another token, set it first: `export ROBOTELOS_TOKEN=...` (PowerShell: `$env:ROBOTELOS_TOKEN = '...'`).
 
 Type a message and the mock agent answers. Now type:
 

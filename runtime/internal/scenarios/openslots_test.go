@@ -364,7 +364,7 @@ func TestTheOldAnswerPathDoesNotSeeTheQuestionOfATask(t *testing.T) {
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	w.ask("Book a table for two at 19:00", "Quick question")
 	account, conversation, _, _ := w.waiting()
-	open, err := engine.OpenInput(w.ctx, w.appDB(), account, conversation)
+	open, err := engine.OpenInput(w.ctx, w.appDB(), account, conversation, alice.ID)
 	if err != nil || open != nil {
 		t.Fatalf("OpenInput = %+v, %v: the question of a task is not an open question of the conversation", open, err)
 	}

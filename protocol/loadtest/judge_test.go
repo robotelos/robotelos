@@ -350,6 +350,36 @@ func TestARunOfAnotherLoadThanTheBaselinesIsNotCompared(t *testing.T) {
 	}
 }
 
+// agentRun is judgeRun of the agent.
+func agentRun(agent string) RunRecord {
+	r := judgeRun()
+	r.Load.Agent = agent
+	return r
+}
+
+// The agent is part of the load; the judge names both agents when they differ. A missing agent
+// is the mock, on either side.
+func TestARunOfAnotherAgentThanTheBaselinesIsNotCompared(t *testing.T) {
+	for name, c := range map[string]struct {
+		run, base string
+		want      string
+	}{
+		"concierge against mock":         {"concierge", "mock", "not compared: the baseline is of agent mock, the run of concierge"},
+		"concierge against an old file":  {"concierge", "", "not compared: the baseline is of agent mock, the run of concierge"},
+		"mock against concierge":         {"mock", "concierge", "not compared: the baseline is of agent concierge, the run of mock"},
+		"an old run against concierge":   {"", "concierge", "not compared: the baseline is of agent concierge, the run of mock"},
+		"two agents that are not mocked": {"concierge", "other", "not compared: the baseline is of agent other, the run of concierge"},
+	} {
+		b := judgeBaseline()
+		b.Load.Agent = c.base
+		got := judgeCase(t, agentRun(c.run), judgeAnswers(t), b)
+		wantVerdict(t, got, VerdictIncomplete, c.want)
+		if q := result(t, got, "events", ""); q.Baseline != nil || q.Value == nil || q.Status != StatusNotJudged || q.Reason != c.want {
+			t.Errorf("%s: %+v", name, q)
+		}
+	}
+}
+
 func TestEveryQueryResultHoldsTheHashOfItsUnfilledQuery(t *testing.T) {
 	qs := judgeQueries()
 	qs.Queries[1].Expr = "events[$__range]"

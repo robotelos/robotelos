@@ -134,7 +134,7 @@ func (f Fanout) Run(ctx context.Context) (Result, error) {
 		return Result{}, fmt.Errorf("create conversation: %w", err)
 	}
 	if rcp.Disposition != protocol.Accepted {
-		return Result{}, rejected("create conversation", rcp)
+		return Result{}, createRejected(f.AgentID, rcp)
 	}
 
 	rctx, stop := context.WithCancel(ctx)
@@ -248,4 +248,13 @@ func rejected(what string, r protocol.Receipt) error {
 		return fmt.Errorf("%s: the server answered %q: %w", what, r.Disposition, r.Error)
 	}
 	return fmt.Errorf("%s: the server answered %q", what, r.Disposition)
+}
+
+// createRejected is the error of a conversation the server would not create with agent. When the
+// server does not know the agent the error says so: the run does not fall back to another agent.
+func createRejected(agent string, r protocol.Receipt) error {
+	if r.Error != nil && r.Error.Code == protocol.CodeUnknownTarget {
+		return fmt.Errorf("create conversation: the server does not know the agent %q; the run did not fall back to mock: %w", agent, r.Error)
+	}
+	return rejected(fmt.Sprintf("create conversation with agent %q", agent), r)
 }

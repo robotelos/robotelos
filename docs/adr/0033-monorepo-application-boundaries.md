@@ -24,9 +24,14 @@ server persistence or controllers. A narrow shared package requires named
 consumers and a defined owner. Existing public import paths remain supported
 through the migration.
 
-The CLI, MCP server, and UI use the Control API for management. The same CLI
-binary also composes explicitly isolated adapters for local development and
-database administration. Cross-component checks use direct import rules and
+The CLI, MCP server, and UI use the Control API for management. The release CLI
+(`cmd/robotelos`, no build tags) links no server code. `robotelos dev up`
+supervises the released server binaries, and database administration lives in
+`robotelos-migrate` and `robotelos-control-plane rotate-epoch --yes`. The one
+exception is the `test` command's engine link (evalkit e2e and e2ecli to
+`runtime/dataplane/models` to the engine), kept for `v0.1.0` by decision and
+listed in `internal/architecture/cli_server_link_test.go`; it leaves later in
+its own released binary. Cross-component checks use direct import rules and
 transitive binary dependency checks. Kubernetes client libraries are confined to
 the operator and fleet projection adapters. The label selector implementation
 may use Kubernetes label syntax without connecting to a cluster.

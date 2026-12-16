@@ -87,7 +87,8 @@ func TestTheDelayIsInTheDurationAndSpanOfTheNamedOperationOnly(t *testing.T) {
 	}
 }
 
-// A cancelled wait does not run the operation and is a store error of kind "other".
+// A wait that ends with the context does not run the operation. A caller that left is
+// counted "caller_gone", a deadline "other".
 func TestACancelledDelayReturnsTheErrorOfTheContext(t *testing.T) {
 	s, reader, _ := delayedStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -103,10 +104,15 @@ func TestACancelledDelayReturnsTheErrorOfTheContext(t *testing.T) {
 		t.Error(err)
 	}
 	sum, ok := metricNamed(t, reader, "robotelos.store.errors").(metricdata.Sum[int64])
-	if !ok || len(sum.DataPoints) != 1 || sum.DataPoints[0].Value != 2 {
+	if !ok || len(sum.DataPoints) != 2 {
 		t.Fatalf("%+v", sum)
 	}
-	if kind, _ := sum.DataPoints[0].Attributes.Value(telemetry.KeyReason); kind.AsString() != "other" {
-		t.Errorf("kind %q", kind.AsString())
+	got := map[string]int64{}
+	for _, p := range sum.DataPoints {
+		reason, _ := p.Attributes.Value(telemetry.KeyReason)
+		got[reason.AsString()] = p.Value
+	}
+	if len(got) != 2 || got["caller_gone"] != 1 || got["other"] != 1 {
+		t.Errorf("store errors by reason %v, want caller_gone 1 and other 1", got)
 	}
 }

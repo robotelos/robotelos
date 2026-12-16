@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Developers page copy. Presentation: layouts/developers/list.html.
+# Text may contain <code> and <strong>. Links are site paths (url) rendered in the page language.
+# {link} in a sentence marks where the link {label,url} goes; move it to fit the word order.
+
+hero:
+  eyebrow: "Entwickler"
+  title: "Hier beginnt Ihr erster dauerhafter Agent."
+  lead: "Starten Sie lokal. Binden Sie Ihre Anwendung an. Definieren und liefern Sie Ihren Agent aus, wenn Sie so weit sind."
+
+quickstart:
+  kicker: "Quickstart"
+  title: "Eine laufende Instanz in etwa fünf Minuten"
+  lead: "Sie brauchen Go und Docker. <code>robotelos dev up</code> startet PostgreSQL, wendet die Migrationen an und betreibt ein Gateway mit einem deterministischen Mock-Agent, der Freigaben in Aktion zeigt."
+  steps_label: "Vom Laptop in die Produktion"
+  steps:
+    - { key: install, verb: "Lokal starten", short: "robotelos dev up startet PostgreSQL, ein Gateway und einen Mock-Agent." }
+    - { key: chat, verb: "App anbinden", short: "Verfolgen Sie die Unterhaltung über SSE, WebSocket oder gRPC." }
+    - { key: define, verb: "Agent definieren", short: "Beschreiben Sie ihn in YAML und wenden Sie ihn auf eine Control Plane an." }
+    - { key: release, verb: "Deployen", short: "Neue Versionen deklarativ ausrollen." }
+  note: "Schritt eins und zwei laufen auf Ihrem Laptop. Einen Agent zu definieren und auszuliefern setzt eine Robotelos Control Plane voraus; {link} zeigt, wie."
+  note_link: { label: "Agent ausliefern", url: "docs/operate/ship-an-agent/" }
+  primary: { label: "Dem Quickstart folgen", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "Fehlerbehebung", url: "docs/troubleshooting/common-problems/" }
+
+tools:
+  kicker: "CLI und SDKs"
+  title: "Werkzeuge zum Bauen"
+  items:
+    - title: "<code>robotelos</code> CLI"
+      maturity: local-dev
+      text: "Prüfen Sie Ihren Rechner, starten Sie eine lokale Instanz, migrieren Sie Datenbanken und wenden Sie deklarative Ressourcen mit <code>robotelos apply -f</code> an."
+      link: { label: "CLI-Referenz →", url: "docs/reference/cli/" }
+    - title: "MCP-Server"
+      maturity: mcp-server
+      text: "Verwalten Sie Agents aus einer MCP-fähigen IDE oder einem Assistenten über dieselbe autorisierte Control API."
+      link: { label: "MCP →", url: "product/mcp/" }
+    - title: "TypeScript-Client für die Control API"
+      maturity: ts-sdk
+      text: "Ein generierter Client der Control API für Portale und Tooling."
+      link: { label: "SDK →", url: "product/sdk/" }
+
+examples:
+  kicker: "Beispiele, Referenz und Anleitungen"
+  title: "Steigen Sie tiefer ein, wenn Sie so weit sind"
+  cards:
+    - title: "Ersten Agent erstellen"
+      text: "In der Web-Console, mit dem Befehl robotelos oder indem Sie Claude über den MCP-Server darum bitten."
+      more: "Agent erstellen →"
+      url: "docs/getting-started/create-your-first-agent/"
+    - title: "Console-Tour"
+      text: "Klicken Sie sich durch die Console, vom leeren Projekt bis zu einem gesunden Rollout. Ohne Installation."
+      more: "Tour starten →"
+      url: "tour/#tour-console"
+    - title: "API- und Protokollreferenz"
+      text: "Das Unterhaltungsprotokoll: Nachrichten, Transporte, Zustellung, Freigaben, Sicherheit und Konformität. Dazu die Referenz der Control API und der Agent-API."
+      more: "Spezifikation →"
+      url: "docs/specification/"
+    - title: "Deployment-Anleitungen"
+      text: "Das Gateway betreiben, Fleets verwalten, einen Agent ausliefern und schrittweise freigeben, ihn mit OpenTelemetry beobachten."
+      more: "Anleitungen →"
+      url: "docs/deploy/"
+
+path:
+  title: "Ein Weg durch die Dokumentation"
+  # Printed between the link and the description.
+  separator: ": "
+  items:
+    - { label: "Quickstart", url: "docs/getting-started/quickstart/", text: "<code>robotelos dev up</code> ausführen und mit dem Mock-Agent chatten" }
+    - { label: "Ersten Agent erstellen", url: "docs/getting-started/create-your-first-agent/", text: "in der Console, auf der Kommandozeile oder über Claude" }
+    - { label: "Ausführungsmodell", url: "docs/concepts/execution-model/", text: "was einen Neustart überlebt und was nicht garantiert ist" }
+    - { label: "Agent ausliefern", url: "docs/operate/ship-an-agent/", text: "vom Entwurf in die Produktion mit deklarativen Dateien" }

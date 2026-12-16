@@ -4,6 +4,7 @@ description: "The features you can use right now, and practical notes for gettin
 weight: 4
 aliases:
   - /docs/project/status/
+  - /docs/project/roadmap/
 ---
 
 Robotelos gives you a working platform today. Here is what you can do with it.
@@ -42,11 +43,8 @@ Robotelos gives you a working platform today. Here is what you can do with it.
 - Access tokens are kept in a file you control. Use long, random values.
 - To invite someone to a group, share the conversation's ID with them. They accept the invitation from their own device.
 
-For what is planned next, see the [Roadmap](/docs/project/roadmap/).
-
 Start with the [Quickstart](/docs/getting-started/quickstart/), or read the [Specification](/docs/specification/) for the exact behaviour of every feature.
 
 ## Next steps
 
-- [Roadmap](/docs/project/roadmap/)
 - [Quickstart](/docs/getting-started/quickstart/)

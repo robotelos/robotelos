@@ -21,7 +21,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 )
 
-// ErrNameTaken means another skill of the same scope has that name. It is a conflict of the control plane.
+// ErrNameTaken means another skill of the account has that name, team or personal (names are unique per account,
+// issue #227). It is a conflict of the control plane.
 var ErrNameTaken = fmt.Errorf("%w: a skill with this name already exists", core.ErrConflict)
 
 // Spec is what a caller states about a skill.

@@ -51,7 +51,7 @@ func TestParseRolesKnowsTheControlPlaneRoles(t *testing.T) {
 }
 
 func TestBuildDefaultsToExecutions(t *testing.T) {
-	rs, err := build(env(nil), quiet())
+	rs, _, err := build(env(nil), quiet())
 	if err != nil || len(rs) != 1 || rs[0].Name != "executions" {
 		t.Fatalf("%v, %v", rs, err)
 	}
@@ -60,7 +60,7 @@ func TestBuildDefaultsToExecutions(t *testing.T) {
 func TestBuildMakesTheRolesThatWereAskedFor(t *testing.T) {
 	e := accountsEnv(t)
 	e["ROBOTELOS_CONTROLPLANE_ROLES"] = "accounts,executions"
-	rs, err := build(env(e), quiet())
+	rs, _, err := build(env(e), quiet())
 	if err != nil || len(rs) != 2 || rs[0].Name != "accounts" || rs[1].Name != "executions" {
 		t.Fatalf("%v, %v", rs, err)
 	}
@@ -76,11 +76,11 @@ func TestBuildLayersOneFileAcrossControlPlaneRoles(t *testing.T) {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := build(env(e), quiet()); !isConfigError(err) || !strings.Contains(err.Error(), "same HTTP address") {
+	if _, _, err := build(env(e), quiet()); !isConfigError(err) || !strings.Contains(err.Error(), "same HTTP address") {
 		t.Fatalf("expected file settings to reach both roles, got %v", err)
 	}
 	e["ROBOTELOS_HTTP_ADDR"] = ":9001"
-	rs, err := build(env(e), quiet())
+	rs, _, err := build(env(e), quiet())
 	if err != nil || len(rs) != 3 {
 		t.Fatalf("environment override: roles=%v error=%v", rs, err)
 	}
@@ -105,7 +105,7 @@ func TestBuildRefusesWhatItCannotRun(t *testing.T) {
 		"bad substrate":             {map[string]string{"ROBOTELOS_SUBSTRATE_ADDRESS": "x:1"}, "ROBOTELOS_SUBSTRATE_CA_FILE"},
 		"both roles on one address": {both, "same HTTP address"},
 	} {
-		_, err := build(env(c.env), quiet())
+		_, _, err := build(env(c.env), quiet())
 		if !isConfigError(err) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want a ConfigError naming %q", name, err, c.want)
 		}
@@ -113,7 +113,7 @@ func TestBuildRefusesWhatItCannotRun(t *testing.T) {
 }
 
 func TestRunRefusesABadConfigurationWithoutStartingAnything(t *testing.T) {
-	err := Run(t.Context(), env(map[string]string{"ROBOTELOS_CONTROLPLANE_ROLES": "accounts"}), quiet())
+	_, err := Run(t.Context(), env(map[string]string{"ROBOTELOS_CONTROLPLANE_ROLES": "accounts"}), quiet())
 	if !isConfigError(err) {
 		t.Fatalf("got %v, want a ConfigError", err)
 	}

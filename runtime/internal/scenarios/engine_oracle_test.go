@@ -39,6 +39,10 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT r.run_id || '/' || o.op_key || ' is ' || o.state
 			FROM robotelos_engine_runs r JOIN robotelos_engine_operations o USING (run_id)
 			WHERE r.status = 'COMPLETED' AND o.state <> 'SUCCEEDED' AND o.op_key NOT LIKE 'p/%'
+			  -- except a report that asked and gave up: its question was told with a later turn and answered (design-lost-question.md, L1b),
+			  -- so no question of the run is still marked untold
+			  AND NOT (o.state = 'FAILED' AND o.op_key LIKE 'r/ask/%' AND o.capability = 'conversation.post' AND NOT EXISTS (
+			    SELECT 1 FROM robotelos_engine_waits w WHERE w.run_id = o.run_id AND w.untold_since IS NOT NULL))
 			  -- except a ReAct tool call that was settled without being sent: FAILED at attempt 0 with its refusal stored
 			  AND NOT (o.capability = 'mcp' AND o.state = 'FAILED' AND o.attempt = 0 AND o.result IS NOT NULL AND o.result_digest IS NOT NULL)
 			  -- except a never-sent Operation that a replan cancelled when it pinned the capability anew: the same step
@@ -47,6 +51,12 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			    SELECT 1 FROM robotelos_engine_operations s
 			    WHERE s.run_id = o.run_id AND s.state = 'SUCCEEDED' AND o.op_key LIKE 'c/%' AND s.op_key LIKE 'c/%'
 			      AND s.op_key <> o.op_key AND substr(s.op_key, 12) = substr(o.op_key, 12)))
+			  -- except a step refused with evidence that nothing was done (NOT_APPLIED), which a later revision of the plan took out
+			  -- (robotelos/robotelos#293: a run that stopped revisable and was taken up by a change). The refusal is history of the replaced
+			  -- plan, kept in the ledger, and nothing was done; a refusal without evidence, or a step the current plan still has, still breaks
+			  -- the rule
+			  AND NOT (o.state = 'FAILED' AND o.outcome_code = 'NOT_APPLIED' AND r.plan_revision > 1 AND o.op_key LIKE 'c/%' AND NOT EXISTS (
+			    SELECT 1 FROM jsonb_array_elements(r.plan::jsonb -> 'steps') st WHERE substr(o.op_key, 12) = st ->> 'key'))
 			  -- except a branch that was refused while another branch of its set succeeded
 			  AND NOT (o.state = 'FAILED' AND EXISTS (
 			    SELECT 1 FROM jsonb_array_elements(r.plan::jsonb -> 'alternatives') a,
@@ -81,11 +91,13 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'SUCCEEDED' AND attempt < 1`},
 		{"an Operation is DISPATCHING but records no dispatching epoch", `
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'DISPATCHING' AND dispatch_epoch < 1`},
-		{"an Operation's idempotency key is not run id / operation key (a capability step: conversation id / operation key / input digest)", `
+		{"an Operation's idempotency key is not run id / operation key (a capability step: conversation id / operation key / input digest, and /n with n a positive number without a leading zero when a superseding step released it)", `
 			SELECT o.run_id || '/' || o.op_key FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
-			WHERE o.idempotency_key <> CASE WHEN o.op_key LIKE 'c/%' AND r.conversation_id <> ''
-				THEN r.conversation_id || '/' || o.op_key || '/' || left(substr(o.requested_digest, 8), 12)
-				ELSE o.run_id || '/' || o.op_key END`},
+			CROSS JOIN LATERAL (SELECT r.conversation_id || '/' || o.op_key || '/' || left(substr(o.requested_digest, 8), 12) AS base) b
+			WHERE NOT CASE WHEN o.op_key LIKE 'c/%' AND r.conversation_id <> ''
+				THEN o.idempotency_key = b.base
+					OR (starts_with(o.idempotency_key, b.base || '/') AND substr(o.idempotency_key, length(b.base) + 2) ~ '^[1-9][0-9]*$')
+				ELSE o.idempotency_key = o.run_id || '/' || o.op_key END`},
 		{"a fact comes from an Operation that did not succeed (or does not exist)", `
 			SELECT f.scope_id || '/' || f.key || ' from ' || f.source FROM robotelos_facts f
 			WHERE f.source LIKE 'run_%/%' AND NOT EXISTS (
@@ -269,6 +281,10 @@ func corruptCases() []struct{ name, sql, want string } {
 			WHERE (run_id, op_key) = (SELECT run_id, op_key FROM robotelos_engine_operations WHERE op_key LIKE 'c/%' ORDER BY op_key LIMIT 1)`, "did not succeed"},
 		{"a succeeded Operation never dispatched", `UPDATE robotelos_engine_operations SET attempt = 0 WHERE op_key LIKE 'c/%'`, "never dispatched"},
 		{"a wrong idempotency key", `UPDATE robotelos_engine_operations SET idempotency_key = 'x' WHERE op_key LIKE 'c/%'`, "idempotency key"},
+		{"a release number of zero", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/0' WHERE op_key LIKE 'c/%'`, "idempotency key"},
+		{"a release number with a leading zero", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/01' WHERE op_key LIKE 'c/%'`, "idempotency key"},
+		{"a release number that is no number", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/x' WHERE op_key LIKE 'c/%'`, "idempotency key"},
+		{"two release numbers", `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/1/2' WHERE op_key LIKE 'c/%'`, "idempotency key"},
 		{"a goal that is not achieved", `UPDATE robotelos_goals SET status = 'ACTIVE'`, "goal is not ACHIEVED"},
 		{"an Operation dispatching without an epoch", `UPDATE robotelos_engine_operations SET state = 'DISPATCHING', dispatch_epoch = 0, result_digest = NULL WHERE op_key LIKE 'c/%'`, "records no dispatching epoch"},
 		{"a plan without a goal", `UPDATE robotelos_engine_runs SET plan = NULL`, "without a plan"},
@@ -308,5 +324,24 @@ func TestEngineOracleNamesEveryCorruption(t *testing.T) {
 				t.Fatalf("after %q the oracle says %q, want a line containing %q", tc.name, v, tc.want)
 			}
 		})
+	}
+}
+
+// The key of a step that a superseding step released ends in /n, n a positive number: the oracle accepts that shape and no other.
+func TestEngineOracleAcceptsAReleasedKey(t *testing.T) {
+	r := newFaultRig(t, RestaurantCatalog())
+	r.run(r.engine("engine-1", r.engineDB(), engine.Hooks{}, r.rest))
+	r.waitStatus("COMPLETED")
+	r.stopEngines()
+	r.watcher.disable()
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_engine_operations SET idempotency_key = idempotency_key || '/12' WHERE op_key LIKE 'c/%'`); err != nil {
+		t.Fatal(err)
+	}
+	v, err := engineViolations(r.ctx, r.admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v) != 0 {
+		t.Fatalf("a released key /12 is refused: %s", strings.Join(v, "; "))
 	}
 }

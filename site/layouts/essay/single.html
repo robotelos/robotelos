@@ -23,7 +23,7 @@
       <h2>Keep going</h2>
       <div class="hero__cta hero__cta--center">
         {{- range $i, $l := . }}
-        <a class="btn{{ if eq $i 0 }} btn--primary{{ end }}" href="{{ $l.url | relURL }}">{{ $l.label }}</a>
+        <a class="btn{{ if eq $i 0 }} btn--primary{{ end }}" href="{{ partial "lang-url.html" $l.url }}">{{ $l.label }}</a>
         {{- end }}
       </div>
     </div>

@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reader goals on the documentation home. Presentation: layouts/shortcodes/goal-cards.html.
+
+goals:
+  - goal: "Ich möchte es ausprobieren"
+    title: "Robotelos auf Ihrem Rechner ausführen"
+    text: "Prüfen Sie Ihren Rechner, starten Sie mit einem Befehl eine lokale Instanz und chatten Sie in etwa fünf Minuten mit einem Agent."
+    url: "docs/getting-started/quickstart/"
+  - goal: "Ich möchte es verstehen"
+    title: "Was Robotelos ist und warum es existiert"
+    text: "Das Problem mit Agenten, die handeln, wie Robotelos darauf antwortet und was heute funktioniert."
+    url: "docs/overview/what-is-robotelos/"
+  - goal: "Ich möchte einen Agent bauen"
+    title: "Ersten Agent erstellen"
+    text: "In der Web-Console, mit dem Befehl robotelos oder indem Sie Claude über den MCP-Server fragen."
+    url: "docs/getting-started/create-your-first-agent/"
+  - goal: "Ich möchte es produktiv betreiben"
+    title: "Das Gateway bereitstellen"
+    text: "Anforderungen prüfen, PostgreSQL mit Row-Level-Security und Tokens einrichten und mehr als ein Replikat betreiben."
+    url: "docs/deploy/"
+  - goal: "Ich möchte ausliefern und betreiben"
+    title: "Freigeben, ausrollen und beobachten"
+    text: "Eine Version ausliefern, schrittweise freigeben, Fleets von Clustern betreiben und die Traces lesen."
+    url: "docs/operate/"
+  - goal: "Ich möchte das Design verstehen"
+    title: "Konzepte"
+    text: "Architektur, Unterhaltungen, Freigaben, Ziele und Planung sowie das Ausführungsmodell."
+    url: "docs/concepts/"
+  - goal: "Ich brauche eine exakte Antwort"
+    title: "Referenz und Spezifikation"
+    text: "Kommandozeilen-Flags, APIs, Konfiguration und die Regeln des Protokolls."
+    url: "docs/reference/"
+  - goal: "Etwas funktioniert nicht"
+    title: "Fehlerbehebung"
+    text: "Häufige Probleme, die FAQ und wo Sie Hilfe bekommen."
+    url: "docs/troubleshooting/"

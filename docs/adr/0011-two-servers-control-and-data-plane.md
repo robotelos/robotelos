@@ -6,7 +6,7 @@
 - **Scope:** Which server processes Robotelos ships and how they are named. Not the product model of
   control plane and data plane (PRD section 5), and not the trust split of the Broker (ADR 0002).
 - **Evidence:** `docs/architecture/deployment-units.md` (the proposal of 2026-11-12), `runtime/cmd/*`,
-  `deploy/gateway/Dockerfile`, `.github/workflows/ci.yml`, `protocol/cmd/robotelos-protocol-server`, and the
+  `deploy/gateway/Dockerfile` (removed in issue 306, see ADR 0037 decision 16), `.github/workflows/ci.yml`, `protocol/cmd/robotelos-protocol-server`, and the
   rule in `internal/architecture` that `protocol` must not import `runtime`.
 
 ## Context

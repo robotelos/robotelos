@@ -74,6 +74,14 @@ func TestEveryRPCOfEveryServiceHasExactlyOneWayInTheCLI(t *testing.T) {
 	}
 	// The authoring services (package authoring) are held to the same rule, and a new one is held to it by this line.
 	rpcs = append(rpcs, authoring.Methods()...)
+	// The Secrets service too, except the intake grant: it has no command yet, and its grant is a credential that is handed
+	// to the intake, never printed (design-secrets.md, section 5).
+	secrets := controlplanev1.File_robotelos_controlplane_v1_secrets_proto.Services().ByName("Secrets")
+	for i := range secrets.Methods().Len() {
+		if name := string(secrets.Methods().Get(i).Name()); name != "IssueSecretIntakeGrant" {
+			rpcs = append(rpcs, "Secrets/"+name)
+		}
+	}
 	if len(rpcs) < 30 {
 		t.Fatalf("only %d RPCs found; the test is not looking at the services", len(rpcs))
 	}
@@ -93,13 +101,21 @@ func TestEveryRPCOfEveryServiceHasExactlyOneWayInTheCLI(t *testing.T) {
 			if !contains(getKinds(), kind) {
 				t.Errorf("RPC %s maps to %q, but get does not know the kind %q", rpc, way, kind)
 			}
+		case "delete":
+			if _, ok := deleteKinds[kind]; !ok || !registered[verb] {
+				t.Errorf("RPC %s maps to %q, but delete does not know the kind %q", rpc, way, kind)
+			}
 		case "approve", "reject", "cancel":
 			if kind != "promotion" || !registered[verb] {
 				t.Errorf("RPC %s maps to %q, which is not a registered decision", rpc, way)
 			}
-		case "advance", "revoke":
+		case "advance":
 			if kind != "rollout" || !registered[verb] {
 				t.Errorf("RPC %s maps to %q, which is not a registered verb on a rollout", rpc, way)
+			}
+		case "revoke":
+			if (kind != "rollout" && kind != "secret") || !registered[verb] {
+				t.Errorf("RPC %s maps to %q, which is not a registered verb on a rollout or a secret", rpc, way)
 			}
 		default:
 			if !registered[way] {
@@ -141,7 +157,7 @@ func TestGetKnowsEachKindByOneName(t *testing.T) {
 		}
 	}
 	// A kind is also its own plural when it lists: prompt and prompts, model and models, skill and skills, mcp-server and mcp-servers.
-	want := []string{"agent", "agents", "audit", "billing", "draft", "environments", "fleet-events", "fleets", "invoices", "mcp-server", "mcp-servers", "model", "models", "promotion", "promotions", "prompt", "prompts", "release", "releases", "revisions", "rollout", "rollouts", "skill", "skills", "usage"}
+	want := []string{"agent", "agents", "audit", "billing", "draft", "environments", "fleet-events", "fleets", "invoices", "mcp-server", "mcp-servers", "model", "models", "promotion", "promotions", "prompt", "prompts", "release", "releases", "revisions", "rollout", "rollouts", "secret", "skill", "skills", "usage"}
 	if got := getKinds(); !slices.Equal(got, want) {
 		t.Errorf("get knows %v, want %v", got, want)
 	}
@@ -186,6 +202,7 @@ func TestUsageErrorsAreReportedBeforeAnyConnection(t *testing.T) {
 		"rollout bad version": write("r3.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  version: 0\n"),
 		"rollout no version":  write("r5.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  paused: true\n"),
 		"rollout empty spec":  write("r6.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\n"),
+		"rollout bad binding": write("r7.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  version: 1\n  connections:\n  - server: docs\n    bindingVersion: 0\n    scope: default\n"),
 		"rollout unknown key": write("r4.yaml", head+"kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  vrsion: 1\n"),
 		"a promotion":         write("p1.yaml", head+"kind: Promotion\nspec:\n  agent: support\n  version: 1\n  from: dev\n  to: prod\n"),
 		"evaluation no name":  write("e1.yaml", head+"kind: Evaluation\nspec:\n  agent: support\n  version: 1\n  environment: dev\n  passed: true\n"),
@@ -207,6 +224,7 @@ func TestUsageErrorsAreReportedBeforeAnyConnection(t *testing.T) {
 		"apply a rollout, version zero": {"apply -f " + files["rollout bad version"], "positive number"},
 		"apply a rollout no version":    {"apply -f " + files["rollout no version"], "spec.version is required"},
 		"apply a rollout empty spec":    {"apply -f " + files["rollout empty spec"], "spec.version is required"},
+		"apply a rollout, binding zero": {"apply -f " + files["rollout bad binding"], "spec.connections[0].bindingVersion must be a positive number"},
 		"revoke without a rollout":      {"revoke", "usage: robotelos revoke rollout"},
 		"revoke something else":         {"revoke agent support/dev", "usage: robotelos revoke rollout"},
 		"revoke without an environment": {"revoke rollout support", "agent/environment"},

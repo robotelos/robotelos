@@ -90,7 +90,7 @@ export default defineConfig({
           url: baseURL,
           reuseExistingServer: !process.env.CI,
           timeout: 120_000,
-          // The UI proxies /mcop to the gateway that scripts/ui-e2e.ps1 starts (e2e/playground/support/protocol-server.ts).
+          // The UI proxies /robocop to the gateway that scripts/ui-e2e.ps1 starts (e2e/playground/support/protocol-server.ts).
           // The server-side calls of the pages go to the stand-in Control API (it refuses requests without its cookie, which
           // is what the other projects meet without a stack).
           env: {

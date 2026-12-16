@@ -4,6 +4,9 @@
 // Package mcpserver serves the Control API to MCP clients over streamable HTTP.
 // It holds no database access: each tool call forwards the caller's own
 // OAuth2 access token to the native gRPC API.
+//
+// Exit status (ADR 0045): 0 when a signal stopped the server; 2 for a configuration error, found before anything
+// listens; 1 for a failure after that, such as an unreachable OIDC issuer, the TLS files or the listener.
 package mcpserver
 
 import (
@@ -34,18 +37,33 @@ func Execute() int {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, logger); err != nil {
-		logger.Error("MCP server stopped", "error", err)
-		return 1
+	return exitStatus(logger, run(ctx, logger))
+}
+
+// configError is a configuration problem found before the server started its work. The server exits with 2 for
+// it and with 1 for a failure after that (ADR 0045).
+type configError struct{ err error }
+
+func (e *configError) Error() string { return e.err.Error() }
+func (e *configError) Unwrap() error { return e.err }
+
+// exitStatus maps what run returned to the exit status and logs a failure once.
+func exitStatus(logger *slog.Logger, err error) int {
+	if err == nil {
+		return 0
 	}
-	return 0
+	logger.Error("MCP server stopped", "error", err)
+	if _, ok := errors.AsType[*configError](err); ok {
+		return 2
+	}
+	return 1
 }
 
 func run(ctx context.Context, logger *slog.Logger) error {
 	logger.Info("MCP server starting", version.Attrs()...)
 	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
-		return err
+		return &configError{err}
 	}
 	verifier, err := oidcverify.NewVerifier(ctx, oidcverify.Config{Issuer: cfg.issuer, Audience: cfg.audience})
 	if err != nil {
@@ -75,7 +93,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	scoped.SetIssuer(controlplanev1.NewAccountsClient(conn))
 
 	handler, err := mcpapi.NewHandler(mcpapi.Config{
-		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Billing: controlplanev1.NewBillingClient(conn), Verifier: verifier,
+		Client: controlplanev1.NewAccountsClient(conn), Models: controlplanev1.NewModelsClient(conn), Prompts: controlplanev1.NewPromptsClient(conn), Skills: controlplanev1.NewSkillsClient(conn), McpServers: controlplanev1.NewMcpServersClient(conn), Agents: controlplanev1.NewAgentsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), MockUsers: controlplanev1.NewMockUsersClient(conn), Channels: controlplanev1.NewChannelsClient(conn), Voices: controlplanev1.NewVoiceCatalogClient(conn), Rollouts: controlplanev1.NewAgentRolloutsClient(conn), Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn), Plans: controlplanev1.NewPlanAdminClient(conn), Billing: controlplanev1.NewBillingClient(conn), Secrets: controlplanev1.NewSecretsClient(conn), Verifier: verifier,
 		PublicURL: cfg.publicURL, AuthorizationServer: cfg.issuer, Logger: logger,
 	})
 	if err != nil {

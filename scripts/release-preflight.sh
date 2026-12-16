@@ -9,7 +9,7 @@
 #   1. GITHUB_REF is refs/heads/main
 #   2. the version is Semantic Versioning without build metadata
 #   3. the tag v<version> does not exist locally and not on origin (git ls-remote --tags origin)
-#   4. the version is higher than every other v* tag (buildversion -newer-than-tags, run after fetching origin's tags)
+#   4. the version is higher than every other v* tag (buildversion --newer-than-tags, run after fetching origin's tags)
 #   5. HEAD is an ancestor of origin/main
 #
 # Tag-push mode (the tag exists): release-preflight.sh --tag-push <version>
@@ -161,7 +161,7 @@ main() {
   git fetch --quiet --tags origin || fail "cannot fetch the tags of origin"
   local msg
   # shellcheck disable=SC2086 # BUILDVERSION is a command with arguments
-  if ! msg="$($BUILDVERSION -newer-than-tags "$version" 2>&1)"; then
+  if ! msg="$($BUILDVERSION --newer-than-tags "$version" 2>&1)"; then
     fail "$msg"
   fi
   echo "release-preflight: ok: $version is higher than every other v* tag"

@@ -14,6 +14,7 @@
 [![ci](https://github.com/robotelos/robotelos/actions/workflows/ci.yml/badge.svg)](https://github.com/robotelos/robotelos/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/robotelos/robotelos/graph/badge.svg)](https://codecov.io/gh/robotelos/robotelos)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/robotelos/robotelos/badge)](https://scorecard.dev/viewer/?uri=github.com/robotelos/robotelos)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17663/badge)](https://www.bestpractices.dev/projects/17663)
 
 Robotelos is an open source **platform**, not an agent SDK or a library. At its core is a **durable engine** that executes agent definitions, the way a workflow engine executes workflow definitions. A definition describes what an agent can do and how it should behave: its capabilities, instructions, and tools. You deploy it, and the engine runs it. Nobody scripts the goals. When a person talks to the agent, the platform infers the goal from their messages, plans the tasks, and works toward it. Work survives failures and resumes instead of starting over.
 
@@ -93,7 +94,7 @@ This part is still experimental: the model proposes plans of up to three steps t
 
 ## One conversation, many clients
 
-A person rarely uses one device. They may read a conversation on a laptop, answer an approval on a phone, and keep a terminal open on a server. The Robotelos Conversation Protocol (MCoP) keeps every one of those clients on the same conversation, in the same order.
+A person rarely uses one device. They may read a conversation on a laptop, answer an approval on a phone, and keep a terminal open on a server. The Robotelos Conversation Protocol (RoboCoP) keeps every one of those clients on the same conversation, in the same order.
 
 <p align="center">
   <img src="design/robotelos/robotelos-sync.svg" alt="A phone sends a command to the gateway, which appends events to the journal. Every client follows the same ordered stream. The phone and laptop render an approval as a generative UI surface, and the terminal shows its text fallback." width="780">
@@ -182,13 +183,23 @@ ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh up
 ROBOTELOS_VERSION=0.0.0-dev.66+40b7c85 scripts/k8s-install.sh verify
 ```
 
-The release publishes no UI image yet, so this installation has no web UI; the Control API is on `127.0.0.1:8444` and the MCP server on `127.0.0.1:8791`. The CLI snapshot archives are attached to each snapshot run as workflow artifacts. `scripts/k8s-install.sh down` removes everything.
+The release publishes no UI image yet, so this installation has no web UI; the Control API is on `127.0.0.1:8444` and the MCP server on `127.0.0.1:8791`. The CLI and server archives of a snapshot are public GitHub pre-releases: `snapshot` is replaced on every push to `main`, and the nightly run adds a dated one tagged with the version, `+` written as `-` (for example `0.1.1-dev.12-abc1234`). Neither is ever marked latest. Download and check one without a login and without Go (BUILT, NEVER RUN until the first run on `main`; whether GitHub keeps the `+` in the file name is unverified):
+
+```bash
+base=https://github.com/robotelos/robotelos/releases/download/snapshot
+curl -fsSLO "$base/checksums.txt"
+name="$(awk '$2 ~ /^robotelos_.*_linux_amd64\.tar\.gz$/ {print $2}' checksums.txt)"
+curl -fsSL -o "$name" "$base/${name//+/%2B}"
+grep "  $name$" checksums.txt | sha256sum -c -
+```
+
+The signature bundle `checksums.txt.sigstore.json` is signed by `snapshot.yml`, not by the release workflow, so the installers do not accept it. `scripts/k8s-install.sh down` removes everything.
 
 ## Try the web application locally
 
 The full local web installation runs Robotelos in kind. It provisions the local clusters, databases, services, and demo account used by the Web UI.
 
-You need Docker, kind, kubectl, Helm, Go, GoReleaser, and GNU Make. From the repository root, run:
+You need Docker, GNU Make and the tools of `mise install` (Go, kind, kubectl, Helm; see [Develop and test](#develop-and-test)). GoReleaser runs with `go run` when it is not installed. From the repository root, run:
 
 ```sh
 make release-snapshot
@@ -228,7 +239,16 @@ This removes the local kind installation and its cluster data.
 
 ## Develop and test
 
-Use the Go version pinned in `go.mod`. Install GNU Make and the tools listed by the affected target. The usual code checks are:
+The development tools are pinned in [`mise.toml`](mise.toml), and [`mise.lock`](mise.lock) records the exact versions and checksums: Go, golangci-lint, govulncheck, Buf and the protobuf plugins, Node and pnpm, Hugo, kind, kubectl and Helm. Install [mise](https://mise.jdx.dev/installing-mise.html) once, then from the repository root:
+
+```sh
+mise trust          # once per clone: allow this repository's mise.toml
+mise install        # installs the pinned tools; changes nothing in the repository
+```
+
+[Activate mise in your shell](https://mise.jdx.dev/getting-started.html) to get the tools on `PATH` whenever you are in the repository, or prefix single commands with `mise exec --`, for example `mise exec -- make check`. mise runs natively on Linux, macOS and Windows; Windows needs no WSL2. GNU Make (Linux, macOS, WSL2 or Git Bash) and a container engine (Docker or Podman) still come from the host. Setup details, IDE integration, upgrades and troubleshooting are in [local development](features/local-development.md#toolchain-with-mise).
+
+The usual code checks are:
 
 ```sh
 make check
@@ -262,7 +282,7 @@ The fleet end to end suite uses two local kind clusters. Its setup and cleanup c
 
 ## Build the protocol contracts
 
-Protocol Buffer source files live under `api/proto/robotelos/`. Do not edit generated files by hand. With Buf and the Go and gateway plugins installed, regenerate code with:
+Protocol Buffer source files live under `api/proto/robotelos/`. Do not edit generated files by hand. Buf and the Go and gateway plugins come with `mise install`; regenerate code with:
 
 ```sh
 make generate

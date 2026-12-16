@@ -12,4 +12,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
+var usesExternalTestDatabase = os.Getenv("ROBOTELOS_TEST_DATABASE_URL") != ""
+
 func TestMain(m *testing.M) { os.Exit(pgtest.Run(m)) }

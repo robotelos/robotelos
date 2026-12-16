@@ -353,7 +353,7 @@ func (s *Service) DeleteBinding(ctx context.Context, actor core.Actor, serverID,
 			{`DELETE FROM mcp_server_bindings WHERE id = $1`, "delete MCP binding"},
 		} {
 			if _, err := tx.Exec(ctx, st.sql, id); err != nil {
-				if core.PgCode(err) == "23503" {
+				if core.IsForeignKeyViolation(err) {
 					return core.Errorf(core.ErrFailedPrecondition, "a deployment pins this binding of the MCP server in %s: roll it out again first", environment)
 				}
 				return fmt.Errorf("%s: %w", st.what, err)

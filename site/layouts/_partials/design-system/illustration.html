@@ -21,7 +21,7 @@ Params: name (required), variant (dark|light|auto, default auto), alt, class, wi
 {{- if and .inline (ne $variant "auto") -}}
 {{- /* Inline SVG so parts of it can react to hover and focus. The file carries its own ids, scoped by name. */ -}}
 <div class="ds-picture ds-picture--inline">{{ readFile (printf "static/design/illustrations/%s-%s.svg" $name $variant) | safeHTML }}</div>
-<p class="diagram-hint"><span aria-hidden="true">&#9758;</span> Hover, tap or focus a part to read what it does.</p>
+<p class="diagram-hint"><span aria-hidden="true">&#9758;</span> {{ i18n "diagram_hint" }}</p>
 {{- else -}}
 <picture class="ds-picture">
   {{- if eq $variant "auto" -}}

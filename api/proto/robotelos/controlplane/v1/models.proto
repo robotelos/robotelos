@@ -76,7 +76,15 @@ service Models {
 // ModelSpec is what a caller states about a model. Create and update take the same shape, so a client
 // edits what it read. It carries no credential.
 message ModelSpec {
-  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^\\S(.*\\S)?$"}];
+  // A name shaped like an id (8-4-4-4-12 hex digits, any case) is refused: a reference of that shape is read as an id.
+  string name = 1 [
+    (buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^\\S(.*\\S)?$"},
+    (buf.validate.field).cel = {
+      id: "name.not_uuid"
+      message: "must not look like an id (8-4-4-4-12 hex digits)"
+      expression: "!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')"
+    }
+  ];
   // chat, embedding or image. Empty means chat, or the stored type on an update.
   string model_type = 2 [(buf.validate.field).string = {in: ["", "chat", "embedding", "image"]}];
   // openai, azure, anthropic, google, aws, huggingface, cohere or ollama. Provider ollama is a local server and goes with auth strategy none.

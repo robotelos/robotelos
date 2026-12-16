@@ -42,6 +42,14 @@ Provide enrollment credentials and database URLs through
 `ROBOTELOS_FLEET_CREDENTIAL_FILE` and `ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE`.
 Relative paths resolve from the working directory.
 
+Secret revocations (slice 3b): `ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE` names a file with a `postgres://` URL of
+the fleet's data database as a login of its own, `robotelos_fleet_revoker` (`NOSUPERUSER NOBYPASSRLS IN ROLE
+robotelos_secret_revoker`), not the release writer's login. At start the agent refuses a login that is a superuser,
+bypasses row-level security or cannot use `robotelos_secret_revoker`, as `session_user` or `current_user`. It writes
+each revocation of its snapshot and reports it `APPLIED` only after a confirmed write; a failed write, or one whose
+outcome is unknown, is retried with backoff and reported `UNRESOLVED`. Without the variable the agent writes nothing
+and reports every revocation `UNRESOLVED`.
+
 ## Tests
 
 ```sh

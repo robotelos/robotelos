@@ -23,6 +23,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // The error vocabulary. Services wrap one of these with %w and a message; an API adapter
@@ -103,6 +105,20 @@ var uuidFormat = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 // IsUUID reports whether s is a UUID in its canonical text form.
 func IsUUID(s string) bool { return uuidFormat.MatchString(s) }
 
+// NameIsNoIDRule is the rule every named resource keeps (issue #230): a reference shaped like a UUID is read as an id,
+// so a name may not have that shape. The proto CEL rules (name.not_uuid, slug.not_uuid) and the database CHECKs
+// (*_name_not_uuid, accounts_slug_not_uuid) state the same rule.
+const NameIsNoIDRule = "a name must not look like an id (8-4-4-4-12 hex digits)"
+
+// CheckNameIsNoID refuses a name shaped like a UUID as invalid, naming the rule. The character rules of each kind
+// stay with the kind.
+func CheckNameIsNoID(name string) error {
+	if IsUUID(name) {
+		return Errorf(ErrInvalid, "%s", NameIsNoIDRule)
+	}
+	return nil
+}
+
 type Permission = permissions.Permission
 
 const (
@@ -159,7 +175,13 @@ func InTx(ctx context.Context, pool *pgxpool.Pool, actor Actor, perm Permission,
 	return err
 }
 
+// inTxOnce is one attempt. A lock wait that reached its bound is marked with pglock.ErrLockTimeout;
+// retryable does not retry it, because the holder is still there and a rerun would wait again.
 func inTxOnce(ctx context.Context, pool *pgxpool.Pool, actor Actor, perm Permission, fn func(context.Context, pgx.Tx) error) error {
+	return pglock.Classify(inTxAttempt(ctx, pool, actor, perm, fn))
+}
+
+func inTxAttempt(ctx context.Context, pool *pgxpool.Pool, actor Actor, perm Permission, fn func(context.Context, pgx.Tx) error) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
@@ -255,6 +277,14 @@ func Held(ctx context.Context, pool *pgxpool.Pool, actor Actor) (role string, pe
 func retryable(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01")
+}
+
+// IsForeignKeyViolation reports whether err is a PostgreSQL foreign key violation. PostgreSQL 19
+// reports a delete that an ON DELETE RESTRICT key refuses as restrict_violation (23001), where
+// earlier versions reported foreign_key_violation (23503); both mean "still referenced".
+func IsForeignKeyViolation(err error) bool {
+	code := PgCode(err)
+	return code == "23503" || code == "23001"
 }
 
 // PgCode returns the SQLSTATE of a PostgreSQL error, or "".

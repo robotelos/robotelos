@@ -33,6 +33,10 @@ func (s *Service) CreateTeamAccount(ctx context.Context, userID string, n NewTea
 	if err := s.requireControl(userID); err != nil {
 		return AccountSummary{}, err
 	}
+	// Checked before the database function, which maps only its own codes (issue #230).
+	if err := core.CheckNameIsNoID(n.Slug); err != nil {
+		return AccountSummary{}, err
+	}
 	kind := n.Kind
 	if kind == "" {
 		kind = "members"

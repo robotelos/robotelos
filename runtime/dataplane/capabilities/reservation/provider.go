@@ -112,7 +112,7 @@ func (p *Provider) Invoke(ctx context.Context, call engine.Call) (json.RawMessag
 	if err := p.bindReceipt(got, call); err != nil {
 		return nil, err
 	}
-	if !validResult(got.Result) {
+	if !validResultFor(p.capability, got.Result) {
 		return nil, errors.New("reservation provider: receipt has no confirmed reservation reference")
 	}
 	return got.Result, nil
@@ -159,7 +159,7 @@ func (p *Provider) Lookup(ctx context.Context, call engine.Call) (json.RawMessag
 	if err := p.bindReceipt(got, call); err != nil {
 		return nil, false, err
 	}
-	if !validResult(got.Result) {
+	if !validResultFor(p.capability, got.Result) {
 		return nil, false, errors.New("reservation provider: lookup has no confirmed reservation reference")
 	}
 	return got.Result, true, nil
@@ -205,12 +205,21 @@ func (p *Provider) bindReceipt(got receipt, call engine.Call) error {
 	return nil
 }
 
-func validResult(raw json.RawMessage) bool {
+// validResult is validResultFor a booking.
+func validResult(raw json.RawMessage) bool { return validResultFor(engineReservationCapability, raw) }
+
+// validResultFor says whether a result shows what the capability promises: a booking is confirmed, a cancel is cancelled, and both name the
+// reservation.
+func validResultFor(capability string, raw json.RawMessage) bool {
+	want := "confirmed"
+	if capability == capabilities.RestaurantCancel {
+		want = "cancelled"
+	}
 	var result struct {
 		Status        string `json:"status"`
 		ReservationID string `json:"reservation_id"`
 	}
-	return json.Unmarshal(raw, &result) == nil && result.Status == "confirmed" && strings.TrimSpace(result.ReservationID) != ""
+	return json.Unmarshal(raw, &result) == nil && result.Status == want && strings.TrimSpace(result.ReservationID) != ""
 }
 
 func decodeReceipt(reader io.Reader, into *receipt) error {

@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Interface copy shared by several pages: navigation, the homepage jump bar, step rails, the 404 page,
+# the documentation page helpers and the text that home-scroll.js writes into the page.
+# English is the source. A translation is a copy of this file at data/<lang>/ui.yaml with the values translated.
+# Words in {braces} are placeholders and must stay.
+
+common:
+  github: "GitHub"
+  github_aria: "Robotelos on GitHub"
+
+jump:
+  aria: "On this page"
+  label: "On this page"
+  links:
+    - { anchor: "why-robotelos", label: "Why Robotelos?" }
+    - { anchor: "how-it-thinks", label: "How it thinks" }
+    - { anchor: "platform", label: "Platform" }
+    - { anchor: "demo", label: "Demo" }
+    - { anchor: "developers-home", label: "Developers" }
+
+steps:
+  learn_more: "Learn more"
+  learn_more_about: "about {verb}"
+
+maturity_table:
+  capability: "Capability"
+  status: "Status"
+  meaning: "What it means today"
+
+docs:
+  status_link: "What works today"
+  ai:
+    aria: "Ask an AI about this page"
+    label: "Ask about this page"
+    prompt: "I'm looking at {url}\n\nPlease explain this page and answer any questions I have about it."
+    chatgpt: "ChatGPT"
+    claude: "Claude"
+    chatgpt_aria: "Ask ChatGPT about this page"
+    claude_aria: "Ask Claude about this page"
+
+not_found:
+  eyebrow: "404 · Page not found"
+  title: "This page is not here."
+  lead: "The link may be old, or the page has moved. Start again from one of these."
+  home: "Home"
+  docs: "Documentation"
+  report: "Report a broken link"
+
+# Written into the homepage as JSON for assets/js/home-scroll.js. The script keeps English fallbacks.
+js:
+  previous: "Previous"
+  next: "Next"
+  play: "Play"
+  pause: "Pause"
+  replay: "Replay"
+  playback: "{label} playback"
+  platform: "Platform"
+  three_layers: "The three layers"
+  step: "Step {n}"
+  layer: "Layer {n}"

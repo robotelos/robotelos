@@ -1,0 +1,27 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* A link to a site page, in the language of the page being rendered.
+     Input: a site path such as "platform/", "/docs/concepts/", "tour/#tour-console" or "" (home).
+     Output: a relative URL. If the page exists in the current language, the link stays in that language.
+     If it does not (the docs and blog are English only for now), the link goes to the English page.
+     External links, mailto: links and "#fragment" links are returned unchanged. */ -}}
+{{- $raw := printf "%v" . -}}
+{{- if or (hasPrefix $raw "http://") (hasPrefix $raw "https://") (hasPrefix $raw "mailto:") (hasPrefix $raw "#") -}}
+  {{- return $raw -}}
+{{- end -}}
+{{- $parts := split $raw "#" -}}
+{{- $path := strings.Trim (index $parts 0) "/" -}}
+{{- $frag := "" -}}
+{{- if gt (len $parts) 1 }}{{ $frag = printf "#%s" (index $parts 1) }}{{ end -}}
+{{- /* Pages end in a slash; files such as llms.txt do not. */ -}}
+{{- $dir := cond (or (eq $path "") (not (strings.Contains (path.Base $path) "."))) (printf "%s%s" $path (cond (ne $path "") "/" "")) $path -}}
+{{- if eq site.Language.Lang site.Sites.Default.Language.Lang -}}
+  {{- return printf "%s%s" (relURL $dir) $frag -}}
+{{- end -}}
+{{- $page := cond (eq $path "") site.Home (site.GetPage (printf "/%s" $path)) -}}
+{{- if $page -}}
+  {{- return printf "%s%s" $page.RelPermalink $frag -}}
+{{- end -}}
+{{- return printf "%s%s" (relURL $dir) $frag -}}

@@ -24,8 +24,8 @@ apps=(
 	robotelos-fleet-agent:./cmd/robotelos-fleet-agent
 	robotelos-operator:./cmd/robotelos-operator
 	robotelos-mcp-server:./cmd/robotelos-mcp-server
-	robotelos-migrate:./runtime/cmd/migrate
-	robotelos-load:./protocol/cmd/robotelos-load
+	robotelos-migrate:./cmd/robotelos-migrate
+	robotelos-load:./cmd/robotelos-load
 )
 
 if [ "$#" -gt 1 ]; then

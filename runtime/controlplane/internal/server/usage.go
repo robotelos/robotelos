@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/metering/openmeter"
 	"github.com/robotelos/robotelos/runtime/controlplane/billing"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
@@ -48,6 +49,11 @@ func loadUsageConfig(getenv func(string) string) (usageConfig, error) {
 	}
 	if len(missing) > 0 {
 		return usageConfig{}, errors.New("the usage role needs " + strings.Join(missing, " and "))
+	}
+	// The lock timeout bound of ROBOTELOS_DB_LOCK_TIMEOUT, as for every other role's database URL.
+	var err error
+	if cfg.databaseURL, err = pgdsn.DSNFromEnv(getenv, cfg.databaseURL); err != nil {
+		return usageConfig{}, err
 	}
 	if raw := value("ROBOTELOS_USAGE_INTERVAL"); raw != "" {
 		d, err := time.ParseDuration(raw)
@@ -88,7 +94,10 @@ func newMeterClient(cfg usageConfig) (*openmeter.Client, error) {
 	return openmeter.New(cfg.meterURL, hc)
 }
 
-func runUsage(ctx context.Context, cfg usageConfig, logger *slog.Logger) error {
+// runUsage stops like the reconciler: the control database pool closes within the close bound (ShutdownBounds.Close).
+func runUsage(ctx context.Context, cfg usageConfig, bounds ShutdownBounds, logger *slog.Logger) (err error) {
+	stop := newRoleStop(logger, bounds.Close)
+	defer func() { err = errors.Join(err, stop.run()) }()
 	meter, err := newMeterClient(cfg)
 	if err != nil {
 		return err
@@ -97,7 +106,7 @@ func runUsage(ctx context.Context, cfg usageConfig, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("configure control database pool: %w", err)
 	}
-	defer pool.Close()
+	stop.closeStep("control database pool", pool.Close)
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("connect control database: %w", err)
 	}

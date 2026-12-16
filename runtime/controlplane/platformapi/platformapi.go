@@ -34,15 +34,18 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/channels"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetevents"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetstatus"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/intakegrants"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/mcpservers"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformadmin"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/prompts"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/secrets"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/skills"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
 // Services are the lifecycle services the API exposes.
@@ -73,6 +76,10 @@ type Services struct {
 	// Plans is the plan catalog; only a platform administrator may manage it (ADR 0041, slice S2).
 	Plans           *billing.Service
 	CredentialLinks CredentialLinks
+	// Secrets revokes secret versions and reports their state; IntakeGrants issues the signed intake grants. Either one
+	// registers the Secrets API; the RPCs of the missing one are refused.
+	Secrets      *secrets.Service
+	IntakeGrants *intakegrants.Service
 	// Pages seals the page tokens of the lists. A server that runs more than one replica states it, with keys every replica
 	// has; without it each Register makes a key of its own, good for the tokens of this process only.
 	Pages  *page.Codec
@@ -145,6 +152,9 @@ func (s Services) Register(server *grpc.Server) {
 	if s.Plans != nil {
 		controlplanev1.RegisterPlanAdminServer(server, &planAdminServer{svc: s.Plans, log: s.Logger})
 	}
+	if s.Secrets != nil || s.IntakeGrants != nil {
+		controlplanev1.RegisterSecretsServer(server, &secretsServer{svc: s.Secrets, grants: s.IntakeGrants, log: s.Logger})
+	}
 }
 
 // RegisterGateway adds the REST handlers of the registered services to a grpc-gateway mux that
@@ -202,6 +212,9 @@ func (s Services) RegisterGateway(ctx context.Context, mux *runtime.ServeMux, co
 	if s.Plans != nil {
 		registers = append(registers, controlplanev1.RegisterPlanAdminHandler)
 	}
+	if s.Secrets != nil || s.IntakeGrants != nil {
+		registers = append(registers, controlplanev1.RegisterSecretsHandler)
+	}
 	for _, register := range registers {
 		if err := register(ctx, mux, conn); err != nil {
 			return err
@@ -258,6 +271,10 @@ func toStatus(ctx context.Context, log *slog.Logger, op string, err error) error
 	case errors.Is(err, usage.ErrUnavailable):
 		log.WarnContext(ctx, "control API operation: the metering service is unavailable", "operation", op, "error", err)
 		return status.Error(codes.Unavailable, "the usage figures are not available right now; try again shortly")
+	case errors.Is(err, pglock.ErrLockTimeout):
+		// Another session held a lock past the bound. Nothing was applied, so the caller may retry.
+		log.WarnContext(ctx, "control API operation waited too long for a lock", "operation", op, "error", err)
+		return status.Error(codes.Unavailable, "the resource is busy, retry the request")
 	}
 	log.ErrorContext(ctx, "control API operation failed", "operation", op, "error", err)
 	return status.Error(codes.Internal, "the operation could not be completed")

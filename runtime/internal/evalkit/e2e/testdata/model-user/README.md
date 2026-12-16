@@ -33,7 +33,7 @@ Limits:
 The goal agent and the sandbox exist only in a `devtools` build.
 
 ```powershell
-go build -tags devtools -o "$env:TEMP\robotelos-dev\robotelos.exe" ./runtime/cmd/robotelos
+go build -tags devtools -o "$env:TEMP\robotelos-dev\robotelos.exe" ./cmd/robotelos
 ollama pull qwen3:8b
 ```
 

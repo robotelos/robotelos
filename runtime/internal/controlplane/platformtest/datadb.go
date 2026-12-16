@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"net/url"
 	"testing"
 	"time"
@@ -47,6 +48,8 @@ type DataDB struct {
 	App *pgxpool.Pool
 	// Engine is as robotelos_engine: the engine, across accounts.
 	Engine *pgxpool.Pool
+	// adminURL connects as the superuser; Login derives the URL of a login from it.
+	adminURL string
 }
 
 // NewDataDB creates a new database in the test PostgreSQL, applies the data chain and opens a
@@ -89,7 +92,7 @@ func NewDataDBIn(tb testing.TB, migrationsDir string) *DataDB {
 	}
 	as := func(role string) string { return pgtest.WithParams(tb, admin, "options", "-c role="+role) }
 	return &DataDB{
-		T: tb, Name: name, WriterURL: as("robotelos_release_writer"), AppURL: as("robotelos_app"), Admin: openPool(tb, admin, 4),
+		T: tb, Name: name, adminURL: admin, WriterURL: as("robotelos_release_writer"), AppURL: as("robotelos_app"), Admin: openPool(tb, admin, 4),
 		Writer: openPool(tb, as("robotelos_release_writer"), 8), App: openPool(tb, as("robotelos_app"), 8), Engine: openPool(tb, as("robotelos_engine"), 8),
 	}
 }
@@ -121,4 +124,56 @@ func TableExists(tb testing.TB, pool *pgxpool.Pool, table string) bool {
 		tb.Fatal(err)
 	}
 	return found != nil
+}
+
+// The fleet's secret roles, as production logins are members of them (deploy/gateway/README.md).
+const (
+	SecretIntakeRole  = "robotelos_secret_intake"
+	SecretRevokerRole = "robotelos_secret_revoker"
+)
+
+// Login creates a login with a random password that is a member of role and nothing else, and returns the URL that
+// connects to this database as it. A component that checks its login (the intake, the fleet agent's revoker) refuses a
+// superuser session, so it needs a real login rather than a "role" option. The login is dropped when the test ends.
+func (d *DataDB) Login(role string) string {
+	d.T.Helper()
+	name, password := "t_login_"+pgtestRandom(d.T), pgtestRandom(d.T)+pgtestRandom(d.T)
+	ctx := context.Background()
+	if _, err := d.Admin.Exec(ctx, fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD '%s' IN ROLE %s`, name, password, role)); err != nil {
+		d.T.Fatalf("create a login in %s: %v", role, err)
+	}
+	d.T.Cleanup(func() { _, _ = d.Admin.Exec(context.Background(), `DROP ROLE IF EXISTS `+name) })
+	u, err := url.Parse(d.adminURL)
+	if err != nil {
+		d.T.Fatal(err)
+	}
+	u.User = url.UserPassword(name, password)
+	return u.String()
+}
+
+// RequireSecretVersionKept fails the test unless the version is still stored, ACTIVE and with its ciphertext: a
+// revocation adds a row of its own and never changes or removes the version. It reads as the superuser, so the end-to-end
+// tests assert this without naming the fleet's tables.
+func (d *DataDB) RequireSecretVersionKept(accountID, environment, secretID, versionID string) {
+	d.T.Helper()
+	var state string
+	var ciphertext int
+	err := d.Admin.QueryRow(context.Background(), `SELECT state, octet_length(ciphertext) FROM fleet_secret_versions
+		WHERE account_id = $1 AND environment = $2 AND secret_id = $3 AND version_id = $4`, accountID, environment, secretID, versionID).Scan(&state, &ciphertext)
+	if err != nil {
+		d.T.Fatalf("the stored secret version: %v", err)
+	}
+	if state != "ACTIVE" || ciphertext == 0 {
+		d.T.Fatalf("the stored secret version is %s with %d bytes of ciphertext; want it kept ACTIVE with its ciphertext", state, ciphertext)
+	}
+}
+
+// SecretRevocations counts the account's revocations in the fleet's data database.
+func (d *DataDB) SecretRevocations(accountID string) int {
+	d.T.Helper()
+	var n int
+	if err := d.Admin.QueryRow(context.Background(), `SELECT count(*) FROM fleet_secret_revocations WHERE account_id = $1`, accountID).Scan(&n); err != nil {
+		d.T.Fatal(err)
+	}
+	return n
 }

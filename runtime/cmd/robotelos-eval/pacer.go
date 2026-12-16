@@ -6,8 +6,9 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"time"
+
+	"github.com/spf13/pflag"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
@@ -92,7 +93,7 @@ func (q pacedProposer) Generate(ctx context.Context, system, user string, schema
 
 // addPaceFlags adds --pause and --retry-wait to a subcommand and returns what makes the pacer
 // of the run once the flags are parsed.
-func addPaceFlags(fs *flag.FlagSet) func() *pacer {
+func addPaceFlags(fs *pflag.FlagSet) func() *pacer {
 	pause := fs.Duration("pause", 0, "least time between two model calls, to stay under a rate limit (for example 1s)")
 	wait := fs.Duration("retry-wait", 0, "after an outage (429, 5xx, unreachable) wait this long, then 2x and 3x, and repeat the call; 0 repeats nothing")
 	return func() *pacer { return realPacer(*pause, *wait) }

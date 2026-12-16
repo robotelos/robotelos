@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Ecosystem page, grouped by purpose. Presentation: layouts/ecosystem/list.html.
+# Text may contain <strong>. Links are site paths, rendered in the page language.
+
+hero:
+  eyebrow: "生态"
+  title: "无锁定的连接。"
+  lead: "模型、协议、工具和基础设施的选择权应当始终在你手中。集成按其帮助你完成的事情分组。"
+
+nav:
+  aria: "生态章节"
+  label: "生态"
+  story: "开放式设计"
+  maturity: "成熟度"
+
+story:
+  kicker: "开放式设计"
+  title: "开放的接口，可替换的部件"
+  lead: "Robotelos 负责目标、执行和租户隔离的状态。模型、工具、传输和宿主位于边缘，通过精简的契约接入，因此任何一项变更都无需重写你的智能体。"
+  link: { label: "平台架构 →", url: "platform/#architecture" }
+  image_alt: "模型、协议、工具和宿主通过开放接口连接到 Robotelos"
+
+maturity:
+  kicker: "集成成熟度"
+  title: "可用、实验性、计划中"
+  lead: "<strong>可用</strong>：可直接使用，并有文档。<strong>实验性</strong>：目前可用，但有限制。<strong>计划中</strong>：已列入路线图。"
+  primary: { label: "阅读协议规范", url: "docs/specification/" }
+
+groups:
+  - id: models
+    short: "模型"
+    title: "模型与推理"
+    lead: "用你已经在用的模型。模型访问位于适配器之后，因此更换提供方只是配置选择，不用重写。"
+    items:
+      - { name: "通过 Genkit Go 接入 Ollama 和 Azure OpenAI", key: model-access }
+    note: "角色彼此独立：解释器、选择器、叙述器和规划器可以使用不同的模型。"
+    link: { label: "执行模型", url: "docs/concepts/execution-model/" }
+  - id: agent-protocols
+    short: "智能体协议"
+    title: "智能体与工具协议"
+    lead: "MCP 连接智能体与工具；A2A 连接智能体与智能体。它们解决的是不同问题，而无论哪种方式，Robotelos 都对已接受的工作负责。"
+    items:
+      - { name: "基于 Control API 的 MCP 服务器", key: mcp-server }
+      - { name: "作为托管资源的 MCP 工具与能力", key: capability-resources }
+      - { name: "A2A 适配器", key: interop-adapters }
+    note: "其他智能体可以补充专长，而不必承担责任。委托工作需要明确的提议、接受和结果。"
+    link: { label: "MCP", url: "product/mcp/" }
+  - id: interaction
+    short: "交互"
+    title: "交互协议"
+    lead: "一套对话协议，通过最合适的传输，把消息、审批和结果送达任何客户端。"
+    items:
+      - { name: "HTTP + SSE、WebSocket 和 gRPC", key: conversation-protocol }
+      - { name: "A2UI v1.0 审批界面", key: a2ui-surfaces }
+      - { name: "通过 LiveKit 实现语音", key: voice }
+      - { name: "AG-UI 适配器", key: interop-adapters }
+      - { name: "协议内的实时音视频", key: realtime-media }
+    note: "传输只是消息的传递方式。重连、排序和审批在所有传输之上统一定义。"
+    link: { label: "传输", url: "docs/specification/transports/" }
+  - id: execution
+    short: "执行"
+    title: "执行提供方"
+    lead: "代码在哪里运行是可以替换的。Robotelos 负责执行身份，宿主只负责承载。"
+    items:
+      - { name: "Agent Substrate 宿主适配器", key: substrate-host }
+      - { name: "WebAssembly 与沙箱提供方", key: sandbox-providers }
+    note: "尚未在真实集群上测试。"
+    link: { label: "智能体与环境", url: "docs/concepts/agents-and-environments/" }
+  - id: cloud-native
+    short: "云原生"
+    title: "云原生基础设施"
+    lead: "构建在你的平台团队已经在运行的基础设施之上。"
+    items:
+      - { name: "带行级安全的 PostgreSQL", key: tenant-isolation }
+      - { name: "Kubernetes 运行时池与 Operator", key: runtime-pools }
+      - { name: "Fleet Agent 与期望状态同步", key: fleet-sync }
+      - { name: "OpenTelemetry 追踪与指标", key: opentelemetry }
+    note: "为 Kubernetes 而生，在装有 Docker 和 PostgreSQL 的笔记本上同样运行自如。"
+    link: { label: "可观测性", url: "docs/operate/observability/" }

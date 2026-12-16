@@ -109,7 +109,11 @@ const (
 	CodeDuplicateStep Code = "DUPLICATE_STEP"
 	// CodeDuplicateEffect marks a step that makes the same booking as an earlier step: the same capability with the same input.
 	CodeDuplicateEffect Code = "DUPLICATE_EFFECT"
-	CodeUnknownCap      Code = "UNKNOWN_CAPABILITY"
+	// CodeChainedAlternative marks an action step that depends on another action step of the same capability, or of one with a purpose in
+	// common, with nothing passed between them and neither in a set of alternatives: a choice written as a sequence, which sends both. It
+	// goes back to the model once in a planning and only while a call is left (ChainedAlternatives); the path is the dependency.
+	CodeChainedAlternative Code = "CHAINED_ALTERNATIVE"
+	CodeUnknownCap         Code = "UNKNOWN_CAPABILITY"
 	// CodePrecondition marks a typed input the model did not give and that no capability of the catalog can produce for this step: the step
 	// cannot be planned (a gap of the catalog, or a value to ask for).
 	CodePrecondition Code = "PRECONDITION_UNMET"
@@ -129,6 +133,9 @@ const (
 	CodeAltOutcome      Code = "ALTERNATIVE_OUTCOME"       // the branches do not promise the same result
 	CodeAltDependency   Code = "ALTERNATIVE_DEPENDENCY"    // a dependency on a branch, or of a branch on its own set
 	CodeKeptStep        Code = "KEPT_STEP"                 // a revision names a step that took effect already
+	// CodeDroppedOutcome marks an outcome the goal promised that a revision caused by a changed fact leaves out: the path names the
+	// step or set that promised it ("outcomes.<key>"), the detail its capabilities (DroppedOutcomes).
+	CodeDroppedOutcome  Code = "DROPPED_OUTCOME"
 	CodeProduces        Code = "UNKNOWN_OUTPUT"
 	CodeCriteria        Code = "CRITERIA"
 	CodeUnreachableFact Code = "CRITERION_FACT_NOT_PRODUCED"

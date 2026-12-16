@@ -6,9 +6,14 @@
 // conversation row, appends events with the next contiguous sequence numbers,
 // saves its receipt and commits. The schema is db/migrations (migration 20261113120100 and later).
 //
-// Tenants are separated by row level security. Every transaction first sets the
-// transaction-local setting robotelos.account_id to the conversation's home account,
-// and the policies of migration 20261113120200 filter every table on it. The application
+// Tenants are separated twice. First the scope in the context (store.WithAccount,
+// store.AsSystem): an operation on an existing conversation from another account
+// than its home account fails with store.ErrNotFound, like a missing one, and one
+// without a scope fails with store.ErrNoAccount (store.Reach). Then row level
+// security: every transaction sets the transaction-local setting
+// robotelos.account_id to the conversation's home account, which for an account
+// scope is the caller's own, and the policies of migration 20261113120200 filter
+// every table on it. The application
 // connects as a role that is neither the table owner nor allowed to bypass the
 // policies; the agent-turn queue is claimed through a second pool whose role may
 // work across accounts but can reach nothing except the queue.
@@ -21,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,6 +38,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
@@ -73,12 +80,13 @@ type Store struct {
 	wake     map[string]*waiter // conversation id -> closed when it gets new events
 	turnWake chan struct{}      // closed when turns may have been queued
 
-	outMu   sync.Mutex
-	outbox  map[string]uint64 // conversation -> newest head, waiting for the next NOTIFY batch
-	outTurn bool              // a turn was queued
-	cancel  context.CancelFunc
-	bg      sync.WaitGroup
-	closeDB bool
+	outMu        sync.Mutex
+	outbox       map[string]uint64   // conversation -> newest head
+	outReconcile map[uint32]struct{} // shards needing a journal read after overflow
+	outTurn      bool                // a turn was queued
+	cancel       context.CancelFunc
+	bg           sync.WaitGroup
+	closeDB      bool
 }
 
 var (
@@ -125,8 +133,11 @@ func WithNotify(listenURL string) Option { return func(s *Store) { s.listenURL =
 // process holds one. The caller closes it. It replaces WithNotify's own connection.
 func WithListener(l *Listener) Option { return func(s *Store) { s.lis = l } }
 
-// WithCommitShards changes how many channels commits are announced on (at least 1).
-func WithCommitShards(n int) Option { return func(s *Store) { s.shards = max(n, 1) } }
+// WithCommitShards changes how many channels commits are announced on. Values
+// below 1 or above 1,024 select the nearest supported bound.
+func WithCommitShards(n int) Option {
+	return func(s *Store) { s.shards = min(max(n, 1), maxCommitShards) }
+}
 
 // WithNotifyPrefix changes the prefix of the notification channels. Channels are shared by the
 // whole database, so tests that share a database give each store its own.
@@ -142,7 +153,8 @@ func WithTelemetry(mp metric.MeterProvider, tp trace.TracerProvider) Option {
 func New(db *sql.DB, opts ...Option) *Store {
 	s := &Store{
 		db: db, poll: 100 * time.Millisecond, lockTimeout: 10 * time.Second, defaultClass: "content-1y",
-		wake: map[string]*waiter{}, turnWake: make(chan struct{}), outbox: map[string]uint64{},
+		wake: map[string]*waiter{}, turnWake: make(chan struct{}),
+		outbox: map[string]uint64{}, outReconcile: map[uint32]struct{}{},
 		prefix: "robotelos", shards: DefaultCommitShards,
 	}
 	for _, o := range opts {
@@ -207,6 +219,7 @@ func (s *Store) Close() error {
 type waiter struct {
 	ch   chan struct{}
 	head uint64 // written before ch is closed
+	refs int    // protected by Store.mu
 }
 
 func (s *Store) waiterFor(id string) *waiter {
@@ -217,7 +230,17 @@ func (s *Store) waiterFor(id string) *waiter {
 		w = &waiter{ch: make(chan struct{})}
 		s.wake[id] = w
 	}
+	w.refs++
 	return w
+}
+
+func (s *Store) releaseWaiter(id string, w *waiter) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.refs--
+	if w.refs == 0 && s.wake[id] == w {
+		delete(s.wake, id)
+	}
 }
 
 // signal wakes the waiters of the conversation. head is the head the commit reached, or 0 when it
@@ -281,12 +304,23 @@ func (s *Store) pollNow(channel string) time.Duration {
 // DefaultCommitShards is how many channels the commits of the conversations are announced on.
 const DefaultCommitShards = 64
 
+// Bound the amount of outstanding reconciliation state for all configurations.
+const maxCommitShards = 1024
+
+func (s *Store) commitShard(conversationID string) uint32 {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(conversationID))
+	return h.Sum32() % uint32(s.shards)
+}
+
 // commitChannel is the channel a commit of the conversation is announced on: <prefix>_c_<shard>.
 // A process listens to a channel only while it waits for a conversation on it.
 func (s *Store) commitChannel(conversationID string) string {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(conversationID))
-	return fmt.Sprintf("%s_c_%d", s.prefix, h.Sum32()%uint32(s.shards))
+	return s.commitShardChannel(s.commitShard(conversationID))
+}
+
+func (s *Store) commitShardChannel(shard uint32) string {
+	return fmt.Sprintf("%s_c_%d", s.prefix, shard)
 }
 
 // commitPayload is what a commit notification says: the conversation and the head it reached.
@@ -314,10 +348,11 @@ func (s *Store) queueCommit(id string, head uint64) {
 		return
 	}
 	s.outMu.Lock()
-	if head >= s.outbox[id] {
-		s.outbox[id] = head
-	}
+	coalesced := s.enqueueCommitHint(id, head)
 	s.outMu.Unlock()
+	if coalesced {
+		s.metrics.Count(context.Background(), s.metrics.CommitHintsCoalesced, 1)
+	}
 }
 
 func (s *Store) queueTurn() {
@@ -351,48 +386,151 @@ func (s *Store) Watch(ctx context.Context, conversationID string) (func(), error
 	return release, err
 }
 
-// notifyLoop flushes queued notifications every few milliseconds in one statement.
+const (
+	maxQueuedCommitHints = 1024
+	maxCommitHintBatch   = 128
+	reconcilePayload     = "r"
+	initialNotifyRetry   = 250 * time.Millisecond
+	maxNotifyRetry       = 2 * time.Second
+)
+
+func nextCommitHintRetry(current time.Duration) time.Duration {
+	if current <= 0 {
+		return initialNotifyRetry
+	}
+	if current >= maxNotifyRetry/2 {
+		return maxNotifyRetry
+	}
+	return current * 2
+}
+
+// enqueueCommitHint is called under outMu. Existing heads remain coalesced by
+// conversation. An unadmitted exact hint becomes one journal recheck per shard.
+func (s *Store) enqueueCommitHint(id string, head uint64) bool {
+	if previous, ok := s.outbox[id]; ok {
+		s.outbox[id] = max(previous, head)
+		return false
+	}
+	// A uint64 head takes at most 20 decimal bytes, plus its separator.
+	if len(s.outbox) >= maxQueuedCommitHints || len(id) > maxNotifyPayload-21 {
+		s.outReconcile[s.commitShard(id)] = struct{}{}
+		return true
+	}
+	s.outbox[id] = head
+	return false
+}
+
+type commitHint struct {
+	id   string
+	head uint64
+}
+
+type commitHintBatch struct {
+	hints     []commitHint
+	reconcile []uint32
+	turn      bool
+}
+
+func (b commitHintBatch) len() int {
+	n := len(b.hints) + len(b.reconcile)
+	if b.turn {
+		n++
+	}
+	return n
+}
+
+func (s *Store) takeCommitHints() commitHintBatch {
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	batch := commitHintBatch{turn: s.outTurn}
+	s.outTurn = false
+	// A continuing stream of shard hints still leaves room for exact heads.
+	for shard := range s.outReconcile {
+		if len(batch.reconcile) == maxCommitHintBatch/2 {
+			break
+		}
+		batch.reconcile = append(batch.reconcile, shard)
+		delete(s.outReconcile, shard)
+	}
+	for id, head := range s.outbox {
+		if batch.len() == maxCommitHintBatch {
+			break
+		}
+		batch.hints = append(batch.hints, commitHint{id: id, head: head})
+		delete(s.outbox, id)
+	}
+	return batch
+}
+
+// notifyLoop sends bounded SQL statements outside the producer lock.
 func (s *Store) notifyLoop(ctx context.Context) {
 	defer s.bg.Done()
 	t := time.NewTicker(10 * time.Millisecond)
 	defer t.Stop()
+	var retryDelay time.Duration
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
-		s.outMu.Lock()
-		if len(s.outbox) == 0 && !s.outTurn {
-			s.outMu.Unlock()
+		batch := s.takeCommitHints()
+		if batch.len() == 0 {
 			continue
 		}
-		var args []any
-		var sb strings.Builder
-		sb.WriteString("SELECT ")
-		for id, head := range s.outbox {
-			if len(args) > 0 {
-				sb.WriteString(", ")
+		if err := s.sendCommitHints(ctx, batch); err != nil {
+			if ctx.Err() != nil {
+				return
 			}
-			fmt.Fprintf(&sb, "pg_notify($%d, $%d)", len(args)+1, len(args)+2)
-			args = append(args, s.commitChannel(id), commitPayload(id, head))
-		}
-		if s.outTurn {
-			if len(args) > 0 {
-				sb.WriteString(", ")
+			s.requeue(batch)
+			retryDelay = nextCommitHintRetry(retryDelay)
+			timer := time.NewTimer(retryDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
 			}
-			fmt.Fprintf(&sb, "pg_notify($%d, 't')", len(args)+1)
-			args = append(args, s.prefix)
+			continue
 		}
-		batch, turn := s.outbox, s.outTurn
-		s.outbox, s.outTurn = map[string]uint64{}, false
-		s.outMu.Unlock()
-		// One statement for the batch. A failed one is queued again, behind newer heads.
-		cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		_, err := s.db.ExecContext(cctx, sb.String(), args...)
-		cancel()
-		if err != nil && ctx.Err() == nil {
-			s.requeue(batch, turn) // the next flush tries again
+		retryDelay = 0
+	}
+}
+
+func (s *Store) sendCommitHints(ctx context.Context, batch commitHintBatch) error {
+	channels := make([]string, 0, batch.len())
+	payloads := make([]string, 0, batch.len())
+	for _, hint := range batch.hints {
+		channels = append(channels, s.commitChannel(hint.id))
+		payloads = append(payloads, commitPayload(hint.id, hint.head))
+	}
+	for _, shard := range batch.reconcile {
+		channels = append(channels, s.commitShardChannel(shard))
+		payloads = append(payloads, reconcilePayload)
+	}
+	if batch.turn {
+		channels = append(channels, s.prefix)
+		payloads = append(payloads, "t")
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if _, err := s.db.ExecContext(cctx,
+		`SELECT pg_notify(t.c, t.p) FROM unnest($1::text[], $2::text[]) AS t(c, p)`,
+		pgArray(channels), pgArray(payloads)); err != nil {
+		return fmt.Errorf("send commit hints: %w", err)
+	}
+	return nil
+}
+
+// signalShard forces only the shard's active waiters to read authoritative heads.
+func (s *Store) signalShard(shard uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, w := range s.wake {
+		if s.commitShard(id) == shard {
+			close(w.ch)
+			delete(s.wake, id)
 		}
 	}
 }
@@ -404,6 +542,14 @@ func (s *Store) onNotify(channel, payload string) {
 		s.metrics.Count(context.Background(), s.metrics.ListenWakeups, 1, telemetry.KeySource.String("notify"))
 		s.signalTurns()
 	case strings.HasPrefix(channel, s.prefix+"_c_"):
+		if payload == reconcilePayload {
+			shard, err := strconv.ParseUint(strings.TrimPrefix(channel, s.prefix+"_c_"), 10, 32)
+			if err == nil && shard < uint64(s.shards) {
+				s.metrics.Count(context.Background(), s.metrics.ListenWakeups, 1, telemetry.KeySource.String("reconcile"))
+				s.signalShard(uint32(shard))
+			}
+			return
+		}
 		id, head, ok := parseCommitPayload(payload)
 		if !ok {
 			return
@@ -483,13 +629,33 @@ func (s *Store) begin(ctx context.Context) (*sql.Tx, error) {
 	return tx, nil
 }
 
-// beginIn starts a write transaction for the conversation's home account.
+// reach returns the home account and placement of a conversation if the scope in
+// ctx may reach it (store.Reach): a context without a scope fails before the
+// lookup, and another account than the home account gets store.ErrNotFound, the
+// answer for a missing conversation. The comparison follows the homes cache, so
+// a cached home is checked too.
+func (s *Store) reach(ctx context.Context, q querier, id string) (homeInfo, error) {
+	var h homeInfo
+	_, err := store.Reach(ctx, func() (string, error) {
+		var err error
+		h, err = s.home(ctx, q, id)
+		return h.account, err
+	})
+	if err != nil {
+		return homeInfo{}, err
+	}
+	return h, nil
+}
+
+// beginIn starts a write transaction for the conversation's home account, if the
+// scope in ctx may reach it. The account set for row level security is the home
+// account, which for an account scope is the caller's own.
 func (s *Store) beginIn(ctx context.Context, id string) (*sql.Tx, homeInfo, error) {
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return nil, homeInfo{}, err
 	}
-	h, err := s.home(ctx, tx, id)
+	h, err := s.reach(ctx, tx, id)
 	if err == nil {
 		err = setAccount(ctx, tx, h.account)
 	}
@@ -500,9 +666,10 @@ func (s *Store) beginIn(ctx context.Context, id string) (*sql.Tx, homeInfo, erro
 	return tx, h, nil
 }
 
-// beginRead starts a consistent read-only snapshot for an account (the
-// conversation's home account if none is given). With an account given the
-// placement is not looked up: the caller reads no journal rows.
+// beginRead starts a consistent read-only snapshot for an account: the
+// conversation's home account, if the scope in ctx may reach it, when none is
+// given. With an account given the placement is not looked up: the caller reads
+// no journal rows.
 func (s *Store) beginRead(ctx context.Context, id, account string) (*sql.Tx, homeInfo, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -510,7 +677,7 @@ func (s *Store) beginRead(ctx context.Context, id, account string) (*sql.Tx, hom
 	}
 	h := homeInfo{account: account}
 	if account == "" {
-		h, err = s.home(ctx, tx, id)
+		h, err = s.reach(ctx, tx, id)
 		if err != nil {
 			_ = tx.Rollback()
 			return nil, homeInfo{}, err
@@ -533,32 +700,33 @@ func (s *Store) Wait(ctx context.Context, id string, after uint64) error {
 	}
 	defer release()
 	for {
-		// Register before looking, so that a commit between the look and the
-		// wait is not missed.
-		w := s.waiterFor(id)
-		poll := s.pollNow(s.commitChannel(id)) // choose before the read, in case LISTEN is still being applied
-		head, err := s.head(ctx, id)
-		switch {
-		case err != nil:
+		ready, err := s.waitForJournal(ctx, id, after)
+		if ready || err != nil {
 			return err
-		case head > after:
-			return nil
 		}
-		t := time.NewTimer(poll)
-		select {
-		case <-w.ch:
-			t.Stop()
-			if w.head > after {
-				return nil // the commit said where the journal ends: no read needed
-			}
-			continue
-		case <-t.C:
-			s.metrics.Count(ctx, s.metrics.ListenWakeups, 1, telemetry.KeySource.String("poll"))
-		case <-ctx.Done():
-			t.Stop()
-			return ctx.Err()
-		}
-		t.Stop()
+	}
+}
+
+// waitForJournal holds a reference from before the head read through the
+// wait. A timer or cancellation releases it even when nothing was signaled.
+func (s *Store) waitForJournal(ctx context.Context, id string, after uint64) (bool, error) {
+	w := s.waiterFor(id)
+	defer s.releaseWaiter(id, w)
+	poll := s.pollNow(s.commitChannel(id)) // choose before head read, including while LISTEN applies
+	head, err := s.head(ctx, id)
+	if err != nil || head > after {
+		return head > after, err
+	}
+	t := time.NewTimer(poll)
+	defer t.Stop()
+	select {
+	case <-w.ch:
+		return w.head > after, nil
+	case <-t.C:
+		s.metrics.Count(ctx, s.metrics.ListenWakeups, 1, telemetry.KeySource.String("poll"))
+		return false, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
 	}
 }
 
@@ -589,7 +757,7 @@ func (s *Store) Receipt(ctx context.Context, key store.ReceiptKey) (store.Receip
 			return store.ReceiptRecord{}, false, store.ErrNoAccount
 		}
 	}
-	tx, _, err := s.beginRead(ctx, key.ConversationID, account)
+	tx, h, err := s.beginRead(ctx, key.ConversationID, account)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.ReceiptRecord{}, false, nil
 	}
@@ -597,7 +765,7 @@ func (s *Store) Receipt(ctx context.Context, key store.ReceiptKey) (store.Receip
 		return store.ReceiptRecord{}, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return lookupReceipt(ctx, tx, key)
+	return lookupReceipt(ctx, tx, key, h.account)
 }
 
 // View implements store.Store. The reader sees one consistent snapshot.
@@ -687,11 +855,15 @@ func (s *Store) create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	}
 	// Serialize tries of the same command: the second one waits for the first
 	// to commit, then finds its receipt.
+	// Retain the pre-migration lock key so old and new binaries still serialize
+	// retries during a rolling deployment. The composite receipt primary key
+	// scopes visibility and uniqueness by account; this legacy lock can cause
+	// brief cross-account contention for the same subject and command ID.
 	lock := key.Sender + "\x1f" + key.ConversationID + "\x1f" + key.CommandID
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lock); err != nil {
 		return nil, fmt.Errorf("lock command: %w", err)
 	}
-	if rec, ok, err := lookupReceipt(ctx, tx, key); err != nil {
+	if rec, ok, err := lookupReceipt(ctx, tx, key, account); err != nil {
 		return nil, err
 	} else if ok {
 		return &rec, nil
@@ -816,8 +988,8 @@ func (s *Store) claimTurn(ctx context.Context, owner string, lease time.Duration
 		    attempts = t.attempts + 1, updated_at = now()
 		FROM cand WHERE t.conversation_id = cand.conversation_id AND t.turn_id = cand.turn_id
 		RETURNING t.turn_id, t.account_id, t.conversation_id, t.kind, t.participant_id, t.agent_id, t.trigger_event_id,
-		          t.history_up_to, t.resume, t.attempts, t.traceparent, t.created_at`,
-		owner, lease.Seconds()).Scan(&t.ID, &t.AccountID, &t.ConversationID, &kind, &t.ParticipantID, &t.AgentID, &t.TriggerEventID, &history, &resume, &attempts, &t.Traceparent, &t.QueuedAt)
+		          t.history_up_to, t.resume, t.attempts, t.traceparent, t.run_id, t.created_at`,
+		owner, lease.Seconds()).Scan(&t.ID, &t.AccountID, &t.ConversationID, &kind, &t.ParticipantID, &t.AgentID, &t.TriggerEventID, &history, &resume, &attempts, &t.Traceparent, &t.RunID, &t.QueuedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -837,12 +1009,27 @@ func (s *Store) claimTurn(ctx context.Context, owner string, lease time.Duration
 
 // ExtendLease implements store.Store.
 func (s *Store) ExtendLease(ctx context.Context, conversationID, turnID, owner string, lease time.Duration) error {
-	res, err := s.workerDB.ExecContext(ctx, `
+	// A bounded lock wait: a row another session holds fails the extension at the bound
+	// (55P03, kind lock_timeout) instead of waiting; the lease is then not extended.
+	tx, err := s.workerDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("extend lease: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if s.lockTimeout > 0 {
+		if err := pglock.SetLockTimeoutSQL(ctx, tx, s.lockTimeout); err != nil {
+			return fmt.Errorf("extend lease: %w", err)
+		}
+	}
+	res, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_agent_turns SET lease_until = now() + make_interval(secs => $4), updated_at = now()
 		WHERE conversation_id = $1 AND turn_id = $2 AND owner = $3 AND status = 'CLAIMED'`,
 		conversationID, turnID, owner, lease.Seconds())
 	if err != nil {
-		return fmt.Errorf("extend lease: %w", err)
+		return fmt.Errorf("extend lease: %w", pglock.Classify(err))
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("extend lease: commit: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return store.ErrLeaseLost
@@ -859,12 +1046,12 @@ type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func lookupReceipt(ctx context.Context, q querier, key store.ReceiptKey) (store.ReceiptRecord, bool, error) {
+func lookupReceipt(ctx context.Context, q querier, key store.ReceiptKey, account string) (store.ReceiptRecord, bool, error) {
 	var digest string
 	var raw []byte
 	err := q.QueryRowContext(ctx,
-		`SELECT payload_digest, receipt FROM robotelos_command_receipts WHERE sender = $1 AND conversation_id = $2 AND command_id = $3`,
-		key.Sender, key.ConversationID, key.CommandID).Scan(&digest, &raw)
+		`SELECT payload_digest, receipt FROM robotelos_command_receipts WHERE account_id = $1 AND sender = $2 AND conversation_id = $3 AND command_id = $4`,
+		account, key.Sender, key.ConversationID, key.CommandID).Scan(&digest, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.ReceiptRecord{}, false, nil
 	}
@@ -900,6 +1087,8 @@ type rw struct {
 	queuedTurns  bool
 	err          error
 }
+
+var _ store.ReceiptReader = (*rw)(nil)
 
 var (
 	_ store.Reader = (*rw)(nil)
@@ -1008,6 +1197,53 @@ func (r *rw) events(query string, args ...any) []store.StoredEvent {
 	}
 	r.fail(rows.Err())
 	return out
+}
+
+// Event implements store.Reader. A failed read goes to the transaction's sticky error, as in
+// HasEvent, and is never reported as "not found".
+func (r *rw) Event(eventID string) (store.StoredEvent, bool) {
+	out := r.events(`SELECT `+eventColumns+` FROM robotelos_conversation_events
+		WHERE conversation_id = $1 AND event_id = $2 AND retention_class = $3 AND partition_month = $4::date`,
+		r.conv, eventID, r.place.class, r.place.month)
+	if len(out) == 0 {
+		return store.StoredEvent{}, false
+	}
+	return out[0], true
+}
+
+// HeardMarkers implements store.Reader. The event column is json, not jsonb, so the query
+// filters by event_type and the relation is matched in Go. No index covers event_type for
+// timeline events, so it scans the conversation timeline: the cost grows with the conversation.
+func (r *rw) HeardMarkers(messageEventID string) []store.StoredEvent {
+	return store.LatestPerSender(r.HeardMarkersOf(messageEventID))
+}
+
+// HeardMarkersOf implements store.Reader: the query of HeardMarkers, with the same scope
+// (conversation, retention class, partition month), and every marker kept.
+func (r *rw) HeardMarkersOf(messageEventID string) []store.StoredEvent {
+	rows := r.events(`SELECT `+eventColumns+` FROM robotelos_conversation_events
+		WHERE conversation_id = $1 AND event_type = $2 AND retention_class = $3 AND partition_month = $4::date
+		ORDER BY seq`, r.conv, protocol.TypeHeard, r.place.class, r.place.month)
+	var all []store.StoredEvent
+	for _, st := range rows {
+		if store.IsHeardMarkerOf(st.Event, messageEventID) {
+			all = append(all, st)
+		}
+	}
+	return all
+}
+
+// HeardMarkersUpTo implements store.Reader: the query of HeardMarkersOf with a sequence bound and no
+// relation filter, so one statement reads the markers of every message. A bound above the largest
+// sequence PostgreSQL holds reads every marker.
+func (r *rw) HeardMarkersUpTo(upTo uint64) []store.StoredEvent {
+	bound := int64(math.MaxInt64)
+	if upTo < math.MaxInt64 {
+		bound = int64(upTo)
+	}
+	return r.events(`SELECT `+eventColumns+` FROM robotelos_conversation_events
+		WHERE conversation_id = $1 AND event_type = $2 AND seq <= $3 AND retention_class = $4 AND partition_month = $5::date
+		ORDER BY seq`, r.conv, protocol.TypeHeard, bound, r.place.class, r.place.month)
 }
 
 func (r *rw) Range(after uint64, limit int) []store.StoredEvent {
@@ -1145,7 +1381,7 @@ func (r *rw) Receipt(key store.ReceiptKey) (store.ReceiptRecord, bool) {
 	if r.err != nil {
 		return store.ReceiptRecord{}, false
 	}
-	rec, ok, err := lookupReceipt(r.ctx, r.q, key)
+	rec, ok, err := lookupReceipt(r.ctx, r.q, key, r.account)
 	if err != nil {
 		r.fail(err)
 		return store.ReceiptRecord{}, false
@@ -1219,10 +1455,10 @@ func (r *rw) EnqueueTurn(t store.Turn) {
 		resume = string(raw)
 	}
 	res, err := r.q.ExecContext(r.ctx,
-		`INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to, resume, traceparent, subject)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		`INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to, resume, traceparent, subject, run_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		 ON CONFLICT (conversation_id, trigger_event_id, kind, participant_id) DO NOTHING`,
-		t.ID, r.account, r.conv, string(t.Kind), t.ParticipantID, t.AgentID, t.TriggerEventID, int64(t.HistoryUpTo), resume, t.Traceparent, t.Subject)
+		t.ID, r.account, r.conv, string(t.Kind), t.ParticipantID, t.AgentID, t.TriggerEventID, int64(t.HistoryUpTo), resume, t.Traceparent, t.Subject, t.RunID)
 	if err != nil {
 		r.fail(fmt.Errorf("enqueue turn: %w", err))
 		return
@@ -1281,14 +1517,21 @@ func (s *Store) ReleaseTurn(ctx context.Context, conversationID, turnID, owner s
 	return store.ErrReleaseBudgetSpent
 }
 
-// requeue puts a batch that could not be sent back, keeping a newer head where one has been queued since.
-func (s *Store) requeue(batch map[string]uint64, turn bool) {
+// requeue keeps newer pending heads and degrades excess retries to bounded shard hints.
+func (s *Store) requeue(batch commitHintBatch) {
+	coalesced := int64(0)
 	s.outMu.Lock()
-	defer s.outMu.Unlock()
-	for id, head := range batch {
-		if head > s.outbox[id] {
-			s.outbox[id] = head
+	for _, hint := range batch.hints {
+		if s.enqueueCommitHint(hint.id, hint.head) {
+			coalesced++
 		}
 	}
-	s.outTurn = s.outTurn || turn
+	for _, shard := range batch.reconcile {
+		s.outReconcile[shard] = struct{}{}
+	}
+	s.outTurn = s.outTurn || batch.turn
+	s.outMu.Unlock()
+	if coalesced > 0 {
+		s.metrics.Count(context.Background(), s.metrics.CommitHintsCoalesced, coalesced)
+	}
 }

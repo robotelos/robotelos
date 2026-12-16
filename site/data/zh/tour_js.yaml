@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+ui_tour:
+  aria: "Console 导览"
+  start_building: "开始构建"
+  back: "上一步"
+  next: "下一步"
+  previous_aria: "上一步"
+  next_aria: "下一步"
+  whole_screen: "整个屏幕"
+  whole_screen_aria: "显示整个屏幕"
+  zoom_in: "放大"
+  zoom_in_aria: "放大到高亮区域"
+  start_over: "重新开始"
+  step_aria: "第 {n} 步：{title}"
+  position: "第 {n} 步，共 {total} 步"
+tour:
+  surface:
+    console: "Console"
+    cli: "CLI"
+    mcp: "MCP"
+    sdk: "TypeScript SDK"
+    protocol: "协议"
+  on: "基于 {plane} 的 {surface}"
+  plane:
+    control: "Control API"
+    gateway: "Gateway"
+    engine: "Engine"
+  stack:
+    console: "在浏览器中管理工作区设置和智能体运维——每一次变更都经由与自动化工具相同的 REST 网关。"
+    cli: "用 `robotelos` 以脚本方式管理部署、成员和配置——与 MCP 和 Console 使用同一套 RPC 接口,并经过一致性测试。"
+    mcp: "IDE 和智能体宿主调用限定在账户范围内的工具；没有绕过服务角色直达数据库的捷径。"
+    sdk: "由 OpenAPI 生成的客户端,适用于门户和内部工具——类型化错误对应 gRPC 语义。"
+    protocol: "WebSocket、gRPC 或 HTTP+SSE——对话、游标恢复和审批,而客户端无需持有运行状态。"
+  runtime:
+    local: "运行时：装有 Docker 的笔记本或虚拟机 · 最适合快速开始"
+    postgres: "运行时：带 RLS 的 PostgreSQL · robotelos_app 角色，策略经过集成测试"
+    fleet: "运行时：Kubernetes Fleet 适配器 · 放置与观测状态"
+  pipeline:
+    ask: { title: "提出", body: "用户在任意渠道提出目标。Robotelos 将其绑定到账户和对话,而不是某个浏览器标签页。" }
+    plan: { title: "规划", body: "目标被拆成带依赖关系的有序任务——可见的步骤,而不是一次不透明的模型回复。" }
+    approve: { title: "审批", body: "在产生重要副作用之前,会一次性展示确切的内容。一次同意只对这些细节有效,并且可以过期。" }
+    act: { title: "执行", body: "每个操作都记录在 Ledger 中。重试会隔离过期的尝试;结果不明确的外部操作保持 UNKNOWN。" }
+    record: { title: "记录", body: "确认和审计轨迹随目标一起保存。任何客户端都可以恢复同一个持久视图。" }

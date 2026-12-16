@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -39,10 +38,7 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 	request := taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)
 	// Only the principal that started the run may answer, as for an approval: the run goes on under that principal's
 	// authority, and an answer must not steer what is done with it. A run without a principal has no one to name.
-	responders := "{}"
-	if s := st.Request.Origin.Subject; s != "" {
-		responders = "{" + strconv.Quote(s) + "}" // a text[] literal; a principal's id has no quote or comma
-	}
+	responders := respondersOf(st.Request.Origin.Subject)
 	for _, step := range steps {
 		for i, a := range byStep[step] {
 			byStep[step][i].Description = e.fieldDescription(a.Capability, a.Field)
@@ -61,7 +57,7 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 		// the gap between the last answer of an earlier round and the telling of the next (openNextRound renews it then).
 		id := taskWaitID(st.ID, step)
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', updated_at = now()
+			UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', untold_since = NULL, updated_at = now()
 			 WHERE run_id = $1 AND kind = 'INPUT' AND task_key = $2 AND status = 'OPEN' AND wait_id <> $3`,
 			st.ID, step, id); err != nil {
 			return fmt.Errorf("engine: supersede the open question of %s: %w", step, err)
@@ -127,7 +123,7 @@ func (e *Engine) lapseInputs(ctx context.Context, st *runState) (bool, error) {
 	changed := false
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_waits SET status = 'EXPIRED', resolution = 'lapsed', updated_at = now()
+			UPDATE robotelos_engine_waits SET status = 'EXPIRED', resolution = 'lapsed', untold_since = NULL, updated_at = now()
 			 WHERE run_id = $1 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN' AND expires_at <= now()`, st.ID)
 		if err != nil {
 			return fmt.Errorf("engine: lapse the questions of %s: %w", st.ID, err)

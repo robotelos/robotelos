@@ -1,0 +1,115 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Interactive tour page copy. Presentation: layouts/partials/tour/page.html.
+# The console screenshots and steps of chapter 2 are in data/console_tour.yaml.
+# Keys "key" and "value" are identifiers used by assets/js/tour.js; do not translate them.
+# Text may contain <code> and <strong>. Links are site paths.
+
+hero:
+  eyebrow: "インタラクティブツアー"
+  title: "ゴールで動くエージェント。"
+  title_accent: "永続的。つながっている。"
+  lead: "Robotelos が、実際のゴールに向けてエージェントをどう動かすかをご覧ください。永続的だから、クラッシュや返信の消失があっても作業は残ります。つながっているから、どのデバイスからでも同じ会話に入れます。コンソール、プラットフォーム、パイプライン、ガバナンスをクリックしてたどれます。"
+  hint: "左のチャプター、← → キー、または下の「次へ」を使ってください。チャプター2ではコンソールをクリックして進み、チャプター3ではスタックを選び、チャプター4ではパイプラインをなぞれます。"
+  nav_label: "ツアーのナビゲーション"
+  previous: "前へ"
+  next: "次のチャプター"
+  progress: "1 / 6"
+
+rail:
+  label: "ツアーのチャプター"
+  # One entry per chapter, in order.
+  items:
+    - { id: tour-control-plane, label: "ひとつのコントロールプレーン" }
+    - { id: tour-console, label: "エージェントを作成" }
+    - { id: tour-stack, label: "あなたのスタック" }
+    - { id: tour-pipeline, label: "永続的なパイプライン" }
+    - { id: tour-govern, label: "管理と観測" }
+    - { id: tour-start, label: "作り始める" }
+
+control_plane:
+  kicker: "チャプター1"
+  title: "あなたのエージェント。ひとつのコントロールプレーン。"
+  lead: "コンソール、CLI、MCP サーバー、プロトコルクライアントのどれを使っても、テナントと永続性のルールは同じです。"
+  details: "レイヤースタックとゲートウェイの経路"
+  bullets:
+    - "<strong>Control API:</strong> アカウント、エージェント、リリース、カタログ、ポリシー。"
+    - "<strong>Gateway:</strong> 会話、配信、承認、複数クライアントの状態。"
+    - "<strong>Engine:</strong> 実行台帳、オペレーション、エフェクトの証跡(証明されるまでは <code>UNKNOWN</code>)。"
+
+console:
+  kicker: "チャプター2"
+  title: "コンソールでエージェントを作成"
+  lead: "空のプロジェクトから公開済みのリリースまで、順を追って進みます。コンソールの実際のスクリーンショットで、動いているサービスは必要ありません。"
+  end_label: "作り始める"
+  bullets:
+    - "<strong>すべては記述です:</strong> 同じエージェントを、<code>robotelos apply -f</code> 用のファイルとして書くことも、MCP サーバー経由で日常の言葉で依頼することもできます。"
+    - "<strong>公開と実行は別です:</strong> リリースは固定され、どこで動かすかはロールアウトが決めます。"
+  link: { label: "最初のエージェントを作成する手順", url: "docs/getting-started/create-your-first-agent/" }
+
+stack:
+  kicker: "チャプター3"
+  title: "あなたのスタック。あなたのルール。"
+  lead: "自分で動かせます。同じプラットフォームが、ノートPCでも自社のクラウドでも動きます。"
+  groups:
+    - label: "サーフェス"
+      id: surface
+      items:
+        - { value: console, label: "Console" }
+        - { value: cli, label: "CLI" }
+        - { value: mcp, label: "MCP" }
+        - { value: sdk, label: "TypeScript SDK" }
+        - { value: protocol, label: "プロトコル" }
+    - label: "プレーン"
+      id: plane
+      items:
+        - { value: control, label: "Control API" }
+        - { value: gateway, label: "Gateway" }
+        - { value: engine, label: "Engine" }
+    - label: "ランタイム"
+      id: runtime
+      items:
+        - { value: local, label: "ローカル開発" }
+        - { value: postgres, label: "PostgreSQL + RLS" }
+        - { value: fleet, label: "Fleet / K8s" }
+  # The panel shown before the first click.
+  panel:
+    title: "Control API 上の Console"
+    body: "ブラウザでワークスペースの設定とエージェントの操作を行います。変更はすべて、自動化と同じ API を通ります。"
+    meta: "ランタイム: Docker のあるノートPCまたは VM · データは自分の Postgres に残ります"
+
+pipeline:
+  kicker: "チャプター4"
+  title: "リクエストから記録まで"
+  lead: "各ステップをクリックしてください。これは、重要なタスクがすべてたどる道筋です(1回のチャット返信ではありません)。"
+  label: "実行パイプライン"
+  steps:
+    - { key: ask, label: "依頼" }
+    - { key: plan, label: "計画" }
+    - { key: approve, label: "承認" }
+    - { key: act, label: "実行" }
+    - { key: record, label: "記録" }
+  # The detail shown before the first click.
+  detail:
+    title: "依頼"
+    text: "人が、Web、音声、または API でゴールを伝えます。Robotelos はそれを、ひとつのブラウザタブではなく、アカウントと会話に結び付けます。"
+
+govern:
+  kicker: "チャプター5"
+  title: "大規模にエージェントを管理する"
+  cards:
+    - title: "テナント分離"
+      text: "PostgreSQL の行レベルセキュリティ。アプリケーションのロールはポリシーを回避できません。チームと個人のスコープは明示されたままです。"
+    - title: "固定されたリリース"
+      text: "エージェントは不変のバージョンで動きます。モデル、スキル、ツール、ポリシーは、ロールアウトごとに固定されます。"
+    - title: "監査しやすいエフェクト"
+      text: "オペレーション台帳と承認。外部への結果は、証跡が得られるまで <code>UNKNOWN</code> のままなので、二重に処理されません。"
+
+start:
+  kicker: "チャプター6"
+  title: "自分で動かしてみませんか?"
+  lead: "ゲートウェイをセルフホストし、コンソールを開き、自分のクライアントから Robotelos と話せます。"
+  primary: { label: "ローカルで動かす", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "プロダクトマップ", url: "docs/overview/surfaces/" }
+  tertiary: { label: "ホームに戻る", url: "/" }

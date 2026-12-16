@@ -1,0 +1,115 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Interactive tour page copy. Presentation: layouts/partials/tour/page.html.
+# The console screenshots and steps of chapter 2 are in data/console_tour.yaml.
+# Keys "key" and "value" are identifiers used by assets/js/tour.js; do not translate them.
+# Text may contain <code> and <strong>. Links are site paths.
+
+hero:
+  eyebrow: "Interaktive Tour"
+  title: "Zielgetriebene Agents."
+  title_accent: "Dauerhaft. Vernetzt."
+  lead: "Erleben Sie, wie Robotelos Agents auf echte Ziele ausrichtet. Dauerhaft, damit Arbeit Abstürze und verlorene Antworten übersteht. Vernetzt, damit Menschen von jedem Gerät in dieselbe Unterhaltung gelangen. Klicken Sie sich durch Console, Plattform, Pipeline und Governance."
+  hint: "Nutzen Sie die Kapitel links, die Tasten ← →, oder unten Weiter. Klicken Sie in Kapitel 2 durch die Console, wählen Sie in Kapitel 3 Stacks und gehen Sie in Kapitel 4 die Pipeline durch."
+  nav_label: "Tour-Navigation"
+  previous: "Zurück"
+  next: "Nächstes Kapitel"
+  progress: "1 / 6"
+
+rail:
+  label: "Kapitel der Tour"
+  # One entry per chapter, in order.
+  items:
+    - { id: tour-control-plane, label: "Eine Control Plane" }
+    - { id: tour-console, label: "Agent erstellen" }
+    - { id: tour-stack, label: "Ihr Stack" }
+    - { id: tour-pipeline, label: "Dauerhafte Pipeline" }
+    - { id: tour-govern, label: "Steuern & beobachten" }
+    - { id: tour-start, label: "Loslegen" }
+
+control_plane:
+  kicker: "Kapitel 1"
+  title: "Ihre Agents. Eine Control Plane."
+  lead: "Dieselben Regeln für Mandanten und Dauerhaftigkeit, ob Sie Console, CLI, MCP-Server oder Protokoll-Clients nutzen."
+  details: "Schichten und Weg durchs Gateway"
+  bullets:
+    - "<strong>Control API:</strong> Konten, Agents, Releases, Kataloge, Policies."
+    - "<strong>Gateway:</strong> Unterhaltungen, Zustellungen, Freigaben, Zustand für mehrere Clients."
+    - "<strong>Engine:</strong> Run-Ledger, Operationen, Nachweise für Effekte (<code>UNKNOWN</code>, bis sie belegt sind)."
+
+console:
+  kicker: "Kapitel 2"
+  title: "Einen Agent in der Console erstellen"
+  lead: "Vom leeren Projekt zum veröffentlichten Release, Schritt für Schritt. Das sind echte Screenshots der Console; nichts davon braucht einen laufenden Service."
+  end_label: "Loslegen"
+  bullets:
+    - "<strong>Alles ist eine Beschreibung:</strong> Derselbe Agent lässt sich als Datei für <code>robotelos apply -f</code> schreiben oder in natürlicher Sprache über den MCP-Server anfordern."
+    - "<strong>Veröffentlichen und Betreiben sind getrennt:</strong> Ein Release ist eingefroren; ein Rollout bestimmt, wo es läuft."
+  link: { label: "Ersten Agent erstellen, Schritt für Schritt", url: "docs/getting-started/create-your-first-agent/" }
+
+stack:
+  kicker: "Kapitel 3"
+  title: "Ihr Stack. Ihre Regeln."
+  lead: "Betreiben Sie es selbst. Dieselbe Plattform läuft auf dem Laptop und in Ihrer eigenen Cloud."
+  groups:
+    - label: "Oberfläche"
+      id: surface
+      items:
+        - { value: console, label: "Console" }
+        - { value: cli, label: "CLI" }
+        - { value: mcp, label: "MCP" }
+        - { value: sdk, label: "TypeScript-SDK" }
+        - { value: protocol, label: "Protokoll" }
+    - label: "Plane"
+      id: plane
+      items:
+        - { value: control, label: "Control API" }
+        - { value: gateway, label: "Gateway" }
+        - { value: engine, label: "Engine" }
+    - label: "Laufzeit"
+      id: runtime
+      items:
+        - { value: local, label: "Lokale Entwicklung" }
+        - { value: postgres, label: "PostgreSQL + RLS" }
+        - { value: fleet, label: "Fleet / K8s" }
+  # The panel shown before the first click.
+  panel:
+    title: "Console auf der Control API"
+    body: "Workspace-Einstellungen und Agent-Operationen im Browser. Jede Änderung läuft über dieselbe API wie Ihre Automatisierung."
+    meta: "Laufzeit: Laptop oder VM mit Docker · Daten bleiben in Ihrem Postgres"
+
+pipeline:
+  kicker: "Kapitel 4"
+  title: "Von der Anfrage zum Nachweis"
+  lead: "Klicken Sie jeden Schritt an. Diesen Weg nimmt jede folgenreiche Aufgabe (nicht nur eine einzelne Chat-Antwort)."
+  label: "Ausführungs-Pipeline"
+  steps:
+    - { key: ask, label: "Anfragen" }
+    - { key: plan, label: "Planen" }
+    - { key: approve, label: "Freigeben" }
+    - { key: act, label: "Handeln" }
+    - { key: record, label: "Aufzeichnen" }
+  # The detail shown before the first click.
+  detail:
+    title: "Anfragen"
+    text: "Eine Person nennt ein Ziel im Web, per Sprache oder über die API. Robotelos bindet es an ein Konto und eine Unterhaltung, nicht an einen Browser-Tab."
+
+govern:
+  kicker: "Kapitel 5"
+  title: "Agents im großen Maßstab steuern"
+  cards:
+    - title: "Mandantenisolation"
+      text: "Row-Level Security auf PostgreSQL; die Anwendungsrolle kann Policies nicht umgehen. Team- und persönliche Geltungsbereiche bleiben ausdrücklich getrennt."
+    - title: "Fixierte Releases"
+      text: "Agents laufen in unveränderlichen Versionen. Modelle, Skills, Tools und Policies sind pro Rollout fixiert."
+    - title: "Prüfbare Effekte"
+      text: "Operations-Ledger und Freigaben; externe Ergebnisse bleiben <code>UNKNOWN</code>, bis es Nachweise gibt, sodass nichts doppelt gebucht wird."
+
+start:
+  kicker: "Kapitel 6"
+  title: "Bereit, es selbst zu betreiben?"
+  lead: "Hosten Sie das Gateway selbst, öffnen Sie die Console oder sprechen Sie mit Robotelos aus Ihrem eigenen Client."
+  primary: { label: "Lokal ausführen", url: "docs/getting-started/quickstart/" }
+  secondary: { label: "Produktübersicht", url: "docs/overview/surfaces/" }
+  tertiary: { label: "Zurück zur Startseite", url: "/" }

@@ -172,7 +172,7 @@ var (
 	buildErr  error
 )
 
-// BuildFleetAgent compiles operator/cmd/fleet-agent once per test run.
+// BuildFleetAgent compiles cmd/robotelos-fleet-agent once per test run.
 func BuildFleetAgent(tb testing.TB) string {
 	tb.Helper()
 	buildOnce.Do(func() {
@@ -187,7 +187,7 @@ func BuildFleetAgent(tb testing.TB) string {
 			return
 		}
 		buildPath = filepath.Join(dir, "fleet-agent")
-		cmd := exec.CommandContext(context.Background(), "go", "-C", filepath.Join(root, "operator"), "build", "-o", buildPath, "./cmd/fleet-agent")
+		cmd := exec.CommandContext(context.Background(), "go", "-C", root, "build", "-o", buildPath, "./cmd/robotelos-fleet-agent")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			buildErr = fmt.Errorf("build fleet-agent: %w\n%s", err, out)
 		}
@@ -219,6 +219,10 @@ type AgentConfig struct {
 	// DataDatabaseURL, when set, makes the agent activate releases in that data database instead of
 	// in ReleaseDir (ADR 0013).
 	DataDatabaseURL string
+	// RevokerDatabaseURL, when set, is the data database as a login that is a member of
+	// robotelos_secret_revoker only; the agent then writes the secret revocations of its snapshot
+	// there. Without it the agent reports every revocation UNRESOLVED.
+	RevokerDatabaseURL string
 	// CAFile, CertFile and KeyFile turn on TLS with a client certificate. Without them the agent
 	// connects in plain text, which its configuration allows only to a loopback coordinator.
 	CAFile, CertFile, KeyFile string
@@ -255,6 +259,13 @@ func (c *Cluster) StartFleetAgent(cfg AgentConfig) *FleetAgent {
 		cmd.Env = append(cmd.Env, "ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE="+dbFile)
 	} else {
 		cmd.Env = append(cmd.Env, "ROBOTELOS_FLEET_RELEASE_DIR="+cfg.ReleaseDir)
+	}
+	if cfg.RevokerDatabaseURL != "" {
+		revokerFile := filepath.Join(c.T.TempDir(), "revoker-database-url")
+		if err := os.WriteFile(revokerFile, []byte(cfg.RevokerDatabaseURL), 0o600); err != nil {
+			c.T.Fatal(err)
+		}
+		cmd.Env = append(cmd.Env, "ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE="+revokerFile)
 	}
 	if cfg.CAFile == "" {
 		cmd.Env = append(cmd.Env, "ROBOTELOS_FLEET_INSECURE=true")

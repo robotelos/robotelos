@@ -33,7 +33,7 @@ func TestWithoutProvidersTheGlobalOnesAreUsedAndDoNothingWithoutAnSDK(t *testing
 }
 
 func TestOnlyBoundedAttributesAreAllowedOnAMetric(t *testing.T) {
-	for _, k := range []attribute.Key{obs.KeyCapability, obs.KeyOutcome, obs.KeyState, obs.KeyKind, obs.KeyRole} {
+	for _, k := range []attribute.Key{obs.KeyCapability, obs.KeyOutcome, obs.KeyState, obs.KeyKind, obs.KeyRole, obs.KeyClass} {
 		if !obs.Allowed[k] {
 			t.Errorf("%s is a closed set and may be on a metric", k)
 		}

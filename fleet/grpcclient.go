@@ -135,11 +135,12 @@ func (g *GRPCControl) WaitRevision(ctx context.Context, after int64, maxWait tim
 	return r.GetRevision(), nil
 }
 
-// Snapshot implements Control.
+// Snapshot implements Control. It says the agent handles secret revocations, so the control plane sends them and the
+// digest covers them.
 func (g *GRPCControl) Snapshot(ctx context.Context) (Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	r, err := g.client.GetSnapshot(ctx, &fleetv1.GetSnapshotRequest{})
+	r, err := g.client.GetSnapshot(ctx, &fleetv1.GetSnapshotRequest{SupportsSecretRevocations: true})
 	if err != nil {
 		return Snapshot{}, err
 	}

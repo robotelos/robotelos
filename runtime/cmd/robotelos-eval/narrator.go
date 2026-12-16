@@ -4,23 +4,28 @@
 package main
 
 import (
-	"context"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"sort"
 
+	"github.com/spf13/cobra"
+
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 )
 
-// runNarrator measures what the model writes for the narrator, with the checks that guard the
-// narrator at run time counted as graders.
-func runNarrator(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("narrator", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+// newNarratorCommand measures what the model writes for the narrator, with the checks that guard
+// the narrator at run time counted as graders.
+func newNarratorCommand(getenv func(string) string) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "narrator",
+		Short: "Measure the narrator, with its run-time guardrails as graders",
+		Args:  clikit.NoArgs,
+	}
+	fs := cmd.Flags()
 	var (
 		url      = fs.String("url", "", "address of the Ollama server")
 		model    = fs.String("model", "", "model name")
@@ -33,72 +38,61 @@ func runNarrator(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		tolFail  = fs.Int("tol-failed", 0, "allowed extra runs that fail any one grader")
 	)
 	pace := addPaceFlags(fs)
-	if err := fs.Parse(args[1:]); err != nil {
-		return 2
-	}
-	fail := func(format string, a ...any) int {
-		_, _ = fmt.Fprintf(stderr, "robotelos-eval: "+format+"\n", a...)
-		return 2
-	}
-	cfg, err := modelConfig(os.Getenv, *url, *model)
-	if err != nil {
-		return fail("%v", err)
-	}
-	if *set != "" && *set != evalkit.SetDev && *set != evalkit.SetHeld {
-		return fail("--set is dev, held or empty, not %q", *set)
-	}
-	raw, err := os.ReadFile(*data)
-	if err != nil {
-		return fail("read the dataset: %v", err)
-	}
-	all, err := evalkit.DecodeNarratorCases(raw)
-	if err != nil {
-		return fail("%v", err)
-	}
-	cases := evalkit.SelectNarrator(all, *set)
-	if len(cases) == 0 {
-		return fail("the set %q has no cases", *set)
-	}
-	mm, err := models.Open(ctx, cfg)
-	if err != nil {
-		return fail("%v", err)
-	}
-	graders := evalkit.NarratorGraders()
-	report := evalkit.RunNarrator(ctx, pacedNarrator{mm.Narrator(), pace()}, cases, evalkit.Options{K: *k, Model: *model, Set: *set, Evidence: evals.EvidenceL3}, graders...)
-	printGraderReport(stdout, report)
-	if *out != "" {
-		b, err := evalkit.EncodeGraderReport(report)
+	cmd.RunE = func(c *cobra.Command, _ []string) error {
+		ctx, stdout := c.Context(), c.OutOrStdout()
+		cfg, err := modelConfig(getenv, *url, *model)
 		if err != nil {
-			return fail("%v", err)
+			return fail("%w", err)
 		}
-		if err := os.WriteFile(*out, b, 0o644); err != nil {
-			return fail("write the report: %v", err)
+		if *set != "" && *set != evalkit.SetDev && *set != evalkit.SetHeld {
+			return fail("--set is dev, held or empty, not %q", *set)
 		}
+		raw, err := os.ReadFile(*data)
+		if err != nil {
+			return fail("read the dataset: %w", err)
+		}
+		all, err := evalkit.DecodeNarratorCases(raw)
+		if err != nil {
+			return fail("%w", err)
+		}
+		cases := evalkit.SelectNarrator(all, *set)
+		if len(cases) == 0 {
+			return fail("the set %q has no cases", *set)
+		}
+		mm, err := models.Open(ctx, cfg)
+		if err != nil {
+			return fail("%w", err)
+		}
+		graders := evalkit.NarratorGraders()
+		report := evalkit.RunNarrator(ctx, pacedNarrator{mm.Narrator(), pace()}, cases, evalkit.Options{K: *k, Model: *model, Set: *set, Evidence: evals.EvidenceL3}, graders...)
+		printGraderReport(stdout, report)
+		if *out != "" {
+			b, err := evalkit.EncodeGraderReport(report)
+			if err != nil {
+				return fail("%w", err)
+			}
+			if err := os.WriteFile(*out, b, 0o644); err != nil {
+				return fail("write the report: %w", err)
+			}
+		}
+		if *baseline == "" {
+			return nil
+		}
+		braw, err := os.ReadFile(*baseline)
+		if err != nil {
+			return fail("read the baseline: %w", err)
+		}
+		base, err := evalkit.DecodeGraderReport(braw)
+		if err != nil {
+			return fail("%w", err)
+		}
+		tol := evalkit.GraderTolerance{Failed: map[string]int{}, Unusable: *tolBad}
+		for _, g := range graders {
+			tol.Failed[g.Name()] = *tolFail
+		}
+		return reportRegressions(stdout, evalkit.CompareGraders(base, report, tol))
 	}
-	if *baseline == "" {
-		return 0
-	}
-	braw, err := os.ReadFile(*baseline)
-	if err != nil {
-		return fail("read the baseline: %v", err)
-	}
-	base, err := evalkit.DecodeGraderReport(braw)
-	if err != nil {
-		return fail("%v", err)
-	}
-	tol := evalkit.GraderTolerance{Failed: map[string]int{}, Unusable: *tolBad}
-	for _, g := range graders {
-		tol.Failed[g.Name()] = *tolFail
-	}
-	regs := evalkit.CompareGraders(base, report, tol)
-	if len(regs) == 0 {
-		_, _ = fmt.Fprintln(stdout, "no regression against the baseline")
-		return 0
-	}
-	for _, r := range regs {
-		_, _ = fmt.Fprintln(stdout, "REGRESSION: "+r)
-	}
-	return 1
+	return cmd
 }
 
 func printGraderReport(w io.Writer, r evalkit.GraderReport) {

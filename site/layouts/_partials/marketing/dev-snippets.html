@@ -22,15 +22,14 @@ Pass a string prefix for unique element ids.
   </div>
   <pre class="dev-tabs__panel" id="{{ $id }}-panel-cli" role="tabpanel" aria-labelledby="{{ $id }}-tab-cli" data-dev-panel="cli"><code>git clone {{ site.Params.github_repo }}.git
 cd robotelos
-go build -o robotelos ./runtime/cmd/robotelos
+go build -o robotelos ./cmd/robotelos
 go build -o robotelos-chat ./protocol/cmd/robotelos-chat
 
 ./robotelos dev doctor   # checks Docker, ports and configuration
 ./robotelos dev up       # PostgreSQL, migrations, gateway with a mock agent
 
 # second terminal: chat, then type "run ls -la" to see an approval
-./robotelos-chat --transport sse --url http://127.0.0.1:8787 \
-  --token "$(cat ~/.robotelos/dev/token)"</code></pre>
+./robotelos-chat --transport sse --url http://127.0.0.1:8787</code></pre>
   <pre class="dev-tabs__panel is-hidden" id="{{ $id }}-panel-yaml" role="tabpanel" aria-labelledby="{{ $id }}-tab-yaml" data-dev-panel="yaml"><code># support.yaml: applying the same file twice changes nothing
 apiVersion: robotelos.io/v1
 kind: Agent

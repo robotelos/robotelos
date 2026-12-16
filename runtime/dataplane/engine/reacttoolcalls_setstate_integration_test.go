@@ -142,7 +142,7 @@ func TestACorruptToolResultIsCountedAsOk(t *testing.T) {
 		t.Run(result, func(t *testing.T) {
 			h, ob := toolRig(t, "capability", steps.ToolKindMCP, steps.StateDispatching, 1)
 			st, o := h.load("m1/t0")
-			if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(result), nil); err != nil {
+			if err := h.e.recordTx(h.ctx, &st, o, 1, steps.StateSucceeded, "", json.RawMessage(result), nil, ""); err != nil {
 				t.Fatal(err)
 			}
 			wantCalls(t, ob, 1, 0, 0)

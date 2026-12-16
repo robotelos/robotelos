@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -254,5 +255,49 @@ func TestWaitRevisionReturnsOnChangeOrTimeout(t *testing.T) {
 	rev, err = s.Coordinator.WaitRevision(s.Env.Ctx(), fleet.ID, 0, 5*time.Second)
 	if err != nil || rev != 1 || time.Since(start) > 2*time.Second {
 		t.Fatalf("on a change: rev %d, err %v, after %v", rev, err, time.Since(start))
+	}
+}
+
+func TestRotateEpochWakesEveryFleetAndRefusesWhenRowLevelSecurityHidesRevisions(t *testing.T) {
+	env := platformtest.New(t)
+	env.NewFleet("nonprod")
+	env.NewFleet("prod")
+	epoch := func() string { return platformtest.Value[string](env, `SELECT epoch::text FROM control_epoch`) }
+	before := epoch()
+
+	rotated, err := fleetsync.RotateEpoch(env.Ctx(), env.Control)
+	if err != nil || rotated == before || rotated != epoch() {
+		t.Fatalf("RotateEpoch = %q, %v; epoch %s -> %s", rotated, err, before, epoch())
+	}
+	if n := env.Count(`SELECT count(*) FROM fleet_revisions WHERE revision = 1`); n != 2 {
+		t.Fatalf("%d fleets were woken, want 2", n)
+	}
+
+	// A role that cannot see the revisions updates 0 rows of 2 fleets. That is a failure, never a success:
+	// the whole transaction rolls back, so the epoch is not rotated either.
+	env.Exec(`DROP POLICY control_all ON fleet_revisions`)
+	env.Exec(`CREATE POLICY control_all ON fleet_revisions FOR ALL TO robotelos_control USING (false) WITH CHECK (false)`)
+	before = epoch()
+	if _, err := fleetsync.RotateEpoch(env.Ctx(), env.Control); err == nil || !strings.Contains(err.Error(), "0 fleet revisions") || !strings.Contains(err.Error(), "2 fleets") {
+		t.Fatalf("RotateEpoch with hidden revisions: err = %v, want one that names 0 revisions and 2 fleets", err)
+	}
+	if after := epoch(); after != before {
+		t.Fatalf("a refused rotation changed the epoch %s -> %s", before, after)
+	}
+}
+
+func TestRotateEpochNamesTheRoleItNeedsWhenTheLoginIsNotAMember(t *testing.T) {
+	env := platformtest.New(t)
+	env.NewFleet("nonprod")
+	before := platformtest.Value[string](env, `SELECT epoch::text FROM control_epoch`)
+
+	// A login that is not a member of robotelos_control cannot see the fleets through row level security. The error
+	// must name the role it needs instead of a missing grant or a count of zero.
+	_, err := fleetsync.RotateEpoch(env.Ctx(), env.App)
+	if err == nil || !strings.Contains(err.Error(), "robotelos_control") {
+		t.Fatalf("RotateEpoch as robotelos_app: err = %v, want one that names robotelos_control", err)
+	}
+	if after := platformtest.Value[string](env, `SELECT epoch::text FROM control_epoch`); after != before {
+		t.Fatalf("a refused rotation changed the epoch %s -> %s", before, after)
 	}
 }

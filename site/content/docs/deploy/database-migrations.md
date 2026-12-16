@@ -11,12 +11,12 @@ Robotelos keeps its PostgreSQL schema in versioned, checksummed migration files 
 ## Commands
 
 ```bash
-go run ./runtime/cmd/migrate new engine create_employees   # empty, timestamped file
-go run ./runtime/cmd/migrate status                 # applied, pending or changed
-go run ./runtime/cmd/migrate up                     # apply what is pending
+go run ./cmd/robotelos-migrate new engine create_employees   # empty, timestamped file
+go run ./cmd/robotelos-migrate status                 # applied, pending or changed
+go run ./cmd/robotelos-migrate up                     # apply what is pending
 ```
 
-`up` and `status` read the connection string from `ROBOTELOS_DATABASE_URL`. The migrations directory defaults to `db/migrations` relative to the working directory; `ROBOTELOS_MIGRATIONS_DIR` or `--dir` changes it. Build the CLI with `go build -o robotelos ./runtime/cmd/robotelos` if you run it often.
+`up` and `status` read the connection string from `ROBOTELOS_DATABASE_URL`. The migrations directory defaults to `db/migrations` relative to the working directory; `ROBOTELOS_MIGRATIONS_DIR` or `--dir` changes it. Build the CLI with `go build -o robotelos ./cmd/robotelos` if you run it often.
 
 ## Rules
 
@@ -33,6 +33,8 @@ go run ./runtime/cmd/migrate up                     # apply what is pending
 | `20261113120200_roles_and_rls.sql` | `robotelos_app` and `robotelos_worker`, grants, row level security |
 | `20261113120300_agent_turns.sql` | The agent turn queue |
 | `20261113120400_execution_rls.sql` | Row level security for the execution tables and the split of duties between the two roles |
+| `20261213121804_worker_no_bypassrls.sql` | Removes `BYPASSRLS` from `robotelos_worker`; the worker reads across accounts through its own policies |
+| `20261214095158_engine_operation_usage.sql` | Adds a nullable `usage` column to the engine operations for the tokens a model call used |
 
 `robotelos-migrate status` lists the files and their state in your database.
 

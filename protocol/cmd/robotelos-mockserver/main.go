@@ -12,12 +12,14 @@
 // With --delay every reply comes that much late.
 //
 // The token every client presents is read from ROBOTELOS_MOCK_TOKEN and is never an argument.
+//
+// Exit status: 0 after a clean shutdown and for --help, 1 when the server cannot start or serve, 2 for wrong usage
+// (a bad flag, a positional argument, a negative --delay, or no ROBOTELOS_MOCK_TOKEN).
 package main
 
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -27,6 +29,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
@@ -34,34 +39,49 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }
 
+// run is main with its context, arguments and streams injected; it returns the exit status. Cancelling ctx shuts
+// the server down.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("robotelos-mockserver", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	listen := fs.String("listen", "127.0.0.1:8788", "address to listen on")
-	delay := fs.Duration("delay", 0, "how late every reply comes, for example 2s; not negative")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	return clikit.Run(ctx, newCommand(), args, stdout, stderr)
+}
+
+// newCommand builds the robotelos-mockserver command.
+func newCommand() *cobra.Command {
+	cmd := clikit.New("robotelos-mockserver [--listen ADDR] [--delay DURATION]", "Serve the echoing mock agent over WebSocket, in memory")
+	cmd.Long = `Serve a Robotelos protocol server with the echoing mock agent, in memory, over WebSocket at /v1/ws.
+
+It is a test double for local end to end runs: it keeps nothing, has one fixed principal and answers
+"You said: ...". Every client presents the token held by the environment variable ROBOTELOS_MOCK_TOKEN.`
+	cmd.Example = "  ROBOTELOS_MOCK_TOKEN=... robotelos-mockserver --listen 127.0.0.1:8788 --delay 2s"
+	listen := cmd.Flags().String("listen", "127.0.0.1:8788", "address to listen on")
+	delay := cmd.Flags().Duration("delay", 0, "how late every reply comes, for example 2s; not negative")
+	cmd.Args = clikit.NoArgs
+	cmd.RunE = func(c *cobra.Command, _ []string) error {
+		if *delay < 0 {
+			return clikit.Usagef("--delay cannot be negative")
+		}
+		token := os.Getenv("ROBOTELOS_MOCK_TOKEN")
+		if token == "" {
+			return clikit.Usagef("the environment variable ROBOTELOS_MOCK_TOKEN holds no token")
+		}
+		return serve(c.Context(), *listen, *delay, token, c.OutOrStdout())
 	}
-	if *delay < 0 {
-		_, _ = fmt.Fprintln(stderr, "robotelos-mockserver: --delay cannot be negative")
-		return 2
-	}
-	token := os.Getenv("ROBOTELOS_MOCK_TOKEN")
-	if token == "" {
-		_, _ = fmt.Fprintln(stderr, "robotelos-mockserver: the environment variable ROBOTELOS_MOCK_TOKEN holds no token")
-		return 2
-	}
+	return cmd
+}
+
+// serve listens on listen and serves until ctx ends. It writes the "listening on" line to stdout once it listens.
+func serve(ctx context.Context, listen string, delay time.Duration, token string, stdout io.Writer) error {
 	srv, err := server.New(server.Config{
 		MaxConnectionsPerPrincipal: -1, MaxSubscriptionsPerConnection: -1, CommandRate: -1,
-		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: mockagent.Agent{Delay: *delay}}},
+		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: mockagent.Agent{Delay: delay}}},
 	})
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "robotelos-mockserver: %v\n", err)
-		return 1
+		return fmt.Errorf("create the server: %w", err)
 	}
 	defer srv.Close()
 	auth := func(r *http.Request) (server.Principal, bool) {
@@ -72,22 +92,27 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/v1/ws", websocket.Handler(srv, auth))
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", *listen)
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listen)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "robotelos-mockserver: %v\n", err)
-		return 1
+		return fmt.Errorf("listen: %w", err)
 	}
 	hs := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	stopped := make(chan struct{})
+	shutdownDone := make(chan struct{})
 	go func() {
-		<-ctx.Done()
+		defer close(shutdownDone)
+		select {
+		case <-ctx.Done():
+		case <-stopped:
+		}
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = hs.Shutdown(shutdown)
 	}()
+	defer func() { close(stopped); <-shutdownDone }()
 	_, _ = fmt.Fprintf(stdout, "robotelos-mockserver listening on %s\n", ln.Addr())
 	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		_, _ = fmt.Fprintf(stderr, "robotelos-mockserver: %v\n", err)
-		return 1
+		return fmt.Errorf("serve: %w", err)
 	}
-	return 0
+	return nil
 }

@@ -72,7 +72,7 @@ type promptFields struct {
 
 type createPromptInput struct {
 	AccountID string `json:"account_id" jsonschema:"the account ID"`
-	Name      string `json:"name" jsonschema:"lower case letters, digits and single hyphens, 1 to 64 characters"`
+	Name      string `json:"name" jsonschema:"lower case letters, digits and single hyphens, 1 to 64 characters; not shaped like an id (8-4-4-4-12 hex digits)"`
 	Content   string `json:"content" jsonschema:"the Handlebars template"`
 	promptFields
 }

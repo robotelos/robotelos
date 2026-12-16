@@ -15,7 +15,7 @@ import { Switch } from '~/components/ui/switch';
 import { cn } from '~/lib/utils';
 
 import { PageBreadcrumbItems } from '~/components/page-breadcrumb-items';
-import type { ObligationView } from '~/lib/mcop/projection';
+import type { ObligationView } from '~/lib/robocop/projection';
 
 import { setLocale, t } from '../_lib/i18n';
 import { usePlayground } from '../_lib/use-playground';

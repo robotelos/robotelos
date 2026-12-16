@@ -10,7 +10,7 @@ abstract: >-
   Robotelos is a platform for running AI agents on behalf of customers and organisations. It manages
   versioned agent definitions and releases, customer goals and tasks, authorization and capability
   grants, human decisions and durable effects, and it keeps one conversation consistent across the
-  channels a person uses (text, voice and widgets) through the Robotelos Conversation Protocol (MCoP).
+  channels a person uses (text, voice and widgets) through the Robotelos Conversation Protocol (RoboCoP).
   Work is organised around a Goal Manager, a Task Planner and a Behavior Tree. An execution engine
   owns the progression of that work: it fences attempts, keeps an operation ledger in PostgreSQL and
   reports an external effect whose outcome is uncertain as unknown instead of claiming exactly-once

@@ -64,7 +64,7 @@ content/
     reference/              CLI (one page per command group), protocol, APIs, configuration, permissions, glossary
     specification/          the normative protocol
     troubleshooting/        common problems, FAQ, get help, docs for AI agents
-    project/                vision, roadmap, contributing, license, how to write documentation
+    project/                vision, contributing, license, how to write documentation
 ```
 
 Front matter:
@@ -152,3 +152,7 @@ The marketing layer mirrors [openhands.dev](https://www.openhands.dev/) navigati
 | **Run locally / Get started** CTA in nav | **Run locally** pill button → quickstart |
 
 The home page section order matches OpenHands marketing bands; implementation is `layouts/index.html` and `layouts/partials/home/`. Docs remain **Docsy** under `/docs/`.
+
+## Languages
+
+The site is built in English, German (`/de/`), Simplified Chinese (`/zh/`) and Japanese (`/ja/`). English is the source; the docs and the blog are English only for now. How translations are organised, what not to translate and the glossary are in [TRANSLATING.md](TRANSLATING.md).

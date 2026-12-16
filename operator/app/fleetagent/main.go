@@ -9,10 +9,15 @@
 //
 // ROBOTELOS_FLEET_DIAG_ADDR, a loopback address such as 127.0.0.1:6060, serves the Go profiler (pprof) there; empty
 // switches it off, and another than a loopback address is a configuration error.
+//
+// Exit status (ADR 0045): 0 when a signal stopped the agent; 2 for a configuration error, found before anything
+// listens or dials; 1 for a failure after that, such as the diagnostics listener, the TLS files, the data database
+// or Kubernetes. A telemetry set-up failure also exits 2.
 package fleetagent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -50,12 +55,33 @@ func Execute() int {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("telemetry cannot start", "error", err)
 		return 2
 	}
-	defer func() { _ = tel.Shutdown(context.Background()) }()
-	if err := run(ctx, tel.Logger); err != nil && ctx.Err() == nil {
-		tel.Logger.Error("fleet-agent stopped", "error", err)
+	defer shutdownTelemetry(tel.Shutdown, shutdownBound)
+	return exitStatus(ctx, tel.Logger, run(ctx, tel.Logger))
+}
+
+// configError is a configuration problem found before the agent started its work. The agent exits with 2 for it,
+// even when a signal already ended ctx, and with 1 for a failure while it runs (ADR 0045).
+type configError struct{ err error }
+
+func (e *configError) Error() string { return e.err.Error() }
+func (e *configError) Unwrap() error { return e.err }
+
+// exitStatus maps what run returned to the exit status and logs a failure once. An error after a signal ended ctx
+// is the shutdown, not a failure.
+func exitStatus(ctx context.Context, logger *slog.Logger, err error) int {
+	var cfgErr *configError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &cfgErr):
+		logger.Error("fleet-agent stopped", "error", err)
+		return 2
+	case ctx.Err() != nil:
+		return 0
+	default:
+		logger.Error("fleet-agent stopped", "error", err)
 		return 1
 	}
-	return 0
 }
 
 // newRuntime activates releases in a data database when one is configured (ADR 0013), else in a
@@ -85,7 +111,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	logger.Info("fleet-agent starting", version.Attrs()...)
 	cfg, err := loadConfig(os.Getenv, os.ReadFile)
 	if err != nil {
-		return err
+		return &configError{err}
 	}
 	if cfg.diagAddr != "" {
 		l, err := diag.Start(cfg.diagAddr)
@@ -116,12 +142,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("prepare the connection to the coordinator: %w", err)
 	}
-	defer func() { _ = control.Close() }()
+	defer closeWithin(logger, "coordinator connection", func() { _ = control.Close() }, shutdownBound)
 	runtimeAdapter, closeRuntime, err := newRuntime(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	defer closeRuntime()
+	defer closeWithin(logger, "data database pool", closeRuntime, shutdownBound)
 	cache, err := fleet.NewFileCache(cfg.cacheDir)
 	if err != nil {
 		return err
@@ -147,7 +173,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			return err
 		}
 	}
-	agent, err := fleet.New(control, runtimeAdapter, infra, cache, fleet.Options{Logger: logger})
+	revoker, closeRevoker, err := newRevoker(ctx, cfg.revokerDatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer closeRevoker()
+	agent, err := fleet.New(control, runtimeAdapter, infra, cache, fleet.Options{Logger: logger, SecretRevoker: revoker})
 	if err != nil {
 		return err
 	}
@@ -158,7 +189,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		}
 		defer stopUsage()
 	}
-	logger.Info("fleet-agent running", "coordinator", cfg.address, "url", cfg.url, "transports", control.Transports(), "pools", infra != nil)
+	logger.Info("fleet-agent running", "coordinator", cfg.address, "url", cfg.url, "transports", control.Transports(), "pools", infra != nil,
+		"secret_revocations", revoker != nil)
 	return agent.Run(ctx)
 }
 

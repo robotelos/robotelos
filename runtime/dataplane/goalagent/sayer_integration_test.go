@@ -71,7 +71,7 @@ func saySeed(t *testing.T, st store.Store, account, id string) {
 func messages(t *testing.T, st store.Store, id string) []protocol.Event {
 	t.Helper()
 	var out []protocol.Event
-	if err := st.View(context.Background(), id, func(r store.Reader) error {
+	if err := st.View(store.AsSystem(context.Background()), id, func(r store.Reader) error {
 		out = r.Messages(r.Head())
 		return nil
 	}); err != nil {

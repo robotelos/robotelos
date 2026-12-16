@@ -26,7 +26,7 @@ Run it:
 
 ```sh
 robotelos dev up                                      # PostgreSQL, migrations, gateway with the mock agent
-go run ./protocol/cmd/robotelos-chat -transport sse   # or ws, grpc
+go run ./protocol/cmd/robotelos-chat --transport sse  # or ws, grpc
 ```
 
 ### Streaming patterns (built, from the Durable Streams review)

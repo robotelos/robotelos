@@ -52,6 +52,7 @@ why:
     title_tail: "exists?"
     src: ""
     poster: ""
+    play_aria: "Play the film: {title}"
     caption: "Placeholder poster. Add a film in site/static/ and set why.video.src."
   venn_caption: "Many agent stacks combine two of the three, and each overlap is missing the third. Robotelos is built for all three at once."
   story_link: { label: "Why I built Robotelos: lessons from robotics and game AI", url: "blog/outlive-the-process/" }
@@ -275,3 +276,77 @@ closing:
   title: "Define once. Run anywhere. Interact everywhere."
   lead: "Build the next generation of durable, connected AI agents with Robotelos."
   cta: { label: "Get Started", url: "docs/getting-started/quickstart/" }
+
+# Small labels around the homepage sections. Words in {braces} are placeholders and must stay.
+labels:
+  layer: "Layer {n}"
+  layer_kicker: "Layer {n} · {name}"
+  in_robot: "In a robot"
+  in_game: "In a game"
+  in_robotelos: "In Robotelos"
+  layers_viz_note: "Illustrated with the dinner goal from the story below."
+  activities_aria: "Platform activities"
+  learn_more_about: "Learn more about {verb} →"
+  visual_aria: "Illustration: {label}"
+  illustrative: "illustrative"
+  goal: "Goal: {name}"
+  goal_default: "Dinner with Anna"
+  see_it_play: "See it play →"
+  story_goal_status: "Goal status"
+  story_where: "Where you are"
+  story_playback: "Story playback"
+  story_previous: "Previous step"
+  story_next: "Next step"
+  story_pause: "Pause"
+  story_steps: "Story steps"
+  story_step_aria: "Step {n}: {title}"
+  story_device_aria: "The conversation on the current device"
+  device_phone: "Phone"
+  device_laptop: "Laptop"
+  device_no_signal: "No signal"
+  device_pocket: "In your pocket"
+  device_clock: "17:42"
+  call_who: "Robotelos"
+  call_on: "On a call · 0:23"
+  call_goal_created: "Goal created"
+  speaker_you: "You"
+  speaker_robotelos: "Robotelos"
+  approval_decline: "Decline"
+  approval_approve: "Approve"
+  lane_you: "You"
+  lane_goal: "Goal"
+  lane_robotelos: "Robotelos"
+  robotelos_prefix: "Robotelos: "
+  story_goal_label: "The goal, from start to finish"
+  create_first_agent: { label: "Create your first agent", url: "docs/getting-started/create-your-first-agent/" }
+  view_github: "View on GitHub"
+  fleet:
+    aria: "Fleet sync: the Control Plane publishes {new}; {edge} goes offline, keeps running and catches up"
+    control_plane: "Control Plane"
+    desired_state: "desired state {new}"
+    pulling: "Pulling {new}"
+    in_sync: "In sync"
+    running: "Running"
+    offline: "Offline"
+    pulled: "Pulled"
+    caption_1: "The Control Plane holds {new}. Each fleet asks for it and pulls it."
+    caption_2: "The link drops. The edge keeps running on its own."
+    caption_3: "The link returns. The edge pulls {new} and catches up."
+  connect:
+    aria: "Three clients share one conversation record"
+    event_log: "Event log"
+    every_client: "every client gets each event at once"
+
+# The stack band (layouts/partials/home/platform-stack.html).
+platform_stack:
+  kicker: "How it fits together"
+  title: "One platform from laptop to production"
+  lead: "Robotelos is the shared layer behind your console, automation, and agent clients—so teams ship faster without rebuilding governance every release."
+  pillars:
+    - { title: "Built for outcomes", text: "Agents finish work and leave a clear record—so product and ops teams see what happened, not a maze of integration diagrams." }
+    - { title: "Runs where you operate", text: "Self-host in your cloud or data center. The same stack you try on a laptop is what you promote to staging and production." }
+    - { title: "Trust built in", text: "Human approvals, team boundaries, and history you can share with security and compliance—before agents touch production systems." }
+  caption: "From your infrastructure up: where Robotelos runs, how control and live traffic are separated, and the surfaces your teams use every day."
+  tour_link: { label: "Take the interactive tour", url: "tour/" }
+  engineers: "Engineers: {link}"
+  architecture_link: { label: "architecture reference", url: "docs/concepts/architecture/" }

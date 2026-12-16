@@ -14,7 +14,7 @@ Use it to check a change to the delivery path, to compare two builds, or to find
 
 `robotelos-load` is not shipped in a release. You run it from a clone of the repository:
 
-- The Go toolchain named in `go.mod`. Run it with `go run ./protocol/cmd/robotelos-load`, or build it with `go build -buildvcs=true -o bin/robotelos-load ./protocol/cmd/robotelos-load`. Build with version information if the runs may become a baseline: a run without a commit is refused.
+- The Go toolchain named in `go.mod`. Run it with `go run ./cmd/robotelos-load`, or build it with `go build -buildvcs=true -o bin/robotelos-load ./cmd/robotelos-load`. Build with version information if the runs may become a baseline: a run without a commit is refused.
 - For a judged run on the local stack: PowerShell 7 (`pwsh`) and Docker, to run `scripts/judged-stack.ps1`.
 - For a run against another server: its address, a bearer token for it, and (for a judged run) the address of the Grafana that holds its metrics.
 
@@ -53,8 +53,9 @@ New to the tool? Follow [Step by step: from clone to a judged verdict](/docs/ope
 | Built | Transports `pipe` (in process), `ws`, `grpc` and `sse` | Available |
 | Built | Suites `smoke` (4 cases) and `baseline` (10 cases) | Available |
 | Built | Run records (`run.json`, `report.md`, `all.txt`) with a verdict and an exit code | Available |
-| Built | Judged runs (`-judge`), accepting a baseline (`-accept-baseline`), confirmation of a slow timing | Available |
+| Built | Judged runs (`--judge`), accepting a baseline (`--accept-baseline`), confirmation of a slow timing | Available |
 | Built | Grafana annotations of a run, and Explore and trace links on a finding | Available |
+| Built | A single run against another agent (`--agent`), and the goal agent with a local Ollama on the judged stack (`-Agent goal`) | Available, not run with a real Ollama for these pages |
 | Separate | Platform API load and soak tests: `make test-load` and `make test-soak` (in `runtime/controlplane/internal/e2e`) | Available, not part of `robotelos-load` |
 | Planned | Scenarios `slow-consumer-mix`, `token-churn`, `retry-storm`, `flood-vs-quiet` and `churn` | Not available |
 | Planned | Capacity profile `cp-rest`, and a gateway soak under faults | Not available |

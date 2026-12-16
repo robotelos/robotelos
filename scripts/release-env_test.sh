@@ -67,6 +67,32 @@ run_env "$work/both" release 0.1.0
 run_env "$work/both" release 0.1.0-rc.1
 [ "$code" = 0 ] && [ "$(value VERSION)" = "0.1.0-rc.1" ] && [ "$(value IMAGE_TAG_1)" = "0.1.0-rc.1" ] && pass "two tags on one commit: 0.1.0-rc.1" || bad "two tags, rc.1: $code $out $err"
 
+# The previous tag of the release notes (ADR 0037 decision 20): only a v* tag, never `snapshot` or a dated tag.
+# The first release has no previous tag: GORELEASER_PREVIOUS_TAG is not exported.
+run_env "$work/stable" release 0.1.0
+[ "$code" = 0 ] && [[ "$out" != *GORELEASER_PREVIOUS_TAG* ]] && pass "first release: no GORELEASER_PREVIOUS_TAG" || bad "first release: $code $out $err"
+# rc.1 and a dated tag on c0; a dated tag on c1; snapshot and v0.1.0 on c2 (HEAD). git describe without a match would
+# give the dated tag of c1.
+new_repo "$work/prev" 1
+gitq -C "$work/prev" tag -a -m rc v0.1.0-rc.1
+gitq -C "$work/prev" tag 0.0.0-dev.1-aaaaaaa
+gitq -C "$work/prev" commit -q --allow-empty -m c1
+gitq -C "$work/prev" tag 0.1.1-dev.12-abc1234
+gitq -C "$work/prev" commit -q --allow-empty -m c2
+gitq -C "$work/prev" tag snapshot
+gitq -C "$work/prev" tag v0.1.0
+run_env "$work/prev" release 0.1.0
+[ "$code" = 0 ] && [ "$(value GORELEASER_PREVIOUS_TAG)" = "v0.1.0-rc.1" ] && pass "previous tag: v0.1.0-rc.1, not snapshot or a dated tag" ||
+  bad "previous tag: $code $out $err"
+# Only dated tags before the first v tag: still no previous tag.
+new_repo "$work/prevnone" 1
+gitq -C "$work/prevnone" tag 0.0.0-dev.1-aaaaaaa
+gitq -C "$work/prevnone" commit -q --allow-empty -m c1
+gitq -C "$work/prevnone" tag snapshot
+gitq -C "$work/prevnone" tag v0.1.0
+run_env "$work/prevnone" release 0.1.0
+[ "$code" = 0 ] && [[ "$out" != *GORELEASER_PREVIOUS_TAG* ]] && pass "first release after dated tags: no GORELEASER_PREVIOUS_TAG" || bad "first release after dated tags: $code $out $err"
+
 # Refusals print nothing on stdout.
 new_repo "$work/untagged"
 run_env "$work/untagged" release 0.1.0

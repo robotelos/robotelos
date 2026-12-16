@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Product hub and resources hub copy, and the product navigation strips.
+# Presentation: layouts/product/list.html, layouts/resources/list.html,
+# layouts/partials/marketing/product-strip.html, layouts/_partials/marketing/product-subnav.html.
+# The product pages themselves and the menu entries come from content/ and hugo.yaml.
+
+hub:
+  eyebrow: "Products"
+  title: "Build and run durable agents your way"
+  lead: "One control plane. Work with it from the browser, the terminal, your IDE, a protocol client or your operations tooling."
+  tour: { label: "Take a tour", url: "tour/" }
+  card_cta: "Learn more →"
+  fit:
+    title: "How the pieces fit together"
+    lead: "Control API for catalog and policy. Gateway for conversations and approvals. Engine for durable progression."
+    links:
+      - { label: "Architecture →", url: "docs/concepts/architecture/" }
+      - { label: "Product map (docs) →", url: "docs/overview/surfaces/" }
+
+resources:
+  eyebrow: "Resources"
+  title: "Documentation, specs, and references"
+  lead: "Everything you need to run Robotelos, build clients and operate agents."
+  card_cta: "Open →"
+
+strip:
+  aria: "Product surfaces"
+  items:
+    - { url: "product/console/", name: "Console", note: "Operators" }
+    - { url: "product/cli/", name: "CLI", note: "Automation" }
+    - { url: "product/mcp/", name: "MCP", note: "IDE" }
+    - { url: "product/sdk/", name: "SDK", note: "API" }
+    - { url: "product/gateway/", name: "Gateway", note: "RoboCoP" }
+    - { url: "product/fleet/", name: "Fleet", note: "K8s" }
+
+subnav:
+  aria: "Products"

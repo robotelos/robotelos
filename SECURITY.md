@@ -40,6 +40,7 @@ Known vulnerabilities and licences of dependencies are checked automatically:
 - `govulncheck` runs on every pull request (job `govulncheck` of `.github/workflows/ci.yml`). A vulnerability that the code reaches fails the required check `ready to merge` and blocks the merge.
 - The licences of the Go dependencies are checked against the allow list in `scripts/dependency-licenses.ps1` (job `dependency licenses` of `.github/workflows/license.yml`). Adding a licence to the list needs a recorded decision with a reason.
 - Dependabot alerts report known vulnerabilities in every ecosystem listed in `.github/dependabot.yml`.
+- Dependency Review and OSV-Scanner run on every pull request, and OSV-Scanner also scans the whole dependency set on pushes to `main` and weekly. Both are part of the required check `ready to merge`. The DCO GitHub App checks the sign-off of every commit.
 
 Remediation thresholds, counted from the day the finding is known:
 

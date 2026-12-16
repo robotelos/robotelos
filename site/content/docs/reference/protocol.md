@@ -1,12 +1,12 @@
 ---
 title: "Protocol quick reference"
-description: "Bindings, operations, pushes, dispositions, commands, events and parts of the conversation protocol (MCoP) v1, on one page."
+description: "Bindings, operations, pushes, dispositions, commands, events and parts of the conversation protocol (RoboCoP) v1, on one page."
 weight: 6
 aliases:
   - /docs/reference/commands/
 ---
 
-A cheat sheet for the conversation protocol (MCoP, the Robotelos Conversation Protocol), as built. It lists names and one-line meanings. The [Specification](/docs/specification/) has the exact rules, the field tables and the error codes; where this page and the specification differ, the specification prevails.
+A cheat sheet for the conversation protocol (RoboCoP, the Robotelos Conversation Protocol), as built. It lists names and one-line meanings. The [Specification](/docs/specification/) has the exact rules, the field tables and the error codes; where this page and the specification differ, the specification prevails.
 
 ## Bindings
 

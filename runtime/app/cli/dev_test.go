@@ -40,14 +40,137 @@ func TestDevHelpTellsWhichBinariesRunAndThatNothingIsLinked(t *testing.T) {
 	if err := run(t.Context(), []string{"help", "dev"}, &out, &out, func(string) string { return "" }); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"robotelos-data-plane", "robotelos-migrate", "--database-url", "NOBYPASSRLS"} {
+	for _, want := range []string{"robotelos-data-plane", "robotelos-migrate", "--database-url-file", "ROBOTELOS_DEV_DATABASE_URL", "NOBYPASSRLS"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the help of dev lacks %q:\n%s", want, out.String())
 		}
 	}
 }
 
-func TestTheDatabaseURLComesFromTheFlagTheFileOrTheEnvironment(t *testing.T) {
+// fakeOwnerSecret is a recognisable canary: no output of a refused command may contain it.
+const fakeOwnerSecret = "postgres://owner:CANARY-s3cr3t-417@db.example/robotelos"
+
+// mentionsDatabaseURLFlag reports whether text names --database-url itself, not only --database-url-file.
+func mentionsDatabaseURLFlag(text string) bool {
+	return strings.Contains(strings.ReplaceAll(text, "--database-url-file", ""), "--database-url")
+}
+
+// TestTheHelpOfDevNamesOnlyTheSafeWaysToGiveTheDatabaseURL checks that no help text offers --database-url (issue 417): only the
+// file and the environment remain.
+func TestTheHelpOfDevNamesOnlyTheSafeWaysToGiveTheDatabaseURL(t *testing.T) {
+	invocations := [][]string{{"help", "dev"}, {"dev", "--help"}}
+	for _, sub := range []string{"up", "down", "status", "doctor"} {
+		invocations = append(invocations, []string{"dev", sub, "--help"}, []string{"help", "dev", sub})
+	}
+	for _, args := range invocations {
+		var out strings.Builder
+		if err := run(t.Context(), args, &out, &out, func(string) string { return "" }); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if mentionsDatabaseURLFlag(out.String()) {
+			t.Errorf("%v still mentions --database-url:\n%s", args, out.String())
+		}
+	}
+	for _, sub := range []string{"up", "status"} {
+		var out strings.Builder
+		if err := run(t.Context(), []string{"dev", sub, "--help"}, &out, &out, func(string) string { return "" }); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "--database-url-file") {
+			t.Errorf("dev %s --help lacks --database-url-file:\n%s", sub, out.String())
+		}
+	}
+}
+
+// TestTheDatabaseURLFlagIsRefusedWithoutRepeatingTheValue covers issue 417: --database-url put the owner URL into process lists and
+// shell history. It is refused on every dev subcommand before anything starts, whatever its value and whatever else is given.
+func TestTheDatabaseURLFlagIsRefusedWithoutRepeatingTheValue(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "url")
+	if err := os.WriteFile(file, []byte("postgres://owner:fromfile@h/db\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	variants := [][]string{
+		{"--database-url", fakeOwnerSecret},
+		{"--database-url=" + fakeOwnerSecret},
+		{"--database-url="},
+		{"--database-url", fakeOwnerSecret, "--database-url-file", file},
+	}
+	for _, sub := range []string{"up", "down", "status", "doctor"} {
+		cases := variants
+		if sub == "down" {
+			cases = append(cases, []string{"--volumes", "--database-url", fakeOwnerSecret})
+		}
+		for _, extra := range cases {
+			configDir := t.TempDir()
+			env := func(k string) string {
+				switch k {
+				case "ROBOTELOS_CONFIG":
+					return filepath.Join(configDir, "config")
+				case "ROBOTELOS_DEV_DATABASE_URL":
+					return "postgres://owner:fromenv@h/db"
+				}
+				return ""
+			}
+			args := append([]string{"dev", sub}, extra...)
+			var out, errOut bytes.Buffer
+			err := run(t.Context(), args, &out, &errOut, env)
+			if err == nil {
+				t.Fatalf("%v: the flag must be refused", args)
+			}
+			if code := exitStatus(err, &errOut); code != 2 {
+				t.Errorf("%v: exit %d, want 2 (%v)", args, code, err)
+			}
+			msg := errOut.String()
+			for _, want := range []string{"--database-url-file", "ROBOTELOS_DEV_DATABASE_URL"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("%v: the refusal does not name %s: %q", args, want, msg)
+				}
+			}
+			for name, text := range map[string]string{"stdout": out.String(), "stderr": msg, "error": err.Error()} {
+				if strings.Contains(text, "CANARY") {
+					t.Errorf("%v: %s repeats the value: %q", args, name, text)
+				}
+			}
+			if out.Len() != 0 {
+				t.Errorf("%v: nothing may run, but stdout holds %q", args, out.String())
+			}
+			entries, readErr := os.ReadDir(configDir)
+			if readErr != nil || len(entries) != 0 {
+				t.Errorf("%v: nothing may start, but the config directory holds %v (%v)", args, entries, readErr)
+			}
+		}
+	}
+}
+
+// TestDevStatusTakesTheDatabaseURLFromAFile needs no Docker: an external database is reported without a container.
+func TestDevStatusTakesTheDatabaseURLFromAFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "url")
+	if err := os.WriteFile(file, []byte(fakeOwnerSecret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(t.TempDir(), "config")
+	env := func(k string) string {
+		if k == "ROBOTELOS_CONFIG" {
+			return config
+		}
+		return ""
+	}
+	var out, errOut bytes.Buffer
+	if err := run(t.Context(), []string{"dev", "status", "--database-url-file", file}, &out, &errOut, env); err != nil {
+		t.Fatalf("%v; stderr %s", err, &errOut)
+	}
+	if !strings.Contains(out.String(), "external") {
+		t.Errorf("status must report the external database:\n%s", &out)
+	}
+	if strings.Contains(out.String()+errOut.String(), "CANARY") {
+		t.Errorf("status repeats the owner URL:\n%s%s", &out, &errOut)
+	}
+	if mentionsDatabaseURLFlag(out.String()) {
+		t.Errorf("status names the removed flag:\n%s", &out)
+	}
+}
+
+func TestTheDatabaseURLComesFromTheFileOrTheEnvironment(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "url")
 	if err := os.WriteFile(file, []byte("postgres://owner:fromfile@h/db\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -61,20 +184,16 @@ func TestTheDatabaseURLComesFromTheFlagTheFileOrTheEnvironment(t *testing.T) {
 		}
 		return ""
 	}
-	for _, tc := range []struct{ flag, file, want string }{
-		{"postgres://owner:flag@h/db", "", "postgres://owner:flag@h/db"},
-		{"", file, "postgres://owner:fromfile@h/db"},
-		{"", "", "postgres://owner:fromenv@h/db"},
+	for _, tc := range []struct{ file, want string }{
+		{file, "postgres://owner:fromfile@h/db"}, // the file takes precedence over the environment
+		{"", "postgres://owner:fromenv@h/db"},
 	} {
-		got, err := resolveDatabaseURL(tc.flag, tc.file, env)
+		got, err := resolveDatabaseURL(tc.file, env)
 		if err != nil || got != tc.want {
 			t.Errorf("%+v: got %q, %v", tc, got, err)
 		}
 	}
-	if _, err := resolveDatabaseURL("postgres://x@h/db", file, env); err == nil {
-		t.Error("the flag and the file together are ambiguous")
-	}
-	if _, err := resolveDatabaseURL("", filepath.Join(t.TempDir(), "missing"), env); err == nil {
+	if _, err := resolveDatabaseURL(filepath.Join(t.TempDir(), "missing"), env); err == nil {
 		t.Error("an unreadable file is an error")
 	}
 	onlyOther := func(k string) string {
@@ -83,10 +202,36 @@ func TestTheDatabaseURLComesFromTheFlagTheFileOrTheEnvironment(t *testing.T) {
 		}
 		return ""
 	}
-	if got, err := resolveDatabaseURL("", "", onlyOther); err != nil || got != "" {
+	if got, err := resolveDatabaseURL("", onlyOther); err != nil || got != "" {
 		t.Errorf("ROBOTELOS_DATABASE_URL belongs to other tools; dev up must use the container: %q %v", got, err)
 	}
-	if got, err := resolveDatabaseURL("", "", func(string) string { return "" }); err != nil || got != "" {
+	if got, err := resolveDatabaseURL("", func(string) string { return "" }); err != nil || got != "" {
 		t.Errorf("no URL at all means the container: %q %v", got, err)
+	}
+}
+
+// TestAStrayArgumentOfDevIsNotRepeated covers a mistyped command line: a string flag given without its value takes
+// "--database-url" as its value, so the owner URL becomes a positional argument, which must not be echoed.
+func TestAStrayArgumentOfDevIsNotRepeated(t *testing.T) {
+	configDir := t.TempDir()
+	env := func(k string) string {
+		if k == "ROBOTELOS_CONFIG" {
+			return filepath.Join(configDir, "config")
+		}
+		return ""
+	}
+	var out, errOut bytes.Buffer
+	err := run(t.Context(), []string{"dev", "up", "--context-name", "--database-url", fakeOwnerSecret}, &out, &errOut, env)
+	if err == nil {
+		t.Fatal("a stray argument must be refused")
+	}
+	exitStatus(err, &errOut)
+	if !strings.Contains(err.Error(), "takes no positional arguments, got 1") {
+		t.Errorf("unexpected error: %v", err)
+	}
+	for name, text := range map[string]string{"stdout": out.String(), "stderr": errOut.String(), "error": err.Error()} {
+		if strings.Contains(text, "CANARY") {
+			t.Errorf("%s repeats the value: %q", name, text)
+		}
 	}
 }

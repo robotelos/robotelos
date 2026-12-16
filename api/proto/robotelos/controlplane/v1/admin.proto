@@ -131,8 +131,16 @@ message GetPlatformAccountRequest {
 
 message CreatePlatformTeamAccountRequest {
   string name = 1 [(buf.validate.field).string = { min_len: 1, max_len: 255 }];
-  // slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account.
-  string slug = 2 [(buf.validate.field).string = { pattern: "^[a-z0-9][a-z0-9-]{1,62}$" }];
+  // slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account. A slug
+  // shaped like an id (8-4-4-4-12 hex digits) is refused: a reference of that shape is read as an id.
+  string slug = 2 [
+    (buf.validate.field).string = { pattern: "^[a-z0-9][a-z0-9-]{1,62}$" },
+    (buf.validate.field).cel = {
+      id: "slug.not_uuid"
+      message: "must not look like an id (8-4-4-4-12 hex digits)"
+      expression: "!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')"
+    }
+  ];
   // owner_email is the email of an existing user, who becomes the primary owner.
   string owner_email = 3 [(buf.validate.field).string = { min_len: 3, max_len: 320 }];
   // kind is "members" (the default) or "customers"; it cannot change after creation (ADR 0041 point 8).

@@ -20,6 +20,61 @@ import (
 	"github.com/robotelos/robotelos/protocol/server"
 )
 
+type gatedStream struct {
+	calls   atomic.Int32
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *gatedStream) SendMsg(any) error {
+	if s.calls.Add(1) == 1 {
+		close(s.entered)
+		<-s.release
+	}
+	return nil
+}
+
+func (*gatedStream) RecvMsg(any) error { return io.EOF }
+
+type checkedContext struct {
+	context.Context
+	checked chan struct{}
+	calls   atomic.Int32
+}
+
+func (c *checkedContext) Err() error {
+	if c.calls.Add(1) == 1 {
+		close(c.checked)
+		return nil
+	}
+	return c.Context.Err()
+}
+
+func TestCanceledSendWaitingForWriterLockDoesNotReachSendMsg(t *testing.T) {
+	stream := &gatedStream{entered: make(chan struct{}), release: make(chan struct{})}
+	c := &conn{st: stream}
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- c.Send(context.Background(), []byte("first")) }()
+	<-stream.entered // first SendMsg holds sendMu
+
+	ctx, cancel := context.WithCancel(context.Background())
+	checked := &checkedContext{Context: ctx, checked: make(chan struct{})}
+	secondDone := make(chan error, 1)
+	go func() { secondDone <- c.Send(checked, []byte("revoked")) }()
+	<-checked.checked // second Send passed the pre-lock check and is waiting on sendMu
+	cancel()
+	close(stream.release)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first send: %v", err)
+	}
+	if err := <-secondDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("revoked send error = %v; want context.Canceled", err)
+	}
+	if calls := stream.calls.Load(); calls != 1 {
+		t.Fatalf("SendMsg called %d times; revoked queued message reached the stream", calls)
+	}
+}
+
 // rpcEnds counts the RPCs that have finished on the server.
 type rpcEnds struct{ n atomic.Int32 }
 
@@ -155,5 +210,49 @@ func TestDefaultsApplyThroughServerOptions(t *testing.T) {
 	defer srv.Close()
 	if n := len(ServerOptions(srv)); n != 3 {
 		t.Fatalf("ServerOptions has %d options, want codec, receive size and keepalive", n)
+	}
+}
+
+type signaledContext struct {
+	context.Context
+	checked chan struct{}
+	first   atomic.Bool
+}
+
+func (c *signaledContext) Err() error {
+	err := c.Context.Err()
+	if c.first.CompareAndSwap(false, true) {
+		close(c.checked)
+	}
+	return err
+}
+
+type countingWriteStream struct {
+	stream
+	sends int
+}
+
+func (s *countingWriteStream) SendMsg(any) error {
+	s.sends++
+	return nil
+}
+
+func TestSendRechecksGenerationAfterWaitingForWriteLock(t *testing.T) {
+	ctx, retire := context.WithCancel(t.Context())
+	defer retire()
+	scoped := &signaledContext{Context: ctx, checked: make(chan struct{})}
+	st := &countingWriteStream{}
+	c := &conn{st: st}
+	c.sendMu.Lock()
+	result := make(chan error, 1)
+	go func() { result <- c.Send(scoped, []byte("frame")) }()
+	<-scoped.checked
+	retire()
+	c.sendMu.Unlock()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("send result = %v, want cancellation", err)
+	}
+	if st.sends != 0 {
+		t.Fatal("canceled generation reached the gRPC stream")
 	}
 }

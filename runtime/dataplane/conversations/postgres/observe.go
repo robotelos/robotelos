@@ -35,6 +35,9 @@ func (s *Store) observe(ctx context.Context, op string, fn func(context.Context)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		outcome = "error"
 		kind := errorKind(err)
+		if txDoneAfterCallerLeft(ctx, err) {
+			kind = "caller_gone"
+		}
 		s.metrics.Count(ctx, s.metrics.StoreErrors, 1, telemetry.KeyReason.String(kind))
 		span.SetAttributes(attribute.String("error.type", kind))
 	}
@@ -48,7 +51,12 @@ func (s *Store) observe(ctx context.Context, op string, fn func(context.Context)
 	return err
 }
 
-// errorKind sorts a database error into a small set for the store.errors metric.
+// errorKind sorts a database error into a small set for the store.errors metric. A code
+// of the database wins; then a caller that left (its context cancelled, even inside a
+// failed connect) is "caller_gone", which the store alert ignores. A passed deadline is
+// not a caller that left: it stays "other", or "connection" inside a failed connect.
+// sql.ErrTxDone carries no context error, so observe, which has the caller's context,
+// counts it as caller_gone when that context was cancelled (txDoneAfterCallerLeft).
 func errorKind(err error) string {
 	if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
 		switch pe.Code {
@@ -62,11 +70,26 @@ func errorKind(err error) string {
 		}
 		return "other"
 	}
+	if errors.Is(err, context.Canceled) {
+		return "caller_gone"
+	}
 	var ce *pgconn.ConnectError
 	if errors.As(err, &ce) || errors.Is(err, sql.ErrConnDone) {
 		return "connection"
 	}
 	return "other"
+}
+
+// txDoneAfterCallerLeft reports a statement or commit that found its transaction already
+// ended because the caller left: database/sql rolls a transaction back once its context is
+// cancelled, and a later Commit, Exec or Query returns sql.ErrTxDone without the
+// context's error (issue 503). A code of the database wins, and a passed deadline is not a
+// caller that left.
+func txDoneAfterCallerLeft(ctx context.Context, err error) bool {
+	if _, ok := errors.AsType[*pgconn.PgError](err); ok {
+		return false
+	}
+	return errors.Is(err, sql.ErrTxDone) && errors.Is(ctx.Err(), context.Canceled)
 }
 
 // observePools registers the gauges that read the connection pools.

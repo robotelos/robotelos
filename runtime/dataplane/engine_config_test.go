@@ -47,6 +47,51 @@ func TestTheEngineConfigurationHasSensibleDefaults(t *testing.T) {
 	}
 }
 
+func TestDatabaseURLsCarryTheLockBoundOfTheEnvironment(t *testing.T) {
+	for _, c := range []struct{ set, want string }{{"2s", "2000"}, {"", "10000"}} {
+		e := engineEnv()
+		if c.set != "" {
+			e["ROBOTELOS_DB_LOCK_TIMEOUT"] = c.set
+		}
+		cfg, err := LoadEngineConfig(env(e))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, u := range map[string]string{"engine": cfg.DatabaseURL, "app": cfg.AppDatabaseURL} {
+			if !strings.HasSuffix(u, "lock_timeout="+c.want) {
+				t.Errorf("set %q: %s url = %q, want lock_timeout=%s", c.set, name, u, c.want)
+			}
+		}
+	}
+	for _, bad := range []string{"0", "500us", "garbage"} {
+		e := engineEnv()
+		e["ROBOTELOS_DB_LOCK_TIMEOUT"] = bad
+		if _, err := LoadEngineConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
+			t.Errorf("bound %q: %v", bad, err)
+		}
+	}
+}
+
+// The dispatch role builds its URL in build; the URL is only visible to the role, so the test covers
+// the refusal of a bad value at start-up.
+func TestDispatchRefusesABadLockBoundAtStartup(t *testing.T) {
+	e := map[string]string{
+		"ROBOTELOS_DATABASE_URL": "postgres://d@db/robotelos", "ROBOTELOS_SUBSTRATE_ADDRESS": "127.0.0.1:1",
+		"ROBOTELOS_SUBSTRATE_CA_FILE": "ca.pem", "ROBOTELOS_SUBSTRATE_ATESPACE": "a", "ROBOTELOS_SUBSTRATE_TEMPLATE_ATESPACE": "t",
+		"ROBOTELOS_SUBSTRATE_TEMPLATE_NAME": "n", "ROBOTELOS_SUBSTRATE_INGRESS_ADDRESS": "127.0.0.1:2", "ROBOTELOS_SUBSTRATE_TOKEN_FILE": "tok",
+	}
+	if rs, err := build(env(e), quiet()); err != nil || len(rs) != 1 {
+		t.Fatalf("a complete dispatch environment: %v, %v", names(rs), err)
+	}
+	for _, bad := range []string{"0", "500us", "garbage"} {
+		e["ROBOTELOS_DB_LOCK_TIMEOUT"] = bad
+		_, err := build(env(e), quiet())
+		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
+			t.Errorf("bound %q: %v", bad, err)
+		}
+	}
+}
+
 func TestTheEngineConfigurationIsReadFromTheEnvironment(t *testing.T) {
 	e := engineEnv()
 	e["ROBOTELOS_ENGINE_ZONE"], e["ROBOTELOS_ENGINE_OWNER"], e["ROBOTELOS_ENGINE_LEASE"], e["ROBOTELOS_ENGINE_POLL"] = "Europe/Berlin", "engine-7", "90s", "250ms"
@@ -124,11 +169,11 @@ func TestTheEngineIsAssembledWithTheDomainAndThePlatformCapabilities(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, closeAll, err := assemble(cfg, &sql.DB{}, &sql.DB{}, ms, quiet())
+	built, services, err := assemble(cfg, &sql.DB{}, &sql.DB{}, ms, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeAll()
+	defer closeAssembled(built, services)()
 	for _, want := range []string{capabilities.ReminderCreate, engine.ReportCapability, engine.ProgressCapability} {
 		if !slices.Contains(built.Capabilities, want) {
 			t.Errorf("%s is missing from %v", want, built.Capabilities)
@@ -380,6 +425,32 @@ func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTh
 			if _, ok := reg.Lookup(id); !ok {
 				t.Errorf("%s has a provider and is not offered", id)
 			}
+		}
+	}
+}
+
+// The cancel of a table is wired from the same address as the booking, and only for tests: the product catalog never offers it, with or
+// without a restaurant, and the catalog for tests offers it only together with the booking it supersedes.
+func TestTheCancelOfATableIsOfferedOnlyForTestsAndOnlyWithTheRestaurant(t *testing.T) {
+	const restaurant = "http://127.0.0.1:1"
+	for name, tc := range map[string]struct {
+		cfg   EngineConfig
+		offer bool
+	}{
+		"product, a restaurant":    {EngineConfig{Zone: "UTC", RestaurantURL: restaurant}, false},
+		"tests, no restaurant":     {EngineConfig{Zone: "UTC", TestCapabilities: true}, false},
+		"tests, a restaurant":      {EngineConfig{Zone: "UTC", TestCapabilities: true, RestaurantURL: restaurant}, true},
+		"tests, a taxi only":       {EngineConfig{Zone: "UTC", TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false},
+		"product, nothing offered": {EngineConfig{Zone: "UTC"}, false},
+	} {
+		reg, providers, _, err := catalogAndProviders(tc.cfg, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_, offered := reg.Lookup(capabilities.RestaurantCancel)
+		_, hasProvider := providers[capabilities.RestaurantCancel]
+		if offered != tc.offer || (tc.offer && !hasProvider) {
+			t.Errorf("%s: cancel offered %v (provider %v), want %v", name, offered, hasProvider, tc.offer)
 		}
 	}
 }

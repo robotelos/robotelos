@@ -621,7 +621,8 @@ func (x *GetPlatformAccountRequest) GetAccountId() string {
 type CreatePlatformTeamAccountRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account.
+	// slug uses lowercase letters, digits and hyphens, 2 to 63 characters, and is not used by another account. A slug
+	// shaped like an id (8-4-4-4-12 hex digits) is refused: a reference of that shape is read as an id.
 	Slug string `protobuf:"bytes,2,opt,name=slug,proto3" json:"slug,omitempty"`
 	// owner_email is the email of an existing user, who becomes the primary owner.
 	OwnerEmail string `protobuf:"bytes,3,opt,name=owner_email,json=ownerEmail,proto3" json:"owner_email,omitempty"`
@@ -1217,11 +1218,12 @@ const file_robotelos_controlplane_v1_admin_proto_rawDesc = "" +
 	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\"C\n" +
 	"\x19GetPlatformAccountRequest\x12&\n" +
 	"\n" +
-	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\xd6\x01\n" +
+	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\"\xfe\x02\n" +
 	" CreatePlatformTeamAccountRequest\x12\x1e\n" +
 	"\x04name\x18\x01 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x04name\x124\n" +
-	"\x04slug\x18\x02 \x01(\tB \xbaH\x1dr\x1b2\x19^[a-z0-9][a-z0-9-]{1,62}$R\x04slug\x12+\n" +
+	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x04name\x12\xdb\x01\n" +
+	"\x04slug\x18\x02 \x01(\tB\xc6\x01\xbaH\xc2\x01\xba\x01\xa1\x01\n" +
+	"\rslug.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a^!this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')r\x1b2\x19^[a-z0-9][a-z0-9-]{1,62}$R\x04slug\x12+\n" +
 	"\vowner_email\x18\x03 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x03\x18\xc0\x02R\n" +
 	"ownerEmail\x12/\n" +

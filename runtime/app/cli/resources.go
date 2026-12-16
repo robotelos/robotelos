@@ -242,9 +242,16 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 	if err != nil {
 		return nil, err
 	}
+	parsed := spec
 	return func(ctx context.Context, c platformClients, acct string) (applyResult, error) {
 		var agentID, outcome string
 		var draft *controlplanev1.AgentDraft
+		// The parsed spec keeps the names, so the applier gives the same result when it runs again.
+		spec := proto.Clone(parsed).(*controlplanev1.AgentSpec)
+		notes, err := resolveAgentNames(ctx, c, acct, spec)
+		if err != nil {
+			return applyResult{}, err
+		}
 		if err := resolveServerPins(ctx, c, acct, spec); err != nil {
 			return applyResult{}, err
 		}
@@ -295,7 +302,7 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 			return applyResult{}, err
 		}
 		return applyResult{
-			line:    fmt.Sprintf("agent/%s %s (draft revision %d)", af.Metadata.Name, outcome, draft.GetRevision()),
+			line:    fmt.Sprintf("agent/%s %s (draft revision %d)", af.Metadata.Name, outcome, draft.GetRevision()) + strings.Join(notes, ""),
 			message: &controlplanev1.CreateAgentResponse{Agent: &controlplanev1.Agent{Id: agentID, Name: af.Metadata.Name}, Draft: draft},
 		}, nil
 	}, nil
@@ -404,6 +411,12 @@ func buildApplyAgentRollout(label string, raw []byte) (applier, error) {
 					Match   string `yaml:"match"`
 				} `yaml:"steps"`
 			} `yaml:"strategy"`
+			// Connections name the binding version of MCP servers of the release; a server not named keeps its pin.
+			Connections []struct {
+				Server         string `yaml:"server"`
+				BindingVersion int    `yaml:"bindingVersion"`
+				Scope          string `yaml:"scope"`
+			} `yaml:"connections"`
 		} `yaml:"spec"`
 	}
 	if err := decodeStrict(label, raw, &doc); err != nil {
@@ -416,6 +429,12 @@ func buildApplyAgentRollout(label string, raw []byte) (applier, error) {
 		return nil, fmt.Errorf("%s: metadata.environment is required", label)
 	}
 	spec := &controlplanev1.AgentRolloutSpec{Paused: doc.Spec.Paused, Revoked: doc.Spec.Revoked}
+	for i, c := range doc.Spec.Connections {
+		if err := positive(label, fmt.Sprintf("spec.connections[%d].bindingVersion", i), c.BindingVersion); err != nil {
+			return nil, err
+		}
+		spec.Connections = append(spec.Connections, &controlplanev1.RolloutConnection{Server: c.Server, BindingVersion: int32(c.BindingVersion), Scope: c.Scope})
+	}
 	if st := doc.Spec.Strategy; st != nil {
 		spec.Strategy = &controlplanev1.RolloutStrategy{Type: st.Type, Match: st.Match, AutoPromote: st.AutoPromote}
 		for _, step := range st.Steps {
@@ -612,14 +631,16 @@ type getter struct {
 	// resource is set for Prompt, Model, Skill and McpServer: the name is optional, --scope is taken by the scoped kinds, and
 	// -o yaml and -o name are accepted.
 	resource *resourceKind
+	// docs is set for agent and agents, which write -o yaml and -o name themselves.
+	docs bool
 }
 
 var getters = map[string]getter{
-	"agents":       {needs: "", build: getAgents},
+	"agents":       {needs: "", build: getAgents, docs: true},
 	"audit":        {needs: "?agent", paged: getAudit},
 	"fleet-events": {needs: "?agent", paged: getFleetEvents},
 	"fleets":       {needs: "", build: getFleets},
-	"agent":        {needs: "agent", build: getAgent},
+	"agent":        {needs: "agent", build: getAgent, docs: true},
 	"draft":        {needs: "agent", build: getDraft},
 	"releases":     {needs: "agent", build: getReleases},
 	"release":      {needs: "agent/version", build: getRelease},
@@ -632,6 +653,7 @@ var getters = map[string]getter{
 	"revisions":    {needs: "agent/environment", build: getRevisions},
 	"promotion":    {needs: "id", build: getPromotion},
 	"promotions":   {needs: "agent", build: getPromotions},
+	"secret":       {needs: "id", build: getSecret},
 	"prompt":       {needs: "?name", resource: promptKind},
 	"prompts":      {needs: "?name", resource: promptKind},
 	"model":        {needs: "?name", resource: modelKind},
@@ -688,7 +710,7 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	}
 	account := flags.String("account", "", accountUsage)
 	scope := flags.String("scope", "", "the scope of a prompt or skill: team or personal (get prompt and get skill only); needed when a name is in both")
-	flags.Lookup("o").Usage = "output format: text or json (json is for scripts and CI); yaml and name for get prompt, model, skill and mcp-server"
+	flags.Lookup("o").Usage = "output format: text or json (json is for scripts and CI); yaml and name for get agent, prompt, model, skill and mcp-server"
 	return func(positional []string) (platformInvocation, error) {
 		if len(positional) < 1 || len(positional) > 2 {
 			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [--scope S] [--page-size N] [--page-token T] [--all] [-o text|json|yaml|name]")
@@ -703,8 +725,8 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		if !ok {
 			return nil, fmt.Errorf("unknown kind %q; get knows %s", positional[0], strings.Join(getKinds(), ", "))
 		}
-		if resourceFormat && g.resource == nil {
-			// yaml and name are for the four kinds apply writes back; every other kind refuses them as before.
+		if resourceFormat && g.resource == nil && !g.docs {
+			// yaml and name are for the five kinds apply writes back; every other kind refuses them as before.
 			return nil, fmt.Errorf("unknown output format %q; use text or json", *output)
 		}
 		if flags.Changed("scope") {
@@ -797,6 +819,12 @@ func getAgents(string) (reader, error) {
 		if err != nil {
 			return err
 		}
+		switch format {
+		case "name":
+			return writeAgentNames(stdout, rows)
+		case "yaml":
+			return writeAgentDocs(ctx, c, acct, stdout, rows)
+		}
 		list := &controlplanev1.ListAgentsResponse{Agents: rows, TotalSize: int32(len(rows))} //nolint:gosec // bounded by maxAllPages
 		return emit(stdout, format, list, func(w io.Writer) error {
 			return table(w, "ID\tNAME\tCURRENT RELEASE", func(t *tabwriter.Writer) {
@@ -817,6 +845,12 @@ func getAgent(name string) (reader, error) {
 		a, err := c.Agents.GetAgent(ctx, &controlplanev1.GetAgentRequest{AccountId: acct, AgentId: id})
 		if err != nil {
 			return err
+		}
+		switch format {
+		case "name":
+			return writeAgentNames(stdout, []*controlplanev1.Agent{a})
+		case "yaml":
+			return writeAgentDocs(ctx, c, acct, stdout, []*controlplanev1.Agent{a})
 		}
 		return emit(stdout, format, a, func(w io.Writer) error { return agentLine(w, a) })
 	}, nil
@@ -950,6 +984,9 @@ func getRollout(name string) (reader, error) {
 				} else if st.GetNextStepAt() != nil {
 					_, _ = fmt.Fprintf(w, "next step: %s\n", st.GetNextStepAt().AsTime().UTC().Format(time.RFC3339))
 				}
+			}
+			for _, c := range r.GetSpec().GetConnections() {
+				_, _ = fmt.Fprintf(w, "connection %s: binding version %d (%s)\n", c.GetServer(), c.GetBindingVersion(), c.GetScope())
 			}
 			if st.GetPendingPromotion() != "" {
 				_, _ = fmt.Fprintf(w, "pending promotion: %s\n", st.GetPendingPromotion())
@@ -1355,8 +1392,8 @@ func environmentVersion(ctx context.Context, c platformClients, acct, name strin
 func buildRevoke(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	var account string
 	var generation int64
-	usage := "revoke rollout AGENT/ENVIRONMENT [--generation N] [--account ID] [-o text|json]"
-	cmd.Short = "Stop an environment serving an agent (serving again is an apply with a version)"
+	usage := "revoke rollout AGENT/ENVIRONMENT [--generation N] [--account ID] [-o text|json]\n   or: robotelos revoke secret ID VERSION [--account ID] [-o text|json]"
+	cmd.Short = "Stop an environment serving an agent, or revoke a version of a secret"
 	flags := cmd.Flags()
 	output := outputFlag(flags)
 	flags.StringVar(&account, "account", "", accountUsage)
@@ -1364,6 +1401,12 @@ func buildRevoke(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 	return func(positional []string) (platformInvocation, error) {
 		if err := validateOutput(*output); err != nil {
 			return nil, err
+		}
+		if len(positional) >= 1 && positional[0] == "secret" {
+			if generation >= 0 {
+				return nil, errors.New("revoke secret takes no --generation")
+			}
+			return revokeSecret(positional[1:], &account, *output, usage)
 		}
 		if len(positional) < 2 || len(positional) > 3 || positional[0] != "rollout" {
 			return nil, fmt.Errorf("usage: robotelos %s", usage)

@@ -50,14 +50,14 @@ Verified by reading the code at the path named; line numbers are those of this w
 | Publishing | `Worker.PublishLimits` replaces `usage_limit_state` and `usage_limit_meta` whole under an advisory lock, stamped with the control database clock; a pass runs every second by default | `runtime/controlplane/usage/worker/worker.go:113-199`; `runtime/controlplane/internal/server/usage.go:40`, `:108` | Add the allowance table to the same transaction. |
 | Fleet read | `Coordinator.GetUsageLimits` returns the state of the fleet's granted accounts (row-level security) | `runtime/controlplane/fleetsync/usage.go:114-140`; proto `api/proto/robotelos/fleet/v1/fleet.proto:42-46`, `:229-240` | Additive fields needed. |
 | Fleet copy | `LimitsLoop` copies every 15 s; the sink is `usagestore.LimitsWriter.Replace` (newer state wins, advisory lock) | `fleet/limits.go:27-81`; `operator/app/fleetagent/main.go:211`; `usagestore/limits.go:51-102` | Writes only accounts with a reason or blocked members; `validate` refuses any reason but `suspended` (`usagestore/limits.go:41`). |
-| Data tables | `robotelos_usage_limits`, `robotelos_usage_limits_state`, the definer function `robotelos_usage_limits_snapshot()` granted to `robotelos_app`, `robotelos_engine`, `robotelos_usage_reader` | `db/migrations/20261206130000_usage_limits.sql` | `robotelos_voice` cannot read it. |
-| Usage outbox | `robotelos_usage_events` keyed by `source_key`, with `turn_id`, `attempt`, `reported_at`; voice rows carry `voice_seconds` | `db/migrations/20261204100000_usage_events.sql`, `20261207110000_usage_voice.sql` | The row already carries the turn's identity, which is what the lease release needs. |
+| Data tables | `robotelos_usage_limits`, `robotelos_usage_limits_state`, the definer function `robotelos_usage_limits_snapshot()` granted to `robotelos_app`, `robotelos_engine`, `robotelos_usage_reader` | `db/migrations/20261214144316_usage_limits.sql` | `robotelos_voice` cannot read it. |
+| Usage outbox | `robotelos_usage_events` keyed by `source_key`, with `turn_id`, `attempt`, `reported_at`; voice rows carry `voice_seconds` | `db/migrations/20261214143316_usage_events.sql`, `20261214144916_usage_voice.sql` | The row already carries the turn's identity, which is what the lease release needs. |
 | Rating | integer credits = (input + output + reasoning) x num / den, half up once per call | `runtime/controlplane/usage/rating.go:68-91` | The catalog lives only in the control plane; the data plane cannot price a bound. |
 | Meter port | `Value{Balance, Usage, Overage, Granted, HasAccess, PeriodStart, PeriodEnd}`; `Grant{Priority, Monthly, Key}`; entitlements are created soft (`isSoftLimit: true`) | `metering/meter.go:61-125`; `metering/openmeter/client.go:191-194` | No hard entitlement is ever created. |
 | Features | `ai_credits` and `voice_minutes` features are ensured; an entitlement is ensured for `ai_credits` only | `runtime/controlplane/usage/worker/worker.go:206-212`, `:265`; `members.go:196` | No voice entitlement. |
 | Plan model | one phase, base fee, `IncludedCredits`, `CreditPrice`; the credits rate card is always `IsSoftLimit: true` | `metering/billing.go:23-39`; `metering/openmeter/plans.go:76-89` | No behaviour, no buffer, no voice minutes. |
 | Voice call | `Gateway.Start` mints `voice/<128 random bits>` as the source key and records a segment row every `SegmentEvery` (default 60 s) and the rest when the session ends, as `voice/<128 random bits>/<n>` (built, commit 66a3110b); the account is the caller's word (`StartRequest.AccountID`) | `voice/gateway/gateway.go:158-162`, `:194-198`, `:208-268`, `:449-464`; `voice/session.go:323`; `voice/callusage/callusage.go:43-62` | No check before the call, no lease. (Periodic rows exist since `66a3110b`; this row was first written before them.) |
-| Voice role | `robotelos_voice` inserts voice rows of the account in `robotelos.account_id` and nothing else | `db/migrations/20261207110000_usage_voice.sql` | Needs execute on the allowance functions, limited to its account. |
+| Voice role | `robotelos_voice` inserts voice rows of the account in `robotelos.account_id` and nothing else | `db/migrations/20261214144916_usage_voice.sql` | Needs execute on the allowance functions, limited to its account. |
 | Allowed imports | `voice` may import `protocol` and `usagestore` only | `internal/architecture/components.yaml:57-59` | Lease code that voice uses must live in `usagestore` (store) and `protocol/usage` (types). |
 | Wire | `OutcomeContent{Status, Parts}`; the schema has `additionalProperties: false` | `protocol/wire.go:343-346`; `protocol/schema/robotelos-protocol-v1.schema.json` | A new field is a schema change; a data part is not (section 2.18). |
 | Metric catalog | dashboard metric names are listed and tested | `runtime/internal/dashboards/dashboards.go:69`, `catalog_test.go` | New metrics must be added there. |
@@ -242,13 +242,13 @@ The lease is written before the external call (the model, the voice room), as th
 
 - The control plane publishes a fleet only its granted accounts (row-level security in `GetUsageLimits`, as today); the new allowance and multiplier rows take the same path.
 - In the data database the allowance and lease tables have row-level security forced and no policy for the platform roles; they are reached only through definer functions that take the account from the caller and return one account's decision, never a list. This is the pattern of `robotelos_usage_limits_snapshot()`, narrowed: the snapshot of allowances returns figures, not member identities.
-- `robotelos_voice` may take, renew and close leases only for the account in `robotelos.account_id`, as its insert policy does today (`20261207110000_usage_voice.sql`). The account of a call is still the caller's word; isolation rests on `GATEWAY_TOKEN` and the fleet's grants (S8 known gap, unchanged).
+- `robotelos_voice` may take, renew and close leases only for the account in `robotelos.account_id`, as its insert policy does today (`20261214144916_usage_voice.sql`). The account of a call is still the caller's word; isolation rests on `GATEWAY_TOKEN` and the fleet's grants (S8 known gap, unchanged).
 - A refusal says the feature and the reset time of the caller's own account and nothing about another account.
 - No lease leaves the data plane.
 
 ### 2.17 Migrations
 
-Forward-only and additive. New files only; no applied file changes. Timestamps after the newest of each chain (engine `20261207110000`, control `20261207120000`).
+Forward-only and additive. New files only; no applied file changes. Timestamps after the newest of each chain (engine `20261214144916`, control `20261214145016`).
 
 | Chain | File (name indicative) | Adds |
 |---|---|---|

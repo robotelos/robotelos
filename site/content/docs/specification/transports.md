@@ -1,10 +1,10 @@
 ---
 title: "Transports"
-description: "How MCoP messages travel over HTTP with Server-Sent Events, WebSocket and gRPC, and how a client finds a server."
+description: "How RoboCoP messages travel over HTTP with Server-Sent Events, WebSocket and gRPC, and how a client finds a server."
 weight: 4
 ---
 
-MCoP defines one set of messages ([Base protocol](/docs/specification/base-protocol/)) and three bindings. Every binding MUST carry the same messages, in the same order, and pass the same conformance suite.
+RoboCoP defines one set of messages ([Base protocol](/docs/specification/base-protocol/)) and three bindings. Every binding MUST carry the same messages, in the same order, and pass the same conformance suite.
 
 ## Discovery
 
@@ -62,7 +62,7 @@ Each WebSocket text frame carries exactly one message. A server MUST NOT split a
 
 ## gRPC
 
-The service is `robotelos.protocol.v1.Conversation`. It has one bidirectional stream, and each message on the stream is one MCoP message encoded as raw JSON bytes. There is no IDL for the messages: the JSON schema in [Schema](/docs/specification/schema/) is the contract. A server MUST close the stream when the connection ends.
+The service is `robotelos.protocol.v1.Conversation`. It has one bidirectional stream, and each message on the stream is one RoboCoP message encoded as raw JSON bytes. There is no IDL for the messages: the JSON schema in [Schema](/docs/specification/schema/) is the contract. A server MUST close the stream when the connection ends.
 
 ## Health
 

@@ -7,7 +7,10 @@ package inspect_test
 
 import (
 	"context"
+	"errors"
 	"testing"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
 )
 
 // runs_working is what the system still has to do for a conversation without the person: each case
@@ -71,7 +74,38 @@ func TestRunsWorkingCountsWhatIsStillToBeDoneWithoutThePerson(t *testing.T) {
 			command(c, id, "REPLAN", "PENDING")
 		}},
 		{"an applied command", 0, func(c string) { command(c, run(c, "RUNNING", none, none), "ABANDON", "APPLIED") }},
-		{"a command of a paused run", 0, func(c string) { command(c, run(c, "PAUSED", none, none), "ABANDON", "PENDING") }},
+		// The engine takes a paused run up only to apply a stop the person asked for (robotelos/robotelos#291), and not before the pause
+		// after a failed try.
+		{"a stop of a paused run", 1, func(c string) { command(c, run(c, "PAUSED", none, none), "ABANDON", "PENDING") }},
+		{"a stop of a paused run that waits after a failed try", 0, func(c string) { command(c, run(c, "PAUSED", none, later), "ABANDON", "PENDING") }},
+		{"another command of a paused run", 0, func(c string) { command(c, run(c, "PAUSED", none, none), "REPLAN", "PENDING") }},
+		// A revisable paused run is claimed for a change of its plan or of a fact (robotelos/robotelos#293), not before the pause after a failed try.
+		{"a change of a revisable paused run", 1, func(c string) {
+			id := run(c, "PAUSED", none, none)
+			exec(`UPDATE robotelos_engine_runs SET revisable = true WHERE run_id = $1`, id)
+			command(c, id, "REPLAN", "PENDING")
+		}},
+		{"a fact change of a revisable paused run", 1, func(c string) {
+			id := run(c, "PAUSED", none, none)
+			exec(`UPDATE robotelos_engine_runs SET revisable = true WHERE run_id = $1`, id)
+			command(c, id, "FACT_CHANGED", "PENDING")
+		}},
+		{"a change of a revisable paused run that waits after a failed try", 0, func(c string) {
+			id := run(c, "PAUSED", none, later)
+			exec(`UPDATE robotelos_engine_runs SET revisable = true WHERE run_id = $1`, id)
+			command(c, id, "REPLAN", "PENDING")
+		}},
+		{"an applied change of a revisable paused run", 0, func(c string) {
+			id := run(c, "PAUSED", none, none)
+			exec(`UPDATE robotelos_engine_runs SET revisable = true WHERE run_id = $1`, id)
+			command(c, id, "REPLAN", "APPLIED")
+		}},
+		{"an applied stop of a paused run", 0, func(c string) { command(c, run(c, "PAUSED", none, none), "ABANDON", "APPLIED") }},
+		{"a second stop of a paused run whose first was applied", 0, func(c string) {
+			id := run(c, "PAUSED", none, none)
+			command(c, id, "ABANDON", "APPLIED")
+			command(c, id, "ABANDON", "PENDING")
+		}},
 		{"a command of a finished run", 0, func(c string) { command(c, run(c, "COMPLETED", none, none), "ABANDON", "PENDING") }},
 		{"a replan of a suspended goal", 0, func(c string) {
 			id := run(c, "RUNNING", none, none)
@@ -110,20 +144,18 @@ func TestRunsWorkingCountsWhatIsStillToBeDoneWithoutThePerson(t *testing.T) {
 	for i, c := range cases {
 		conv := "conv_w" + next()
 		cases[i].seed(conv)
-		got, err := r.Conversation(context.Background(), "acct_1", conv)
+		exec(`INSERT INTO robotelos_conversations (conversation_id, account_id) VALUES ($1, 'acct_1') ON CONFLICT DO NOTHING`, conv)
+		exec(`INSERT INTO robotelos_conversation_members (conversation_id, participant_id, account_id, kind, role, membership) VALUES ($1, 'par_1', 'acct_1', 'user', 'owner', 'join')`, conv)
+		got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Participant: "par_1"}, conv)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if n, ok := got["runs_working"]; !ok || n != c.want {
 			t.Errorf("%s: runs_working = %d (reported %v), want %d", c.name, n, ok, c.want)
 		}
-		// Row level security: another account sees nothing at work there.
-		other, err := r.Conversation(context.Background(), "acct_2", conv)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n := other["runs_working"]; n != 0 {
-			t.Errorf("%s: another account sees runs_working = %d", c.name, n)
+		// Row level security: another account sees nothing at work there, not even a zero.
+		if other, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_2", Participant: "par_1"}, conv); !errors.Is(err, inspect.ErrNotFound) || other != nil {
+			t.Errorf("%s: another account sees %v %v", c.name, other, err)
 		}
 	}
 }

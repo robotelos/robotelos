@@ -47,7 +47,7 @@ Not in this slice: tools and skills of a release, the `react` strategy, the engi
 
 ## 4. Parity of surfaces
 
-Chat goes through the conversation protocol (MCoP) for every client, so the UI playground, the CLI and any MCP client get the behaviour from the server. Nothing is added per surface. The playground's agent list already offers released agents.
+Chat goes through the conversation protocol (RoboCoP) for every client, so the UI playground, the CLI and any MCP client get the behaviour from the server. Nothing is added per surface. The playground's agent list already offers released agents.
 
 ## 5. Failure modes and tests
 

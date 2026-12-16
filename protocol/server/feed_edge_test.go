@@ -573,7 +573,7 @@ func TestTryJoinConditions(t *testing.T) {
 	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
 	conv := r.conversation(alice)
 	r.say(alice, conv, 3)
-	f, err := r.srv.acquireFeed(conv)
+	f, err := r.srv.acquireFeed(t.Context(), conv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +612,7 @@ func TestStoppedFeedSendsItsSubscriptionsBackToPulling(t *testing.T) {
 	r := newFeedRig(t, nil)
 	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
 	conv := r.conversation(alice)
-	f, err := r.srv.acquireFeed(conv)
+	f, err := r.srv.acquireFeed(t.Context(), conv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -881,16 +881,16 @@ func TestPullingSubscriptionOfARemovedParticipantIsEnded(t *testing.T) {
 func TestUnknownConversationLeavesNothingBehind(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
-		if f, err := r.srv.acquireFeed("conv_nope"); err == nil || !errors.Is(err, store.ErrNotFound) || f != nil {
+		if f, err := r.srv.acquireFeed(t.Context(), "conv_nope"); err == nil || !errors.Is(err, store.ErrNotFound) || f != nil {
 			t.Fatalf("acquireFeed for a conversation that is not there: %v, %v", f, err)
 		}
 		synctest.Wait()
 		if r.srv.feedOf("conv_nope") != nil {
 			t.Fatal("a failed feed stayed in the registry")
 		}
-		se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}, ctx: context.Background()}
+		se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}, ctx: store.WithAccount(context.Background(), "acct")}
 		done := make(chan struct{})
-		go func() { newSubscription(se, "conv_nope", 0, true).run(context.Background()); close(done) }()
+		go func() { newSubscription(se, "conv_nope", 0, true).run(se.ctx); close(done) }()
 		synctest.Wait()
 		select {
 		case <-done:
@@ -898,7 +898,7 @@ func TestUnknownConversationLeavesNothingBehind(t *testing.T) {
 			t.Fatal("a subscription to a conversation that is not there did not end")
 		}
 		noFeeds(r.srv)
-		if f, err := r.srv.acquireFeed("conv_x"); err == nil || f != nil {
+		if f, err := r.srv.acquireFeed(t.Context(), "conv_x"); err == nil || f != nil {
 			t.Fatalf("a server that is closing took a feed: %v, %v", f, err)
 		}
 	})
@@ -976,8 +976,10 @@ func TestRemovalFencesRemainingChunksOfDequeuedBatch(t *testing.T) {
 		if <-sent {
 			t.Fatal("sendBatch reported the revoked batch as fully delivered")
 		}
-		if sub.sent != 1 {
-			t.Fatalf("sent position = %d, want only the first chunk", sub.sent)
+		// The removal cancels the write that is blocked on the first chunk, so the position stays at or
+		// before it. What must never happen is that the second chunk is sent after the removal.
+		if sub.sent > 1 {
+			t.Fatalf("sent position = %d, want at most the first chunk", sub.sent)
 		}
 	})
 }
@@ -1165,5 +1167,443 @@ func TestRemoteEphemeralCallbackDoesNotWaitForJournal(t *testing.T) {
 			t.Fatalf("journal reads after the deadline = %d, want the next queued read to start", got)
 		}
 		r.srv.Close()
+	})
+}
+
+func TestRemovalAndRejoinInOneBatchEndsOnlyTheOldSubscription(t *testing.T) {
+	old := unitSub(t, 10, 64*1024)
+	old.queue = events(10, 10)
+	old.queueBytes = eventSize(old.queue[0])
+	renewed := unitSub(t, 14, 64*1024)
+	other := unitSub(t, 10, 64*1024)
+	other.participant = "par_b"
+	feed := &feed{
+		pos: 10, members: map[string]bool{"par_a": true, "par_b": true},
+		live: map[*subscription]struct{}{old: {}, renewed: {}, other: {}},
+	}
+	batch := events(11, 14)
+	batch[0].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"leave"}`),
+	}
+	batch[2].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"invite"}`),
+	}
+	batch[3].Event = protocol.Event{
+		Type: protocol.TypeParticipant, StateKey: new("par_a"),
+		Content: json.RawMessage(`{"membership":"join"}`),
+	}
+	feed.distribute(batch, true)
+	if !old.removed || old.isLive() || len(queued(old)) != 0 {
+		t.Fatal("removal in the batch must end the old subscription and clear its queue")
+	}
+	if !renewed.isLive() || renewed.removed {
+		t.Fatal("subscription authorized after the rejoin was removed")
+	}
+	if got := queued(other); len(got) != 4 || got[0] != 11 || got[1] != 12 || got[2] != 13 || got[3] != 14 {
+		t.Fatalf("unaffected subscription got %v, want [11 12 13 14]", got)
+	}
+}
+
+func TestRemovedSubscriptionCannotJoinAgainBeforeDraining(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 13, 64*1024)
+		clientConn, serverConn := transport.Pipe()
+		t.Cleanup(func() { _ = clientConn.Close(); _ = serverConn.Close() })
+		sub.se.conn = serverConn
+		sub.se.ctx = t.Context()
+		sub.f = &feed{
+			ctx: t.Context(),
+			pos: 13, members: map[string]bool{"par_a": true},
+			live: map[*subscription]struct{}{},
+		}
+		sub.remove()
+		if sub.pull(t.Context()) {
+			t.Fatal("removed subscription rejoined the feed")
+		}
+		raw, err := clientConn.Recv(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var push protocol.Push
+		if err := json.Unmarshal(raw, &push); err != nil || push.Push != protocol.PushResnapshot {
+			t.Fatalf("got %s, want resnapshot: %v", raw, err)
+		}
+		if sub.isLive() {
+			t.Fatal("removed subscription rejoined the feed")
+		}
+	})
+}
+
+type generationSlowConn struct{ *slowConn }
+
+func (c generationSlowConn) SendGeneration(ctx context.Context, msg []byte, _ bool) error {
+	return c.Send(ctx, msg)
+}
+
+func TestCanceledSubscriptionDoesNotSendRemainingChunks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 0, 64*1024)
+		sub.se.ctx = t.Context()
+		sub.se.s.limits.MaxMessageBytes = 1
+		recv, send := transport.Pipe()
+		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+		conn := newSlowConn(send)
+		conn.slow.Store(true)
+		sub.se.conn = generationSlowConn{conn}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		complete := make(chan bool, 1)
+		go func() { complete <- sub.sendBatch(ctx, events(1, 2), true) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		select {
+		case sent := <-complete:
+			if sent || sub.sent != 0 {
+				t.Fatalf("canceled batch result = %t at position %d", sent, sub.sent)
+			}
+		default:
+			close(conn.release)
+			t.Fatal("canceled subscription did not leave its blocked send")
+		}
+	})
+}
+
+func TestEndedSubscriptionReleasesItsRegistrySlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		se := &session{s: r.srv, ctx: store.WithAccount(t.Context(), "acct"), subs: map[string]*subscriptionGeneration{}}
+		se.startSub("missing", 0, false)
+		synctest.Wait()
+		se.mu.Lock()
+		n := len(se.subs)
+		se.mu.Unlock()
+		if n != 0 {
+			t.Fatalf("ended subscription still holds %d registry slots", n)
+		}
+	})
+}
+
+func TestBindingWithoutGenerationSupportKeepsAdmittedWriteAlive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := unitSub(t, 0, 64*1024)
+		sub.se.ctx = t.Context()
+		sub.se.s.limits.MaxMessageBytes = 1
+		recv, send := transport.Pipe()
+		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+		conn := newSlowConn(send)
+		conn.slow.Store(true)
+		sub.se.conn = conn
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		complete := make(chan bool, 1)
+		go func() { complete <- sub.sendBatch(ctx, events(1, 2), true) }()
+		synctest.Wait()
+		cancel()
+		close(conn.release)
+		if sent := <-complete; sent || sub.sent != 1 {
+			t.Fatalf("batch result = %t at position %d, want the admitted chunk only", sent, sub.sent)
+		}
+		if err := sub.se.send(protocol.Push{Push: protocol.PushResnapshot}); err != nil {
+			t.Fatalf("another session write failed: %v", err)
+		}
+	})
+}
+
+type replacementReplyConn struct {
+	transport.Conn
+	old     context.Context
+	retired chan bool
+}
+
+func (c replacementReplyConn) Send(ctx context.Context, msg []byte) error {
+	var env protocol.Envelope
+	if json.Unmarshal(msg, &env) == nil && env.ID == "replace" {
+		c.retired <- c.old.Err() != nil
+	}
+	return c.Conn.Send(ctx, msg)
+}
+
+func TestReplacementRetiresOldGenerationBeforeReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		owner := Principal{ID: "par_a", Account: "acct"}
+		conv := r.conversation(r.dial(owner))
+		recv, send := transport.Pipe()
+		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
+		oldCtx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		old := &subscriptionGeneration{cancel: cancel}
+		retired := make(chan bool, 1)
+		se := &session{
+			s: r.srv, ctx: t.Context(), p: owner,
+			conn: replacementReplyConn{Conn: send, old: oldCtx, retired: retired},
+			subs: map[string]*subscriptionGeneration{conv: old},
+		}
+		body, err := json.Marshal(protocol.SubscribeRequest{ConversationID: conv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := se.subscribe(protocol.Envelope{ID: "replace", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		if !<-retired {
+			t.Fatal("replacement reply was admitted before retiring the old generation")
+		}
+
+		// Model cleanup of the old pump after the replacement is registered.
+		se.stopSub(conv, old)
+		synctest.Wait()
+		li := r.srv.listeners.snapshot(conv)
+		if len(li) != 1 {
+			t.Fatalf("replacement listeners = %d, want one", len(li))
+		}
+		if err := se.unsubscribe(protocol.Envelope{ID: "unsubscribe", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+		if li[0].ctx.Err() == nil {
+			t.Fatal("unsubscribe did not cancel the replacement")
+		}
+		synctest.Wait()
+		if got := len(r.srv.listeners.snapshot(conv)); got != 0 {
+			t.Fatalf("listeners after unsubscribe = %d", got)
+		}
+	})
+}
+
+type terminalRecordingConn struct {
+	transport.Conn
+	terminal bool
+}
+
+func (c *terminalRecordingConn) SendGeneration(_ context.Context, _ []byte, terminal bool) error {
+	c.terminal = terminal
+	return nil
+}
+
+func TestResnapshotUsesTerminalWrite(t *testing.T) {
+	sub := unitSub(t, 0, 64*1024)
+	sub.se.ctx = t.Context()
+	conn := &terminalRecordingConn{}
+	sub.se.conn = conn
+	sub.resnapshot(t.Context())
+	if !conn.terminal {
+		t.Fatal("resnapshot did not request a terminal write")
+	}
+}
+
+func TestLiveSubscriptionsReacquireOneFeedAfterItStops(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		ctx := t.Context()
+		p := Principal{ID: "par_a", Account: "acct"}
+		owner := r.dial(p)
+		conv := r.conversation(owner)
+		var following []*follower
+		for range 2 {
+			sub, err := r.dial(p).Subscribe(ctx, conv, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			following = append(following, follow(ctx, sub))
+		}
+		synctest.Wait()
+		first := r.srv.feedOf(conv)
+		if first == nil || r.liveSubscriptions(conv) != 2 {
+			t.Fatal("both subscriptions must be sharing the original feed")
+		}
+
+		first.cancel()
+		synctest.Wait()
+		second := r.srv.feedOf(conv)
+		if second == nil || second == first || r.liveSubscriptions(conv) != 2 {
+			t.Fatal("both subscriptions must rejoin a single fresh feed")
+		}
+		if _, err := owner.SendText(ctx, conv, "after-feed-stop", "hello"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		for _, reader := range following {
+			if got := reader.count(); got != 1 {
+				t.Fatalf("got %d frames after recovery, want one", got)
+			}
+		}
+	})
+}
+
+type feedStartupFault struct {
+	store.Store
+	armed atomic.Bool
+	views atomic.Int64
+	err   error
+}
+
+func (s *feedStartupFault) View(ctx context.Context, id string, fn func(store.Reader) error) error {
+	if s.armed.Load() && s.views.Add(1) == 2 {
+		if s.err != nil {
+			return s.err
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return s.Store.View(ctx, id, fn)
+}
+
+func TestUnsubscribeReleasesFeedReferenceDuringStartup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		startup := &feedStartupFault{Store: memstore.New()}
+		r := newFeedRig(t, func(c *Config) { c.Store = startup })
+		ctx := t.Context()
+		p := Principal{ID: "par_a", Account: "acct"}
+		conv := r.conversation(r.dial(p))
+		c := r.dial(p)
+		startup.armed.Store(true)
+		if _, err := c.Subscribe(ctx, conv, nil); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := r.srv.feedRefs(conv); got != 1 {
+			t.Fatalf("starting feed references = %d, want one", got)
+		}
+		if err := c.Unsubscribe(ctx, conv); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if got := r.srv.feedRefs(conv); got != 0 {
+			t.Fatalf("canceled subscription kept %d starting feed references", got)
+		}
+	})
+}
+
+type blockedFeedMembers struct {
+	store.Store
+	id   string
+	gate <-chan struct{}
+}
+
+func (s *blockedFeedMembers) View(ctx context.Context, id string, fn func(store.Reader) error) error {
+	return s.Store.View(ctx, id, func(r store.Reader) error {
+		if id == s.id {
+			r = gatedMemberReader{Reader: r, gate: s.gate}
+		}
+		return fn(r)
+	})
+}
+
+type gatedMemberReader struct {
+	store.Reader
+	gate <-chan struct{}
+}
+
+func (r gatedMemberReader) Members() map[string]store.Member {
+	<-r.gate
+	return r.Reader.Members()
+}
+
+func TestFeedMemberReadDoesNotBlockOtherAcquisitions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		st := &blockedFeedMembers{Store: memstore.New(), gate: gate}
+		r := newFeedRig(t, func(c *Config) { c.Store = st })
+		defer close(gate)
+		owner := r.dial(Principal{ID: "par_a", Account: "acct"})
+		blocked, other := r.conversation(owner), r.conversation(owner)
+		st.id = blocked
+
+		acquire := func(ctx context.Context, id string) <-chan error {
+			result := make(chan error, 1)
+			go func() {
+				f, err := r.srv.acquireFeed(ctx, id)
+				if f != nil {
+					r.srv.releaseFeed(f)
+				}
+				result <- err
+			}()
+			return result
+		}
+
+		_ = acquire(t.Context(), blocked)
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(t.Context())
+		canceled := acquire(ctx, blocked)
+		synctest.Wait()
+		cancel()
+		active := acquire(t.Context(), other)
+		synctest.Wait()
+		select {
+		case err := <-canceled:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled acquire: %v", err)
+			}
+		default:
+			t.Error("canceled acquire is stuck behind the member read")
+		}
+		select {
+		case err := <-active:
+			if err != nil {
+				t.Fatalf("unrelated acquire: %v", err)
+			}
+		default:
+			t.Error("unrelated acquire is stuck behind the member read")
+		}
+	})
+}
+
+func TestPullingSubscriptionReacquiresStoppedFeedWithoutCommit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFeedRig(t, nil)
+		ctx := t.Context()
+		p := Principal{ID: "par_a", Account: "acct"}
+		conv := r.conversation(r.dial(p))
+		first, err := r.srv.acquireFeed(ctx, conv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.srv.releaseFeed(first)
+		first.mu.Lock()
+		first.pos++ // model a feed ahead of this subscription to keep it in pull
+		first.mu.Unlock()
+
+		if _, err := r.dial(p).Subscribe(ctx, conv, nil); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if r.srv.feedRefs(conv) != 2 || r.liveSubscriptions(conv) != 0 {
+			t.Fatal("subscription must be pulling with a reference to the original feed")
+		}
+
+		first.cancel()
+		synctest.Wait()
+		if next := r.srv.feedOf(conv); next == nil || next == first || r.liveSubscriptions(conv) != 1 {
+			t.Fatal("pulling subscription did not wake and join a replacement feed")
+		}
+	})
+}
+
+func TestFeedRetriesTransientStartupError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := &feedStartupFault{Store: memstore.New(), err: errors.New("temporary view failure")}
+		r := newFeedRig(t, func(c *Config) { c.Store = st })
+		p := Principal{ID: "par_a", Account: "acct"}
+		conv := r.conversation(r.dial(p))
+		c := r.dial(p)
+		st.armed.Store(true)
+		if _, err := c.Subscribe(t.Context(), conv, nil); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		first := r.srv.feedOf(conv)
+		if first == nil || r.srv.feedRefs(conv) != 1 {
+			t.Fatal("startup failure discarded the shared feed")
+		}
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if r.srv.feedOf(conv) != first || r.liveSubscriptions(conv) != 1 {
+			t.Fatal("subscription did not join the original feed after startup recovered")
+		}
 	})
 }

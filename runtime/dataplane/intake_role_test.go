@@ -102,6 +102,38 @@ func TestIntakeNamesEveryProblemAtOnce(t *testing.T) {
 	}
 }
 
+func TestIntakeDatabaseURLCarriesTheLockBoundOfTheEnvironment(t *testing.T) {
+	for _, c := range []struct{ set, want string }{{"2s", "2000"}, {"", "10000"}} {
+		e := intakeEnv(t)
+		if c.set != "" {
+			e["ROBOTELOS_DB_LOCK_TIMEOUT"] = c.set
+		}
+		cfg, err := LoadIntakeConfig(env(e))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(cfg.DatabaseURL, "lock_timeout="+c.want) {
+			t.Errorf("set %q: url = %q, want lock_timeout=%s", c.set, cfg.DatabaseURL, c.want)
+		}
+		poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := poolCfg.ConnConfig.RuntimeParams["lock_timeout"]; got != c.want {
+			t.Errorf("set %q: pool lock_timeout = %q, want %s", c.set, got, c.want)
+		}
+	}
+	for _, bad := range []string{"0", "500us", "garbage"} {
+		e := intakeEnv(t)
+		e["ROBOTELOS_DB_LOCK_TIMEOUT"] = bad
+		e["ROBOTELOS_INTAKE_DATABASE_URL"] = "postgres://u:hunter2-pw@db/robotelos"
+		_, err := LoadIntakeConfig(env(e))
+		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") || strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("bound %q: %v", bad, err)
+		}
+	}
+}
+
 func TestIntakeErrorsNeverHoldTheDatabasePassword(t *testing.T) {
 	e := intakeEnv(t)
 	e["ROBOTELOS_INTAKE_DATABASE_URL"] = "postgres://u:hunter2-pw@db:notaport/x"

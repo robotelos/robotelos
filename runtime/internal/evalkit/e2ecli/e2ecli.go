@@ -10,7 +10,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	neturl "net/url"
@@ -72,16 +71,22 @@ type Config struct {
 	openJudgeModel func(context.Context, models.Config) (judge.Model, error)
 }
 
-// Run runs the suite for args and returns the exit code.
+// Run runs the suite for args and returns the exit code. It parses the options as the Cobra command
+// does (pflag: --name value or --name=value) and takes no positional argument: the specs are --specs
+// or --catalog. -h or --help prints the options to stderr and returns Codes.Usage.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, c Config) int {
-	fs := flag.NewFlagSet(c.Name, flag.ContinueOnError)
+	fs := pflag.NewFlagSet(c.Name, pflag.ContinueOnError)
 	fs.SetOutput(stderr)
-	execute := configureRun(fs, c, func(name string) bool {
-		given := false
-		fs.Visit(func(f *flag.Flag) { given = given || f.Name == name })
-		return given
-	}, false)
+	execute := configureRun(fs, c, false)
 	if err := fs.Parse(args); err != nil {
+		// pflag prints the usage for -h itself and nothing for any other error.
+		if !errors.Is(err, pflag.ErrHelp) {
+			_, _ = fmt.Fprintln(stderr, c.Name+": "+err.Error())
+		}
+		return c.Codes.Usage
+	}
+	if rest := fs.Args(); len(rest) > 0 {
+		_, _ = fmt.Fprintf(stderr, "%s: unexpected argument %q: give every option as --name value and the specs as --specs or --catalog\n", c.Name, rest[0])
 		return c.Codes.Usage
 	}
 	return execute(ctx, nil, stdout, stderr)
@@ -89,23 +94,16 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, c Config)
 
 // ConfigureRun registers shared run options and returns the scenario runner for parsed flags.
 func ConfigureRun(fs *pflag.FlagSet, c Config) Action {
-	return configureRun(fs, c, fs.Changed, true)
+	return configureRun(fs, c, true)
 }
 
 // Action executes a scenario command after the CLI parses its options.
 type Action func(context.Context, []string, io.Writer, io.Writer) int
 
-type runFlagSet interface {
-	String(string, string, string) *string
-	Int(string, int, string) *int
-	Int64(string, int64, string) *int64
-	Bool(string, bool, string) *bool
-	Float64(string, float64, string) *float64
-	Duration(string, time.Duration, string) *time.Duration
-	Set(string, string) error
-}
-
-func configureRun(fs runFlagSet, c Config, given func(string) bool, positional bool) Action {
+// configureRun registers the run options on fs; positional says whether the action takes the specs
+// directory as its one argument. A flag counts as given when it was parsed or set (fs.Changed).
+func configureRun(fs *pflag.FlagSet, c Config, positional bool) Action {
+	given := fs.Changed
 	var (
 		url           = fs.String("url", "", "address of the target: ws://host/v1/ws, host:port for gRPC, or http://host for SSE or discovery")
 		transport     = fs.String("transport", "", "ws, grpc or sse; empty: discover the transports the target offers")
@@ -187,7 +185,7 @@ func configureRun(fs runFlagSet, c Config, given func(string) bool, positional b
 			return c.Codes.Usage
 		}
 		if *configFile != "" {
-			if err := applyRunConfig(fs, given, *configFile); err != nil {
+			if err := applyRunConfig(fs, *configFile); err != nil {
 				return fail("%v", err)
 			}
 		}

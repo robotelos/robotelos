@@ -50,6 +50,8 @@ type Gateway struct {
 	notifier  *postgres.Listener
 	listener  *serve.Listener
 	diag      *diag.Listener
+	// shutdownClose is the one deadline of all closes after the drain (ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT).
+	shutdownClose time.Duration
 }
 
 // Start connects to the database, checks that it is safe to run on, and starts
@@ -76,28 +78,28 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		_ = appDB.Close()
 		return nil, fmt.Errorf("worker database: %w", err)
 	}
-	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB}
+	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB, shutdownClose: cfg.ShutdownClose}
 	if cfg.DataDatabaseURL != "" {
 		// Fails closed, like the application database: a gateway told to serve released agents that cannot
 		// reach their data does not start.
 		if g.dataPool, err = openDataPool(ctx, cfg.DataDatabaseURL, cfg.MaxConns); err != nil {
-			g.closePools()
+			g.abort()
 			return nil, fmt.Errorf("data database: %w", err)
 		}
 	}
 	if err := g.preflight(ctx, cfg); err != nil {
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	// The usage of every model call of a turn is written to the application database (ADR 0041). A gateway that
 	// cannot reach it does not start, like the other pools.
 	if g.usagePool, err = openDataPool(ctx, cfg.DatabaseURL, 4); err != nil {
-		g.closePools()
+		g.abort()
 		return nil, fmt.Errorf("usage database: %w", err)
 	}
 	usageWriter, err := usagestore.NewWriter(g.usagePool)
 	if err != nil {
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
@@ -105,7 +107,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	// the fleet agent keeps in this database. It fails open when the state is missing or old.
 	limitsReader, err := usagestore.NewLimitsReader(g.usagePool)
 	if err != nil {
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	gate, stopGate := usagegate.Start(limitsReader, usagegate.DefaultMaxAge, logger)
@@ -122,18 +124,12 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	g.bus = postgres.NewBus(appDB, "", postgres.WithBusListener(g.notifier))
 	specs, ms, err := agents(ctx, cfg, g.store, appDB, logger)
 	if err != nil {
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	resolve, err := releaseResolver(cfg, g.dataPool, ms, g.store, logger)
 	if err != nil {
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	g.server, err = server.New(server.Config{
@@ -147,16 +143,14 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		Reauthenticate:             authn.Authenticate, // refresh_auth checks a new token the way a connect does
 		MaxConnectionsPerPrincipal: cfg.MaxConnectionsPerPrincipal, MaxSubscriptionsPerConnection: cfg.MaxSubscriptionsPerConnection,
 		CommandRate: cfg.CommandRate, CommandBurst: cfg.CommandBurst,
-		Agents: specs, Resolve: resolve,
+		ProcessQueueBytes: cfg.ProcessQueueBytes,
+		Agents:            specs, Resolve: resolve,
 		// Every turn here runs an agent for its account. A playground or evaluation run is told apart when the
 		// origin map of the plan (U0.11) is done; until then the class is the production one.
 		TrafficClass: func(*store.Turn) string { return usage.ClassLive },
 	})
 	if err != nil {
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	var inspect, a2a func(http.Handler) http.Handler
@@ -165,11 +159,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	}
 	if cfg.A2A {
 		if a2a, err = a2aRoute(cfg, g.dataPool, authn, logger); err != nil {
-			g.server.Close()
-			_ = g.bus.Close()
-			_ = g.store.Close()
-			g.notifier.Close()
-			g.closePools()
+			g.abort()
 			return nil, err
 		}
 	}
@@ -191,11 +181,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		},
 	})
 	if err != nil {
-		g.server.Close()
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	g.WebSocketURL, g.SSEURL, g.GRPCAddr = g.listener.WebSocketURL, g.listener.SSEURL, g.listener.GRPCAddr
@@ -205,12 +191,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 			opts = append(opts, diag.AllowRemote())
 		}
 		if g.diag, err = diag.Start(cfg.DiagAddr, opts...); err != nil {
-			_ = g.listener.Close()
-			g.server.Close()
-			_ = g.bus.Close()
-			_ = g.store.Close()
-			g.notifier.Close()
-			g.closePools()
+			g.abort()
 			return nil, fmt.Errorf("start diagnostics: %w", err)
 		}
 		g.DiagAddr = g.diag.Addr()
@@ -249,42 +230,34 @@ func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
 	}
 	var version sql.NullString
 	if err := g.appDB.QueryRowContext(ctx, `SELECT max(version) FROM robotelos_schema_migrations`).Scan(&version); err != nil {
-		return fmt.Errorf("the database has no migration record (%w): run the migration command first (runtime/cmd/migrate)", err)
+		return fmt.Errorf("the database has no migration record (%w): run the migration command first (cmd/robotelos-migrate)", err)
 	}
 	if !version.Valid || version.String < RequiredSchemaVersion {
-		return fmt.Errorf("the database schema is at version %q but the gateway needs %s: run the migration command first (runtime/cmd/migrate)", version.String, RequiredSchemaVersion)
+		return fmt.Errorf("the database schema is at version %q but the gateway needs %s: run the migration command first (cmd/robotelos-migrate)", version.String, RequiredSchemaVersion)
 	}
 	return nil
 }
 
-func (g *Gateway) closePools() {
-	if g.stopGate != nil {
-		g.stopGate()
-	}
-	_ = g.appDB.Close()
-	_ = g.workerDB.Close()
-	if g.dataPool != nil {
-		g.dataPool.Close()
-	}
-	if g.usagePool != nil {
-		g.usagePool.Close()
-	}
+// abort releases what a failed Start built so far, through the same ordered stop as Close, which skips the parts
+// that were never built. The error of Start is the one returned: a close error is dropped, and a close that does not end
+// in time is logged by name.
+func (g *Gateway) abort() {
+	_ = g.Close()
 }
 
 // Close stops the listeners, lets running agent turns stop (their leases expire
-// and another process continues them), and closes the database.
+// and another process continues them), and closes the database, in three ordered
+// groups under the one deadline of ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT (see
+// stop). A close that does not end in time is logged by name, left behind and
+// returned as an error. Parts that were never built are skipped.
 func (g *Gateway) Close() error {
-	var errs []error
-	if g.diag != nil {
-		errs = append(errs, g.diag.Close())
+	logger := g.logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
 	}
-	errs = append(errs, g.listener.Close())
-	g.server.Close()
-	_ = g.bus.Close()
-	errs = append(errs, g.store.Close())
-	g.notifier.Close()
-	g.closePools()
-	return errors.Join(errs...)
+	s, closeErrs := g.stop()
+	err := s.run(logger)
+	return errors.Join(err, closeErrs.join())
 }
 
 // Run starts the gateway and runs until ctx ends, then shuts down.
@@ -295,11 +268,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	}
 	<-ctx.Done()
 	logger.Info("gateway draining")
-	timeout := cfg.ShutdownTimeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	sctx, cancel := context.WithTimeout(context.Background(), timeout)
+	sctx, cancel := context.WithTimeout(context.Background(), effectiveDrain(cfg.ShutdownTimeout))
 	defer cancel()
 	return g.Shutdown(sctx)
 }
@@ -308,7 +277,10 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 // streams ended so clients reconnect elsewhere), waits for requests in flight
 // until ctx ends, then stops the workers and closes the database.
 func (g *Gateway) Shutdown(ctx context.Context) error {
-	err := g.listener.Shutdown(ctx)
+	var err error
+	if g.listener != nil {
+		err = g.listener.Shutdown(ctx)
+	}
 	return errors.Join(err, g.Close())
 }
 

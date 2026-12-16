@@ -175,7 +175,7 @@ test.describe("signed in", () => {
     });
     await page.goto(`/workspace/${(await project(request, id)).slug}/conversations`);
     // The stack runs the gateway on the control plane's secret, so the token the Control API issues is accepted: the older
-    // conversation page connects through the /mcop proxy, shows no error and does not fall back to the old session API.
+    // conversation page connects through the /robocop proxy, shows no error and does not fall back to the old session API.
     await expect(page.locator(".statusLine")).toContainText("Connected to the Project conversation service");
     await expect(page.locator("p[role=alert]")).toHaveCount(0);
     // The development server runs effects twice, so the token may be asked for more than once.

@@ -9,6 +9,10 @@
 //	executions  serves the Runtime gRPC command and query API for executions and the liveness endpoint;
 //	            configured by ROBOTELOS_DATABASE_URL, ROBOTELOS_HTTP_ADDR and ROBOTELOS_RUNTIME_GRPC_ADDR (the default)
 //
+// "robotelos-control-plane rotate-epoch --yes" (RotateEpoch) is the one subcommand: after the control database was
+// restored it starts a new epoch, and it reads ROBOTELOS_CONTROL_DATABASE_URL (the robotelos_control login), not
+// ROBOTELOS_DATABASE_URL. Its exit status is 0, 1 for a failure and 2 for usage or configuration.
+//
 // ROBOTELOS_CONTROLPLANE_DIAG_ADDR, a loopback address such as 127.0.0.1:6060, serves the Go profiler (pprof) there;
 // empty switches it off, and another than a loopback address is a configuration problem.
 //
@@ -41,26 +45,27 @@ func Execute() int {
 		slog.New(slog.NewJSONHandler(os.Stdout, nil)).Error("telemetry cannot start", "error", err)
 		return 2
 	}
-	code := run(ctx, tel.Logger)
-	// Flush last, so the final spans and logs of the shutdown are delivered.
-	fctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	code, flush := run(ctx, tel.Logger)
+	// Flush last, so the final spans and logs of the shutdown are delivered, within ROBOTELOS_SHUTDOWN_TELEMETRY_TIMEOUT.
+	fctx, cancel := context.WithTimeout(context.Background(), flush)
 	defer cancel()
 	_ = tel.Shutdown(fctx)
 	return code
 }
 
-func run(ctx context.Context, logger *slog.Logger) int {
+// run returns the exit status and the bound of the telemetry flush that follows.
+func run(ctx context.Context, logger *slog.Logger) (int, time.Duration) {
 	logger.Info("control plane starting", version.Attrs()...)
-	err := server.Run(ctx, os.Getenv, logger)
+	flush, err := server.Run(ctx, os.Getenv, logger)
 	var ce *server.ConfigError
 	switch {
 	case err == nil:
-		return 0
+		return 0, flush
 	case errors.As(err, &ce):
 		logger.Error("control plane cannot start", "error", err)
-		return 2
+		return 2, flush
 	default:
 		logger.Error("control plane stopped", "error", err)
-		return 1
+		return 1, flush
 	}
 }

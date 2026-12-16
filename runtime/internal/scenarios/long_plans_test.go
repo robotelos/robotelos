@@ -220,10 +220,25 @@ func threeSteps(tableMissing, taxiMissing, reminderMissing []string) string {
 		}
 		return strings.Join(out, ",")
 	}
+	reminderProv := func(field, supplied string) string {
+		if slices.Contains(reminderMissing, field) {
+			return fmt.Sprintf(`%q:{"source":"default","confidence":0,"quote":""}`, field)
+		}
+		return fmt.Sprintf(`%q:%s`, field, supplied)
+	}
+	reminderFields := reminderProv("text", `{"source":"user","confidence":1,"quote":"x"}`) + "," +
+		reminderProv("at", `{"source":"user","confidence":1,"quote":"tomorrow at 17:30","day":{"in_days":1}}`)
 	return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"A table, a taxi and a reminder"},"steps":[` +
 		`{"key":"table","capability":"restaurant.reserve","input":{"date":"2030-06-14","time":"00:00","party_size":1},"provenance":{` + prov(tableMissing) + `}},` +
 		`{"key":"taxi","capability":"taxi.book","dependsOn":["table"],"input":{"date":"2030-06-14","time":"00:00"},"provenance":{` + prov(taxiMissing) + `}},` +
-		`{"key":"reminder","capability":"reminder.create","dependsOn":["table"],"input":{"text":"x","at":"2030-06-14T00:00:00"},"provenance":{` + prov(reminderMissing) + `}}]}`
+		`{"key":"reminder","capability":"reminder.create","dependsOn":["table"],"input":{"text":"x","at":"2030-06-14T17:30:00"},"provenance":{` + reminderFields + `}}]}`
+}
+
+// tableAndTaxi is the exact five-missing-value plan: it has no unrelated reminder step.
+func tableAndTaxi() string {
+	return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"A table and a taxi"},"steps":[` +
+		`{"key":"table","capability":"restaurant.reserve","input":{"date":"2030-06-14","time":"00:00","party_size":1},"provenance":{"date":{"source":"default","confidence":0,"quote":""},"time":{"source":"default","confidence":0,"quote":""},"party_size":{"source":"default","confidence":0,"quote":""}}},` +
+		`{"key":"taxi","capability":"taxi.book","dependsOn":["table"],"input":{"date":"2030-06-14","time":"00:00"},"provenance":{"date":{"source":"default","confidence":0,"quote":""},"time":{"source":"default","confidence":0,"quote":""}}}]}`
 }
 
 // openOf is what the adopted plan marks open, by step key.
