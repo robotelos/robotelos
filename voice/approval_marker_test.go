@@ -70,7 +70,7 @@ func onlyMarker(t *testing.T, j *markJournal) journalEntry {
 	return m[0]
 }
 
-// Silent audio received over the whole window reads "no", sent once the margin after the playout end has passed; nothing is cut. BARGE_IN off.
+// Silent audio received over the whole window reads "no", sent once the margin after the playout end has passed; nothing is cut. ROBOTELOS_VOICE_BARGE_IN off.
 func TestASilentApprovalQuestionIsMarkedNo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stt := &scriptSTT{ch: make(chan Transcript)}
@@ -88,7 +88,7 @@ func TestASilentApprovalQuestionIsMarkedNo(t *testing.T) {
 	})
 }
 
-// A loud frame during the playout reads "yes", and with BARGE_IN off nothing is interrupted or dropped.
+// A loud frame during the playout reads "yes", and with ROBOTELOS_VOICE_BARGE_IN off nothing is interrupted or dropped.
 func TestASoundDuringAnApprovalQuestionIsMarkedYes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stt := &scriptSTT{ch: make(chan Transcript)}

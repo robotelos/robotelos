@@ -10,22 +10,32 @@
 //
 // Configuration is by environment, never by file:
 //
-//	LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET   the LiveKit project
-//	LIVEKIT_PUBLIC_URL                                  what a browser uses to reach LiveKit (default LIVEKIT_URL)
-//	LIVEKIT_INFERENCE_URL                               the inference gateway (default: LiveKit Cloud's)
-//	ROBOTELOS_URL                                          the Robotelos server, for example http://host.docker.internal:8787
-//	ROBOTELOS_TRANSPORT                                    ws, grpc or sse, to use exactly that transport at ROBOTELOS_URL (default: discover)
-//	LISTEN                                              address of the control API (default 127.0.0.1:8090; ":8090" inside the container)
-//	GATEWAY_TOKEN                                       shared secret callers present as a bearer token (required unless GATEWAY_INSECURE)
-//	GATEWAY_INSECURE                                    true, 1, t or TRUE: no GATEWAY_TOKEN, for a closed local experiment only (no loopback check);
-//	                                                    default false; a value strconv.ParseBool refuses, such as yes, stops the start (exit 2)
-//	ROBOTELOS_ALLOWED_URLS                                 comma separated Robotelos addresses a request may name in robotelos_url (default: none)
-//	VOICE_PROVIDER                                      livekit-inference (default) or speaches, the local provider (SPEACHES_URL, see package provider)
-//	STT_MODEL, TTS_MODEL, TTS_VOICE                     defaults of the provider (deepgram/nova-3, cartesia/sonic-2, or the Speaches models)
-//	QUIET_MS                                            silence that ends a turn (default 900)
-//	BARGE_IN                                            on or off (default): hold the agent's speech so that it can be interrupted
+//	LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET   the LiveKit project (LiveKit's own names)
+//	ROBOTELOS_VOICE_LIVEKIT_PUBLIC_URL                 what a browser uses to reach LiveKit (default LIVEKIT_URL)
+//	ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL              the inference gateway (default: LiveKit Cloud's)
+//	ROBOTELOS_URL                                      the Robotelos server, for example http://host.docker.internal:8787
+//	ROBOTELOS_TRANSPORT                                ws, grpc or sse, to use exactly that transport at ROBOTELOS_URL (default: discover)
+//	ROBOTELOS_VOICE_LISTEN                             address of the control API (default 127.0.0.1:8090; ":8090" inside the container)
+//	ROBOTELOS_VOICE_GATEWAY_TOKEN                      shared secret callers present as a bearer token (required unless
+//	                                                   ROBOTELOS_VOICE_GATEWAY_INSECURE)
+//	ROBOTELOS_VOICE_GATEWAY_INSECURE                   true, 1, t or TRUE: no token, for a closed local experiment only (no loopback
+//	                                                   check); default false; a value strconv.ParseBool refuses, such as yes, stops
+//	                                                   the start (exit 2)
+//	ROBOTELOS_ALLOWED_URLS                             comma separated Robotelos addresses a request may name in robotelos_url (default: none)
+//	ROBOTELOS_VOICE_PROVIDER                           livekit-inference (default) or speaches, the local provider
+//	                                                   (ROBOTELOS_VOICE_SPEACHES_URL, ROBOTELOS_VOICE_SPEACHES_API_KEY, see package provider)
+//	ROBOTELOS_VOICE_STT_MODEL, ROBOTELOS_VOICE_STT_LANGUAGE, ROBOTELOS_VOICE_TTS_MODEL, ROBOTELOS_VOICE_TTS_VOICE
+//	                                                   defaults of the provider (deepgram/nova-3, cartesia/sonic-2, or the Speaches models)
+//	ROBOTELOS_VOICE_QUIET_MS                           silence that ends a turn (default 900; a value that is not a positive
+//	                                                   whole number is ignored)
+//	ROBOTELOS_VOICE_BARGE_IN                           on or off (default): hold the agent's speech so that it can be interrupted
 //
-// An error in this configuration exits 2 (ADR 0045, decision 5); a failure after it, such as LISTEN in use, exits 1.
+// The names before issue #483 (GATEWAY_TOKEN, GATEWAY_INSECURE, LISTEN, QUIET_MS, BARGE_IN, VOICE_PROVIDER, STT_MODEL,
+// STT_LANGUAGE, TTS_MODEL, TTS_VOICE, SPEACHES_URL, SPEACHES_API_KEY, LIVEKIT_PUBLIC_URL, LIVEKIT_INFERENCE_URL) have no
+// alias: one still set stops the start and the message names its new name (ADR 0047, decision 5).
+//
+// An error in this configuration exits 2 (ADR 0045, decision 5); a failure after it, such as
+// ROBOTELOS_VOICE_LISTEN in use, exits 1.
 package gatewaycmd
 
 import (
@@ -63,9 +73,13 @@ func env(name, def string) string {
 // Run serves the gateway until SIGINT or SIGTERM, configured by the environment. An error in the configuration, found
 // before the gateway listens, is an envconfig.Error (exit status 2); envconfig.ExitStatus maps the result.
 func Run(log *slog.Logger) error {
+	// First, before any other setting is read: an old name still set stops the start (ADR 0047, decision 5, issue #483).
+	if err := envconfig.RefuseRenamed(os.Getenv, envconfig.GatewayRenames()); err != nil {
+		return err
+	}
 	lkURL, key, secret, robotelosURL := os.Getenv("LIVEKIT_URL"), os.Getenv("LIVEKIT_API_KEY"), os.Getenv("LIVEKIT_API_SECRET"), os.Getenv("ROBOTELOS_URL")
 	// The insecure switch is parsed first and whether or not a token is set (ADR 0047, decision 1).
-	token, err := envconfig.TokenOrInsecure(os.Getenv, "GATEWAY_TOKEN", "GATEWAY_INSECURE", "the control API starts calls and hands out room tokens")
+	token, err := envconfig.TokenOrInsecure(os.Getenv, "ROBOTELOS_VOICE_GATEWAY_TOKEN", "ROBOTELOS_VOICE_GATEWAY_INSECURE", "the control API starts calls and hands out room tokens")
 	if err != nil {
 		return err
 	}
@@ -75,10 +89,10 @@ func Run(log *slog.Logger) error {
 		}
 	}
 	quiet := voice.DefaultQuiet
-	if ms, err := strconv.Atoi(os.Getenv("QUIET_MS")); err == nil && ms > 0 {
+	if ms, err := strconv.Atoi(os.Getenv("ROBOTELOS_VOICE_QUIET_MS")); err == nil && ms > 0 {
 		quiet = time.Duration(ms) * time.Millisecond
 	}
-	bargeIn, err := gateway.ParseBargeIn(os.Getenv("BARGE_IN"))
+	bargeIn, err := gateway.ParseBargeIn(os.Getenv("ROBOTELOS_VOICE_BARGE_IN"))
 	if err != nil {
 		return envconfig.Wrap(err)
 	}
@@ -88,7 +102,7 @@ func Run(log *slog.Logger) error {
 		return envconfig.Wrap(err)
 	}
 	g := gateway.New(gateway.Config{
-		LiveKitURL: lkURL, PublicLiveKitURL: env("LIVEKIT_PUBLIC_URL", lkURL), APIKey: key, APISecret: secret,
+		LiveKitURL: lkURL, PublicLiveKitURL: env("ROBOTELOS_VOICE_LIVEKIT_PUBLIC_URL", lkURL), APIKey: key, APISecret: secret,
 		STT: sp.STT, TTS: sp.TTS, Quiet: quiet, Log: log, BargeIn: bargeIn,
 		APIToken:          token,
 		AllowRobotelosURL: func(u string) bool { return gateway.URLAllowed(u, allowed) },
@@ -128,7 +142,7 @@ func Run(log *slog.Logger) error {
 			return conv, c, nil
 		},
 	})
-	srv := &http.Server{Addr: env("LISTEN", "127.0.0.1:8090"), Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: env("ROBOTELOS_VOICE_LISTEN", "127.0.0.1:8090"), Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
@@ -138,7 +152,7 @@ func Run(log *slog.Logger) error {
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Info("voice gateway listening", "addr", srv.Addr, "livekit", lkURL, "robotelos", robotelosURL)
+	log.Info("voice gateway listening", "addr", srv.Addr, "livekit", lkURL, "robotelos", robotelosURL, "barge_in", bargeIn)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
