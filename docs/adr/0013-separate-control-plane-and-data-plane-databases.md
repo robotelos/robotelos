@@ -153,3 +153,5 @@ the database its application roles already connect to. Revisit it when the gatew
 chains share migration version numbers, so they cannot be applied to one database as they are.
 
 History note (2026-11-26, TARGET, not built): [ADR 0031](0031-version-retention-and-purge.md) narrows "keep history and audit" of the control database: unused old versions may be purged, leaving a tombstone. It needs a record of last use, which spans both databases; no query or foreign key crosses them, and unknown usage counts as used.
+
+History note (2026-12-15, TARGET, not built): a second exception to "keep history and audit" of the control database. A `REVOKED` rollout may be deleted with its revisions, observations and connections; an audit record and an outbox event stay as the trace ([design-delete-rollout.md](../architecture/design-delete-rollout.md), [ADR 0018](0018-agent-rollouts-and-promotions-as-desired-state-resources.md), section of 2026-12-15). Only control-database rows are deleted. What the fleet and the data-plane pointer do afterwards is checked on a live kind install before the build.
