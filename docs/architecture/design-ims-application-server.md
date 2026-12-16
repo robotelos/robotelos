@@ -24,9 +24,22 @@ Read in ETSI TS 124 229 V19.7.0 (2026-08), the published form of 3GPP TS 24.229,
 | May an AS only pass calls on? | Yes. "AS acting as a SIP proxy" is a defined role. It removes its own entry from the `Route` header and sends the request on by the next entry. | 5.7.4 |
 | When does the core continue the call without the AS? | If the filter rule allows it, and either no SIP response comes within a configured time, or the AS answers 408 or 5xx. A 408 or 5xx counts only if the AS has not yet sent a 1xx answer and has not yet sent the request back. | 5.4.3.2, 5.4.3.3 |
 | What does another final answer do, such as 403? | The core passes it to the caller. The call fails. | 5.4.3.2 |
-| What does the lab core do? | It continues on `(408)\|(5..)`. Without any answer it waits 10 seconds (`fr_timer`). Proven only for a call by our subscriber with the AS down, and only with our patch of the core configuration ([bootstrap script](../../scripts/test-ims-core-bootstrap.sh)). UNKNOWN for a call to our subscriber. | `kamailio_scscf.cfg` at the pinned revision |
+| What does the lab core do? | Its configuration continues on `(408)\|(5..)`. An answer 500 from the AS is not tested. `fr_timer` is set to 10 seconds, but the test call with the AS down took only about 5.1 seconds. The reason is UNKNOWN. Tested only for a call by our subscriber, and only with our patch of the core configuration ([bootstrap script](../../scripts/test-ims-core-bootstrap.sh)). Not tested for a call to our subscriber. | `kamailio_scscf.cfg` at the pinned revision |
 | Does the lab core check that the AS had not yet sent the call back? | The configuration looks only at the status; the module behind it was not read. If the phone of the person called answers 5xx, the core may start the call a second time. UNKNOWN, and not specific to our AS. The lab has to show it. | the same file |
 | Must the AS change a charging header? | Yes. It replaces the operator identifiers (`orig-ioi`, `term-ioi`) in `P-Charging-Vector`. See section 6. | 5.7.4 |
+
+### What is tested today
+
+Only these points are tested, all with the **test relay**, not with the product. The lab ran on one open-source core, with one AS and calls that end with "busy" ([run 49546154296](https://github.com/robotelos/robotelos/actions/runs/49546154296) and three earlier runs).
+
+| Tested | Result |
+| --- | --- |
+| A call by our subscriber goes through the AS | passed |
+| A call to our subscriber goes through the AS | passed |
+| A call where no rule matches (the caller has only the rule for incoming calls, the person called has none) does not reach the AS | passed |
+| A call by our subscriber with the AS process stopped and its host still reachable | passed, with our patch of the core configuration. The whole test call took about 5.1 seconds in each of the four runs. |
+
+**Everything else in this document about how the AS, the core or a phone behaves is an expectation** from the standard, the configuration or the source code. It counts as working only after a test of section 7 has shown it.
 
 ## 3. Decisions of the owner
 
@@ -36,7 +49,7 @@ Robert Winkler accepted the five recommendations D1 to D5 together on 2026-12-16
 
 | Option | Effect |
 | --- | --- |
-| **A. Without memory (decided).** Each message is checked and forwarded on its own (a stateless proxy, RFC 3261 section 16.11). | Small: no timers, no per-call memory, no cleanup of late or forked answers. If the process restarts while a phone rings, the new process handles the answer in the same way. It cannot act on its own later in the setup, for example end a ringing call. |
+| **A. Without memory (decided).** Each message is checked and forwarded on its own (a stateless proxy, RFC 3261 section 16.11). | Small: no timers, no per-call memory, no cleanup of late or forked answers. If the process restarts while a phone rings, the new process should handle the answer in the same way (tested in pull request 1). It cannot act on its own later in the setup, for example end a ringing call. |
 | B. With memory for each call setup (a transaction-stateful proxy, sipgo client and server). | The AS could wait for a decision or end a ringing call. It needs timers, CANCEL handling and the cleanup for late and forked answers that [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md) lists. A restart loses the calls that are ringing. |
 | C. In the middle of the call (B2BUA). | Excluded by [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md) for the first topology. |
 
@@ -44,13 +57,13 @@ A is enough because the assistant joins an established call through the mixer, n
 
 ### D2. Does the AS stay on the path after the call is answered?
 
-**Decided: no.** The AS does not add itself to `Record-Route`. After the answer, the ACK, later changes and the hang-up do not pass through it. An outage of the AS then cannot affect a call that is already running.
+**Decided: no.** The AS does not add itself to `Record-Route`. After the answer, the ACK, later changes and the hang-up should not pass through it. An outage of the AS should then not affect a call that is already running. The lab has not tested an answered call yet.
 
 The price: the AS does not see the hang-up. The participation controller must learn it from the mixer. That fits ADR 0048, where the mixer owns the running call, but it makes the mixer's hang-up signal mandatory for robotelos/robotelos#532 and plan item 4.2.
 
 ### D3. Where does the participation controller run?
 
-**Decided: in another process.** The AS is on the path of every call setup of a subscriber, so it stays small and has no access to the mixer, audio, models or the database. A fault in the assistant cannot stop phone calls. robotelos/robotelos#532 decides which process it is; the voice gateway is the natural candidate, because it already runs the voice session.
+**Decided: in another process.** The AS is on the path of every call setup of a subscriber, so it stays small and has no access to the mixer, audio, models or the database. A fault in the assistant should then not stop phone calls. robotelos/robotelos#532 decides which process it is; the voice gateway is the natural candidate, because it already runs the voice session.
 
 ### D4. How far do we trust the connection to the core?
 
@@ -67,7 +80,7 @@ The lab core uses plain UDP. There the AS can only check the sender's IP address
 
 | Option | Effect |
 | --- | --- |
-| **A. The call goes on without our service (decided).** The AS answers 500, and the core skips it. | People can always phone. The assistant is not available for that call. This needs a filter rule of the operator that allows it. |
+| **A. The call goes on without our service (decided).** The AS answers 500, and the core is expected to skip it (not tested). | People should still be able to phone. The assistant is not available for that call. This needs a filter rule of the operator that allows it. |
 | B. The call is refused. | No call without our service. This would fit a service that must check every call, such as a block list. Ours does not. If the AS is down, the operator's rule decides anyway. |
 
 A stays safe, because the AS only passes calls on. Admitting the assistant is a separate check that refuses in case of doubt (robotelos/robotelos#532).
@@ -90,17 +103,17 @@ A stays safe, because the AS only passes calls on. Admitting the assistant is a 
 
 **Reading.** One goroutine reads and handles all packets, one after the other, with a buffer of 65535 bytes. There is no goroutine per packet. A closed socket ends the loop. After 10 read errors in a row the command stops with exit status 1.
 
-**When something is wrong** (with D5 option A):
+**When something is wrong** (with D5 option A). The last column is the expected result, unless it says "tested":
 
 | Case | Answer | Result for the call |
 | --- | --- | --- |
 | Request from a trusted core, but the routes are wrong | 500 | The core continues without us, if its filter rule says so |
 | `Max-Forwards` is 0 (a loop) | 483 | The call fails, as the SIP standard requires |
 | ACK with wrong routes, or a response whose first `Via` is not the AS | none, counted | none |
-| Request without `Via`, or with a `branch` that does not start with `z9hG4bK` | none, counted | The core continues after its timer |
-| Message cannot be parsed | none, counted | The core continues after its timer |
-| Sending to the core fails | none, counted, because an answer would take the same way | The core repeats the message or continues after its timer |
-| AS is down | none | The core continues after its timer (10 seconds in the lab) |
+| Request without `Via`, or with a `branch` that does not start with `z9hG4bK` | none, counted | The core continues after its wait |
+| Message cannot be parsed | none, counted | The core continues after its wait |
+| Sending to the core fails | none, counted, because an answer would take the same way | The core repeats the message or continues after its wait |
+| AS is down | none | The core continues without us. Tested with the relay for a call by our subscriber, after about 5 seconds. What ends the wait is UNKNOWN. |
 
 **Start and stop.**
 
@@ -137,16 +150,16 @@ Database: none. The AS starts no external operation, so it has nothing to record
 
 ### Scale, speed and failure
 
-Nothing in this part is measured yet.
+Nothing in this table is tested, except where it says so.
 
-| Goal | How the design reaches it | Limit |
+| Goal | What we expect | Limit, and what is known |
 | --- | --- | --- |
 | Scale | No memory per call and no shared store. More servers run next to each other under one name, and a core that supports it picks one for each call setup through DNS. Only call setups pass through, no audio and no running calls. | Not shown in the lab. The lab core sets `use_dns_failover`, but `use_dns_cache=off` switches it off again (Kamailio `dns_cache.c`). The lab runs only one AS. |
 | Speed | One check in memory per message. No database, no name lookup and no call to another service. | Proposed target: at most 50 ms more setup time at the 95th percentile (QR-031 in the [plan](ims-assistant-implementation-plan.md)). Measured with plan item 6.2. |
-| Nothing to lose | The AS stores nothing. The state of a running call is in the phones, the core and the mixer. The record of the assistant's participation belongs in the database of the data plane (robotelos/robotelos#533, not built). | None for the AS itself |
-| One server fails before it has passed the setup on | A core with failover tries another server. The lab core does not; it continues without us after its timer. | The caller waits until the core's timer ends: 10 seconds in the lab. An operator should set a shorter time. |
+| Nothing to lose | The AS stores nothing. The state of a running call is in the phones, the core and the mixer. The record of the assistant's participation belongs in the database of the data plane (robotelos/robotelos#533, not built). | Follows from the design: there is no store. |
+| One server fails before it has passed the setup on | A core with failover tries another server. By its source code the lab core does not (not tested, the lab has one AS). It continued without us after about 5 seconds. | Tested with the relay for one AS and a call by our subscriber: the whole call took about 5.1 seconds. An operator should set a short time. |
 | One server fails while a phone rings | The answer goes to the address of the server that passed the setup on. The phone repeats its final answer (200) for 64 times the timer T1: 32 seconds by the SIP default, 128 seconds with the value TS 24.229 recommends for phones (table 7.7.1). If a server is back at the same address in that time, the call can still be connected. | If not, the call fails. A server at another address takes over only if the core falls back to the name in `Via`. UNKNOWN in the lab. |
-| One server fails after the answer | No effect, because the AS has left the path (D2). | None |
+| One server fails after the answer | No effect, because the AS has left the path (D2). | Not tested. The lab has never run an answered call. |
 | Too many calls at once | Packets that the AS cannot read in time are lost. The core repeats them and then continues without us. | Not tested. Limits belong to plan item 6.2. |
 
 An operator runs at least two servers, each with a fixed address. The second pull request keeps one server in the lab. A lab case with two servers, one of them stopped, comes before an operator pilot.

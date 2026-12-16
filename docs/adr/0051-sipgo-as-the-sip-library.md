@@ -79,7 +79,7 @@ This was not an equal comparison:
 
 ## Use in the Application Server
 
-The Application Server (robotelos/robotelos#542) passes calls on without memory, as the owner accepted on 2026-12-16 ([design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)). It uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport, transactions and dialogs stay unused there, so the cleanup for late answers and forked calls is not needed in that component.
+The Application Server (robotelos/robotelos#542) passes calls on without memory (designed, not built or tested), as the owner accepted on 2026-12-16 ([design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)). It uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport, transactions and dialogs stay unused there, so the cleanup for late answers and forked calls is not needed in that component.
 
 ## Consequences
 

@@ -7,7 +7,7 @@
 ## What the owner decided
 
 - **Decided by the owner** (Robert Winkler, 2026-12-15, in conversation, after seeing both choices and their effects): an external mixer is the first topology, and sipgo is the SIP library ([ADR 0051](0051-sipgo-as-the-sip-library.md)).
-- **Accepted by the owner as recommended** (2026-12-16, together with three other recommendations of the [Application Server design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)): the participation controller does not run in the Application Server process, and the Application Server leaves the signaling path after the answer.
+- **Accepted by the owner as recommended** (2026-12-16, together with three other recommendations of the [Application Server design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)): the participation controller does not run in the Application Server process, and the Application Server leaves the signaling path after the answer (designed, not built or tested).
 - **Accepted with the document, not reviewed one by one:** who runs the mixer, and the participation and call identity points, in "The decision in short", points 1 to 5 of "Participation authority", the table in "State names", and "When we reconsider".
 
 ## Context
