@@ -52,6 +52,28 @@ spec:
             - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
             - {name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"}
+        # A login for each part of the control plane, after the migration that creates their groups. robotelos-migrate roles
+        # reads the owner's URL and each password from its environment, never from an argument.
+        - name: logins
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args: [roles, --role, svc_web=robotelos_app, --role, svc_control=robotelos_control, --role, svc_fleet=robotelos_fleet]
+          env:
+            - name: ROBOTELOS_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
+            - name: ROBOTELOS_ROLE_PASSWORD_SVC_WEB
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: web-password}}
+            - name: ROBOTELOS_ROLE_PASSWORD_SVC_CONTROL
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: control-password}}
+            - name: ROBOTELOS_ROLE_PASSWORD_SVC_FLEET
+              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: fleet-password}}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
         - name: bootstrap
           image: {{ .Values.images.postgres }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
@@ -59,12 +81,6 @@ spec:
           env:
             - name: OWNER_URL
               valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
-            - name: WEB_PASSWORD
-              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: web-password}}
-            - name: CONTROL_PASSWORD
-              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: control-password}}
-            - name: FLEET_PASSWORD
-              valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: fleet-password}}
           volumeMounts:
             - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}

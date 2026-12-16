@@ -153,8 +153,8 @@ func (h *heardMarks) settled(m spoken, how ending, played time.Duration) {
 	h.settledPlayed(m, how, played, time.Time{}, time.Time{})
 }
 
-// settledPlayed is settled with the times the message's playout began and ended. An approval question played in full gets a marker with
-// spoke_before_end for the window from start to end plus spokeMargin, sent once that window is over (ADR 0038 M14).
+// settledPlayed is settled with the times the message's playout began and ended. An approval question, or a question that asks to
+// confirm a guess, played in full gets a marker with spoke_before_end for the window from start to end plus spokeMargin, sent once that window is over (ADR 0038 M14).
 func (h *heardMarks) settledPlayed(m spoken, how ending, played time.Duration, start, end time.Time) {
 	if h == nil {
 		return
@@ -167,7 +167,7 @@ func (h *heardMarks) settledPlayed(m spoken, how ending, played time.Duration, s
 	}
 	delete(h.speaking, m.eventID)
 	switch {
-	case how == endedInFull && m.approval:
+	case how == endedInFull && (m.approval || m.confirm):
 		h.queueJobLocked(m, markJob{
 			eventID: m.eventID, epoch: m.epoch, heard: estimateHeard(m.text, played, true),
 			spoke: true, spokeFrom: start, notBefore: end.Add(spokeMargin),

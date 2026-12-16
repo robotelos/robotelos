@@ -40,6 +40,9 @@ type postInput struct {
 	AgentID        string          `json:"agent_id"`
 	EventID        string          `json:"event_id"`
 	Facts          []narrator.Fact `json:"facts"`
+	// ConfirmRefs maps the ref of each guess the report asks to confirm, as its entry in the facts names it, to its key
+	// (engine.ConfirmationKey), beside the facts: the narrator is never given the keys. An input stored before them has none.
+	ConfirmRefs map[string]string `json:"confirm_refs,omitempty"`
 }
 
 // Invoke implements engine.Provider.
@@ -58,6 +61,7 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 	// No transaction is open while the model writes.
 	r.Progress.Close(in.ConversationID)
 	msg, err := r.compose(ctx, in.Facts)
+	var confirm []string
 	if err != nil {
 		// A run that stopped by itself, and a question for approval, are told even if no model can write them: the person is not
 		// to wait for nothing. Every other report waits for a model and is made again.
@@ -66,6 +70,9 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 			return nil, fmt.Errorf("goalagent: write the message for %s: %w", in.ConversationID, err)
 		}
 		msg = narrator.Message{Text: text}
+	} else {
+		// Only a message the model wrote, that asks for the values, and only the guesses it states: a fixed sentence asks to confirm nothing.
+		confirm = quotedKeys(msg, in.Facts, in.ConfirmRefs)
 	}
 	err = r.Conversations.Update(store.WithAccount(ctx, c.AccountID), in.ConversationID, func(tx store.Tx) error {
 		if tx.HasEvent(in.EventID) {
@@ -86,6 +93,8 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 			Agent: &protocol.AgentRef{AgentID: in.AgentID},
 			// A question for approval says so, whoever wrote it (ADR 0038 M14); the voice gateway marks what the person heard of it.
 			AsksApproval: asksApproval(in.Facts),
+			// The keys of the guesses it asks to confirm (issue #522); the voice gateway marks what the person heard of it.
+			AsksConfirmation: confirm,
 		})
 		if err != nil {
 			return fmt.Errorf("encode the report: %w", err)
@@ -154,4 +163,46 @@ func asksApproval(facts []narrator.Fact) bool {
 		}
 	}
 	return false
+}
+
+// quotedKeys are the keys of the guesses the message states (issue #522): of each ref the model quoted with a passage found in the text
+// (narrator.Message.Confirms), the key in refs, when a plan.needs_input fact the message asserts NEEDS_INPUT for names that ref. An
+// unknown ref, or a ref of a fact the message does not ask for, gives nothing.
+func quotedKeys(msg narrator.Message, facts []narrator.Fact, refs map[string]string) []string {
+	asked := map[string]bool{}
+	for _, f := range facts {
+		if f.Kind == narrator.KindPlanNeedsInput && asksFor(msg, f.ID) {
+			for _, ref := range factRefs(f) {
+				asked[ref] = true
+			}
+		}
+	}
+	var out []string
+	for _, ref := range msg.QuotedRefs() {
+		if k, ok := refs[ref]; ok && asked[ref] {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// factRefs are the refs the ask entries of a plan.needs_input fact name.
+func factRefs(f narrator.Fact) []string {
+	raw, err := json.Marshal(f.Data["ask"])
+	if err != nil {
+		return nil
+	}
+	var entries []struct {
+		Ref string `json:"ref"`
+	}
+	if json.Unmarshal(raw, &entries) != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if e.Ref != "" {
+			out = append(out, e.Ref)
+		}
+	}
+	return out
 }

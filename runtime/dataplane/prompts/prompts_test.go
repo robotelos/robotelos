@@ -140,3 +140,17 @@ func TestTheNarratorPromptTellsHowToAskAgainAfterAnUnheardYes(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 24 or later", p.Version)
 	}
 }
+
+// A guessed value the message asks the user to confirm is said in the message and reported with its passage (issue #522, part 3a):
+// the narrator is told to, with an example, and the prompt version moved with it.
+func TestTheNarratorPromptReportsTheGuessesItStates(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"ref"`, `"confirms"`, `"quote"`, "exact passage"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 25 {
+		t.Errorf("the narrator prompt version is %q, want 25 or later", p.Version)
+	}
+}

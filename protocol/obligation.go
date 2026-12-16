@@ -115,8 +115,11 @@ type AgentTurn struct {
 	// Parts hold the new question as the agent wrote it. The server checks the request, and
 	// writes the question and a new version of the same obligation with the same options, or
 	// nothing. It is not combined with Approval, Choice, Answers, Outcome or Silent.
-	Reask   *ReaskRequest
-	Outcome string // "", "succeeded" or "failed"
+	Reask *ReaskRequest
+	// AsksConfirmation are the keys of the guessed values the turn's words ask the person to confirm (MessageContent.AsksConfirmation).
+	// Only a plain reply carries them into its message; the question of a choice or a re-ask, an acknowledgement and an outcome drop them.
+	AsksConfirmation []string
+	Outcome          string // "", "succeeded" or "failed"
 }
 
 // ReaskRequest names the choice to ask again and the version the agent saw (see UnheardChoice).

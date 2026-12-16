@@ -71,7 +71,7 @@ func reportRound(n int) string { return reportOpenInput + "/" + strconv.Itoa(n) 
 // decided anything.
 func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) {
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT coalesce((payload::jsonb->>'round')::int, 1), payload::text FROM robotelos_engine_waits
+		SELECT coalesce((payload::jsonb->>'round')::int, 1), wait_id, payload::text FROM robotelos_engine_waits
 		 WHERE run_id = $1 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN'
 		 ORDER BY 1, task_key`, st.ID)
 	if err != nil {
@@ -81,10 +81,11 @@ func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) 
 	next := 0
 	var entries []map[string]any
 	var kept []KeptField
+	confirm := guessRefs{} // the refs of the guesses the round asks to confirm, beside the facts
 	for rows.Next() {
 		var round int
-		var payload string
-		if err := rows.Scan(&round, &payload); err != nil {
+		var id, payload string
+		if err := rows.Scan(&round, &id, &payload); err != nil {
 			return false, fmt.Errorf("engine: scan a round: %w", err)
 		}
 		if next == 0 {
@@ -93,11 +94,13 @@ func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) 
 		if round != next {
 			break
 		}
-		var o Obligation
+		o := Obligation{ID: id}
 		if err := o.readPayload(payload); err != nil {
 			return false, err
 		}
-		entries = append(entries, reaskEntries(o.Asks, nil)...)
+		asked := reaskEntries(o.Asks, nil)
+		confirm.mark(asked, o.Asks, func(taskplanner.Ask) string { return id }, nil)
+		entries = append(entries, asked...)
 		kept = append(kept, o.Kept()...)
 	}
 	if err := rows.Err(); err != nil {
@@ -113,7 +116,7 @@ func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) 
 	if _, told := st.Ops[key]; told {
 		return false, nil
 	}
-	in, err := planlessReportInput(st, key, narratorFact("plan.needs_input", needsInputData(entries, kept)))
+	in, err := reportInputAsking(st, key, narratorFact("plan.needs_input", needsInputData(entries, kept)), confirm)
 	if err != nil {
 		return false, err
 	}

@@ -238,14 +238,16 @@ for attempt in {1..30}; do
           fi
         fi
         if [[ "$mode" == isc ]]; then
-          "${compose[@]}" cp "${ROBOTELOS_IMS_AS_BINARY:?build the ISC relay first}" pyhss:/tmp/robotelos-isc-relay
-          "${compose[@]}" cp "$script_dir/testdata/ims-isc-relay/uac.xml" pyhss:/tmp/robotelos-isc-uac.xml
-          "${compose[@]}" cp "$script_dir/testdata/ims-isc-relay/uas.xml" pyhss:/tmp/robotelos-isc-uas.xml
+          "${compose[@]}" cp "${ROBOTELOS_IMS_AS_BINARY:?build cmd/robotelos-ims-as first}" pyhss:/tmp/robotelos-ims-as
+          "${compose[@]}" cp "$script_dir/testdata/ims-lab/uac.xml" pyhss:/tmp/robotelos-isc-uac.xml
+          "${compose[@]}" cp "$script_dir/testdata/ims-lab/uas.xml" pyhss:/tmp/robotelos-isc-uas.xml
         fi
         "${compose[@]}" cp "$work/sipp" pyhss:/tmp/robotelos-sipp
         "${compose[@]}" cp "$script_dir/test-ims-register.xml" pyhss:/tmp/robotelos-register.xml
       fi
       "${compose[@]}" cp "$source_dir/scscf/CxDataType_Rel7.xsd" pyhss:/tmp/CxDataType_Rel7.xsd
+      # The script arrives on stdin, so Python looks for this module in the working directory.
+      "${compose[@]}" cp "$script_dir/robotelos_ims_lab_proof.py" pyhss:/pyhss/services/robotelos_ims_lab_proof.py
       "${compose[@]}" exec -T -w /pyhss/services pyhss python3 - /tmp/CxDataType_Rel7.xsd "$mode" \
         < "$script_dir/test-ims-cx-profiles.py"
     fi

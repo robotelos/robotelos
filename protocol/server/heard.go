@@ -66,8 +66,10 @@ func (s *Server) markHeard(_ context.Context, tx store.Tx, p Principal, cmd prot
 }
 
 // HeardInFull reports whether sender heard the whole question questionEventID before saying yesEventID (ADR 0038 M14, issue #522): a
-// spoken yes approves only such a question. It is true only when all of this holds, and false for anything it cannot find or read:
-//   - the question is an agent message that asks for an approval (protocol.MessageContent.AsksApproval) and has text;
+// spoken yes approves only such a question; a question that asks to confirm a guessed value is judged the same way. It is true only
+// when all of this holds, and false for anything it cannot find or read:
+//   - the question is an agent message that asks for an approval (protocol.MessageContent.AsksApproval) or to confirm a guessed value
+//     (a non-empty protocol.MessageContent.AsksConfirmation), and has text;
 //   - the yes is an event of the conversation; only markers committed before it are read;
 //   - the first heard marker of sender for the question committed before the yes (firstHeardMarker) says some of it was played
 //     (played_ms > 0), the playback was not cut, the heard text is the whole question text, and the person did not speak before its end
@@ -80,7 +82,7 @@ func HeardInFull(r store.Reader, questionEventID, yesEventID, sender string) boo
 		return false
 	}
 	var mc protocol.MessageContent
-	if q.Event.Type != protocol.TypeMessage || json.Unmarshal(q.Event.Content, &mc) != nil || mc.Agent == nil || !mc.AsksApproval {
+	if q.Event.Type != protocol.TypeMessage || json.Unmarshal(q.Event.Content, &mc) != nil || mc.Agent == nil || (!mc.AsksApproval && len(mc.AsksConfirmation) == 0) {
 		return false
 	}
 	text := protocol.MessageText(mc.Parts)
