@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -264,15 +266,151 @@ func (o Obligation) composeDate(ask taskplanner.Ask, format string, raw []byte, 
 // knownDay is the day the person need not say again: the date of the guess that is on offer, or the day the person had named when the
 // plan was made. Today is never assumed.
 func (o Obligation) knownDay(ask taskplanner.Ask) string {
-	if ask.Reason == taskplanner.AskConfirm {
-		var guess string
-		if json.Unmarshal(ask.Assumed, &guess) == nil && len(guess) >= len(time.DateOnly) {
-			if _, err := time.Parse(time.DateOnly, guess[:len(time.DateOnly)]); err == nil {
-				return guess[:len(time.DateOnly)]
-			}
-		}
+	if day := guessedDay(ask); day != "" {
+		return day
 	}
 	return o.Days[ask.Field]
+}
+
+// guessedDay is the date of the guess that is on offer, as YYYY-MM-DD, or "" when none is or the guess has no date.
+func guessedDay(ask taskplanner.Ask) string {
+	if ask.Reason != taskplanner.AskConfirm {
+		return ""
+	}
+	var guess string
+	if json.Unmarshal(ask.Assumed, &guess) == nil && len(guess) >= len(time.DateOnly) {
+		if _, err := time.Parse(time.DateOnly, guess[:len(time.DateOnly)]); err == nil {
+			return guess[:len(time.DateOnly)]
+		}
+	}
+	return ""
+}
+
+// UnshownGuesses are the asks of the question whose guess the values take, whole or in part, without the words of the message showing it
+// (robotelos/robotelos#522, part 3b): a spoken answer may take such a value only when the person heard the question that asked it in
+// full. values are by field, as the engine takes them (an answer, or a correction of a kept value); at is the instant of the answer. A
+// value is judged as the engine takes it:
+//   - a date or a local date-time is composed as composeDates does; the day of the guess is never shown by words (a day kept as a half
+//     before was judged when it was kept), and the time of the guess is shown only when the words write it (taskplanner.TimeShown). A half
+//     that is kept on its own is judged as that half;
+//   - a local time is the guess when its time of day is, and shown only when the words write it;
+//   - any other value is the guess when it is equal to it as the contract takes it (typed), and shown only when the words hold it as
+//     whole words, in the same order.
+//
+// A value the engine cannot read takes nothing and is not returned: the engine refuses it. Only asks that offer a guess are judged.
+func (o Obligation) UnshownGuesses(values map[string]json.RawMessage, words string, at time.Time) []taskplanner.Ask {
+	asks := o.asked
+	if len(asks) == 0 {
+		asks = o.Asks
+	}
+	var out []taskplanner.Ask
+	for _, ask := range asks {
+		raw, ok := values[ask.Field]
+		if !ok || ask.Reason != taskplanner.AskConfirm {
+			continue
+		}
+		var guess any
+		if json.Unmarshal(ask.Assumed, &guess) != nil || guess == nil {
+			continue
+		}
+		if o.takesGuessUnshown(ask, bytes.TrimSpace(raw), words, at) {
+			out = append(out, ask)
+		}
+	}
+	return out
+}
+
+// takesGuessUnshown judges one value of UnshownGuesses.
+func (o Obligation) takesGuessUnshown(ask taskplanner.Ask, raw json.RawMessage, words string, at time.Time) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	format := o.formatOf(ask.Field)
+	clock := o.guessedClock(ask)
+	unshownClock := func(value string) bool {
+		return clock != "" && clockOf(value) == clock && !taskplanner.TimeShown(value, words)
+	}
+	switch {
+	case isDateFormat(format):
+		day := guessedDay(ask)
+		if raw[0] != '{' {
+			var s string
+			if json.Unmarshal(raw, &s) != nil {
+				return false
+			}
+			return (day != "" && writtenDay(raw) == day) || (format == "local-date-time" && unshownClock(s))
+		}
+		var spoken spokenWhen
+		if json.Unmarshal(raw, &spoken) != nil {
+			return false
+		}
+		value, _, why := o.composeDate(ask, format, raw, at)
+		if why != "" {
+			// Not a whole value: a half that is kept on its own is judged as that half.
+			p, ok := o.half(ask, raw, at)
+			if !ok {
+				return false
+			}
+			if p.Day != nil {
+				loc, _ := time.LoadLocation(o.Zone) // half resolved it in this zone
+				said, _ := p.Day.Resolve(at.In(loc))
+				return day != "" && said == day
+			}
+			return unshownClock(p.Time)
+		}
+		// The day of this answer: the one it says, or the known one it is completed with. A day kept as a half was judged when it was kept.
+		_, keptDay := o.parts[ask.Field]
+		ownDay := spoken.Day != nil || !keptDay || o.parts[ask.Field].Day == nil
+		if ownDay && day != "" && value[:len(time.DateOnly)] == day {
+			return true
+		}
+		// The time of this answer; a time kept as a half was judged when it was kept.
+		return format == "local-date-time" && spoken.Time != "" && unshownClock(value)
+	case format == "local-time":
+		var s string
+		return json.Unmarshal(raw, &s) == nil && unshownClock(s)
+	}
+	value := typed(o.Schema, ask.Field, raw)
+	if !sameJSON(value, ask.Assumed) {
+		return false
+	}
+	text := string(value)
+	var s string
+	if json.Unmarshal(value, &s) == nil {
+		text = s
+	}
+	return !wordsHold(words, text)
+}
+
+// sameJSON says that two JSON values are equal once decoded; a value that cannot be decoded is equal to nothing.
+func sameJSON(a, b json.RawMessage) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	ca, errA := json.Marshal(x)
+	cb, errB := json.Marshal(y)
+	return errA == nil && errB == nil && bytes.Equal(ca, cb)
+}
+
+// wordsHold says that the words of value stand in words as whole words, in the same order and next to each other, compared without
+// case. A value without a word is held by no words.
+func wordsHold(words, value string) bool {
+	want, have := wordsOf(value), wordsOf(words)
+	if len(want) == 0 {
+		return false
+	}
+	for i := 0; i+len(want) <= len(have); i++ {
+		if slices.Equal(have[i:i+len(want)], want) {
+			return true
+		}
+	}
+	return false
+}
+
+// wordsOf splits text into its words: runs of letters and digits, in lower case.
+func wordsOf(text string) []string {
+	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
 // take composes the dates of the answer and of the values kept before it, each from the moment it was said, and fills the input of the

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -380,6 +381,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 	var partialKeys map[string]string // the refs and keys of the guesses the question asked again after a partial answer asks (issue #522)
+	// The guesses a spoken answer takes are judged by what the person heard of the question (issue #522, part 3b); nil for a typed answer.
+	guesses := a.spokenGuessesFor(account, last)
 	switch {
 	case out.Answer && len(obligations) > 0 && open == nil:
 		// The values the person gave go to the steps that wait for them. What is still missing is asked again; a step that
@@ -388,9 +391,14 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		var recorded, refused bool
 		var more []narrator.Fact
 		var err error
-		recorded, refused, more, partialKeys, err = a.answerObligations(ctx, account, last, obligations, answers, changeTexts(changes))
+		recorded, refused, more, partialKeys, err = a.answerObligations(ctx, account, last, obligations, answers, changeTexts(changes), guesses)
 		if err != nil {
 			return protocol.AgentTurn{}, err
+		}
+		if guesses != nil && guesses.gaveUp {
+			// A closed fact: nothing of the guess and no words of the person.
+			more = append(more, narrator.Fact{ID: guessGaveUpID, Kind: narrator.KindGuessSpokenGaveUp, Data: map[string]any{}})
+			require = append(require, narrator.AssertGuessSpokenGaveUp)
 		}
 		if recorded {
 			a.waitState(ctx, "resolved")
@@ -467,9 +475,16 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		facts, openKeys = append(facts, asked...), keys
 	}
 	a.interpreted(ctx, turnOutcome(out, spokenOutcome))
+	guesses.count(ctx)
+	// A guess not taken must be asked again, and said, by the reply (issue #522, part 3b): the reply is written until it asks it, or the
+	// turn fails and is tried again.
+	mustAsk := guesses.mustAsk(partialKeys)
+	if len(mustAsk) > 0 {
+		require = append(require, narrator.AssertNeedsInput)
+	}
 	// A spoken yes that approved nothing is always told: the person must not take silence for a yes that was taken. The question asked
-	// again tells it; the turn adds a reply only for what else it carries.
-	gaveUp := spokenOutcome == spokenGaveUp
+	// again tells it; the turn adds a reply only for what else it carries. So is a guess a spoken answer did not take.
+	gaveUp := spokenOutcome == spokenGaveUp || guesses.held()
 	quiet := !gaveUp && (out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work) ||
 		(reasked && len(facts) == 1))
 	if quiet && !carry {
@@ -503,6 +518,12 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// Only the guesses the reply asks for and states, with a passage found in its text, are flagged: the voice gateway then reports what
 	// the person heard of it.
 	turn.AsksConfirmation = confirmationFor(msg, partialKeys, openKeys, openAsked)
+	for _, k := range mustAsk {
+		if !slices.Contains(turn.AsksConfirmation, k) {
+			// Fail closed: a reply that does not ask the guess again, and say it, is not posted.
+			return protocol.AgentTurn{}, errors.New("goalagent: the reply does not ask again a guess a spoken answer did not take")
+		}
+	}
 	return turn, nil
 }
 
