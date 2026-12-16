@@ -21,7 +21,7 @@ func TestAToolCallWithoutARevisionIsSettledAndNeverSendable(t *testing.T) {
 	want := steps.Invoke{
 		Key: "m1/t0", Tool: steps.ToolKindMCP,
 		Input: json.RawMessage(`{"tool":{"kind":"","server_id":"","server_version_id":"","server":"","name":"add","tool_version_id":""},` +
-			`"read_only":false,"timeout_ms":0,"agent_id":"","release_digest":"","arguments":{"a":2,"b":3},"call_id":"c1"}`),
+			`"read_only":false,"timeout_ms":0,"agent_id":"agent-1","release_digest":"sha256:r","arguments":{"a":2,"b":3},"call_id":"c1"}`),
 		Local: &steps.Settled{State: steps.StateFailed, Reason: steps.ReasonNoRevision},
 	}
 	if !reflect.DeepEqual(got, want) {

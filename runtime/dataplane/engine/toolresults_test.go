@@ -29,7 +29,7 @@ func TestToolResultsAreReadFromTheSettledToolCallsOnly(t *testing.T) {
 		"m1":    {Key: "m1", Capability: steps.CapModelStep, State: steps.StateSucceeded, Result: json.RawMessage(`{"text":"x"}`)},
 		"m1/t0": toolOp(t, "m1/t0", "c1", "echo", `{"a":1}`, `{"text":"pong"}`, steps.StateSucceeded),
 		"m1/t1": toolOp(t, "m1/t1", "c2", "add", `{"b":2}`, `{"is_error":true,"text":"bad"}`, steps.StateSucceeded),
-		"m1/t2": sent(toolOp(t, "m1/t2", "c3", "late", `{}`, `{"text":"x"}`, steps.StateFailed)),
+		"m1/t2": sent(toolOp(t, "m1/t2", "c3", "late", `{}`, ``, steps.StateFailed)),
 	}}
 	after := []settled{{OpKey: "m1"}, {OpKey: "m1/t0"}, {OpKey: "m1/t1"}, {OpKey: "m1/t2"}, {OpKey: "gone"}}
 
@@ -111,7 +111,7 @@ func TestAToolCallThatWasNeverSentIsGivenToTheModelAsARefusedError(t *testing.T)
 		"m1/t0": refusedOp(t, "m1/t0", "c1", "drop", `{"x":1}`),
 		"m1/t1": sent(toolOp(t, "m1/t1", "c2", "add", `{}`, `{"text":"5"}`, steps.StateSucceeded)),
 		// Failed after it was sent: the model is not told, as before.
-		"m1/t2": sent(toolOp(t, "m1/t2", "c3", "late", `{}`, `{"text":"x"}`, steps.StateFailed)),
+		"m1/t2": sent(toolOp(t, "m1/t2", "c3", "late", `{}`, ``, steps.StateFailed)),
 		// Failed and never sent, but without a stored result: nothing was recorded to tell.
 		"m1/t3": toolOp(t, "m1/t3", "c4", "none", `{}`, ``, steps.StateFailed),
 	}}
@@ -163,7 +163,7 @@ func TestRefusedAndSucceededToolResultsShareOneNumericOrder(t *testing.T) {
 func TestTheDigestChainOfAModelStepIncludesTheCallsThatWereNeverSent(t *testing.T) {
 	refused := refusedOp(t, "m1/t0", "c1", "drop", `{}`)
 	refused.ResultDigest = "sha256:refused"
-	late := sent(toolOp(t, "m1/t1", "c2", "late", `{}`, `{"text":"x"}`, steps.StateFailed))
+	late := sent(toolOp(t, "m1/t1", "c2", "late", `{}`, ``, steps.StateFailed))
 	late.ResultDigest = "sha256:late"
 	unsettled := toolOp(t, "m1/t2", "c3", "none", `{}`, ``, steps.StateFailed)
 	ok := sent(toolOp(t, "m1/t3", "c4", "add", `{}`, `{"text":"5"}`, steps.StateSucceeded))

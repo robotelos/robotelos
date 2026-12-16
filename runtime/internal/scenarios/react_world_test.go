@@ -52,6 +52,8 @@ func (w *world) reactEngine(owner string, hooks engine.Hooks, sm engine.StepMode
 			"restaurant.reserve":    w.rest,
 		},
 	}
+	// Every release is active unless a scenario says otherwise; without a checker no tool call is sent.
+	cfg.Releases, cfg.Environment = &releaseSwitch{}, "test"
 	for _, c := range configure {
 		c(&cfg)
 	}
@@ -158,8 +160,36 @@ type mcpWorld struct {
 
 const mcpServerID = "srv-1"
 
+// noApproval is the send flag of a tool that needs no approval; a tool that does not say needs one.
+var noApproval = false
+
+// releaseSwitch is a release checker that a scenario can turn off or make fail. It records what it was asked.
+type releaseSwitch struct {
+	mu       sync.Mutex
+	inactive bool
+	failWith error
+	asked    []string
+}
+
+// ReleaseActive implements engine.ReleaseChecker.
+func (r *releaseSwitch) ReleaseActive(_ context.Context, account, agent, environment, release string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked = append(r.asked, account+"|"+agent+"|"+environment+"|"+release)
+	if r.failWith != nil {
+		return false, r.failWith
+	}
+	return !r.inactive, nil
+}
+
+func (r *releaseSwitch) set(inactive bool, failWith error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inactive, r.failWith = inactive, failWith
+}
+
 // echoTool is the tool of the mock server as the release links it.
-var echoTool = react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "echo", ToolVersionID: "t1", TimeoutMS: 5000, ReadOnly: true}
+var echoTool = react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "echo", ToolVersionID: "t1", TimeoutMS: 5000, ReadOnly: true, NeedsApproval: &noApproval}
 
 func (w *world) mcpMock() mcpWorld {
 	w.t.Helper()
