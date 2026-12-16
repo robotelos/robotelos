@@ -98,6 +98,9 @@ type mixer struct {
 	stop     context.CancelFunc
 	running  sync.WaitGroup
 	people   [2]*Endpoint
+	// join puts an assistant on a voice transport, nil for a raw probe. It gets the socket of the assistant and the
+	// address of the mixer.
+	join func(ctx context.Context, conn socket, peer netip.AddrPort) (AudioTransport, error)
 
 	mu        sync.Mutex
 	conns     []socket
@@ -167,6 +170,13 @@ func (m *mixer) addLeg(ctx context.Context, index, tone, streams int) (*Endpoint
 	m.legs[index] = l
 	m.mu.Unlock()
 	m.running.Go(func() { m.read(l) })
+	if index == legX && m.join != nil {
+		transport, err := m.join(ctx, receive[0].(socket), peer)
+		if err != nil {
+			return nil, err
+		}
+		return StartTransport(ctx, transport, tone), nil
+	}
 	return Start(ctx, receive[0], peer, tone, uint32(index+1), receive...), nil
 }
 

@@ -7,12 +7,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/robotelos/robotelos/voice/rtp"
 )
 
 // The names of the cases, as the table of wrong mixers states them.
@@ -50,6 +53,34 @@ func TestACaseWorksOnRealSockets(t *testing.T) {
 	t.Run("a wrong mixer fails", func(t *testing.T) {
 		wantFailure(t, run(t, hearsOnePerson))
 	})
+}
+
+// TestTheNativeTransportWorksOnRealSockets puts the transport of the product in the place of the assistant, unchanged.
+// The people stay raw probes. It is not parallel for the same reason.
+func TestTheNativeTransportWorksOnRealSockets(t *testing.T) {
+	for _, c := range cases {
+		if c.name != hearsBoth && c.name != bothHear {
+			continue
+		}
+		t.Run(c.name, func(t *testing.T) {
+			m, err := newMixer(t.Context(), listenLoopback, wrongness{}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.close()
+			m.join = func(ctx context.Context, conn socket, peer netip.AddrPort) (AudioTransport, error) {
+				transport, err := rtp.New(conn.(*net.UDPConn), peer)
+				if err != nil {
+					return nil, err
+				}
+				err = transport.Join(ctx)
+				return transport, err
+			}
+			if err := runCase(t.Context(), m, c, t.Logf); err != nil {
+				t.Error(err)
+			}
+		})
+	}
 }
 
 // TestAListenerWorksOnARealSocket is not parallel for the same reason.
