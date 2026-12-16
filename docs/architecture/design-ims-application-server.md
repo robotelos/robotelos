@@ -192,7 +192,7 @@ The second pull request keeps one server in the lab. Before an operator pilot, t
 
 ## 6. Not in this slice
 
-- **Charging header.** The AS passes `P-Charging-Vector` on unchanged, which differs from 5.7.4. A correct value needs the identifiers of a real operator. Answers also need the value from the request, which the AS would have to carry in its own `Via` entry or store. Needed before an operator pilot.
+- **Charging header.** The AS passes `P-Charging-Vector` on unchanged, which differs from 5.7.4. The rule is built and tested with synthetic identifiers before Gate B (robotelos/robotelos#616). Real values come from the operator. Answers also need the value from the request, which the AS would have to carry in its own `Via` entry or store. The real values are needed before an operator pilot.
 - TCP and TLS to the core. Large messages over UDP can be split or lost; the lab core sends over UDP regardless of size.
 - A lab test of status requests. The AS answers them (section 4), but the lab core sends them only to the servers on its dispatcher list, and that list is empty.
 - The third-party REGISTER that a core can send to an AS. The filter rules of the lab match only call setups (INVITE), so it does not come. The AS would answer it with 500.

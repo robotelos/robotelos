@@ -84,7 +84,7 @@ A purpose that binds us and is not met is a deviation (below).
 
 ### Known deviations of the product
 
-Found on 2026-12-16 by comparing the code with the text of the standards. The tests still have to show each one.
+Found on 2026-12-16 by comparing the code with the text of the standards. The tests still have to show each one. The list is not complete: robotelos/robotelos#620 checks every purpose and adds what is missing.
 
 | Rule | What the AS does | Tracked in |
 | --- | --- | --- |
@@ -92,9 +92,14 @@ Found on 2026-12-16 by comparing the code with the text of the standards. The te
 | RFC 3261 16.3 item 5: answer 420 to an unknown `Proxy-Require` (MUST), `SIP_CC_PR_MP_RQ_V_003` | passes the request on | robotelos/robotelos#621 |
 | RFC 3261 18.2.1: add `received` to the top `Via` when its host is a name or another address than the sender (MUST) | does not add it | robotelos/robotelos#621 |
 | RFC 3261 16.3 item 1: answer a malformed request with an error; leave other malformed headers alone | drops it without an answer, on purpose: a second reader could understand it differently | decision needed in robotelos/robotelos#620 |
-| RFC 3261 16.5 and 16.6: forward by the request address when there is no `Route`, and to a strict router (MUST), for example `SIP_CC_PR_MP_RQ_V_007`, `_015` and `_017` | answers 500, on purpose: it sends only to the core that asked (decision D4) | decision needed in robotelos/robotelos#620 |
+| RFC 3261 16.5 and 16.6: forward by the request address when there is no `Route`, and to a strict router (MUST), for example `SIP_CC_PR_MP_RQ_V_007`, `_015` and `_017` | answers 500, and drops an ACK without an answer, on purpose: it sends only to the core that asked (decision D4) | decision needed in robotelos/robotelos#620 |
+| RFC 3261 16.11: forward a response to the location in the next `Via` (MUST), `SIP_CC_PR_MP_RS_V_001` | sends it to the configured address of the core server that sent the response (decision D4) | decision needed in robotelos/robotelos#620 |
+| RFC 3261 16.4 and 16.6 item 2: remove our own `maddr` and parameters that are not allowed from the request address (MUST), `SIP_CC_PR_MP_RQ_V_004`, `_019`, `_034`, `_052` and `SIP_CC_PR_MP_RQ_I_001` to `_004` | passes the address on unchanged if the routes are right, otherwise as in the row on 16.5 | decision needed in robotelos/robotelos#620 |
+| RFC 3261 16.5: answer 404 for a resource of this proxy that does not exist (MUST), `SIP_CC_PR_MP_RQ_V_009`, `_039`, `_057` | answers 500 | decision needed in robotelos/robotelos#620 |
+| RFC 3261 7.1: the SIP version is not case-sensitive, `SIP_MG_PR_I_001` | drops `sip/2.0` without an answer, on purpose | decision needed in robotelos/robotelos#620 |
+| RFC 3261 11.2: the 200 to OPTIONS names `Allow`, `Accept`, `Accept-Encoding`, `Accept-Language` and `Supported`, and has a body (recommended), `SIP_QC_PR_V_006` to `_008` | sends none of them | decision needed in robotelos/robotelos#620 |
 | TS 102 027-1 tables A.92 and A.105: a proxy supports HTTP authentication and TLS (M) | neither. In an IMS network the core authenticates the subscriber. | TLS: robotelos/robotelos#612. Authentication: decision needed in robotelos/robotelos#620 |
-| RFC 3261 18: every SIP element implements UDP and TCP (MUST) | UDP only (decision D4) | robotelos/robotelos#612 |
+| RFC 3261 18: every SIP element implements UDP and TCP (MUST) | UDP only (decision D4) | TLS: robotelos/robotelos#612. Plain TCP: decision needed in robotelos/robotelos#620 |
 
 The first three are built and tested before Gate B. The others stay visible and block the full profile.
 
@@ -133,13 +138,13 @@ The catalog is data in the repository with its own version number. Each case has
 | Outcome of a case | Meaning | In a gate |
 | --- | --- | --- |
 | pass | observed as required | counts |
-| fail | observed differently | never passes |
+| fail | observed differently | never passes. Only exception: exactly a listed deviation in a restricted verdict (section 4) |
 | open | ran, but the result cannot be explained yet | never passes |
 | missing | no evidence | never passes if mandatory |
 | blocked | could not run, with the reason | never passes if mandatory |
 | not applicable | the catalog says why | left out |
 
-A failed or open case counts against the verdict even if it is only recommended. Two different results for one case count as failed. The test cannot declare a case as not applicable. Only the catalog can. A case whose source nobody has read yet (`unverified`) keeps the profile from passing.
+Apart from that exception, a failed or open case counts against the verdict even if it is only recommended. Two different results for one case count as failed. The test cannot declare a case as not applicable. Only the catalog can. A case whose source nobody has read yet (`unverified`) keeps the profile from passing.
 
 ### Evidence (robotelos/robotelos#545, robotelos/robotelos#546, robotelos/robotelos#587)
 
@@ -168,7 +173,7 @@ A simulated core proves nothing about filter rules, about what a core does when 
 | A+: standalone protocol, restricted profile | robotelos/robotelos#621 and robotelos/robotelos#623, in parallel with A |
 | B: one real IMS core | robotelos/robotelos#610: A, A+, robotelos/robotelos#622, and the real-core, fault, speed, limit and drain issues |
 | C: two independent cores | robotelos/robotelos#543. If no second core can be qualified, the gate is blocked, not passed. |
-| Operator pilot | robotelos/robotelos#611 to robotelos/robotelos#616. Full profiles, real identifiers, protected signaling and audio. |
+| Operator pilot | robotelos/robotelos#611 to robotelos/robotelos#616. Full profiles, real identifiers, protected signaling and audio. The first part of #616 comes before Gate B. |
 
 Some issues name each other as a condition. This order resolves that:
 
