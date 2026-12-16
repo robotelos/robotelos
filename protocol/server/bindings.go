@@ -210,6 +210,7 @@ func (s *Server) acknowledge(ctx context.Context, spec AgentSpec, t *store.Turn,
 		return
 	}
 	if err := s.store.Update(store.AsSystem(ctx), t.ConversationID, func(tx store.Tx) error {
+		// An acknowledgement says what was taken and asks nothing: the keys of guesses to confirm (AsksConfirmation) are dropped.
 		_, cerr := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{Parts: turn.Parts}, cause)
 		return cerr
 	}); err != nil {

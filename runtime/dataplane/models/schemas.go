@@ -66,6 +66,14 @@ func messageSchema(kinds []string) map[string]any {
 					"fact": map[string]any{"type": "string"},
 				},
 			}},
+			// One per guessed value the text states (an ask entry with a ref): the ref and the passage of the text that states it.
+			"confirms": map[string]any{"type": "array", "items": map[string]any{
+				"type": "object", "required": []string{"ref", "quote"},
+				"properties": map[string]any{
+					"ref":   map[string]any{"type": "string"},
+					"quote": map[string]any{"type": "string"},
+				},
+			}},
 		},
 	}
 }

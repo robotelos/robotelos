@@ -70,7 +70,13 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 			return fmt.Errorf("engine: open the question of %s: %w", step, err)
 		}
 	}
-	in, err := planlessReportInput(st, reportOpenInput, narratorFact("plan.needs_input", said))
+	// The guesses the first round asks to confirm get a ref in what is said, and their keys go beside the facts (confirmkey.go). said
+	// lists the first round's asks in the order of firstRoundAsks.
+	confirm := guessRefs{}
+	if entries, ok := said["ask"].([]map[string]any); ok {
+		confirm.mark(entries, firstRoundAsks(asks), func(a taskplanner.Ask) string { return taskWaitID(st.ID, a.Step) }, nil)
+	}
+	in, err := reportInputAsking(st, reportOpenInput, narratorFact("plan.needs_input", said), confirm)
 	if err != nil {
 		return err
 	}

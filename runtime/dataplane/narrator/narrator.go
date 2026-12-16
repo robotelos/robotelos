@@ -410,10 +410,24 @@ type Assertion struct {
 	Fact string `json:"fact"`
 }
 
+// Confirm is the model's report that its text states one guessed value it asks the person to confirm (issue #522): the ref the fact
+// gave the value, and the passage of the text that states it. Decode keeps one only when the passage is in the text word for word. That
+// proves the passage is in the message, not that it means the value.
+type Confirm struct {
+	Ref   string `json:"ref"`
+	Quote string `json:"quote"`
+}
+
+// MaxConfirms bounds the confirms a message is read with; more are dropped.
+const MaxConfirms = 16
+
 // Message is a verified message, ready to post.
 type Message struct {
 	Text    string
 	Asserts []Assertion
+	// Confirms are the guessed values the text states, each with a non-blank passage found in Text. Which ref means which value is the
+	// caller's to know.
+	Confirms []Confirm
 	// Prompt and Attempts are for the call record.
 	Prompt   string
 	Attempts int
@@ -511,8 +525,9 @@ func missing(msg Message, require []string) error {
 // Decode parses a model answer strictly and verifies it against the facts.
 func Decode(raw []byte, facts []Fact) (Message, error) {
 	var out struct {
-		Text    string      `json:"text"`
-		Asserts []Assertion `json:"asserts"`
+		Text     string      `json:"text"`
+		Asserts  []Assertion `json:"asserts"`
+		Confirms []Confirm   `json:"confirms"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -556,7 +571,33 @@ func Decode(raw []byte, facts []Fact) (Message, error) {
 			return Message{}, fmt.Errorf("%w: assert %s needs a fact of kind %s, but %s is %s", ErrRejected, a.Kind, strings.Join(want, " or "), f.ID, f.Kind)
 		}
 	}
-	return Message{Text: text, Asserts: out.Asserts}, nil
+	return Message{Text: text, Asserts: out.Asserts, Confirms: quoted(text, out.Confirms)}, nil
+}
+
+// quoted keeps the confirms with a ref and a non-blank passage that is in text word for word. A confirm that fails is dropped, never the
+// message: what the text asks is told all the same, and only its flag is lost.
+func quoted(text string, confirms []Confirm) []Confirm {
+	var out []Confirm
+	for _, c := range confirms {
+		if len(out) == MaxConfirms {
+			break
+		}
+		if c.Ref != "" && strings.TrimSpace(c.Quote) != "" && strings.Contains(text, c.Quote) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// QuotedRefs are the refs of the confirms, each once, in the order the model gave them.
+func (m Message) QuotedRefs() []string {
+	var out []string
+	for _, c := range m.Confirms {
+		if !slices.Contains(out, c.Ref) {
+			out = append(out, c.Ref)
+		}
+	}
+	return out
 }
 
 // Clean removes control characters and collapses whitespace: the model's words are

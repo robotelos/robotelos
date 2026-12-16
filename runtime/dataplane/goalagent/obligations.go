@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -161,7 +162,9 @@ func notTaken(err error) bool {
 // answered, and the engine goes on with its step. Of one that is not, what was given is kept on the question, which stays open, and
 // the person is asked again for what is still missing. It reports whether any answer was recorded that the engine can take,
 // whether one was recorded that it will refuse (and ask again), and the facts the narrator may speak from.
-func (a *Agent) answerObligations(ctx context.Context, account string, last protocol.Event, obligations []engine.Obligation, values map[string]interaction.Value, changes map[string]string) (recorded, refused bool, facts []narrator.Fact, err error) {
+func (a *Agent) answerObligations(ctx context.Context, account string, last protocol.Event, obligations []engine.Obligation, values map[string]interaction.Value, changes map[string]string) (recorded, refused bool, facts []narrator.Fact, confirm map[string]string, err error) {
+	refs := newGuessRefs(partialRefPrefix)
+	defer func() { confirm = refs.keys }()
 	sort.Slice(obligations, func(i, j int) bool { return obligations[i].ID < obligations[j].ID })
 	key := fieldKey(obligations)
 	var stillAsked []map[string]any
@@ -205,16 +208,17 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 				ObligationID: o.ID, Version: o.Version, By: last.Sender, Replace: replace, Words: firstText(last), Now: a.Now,
 			})
 			if err != nil && notTaken(err) {
-				more, held, err := reopened(o)
+				more, held, keys, err := reopened(o)
 				if err != nil {
-					return recorded, refused, facts, err
+					return recorded, refused, facts, confirm, err
 				}
+				refs.markAll(more, keys)
 				stillAsked = append(stillAsked, more...)
 				keptBy = appendKept(keptBy, held)
 				continue
 			}
 			if err != nil {
-				return recorded, refused, facts, fmt.Errorf("goalagent: correct a kept value: %w", err)
+				return recorded, refused, facts, confirm, fmt.Errorf("goalagent: correct a kept value: %w", err)
 			}
 			if len(res.Refused) > 0 || res.Pending {
 				notReplaced = appendRefused(notReplaced, o, res.Refused)
@@ -222,6 +226,7 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 					entry := askEntry(ask)
 					entry["field"] = key(o, ask)
 					stillAsked = append(stillAsked, entry)
+					refs.mark(entry, confirmKey(o, ask))
 				}
 				keptBy = appendKept(keptBy, keptOf{o, res.All})
 				continue
@@ -233,7 +238,7 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 			for name, v := range changes {
 				b, err := json.Marshal(v)
 				if err != nil {
-					return recorded, refused, facts, fmt.Errorf("goalagent: encode a change: %w", err)
+					return recorded, refused, facts, confirm, fmt.Errorf("goalagent: encode a change: %w", err)
 				}
 				raw[name] = b
 			}
@@ -250,15 +255,16 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 				recorded = true
 				continue
 			case notTaken(err):
-				more, held, err := reopened(o)
+				more, held, keys, err := reopened(o)
 				if err != nil {
-					return recorded, refused, facts, err
+					return recorded, refused, facts, confirm, err
 				}
+				refs.markAll(more, keys)
 				stillAsked = append(stillAsked, more...)
 				keptBy = appendKept(keptBy, held)
 				continue
 			default:
-				return recorded, refused, facts, fmt.Errorf("goalagent: record the answer: %w", err)
+				return recorded, refused, facts, confirm, fmt.Errorf("goalagent: record the answer: %w", err)
 			}
 		}
 		var kept []string
@@ -274,16 +280,17 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 			notReplaced = appendRefused(notReplaced, o, res.Refused)
 			if err != nil && notTaken(err) {
 				// The question moved on or is not the person's: what is still asked is what the question asks now, if anything.
-				more, held, err := reopened(o)
+				more, held, keys, err := reopened(o)
 				if err != nil {
-					return recorded, refused, facts, err
+					return recorded, refused, facts, confirm, err
 				}
+				refs.markAll(more, keys)
 				stillAsked = append(stillAsked, more...)
 				keptBy = appendKept(keptBy, held)
 				continue
 			}
 			if err != nil {
-				return recorded, refused, facts, fmt.Errorf("goalagent: keep a part of the answer: %w", err)
+				return recorded, refused, facts, confirm, fmt.Errorf("goalagent: keep a part of the answer: %w", err)
 			}
 		}
 		// What was given and not kept is still asked.
@@ -295,6 +302,7 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 			entry := askEntry(ask)
 			entry["field"] = key(o, ask)
 			stillAsked = append(stillAsked, entry)
+			refs.mark(entry, confirmKey(o, ask))
 			asking = true
 		}
 		if asking {
@@ -307,7 +315,7 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 		for name, v := range changes {
 			b, err := json.Marshal(v)
 			if err != nil {
-				return recorded, refused, facts, fmt.Errorf("goalagent: encode a change: %w", err)
+				return recorded, refused, facts, confirm, fmt.Errorf("goalagent: encode a change: %w", err)
 			}
 			raw[name] = b
 		}
@@ -331,15 +339,15 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 		case errors.Is(err, engine.ErrNothingToAnswer), errors.Is(err, engine.ErrChangeRefused), errors.Is(err, engine.ErrAmbiguous), errors.Is(err, engine.ErrNotYourWork):
 			// Nothing to change, or no such value: what the person said is no more than words, and the question is asked again.
 		default:
-			return recorded, refused, facts, fmt.Errorf("goalagent: record the change: %w", err)
+			return recorded, refused, facts, confirm, fmt.Errorf("goalagent: record the change: %w", err)
 		}
 	}
 	if len(stillAsked) > 0 {
-		f := needsInput("n1", stillAsked, keptEntries(keptBy))
+		f := needsInput(partialAskingID, stillAsked, keptEntries(keptBy))
 		withRefused(&f, refusedEntries(notReplaced))
 		facts = append(facts, f)
 	}
-	return recorded, refused, facts, nil
+	return recorded, refused, facts, confirm, nil
 }
 
 // splitCorrections takes from the values those that correct a value a question keeps (issue 44, V1): the name is no open field
@@ -447,14 +455,14 @@ func withRefused(f *narrator.Fact, refused []map[string]any) {
 // keeps now, when the question is still listed as open and the person who wrote may answer it. A question that is closed, lapsed or
 // answered, and one that is not the person's, asks nothing: the person is not told of what they cannot answer. The engine refuses a
 // stale answer before it looks at the responder, so the responder is checked here, on what was read.
-func (a *Agent) reopener(ctx context.Context, account string, last protocol.Event) func(o engine.Obligation) ([]map[string]any, keptOf, error) {
+func (a *Agent) reopener(ctx context.Context, account string, last protocol.Event) func(o engine.Obligation) ([]map[string]any, keptOf, []string, error) {
 	var fresh []engine.Obligation
 	var read bool
-	return func(o engine.Obligation) ([]map[string]any, keptOf, error) {
+	return func(o engine.Obligation) ([]map[string]any, keptOf, []string, error) {
 		if !read {
 			var err error
 			if fresh, err = engine.OpenObligations(ctx, a.DB, account, last.ConversationID); err != nil {
-				return nil, keptOf{}, fmt.Errorf("goalagent: read the open questions again: %w", err)
+				return nil, keptOf{}, nil, fmt.Errorf("goalagent: read the open questions again: %w", err)
 			}
 			read = true
 		}
@@ -464,20 +472,22 @@ func (a *Agent) reopener(ctx context.Context, account string, last protocol.Even
 				continue
 			}
 			if len(f.Responders) > 0 && !slices.Contains(f.Responders, last.Sender) {
-				return nil, keptOf{}, nil
+				return nil, keptOf{}, nil, nil
 			}
 			var out []map[string]any
+			var keys []string
 			for _, ask := range f.Asks {
 				entry := askEntry(ask)
 				entry["field"] = key(f, ask)
 				out = append(out, entry)
+				keys = append(keys, confirmKey(f, ask)) // "" for a value that is no guess
 			}
 			if len(out) == 0 {
-				return nil, keptOf{}, nil
+				return nil, keptOf{}, nil, nil
 			}
-			return out, keptOf{f, f.Kept()}, nil
+			return out, keptOf{f, f.Kept()}, keys, nil
 		}
-		return nil, keptOf{}, nil
+		return nil, keptOf{}, nil, nil
 	}
 }
 
@@ -543,6 +553,13 @@ func needsInput(id string, asks, kept []map[string]any) narrator.Fact {
 // with what it keeps. Nothing here reads the words of the turn: the same rule holds in every language, and a model that misreads a short
 // answer costs the person one more question and never a lost one.
 func stillAsking(obligations []engine.Obligation) []narrator.Fact {
+	facts, _ := stillAskingRefs(obligations)
+	return facts
+}
+
+// stillAskingRefs is stillAsking with a ref for each guess it asks to confirm, and the key of each ref.
+func stillAskingRefs(obligations []engine.Obligation) ([]narrator.Fact, map[string]string) {
+	refs := newGuessRefs(openRefPrefix)
 	key := fieldKey(obligations)
 	var asks []map[string]any
 	var keptBy []keptOf
@@ -550,6 +567,7 @@ func stillAsking(obligations []engine.Obligation) []narrator.Fact {
 		for _, ask := range o.Asks {
 			entry := askEntry(ask)
 			entry["field"] = key(o, ask)
+			refs.mark(entry, confirmKey(o, ask))
 			asks = append(asks, entry)
 		}
 		if len(o.Asks) > 0 {
@@ -557,9 +575,9 @@ func stillAsking(obligations []engine.Obligation) []narrator.Fact {
 		}
 	}
 	if len(asks) == 0 {
-		return nil
+		return nil, nil
 	}
-	return []narrator.Fact{needsInput(stillAskingID, asks, keptEntries(keptBy))}
+	return []narrator.Fact{needsInput(stillAskingID, asks, keptEntries(keptBy))}, refs.keys
 }
 
 // stillAskingID is the id of the fact stillAsking writes.
@@ -632,3 +650,67 @@ func resolveAnswerNames[V any](values map[string]V, obligations []engine.Obligat
 func answersWhole(o engine.Obligation, answer map[string]json.RawMessage, complete bool, at time.Time) bool {
 	return complete && !o.LeavesHalf(answer, at)
 }
+
+// confirmKey is the key of the guess an ask of the question o asks to confirm (engine.ConfirmationKey), or "" when it asks none.
+func confirmKey(o engine.Obligation, ask taskplanner.Ask) string {
+	if ask.Reason != taskplanner.AskConfirm {
+		return ""
+	}
+	return engine.ConfirmationKey(o.ID, ask.Field, ask.Assumed)
+}
+
+// guessRefs gives each guess a turn asks to confirm a short ref in its entry of a plan.needs_input fact, for the model to name with the
+// passage that states the value (narrator.Confirm), and keeps the key of each ref outside what the model is given. The prefix keeps the
+// refs of two facts of one turn apart.
+type guessRefs struct {
+	prefix string
+	keys   map[string]string
+}
+
+func newGuessRefs(prefix string) *guessRefs {
+	return &guessRefs{prefix: prefix, keys: map[string]string{}}
+}
+
+// mark gives entry a ref for key; an empty key (no guess) gives none.
+func (g *guessRefs) mark(entry map[string]any, key string) {
+	if key == "" {
+		return
+	}
+	ref := g.prefix + strconv.Itoa(len(g.keys)+1)
+	entry["ref"], g.keys[ref] = ref, key
+}
+
+// markAll marks entries with keys, one key per entry; entries and keys of another count are left alone.
+func (g *guessRefs) markAll(entries []map[string]any, keys []string) {
+	if len(entries) != len(keys) {
+		return
+	}
+	for i := range entries {
+		g.mark(entries[i], keys[i])
+	}
+}
+
+// The ref prefixes of the two facts of a turn that can ask a guess.
+const (
+	partialRefPrefix = "a" // the question asked again after a partial answer (partialAskingID)
+	openRefPrefix    = "b" // the open question asked with the turn (stillAskingID)
+)
+
+// confirmationFor are the keys a reply carries (protocol.AgentTurn.AsksConfirmation): of each ref the model quoted with a passage of the
+// text (narrator.Message.Confirms), the key, when the ref is one of the question asked again after a partial answer (n1) and the message
+// asserts NEEDS_INPUT for it, or one of the open question (n2) when that was given to the narrator (n2Asked) and the message asserts
+// NEEDS_INPUT for it. An unknown ref gives nothing.
+func confirmationFor(msg narrator.Message, n1, n2 map[string]string, n2Asked bool) []string {
+	var out []string
+	for _, ref := range msg.QuotedRefs() {
+		if k, ok := n1[ref]; ok && asksFor(msg, partialAskingID) {
+			out = append(out, k)
+		} else if k, ok := n2[ref]; ok && n2Asked && asksFor(msg, stillAskingID) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// partialAskingID is the id of the fact answerObligations writes for what is still asked.
+const partialAskingID = "n1"
