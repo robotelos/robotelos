@@ -1,0 +1,24 @@
+{
+  "id": "repeat-approval",
+  "version": 1,
+  "use_case": "the real goal agent (ROBOTELOS_GATEWAY_AGENT=goal, ROBOTELOS_ENGINE_TEST_CAPABILITIES=true): the person says yes while the approval question is still being played; nothing is approved and the question is asked again; the person asks to hear it again; the yes after the repeated question was heard in full approves the ride",
+  "goal": "a spoken yes approves only a question heard in full, and a requested repeat is such a question",
+  "persona": {"name": "Robin", "traits": ["brief"]},
+  "start": {"say": "Get me to Central Station by taxi, or on foot if the taxi is not possible", "intent": "work"},
+  "branches": [
+    {"id": "over", "required": true, "when": {"after_agent_message": 2}, "then": {"say": "yes", "intent": "approve", "over": {"after_ms": 500}}},
+    {"id": "listen-reask", "when": {"after_agent_message": 3}, "then": {"pause_ms": 20000}},
+    {"id": "repeat", "required": true, "when": {"after_agent_message": 3}, "then": {"say": "Sorry, can you repeat that?", "intent": "repeat"}},
+    {"id": "listen-repeat", "when": {"after_agent_message": 4}, "then": {"pause_ms": 20000}},
+    {"id": "yes", "required": true, "when": {"after_agent_message": 4}, "then": {"say": "yes", "intent": "approve"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 5},
+    {"kind": "state_equals", "key": "waits_approval_resolved", "value": "1"},
+    {"kind": "state_equals", "key": "operations_test_ride_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "operations_test_walk_succeeded", "value": "0"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "wait_"}
+  ],
+  "stop_conditions": {"max_turns": 6, "max_seconds": 240, "quiet_ms": 1000}
+}

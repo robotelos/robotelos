@@ -31,7 +31,7 @@ if [ "${CHAIN_PROFILE:-verbatim}" = local ]; then
 else
   LISTEN=0.0.0.0:8092 /out/voice-fakeinference &
   LIVEKIT_URL=ws://robotelos-chain-lk:7880 ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL=http://127.0.0.1:8092/v1 ROBOTELOS_VOICE_LISTEN=0.0.0.0:8090 \
-    ROBOTELOS_VOICE_GATEWAY_TOKEN=gw-token ROBOTELOS_ALLOWED_URLS=ws://robotelos-chain:8788/v1/ws ROBOTELOS_VOICE_QUIET_MS=700 /out/voice-gateway &
+    ROBOTELOS_VOICE_GATEWAY_TOKEN=gw-token ROBOTELOS_ALLOWED_URLS="ws://robotelos-chain:8788/v1/ws${ROBOTELOS_EXTRA_URL:+,$ROBOTELOS_EXTRA_URL}" ROBOTELOS_VOICE_QUIET_MS=700 /out/voice-gateway &
   ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL=http://127.0.0.1:8092/v1 CALLER_SCRIPT_URL=http://127.0.0.1:8092/_script \
     GATEWAY_URL=http://127.0.0.1:8090 GATEWAY_TOKEN=gw-token CALLER_TOKEN=caller-token LISTEN=0.0.0.0:8091 /out/voice-caller &
   # For the barge-in specs, two more gateway and caller pairs that share the fake inference and a second mock server whose

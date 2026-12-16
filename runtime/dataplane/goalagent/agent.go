@@ -191,6 +191,10 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		if act.Kind == interaction.ActRequestWork || act.Kind == interaction.ActAnswerInput || act.Kind == interaction.ActAmendWork || act.Kind == interaction.ActSuspendWork || act.Kind == interaction.ActResumeWork {
 			continue
 		}
+		if act.Kind == interaction.ActRepeatQuestion {
+			// The repeat is posted on its own, marked (below); the act as a fact would invite an unmarked copy of the question.
+			continue
+		}
 		if act.Kind == interaction.ActApprove || act.Kind == interaction.ActReject {
 			// A yes or a no is carried out below when something waits for it; where nothing does it
 			// is no more than an acknowledgement.
@@ -312,7 +316,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		case check.reask != "":
 			unheard, reasked, spokenOutcome = true, true, spokenUnheard
 			if !check.posted {
-				if err := a.askAgain(ctx, account, last, prior, *approval, check.reask); err != nil {
+				if err := a.askAgain(ctx, account, last, prior, *approval, check.reask, narrator.KindApprovalAskedAgain); err != nil {
 					return protocol.AgentTurn{}, err
 				}
 			}
@@ -321,6 +325,27 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			// A closed fact: nothing of the approval and no words of the person.
 			facts = append(facts, narrator.Fact{ID: gaveUpID, Kind: narrator.KindSpokenYesGaveUp, Data: map[string]any{}})
 			require = []string{narrator.AssertSpokenYesGaveUp}
+		}
+	}
+	// A request to hear the open question again (robotelos/robotelos#522): the question is repeated, marked, as a message of its own, or
+	// the person is asked which question they mean. The open questions the repeat (or the question which) covers are not asked again with
+	// the reply; every other open question is, as for any turn.
+	repeated := false
+	openLeft := obligations // the open questions this turn may still ask
+	if out.Repeat {
+		which, posted, covered, err := a.repeatQuestion(ctx, account, last, prior, allApprovals, obligations, out.Answer)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		if which != nil {
+			facts = append(facts, *which)
+		}
+		repeated = posted
+		openLeft = slices.DeleteFunc(slices.Clone(obligations), func(o engine.Obligation) bool { return covered[o.ID] })
+		if !posted && which == nil && len(obligations) == 0 {
+			// Nothing of the sender's to repeat (another member's question): as for another member's yes, no more than an acknowledgement.
+			// Its id is not of the form of an act's (a1 to a8).
+			facts = append(facts, narrator.Fact{ID: repeatAckID, Kind: narrator.KindUserAct, Data: map[string]any{"kind": interaction.ActAcknowledgement}})
 		}
 	}
 	if (out.Approve || out.Reject) && approval != nil && !unheard {
@@ -382,7 +407,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	var partialKeys map[string]string // the refs and keys of the guesses the question asked again after a partial answer asks (issue #522)
 	// The guesses a spoken answer takes are judged by what the person heard of the question (issue #522, part 3b); nil for a typed answer.
-	guesses := a.spokenGuessesFor(account, last)
+	// An answer that comes with a request to repeat the question takes no guess its words do not show, typed or spoken.
+	guesses := a.spokenGuessesFor(account, last, out.Repeat)
 	switch {
 	case out.Answer && len(obligations) > 0 && open == nil:
 		// The values the person gave go to the steps that wait for them. What is still missing is asked again; a step that
@@ -460,15 +486,15 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	// A turn that is none of those leaves the question open, and the person hears it again with the reply.
 	var openKeys map[string]string // the refs and keys of the guesses the open question asks, when the turn asks it (issue #522)
-	asking := len(obligations) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume
+	asking := len(openLeft) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume
 	if asking {
-		asked, keys := stillAskingRefs(obligations)
+		asked, keys := stillAskingRefs(openLeft)
 		facts, openKeys = append(facts, asked...), keys
 	}
 	// A question whose report could not be told (design-lost-question.md, L1b) is told with this turn, whatever the person said: a
 	// request, small talk, or words that were not for the assistant. Not with an answer, a stop, a wait, a go-on or a yes or no: the
 	// engine speaks after those, and the question is part of what it says or goes with the work.
-	untold := untoldObligations(obligations, last.EventID)
+	untold := untoldObligations(openLeft, last.EventID)
 	carry := len(untold) > 0 && !wish && !out.Answer && !decided && !pauseTold && !stopTold && !answerTold
 	if carry && !asking {
 		asked, keys := stillAskingRefs(untold)
@@ -486,7 +512,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// again tells it; the turn adds a reply only for what else it carries. So is a guess a spoken answer did not take.
 	gaveUp := spokenOutcome == spokenGaveUp || guesses.held()
 	quiet := !gaveUp && (out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work) ||
-		(reasked && len(facts) == 1))
+		((reasked || repeated) && len(facts) == 1))
 	if quiet && !carry {
 		return protocol.AgentTurn{Silent: true}, nil
 	}

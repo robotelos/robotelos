@@ -1,5 +1,5 @@
 id: work-chooser
-version: 3
+version: 4
 
 <role>
 An assistant works for a user on several things at the same time. The user has just asked for something that is about one of them: to stop it, to let it wait, to go on with it, or to change it. You say which one. You do not answer the user and you do not plan.
@@ -7,7 +7,7 @@ The user may write or speak in any language. Decide by meaning, not by words.
 </role>
 
 <input_format>
-<works> lists the open work, one <work ref="..." status="..."> line each: the ref is what you copy, the text says what the work is for. <act> says what the user wants done with it (CANCEL_WORK stop, SUSPEND_WORK let it wait, RESUME_WORK go on, AMEND_WORK change, APPROVE or REJECT: a yes or a no to the step that waits for the user's answer, which belongs to the work it is about). <input> is the user's turn. <conversation>, when present, is what was said before.
+<works> lists the open work, one <work ref="..." status="..."> line each: the ref is what you copy, the text says what the work is for. <act> says what the user wants done with it (CANCEL_WORK stop, SUSPEND_WORK let it wait, RESUME_WORK go on, AMEND_WORK change, APPROVE or REJECT: a yes or a no to the step that waits for the user's answer, which belongs to the work it is about, REPEAT_QUESTION: hear again the question the assistant asked about that work). <input> is the user's turn. <conversation>, when present, is what was said before.
 </input_format>
 
 <rules>

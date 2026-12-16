@@ -225,6 +225,8 @@ func contextViolation(in Interpretation, open Open) string {
 			return "You used RESUME_WORK, which needs <paused_work>, and there is none. Use another act."
 		case a.Kind == ActAnswerInput && !asked:
 			return "You used ANSWER_INPUT, which needs <open_input> or <open_value>, and there is none. Use another act."
+		case a.Kind == ActRepeatQuestion && !asked && len(open.Approval) == 0:
+			return "You used REPEAT_QUESTION, which needs <open_approval>, <open_input> or <open_value>, and there is none. Use another act."
 		case (a.Kind == ActApprove || a.Kind == ActReject) && len(open.Approval) == 0:
 			return "You used " + a.Kind + ", which needs <open_approval>, and there is none. Use another act."
 		}

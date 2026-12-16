@@ -17,7 +17,7 @@ import (
 func TestATypedAnswerJudgesNoGuess(t *testing.T) {
 	a := &Agent{}
 	typedMsg := protocol.Event{EventID: "e", Content: json.RawMessage(`{"parts":[{"text":"yes"}]}`)}
-	if g := a.spokenGuessesFor("acct", typedMsg); g != nil {
+	if g := a.spokenGuessesFor("acct", typedMsg, false); g != nil {
 		t.Fatalf("a typed answer has a judge: %+v", g)
 	}
 	var g *spokenGuesses
@@ -27,8 +27,12 @@ func TestATypedAnswerJudgesNoGuess(t *testing.T) {
 	}
 	g.count(t.Context()) // records nothing and does not fail
 	spoken := protocol.Event{EventID: "e", Content: json.RawMessage(`{"parts":[{"text":"yes"}],"modality":"voice"}`)}
-	if g := a.spokenGuessesFor("acct", spoken); g == nil || g.words != "yes" {
+	if g := a.spokenGuessesFor("acct", spoken, false); g == nil || g.words != "yes" {
 		t.Fatalf("a spoken answer: %+v", g)
+	}
+	// With a request to repeat the question, a typed answer is judged too, and holds every unshown guess (robotelos/robotelos#522).
+	if g := a.spokenGuessesFor("acct", typedMsg, true); g == nil || !g.hold {
+		t.Fatalf("a typed answer with a repeat has no holding judge: %+v", g)
 	}
 }
 

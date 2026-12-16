@@ -45,6 +45,8 @@ const (
 	// Suspend asks the work that is going on to wait, Resume asks the work that waits to go on.
 	Suspend = evals.IntentSuspend
 	Resume  = evals.IntentResume
+	// Repeat asks to hear the open question again.
+	Repeat = evals.IntentRepeat
 	// Unusable is the label of an answer that could not be used: the model failed or broke the format.
 	Unusable = "unusable"
 )
@@ -177,7 +179,7 @@ func LabelOf(in interaction.Interpretation) string {
 	if in.Disposition == interaction.Silent {
 		return Silent
 	}
-	var work, ack, question, answer, cancel, approve, reject, amend, suspend, resume bool
+	var work, ack, question, answer, cancel, approve, reject, amend, suspend, resume, repeat bool
 	for _, a := range in.Acts {
 		switch a.Kind {
 		case interaction.ActRequestWork:
@@ -200,11 +202,15 @@ func LabelOf(in interaction.Interpretation) string {
 			suspend = true
 		case interaction.ActResumeWork:
 			resume = true
+		case interaction.ActRepeatQuestion:
+			repeat = true
 		}
 	}
 	switch {
 	case cancel && !work:
 		return Cancel
+	case repeat && !work && !reject:
+		return Repeat
 	case amend && !work:
 		return Amend
 	case suspend && !work && !resume:

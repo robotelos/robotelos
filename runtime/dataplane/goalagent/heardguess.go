@@ -56,14 +56,18 @@ type spokenGuesses struct {
 	// unkeyed says that a guess without a key was not taken: it cannot have been asked, and the turn must still reply.
 	unkeyed  bool
 	outcomes []string
+	// hold says that the answer came with a request to hear the question again (robotelos/robotelos#522): it takes no guess its words do
+	// not show, typed or spoken, whatever was heard, and nothing is counted or given up on.
+	hold bool
 }
 
-// spokenGuessesFor is the judge of the guesses of the answer last, or nil when it was typed.
-func (a *Agent) spokenGuessesFor(account string, last protocol.Event) *spokenGuesses {
-	if typed(last) {
+// spokenGuessesFor is the judge of the guesses of the answer last, or nil when it was typed and holds nothing. With hold (the answer came
+// with a request to repeat the question) every guess the words do not show is held, typed or spoken.
+func (a *Agent) spokenGuessesFor(account string, last protocol.Event, hold bool) *spokenGuesses {
+	if typed(last) && !hold {
 		return nil
 	}
-	return &spokenGuesses{a: a, account: account, answer: last, words: firstText(last), withheld: map[string]bool{}}
+	return &spokenGuesses{a: a, account: account, answer: last, words: firstText(last), withheld: map[string]bool{}, hold: hold}
 }
 
 // judge returns the fields of values (the answer to question o and its corrections, by field, as the engine takes them) whose guess is not
@@ -75,6 +79,15 @@ func (g *spokenGuesses) judge(ctx context.Context, o engine.Obligation, values m
 	held := map[string]bool{}
 	for _, ask := range o.UnshownGuesses(values, g.words, at) {
 		key := engine.ConfirmationKey(o.ID, ask.Field, ask.Assumed)
+		if g.hold {
+			if key == "" {
+				g.unkeyed = true
+			} else {
+				g.withheld[key] = true
+			}
+			held[ask.Field] = true
+			continue
+		}
 		if g.hearing == nil {
 			hearing, err := g.a.hearGuesses(ctx, g.account, g.answer)
 			if err != nil {

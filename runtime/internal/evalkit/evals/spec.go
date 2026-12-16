@@ -40,6 +40,8 @@ const (
 	// IntentSuspend asks the work that is going on to wait; IntentResume asks the work that waits to go on.
 	IntentSuspend = "suspend"
 	IntentResume  = "resume"
+	// IntentRepeat asks to hear the open question again (robotelos/robotelos#522).
+	IntentRepeat = "repeat"
 )
 
 // Modifier kinds: behaviours that make a user less cooperative (the research on
@@ -497,7 +499,7 @@ func Decode(raw []byte) (Spec, error) {
 
 var answerSources = map[string]bool{"command": true, "ui": true, "voice": true, "text": true}
 
-var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true}
+var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true, IntentRepeat: true}
 
 // Validate checks the spec against the format.
 func (s Spec) Validate() error {

@@ -2,7 +2,7 @@
 
 > Status: TARGET | 2026-12-06 | Built: V3a, off by default (`BARGE_IN`), on a branch that is not on `main` at this date;
 > `voice/playout.go`, `voice/trigger.go`, `voice/bargein.go`, specs of the scenario runner against a local LiveKit server with fake speech services
-> (`voice/scripts/chain-specs-bargein`, [design](design-one-e2e-runner.md)). Not built: V3b (designed in section 4, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), Proposed) and V3c.
+> (`voice/scripts/chain-specs-bargein`, [design](design-one-e2e-runner.md)). V3b (designed in section 4, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md), Proposed) is partly built: the ADR's status line lists what (markers, re-ask of choices, approvals and guessed values by voice, repeat on request). Not built: the rest of V3b and V3c.
 
 Decisions B1-B7 (section 8) accepted by the owner as proposed. V3a was built in steps: 1 (playout buffer), 2a (wired into
 the session behind `ROBOTELOS_VOICE_BARGE_IN`), 2b (speech triggers, section 3.8) and 3 (stale replies 3.5, the open-choice guard 3.6,
@@ -138,7 +138,8 @@ just after its question, and a person who was already talking can still answer a
 spoken, as today. Closing this needs the server to know the question was not heard (V3b).
 
 **Approvals** write no message, voice ignores obligations, and approving needs the digest
-command. A spoken "yes" cannot approve today. V3a does not change that.
+command. V3a does not change that. Engine approvals of the goal agent are approved by voice since ADR 0038 M14 (issue #522): a
+spoken yes approves only a question heard in full (below).
 
 Correction (2026-12-14, robotelos/robotelos#522): the statement above held for the digest command, not for the goal agent. The goal
 agent recorded a spoken "yes" for an engine approval without proof that the question was heard. The interim block that followed (a yes
@@ -162,8 +163,21 @@ The goal agent's decision (PR 2 of 3, built; ADR 0038 M14). A spoken yes approve
 before the yes, was heard in full: the person's first marker of it says it was played, not cut, the heard text is the whole question,
 and `spoke_before_end` is `no` (`server.HeardInFull`). With several approvals open, which one is decided first, as for a typed yes.
 Otherwise nothing is approved and the narrator writes the whole question again, posted once per yes with `asks_approval`; after two
-times the person is told plainly that nothing was approved. Not built: an offer to answer in text, repeating the question on request,
-and PR 3 (guessed values). Because browsers often send `unknown` (Opus DTX), a spoken yes in a browser call is often asked again.
+times the person is told plainly that nothing was approved, that they can ask to hear the question again, or agree in writing on a
+screen (narrator prompt, no fixed sentence). Repeating the question on request is built (below); PR 3 (guessed values) is described
+below. Because browsers often send `unknown` (Opus DTX), a spoken yes in a browser call is often asked again.
+
+Repeat on request (built, issue #522, ADR 0038 M14). While an approval question or a question of guessed values is open, a person who
+asks to hear it again (interpreter act `REPEAT_QUESTION`, prompt version 20) gets the whole question again, written by the narrator
+from what is stored (fact `approval.repeated` for an approval, the open `plan.needs_input` for guesses) and marked as the question is
+(`asks_approval`, or the `asks_confirmation` keys), so the gateway reports what was heard of it. It is posted as the agent's own
+message, related to no message, under an id derived from the wait and the person's request, so a retried turn posts it once. It counts
+neither as a re-ask of an approval (at most two) nor as a reply that asked a guess (`goalagent/heardguess.go`), and it works after
+either was given up on. A spoken yes finds its question only by these ids, never by the `asks_approval` flag. Only the starter is
+answered; with more than one such question open, the person's words choose one (the work chooser), or the person is asked which and
+none is picked; a repeat of guesses also asks the plain questions of its run. A yes in the same turn approves nothing, typed or spoken;
+a no rejects as always; an answer in the same turn takes no guess its words do not show. A repeat of guesses that does not ask and
+say every open guess is not posted and the turn fails. Choice questions are not covered.
 
 Guessed values (PR 3a of PR 3, built; issue #522). An agent message that asks the person to confirm a guessed value (a planner ask with
 reason `CONFIRM` and an `assumed` value) carries `asks_confirmation`: one key per guess, a digest of the input wait, the field and the

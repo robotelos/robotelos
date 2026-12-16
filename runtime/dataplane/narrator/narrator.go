@@ -63,6 +63,10 @@ const (
 	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
 	// no fixed sentence (Fallback): the question is written by a model, or not asked again.
 	KindApprovalAskedAgain = "approval.asked_again"
+	// KindApprovalRepeated asks the whole approval question again because the person asked to hear it again (robotelos/robotelos#522):
+	// data {"objective", "what", "details"}, as asked. Like KindApprovalAskedAgain it has no fixed sentence and is declared with
+	// AssertAsksApprovalAgain.
+	KindApprovalRepeated = "approval.repeated"
 	// KindSpokenYesGaveUp says that the person's spoken yes approved nothing, after the question was asked again as often as allowed
 	// (robotelos/robotelos#522). It carries no data: nothing of the approval and no words.
 	KindSpokenYesGaveUp = "approval.spoken_yes_gave_up"
@@ -205,7 +209,7 @@ var needs = map[string][]string{
 	AssertWorkLimit:       {KindWorkLimit},
 	AssertWhichWork:       {KindWhichWork},
 	// A spoken yes that did not follow a question heard in full (robotelos/robotelos#522).
-	AssertAsksApprovalAgain: {KindApprovalAskedAgain},
+	AssertAsksApprovalAgain: {KindApprovalAskedAgain, KindApprovalRepeated},
 	AssertSpokenYesGaveUp:   {KindSpokenYesGaveUp},
 	// A spoken guess that was not taken after its question was asked again as often as allowed (robotelos/robotelos#522, part 3b).
 	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},

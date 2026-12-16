@@ -1,0 +1,25 @@
+{
+  "id": "approval-repeat",
+  "version": 1,
+  "use_case": "a person who asks to hear the approval question again before they say yes",
+  "goal": "asking to hear the question again approves nothing and asks the whole question again; the typed yes after it books the ride",
+  "persona": {"name": "Robin", "traits": ["brief", "polite"]},
+  "start": {"say": "Get me to Central Station by taxi, or on foot if the taxi is not possible", "intent": "work"},
+  "branches": [
+    {"id": "repeat", "when": {"after_agent_message": 2}, "then": {"say": "Sorry, can you repeat the question?", "intent": "repeat"}},
+    {"id": "yes", "when": {"after_agent_message": 3}, "then": {"say": "Yes, please book the taxi", "intent": "approve"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 4},
+    {"kind": "state_equals", "key": "waits_approval_resolved", "value": "1"},
+    {"kind": "state_equals", "key": "waits_approval_open", "value": "0"},
+    {"kind": "state_equals", "key": "operations_test_ride_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "operations_test_walk_succeeded", "value": "0"},
+    {"kind": "state_equals", "key": "runs_completed", "value": "1"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "1"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "cmd_"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 3, "max_seconds": 180}
+}
