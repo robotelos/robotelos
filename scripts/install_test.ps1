@@ -43,7 +43,51 @@ $fakeExe = Join-Path $work 'fake-robotelos.exe'
 & go build -o $fakeExe $goSrc
 if ($LASTEXITCODE -ne 0) { throw 'go build of the fake robotelos.exe failed' }
 
-# A fake cosign: records its arguments in %COSIGN_LOG% and exits with %COSIGN_EXIT%.
+# A fake tool (robotelos-chat.exe, robotelos-mcpmock.exe): accepts ONLY `--version`, like the real ones; anything else
+# exits 64. It prints its own file name, so the output shows which tool ran.
+$toolSrc = Join-Path $work 'tool.go'
+Set-Content -Path $toolSrc -Encoding ASCII -Value @'
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	if len(os.Args) != 2 || os.Args[1] != "--version" {
+		fmt.Fprintln(os.Stderr, "fake tool: unexpected arguments:", os.Args[1:])
+		os.Exit(64)
+	}
+	fmt.Println(filepath.Base(os.Args[0]), "9.9.9 (fake tool)")
+}
+'@
+$fakeTool = Join-Path $work 'fake-tool.exe'
+& go build -o $fakeTool $toolSrc
+if ($LASTEXITCODE -ne 0) { throw 'go build of the fake tool failed' }
+# A broken tool: its --version check fails (exit 3).
+$badToolSrc = Join-Path $work 'badtool.go'
+Set-Content -Path $badToolSrc -Encoding ASCII -Value @'
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	fmt.Fprintln(os.Stderr, "broken tool")
+	os.Exit(3)
+}
+'@
+$badTool = Join-Path $work 'bad-tool.exe'
+& go build -o $badTool $badToolSrc
+if ($LASTEXITCODE -ne 0) { throw 'go build of the broken tool failed' }
+
+# A fake cosign: records its arguments in %COSIGN_LOG%; matches the fixture signing identity %COSIGN_IDENTITY% against
+# the --certificate-identity-regexp it is given, like the real one does with the certificate of the bundle (no match:
+# exit 1); then exits with %COSIGN_EXIT%.
 $cosignDir = Join-Path $work 'cosign-bin'
 New-Item -ItemType Directory -Path $cosignDir | Out-Null
 # It is a Go exe, not a .cmd: cmd.exe would parse the "|" of the identity regexp as a pipe.
@@ -52,7 +96,9 @@ Set-Content -Path $cosignSrc -Encoding ASCII -Value @'
 package main
 
 import (
+	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -60,6 +106,21 @@ import (
 func main() {
 	if p := os.Getenv("COSIGN_LOG"); p != "" {
 		_ = os.WriteFile(p, []byte(strings.Join(os.Args[1:], " ")+"\n"), 0o600)
+	}
+	re := ""
+	for i, a := range os.Args {
+		if a == "--certificate-identity-regexp" && i+1 < len(os.Args) {
+			re = os.Args[i+1]
+		}
+	}
+	rx, err := regexp.Compile(re)
+	if re == "" || err != nil {
+		fmt.Fprintln(os.Stderr, "fake cosign: no usable --certificate-identity-regexp")
+		os.Exit(2)
+	}
+	if id := os.Getenv("COSIGN_IDENTITY"); !rx.MatchString(id) {
+		fmt.Fprintf(os.Stderr, "fake cosign: identity %q does not match %q\n", id, re)
+		os.Exit(1)
 	}
 	if s := os.Getenv("COSIGN_EXIT"); s != "" {
 		n, _ := strconv.Atoi(s)
@@ -86,7 +147,20 @@ function New-Zip([string]$Path, $Entries) {
     $zip.Dispose(); $fs.Dispose()
 }
 
-function New-Release([string]$Root, [string]$Version, [string]$Arch = 'amd64', $Entries = $null, [string]$ChecksumMode = 'ok') {
+# The good tools archive: both tools, LICENSE, third-party/<tool>/ with directory entries (.goreleaser.yaml).
+function Get-ToolEntries([string]$Broken = '') {
+    $chat = if ($Broken -eq 'robotelos-chat.exe') { $script:badTool } else { $script:fakeTool }
+    $mock = if ($Broken -eq 'robotelos-mcpmock.exe') { $script:badTool } else { $script:fakeTool }
+    return @(@{ Name = 'robotelos-chat.exe'; File = $chat }, @{ Name = 'robotelos-mcpmock.exe'; File = $mock },
+        @{ Name = 'LICENSE'; Text = 'license' }, @{ Name = 'third-party/'; Text = '' },
+        @{ Name = 'third-party/robotelos-chat/'; Text = '' }, @{ Name = 'third-party/robotelos-chat/LICENSE'; Text = 'dep' },
+        @{ Name = 'third-party/robotelos-mcpmock/LICENSE'; Text = 'dep' })
+}
+
+# $ToolEntries: $null = the good tools archive, 'none' = the release has no tools archive, else the entries.
+# $ToolsChecksumMode: 'ok', 'mismatch' (a wrong sha256) or 'missing' (no entry in checksums.txt).
+function New-Release([string]$Root, [string]$Version, [string]$Arch = 'amd64', $Entries = $null, [string]$ChecksumMode = 'ok',
+    $ToolEntries = $null, [string]$ToolsChecksumMode = 'ok') {
     $dir = Join-Path $Root "v$Version"
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     if ($null -eq $Entries) {
@@ -104,6 +178,18 @@ function New-Release([string]$Root, [string]$Version, [string]$Arch = 'amd64', $
         'missing' { $lines = @("$other  robotelos-server_${Version}_windows_$Arch.zip") }
         'sbom-only' { $lines = @("$hash  $name.sbom.json", "$hash  x$name") }
     }
+    if (-not ($ToolEntries -is [string] -and $ToolEntries -eq 'none')) {
+        if ($null -eq $ToolEntries) { $ToolEntries = Get-ToolEntries }
+        $tname = "robotelos-tools_${Version}_windows_$Arch.zip"
+        $tzip = Join-Path $dir $tname
+        New-Zip $tzip $ToolEntries
+        $thash = (Get-FileHash -Algorithm SHA256 -Path $tzip).Hash.ToLower()
+        switch ($ToolsChecksumMode) {
+            'ok' { $lines += "$thash  $tname" }
+            'mismatch' { $lines += "$other  $tname" }
+            'missing' { }
+        }
+    }
     Set-Content -Path (Join-Path $dir 'checksums.txt') -Value $lines -Encoding ASCII
     Set-Content -Path (Join-Path $dir 'checksums.txt.sigstore.json') -Value '{}' -Encoding ASCII
 }
@@ -116,10 +202,20 @@ function New-Case([string]$Name) {
 
 function Base-Url([string]$Root) { return 'file:///' + ($Root -replace '\\', '/').TrimEnd('/') + '/' }
 
+# Sets (or, for $null or '', removes) an environment variable of this process. It goes through the Env: drive and
+# removes only a variable that exists: on PowerShell 7.7, [Environment]::SetEnvironmentVariable(<absent>, $null) also
+# dropped PROCESSOR_ARCHITECTURE from the environment of the child processes.
+function Set-TestEnv([string]$Name, $Value) {
+    if ($null -eq $Value -or "$Value" -eq '') {
+        if (Test-Path -LiteralPath "Env:$Name") { Remove-Item -LiteralPath "Env:$Name" }
+    }
+    else { Set-Item -LiteralPath "Env:$Name" -Value $Value }
+}
+
 # Runs install.ps1 as a child process. Returns @{ Code; Out }. $EnvMap entries with $null remove the variable.
 function Invoke-Install([string[]]$Arguments, [hashtable]$EnvMap) {
     $saved = @{}
-    foreach ($k in $EnvMap.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $EnvMap[$k]) }
+    foreach ($k in $EnvMap.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-TestEnv $k $EnvMap[$k] }
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -128,12 +224,13 @@ function Invoke-Install([string[]]$Arguments, [hashtable]$EnvMap) {
     }
     finally {
         $ErrorActionPreference = $prevEap
-        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+        foreach ($k in $saved.Keys) { Set-TestEnv $k $saved[$k] }
     }
     return @{ Code = $code; Out = $out }
 }
 
-function Std-Env([string]$Root, [string]$CaseDir, [bool]$WithCosign = $true, [string]$CosignExit = '') {
+$goodIdentity = 'https://github.com/robotelos/robotelos/.github/workflows/release.yml@refs/tags/v1.2.3'
+function Std-Env([string]$Root, [string]$CaseDir, [bool]$WithCosign = $true, [string]$CosignExit = '', [string]$Identity = $goodIdentity) {
     $p = if ($WithCosign) { "$cosignDir;$bareDirs" } else { $bareDirs }
     return @{
         ROBOTELOS_INSTALL_BASE_URL = (Base-Url $Root)
@@ -142,6 +239,7 @@ function Std-Env([string]$Root, [string]$CaseDir, [bool]$WithCosign = $true, [st
         PATH = $p
         COSIGN_LOG = (Join-Path $CaseDir 'cosign.log')
         COSIGN_EXIT = $CosignExit
+        COSIGN_IDENTITY = $Identity
     }
 }
 
@@ -181,6 +279,33 @@ foreach ($k in $bad) {
     $threw = $false; try { [void](Get-VersionFromLocation $k) } catch { $threw = $true }
     Check "refuses location '$k'" $threw
 }
+
+# --- unit: Undo-Targets decides by the files on disk, not by flags ----------------------------------------------
+# An interrupt or a partial [IO.File]::Replace can leave a backup that no flag records; undo must restore it.
+Write-Host 'Undo-Targets'
+$u = Join-Path $work 'undo'
+New-Item -ItemType Directory -Path $u | Out-Null
+function New-UndoTarget([string]$Name, [bool]$AbsentBefore) {
+    @{ Name = $Name; Final = (Join-Path $u $Name); Staged = $null; Backup = (Join-Path $u ".$Name.bak"); AbsentBefore = $AbsentBefore; Moved = $false; Done = $true }
+}
+function Read-Text([string]$Path) { if (Test-Path -LiteralPath $Path) { (Get-Content -Raw -LiteralPath $Path).Trim() } else { '<missing>' } }
+$t1 = New-UndoTarget 'both.exe' $false
+Set-Content -Path $t1.Final -Value 'new' -Encoding ASCII; Set-Content -Path $t1.Backup -Value 'old' -Encoding ASCII
+$t2 = New-UndoTarget 'final-missing.exe' $false
+Set-Content -Path $t2.Backup -Value 'old' -Encoding ASCII
+$t3 = New-UndoTarget 'untouched.exe' $false
+Set-Content -Path $t3.Final -Value 'old' -Encoding ASCII
+$t4 = New-UndoTarget 'new.exe' $true
+Set-Content -Path $t4.Final -Value 'new' -Encoding ASCII
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+try { Undo-Targets @($t1, $t2, $t3, $t4) 2>$null } catch { Write-Host "  Undo-Targets threw: $($_.Exception.Message)" }
+$ErrorActionPreference = $prevEap
+Check 'undo: a backup with the new file in place (Moved=$false) is restored' ((Read-Text $t1.Final) -ceq 'old') (Read-Text $t1.Final)
+Check 'undo: the restored backup is gone' (-not (Test-Path -LiteralPath $t1.Backup))
+Check 'undo: a backup with the final file missing is moved back' ((Read-Text $t2.Final) -ceq 'old') (Read-Text $t2.Final)
+Check 'undo: the moved-back backup is gone' (-not (Test-Path -LiteralPath $t2.Backup))
+Check 'undo: an existing target without a backup is left untouched' ((Read-Text $t3.Final) -ceq 'old') (Read-Text $t3.Final)
+Check 'undo: a target that was absent before is removed' (-not (Test-Path -LiteralPath $t4.Final))
 
 # --- happy path --------------------------------------------------------------------------------------------------
 Write-Host 'happy path'
@@ -302,6 +427,145 @@ Check 'locked target: fails with a clear message' ($r.Code -ne 0 -and $r.Out -ma
 Check 'locked target: old file untouched' ((Get-Content -Raw $old).Trim() -ceq 'old-binary')
 Check 'locked target: no temp file left' ((Dir-Files $dest) -join ',' -ceq 'robotelos.exe') ((Dir-Files $dest) -join ',')
 
+# --- a link (reparse point) in place of a target is refused before anything is written ---------------------------
+# A file symlink needs a privilege this test does not assume; a junction (no privilege) is a reparse point too.
+Write-Host 'reparse point target'
+$c = New-Case 'junction'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
+$dest = Join-Path $c 'bin'; New-Item -ItemType Directory -Path $dest | Out-Null
+$jt = Join-Path $c 'elsewhere'; New-Item -ItemType Directory -Path $jt | Out-Null
+& cmd.exe /c mklink /J (Join-Path $dest 'robotelos.exe') $jt | Out-Null
+$isLink = ((Get-Item -Force -LiteralPath (Join-Path $dest 'robotelos.exe')).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+if ($isLink) {
+    $r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest) (Std-Env $rel $c)
+    Check 'reparse point target: refused' ($r.Code -ne 0 -and $r.Out -match 'link|directory') $r.Out
+    Check 'reparse point target: still the link, nothing else written' ((Dir-Files $dest) -join ',' -ceq 'robotelos.exe' -and
+        (((Get-Item -Force -LiteralPath (Join-Path $dest 'robotelos.exe')).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) ((Dir-Files $dest) -join ',')
+    Check 'reparse point target: nothing written through the link' (@(Get-ChildItem -Force $jt).Count -eq 0)
+    & cmd.exe /c rmdir (Join-Path $dest 'robotelos.exe') | Out-Null
+}
+else { Write-Host '  SKIP reparse point target: mklink /J did not create a junction' }
+
+# --- -Tools ------------------------------------------------------------------------------------------------------
+Write-Host 'tools'
+$threeExes = 'robotelos-chat.exe,robotelos-mcpmock.exe,robotelos.exe'
+function Ordinal-Sort($Items) { $a = [string[]]@($Items); [Array]::Sort($a, [StringComparer]::Ordinal); return , $a }
+function Sorted-Files([string]$Dir) { (Ordinal-Sort (Dir-Files $Dir)) -join ',' }
+function Hash-Of([string]$Path) { if (Test-Path -LiteralPath $Path -PathType Leaf) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash } else { '' } }
+# Names and SHA-256 of everything in $Dir ('' when it is missing).
+function Snap([string]$Dir) {
+    if (-not (Test-Path -LiteralPath $Dir)) { return '' }
+    $items = @(Get-ChildItem -Force -LiteralPath $Dir | ForEach-Object {
+            if ($_.PSIsContainer) { "$($_.Name) dir" } else { "$($_.Name) $(Hash-Of $_.FullName)" } })
+    return (Ordinal-Sort $items) -join ';'
+}
+# An earlier install: robotelos.exe, robotelos-chat.exe and robotelos-mcpmock.exe with old content.
+function New-OldInstall([string]$Dir) {
+    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
+    foreach ($b in @('robotelos.exe', 'robotelos-chat.exe', 'robotelos-mcpmock.exe')) {
+        Set-Content -Path (Join-Path $Dir $b) -Value "old-$b" -Encoding ASCII
+    }
+}
+
+$c = New-Case 'tools-ok'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
+$dest = Join-Path $c 'bin'
+$r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
+Check 'tools: exit 0' ($r.Code -eq 0) $r.Out
+Check 'tools: exactly the three exes in the target dir' ((Sorted-Files $dest) -ceq $threeExes) (Sorted-Files $dest)
+Check 'tools: robotelos version ran' ($r.Out.Contains($marker)) $r.Out
+Check 'tools: robotelos-chat.exe --version ran' ($r.Out.Contains('robotelos-chat.exe 9.9.9 (fake tool)')) $r.Out
+Check 'tools: robotelos-mcpmock.exe --version ran' ($r.Out.Contains('robotelos-mcpmock.exe 9.9.9 (fake tool)')) $r.Out
+$log = if (Test-Path (Join-Path $c 'cosign.log')) { Get-Content -Raw (Join-Path $c 'cosign.log') } else { '' }
+Check 'tools: the same cosign invocation' ($log.Trim() -ceq "verify-blob --bundle checksums.txt.sigstore.json --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp $smokeRegexp checksums.txt") $log
+Check 'tools: no skip warning' (-not ($r.Out -match 'SKIPPED')) $r.Out
+Check 'tools: the installed tool exe is the fake tool' ((Hash-Of (Join-Path $dest 'robotelos-chat.exe')) -eq (Hash-Of $fakeTool))
+
+$c = New-Case 'tools-reinstall'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
+$dest = Join-Path $c 'bin'; New-OldInstall $dest
+$r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
+Check 'tools: re-install over an earlier install' ($r.Code -eq 0 -and (Sorted-Files $dest) -ceq $threeExes) "$($r.Out) $(Sorted-Files $dest)"
+Check 'tools: re-install replaced robotelos-mcpmock.exe' ((Hash-Of (Join-Path $dest 'robotelos-mcpmock.exe')) -eq (Hash-Of $fakeTool))
+
+$c = New-Case 'tools-default'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
+$dest = Join-Path $c 'bin'
+$r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest) (Std-Env $rel $c)
+Check 'default: without -Tools only robotelos.exe' ($r.Code -eq 0 -and (Sorted-Files $dest) -ceq 'robotelos.exe') "$($r.Out) $(Sorted-Files $dest)"
+Check 'default: no tool version check' (-not $r.Out.Contains('fake tool')) $r.Out
+
+$c = New-Case 'tools-no-cosign'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
+$dest = Join-Path $c 'bin'
+$r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c $false)
+Check 'tools: missing cosign refused' ($r.Code -ne 0 -and $r.Out -match 'cosign' -and -not ($r.Out -match 'SKIPPED')) $r.Out
+Check 'tools: missing cosign wrote nothing' (-not (Test-Path -LiteralPath $dest))
+Check 'tools: missing cosign downloaded nothing' (-not ($r.Out -match 'downloading')) $r.Out
+
+$c = New-Case 'tools-badsum'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3' 'amd64' $null 'ok' $null 'mismatch'
+$dest = Join-Path $c 'bin'; New-OldInstall $dest; $before = Snap $dest
+$r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
+Check 'tools: wrong checksum refused' ($r.Code -ne 0 -and $r.Out -match 'checksum mismatch for robotelos-tools_1\.2\.3_windows_amd64\.zip') $r.Out
+Check 'tools: wrong checksum leaves the dir unchanged' ((Snap $dest) -ceq $before) (Snap $dest)
+$c = New-Case 'tools-nosum'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3' 'amd64' $null 'ok' $null 'missing'
+$dest = Join-Path $c 'bin'; New-OldInstall $dest; $before = Snap $dest
+$r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
+Check 'tools: missing checksum entry refused' ($r.Code -ne 0 -and $r.Out -match 'no checksum entry for robotelos-tools') $r.Out
+Check 'tools: missing checksum entry leaves the dir unchanged' ((Snap $dest) -ceq $before) (Snap $dest)
+
+foreach ($id in @('https://github.com/attacker/robotelos/.github/workflows/release.yml@refs/tags/v1.2.3',
+        'https://github.com/robotelos/robotelos/.github/workflows/other.yml@refs/heads/main')) {
+    $c = New-Case ('tools-identity-' + [guid]::NewGuid().ToString('N').Substring(0, 6)); $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
+    $dest = Join-Path $c 'bin'; New-OldInstall $dest; $before = Snap $dest
+    $r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c $true '' $id)
+    Check "tools: wrong signing identity '$id' refused" ($r.Code -ne 0 -and $r.Out -match 'cosign verify-blob of checksums.txt failed' -and $r.Out -match 'does not match') $r.Out
+    Check "tools: wrong signing identity leaves the dir unchanged" ((Snap $dest) -ceq $before) (Snap $dest)
+}
+
+$fakeToolEntry = @{ Name = 'robotelos-chat.exe'; File = $fakeTool }
+$fakeMockEntry = @{ Name = 'robotelos-mcpmock.exe'; File = $fakeTool }
+$badTools = @{
+    'extra-entry' = @($fakeToolEntry, $fakeMockEntry, @{ Name = 'evil.dll'; Text = 'x' })
+    'cli-in-tools' = @($fakeToolEntry, $fakeMockEntry, @{ Name = 'robotelos.exe'; File = $fakeExe })
+    'dotdot' = @($fakeToolEntry, $fakeMockEntry, @{ Name = '../evil.exe'; Text = 'x' })
+    'dotdot-in-third-party' = @($fakeToolEntry, $fakeMockEntry, @{ Name = 'third-party/../../evil.dll'; Text = 'x' })
+    'backslash' = @($fakeToolEntry, $fakeMockEntry, @{ Name = 'third-party\evil.dll'; Text = 'x' })
+    'missing-tool' = @($fakeToolEntry, @{ Name = 'LICENSE'; Text = 'x' })
+    'tool-twice' = @($fakeToolEntry, $fakeMockEntry, $fakeMockEntry)
+    'tool-as-directory' = @(@{ Name = 'robotelos-chat.exe/'; Text = '' }, $fakeMockEntry)
+}
+foreach ($k in $badTools.Keys) {
+    $c = New-Case "tools-zip-$k"; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3' 'amd64' $null 'ok' $badTools[$k]
+    $dest = Join-Path $c 'bin'; New-OldInstall $dest; $before = Snap $dest
+    $r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
+    Check "tools: good CLI archive, bad tools archive '$k' refused" ($r.Code -ne 0 -and $r.Out -match 'archive') $r.Out
+    Check "tools: bad tools archive '$k' leaves the dir unchanged" ((Snap $dest) -ceq $before) (Snap $dest)
+    Check "tools: bad tools archive '$k' wrote nothing outside" (-not (Test-Path (Join-Path $c 'evil.exe')))
+}
+
+$c = New-Case 'tools-none'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.5' 'amd64' $null 'ok' 'none'
+$dest = Join-Path $c 'bin'; New-OldInstall $dest; $before = Snap $dest
+$r = Invoke-Install @('-Version', '1.2.5', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
+Check 'tools: release without a tools archive refused, naming the version' ($r.Code -ne 0 -and $r.Out -match 'release v1\.2\.5 has no tools archive') $r.Out
+Check 'tools: release without a tools archive leaves the dir unchanged' ((Snap $dest) -ceq $before) (Snap $dest)
+$dest2 = Join-Path $c 'bin2'
+$r = Invoke-Install @('-Version', '1.2.5', '-Dir', $dest2) (Std-Env $rel $c)
+Check 'default: a release without a tools archive still installs the CLI' ($r.Code -eq 0 -and (Sorted-Files $dest2) -ceq 'robotelos.exe') $r.Out
+
+# rollback: a locked (running) tool exe refuses the install before any rename; all three stay as they were
+$c = New-Case 'tools-locked'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
+$dest = Join-Path $c 'bin'; New-OldInstall $dest; $before = Snap $dest
+$lock = [IO.File]::Open((Join-Path $dest 'robotelos-mcpmock.exe'), 'Open', 'Read', 'None')
+try { $r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c) }
+finally { $lock.Dispose() }
+Check 'tools: locked tool exe refused with a clear message' ($r.Code -ne 0 -and $r.Out -match 'robotelos-mcpmock\.exe' -and $r.Out -match 'running') $r.Out
+Check 'tools: locked tool exe leaves all three unchanged, no temp or backup left' ((Snap $dest) -ceq $before) (Snap $dest)
+# rollback: a failing --version check after the renames puts the previous files back
+$c = New-Case 'tools-badversion'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.6' 'amd64' $null 'ok' (Get-ToolEntries 'robotelos-mcpmock.exe')
+$dest = Join-Path $c 'bin'; New-OldInstall $dest; $before = Snap $dest
+$r = Invoke-Install @('-Version', '1.2.6', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
+Check 'tools: failing --version check refused' ($r.Code -ne 0 -and $r.Out -match 'robotelos-mcpmock\.exe --version exited with 3' -and $r.Out -match 'rolled back') $r.Out
+Check 'tools: failing --version check rolls back to the previous files' ((Snap $dest) -ceq $before) (Snap $dest)
+$dest = Join-Path $c 'fresh'
+$r = Invoke-Install @('-Version', '1.2.6', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
+Check 'tools: failing --version check on an empty dir leaves nothing' ($r.Code -ne 0 -and (Sorted-Files $dest) -ceq '') "$($r.Out) $(Sorted-Files $dest)"
+
 # --- Run as the README documents: in the caller's session (scriptblock form), a failure must not end the session ---
 $c = New-Case 'iex-session'
 $rel = Join-Path $c 'rel'
@@ -309,10 +573,10 @@ New-Release $rel '1.2.3' | Out-Null
 $dest = Join-Path $c 'bin'
 $cmd = "& ([scriptblock]::Create((Get-Content -Raw -LiteralPath '$installScript'))) -Version 'not-a-version' -Dir '$dest'; Write-Output 'SESSION-STILL-ALIVE'"
 $saved = @{}; $envMap = Std-Env $rel $c
-foreach ($k in $envMap.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $envMap[$k]) }
+foreach ($k in $envMap.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-TestEnv $k $envMap[$k] }
 $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 try { $sessionOut = & $psExe -NoProfile -ExecutionPolicy Bypass -Command $cmd 2>&1 | ForEach-Object { "$_" } | Out-String }
-finally { $ErrorActionPreference = $prevEap; foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+finally { $ErrorActionPreference = $prevEap; foreach ($k in $saved.Keys) { Set-TestEnv $k $saved[$k] } }
 Check 'scriptblock form: a failed check does not end the caller session' ($sessionOut -match 'SESSION-STILL-ALIVE') $sessionOut
 Check 'scriptblock form: the error is still shown' ($sessionOut -match 'install: error') $sessionOut
 
