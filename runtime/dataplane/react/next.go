@@ -14,7 +14,10 @@ import (
 type Spec struct {
 	AgentID       string `json:"agent_id"`
 	ReleaseDigest string `json:"release_digest"`
-	Tools         []Tool `json:"tools"`
+	// EffectiveRevision is the revision of the conversation's pin (ADR 0049). The engine sets it from the pin on every
+	// pass; it is never encoded or decoded with the spec. Empty means no MCP call may be sent.
+	EffectiveRevision string `json:"-"`
+	Tools             []Tool `json:"tools"`
 	// MaxSteps is the number of model steps that may offer tools; the caller sets it, there is no default here.
 	MaxSteps int `json:"max_steps"`
 }
@@ -166,6 +169,10 @@ func toolCall(key string, r request, spec Spec) steps.Invoke {
 	if found != 1 {
 		return settledCall(key, r, steps.ReasonNotLinked)
 	}
+	// Without the revision of the pin the connections the call may reach are not known (ADR 0049).
+	if spec.EffectiveRevision == "" {
+		return settledCall(key, r, steps.ReasonNoRevision)
+	}
 	// The arguments come out of a decoded document, so encoding cannot fail.
 	input, _ := json.Marshal(steps.ToolInput{
 		Tool: steps.ToolPin{
@@ -174,7 +181,7 @@ func toolCall(key string, r request, spec Spec) steps.Invoke {
 		},
 		ReadOnly: tool.ReadOnly, TimeoutMS: tool.TimeoutMS,
 		AgentID: spec.AgentID, ReleaseDigest: spec.ReleaseDigest,
-		Arguments: r.Input, CallID: r.CallID,
+		Arguments: r.Input, CallID: r.CallID, EffectiveRevision: spec.EffectiveRevision,
 	})
 	return steps.Invoke{Key: key, Tool: steps.ToolKindMCP, Input: input, ReadOnly: tool.ReadOnly}
 }

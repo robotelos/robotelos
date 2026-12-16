@@ -8,8 +8,15 @@
   then holds exactly them (an item without a control epoch is refused), and the fleet reports them
   (`fleet.RevisionRuntime`). The reader hands out a revision only with a usable stamp and a stored document that hashes
   to it and names the pointer's account, agent, environment and digest; otherwise the slot has no revision, and a
-  document that does not hold sets `Active.RevisionError` while the releases still serve. S3b (pins, tool input,
-  connection key, lookup) is not built. A mark that cannot be read still fails closed: the fleet agent passes the
+  document that does not hold sets `Active.RevisionError` while the releases still serve (the router logs it, without
+  document content). S3b built; MCP stays dormant until #470: a conversation pin stores the revision it was chosen with
+  (`conversation_releases.effective_revision`, NULL without one; the first pin keeps it whatever the pointer does
+  later), the engine hands it to react, react writes it into the input of every MCP call and settles a call of a pin
+  without one as `no_revision` (never sent; the run goes on), the connection key carries it and the runner refuses a key
+  with any empty part, and `mcpconn.Lookup` reads the connection from the stored document under the key's account,
+  re-hashes it, checks account, agent, environment and release and refuses a server whose `authType` is not `none` or
+  that has a `secretRef`. Nothing in production builds the lookup yet.
+  A mark that cannot be read still fails closed: the fleet agent passes the
   release writer as the mark reader, so a read error turns an item without a revision Degraded until the next sync.
   Rollback behaviour is issue #492.
 - **Date:** 2026-12-14
@@ -91,6 +98,21 @@ the pair. A conversation pinned to a release must later call exactly the connect
   the field is stripped for an old agent and ignored by an old control plane.
 - A control database restore needs `rotate-epoch` as before.
 - An older data-plane binary rejects a tool input with the new field; that matters only once part 2 writes it.
+- Control characters in a document: the canonical encoder writes a control character inside a string as a JSON escape
+  (`\u0000` to `\u001f`), so the stored text holds none raw and PostgreSQL `text` accepts it. The revision hashes those
+  exact bytes; a reader re-hashes the stored text as it is and decodes the escapes afterwards, so a value with control
+  characters (a URL an operator typed badly) keeps its revision and reaches the lookup unchanged. Whether such a URL
+  is usable is the MCP client's egress check, not the revision's.
+- Agent downgrade: a fleet agent rolled back to a build without revisions sends items without one. Once a mark exists
+  for an agent and environment, the release writer refuses such an item (decision 6), so the pointer stays on the last
+  item with a revision; the agent is frozen there until a build with revisions runs again. A mark is never removed,
+  not by a downgrade and not by the writer.
+- For #470 (wiring MCP in production): `rt-dataplane` may not import `runtime/internal/mcpconn` (it lives in
+  `rt-testsupport`, `internal/architecture/components.yaml`), so wiring the lookup needs the package moved or an
+  architecture decision, not an exception added in passing. A lookup refusal (`ErrRevisionRefused`, `ErrNotFound`,
+  `ErrIncompleteKey`) reaches the engine as a provider error: the Operation becomes `UNKNOWN` and the run stops
+  (`engine.go`), it is not settled for the model. Secrets (`authType` other than `none`, a `secretRef`) are refused by
+  the lookup until #470 resolves them.
 
 ## Not decided here
 

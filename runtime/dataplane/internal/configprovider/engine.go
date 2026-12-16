@@ -34,6 +34,7 @@ func (a engineAdmitter) Admit(ctx context.Context, accountID, agentID, conversat
 		Digest: adm.Choice.Release.Digest, Variant: string(adm.Choice.Variant),
 		Provider: c.Model.Provider, Model: c.Model.Name, Parameters: c.Model.Parameters, SecretRef: c.Model.SecretRef,
 		Instructions: c.Instructions, Personality: c.Personality,
+		EffectiveRevision: adm.Choice.Release.EffectiveRevision,
 	}, nil
 }
 
