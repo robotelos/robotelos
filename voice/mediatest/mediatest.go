@@ -1,0 +1,130 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package mediatest holds the cases that every media backend must pass: an assistant joins a call of two people, hears
+// and is heard, and leaves, and the people's own call goes on. Only decoded audio counts as proof. An answer of the
+// backend's control interface never does. Only tests import this package.
+//
+// What the cases do not find, shown with wrong mixers:
+//
+//   - audio between the people that is lost later than about one second after a second Attach and before Remove
+//   - lost frames that are followed by repeated ones in the same window: the repeated ones fill the number up
+//   - audio where only some packets arrive twice, up to 25 of 50
+//   - a wrong level, as long as a second Attach does not change it: no case judges the level itself, or compares it
+//     before and after the first Attach or Remove
+//   - people who hear themselves at up to about 20 % of the level
+//   - a delay: the assistant 450 ms late passes everything
+//
+// What can fail a right backend: a stall of the machine of more than about 0.5 s in a window in which everybody goes on
+// sending. At its start the frames look like audio that arrived twice, at its end like lost audio.
+package mediatest
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/voice/participation"
+)
+
+// The marker tones. Each fills whole cycles of a 20 ms frame, so frames join without a click. A marker is a square wave,
+// and at 8 kHz its odd harmonics fold back into the band. Those of ToneA and ToneB stay on odd multiples of 50 Hz and
+// those of assistantTone on even ones, so none leaks into the measurement of the other. A Call gives its people the tones
+// ToneA and ToneB.
+const (
+	ToneA         = 350
+	ToneB         = 550
+	assistantTone = 900
+)
+
+// Call is one established call of two people on a media backend. The backend owns the people's media.
+type Call interface {
+	// Humans returns the two people, sending ToneA and ToneB.
+	Humans() (a, b *Endpoint)
+	// Attach brings an assistant with this resource ID and tone into the call. For an ID that is attached it repeats
+	// the request to the backend and returns the same Endpoint. The tone goes on until the context ends or the case
+	// stops it, also after Remove.
+	Attach(ctx context.Context, id string, tone int) (*Endpoint, error)
+	// ResourceInventory removes and observes the assistant's resource only.
+	participation.ResourceInventory
+}
+
+// Backend describes what runs the cases.
+type Backend struct {
+	Name, Version, Digest string
+	// Declared capabilities. No base case needs or checks one.
+	SeparateStreams, SelectiveInjection bool
+	// Call establishes a new call and ends it with the test.
+	Call func(t *testing.T) Call
+}
+
+// report says what ran, and which capabilities nobody has shown.
+func (b Backend) report() []string {
+	capability := func(name string, declared bool) string {
+		if declared {
+			return name + ": declared, no base case checks it"
+		}
+		return name + ": not declared"
+	}
+	return []string{
+		fmt.Sprintf("backend %s, version %s, digest %s", b.Name, cmp.Or(b.Version, "unknown"), cmp.Or(b.Digest, "unknown")),
+		capability("separate streams", b.SeparateStreams),
+		capability("selective injection", b.SelectiveInjection),
+	}
+}
+
+// Run runs every base case as a subtest on its own call.
+func Run(t *testing.T, b Backend) {
+	t.Helper()
+	for _, line := range b.report() {
+		t.Log(line)
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if err := runCase(t.Context(), b.Call(t), c, t.Logf); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// caseLimit ends a case whose backend hangs. Every single wait of a case is much shorter.
+const caseLimit = 30 * time.Second
+
+// room is one call during one case.
+type room struct {
+	ctx       context.Context
+	call      Call
+	a, b      *Endpoint
+	id        string
+	assistant *Endpoint
+	logf      func(format string, args ...any)
+	// betweenReads is called between the reads of what was heard and what was sent. Only a test sets it.
+	betweenReads func(*direction)
+}
+
+type testCase struct {
+	name string
+	run  func(*room) error
+}
+
+func runCase(ctx context.Context, call Call, c testCase, logf func(string, ...any)) error {
+	ctx, cancel := context.WithTimeout(ctx, caseLimit)
+	defer cancel()
+	r := &room{ctx: ctx, call: call, id: "assistant-" + rand.Text(), logf: logf}
+	r.a, r.b = call.Humans()
+	err := c.run(r)
+	// A tone that was never sent says nothing about the backend, whatever the case found.
+	for _, e := range []*Endpoint{r.a, r.b, r.assistant} {
+		if e == nil {
+			continue
+		}
+		if sendErr := e.sendErr.Load(); sendErr != nil {
+			return fmt.Errorf("send a tone: %w", *sendErr)
+		}
+	}
+	return err
+}
