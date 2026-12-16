@@ -159,7 +159,7 @@ func (s *Server) applyReask(tx store.Tx, t *store.Turn, spec AgentSpec, turn pro
 		return rejectedReask(req, reaskNoText), nil
 	}
 	// The question is a normal message in reply to the trigger, written like the first one
-	// (raiseChoice), so every client and the voice gateway read it.
+	// (raiseChoice), so every client and the voice gateway read it. Like that one it drops the keys of AsksConfirmation.
 	questionID, err := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{Parts: turn.Parts}, t.TriggerEventID)
 	if err != nil {
 		return reaskResult{}, err

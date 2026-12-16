@@ -306,6 +306,10 @@ type MessageContent struct {
 	// AsksApproval is true on an agent message that asks the person for an approval (ADR 0038 M14). It is a flag only and names no
 	// approval or wait. The writer of the agent message sets it; a person cannot, because SubmitMessageContent has no such field.
 	AsksApproval bool `json:"asks_approval,omitempty"`
+	// AsksConfirmation lists one key per guessed value that an agent message asks the person to confirm (issue #522, part 3a): the key
+	// is a digest of the question, the field and the guess (engine.ConfirmationKey), never the value. The writer of the agent message sets
+	// it, only when the message asks for the value; a person cannot, because SubmitMessageContent has no such field.
+	AsksConfirmation []string `json:"asks_confirmation,omitempty"`
 }
 
 // ModalityVoice is MessageContent.Modality of a spoken message, and the client kind that sends them.

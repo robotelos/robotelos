@@ -24,6 +24,7 @@ const rootLong = `robotelos-migrate applies the SQL migrations to PostgreSQL.
   robotelos-migrate repair [CHAIN] --status applied|reverted --yes VERSION [--lock-timeout DURATION]
   robotelos-migrate new (CHAIN | --dir DIR) NAME
   robotelos-migrate roles [--wait DURATION] --role LOGIN=GROUP ...
+  robotelos-migrate wait [--wait DURATION] [--member-of GROUP] [--relation TABLE] [--column TABLE.COLUMN] ...
   robotelos-migrate --version
 
 CHAIN is engine, control or data; all three are embedded in the binary, so the command works from any
@@ -34,7 +35,10 @@ With no subcommand the command is "up", and it takes the flags of up.
 roles waits until PostgreSQL accepts connections, then creates each LOGIN role (NOLOGIN groups come from the
 migrations) with LOGIN NOSUPERUSER NOBYPASSRLS and makes it a member of GROUP. A password is never read from
 the command line: it comes from ROBOTELOS_ROLE_PASSWORD_<LOGIN in upper case>, or from the file named LOGIN in the
-directory --password-dir.
+directory --password-dir. All logins of one call change in one transaction, or none does.
+
+wait retries until every condition holds: the connecting user is a member of GROUP, TABLE exists, and the
+column exists. A failed connection or query counts as not yet; after --wait it exits 1. It never prints the URL.
 
 Environment:
   ROBOTELOS_DATABASE_URL     PostgreSQL connection string (read from the environment only)
@@ -61,6 +65,7 @@ const (
 	repairUsage = "usage: robotelos-migrate repair [engine|control|data] --status applied|reverted --yes VERSION"
 	newUsage    = "usage: robotelos-migrate new (engine|control|data | --dir DIR) NAME, for example create_employees"
 	rolesUsage  = "usage: robotelos-migrate roles --role LOGIN=GROUP [--role ...] [--password-dir DIR] [--wait 30s]"
+	waitUsage   = "usage: robotelos-migrate wait [--wait 5m] [--member-of GROUP ...] [--relation [SCHEMA.]TABLE ...] [--column [SCHEMA.]TABLE.COLUMN ...]"
 )
 
 // migrationTimeout bounds one migrate command, as the earlier migrate command did.
@@ -179,7 +184,33 @@ Environment:
 		return runRoles(cmd.Context(), env, *specs, *passwordDir, *wait)
 	})
 
-	root.AddCommand(up, status, repair, create, roles)
+	waitCmd := &cobra.Command{
+		Use:   "wait [--wait DURATION] [--member-of GROUP] [--relation TABLE] [--column TABLE.COLUMN] ...",
+		Short: "Wait until a login can use the database",
+		Long: `Retry until every condition holds, as the connecting user: --member-of GROUP (pg_has_role), --relation TABLE
+(to_regclass) and --column TABLE.COLUMN (a column that is not dropped). Each is repeatable; the names are
+arguments of fixed SQL. A failed connection, a failed query (a group that does not exist yet) and an unmet
+condition are all retried once a second until --wait passes; then the command exits 1. Neither the URL nor its
+password is ever printed.
+
+Environment:
+  ROBOTELOS_DATABASE_URL     PostgreSQL connection string (read from the environment only)`,
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) != 0 {
+				return clikit.Usage(errors.New(waitUsage))
+			}
+			return nil
+		},
+	}
+	memberOf := waitCmd.Flags().StringArray("member-of", nil, "GROUP: the connecting user must be a member of it (repeatable)")
+	relations := waitCmd.Flags().StringArray("relation", nil, "[SCHEMA.]TABLE: it must exist (repeatable)")
+	columns := waitCmd.Flags().StringArray("column", nil, "[SCHEMA.]TABLE.COLUMN: it must exist (repeatable)")
+	waitDur := waitCmd.Flags().Duration("wait", 5*time.Minute, "how long to retry before exiting 1")
+	waitCmd.RunE = failing(env, func(cmd *cobra.Command, _ []string) error {
+		return runWait(cmd.Context(), env, *memberOf, *relations, *columns, *waitDur)
+	})
+
+	root.AddCommand(up, status, repair, create, roles, waitCmd)
 	return root
 }
 

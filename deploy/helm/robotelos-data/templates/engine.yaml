@@ -28,14 +28,22 @@ spec:
       automountServiceAccountToken: false
       {{- include "robotelos.pullSecrets" . | nindent 6 }}
       initContainers:
-        # The login is made by the gateway's pod after it has migrated the database.
+        # The login is made by the gateway's pod after it has migrated the database. The URL stays in the environment;
+        # after 5 minutes the container fails and the kubelet starts it again.
         - name: wait-for-login
-          image: {{ .Values.images.postgres }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [sh, -c, "until [ \"$(psql -X -At \"$ENGINE_URL\" -c \"SELECT pg_has_role(current_user, 'robotelos_engine', 'member') AND to_regclass('robotelos_engine_runs') IS NOT NULL\" 2>/dev/null)\" = t ]; do sleep 1; done"]
+          args: [wait, --wait, 5m, --member-of, robotelos_engine, --relation, robotelos_engine_runs]
           env:
-            - name: ENGINE_URL
+            - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: engine-url}}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
         - name: engine

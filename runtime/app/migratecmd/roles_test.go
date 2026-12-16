@@ -15,22 +15,55 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/internal/clikit"
 )
 
-func TestRoleStatementsCreateANoBypassRLSLoginInAGroup(t *testing.T) {
-	stmts, err := roleStatements([]roleSpec{{Login: "robotelos_dev_app", Group: "robotelos_app", Password: "it's-secret"}})
+func TestCreateStatementCreatesTheLoginOnlyIfMissingAndSurvivesARace(t *testing.T) {
+	stmt, err := createStatement("robotelos_dev_app")
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := strings.Join(stmts, "\n")
 	for _, want := range []string{
 		"WHERE rolname = 'robotelos_dev_app'",
-		"CREATE ROLE robotelos_dev_app",
-		"ALTER ROLE robotelos_dev_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'SCRAM-SHA-256$4096:",
-		"GRANT robotelos_app TO robotelos_dev_app",
+		"CREATE ROLE robotelos_dev_app;",
+		"EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL",
 	} {
-		if !strings.Contains(all, want) {
-			t.Fatalf("statements lack %q:\n%s", want, all)
+		if !strings.Contains(stmt, want) {
+			t.Fatalf("statement lacks %q:\n%s", want, stmt)
+		}
+	}
+	grant, err := grantStatement(roleSpec{Login: "robotelos_dev_app", Group: "robotelos_app", Password: "p"})
+	if err != nil || grant != "GRANT robotelos_app TO robotelos_dev_app" {
+		t.Fatalf("grant = %q, %v", grant, err)
+	}
+}
+
+// NOSUPERUSER and NOBYPASSRLS are sent only for a login that has the attribute: PostgreSQL refuses either clause
+// from an owner without that attribute, even when it would change nothing.
+func TestAlterStatementSendsNoSuperuserAndNoBypassRLSOnlyWhenTheLoginHasThem(t *testing.T) {
+	r := roleSpec{Login: "robotelos_dev_app", Group: "robotelos_app", Password: "it's-secret"}
+	for _, c := range []struct {
+		super, bypass bool
+		want          string
+		not           []string
+	}{
+		{false, false, "ALTER ROLE robotelos_dev_app LOGIN PASSWORD 'SCRAM-SHA-256$4096:", []string{"SUPERUSER", "BYPASSRLS"}},
+		{true, false, "ALTER ROLE robotelos_dev_app LOGIN NOSUPERUSER PASSWORD 'SCRAM-SHA-256$4096:", []string{"BYPASSRLS"}},
+		{false, true, "ALTER ROLE robotelos_dev_app LOGIN NOBYPASSRLS PASSWORD 'SCRAM-SHA-256$4096:", []string{"SUPERUSER"}},
+		{true, true, "ALTER ROLE robotelos_dev_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'SCRAM-SHA-256$4096:", nil},
+	} {
+		stmt, err := alterStatement(r, c.super, c.bypass)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(stmt, c.want) {
+			t.Fatalf("super=%v bypass=%v: %q lacks %q", c.super, c.bypass, stmt, c.want)
+		}
+		for _, n := range c.not {
+			if strings.Contains(stmt, n) {
+				t.Fatalf("super=%v bypass=%v: %q holds %q", c.super, c.bypass, stmt, n)
+			}
 		}
 	}
 }
@@ -40,11 +73,19 @@ func TestRoleStatementsRefuseWhatCouldInjectSQL(t *testing.T) {
 		{Login: "x; DROP TABLE y", Group: "g", Password: "p"},
 		{Login: "ok", Group: "g'--", Password: "p"},
 		{Login: "Upper", Group: "g", Password: "p"},
-		{Login: "ok", Group: "g", Password: ""},
 	} {
-		if _, err := roleStatements([]roleSpec{r}); err == nil {
-			t.Fatalf("accepted %+v", r)
+		if _, err := alterStatement(r, false, false); err == nil && r.Group == "g" {
+			t.Fatalf("alter accepted %+v", r)
 		}
+		if _, err := grantStatement(r); err == nil {
+			t.Fatalf("grant accepted %+v", r)
+		}
+	}
+	if _, err := alterStatement(roleSpec{Login: "ok", Group: "g", Password: ""}, false, false); err == nil {
+		t.Fatal("alter accepted an empty password")
+	}
+	if _, err := createStatement("x; DROP TABLE y"); err == nil {
+		t.Fatal("create accepted an injected name")
 	}
 }
 
@@ -127,23 +168,52 @@ func TestWaitStopsWhenTheContextIsCancelled(t *testing.T) {
 }
 
 func TestThePasswordIsSentAsAScramVerifierNeverInPlainText(t *testing.T) {
-	for _, pw := range []string{"it's-secret", `back\slash`, "plain"} {
-		stmts, err := roleStatements([]roleSpec{{Login: "ok", Group: "g", Password: pw}})
+	for _, pw := range []string{"it's-secret", `back\slash`, "plain", "ärger"} {
+		stmt, err := alterStatement(roleSpec{Login: "ok", Group: "g", Password: pw}, true, true)
 		if err != nil {
 			t.Fatalf("%q: %v", pw, err)
 		}
-		all := strings.Join(stmts, "\n")
-		if strings.Contains(all, pw) {
-			t.Fatalf("the plain password %q is in the statements:\n%s", pw, all)
+		if strings.Contains(stmt, pw) {
+			t.Fatalf("the plain password %q is in the statement:\n%s", pw, stmt)
 		}
-		if !strings.Contains(all, "PASSWORD 'SCRAM-SHA-256$4096:") {
-			t.Fatalf("no SCRAM verifier in:\n%s", all)
+		if !strings.Contains(stmt, "PASSWORD 'SCRAM-SHA-256$4096:") {
+			t.Fatalf("no SCRAM verifier in:\n%s", stmt)
 		}
 	}
-	a, _ := roleStatements([]roleSpec{{Login: "ok", Group: "g", Password: "p"}})
-	b, _ := roleStatements([]roleSpec{{Login: "ok", Group: "g", Password: "p"}})
-	if a[1] == b[1] {
+	a, _ := alterStatement(roleSpec{Login: "ok", Group: "g", Password: "p"}, false, false)
+	b, _ := alterStatement(roleSpec{Login: "ok", Group: "g", Password: "p"}, false, false)
+	if a == b {
 		t.Fatal("two verifiers of one password are equal: the salt is not random")
+	}
+}
+
+// A client normalizes a password (SASLprep) before it derives its SCRAM proof, while the verifier is made from the
+// raw bytes. A password that normalization would change could never log in: it is refused, without its text.
+func TestParseRolesRefusesAPasswordThatNormalizationWouldChange(t *testing.T) {
+	for _, pw := range []string{"äbc", "ª-secret", "Ⅳ-four", "tab\tinside", "\xff\xfe"} {
+		vars := map[string]string{"ROBOTELOS_ROLE_PASSWORD_ROBOTELOS_DEV_APP": pw}
+		_, err := parseRoles([]string{"robotelos_dev_app=robotelos_app"}, "", func(k string) string { return vars[k] })
+		var exit *clikit.ExitError
+		if err == nil || !errors.As(err, &exit) || exit.Code != clikit.ExitUsage {
+			t.Fatalf("%q: err = %v, want a usage error", pw, err)
+		}
+		if strings.Contains(err.Error(), pw) || !strings.Contains(err.Error(), "robotelos_dev_app") || !strings.Contains(err.Error(), "normaliz") {
+			t.Fatalf("%q: err = %v, want the login and the normalization named and no password", pw, err)
+		}
+	}
+	for _, pw := range []string{"ärger", "plain ASCII with space", "日本"} {
+		vars := map[string]string{"ROBOTELOS_ROLE_PASSWORD_ROBOTELOS_DEV_APP": pw}
+		if _, err := parseRoles([]string{"robotelos_dev_app=robotelos_app"}, "", func(k string) string { return vars[k] }); err != nil {
+			t.Fatalf("%q was refused: %v", pw, err)
+		}
+	}
+}
+
+// The verifier hashes the password's bytes as they are; it never normalizes them itself.
+func TestScramVerifierHashesTheRawBytes(t *testing.T) {
+	salt := []byte("0123456789abcdef")
+	if scramVerifier("ä", salt) == scramVerifier("ä", salt) {
+		t.Fatal("the verifier normalized the password")
 	}
 }
 
