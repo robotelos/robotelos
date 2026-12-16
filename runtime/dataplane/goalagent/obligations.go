@@ -435,7 +435,7 @@ type refusedOf struct {
 
 // mergedValues are the answer and the corrections of one question, by field.
 func mergedValues(answer, replace map[string]json.RawMessage) map[string]json.RawMessage {
-	out := make(map[string]json.RawMessage, len(answer)+len(replace))
+	out := make(map[string]json.RawMessage, len(answer))
 	maps.Copy(out, answer)
 	maps.Copy(out, replace)
 	return out
