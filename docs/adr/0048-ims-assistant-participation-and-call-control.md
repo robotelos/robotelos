@@ -1,13 +1,12 @@
 # ADR 0048: IMS assistant participation and call control
 
-## RTPengine qualification refinement — 2026-12-16
-
-Separate human media anchoring/ownership, assistant-only participation and authoritative call lifecycle as logical responsibilities, not necessarily separate services. RTPengine is the preferred candidate for future reference and production media anchoring/participation, subject to executable #619 qualification and maintained adapter passing #622. Asterisk remains the current reference; no mandatory RTPengine, conference or LiveKit. Trusted network/call controller may provide lifecycle separately from media provider; RTP inactivity cannot prove hang-up. The stateless AS does not own human media or observe established-dialog BYE. No human media deletion on AI detach; no change to initial topology without separate evidence-based ADR. See the [compatibility kit](../architecture/design-ims-as-compatibility-kit.md).
-
-
 - **Status:** Accepted, 2026-12-15; amended 2026-12-16 (owner, robotelos/robotelos#618). Decision owner: Robert Winkler. Two points are the owner's own decisions, and two more were accepted as recommended on 2026-12-16. The rest was accepted with the document and was not reviewed one by one (see "What the owner decided").
 - **Implemented:** no (2026-12-15). The Asterisk External Media proof, the native transport and the participation primitive exist as lab code, and no production path uses them. Neither establishes the IMS profile or operator trust model.
 - **Drivers:** [Epic #449](https://github.com/robotelos/robotelos/issues/449), [implementation plan](https://github.com/robotelos/robotelos/pull/451), [ARC SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md). Decision: robotelos/robotelos#531.
+
+## RTPengine qualification refinement — 2026-12-16
+
+Separate human media anchoring/ownership, assistant-only participation and authoritative call lifecycle as logical responsibilities, not necessarily separate services. RTPengine is the preferred candidate for future reference and production media anchoring/participation, subject to executable robotelos/robotelos#619 qualification and maintained adapter passing robotelos/robotelos#622. Asterisk remains the current reference; no mandatory RTPengine, conference or LiveKit. Trusted network/call controller may provide lifecycle separately from media provider; RTP inactivity cannot prove hang-up. The stateless AS does not own human media or observe established-dialog BYE. No human media deletion on AI detach; no change to initial topology without separate evidence-based ADR. See the [compatibility kit](../architecture/design-ims-as-compatibility-kit.md).
 
 ## What the owner decided
 
