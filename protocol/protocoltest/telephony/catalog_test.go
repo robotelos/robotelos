@@ -28,11 +28,11 @@ func testCatalog() Catalog {
 			{ID: "A.79/4.14/sending", Status: PICSMandatory, Source: "read-doc", Declared: new(false)},
 		},
 		Cases: []CatalogCase{
-			{ID: "forward", Profile: "proxy", Level: Mandatory, Source: "read-doc", Clause: "16.11", ETSIPurpose: "EX_PR_001"},
-			{ID: "reject", Profile: "proxy", Level: Mandatory, Source: "read-doc", Clause: "16.3 item 5"},
-			{ID: "options", Profile: "proxy", Level: Recommended, Source: "read-doc", Clause: "11"},
-			{ID: "hints", Profile: "proxy", Level: Optional, Source: "read-doc", Clause: "A.2"},
-			{ID: "audio", Profile: "media", Level: Mandatory, Source: "read-doc", Clause: "5"},
+			{ID: "forward", Profile: "proxy", Level: Mandatory, Source: "read-doc", Clause: "16.11", ETSIPurpose: "EX_PR_001", Asserts: "The peer sees the required behavior.", Observer: ObserverNextHop},
+			{ID: "reject", Profile: "proxy", Level: Mandatory, Source: "read-doc", Clause: "16.3 item 5", Asserts: "The peer sees the required behavior.", Observer: ObserverSender},
+			{ID: "options", Profile: "proxy", Level: Recommended, Source: "read-doc", Clause: "11", Asserts: "The peer sees the required behavior.", Observer: ObserverBoth},
+			{ID: "hints", Profile: "proxy", Level: Optional, Source: "read-doc", Clause: "A.2", Asserts: "The peer sees the required behavior.", Observer: ObserverProductLog},
+			{ID: "audio", Profile: "media", Level: Mandatory, Source: "read-doc", Clause: "5", Asserts: "The peer sees the required behavior.", Observer: ObserverNextHop},
 		},
 		Excluded: []ExcludedPurpose{
 			{Purpose: "EX_PR_900", Reason: ExcludedVoid, Source: "read-doc"},
@@ -95,6 +95,10 @@ func TestInvalidCatalogIsRefused(t *testing.T) {
 		{"case clause too long", func(c *Catalog) { c.Cases[0].Clause = strings.Repeat("1", 41) }, `case "forward" has the invalid clause`},
 		{"purpose too long", func(c *Catalog) { c.Cases[0].ETSIPurpose = strings.Repeat("A", 65) }, "invalid ETSI purpose"},
 		{"case purpose", func(c *Catalog) { c.Cases[0].ETSIPurpose = "ex-1" }, `invalid ETSI purpose "ex-1"`},
+		{"assertion too short", func(c *Catalog) { c.Cases[0].Asserts = "It works." }, `case "forward" has an invalid assertion`},
+		{"assertion too long", func(c *Catalog) { c.Cases[0].Asserts = strings.Repeat("a", 301) }, `case "forward" has an invalid assertion`},
+		{"assertion with two lines", func(c *Catalog) { c.Cases[0].Asserts = "The first line.\nThe second line." }, `case "forward" has an invalid assertion`},
+		{"case observer", func(c *Catalog) { c.Cases[0].Observer = "tester" }, `case "forward" has the unknown observer "tester"`},
 		{"profile without mandatory case", func(c *Catalog) { c.Cases[4].Level = Recommended }, `profile "media" has no mandatory case`},
 		{"purpose in two cases", func(c *Catalog) { c.Cases[1].ETSIPurpose = "EX_PR_001" }, `ETSI purpose "EX_PR_001" is used more than once`},
 		{"purpose in case and exclusion", func(c *Catalog) { c.Excluded[0].Purpose = "EX_PR_001" }, `ETSI purpose "EX_PR_001" is used more than once`},
@@ -148,6 +152,8 @@ func TestGradeProfileRefusesACatalogWithMissingValues(t *testing.T) {
 	}{
 		{"document", func(c *Catalog) { c.Sources[0].Document = "" }, `source "read-doc" needs a document and a version`},
 		{"version", func(c *Catalog) { c.Sources[0].Version = "" }, `source "read-doc" needs a document and a version`},
+		{"assertion", func(c *Catalog) { c.Cases[0].Asserts = "" }, `case "forward" has an invalid assertion`},
+		{"observer", func(c *Catalog) { c.Cases[0].Observer = "" }, `case "forward" has the unknown observer ""`},
 		{"PICS item source", func(c *Catalog) { c.PICS[0].Source = "" }, `PICS item "A.77/1.1" names the unknown source ""`},
 		{"exclusion source", func(c *Catalog) { c.Excluded[0].Source = "" }, `excluded ETSI purpose "EX_PR_900" names the unknown source ""`},
 	} {
@@ -174,6 +180,8 @@ func TestReadCatalogIsStrict(t *testing.T) {
 	for _, test := range []struct{ name, raw, want string }{
 		{"not JSON", "catalog", "read telephony catalog: decode JSON"},
 		{"unknown field", strings.Replace(valid, `"level"`, `"applies":false,"level"`, 1), `unknown field "applies"`},
+		{"no assertion", strings.Replace(valid, `"asserts":"The peer sees the required behavior.",`, "", 1), `case "forward" has an invalid assertion`},
+		{"no observer", strings.Replace(valid, `"observer":"next-hop",`, "", 1), `case "forward" has the unknown observer ""`},
 		{"duplicate key", strings.Replace(valid, `"declared":true`, `"declared":true,"Declared":false`, 1), `duplicate key "Declared"`},
 		{"null", strings.Replace(valid, `"declared":false`, `"declared":null`, 1), "null and empty strings are not allowed"},
 		{"trailing data", valid + " {}", "trailing data after the JSON object"},
