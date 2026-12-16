@@ -41,7 +41,7 @@ The two SSE settings and the process queue limit had other names before; the old
 ## Startup checks
 
 - The application role cannot bypass row level security.
-- The schema is at least migration `20261113121000`, the newest migration the gateway needs. A database at an older version is refused with the reason.
+- The schema has the newest migration that this version of the gateway needs. A database at an older version is refused with the reason.
 
 If either check fails, the gateway exits with the reason.
 
