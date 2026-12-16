@@ -1,0 +1,272 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Tests of the parts of the IMS lab that need no Docker: python3 scripts/robotelos_ims_lab_proof_test.py"""
+
+import struct
+import unittest
+
+import robotelos_ims_lab_proof as proof
+
+TOKEN = "5f1d9c0a7b3e4d21"
+HOST = "robotelos-ims-as"
+PORT = 5090
+AS_VIA = f"Via: SIP/2.0/UDP {HOST}:{PORT};branch=z9hG4bKas"
+CORE_VIA = "Via: SIP/2.0/UDP 172.22.0.20:6060;branch=z9hG4bKcore"
+
+ORIG = ("forwarded_request", "originating", "INVITE")
+TERM = ("forwarded_request", "terminating", "INVITE")
+ANSWER = ("forwarded_response", "unknown", "INVITE")
+REFUSED = ("answered_500", "originating", "INVITE")
+OWN_ACK = ("dropped_own_ack", "originating", "ACK")
+
+
+def invite(token=TOKEN, vias=(CORE_VIA,)):
+    return "\r\n".join(["INVITE sip:callee@lab SIP/2.0", *vias, f"Call-ID: {token}-1@172.22.0.18",
+                        "CSeq: 1 INVITE", "Content-Length: 0", "", ""])
+
+
+def traced(message, action="received"):
+    # The form in which SIPp v3.8.0 writes a message trace (trace_sent and its counterpart in src/socket.cpp).
+    return (f"{'-' * 47} 2026-12-16 15:00:00.000000\nTCP message {action} [{len(message)}] bytes:\n\n{message}\n")
+
+
+def packet(payload, source="172.22.0.20", port=PORT, offset=0, more=False, protocol=17):
+    udp = struct.pack("!HHHH", 6060, port, 8 + len(payload), 0) + payload
+    flags = (0x2000 if more else 0) | offset
+    return struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 1, flags, 64, protocol, 0,
+                       bytes(map(int, source.split("."))), bytes((172, 22, 0, 18))) + udp
+
+
+class Settings(unittest.TestCase):
+    def test_the_settings_come_from_the_address_in_the_filter_rule(self):
+        self.assertEqual(proof.as_settings("sip:as.lab:5070", "10.0.0.8", "10.0.0.9", "ims.lab"), {
+            "ROBOTELOS_IMS_AS_LISTEN": "10.0.0.8:5070",
+            "ROBOTELOS_IMS_AS_HOST": "as.lab",
+            "ROBOTELOS_IMS_AS_PEERS": "scscf.ims.lab=10.0.0.9:6060",
+            "ROBOTELOS_IMS_AS_INSECURE_UDP": "true",
+            "ROBOTELOS_IMS_AS_HEALTH_LISTEN": "127.0.0.1:8091",
+            "ROBOTELOS_IMS_AS_DRAIN": "0s",
+        })
+
+    def test_the_500_case_replaces_only_the_host(self):
+        usual = proof.as_settings("sip:as.lab:5070", "10.0.0.8", "10.0.0.9", "ims.lab")
+        wrong = proof.as_settings("sip:as.lab:5070", "10.0.0.8", "10.0.0.9", "ims.lab", host="wrong.invalid")
+        self.assertEqual(wrong, usual | {"ROBOTELOS_IMS_AS_HOST": "wrong.invalid"})
+
+    def test_another_form_of_address_is_refused(self):
+        for uri in ("sip:as.lab", "sips:as.lab:5070", "sip:user@as.lab:5070", "sip:as.lab:5070;lr", "sip:as.lab:x"):
+            with self.subTest(uri), self.assertRaisesRegex(RuntimeError, "sip:host:port"):
+                proof.as_address(uri)
+
+
+class Counters(unittest.TestCase):
+    HEAD = "# HELP robotelos_ims_as_messages_total text\n# TYPE robotelos_ims_as_messages_total counter\n"
+    LINE = 'robotelos_ims_as_messages_total{result="forwarded_request",direction="originating",method="INVITE"} 12\n'
+
+    def test_counters_are_read_and_others_are_left_out(self):
+        self.assertEqual(proof.parse_counters(self.HEAD + self.LINE + "robotelos_ims_as_read_errors_total 3\n"), {ORIG: 12})
+
+    def test_a_fresh_server_has_none(self):
+        self.assertEqual(proof.parse_counters(self.HEAD + "robotelos_ims_as_read_errors_total 0\n"), {})
+
+    def test_an_unexpected_line_of_the_counter_fails(self):
+        for line in (self.LINE.replace("method=", "verb="), self.LINE.replace("12", "1.5"), self.LINE.replace("12", "-1"),
+                     self.LINE.replace('",method="INVITE"', '"'), "robotelos_ims_as_messages_total 4\n"):
+            with self.subTest(line), self.assertRaisesRegex(RuntimeError, "unexpected counter line"):
+                proof.parse_counters(self.HEAD + line)
+
+    def test_a_repeated_counter_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "unexpected counter line"):
+            proof.parse_counters(self.HEAD + self.LINE + self.LINE)
+
+    def test_a_page_without_the_counter_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "does not describe"):
+            proof.parse_counters("")
+
+    def test_a_late_counter_is_waited_for(self):
+        now = [0.0]
+
+        def read():
+            if now[0] < 0.8:
+                return {ORIG: 1}
+            return {ORIG: 1, ANSWER: 1} if now[0] < 1.6 else {ORIG: 1, ANSWER: 2}
+
+        self.assertEqual(proof.settled(read, lambda: now[0], lambda s: now.__setitem__(0, now[0] + s)), {ORIG: 1, ANSWER: 2})
+        self.assertGreaterEqual(now[0], 2.6)
+
+    def test_counters_that_never_rest_fail(self):
+        now = [0.0]
+        with self.assertRaisesRegex(RuntimeError, "did not come to rest"):
+            proof.settled(lambda: {ORIG: int(now[0] * 10)}, lambda: now[0], lambda s: now.__setitem__(0, now[0] + s))
+
+
+class Trace(unittest.TestCase):
+    def check(self, trace, through, hosts=(HOST,)):
+        proof.check_callee(trace, TOKEN, hosts, PORT, through)
+
+    def test_the_via_of_the_as_decides(self):
+        through, direct = traced(invite(vias=(CORE_VIA, AS_VIA))), traced(invite())
+        self.check(through, True)
+        self.check(direct, False)
+        with self.assertRaisesRegex(RuntimeError, "has no Via"):
+            self.check(direct, True)
+        with self.assertRaisesRegex(RuntimeError, "has a Via"):
+            self.check(through, False)
+
+    def test_no_invite_fails_in_both_directions(self):
+        other = traced("ACK sip:callee@lab SIP/2.0\r\nCall-ID: " + TOKEN + "-1@x\r\n" + AS_VIA + "\r\n\r\n")
+        for trace in ("", other):
+            for through in (True, False):
+                with self.subTest(trace=trace, through=through), self.assertRaisesRegex(RuntimeError, "no INVITE of this call"):
+                    self.check(trace, through)
+
+    def test_an_invite_of_another_call_does_not_count(self):
+        other = traced(invite(token="other", vias=(CORE_VIA, AS_VIA)))
+        for through in (True, False):
+            with self.subTest(through), self.assertRaisesRegex(RuntimeError, "no INVITE of this call"):
+                self.check(other, through)
+        self.check(other + traced(invite()), False)
+
+    def test_a_longer_token_is_another_call(self):
+        with self.assertRaisesRegex(RuntimeError, "no INVITE of this call"):
+            self.check(traced(invite(token="x" + TOKEN)) + traced(invite(token=TOKEN + "0")), False)
+
+    def test_a_sent_invite_does_not_count(self):
+        with self.assertRaisesRegex(RuntimeError, "no INVITE of this call"):
+            self.check(traced(invite(), "sent"), False)
+
+    def test_a_repeated_invite_must_agree(self):
+        through, direct = traced(invite(vias=(CORE_VIA, AS_VIA))), traced(invite())
+        self.check(through + through, True)
+        self.check(direct + direct, False)
+        with self.assertRaisesRegex(RuntimeError, "has no Via"):
+            self.check(through + direct, True)
+        with self.assertRaisesRegex(RuntimeError, "has a Via"):
+            self.check(direct + through, False)
+
+    def test_the_via_is_found_in_every_form(self):
+        for via in (f"v: SIP/2.0/UDP {HOST}:{PORT};branch=z9", f"VIA:SIP/2.0/UDP {HOST.upper()}:{PORT}",
+                    f"{CORE_VIA}, SIP/2.0/UDP {HOST}:{PORT};branch=z9", f"Via:\r\n SIP/2.0/UDP {HOST}:{PORT};branch=z9"):
+            with self.subTest(via):
+                self.check(traced(invite(vias=(via,))), True)
+
+    def test_a_similar_via_is_not_the_as(self):
+        for via in (f"Via: SIP/2.0/UDP x{HOST}:{PORT}", f"Via: SIP/2.0/UDP {HOST}:{PORT}0", f"Via: SIP/2.0/TCP {HOST}:{PORT}",
+                    f"Via: SIP/2.0/UDP 10.0.0.1;received={HOST}:{PORT}", f"X-Via: SIP/2.0/UDP {HOST}:{PORT}",
+                    f"Via: SIP/2.0/UDP {HOST}.lab:{PORT}"):
+            with self.subTest(via):
+                self.check(traced(invite(vias=(via,))), False)
+
+    def test_absence_covers_every_name(self):
+        trace = traced(invite(vias=(f"Via: SIP/2.0/UDP wrong.invalid:{PORT}",)))
+        with self.assertRaisesRegex(RuntimeError, "wrong.invalid"):
+            self.check(trace, False, (HOST, "wrong.invalid"))
+
+
+class Verdicts(unittest.TestCase):
+    def test_a_working_call(self):
+        proof.check_passed({}, {ORIG: 1, ANSWER: 1}, "originating")
+        proof.check_passed({ORIG: 1, ANSWER: 2}, {ORIG: 1, ANSWER: 4, TERM: 3}, "terminating")
+        # The ACK of the 486 also passes the server. Only call setups count here.
+        proof.check_passed({}, {ORIG: 1, ANSWER: 1, ("forwarded_request", "originating", "ACK"): 1}, "originating")
+
+    def test_a_working_call_fails(self):
+        for name, after in {
+            "nothing rose": {},
+            "wrong direction": {TERM: 1, ANSWER: 1},
+            "both directions": {ORIG: 1, TERM: 1, ANSWER: 1},
+            "no direction": {("forwarded_request", "unknown", "INVITE"): 1, ANSWER: 1},
+            "refused as well": {ORIG: 1, REFUSED: 1, ANSWER: 1},
+            "only another method": {("forwarded_request", "originating", "ACK"): 1, ANSWER: 1},
+        }.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "call setups were counted as"):
+                proof.check_passed({}, after, "originating")
+
+    def test_a_working_call_needs_an_answer_through_the_server(self):
+        with self.assertRaisesRegex(RuntimeError, "no answer came back"):
+            proof.check_passed({ANSWER: 1}, {ANSWER: 1, ORIG: 1}, "originating")
+
+    def test_a_call_without_a_rule(self):
+        proof.check_not_asked({ORIG: 1}, {ORIG: 1})
+        proof.check_not_asked({ORIG: 1, ANSWER: 1}, {ORIG: 1, ANSWER: 2})
+        for key in (ORIG, TERM, REFUSED, ("dropped_via", "unknown", "INVITE")):
+            with self.subTest(key), self.assertRaisesRegex(RuntimeError, "call setups were counted as"):
+                proof.check_not_asked({}, {key: 1})
+
+    def test_a_dropped_request_is_also_asked(self):
+        # The product does not read the method of these requests.
+        for result in ("dropped_untrusted", "dropped_malformed"):
+            key = (result, "unknown", "unknown")
+            with self.subTest(result), self.assertRaisesRegex(RuntimeError, "dropped a request"):
+                proof.check_not_asked({key: 1}, {key: 2})
+            proof.check_not_asked({key: 1}, {key: 1})
+
+    def test_the_500_case(self):
+        proof.check_refused({}, {REFUSED: 1, OWN_ACK: 1})
+        proof.check_refused({}, {REFUSED: 2, ("dropped_own_ack", "unknown", "ACK"): 1, ANSWER: 1,
+                                 ("dropped_via", "unknown", "INVITE"): 1})
+
+    def test_the_500_case_fails(self):
+        for name, after in {
+            "nothing rose": {OWN_ACK: 1},
+            "passed on as well": {REFUSED: 1, ORIG: 1, OWN_ACK: 1},
+            "wrong direction": {("answered_500", "terminating", "INVITE"): 1, OWN_ACK: 1},
+            "another method": {("answered_500", "originating", "BYE"): 1, OWN_ACK: 1},
+        }.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "call setups were counted as"):
+                proof.check_refused({}, after)
+
+    def test_the_500_case_needs_the_confirmation_of_the_core(self):
+        for after in ({REFUSED: 1}, {REFUSED: 1, ("dropped_own_ack", "originating", "INVITE"): 1},
+                      {REFUSED: 1, ("dropped_route", "originating", "ACK"): 1}):
+            with self.subTest(after), self.assertRaisesRegex(RuntimeError, "dropped_own_ack"):
+                proof.check_refused({}, {**after, ANSWER: 1})
+
+    def test_a_counter_that_falls_fails(self):
+        for after in ({ORIG: 1}, {}):
+            with self.subTest(after), self.assertRaisesRegex(RuntimeError, "fell"):
+                proof.check_not_asked({ORIG: 2}, after)
+
+
+class Capture(unittest.TestCase):
+    SCSCF = "172.22.0.20"
+
+    def check(self, *packets):
+        read = [proof.read_udp(p, PORT) for p in packets]
+        proof.check_captured([p for p in read if p is not None], TOKEN, self.SCSCF)
+
+    def test_the_invite_of_the_call(self):
+        self.check(packet(invite(token="other").encode()), packet(invite().encode()))
+
+    def test_a_first_fragment_with_the_call_id(self):
+        self.check(packet(invite().encode(), more=True))
+
+    def test_a_first_fragment_without_the_call_id(self):
+        cut = invite().split("Call-ID")[0].encode()
+        with self.assertRaisesRegex(RuntimeError, "first fragment"):
+            self.check(packet(cut, more=True))
+
+    def test_a_later_fragment_does_not_count(self):
+        with self.assertRaisesRegex(RuntimeError, "no INVITE"):
+            self.check(packet(invite().encode(), offset=185))
+
+    def test_nothing_for_the_server(self):
+        for name, packets in {"empty": (), "port": (packet(invite().encode(), port=5091),),
+                              "protocol": (packet(invite().encode(), protocol=6),), "short": (b"\x45\x00",),
+                              "IPv6": (b"\x60" + packet(invite().encode())[1:],),
+                              "method": (packet(invite().replace("INVITE sip", "ACK sip").encode()),)}.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "no INVITE"):
+                self.check(*packets)
+
+    def test_another_call(self):
+        with self.assertRaisesRegex(RuntimeError, "another call"):
+            self.check(packet(invite(token="other").encode()))
+
+    def test_another_sender(self):
+        with self.assertRaisesRegex(RuntimeError, "no INVITE"):
+            self.check(packet(invite().encode(), source="172.22.0.19"))
+
+
+if __name__ == "__main__":
+    unittest.main()

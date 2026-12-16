@@ -98,7 +98,7 @@ func TestSipgoImportCheckReportsAnImportOutsideTheAdapter(t *testing.T) {
 		"ims/app/bad.go":                        sipMessages,
 		"ims/iscx/near.go":                      sipMessages,
 		"voice/bad_test.go":                     sipLibrary,
-		"scripts/testdata/ims-isc-relay/lab.go": sipMessages,
+		"scripts/testdata/ims-signaling/lab.go": sipMessages,
 		"scripts/other/bad.go":                  sipMessages,
 		"other/fine.go":                         "github.com/emiago/sipgox",
 	} {

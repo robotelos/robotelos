@@ -1,0 +1,177 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""What the IMS lab accepts as proof that a call passed the Application Server, or did not.
+
+It needs neither Docker nor PyHSS, so its tests run anywhere. The lab copies it into the PyHSS container next to its
+services. The long name keeps it apart from the modules of PyHSS.
+"""
+
+import re
+import struct
+from typing import NamedTuple
+
+
+HEALTH_ADDRESS = "127.0.0.1:8091"
+COUNTER = "robotelos_ims_as_messages_total"
+# The product counts an answer without a direction. It can also be a late repeat of an earlier answer.
+ANSWER = ("forwarded_response", "unknown")
+LATE_ANSWER = ("dropped_via", "unknown")
+
+
+def as_address(uri):
+    """Returns host and port of the Application Server address in the filter rule."""
+    match = re.fullmatch(r"sip:([A-Za-z0-9.-]+):([0-9]+)", uri)
+    if match is None:
+        raise RuntimeError(f"{uri} is not of the form sip:host:port")
+    return match[1], int(match[2])
+
+
+def as_settings(uri, lab_ip, scscf_ip, domain, host=None):
+    """Returns the environment of the product. host replaces the host of uri, so that the product refuses every route."""
+    own_host, port = as_address(uri)
+    return {
+        "ROBOTELOS_IMS_AS_LISTEN": f"{lab_ip}:{port}",
+        "ROBOTELOS_IMS_AS_HOST": host or own_host,
+        "ROBOTELOS_IMS_AS_PEERS": f"scscf.{domain}={scscf_ip}:6060",
+        "ROBOTELOS_IMS_AS_INSECURE_UDP": "true",
+        "ROBOTELOS_IMS_AS_HEALTH_LISTEN": HEALTH_ADDRESS,
+        "ROBOTELOS_IMS_AS_DRAIN": "0s",
+    }
+
+
+def parse_counters(text):
+    """Reads /metrics into {(result, direction, method): count}."""
+    if f"# TYPE {COUNTER} counter" not in text.splitlines():
+        raise RuntimeError(f"/metrics does not describe {COUNTER}")
+    counters = {}
+    for line in text.splitlines():
+        if not line.startswith(COUNTER):
+            continue
+        match = re.fullmatch(
+            COUNTER + r'\{result="([a-z0-9_]+)",direction="([a-z]+)",method="([A-Za-z]+)"\} ([0-9]+)', line)
+        if match is None or match.groups()[:3] in counters:
+            raise RuntimeError(f"unexpected counter line: {line}")
+        counters[match.groups()[:3]] = int(match[4])
+    return counters
+
+
+def settled(read, clock, sleep, quiet=1.0, limit=20.0):
+    """Returns the counters after they have not changed for quiet seconds."""
+    start = clock()
+    counters, since = read(), start
+    while clock() - since < quiet:
+        if clock() - start >= limit:
+            raise RuntimeError(f"the counters did not come to rest within {limit:g} s")
+        sleep(0.1)
+        latest = read()
+        if latest != counters:
+            counters, since = latest, clock()
+    return counters
+
+
+def risen(before, after):
+    """Returns the counters that rose."""
+    for key, count in before.items():
+        if after.get(key, 0) < count:
+            raise RuntimeError(f"the counter {key} fell from {count} to {after.get(key, 0)}")
+    return {key for key, count in after.items() if count > before.get(key, 0)}
+
+
+def check_setups(rose, expected, ignored):
+    """Compares the (result, direction) pairs of the INVITEs. Repeats over UDP may raise a counter by more than one."""
+    pairs = {(result, direction) for result, direction, method in rose if method == "INVITE"} - ignored
+    if pairs != expected:
+        raise RuntimeError(f"call setups were counted as {sorted(pairs)}, expected {sorted(expected)}")
+
+
+def check_passed(before, after, direction):
+    """The server passed the call on for this side of the call only, and an answer came back through it."""
+    rose = risen(before, after)
+    check_setups(rose, {("forwarded_request", direction)}, {ANSWER})
+    if (*ANSWER, "INVITE") not in rose:
+        raise RuntimeError("no answer came back through the Application Server")
+
+
+def check_not_asked(before, after):
+    """The server saw no call setup, and dropped no request before it read the method."""
+    rose = risen(before, after)
+    check_setups(rose, set(), {ANSWER})
+    dropped = {result for result, _, _ in rose} & {"dropped_untrusted", "dropped_malformed"}
+    if dropped:
+        raise RuntimeError(f"the Application Server dropped a request: {sorted(dropped)}")
+
+
+def check_refused(before, after):
+    """The server answered 500 and did not pass the call on. Its ACK shows that the core received the 500."""
+    rose = risen(before, after)
+    check_setups(rose, {("answered_500", "originating")}, {ANSWER, LATE_ANSWER})
+    if not any(result == "dropped_own_ack" and method == "ACK" for result, _, method in rose):
+        raise RuntimeError("dropped_own_ack did not rise for an ACK: nothing shows that the core received the 500")
+
+
+def headers(message):
+    """Returns the headers of a SIP message as (lower-case name, value), with folded lines joined."""
+    head = re.split(r"\r?\n\r?\n", message, maxsplit=1)[0]
+    lines = re.sub(r"\r?\n[ \t]+", " ", head).splitlines()[1:]
+    return [(name.strip().lower(), value.strip()) for name, _, value in (line.partition(":") for line in lines)]
+
+
+def is_of_call(message, token):
+    # The caller's Call-ID is "<token>-<call number>@<address>".
+    return any(name in ("call-id", "i") and value.startswith(f"{token}-") for name, value in headers(message))
+
+
+def received_invites(trace, token):
+    """Returns the INVITEs of one call that SIPp received, from its message trace."""
+    parts = re.split(r"^-{47} .*\r?\n\S+ (?:control )?message (received|sent) \[[0-9]+\] bytes:\r?\n\r?\n",
+                     trace, flags=re.MULTILINE)
+    return [message for action, message in zip(parts[1::2], parts[2::2])
+            if action == "received" and message.startswith("INVITE ") and is_of_call(message, token)]
+
+
+def has_via(message, host, port):
+    entry = re.compile(rf"SIP/2\.0/UDP[ \t]+{re.escape(host)}:{port}[ \t]*(?:;.*)?", re.IGNORECASE)
+    return any(entry.fullmatch(part.strip())
+               for name, value in headers(message) if name in ("via", "v") for part in value.split(","))
+
+
+def check_callee(trace, token, hosts, port, through):
+    """Every INVITE of this call at the phone has a Via of the server (through), or none has."""
+    invites = received_invites(trace, token)
+    if not invites:
+        raise RuntimeError("the callee's trace holds no INVITE of this call")
+    for message in invites:
+        for host in hosts:
+            if has_via(message, host, port) != through:
+                raise RuntimeError(f"an INVITE at the callee has {'no' if through else 'a'} Via of {host}:{port}")
+
+
+class Datagram(NamedTuple):
+    source: str
+    cut: bool  # the first fragment of a longer datagram
+    text: str
+
+
+def read_udp(packet, port):
+    """Reads an IPv4 packet. Returns None unless it is UDP to this port. A later fragment has no port to look at."""
+    if len(packet) < 20 or packet[0] >> 4 != 4 or packet[9] != 17:
+        return None
+    start = (packet[0] & 0x0F) * 4
+    fragment = struct.unpack_from("!H", packet, 6)[0]
+    if fragment & 0x1FFF or len(packet) < start + 8 or struct.unpack_from("!H", packet, start + 2)[0] != port:
+        return None
+    return Datagram(".".join(map(str, packet[12:16])), bool(fragment & 0x2000),
+                    packet[start + 8:].decode("utf-8", errors="replace"))
+
+
+def check_captured(datagrams, token, source):
+    """The core sent the INVITE of this call to the server."""
+    invites = [d for d in datagrams if d.source == source and d.text.startswith("INVITE ")]
+    if any(is_of_call(d.text, token) for d in invites):
+        return
+    if not invites:
+        raise RuntimeError(f"the capture holds no INVITE from {source}")
+    if any(d.cut and not any(name in ("call-id", "i") for name, _ in headers(d.text)) for d in invites):
+        raise RuntimeError("the first fragment of a captured INVITE does not hold its Call-ID")
+    raise RuntimeError("the capture holds only an INVITE of another call")

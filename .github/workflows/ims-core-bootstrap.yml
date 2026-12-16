@@ -8,6 +8,7 @@ on:
     paths:
       - 'scripts/test-ims-core-bootstrap.sh'
       - 'scripts/test-ims-cx-profiles.py'
+      - 'scripts/robotelos_ims_lab_proof.py'
       - 'scripts/test-ims-register.xml'
       - '.github/workflows/ims-core-bootstrap.yml'
   workflow_dispatch:
