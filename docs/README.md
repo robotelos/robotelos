@@ -170,7 +170,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [protocol-slice-multimodal.md](architecture/protocol-slice-multimodal.md) | TARGET | Ephemeral progress, presence and option obligations (P1 to P4 built) |
 | [realtime-delivery-design.md](architecture/realtime-delivery-design.md) | TARGET | Feed per conversation, sharded wake-ups, guards (F1 to F4 built) |
 | [sdk-strategy.md](architecture/sdk-strategy.md) | TARGET | The protocol SDKs and their API rules |
-| [design-gateway-end-user-identity.md](architecture/design-gateway-end-user-identity.md) | PROPOSED; owner decisions O1 to O8 taken 2026-12-16; nothing built | Behind a gateway the verified end user is the principal everywhere; a gateway call without a verified identity token is refused; path checks, client binding, refresh, limits, cut-over (issue #521) |
+| [design-gateway-end-user-identity.md](architecture/design-gateway-end-user-identity.md) | TARGET; accepted by the owner 2026-12-16; built: none | Behind a gateway the verified end user is the principal everywhere; a gateway call without a verified identity token is refused; path checks, client binding, refresh, limits, cut-over (issue #521) |
 | [slice-3-plan.md](architecture/slice-3-plan.md) | HISTORICAL (record) | Executed plan of the durable conversation service |
 
 ### 3.5 Control plane, releases, web (`architecture/`)

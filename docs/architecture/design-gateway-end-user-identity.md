@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: a gateway call acts as the verified end user
 
-> Status: PROPOSED | 2026-12-14, revised 2026-12-16 | Issue robotelos/robotelos#521. Owner decisions of 2026-12-14 and 2026-12-16 are in section 2; on 2026-12-16 the owner accepted recommendations O1 to O8 (section 12). The document as a whole is not yet accepted. Code read on `main` at b0961394 (after robotelos/robotelos#570). Every file:line was read. Nothing was built or run. Consistent with [ADR 0050](../adr/0050-who-may-give-an-agent-a-task.md) (Proposed), decisions 3 and 7.
+> Status: TARGET | 2026-12-14, accepted by the owner 2026-12-16 | Built: none | Issue robotelos/robotelos#521. Owner decisions of 2026-12-14 and 2026-12-16 are in section 2; on 2026-12-16 the owner accepted recommendations O1 to O8 (section 12). The owner accepted the document as a whole on 2026-12-16. Code read on `main` at b0961394 (after robotelos/robotelos#570). Every file:line was read. Nothing was built or run. Consistent with [ADR 0050](../adr/0050-who-may-give-an-agent-a-task.md) (Proposed), decisions 3 and 7.
 
 ## 1. Why
 
