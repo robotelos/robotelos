@@ -2,7 +2,7 @@
 
 - **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. Two points are the owner's own decisions. The rest was accepted with the document and was not reviewed one by one (see "What the owner decided").
 - **Implemented:** no (2026-12-15). The Asterisk External Media proof, the native transport and the participation primitive exist as lab code, and no production path uses them. Neither establishes the IMS profile or operator trust model.
-- **Drivers:** [Epic #449](https://github.com/robotelos/robotelos/issues/449), [implementation plan](https://github.com/robotelos/robotelos/pull/451), [ARC SOL-014](https://github.com/robotelos/robotelos-arc/blob/8910f488c2f743a206bcb024bcbc789192bf3210/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md). Decision: robotelos/robotelos#531.
+- **Drivers:** [Epic #449](https://github.com/robotelos/robotelos/issues/449), [implementation plan](https://github.com/robotelos/robotelos/pull/451), [ARC SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md). Decision: robotelos/robotelos#531.
 
 ## What the owner decided
 
