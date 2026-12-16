@@ -5,6 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the compatibility kit for the IMS Application Server
 
+## RTPengine qualification refinement — 2026-12-16
+
+RTPengine is the preferred candidate for future reference media anchoring/participation, not a mandatory dependency. Keep the Asterisk Gate A fixture and current work. #619 must execute a pinned userspace PoC: independently decoded human audio before/during/after attach and detach, individual stream subscription, continuous assistant audio publication/injection, self-audio exclusion, consent gating, selective injection as an optional profile, idempotency, ambiguous control response reconciliation, AI crash, authoritative hang-up, repeated resource cleanup and latency/jitter/CPU measurements. Record exact build/transcoding/codec/privilege and licensing requirements. An explicit trusted signalling/call owner must anchor the human media and attest call identity, generation, membership and lifecycle; RTP timeout is diagnostic, not hang-up. The stateless AS is not that owner. The controller owns assistant resources only and cannot delete the human media session. Reuse #622 contract tests during PoC, no second runner. If mandatory capabilities and lifecycle pass, record the decision and create a production-quality Go NG adapter issue; only promote it after the maintained adapter passes the applicable contract. Otherwise retain Asterisk and record gaps. Gate B can proceed with qualified Asterisk; keep media-provider portability separate from IMS-core portability. Evidence names backend, digest, capability profile, signalling/anchor owner and authoritative event source. No claim of production/operator suitability from the PoC alone.
+
+
 > Status: TARGET | 2026-12-16 | Built: none. The owner approved the direction on 2026-12-16 ([Epic #449](https://github.com/robotelos/robotelos/issues/449), robotelos/robotelos#618 to robotelos/robotelos#623). The clauses in section 3 were read in the cited versions. The rest of the catalog still has to be mapped.
 
 ## 1. What it is
