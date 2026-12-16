@@ -62,13 +62,15 @@ const (
 	ObserverSender Observer = "sender"
 	// ObserverNextHop is the peer that receives what the product forwards.
 	ObserverNextHop Observer = "next-hop"
+	// ObserverAddressedPeer is the peer at the address that the message itself names, which need not be the configured next hop.
+	ObserverAddressedPeer Observer = "addressed-peer"
 	// ObserverBoth means that the case needs both peers.
 	ObserverBoth Observer = "both"
 	// ObserverProductLog means that only the log of the product shows it.
 	ObserverProductLog Observer = "product-log"
 )
 
-var observers = []Observer{ObserverSender, ObserverNextHop, ObserverBoth, ObserverProductLog}
+var observers = []Observer{ObserverSender, ObserverNextHop, ObserverAddressedPeer, ObserverBoth, ObserverProductLog}
 
 // ExclusionReason says why an ETSI test purpose has no case.
 type ExclusionReason string

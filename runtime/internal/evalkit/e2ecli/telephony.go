@@ -26,7 +26,7 @@ func ConfigureTelephony(flags *pflag.FlagSet, c Config) Action {
 	var profile string
 	if flags != nil {
 		flags.BoolVar(&admission, "require-admission", false, "also require scoped consent, announcement, retry and revocation evidence")
-		flags.StringVar(&profile, "profile", "", "grade a version 2 result file against the compatibility profile `ID` (ims-isc-as-proxy)")
+		flags.StringVar(&profile, "profile", "", "grade a version 2 result file against the compatibility profile `ID` (ims-isc-as-proxy or sip-stateless-proxy)")
 	}
 	return func(_ context.Context, args []string, stdout, stderr io.Writer) int {
 		withProfile := flags != nil && flags.Changed("profile")
