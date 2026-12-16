@@ -53,7 +53,17 @@ const (
 	// ReasonNoRevision is an MCP tool call of a conversation pinned without an effective revision (ADR 0049): the
 	// connections it may reach are not known, so react settles it itself and it is never sent.
 	ReasonNoRevision = "no_revision"
-	StopInternal     = "INTERNAL"
+	// ReasonNeedsApproval is a call of a tool that needs an approval or does not say that it needs none.
+	// ReasonUserToken is a call of a tool that forwards the user's token. Neither is sent: there is no
+	// approval flow and no token forwarding for ReAct yet.
+	ReasonNeedsApproval = "needs_approval"
+	ReasonUserToken     = "user_token"
+	// ReasonReleaseInactive is a call whose release is not active, or cannot be confirmed active, when it
+	// would be sent. ReasonNotSent is a call that failed before its tools/call was sent: the connection was
+	// not found or could not be opened. The engine settles all four; a call is never sent again.
+	ReasonReleaseInactive = "release_inactive"
+	ReasonNotSent         = "not_sent"
+	StopInternal          = "INTERNAL"
 )
 
 // Request is what a strategy wants to happen next.
@@ -143,6 +153,22 @@ type ToolInput struct {
 	// EffectiveRevision is the revision of the release and its connections the call was made under (ADR 0049). It is
 	// read when present and written only for an MCP tool call once the data plane stores revisions; empty is omitted.
 	EffectiveRevision string `json:"effective_revision,omitempty"`
+	// NeedsApproval and ForwardsUserToken are the send flags of the tool, frozen when the call is decided and
+	// checked again by the engine when it would send. NeedsApproval is a tri-state: absent or null means that the
+	// call needs an approval, so a row written without it is never sent.
+	NeedsApproval     *bool `json:"needs_approval,omitempty"`
+	ForwardsUserToken bool  `json:"forwards_user_token,omitempty"`
+}
+
+// MaySend says why a call may not be sent by its stored flags, or "" when they allow it.
+func (in ToolInput) MaySend() string {
+	switch {
+	case in.NeedsApproval == nil || *in.NeedsApproval:
+		return ReasonNeedsApproval
+	case in.ForwardsUserToken:
+		return ReasonUserToken
+	}
+	return ""
 }
 
 // DecodeToolInput reads the input of a tool Operation and refuses any other field.
@@ -183,6 +209,9 @@ func ParseModelKey(key string) (int, bool) {
 type ToolOutput struct {
 	IsError bool   `json:"is_error,omitempty"`
 	Text    string `json:"text"`
+	// Capped says that the tool's result was larger than the platform keeps: Text is then a fixed marker and
+	// holds no part of the result.
+	Capped bool `json:"capped,omitempty"`
 }
 
 // ParseToolKey returns the model step number k and the call number i of a tool key m<k>/t<i>. Calls are

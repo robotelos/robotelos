@@ -424,4 +424,66 @@ for sig in TERM INT; do
   restored "${d}" "sig-${sig}"; no_leak "${d}" "sig-${sig}"
 done
 
+# The Secrets with passwords (issue #634): kubectl gets each as a manifest on stdin, so no value is in the arguments of
+# any process. The stub kubectl records its arguments and keeps what arrives on stdin; the script is sourced (it runs
+# nothing when sourced) and its three secret functions are called with marker passwords in the state directory.
+d="${tmp}/secrets"; mkdir -p "${d}/bin" "${d}/state" "${d}/stdin"
+cat >"${d}/bin/kubectl" <<'EOF'
+#!/usr/bin/env bash
+echo "argv kubectl: $*" >>"${STUB}/calls.log"
+case " $* " in
+  *" create namespace "*) printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: x\n';;
+  *" apply -f - "*) n="$(ls "${STUB}/stdin" | wc -l | tr -d ' ')"; cat >"${STUB}/stdin/${n}.yaml";;
+  *) echo "kubectl unexpected" >>"${STUB}/calls.log"; exit 1;;
+esac
+EOF
+chmod +x "${d}/bin/kubectl"
+for c in grafana-admin conversation-db-owner conversation-db-app conversation-db-worker conversation-db-engine \
+  release-db-nonprod-writer release-db-nonprod-revoker release-db-prod-owner release-db-prod-writer release-db-prod-revoker; do
+  printf 'MARKER-PW-%s\n' "${c}" >"${d}/state/${c}.credential"
+done
+( export STUB="${d}" PATH="${d}/bin:${PATH}" ROBOTELOS_K8S_INSTALL_STATE="${d}/state"
+  # shellcheck source=/dev/null
+  source "${script}"
+  create_grafana_secret kind-a && create_conversation_db_secret kind-a && create_release_db_secret kind-a nonprod \
+    && create_release_db_secret kind-b prod ) >"${d}/out" 2>&1 || bad "the secret functions failed: $(cat "${d}/out")"
+grep '^argv kubectl: ' "${d}/calls.log" | grep -q 'MARKER-PW' \
+  && bad "a password is an argument of kubectl: $(grep 'MARKER-PW' "${d}/calls.log" | head -1)" \
+  || pass "no kubectl call carries a password in its arguments"
+grep -q -- '--from-literal' "${d}/calls.log" && bad "a kubectl call still uses --from-literal" || pass "no kubectl call uses --from-literal"
+secret_value() { # secret name, key -> the decoded value from the manifest kubectl read on stdin
+  local f
+  for f in "${d}"/stdin/*.yaml; do
+    grep -qx "  name: $1" "${f}" || continue
+    awk -v k="  $2:" '/^data:$/{f=1; next} f && /^[^ ]/{f=0} f && index($0, k " ") == 1 {print substr($0, length(k) + 2)}' "${f}" | base64 -d
+  done
+}
+want_secret() { # secret name, key, value
+  local got; got="$(secret_value "$1" "$2")"
+  [ "${got}" = "$3" ] || { bad "$1 holds $2 = '${got}', want '$3'"; return 1; }
+}
+h=robotelos-conversation-db
+ok=1
+want_secret robotelos-grafana-admin admin-password MARKER-PW-grafana-admin || ok=0
+o=MARKER-PW-conversation-db-owner a=MARKER-PW-conversation-db-app w=MARKER-PW-conversation-db-worker e=MARKER-PW-conversation-db-engine
+for kv in "owner-password=${o}" "owner-url=postgres://robotelos:${o}@${h}:5432/robotelos?sslmode=disable" "app-password=${a}" \
+  "app-url=postgres://svc_gateway:${a}@${h}:5432/robotelos?sslmode=disable" "data-url=postgres://svc_gateway:${a}@${h}:5432/robotelos_data?sslmode=disable" \
+  "worker-password=${w}" "worker-url=postgres://svc_gateway_worker:${w}@${h}:5432/robotelos?sslmode=disable" \
+  "engine-password=${e}" "engine-url=postgres://svc_engine_role:${e}@${h}:5432/robotelos?sslmode=disable"; do
+  want_secret robotelos-conversation-db "${kv%%=*}" "${kv#*=}" || ok=0
+done
+# The nonprod fleet shares the gateway database's owner; prod has its own. The manifests come in call order.
+for fleet in nonprod prod; do
+  if [ "${fleet}" = nonprod ]; then o=MARKER-PW-conversation-db-owner; f="${d}/stdin/3.yaml"; else o=MARKER-PW-release-db-prod-owner; f="${d}/stdin/4.yaml"; fi
+  wr="MARKER-PW-release-db-${fleet}-writer" rv="MARKER-PW-release-db-${fleet}-revoker"
+  for kv in "owner-password=${o}" "owner-url=postgres://robotelos:${o}@${h}:5432/robotelos_data?sslmode=disable" "writer-password=${wr}" \
+    "writer-url=postgres://robotelos_release_writer_login:${wr}@${h}:5432/robotelos_data?sslmode=disable" "revoker-password=${rv}" \
+    "revoker-url=postgres://robotelos_fleet_revoker:${rv}@${h}:5432/robotelos_data?sslmode=disable"; do
+    got="$(awk -v k="  ${kv%%=*}:" '/^data:$/{f=1; next} f && /^[^ ]/{f=0} f && index($0, k " ") == 1 {print substr($0, length(k) + 2)}' "${f}" 2>/dev/null | base64 -d)"
+    [ "${got}" = "${kv#*=}" ] || { bad "robotelos-release-db (${fleet}) holds ${kv%%=*} = '${got}'"; ok=0; }
+  done
+done
+[ "${ok}" = 1 ] && pass "the Grafana, conversation and release database Secrets hold every key with its value"
+grep -q 'MARKER-PW' "${d}/out" && bad "a password reached the output: $(cat "${d}/out")" || pass "no password reaches the output of the secret functions"
+
 [ "${fail}" = 0 ] && echo "all k8s-install tests passed" || { echo "k8s-install tests FAILED"; exit 1; }

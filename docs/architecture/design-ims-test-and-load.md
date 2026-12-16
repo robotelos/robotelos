@@ -7,6 +7,16 @@ SPDX-License-Identifier: Apache-2.0
 
 > Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Nothing here is built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
+The [compatibility kit](design-ims-as-compatibility-kit.md) owns the list of cases, the profiles and the evidence format. This document describes the cases on the real core and the load tests.
+
+## State and recovery verification refinement
+
+Separate stateless AS replica failover from stateful controller/voice recovery and shared-media/DB fault envelopes. Use the planned fault suite of robotelos/robotelos#606 and robotelos/robotelos#622 contract tests; two controller replicas, deterministic concurrent claims, delayed provider effects, stale epochs, event replay, independent expiry of authorization/ownership, DB/control partitions and restart sweep. Verify actual media and provider inventory, not just durable writes. Report safe detachment and fresh authorized reattachment, not seamless speech migration. Test no per-call DB/model dependency in ordinary setup and no per-packet DB operation; measure active-session capacity, ownership renewal/reconciliation overhead, jitter/loss and separate control/media/AI timing. Existing robotelos-load, TCK and grader remain common entry points. See robotelos/robotelos#533, robotelos/robotelos#534, robotelos/robotelos#601, robotelos/robotelos#614 and robotelos/robotelos#622.
+
+## RTPengine fixture refinement — 2026-12-16
+
+robotelos/robotelos#619 will use the common robotelos/robotelos#622 media compatibility cases with a pinned userspace RTPengine fixture and independent audio probes, without changing the existing Asterisk baseline or standalone AS tests. robotelos/robotelos#623 will record backend/version/digest, capability profile, anchor/signalling owner and trusted lifecycle event source. Distinguish base media participation from optional selective injection and attributable streams, AI-only failures from shared-anchor faults, and media portability from IMS-core portability. Gate B uses an actually qualified backend; RTPengine promotion requires PoC and maintained adapter evidence. Reuse existing runner and grader.
+
 ## 1. Why
 
 The [IMS Application Server](design-ims-application-server.md) (AS) is on the path of every call setup of a subscriber. Before anyone relies on it, two questions need an answer from a test:
@@ -64,7 +74,7 @@ The criterion in pull request 487 needs the assistant, audio and consent. No run
 | `ims-ordinary-calls` (new) | Calls of subscribers work with our AS on the path, and also when it fails | After #542, #539 and #540 |
 | `ims-participation-qualification` (from pull request 487) | The assistant joins and leaves a call on this core | After #532 and the mixer |
 
-**Gate B needs both.** A pass of the first one is not a Gate B result, and the verdict says so. How often a case has to run for Gate B is decided with the first Gate B run; until then each case runs once.
+**Gate B needs both**, and also Gate A+ and the audio and assistant profiles of the [compatibility kit](design-ims-as-compatibility-kit.md). A pass of the first one is not a Gate B result, and the verdict says so. How often a case has to run for Gate B is decided with the first Gate B run; until then each case runs once.
 
 ### 4.3 Cases of `ims-ordinary-calls`
 

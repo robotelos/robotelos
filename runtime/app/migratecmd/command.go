@@ -25,6 +25,8 @@ const rootLong = `robotelos-migrate applies the SQL migrations to PostgreSQL.
   robotelos-migrate new (CHAIN | --dir DIR) NAME
   robotelos-migrate roles [--wait DURATION] --role LOGIN=GROUP ...
   robotelos-migrate wait [--wait DURATION] [--member-of GROUP] [--relation TABLE] [--column TABLE.COLUMN] ...
+  robotelos-migrate fleets --fleet name=NAME,class=CLASS,hash=HASH[,id=UUID] ...
+  robotelos-migrate dev-grants
   robotelos-migrate --version
 
 CHAIN is engine, control or data; all three are embedded in the binary, so the command works from any
@@ -40,12 +42,16 @@ directory --password-dir. All logins of one call change in one transaction, or n
 wait retries until every condition holds: the connecting user is a member of GROUP, TABLE exists, and the
 column exists. A failed connection or query counts as not yet; after --wait it exits 1. It never prints the URL.
 
+fleets registers each fleet (its revision and the SHA-256 of its credential) in one transaction; it can run again.
+dev-grants gives every account every fleet, only with ROBOTELOS_ENVIRONMENT=development. Neither prints the URL.
+
 Environment:
   ROBOTELOS_DATABASE_URL     PostgreSQL connection string (read from the environment only)
   ROBOTELOS_MIGRATIONS_DIR   read the migrations from this directory or path list on disk instead of the embedded
                              chains (the Helm charts set it); not allowed together with a CHAIN
   ROBOTELOS_ROLE_PASSWORD_<LOGIN>
                              the password of the login role LOGIN (upper case) for roles
+  ROBOTELOS_ENVIRONMENT      development, required by dev-grants
 
 Exit status: 0 on success and for help, 1 when a migration or the database failed (reported as one JSON line on
 standard output), 2 for a usage or configuration mistake (one line on standard error).`
@@ -210,7 +216,50 @@ Environment:
 		return runWait(cmd.Context(), env, *memberOf, *relations, *columns, *waitDur)
 	})
 
-	root.AddCommand(up, status, repair, create, roles, waitCmd)
+	fleets := &cobra.Command{
+		Use:   "fleets --fleet name=NAME,class=CLASS,hash=HASH[,id=UUID] ...",
+		Short: "Register the fleets of this installation",
+		Long: `Register each fleet: its row (with the id given, or one the database chooses), its revision and the SHA-256 of
+its enrollment credential (never the credential). All fleets of one call are registered in one transaction, or
+none is; a fleet that exists with another id than the one given is refused. It can run again and changes nothing
+then. Neither the URL nor its password is ever printed.
+
+Environment:
+  ROBOTELOS_DATABASE_URL     PostgreSQL connection string of the owner (read from the environment only)`,
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) != 0 {
+				return clikit.Usage(errors.New(fleetsUsage))
+			}
+			return nil
+		},
+	}
+	fleetSpecs := fleets.Flags().StringArray("fleet", nil, "name=NAME,class=CLASS,hash=HASH[,id=UUID]: a fleet to register (repeatable)")
+	fleets.RunE = failing(env, func(cmd *cobra.Command, _ []string) error {
+		return runFleets(cmd.Context(), env, *fleetSpecs)
+	})
+
+	devGrants := &cobra.Command{
+		Use:   "dev-grants",
+		Short: "Development only: grant every fleet to every account",
+		Long: `Grant every fleet to every account. A real installation grants a fleet only to the accounts that may use it, so
+the command refuses unless ROBOTELOS_ENVIRONMENT is development. It can run again. Neither the URL nor its password
+is ever printed.
+
+Environment:
+  ROBOTELOS_DATABASE_URL     PostgreSQL connection string of the owner (read from the environment only)
+  ROBOTELOS_ENVIRONMENT      must be development`,
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) != 0 {
+				return clikit.Usage(errors.New(devGrantsUsage))
+			}
+			return nil
+		},
+	}
+	devGrants.RunE = failing(env, func(cmd *cobra.Command, _ []string) error {
+		return runDevGrants(cmd.Context(), env)
+	})
+
+	root.AddCommand(up, status, repair, create, roles, waitCmd, fleets, devGrants)
 	return root
 }
 

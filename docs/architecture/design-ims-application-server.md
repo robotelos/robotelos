@@ -7,6 +7,10 @@ SPDX-License-Identifier: Apache-2.0
 
 > Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Pull request 1, the command, is built (robotelos/robotelos#617). Pull request 2 makes the lab run the command. The command passed the five lab cases in section 2 on one open-source core (2026-12-16). Answered calls are not tested. Facts about the older code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
 
+## State boundary clarification — 2026-12-16
+
+D1–D5 remain unchanged. The product AS holds configuration, sockets, readiness/drain and metrics, not per-call transaction/dialog or participation state. Ordinary forwarding must not depend on a database, AI, media backend or participation controller. Trusted network/call owner, not the AS, supplies live membership/generation/lifecycle. Stateful participation and voice are separate: one logical owner per tenant/call/generation, durable PostgreSQL intent and resource receipts, separate ownership and authorization leases, local media affinity and fail-closed gates (robotelos/robotelos#532, robotelos/robotelos#533, robotelos/robotelos#534 and robotelos/robotelos#601). AS replica routing/failover and participation recovery are independently qualified (robotelos/robotelos#614 and robotelos/robotelos#622); deterministic SIP branches alone do not prove network failover. No automatic B2BUA/Record-Route change, no seamless active AI speech migration requirement.
+
 ## 1. Why
 
 The IMS core is the operator's call network. For calls of a subscriber with our service, it sends the call setup to an Application Server (AS) and expects it back. This interface is called ISC.
@@ -14,6 +18,8 @@ The IMS core is the operator's call network. For calls of a subscriber with our 
 At first a test relay played the AS in the lab ([main.go at 8304dc6a](https://github.com/robotelos/robotelos/blob/8304dc6a89ba84310ce381991137111482a52cd4/scripts/testdata/ims-isc-relay/main.go)). It was not part of the product, so a Gate B result would have proven only the relay. This slice replaces it with a command of the product.
 
 **What this slice does not give:** no assistant joins a call yet. The AS receives a call setup, checks it and hands it back. Inviting the assistant needs the participation controller (robotelos/robotelos#532) and the connection to the mixer (plan item 4.2).
+
+This server does not meet every rule of the standards yet. The [compatibility kit](design-ims-as-compatibility-kit.md#known-deviations-of-the-product) lists what is missing and describes the independent tests.
 
 ## 2. What the standard and the lab say
 
@@ -62,7 +68,7 @@ A is enough because the assistant joins an established call through the mixer, n
 
 **Decided: no.** The AS does not add itself to `Record-Route`. After the answer, the ACK, later changes and the hang-up should not pass through it. An outage of the AS should then not affect a call that is already running. The lab has not tested an answered call yet.
 
-The price: the AS does not see the hang-up. The participation controller must learn it from the mixer. That fits ADR 0048, where the mixer owns the running call, but it makes the mixer's hang-up signal mandatory for robotelos/robotelos#532 and plan item 4.2.
+The price: the AS does not see the hang-up. The participation controller must learn it from the element that carries the audio (the mixer in the lab) or from another trusted source in the network. That fits ADR 0048, where that element owns the running call, but it makes a trusted hang-up signal mandatory for robotelos/robotelos#532 and plan item 4.2.
 
 ### D3. Where does the participation controller run?
 
@@ -193,7 +199,7 @@ The second pull request keeps one server in the lab. Before an operator pilot, t
 
 ## 6. Not in this slice
 
-- **Charging header.** The AS passes `P-Charging-Vector` on unchanged, which differs from 5.7.4. A correct value needs the identifiers of a real operator. Answers also need the value from the request, which the AS would have to carry in its own `Via` entry or store. Needed before an operator pilot.
+- **Charging header.** The AS passes `P-Charging-Vector` on unchanged, which differs from 5.7.4. The rule is built and tested with synthetic identifiers before Gate B (robotelos/robotelos#616). Real values come from the operator. Answers also need the value from the request, which the AS would have to carry in its own `Via` entry or store. The real values are needed before an operator pilot.
 - TCP and TLS to the core. Large messages over UDP can be split or lost; the lab core sends over UDP regardless of size.
 - A lab test of status requests. The AS answers them (section 4), but the lab core sends them only to the servers on its dispatcher list, and that list is empty.
 - The third-party REGISTER that a core can send to an AS. The filter rules of the lab match only call setups (INVITE), so it does not come. The AS would answer it with 500.
