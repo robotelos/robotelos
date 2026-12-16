@@ -85,6 +85,13 @@ The lab core uses plain UDP. There the AS can only check the sender's IP address
 
 A stays safe, because the AS only passes calls on. Admitting the assistant is a separate check that refuses in case of doubt (robotelos/robotelos#532).
 
+### Two additions accepted on 2026-12-16
+
+The owner accepted both after a comparison with the public documentation of two other products, Rhino TAS and HCLTech TAS. Neither is tested.
+
+1. **The AS answers status requests (OPTIONS).** A core that sends them can notice a stopped server before a call does. Whether it then avoids that server depends on the core.
+2. **Several servers may share one address.** We expect that any of them can then handle the answer to a ringing call. This needs a setup by the operator, described in section 5, and we expect no extra code.
+
 ## 4. Behavior
 
 **Accept.** The AS accepts a packet only from the IP address of a configured core server. It looks at the IP address, not the port. An IPv4 address in IPv6 form counts as the same address. It drops any other packet before parsing it, counts it, and sends no answer. "Rejects" in the issue means this: an answer would go to a possibly forged address.
@@ -99,7 +106,9 @@ A stays safe, because the AS only passes calls on. Admitting the assistant is a 
 
 **Forward a response.** There must be at least two `Via` entries, and the first must carry the name and port of the AS. Remove it and send the response back to the core server that sent it. This holds for every status, also 100.
 
-**Answers of our own** (500, 483) go to the configured address of the core server. The tag in `To` is computed from the incoming `branch`, so a repeated request gets the same answer. An ACK never gets an answer.
+**Answers of our own** (200, 483, 500, 503) go to the configured address of the core server. The tag in `To` is computed from the incoming `branch`, so a repeated request gets the same answer. An ACK never gets an answer.
+
+**Status requests.** An OPTIONS request is meant for the AS itself when it has no `Route` entry except one for the AS, and its request URI has the port of the listener (5060 if absent) and one of these hosts: `ROBOTELOS_IMS_AS_HOST`, the IP address of the listener, or any IP address if the listener uses all addresses (`0.0.0.0` or `[::]`). The AS answers 200, and 503 while it is stopping. This is checked before `Max-Forwards`. Any other OPTIONS request is handled like every request. The sender check comes first, so an unknown sender gets no answer.
 
 **Reading.** One goroutine reads and handles all packets, one after the other, with a buffer of 65535 bytes. There is no goroutine per packet. A closed socket ends the loop. After 10 read errors in a row the command stops with exit status 1.
 
@@ -121,7 +130,7 @@ A stays safe, because the AS only passes calls on. Admitting the assistant is a 
 - `/healthz` and `/readyz` on a separate HTTP address. Ready means that the SIP socket is open.
 - On SIGTERM: report not ready, keep forwarding for a configured time, then exit. Safe drain in front of an operator core stays plan item 4.4.
 
-**Logs and metrics.** Counters by result, by direction (originating, terminating) and by SIP method, readable at the health address. The lab uses them to see what reached the AS. No phone numbers, SIP addresses, Call-IDs or message bodies in logs.
+**Logs and metrics.** Counters by result, by direction (originating, terminating) and by SIP method, readable at the health address under `/metrics`. The direction comes from `sescase` in `P-Served-User` (`orig`, `term`), as in the relay. Without it, and for responses, it is `unknown`. The lab uses them to see what reached the AS. No phone numbers, SIP addresses, Call-IDs or message bodies in logs.
 
 ## 5. Structure
 
@@ -132,8 +141,8 @@ A stays safe, because the AS only passes calls on. Admitting the assistant is a 
 | `ims/isc` | The SIP adapter: checks and forwarding. The only package that imports sipgo (ADR 0051, decision 3). With D1 option A it uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport and transactions stay unused. ADR 0051 expects them from sipgo, so it gets a note about this. |
 
 - New component `ims` in `internal/architecture/components.yaml` with the paths `ims` and `cmd/robotelos-ims-as`. It may import only `internal`, and `otelsetup` if the counters use it.
-- A test in `internal/architecture` allows the sipgo import only in `ims/isc`.
-- `go.mod` gets sipgo v1.7.5 and `github.com/gobwas/ws` v1.5.0. The license script, `govulncheck` and `make check` run again, and ADR 0051 records the result.
+- A test in `internal/architecture` allows the sipgo import only in `ims/isc`. Lab code under `scripts/testdata` is excepted (ADR 0051).
+- `go.mod` gets sipgo v1.7.5, and `github.com/gobwas/ws` v1.5.0 and `github.com/gobwas/httphead` v0.1.0 (both indirect). `github.com/icholy/digest` from the table in ADR 0051 is not needed, because only `sipgo/sip` is imported. The license script, `govulncheck` and `make check` run again, and ADR 0051 records the result.
 
 | Setting | Meaning | Rule |
 | --- | --- | --- |
@@ -162,14 +171,19 @@ Nothing in this table is tested, except where it says so.
 | One server fails after the answer | No effect, because the AS has left the path (D2). | Not tested. The lab has never run an answered call. |
 | Too many calls at once | Packets that the AS cannot read in time are lost. The core repeats them and then continues without us. | Not tested. Limits belong to plan item 6.2. |
 
-An operator runs at least two servers, each with a fixed address. The second pull request keeps one server in the lab. A lab case with two servers, one of them stopped, comes before an operator pilot.
+An operator runs at least two servers. There are two ways, and neither is tested:
+
+- **Each server has its own fixed address** under one name. The core has to choose another server when one fails.
+- **All servers share one address**, for example through a load balancer. `ROBOTELOS_IMS_AS_HOST` is the name of the shared address, and the listener uses the same port as the shared address. Packets from the core must arrive with the core's own address as the sender, or the AS drops them. Packets from the AS must leave with the shared address as the sender, or the answers go to a single server. The load balancer must stop sending to a server whose `/readyz` fails, so `ROBOTELOS_IMS_AS_HEALTH_LISTEN` must be reachable for it. Otherwise the 503 of one stopping server can make the core treat the shared address as down. All servers need the same settings.
+
+The second pull request keeps one server in the lab. Before an operator pilot, the lab runs both ways with two servers and stops one of them: before it passes a call on, while the phone rings, and after the answer.
 
 ## 6. Not in this slice
 
 - **Charging header.** The AS passes `P-Charging-Vector` on unchanged, which differs from 5.7.4. A correct value needs the identifiers of a real operator. Answers also need the value from the request, which the AS would have to carry in its own `Via` entry or store. Needed before an operator pilot.
 - TCP and TLS to the core. Large messages over UDP can be split or lost; the lab core sends over UDP regardless of size.
-- Status requests (OPTIONS) that a core can send to check whether the AS is alive. The lab core sends them only to the servers on its dispatcher list, and that list is empty.
-- The third-party REGISTER that a core can send to an AS. The filter rules of the lab match only call setups (INVITE), so it does not come. The AS would answer both with 500.
+- A lab test of status requests. The AS answers them (section 4), but the lab core sends them only to the servers on its dispatcher list, and that list is empty.
+- The third-party REGISTER that a core can send to an AS. The filter rules of the lab match only call setups (INVITE), so it does not come. The AS would answer it with 500.
 - Emergency calls and disabled subscribers from plan item 4.1. The core decides these by its filter rules. Item 4.1 stays open until the lab shows them.
 - A container image and a Helm chart. Gate C needs the image, so it comes before robotelos/robotelos#543.
 - The second core (robotelos/robotelos#543).
@@ -185,6 +199,7 @@ Each test is written first and must fail first.
 - Over real UDP sockets: a call setup and its answer; an untrusted sender gets no answer and nothing is sent on; two core servers do not mix.
 - Every row of the table "When something is wrong", except the last. Read and send errors come from a replaced socket.
 - Repeated read errors end with status 1. After SIGTERM the AS reports not ready, still forwards, and ends after the configured time.
+- A status request gets 200, and 503 while stopping, with the name, the listener's IP address and any IP address on a listener for all addresses. One from an unknown sender gets no answer. One with a further `Route` entry is passed on.
 - `/healthz`, `/readyz` and the counters. Logs contain no phone number, address, Call-ID or parser text.
 - Only `ims/isc` imports sipgo.
 - Missing or invalid settings end with status 2 and open no socket. An occupied port ends with status 1 and readiness is never reported.
