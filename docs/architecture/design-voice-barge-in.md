@@ -165,6 +165,21 @@ Otherwise nothing is approved and the narrator writes the whole question again, 
 times the person is told plainly that nothing was approved. Not built: an offer to answer in text, repeating the question on request,
 and PR 3 (guessed values). Because browsers often send `unknown` (Opus DTX), a spoken yes in a browser call is often asked again.
 
+Guessed values (PR 3a of PR 3, built; issue #522). An agent message that asks the person to confirm a guessed value (a planner ask with
+reason `CONFIRM` and an `assumed` value) carries `asks_confirmation`: one key per guess, a digest of the input wait, the field and the
+canonicalised guess (`engine.ConfirmationKey`), never the value. A person cannot set it. Each guess a report asks (first round, later rounds, the question asked again; a guess refused as invalid
+has none) gets a short ref in its entry of the `plan.needs_input` fact; the map from ref to key goes beside the facts, never to the
+model. The narrator reports in `confirms`, per guessed value its text states, the ref and the exact passage of the text (prompt rule 22).
+A key is set only when the message asserts `NEEDS_INPUT` for the fact that names the ref, and the passage is non-blank and found word
+for word in the text. A missing or unknown ref, a blank passage or one not in the text sets no key for that value and never fails the
+message; a fixed sentence is never flagged. The goal agent's reply that asks a question again (after a partial answer, or the open
+question) is flagged the same way; the retry without the question is not. Limit: the code proves that the passage is in the message, not
+that it means the value. Only a plain reply carries the keys: the question of a choice, a re-ask and an acknowledgement drop them. The question
+asked before a plan exists cannot carry a guess. Played in full, the gateway gives such a message the marker of an approval
+question (`spoke_before_end`, the turn waits for it); unlike an approval question it stays interruptible, and cut it gets the plain cut
+marker. An outcome and the failure sentence never carry the keys (`OutcomeContent` has no such field). And `server.HeardInFull` judges it. Not built
+(PR 3b): taking a spoken yes as a confirmation only after such a question heard in full.
+
 ### 3.7 Configuration and timings
 
 - `ROBOTELOS_VOICE_BARGE_IN=on|off`, validated at start. Default: see decision B7.
@@ -336,7 +351,7 @@ Each becomes an issue with the component labels of the repository. A3 (its playe
 | A12 | Runner: criterion `agent_heard_marker` | A4 |
 | A13 | Runner: a spoken answer before the question was played is not taken (specs built, issue #207: `voice/scripts/chain-specs-unheard`, `unheard` and its control `heard`, by voice with `ROBOTELOS_VOICE_BARGE_IN` off against the test-only answering agent of `robotelos-mockserver`; run by `chain-e2e.sh` and `chain-e2e.ps1`, alone with `chain-e2e.sh unheard`; the `ROBOTELOS_VOICE_BARGE_IN` on case is not a spec) | A6, A7 |
 | G1 | Gate Q6 ([voice-quality-test-plan.md](voice-quality-test-plan.md)) | A12, A13 |
-| A14 | Approvals by voice (issue #522, ADR 0038 M14). PR 1 built: `asks_approval` on the message, `spoke_before_end` on the marker, the feature `heard_spoke_before_end`, the gateway's marker of an approval question (section 3.6). PR 2 built: the goal agent approves on a spoken yes only after a question heard in full, else asks it again (twice at most). PR 3 (guessed values) not built | A4, A6 |
+| A14 | Approvals by voice (issue #522, ADR 0038 M14). PR 1 built: `asks_approval` on the message, `spoke_before_end` on the marker, the feature `heard_spoke_before_end`, the gateway's marker of an approval question (section 3.6). PR 2 built: the goal agent approves on a spoken yes only after a question heard in full, else asks it again (twice at most). PR 3a built: `asks_confirmation` on a question of guessed values, its marker and `HeardInFull`. PR 3b (the gate on a spoken yes) not built | A4, A6 |
 
 Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply turn (B4), word-aligned timing, the
 `ROBOTELOS_VOICE_BARGE_IN` default (approvals by voice are task A14). LiveKit Inference word timing is not read today and is unverified.

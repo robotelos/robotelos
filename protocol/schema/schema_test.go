@@ -162,3 +162,35 @@ func TestSetEnumNeedsTheProperty(t *testing.T) {
 		t.Errorf("enum %v", got)
 	}
 }
+
+// The keys of guessed values an agent message asks to confirm (issue #522, part 3a) are in the schema as a list of strings on an
+// agent message. A person's submit_message has no such field.
+func TestSchemaHasTheConfirmationKeys(t *testing.T) {
+	b, err := Generate()
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	var doc struct {
+		Defs map[string]struct {
+			Properties map[string]struct {
+				Type  any `json:"type"`
+				Items struct {
+					Type any `json:"type"`
+				} `json:"items"`
+			} `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	p, ok := doc.Defs["MessageContent"].Properties["asks_confirmation"]
+	if !ok {
+		t.Fatal("MessageContent has no asks_confirmation")
+	}
+	if p.Items.Type != "string" {
+		t.Errorf("asks_confirmation items are %v, want string", p.Items.Type)
+	}
+	if _, ok := doc.Defs["SubmitMessageContent"].Properties["asks_confirmation"]; ok {
+		t.Error("SubmitMessageContent must not have asks_confirmation")
+	}
+}
