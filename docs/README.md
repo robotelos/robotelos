@@ -210,6 +210,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [ims-assistant-implementation-plan.md](architecture/ims-assistant-implementation-plan.md) | PROPOSED | Native SIP lab, IMS profile, multi-core evidence and operational verification for the personal assistant |
 | [ims-signaling-reuse-study.md](architecture/ims-signaling-reuse-study.md) | PROPOSED | Pinned Go signaling candidates, IMS profile, ownership and interoperability proof |
 | [design-ims-application-server.md](architecture/design-ims-application-server.md) | PROPOSED | The IMS Application Server as a command of the product: pass call setups on, trust to the core, failure behavior and tests (issue #542) |
+| [design-ims-test-and-load.md](architecture/design-ims-test-and-load.md) | PROPOSED | End-to-end and load tests for the IMS Application Server: lab cases with a graded result file, SIP scenarios in `robotelos-load`, open decisions T1 to T5 |
 | [ims-provider-independence-review.md](architecture/ims-provider-independence-review.md) | PROPOSED | Source inspection and independent qualification gates for IMS, signaling, conference control and transport |
 | [voice-quality-test-plan.md](architecture/voice-quality-test-plan.md) | PLAN | Continuous quality tests over WebRTC; Q0 to Q3 built |
 | [voice-livekit-integration.md](architecture/voice-livekit-integration.md) | PROPOSED | LiveKit review and slices L1 to L5 |
