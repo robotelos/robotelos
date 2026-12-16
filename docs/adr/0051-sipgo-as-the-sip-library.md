@@ -91,7 +91,7 @@ Added 2026-12-16 with robotelos/robotelos#542, the IMS Application Server.
 
 ## Use in the Application Server
 
-The Application Server (robotelos/robotelos#542) passes calls on without memory (built with robotelos/robotelos#617, tested without an IMS core), as the owner accepted on 2026-12-16 ([design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)). It uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport, transactions and dialogs stay unused there, so the cleanup for late answers and forked calls is not needed in that component.
+The Application Server (robotelos/robotelos#542) passes calls on without memory (built with robotelos/robotelos#617, tested on one open-source core with calls that end with "busy"), as the owner accepted on 2026-12-16 ([design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)). It uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport, transactions and dialogs stay unused there, so the cleanup for late answers and forked calls is not needed in that component.
 
 The independent tests of the [compatibility kit](../architecture/design-ims-as-compatibility-kit.md) read and write SIP with code of their own. A test that used sipgo on both sides would not find a mistake of sipgo.
 
