@@ -60,6 +60,11 @@ components:
   - name: voice
     paths: [voice, cmd/voice-gateway]
     mayImport: [protocol]
+  # The IMS Application Server (docs/architecture/design-ims-application-server.md). Only ims/isc imports sipgo
+  # (sipgo_import_test.go).
+  - name: ims
+    paths: [ims, cmd/robotelos-ims-as]
+    mayImport: [internal]
   - name: operator
     paths: [operator]
     mayImport: [clikit, fleet, fleetlink, internal, otelsetup, protocol, releasestore, secretrevoke]

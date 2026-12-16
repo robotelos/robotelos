@@ -133,7 +133,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0048](adr/0048-ims-assistant-participation-and-call-control.md) | IMS assistant call topology, participation and profile qualification: an external mixer connects the two people, and Robotelos adds or removes only the assistant (issue #531) | Accepted | no |
 | [0049](adr/0049-effective-revision-of-a-release-and-its-connections.md) | One identity for a release and the MCP connections it reaches in an environment; the fleet recomputes it and refuses a mismatch, keeping what serves (issue #480) | Proposed | partly |
 | [0050](adr/0050-who-may-give-an-agent-a-task.md) | Who may give an agent a task: a personal agent only its owner, a team agent only the account's members; others may talk but not task; interim state for account members in the conversation (team agent) or the owner (personal agent); actions and answers on a run without a starter are refused; these owner-decided rules are defaults of a proposed per-action decision model; proposed Workplace and Publisher modes; engine choice left open (issue #389) | Proposed | no |
-| [0051](adr/0051-sipgo-as-the-sip-library.md) | sipgo as the SIP library for the first IMS topology, behind one package (issue #531) | Accepted | no |
+| [0051](adr/0051-sipgo-as-the-sip-library.md) | sipgo as the SIP library for the first IMS topology, behind one package (issue #531) | Accepted | partly |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
