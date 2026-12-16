@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Snapshot publishing (ADR 0037 decision 14, plan R5.3 and R5.5): after a push to main, a nightly run or a manual run
-# on main, the six images and the two Helm charts of that commit are published to GHCR as a snapshot, never as a
+# on main, the seven images and the two Helm charts of that commit are published to GHCR as a snapshot, never as a
 # release. Images: the multi-architecture tags main, sha-<short> and the snapshot version (+ written as -). Charts:
 # oci://ghcr.io/robotelos/charts at the snapshot version. A tagged main head (0.1.0, 0.1.0-rc.1) or a dirty tree is not
 # a snapshot: the scripts publish nothing and exit 0. No pull_request trigger: the CI job release-build already builds

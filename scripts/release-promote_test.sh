@@ -60,8 +60,8 @@ new_repo "$repo"
 gitq -C "$repo" tag v0.1.0
 commit="$(git -C "$repo" rev-parse HEAD)"
 
-images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
-digests_for() { # N: six lines; N changes every digest
+images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
+digests_for() { # N: seven lines; N changes every digest
   local img i=0 d
   for img in $images; do
     i=$((i + 1))
@@ -86,13 +86,13 @@ run() {
 count() { grep -c -- "$1" "$FAKE_LOG"; }
 writes() { grep -c -E '^(gh release edit|docker buildx imagetools create)' "$FAKE_LOG"; }
 
-# --- A stable draft: published first, then X.Y and latest of all six images ---
+# --- A stable draft: published first, then X.Y and latest of all seven images ---
 gitq -C "$repo" tag -d v0.1.0 >/dev/null
 release v1.2.3 true false
 run robotelos/robotelos 1.2.3 "$commit"
 check "stable draft: succeeds" 0 "$code" "$out"
 grep -qx 'gh release edit v1.2.3 --repo robotelos/robotelos --draft=false --latest' "$FAKE_LOG" && pass "stable draft: published with --draft=false --latest" || bad "calls: $(cat "$FAKE_LOG")"
-[ "$(count '^docker buildx imagetools create')" = 12 ] && pass "stable draft: 12 retags (six images, two tags)" || bad "calls: $(cat "$FAKE_LOG")"
+[ "$(count '^docker buildx imagetools create')" = 14 ] && pass "stable draft: 14 retags (seven images, two tags)" || bad "calls: $(cat "$FAKE_LOG")"
 first_docker="$(grep -n '^docker' "$FAKE_LOG" | head -1 | cut -d: -f1)"
 edit_line="$(grep -n '^gh release edit' "$FAKE_LOG" | cut -d: -f1)"
 [ -n "$edit_line" ] && [ -n "$first_docker" ] && [ "$edit_line" -lt "$first_docker" ] && pass "stable draft: publish comes before every retag" || bad "order: $(cat "$FAKE_LOG")"
@@ -116,7 +116,7 @@ release v1.2.3 false false
 run robotelos/robotelos 1.2.3 "$commit"
 check "published stable: re-run succeeds" 0 "$code" "$out" "already published"
 [ "$(count '^gh release edit')" = 0 ] && pass "published stable: no publish call" || bad "calls: $(cat "$FAKE_LOG")"
-[ "$(count '^docker buildx imagetools create')" = 12 ] && pass "published stable: retags again" || bad "calls: $(cat "$FAKE_LOG")"
+[ "$(count '^docker buildx imagetools create')" = 14 ] && pass "published stable: retags again" || bad "calls: $(cat "$FAKE_LOG")"
 release v1.3.0-rc.1 false true
 run robotelos/robotelos 1.3.0-rc.1 "$commit"
 check "published rc: re-run succeeds" 0 "$code" "$out"

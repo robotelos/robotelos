@@ -5,7 +5,7 @@ FROM golang:1.27.5@sha256:136941523eae697a27517a6ecc060bdb3638096779dc6159a0760e
 ARG APP
 WORKDIR /src
 COPY . .
-RUN case "$APP" in robotelos|robotelos-control-plane|robotelos-data-plane|robotelos-fleet-agent|robotelos-operator|robotelos-mcp-server) ;; *) exit 2 ;; esac \
+RUN case "$APP" in robotelos|robotelos-control-plane|robotelos-data-plane|robotelos-fleet-agent|robotelos-operator|robotelos-mcp-server|robotelos-chat|robotelos-mcpmock) ;; *) exit 2 ;; esac \
     && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/robotelos-app "./cmd/$APP"
 RUN go install github.com/google/go-licenses/v2@v2.0.1 \
     && go-licenses save "./cmd/$APP" --save_path /out/licenses/third-party --ignore github.com/robotelos/robotelos \

@@ -40,7 +40,7 @@ chmod +x "$fakebin/docker" "$fakebin/helm"
 
 snap="0.0.0-dev.17+31af28a"
 tag="0.0.0-dev.17-31af28a"
-images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 run_sm() {
   : >"$FAKE_LOG"
   out="$(env -i PATH="$fakebin:$PATH" HOME="$HOME" FAKE_LOG="$FAKE_LOG" FAKE_DOCKER_FAIL_ON="${FAKE_DOCKER_FAIL_ON:-}" FAKE_DOCKER_NO_ARM="${FAKE_DOCKER_NO_ARM:-}" FAKE_HELM_FAIL_ON="${FAKE_HELM_FAIL_ON:-}" VERSION="${V-$snap}" bash "$script" 2>&1)"

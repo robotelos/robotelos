@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Publishes the six snapshot images of a `make release-snapshot` build (ADR 0037 decision 14, plan R5.3). A snapshot is
+# Publishes the seven snapshot images of a `make release-snapshot` build (ADR 0037 decision 14, plan R5.3). A snapshot is
 # not a release: only the multi-architecture tags main, sha-<short> and the snapshot version (+ written as -) are made;
 # never latest, X.Y or a release version.
 #
@@ -14,13 +14,13 @@
 #   GITHUB_REF                   a push needs refs/heads/main; the tag main is made only there.
 # Steps per image: docker push of the two local per-architecture tags <snapshot tag>-amd64 and -arm64 (an
 # implementation detail of the snapshot, the local goreleaser tags), then one `docker buildx imagetools create` with the
-# three tags, then the digests. Stdout holds only the six <image>@<digest> lines of scripts/release-digests.sh (made by
+# three tags, then the digests. Stdout holds only the seven <image>@<digest> lines of scripts/release-digests.sh (made by
 # it); messages go to stderr. UNVERIFIED until the first run of snapshot.yml: the push of goreleaser's local tags, the
 # GHCR login. Tested by scripts/snapshot-publish_test.sh (make release-scripts-test) with a fake docker.
 set -uo pipefail
 
 IMAGE_REGISTRY="ghcr.io/robotelos"
-IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 fail() {
