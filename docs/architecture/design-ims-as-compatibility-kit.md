@@ -5,6 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the compatibility kit for the IMS Application Server
 
+## Distributed controller recovery profile refinement
+
+Extend applicable #622 media/AI contract cases, not the standalone stateless SIP/ISC wire suite. With two controller replicas and an actual qualified media provider, inject concurrent activation, crash before create, crash after provider success before recording, ambiguous late create/removal, ownership takeover, stale epoch mutations, DB/network partition, independent permission expiry and event replay/resync. Observe durable intent/receipts, independent audio markers, actual provider inventory and provider-side fence or safe generation isolation/settlement. A DB rejection alone does not establish stale provider-command safety. Assert at most one live assistant, zero unintended human releases on healthy human infrastructure, no unauthorized frames admitted after local gate closure, no terminal cleanup without observed absence, no fresh admission while prior effect/access unsettled. Report pending/unreachable provider, fault detection, local gate closure, remote gate/cleanup, takeover and optional reattach separately. No automatic pass for missing evidence or claim of seamless speech migration. Distinguish standalone AS replica failover (#614), controller recovery, IMS core and media provider portability, and shared infrastructure failures (#615). Record versions, lease/profile parameters and fault scope; preserve existing proposed latency/cleanup budgets.
+
+
 > Status: TARGET | 2026-12-16 | Built: the grader with run format version 2 (robotelos/robotelos#630). No case has run yet. The owner approved the direction on 2026-12-16 ([Epic #449](https://github.com/robotelos/robotelos/issues/449), robotelos/robotelos#618 to robotelos/robotelos#623). The clauses in section 3 were read in the cited versions. The rest of the catalog still has to be mapped.
 
 ## Native RTP component boundaries (Pion and RTPengine)
