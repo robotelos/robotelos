@@ -72,7 +72,9 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 		}
 		milestone = "plan"
 		facts = []map[string]any{user, {"id": "f2", "kind": "progress.plan_ready", "data": map[string]any{"objective": goal.Objective, "steps": keys, "total": n}}}
-	} else {
+	} else if d, err := nextDecision(st); err == nil && !d.RootFailed {
+		// Once a unit of the root failed and the run goes on past it (robotelos/robotelos#49), the next step of the plan may never come:
+		// no step is reported as done with a next one. A set that recovered from a refused branch is no failed unit.
 		for i := n - 2; i >= 0; i-- { // the last step is reported by the result, not as progress
 			done, ok := stepOp(i)
 			if !ok || done.State != steps.StateSucceeded {

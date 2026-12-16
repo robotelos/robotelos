@@ -222,7 +222,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-planner-fallback-ordering.md](architecture/design-planner-fallback-ordering.md) | DRAFT (issues 45 to 47); F6 (issue 46) and points 1 to 3 (issue 47) IMPLEMENTED | Order and handover of fallback choices |
 | [design-reminder-day-then-time.md](architecture/design-reminder-day-then-time.md) | DRAFT (issue 43); engine slice IMPLEMENTED 2026-12-11 | Day and time of one local-date-time field given in two messages |
 | [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42); the answer side (issue 42) IMPLEMENTED | A time is taken without asking only if the person's words show it |
-| [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
+| [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49; section 4 step one IMPLEMENTED, step two not built) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
 | [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
 | [design-superseding-capabilities.md](architecture/design-superseding-capabilities.md) | DRAFT (issue 56) | A capability that supersedes another releases the idempotency key of an identical later step; nothing built |
 | [design-cancel-with-approval.md](architecture/design-cancel-with-approval.md) | DRAFT (issue 300) | Offering a cancel to the agent with the person's yes: approval text, booking check, rollover lineage, open gaps; nothing built |

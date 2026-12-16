@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -67,9 +68,9 @@ func (e *Engine) stopDroppedOutcome(ctx context.Context, st *runState, dropped [
 	}
 	// What took effect on the old value of the fact no longer holds: the person is not told it is done.
 	effects := e.effectsOfExcept(st, staleOps)
-	in, err := e.reportInput(st, key, st.Request.Text, "work.stopped", map[string]any{
-		"objective": e.objectiveOf(ctx, st), "reason": stopChanged, "effects": effects,
-	})
+	data := map[string]any{"objective": e.objectiveOf(ctx, st), "reason": stopChanged, "effects": effects}
+	maps.Copy(data, e.stopSkipped(st)) // the steps passed over after a refusal (robotelos/robotelos#49), as stopWith adds them
+	in, err := e.reportInput(st, key, st.Request.Text, "work.stopped", data)
 	if err != nil {
 		return err
 	}
