@@ -4,6 +4,10 @@
 
 [Implementation epic #449](https://github.com/robotelos/robotelos/issues/449) · [ARC PR #6](https://github.com/robotelos/robotelos-arc/pull/6) · [SOL-014](https://github.com/robotelos/robotelos-arc/blob/main/wiki/solution-strategy/SOL-014-standards-based-ims-assistant-with-external-media.md)
 
+## RTPengine qualification refinement — 2026-12-16
+
+Prioritize robotelos/robotelos#619 executable RTPengine PoC in parallel with Asterisk Gate A and standalone protocol work. Clarify ownership in robotelos/robotelos#618, extract common robotelos/robotelos#622 tests early, reuse them in robotelos/robotelos#619. Only after successful qualification record a promotion decision and create a production-quality Go NG adapter issue. robotelos/robotelos#600 and robotelos/robotelos#601 start with Asterisk and use qualified media participation and independently trusted lifecycle events; robotelos/robotelos#610 may qualify Gate B with Asterisk if RTPengine is not ready. Preserve existing work and all gates. Distinguish media-provider compatibility from IMS-core portability. See [compatibility kit](design-ims-as-compatibility-kit.md) and robotelos/robotelos#449 for the detailed checklist.
+
 ## Outcome and delivery gates
 
 A subscriber explicitly invites one personal assistant into an established two-person call. Both humans can hear and address the assistant with the required permissions. Dismissal leaves the same human call usable. A separately authorized action can complete after hang-up in the subscriber's authenticated Robotelos conversation.
@@ -11,11 +15,12 @@ A subscriber explicitly invites one personal assistant into an established two-p
 | Gate | Claim | Evidence required |
 | --- | --- | --- |
 | A · Native SIP lab | An assistant can join and leave an established two-person call over native RTP | Asterisk lab with the human bridge established first, synthetic consent, actual bidirectional audio and mixed-speech isolation, and an authenticated action resumed after hang-up |
-| B · One IMS profile | The Robotelos AS integrates through actual ISC invocation and returns to the service chain on one qualified IMS core | Full Gate A journey on the chosen profile, real originating and terminating iFC traces, ordinary-call bypass and AS-unavailable handling |
+| A+ · Standalone protocol | The finished Application Server follows the SIP and ISC rules of the restricted lab profile | The cases of the [compatibility kit](design-ims-as-compatibility-kit.md), run against the program by an independent sender, with every known deviation listed |
+| B · One IMS profile | The Robotelos AS integrates through actual ISC invocation and returns to the service chain on one qualified IMS core | Gate A+ and the full Gate A journey on the chosen profile, real originating and terminating iFC traces, ordinary-call bypass and AS-unavailable handling |
 | C · Two-core portability | The same AS and voice artifacts run the common profile on two independent IMS implementations | The Gate B suite passes on both. Record artifact digests, config changes and the result of every mandatory scenario |
 | Operator pilot | An operator can deploy a named production profile | Operator agreement on trust, consent, routing, media security, recovery, capacity and rollout. Validate network-specific emergency and supplementary-service behavior in the authorized operator environment |
 
-Implement Gate A first using an isolated, pre-anchored Asterisk bridge, Asterisk ARI External Media with fixed PCMU over UDP/RTP and deterministic STT/TTS. Use the actual Robotelos data plane for durable work. Keep synthetic identities and permissions explicit. The initial prototype establishes both human SIP legs before attaching any assistant media. Human legs remain on that bridge after dismissal. Use the external focus as the first topology for Gate B. Consider an in-path signaling B2BUA only if the proof shows that the external focus cannot satisfy the IMS profile. This is a recommended lab sequence. [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md), accepted on 2026-12-15, owns the chosen IMS topology and operator profile.
+Implement Gate A first using an isolated, pre-anchored Asterisk bridge, Asterisk ARI External Media with fixed PCMU over UDP/RTP and deterministic STT/TTS. Use the actual Robotelos data plane for durable work. Keep synthetic identities and permissions explicit. An IMS conference service, a B2BUA, LiveKit and WebRTC are optional ([ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md)). The initial prototype establishes both human SIP legs before attaching any assistant media. Human legs remain on that bridge after dismissal. Use the external focus as the first topology for Gate B. Consider an in-path signaling B2BUA only if the proof shows that the external focus cannot satisfy the IMS profile. This is a recommended lab sequence. [ADR 0048](../adr/0048-ims-assistant-participation-and-call-control.md), accepted on 2026-12-15, owns the chosen IMS topology and operator profile.
 
 DTMF activation, wake word, IMS Data Channel, direct-to-conference re-anchoring and mobile/carrier certification are separate follow-ups. Gate A covers the native audio feature. Gate B covers one ISC profile. Two IMS cores with a shared Asterisk adapter exercise core portability and leave conference-provider portability unverified.
 
@@ -62,7 +67,7 @@ The [bootstrap workflow](../../.github/workflows/ims-core-bootstrap.yml) runs th
 
 ## Ordered tasks
 
-Slice 0 can start immediately. Slice 1 and the profile spike in Slice 0 can proceed independently once their boundaries are agreed. Gate A requires Slices 1–3. Gate B additionally requires Slice 4 and its portion of Slice 6. Gate C additionally requires Slice 5 and the common evidence in Slice 6.
+Slice 0 can start immediately. Slice 1 and the profile spike in Slice 0 can proceed independently once their boundaries are agreed. Gate A requires Slices 1–3. Gate A+ (the standalone protocol tests) runs in parallel with Gate A. Gate B additionally requires Slice 4, its portion of Slice 6, Gate A+ and the audio and assistant profiles of the [compatibility kit](design-ims-as-compatibility-kit.md). Gate C additionally requires Slice 5 and the common evidence in Slice 6.
 
 ### Slice 0 · Reproduce the profile and record the decision
 

@@ -1,6 +1,6 @@
 # ADR 0051: sipgo as the SIP library, behind one package
 
-- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. The choice of sipgo (decision 1) was made by the owner in conversation. Decisions 2 to 6 are defaults written by the agent. They were accepted with this document and were not reviewed one by one.
+- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. The choice of sipgo (decision 1) was made by the owner in conversation. Decisions 2 to 6 are defaults written by the agent. They were accepted with this document and were not reviewed one by one. Amended 2026-12-16 (owner, robotelos/robotelos#621): tests of the Application Server read and write SIP without sipgo.
 - **Implemented:** partly (2026-12-16, robotelos/robotelos#542). The IMS Application Server imports the message package `sipgo/sip` in `ims/isc`. See "First product import".
 - **Date:** 2026-12-15
 - **Scope:** Which Go library Robotelos uses for SIP, the protocol that sets up and ends phone calls. This ADR covers the first topology of [ADR 0048](0048-ims-assistant-participation-and-call-control.md), where an external mixer connects the two people. It does not cover audio transport or who may add the assistant.
@@ -91,13 +91,15 @@ Added 2026-12-16 with robotelos/robotelos#542, the IMS Application Server.
 
 ## Use in the Application Server
 
-The Application Server (robotelos/robotelos#542) passes calls on without memory (designed, not built or tested), as the owner accepted on 2026-12-16 ([design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)). It uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport, transactions and dialogs stay unused there, so the cleanup for late answers and forked calls is not needed in that component.
+The Application Server (robotelos/robotelos#542) passes calls on without memory (built with robotelos/robotelos#617, tested on one open-source core with calls that end with "busy"), as the owner accepted on 2026-12-16 ([design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)). It uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport, transactions and dialogs stay unused there, so the cleanup for late answers and forked calls is not needed in that component.
+
+The independent tests of the [compatibility kit](../architecture/design-ims-as-compatibility-kit.md) read and write SIP with code of their own. A test that used sipgo on both sides would not find a mistake of sipgo.
 
 ## Consequences
 
 - Robotelos does not write its own SIP parsing, transport, transactions and timers. Exception: the Application Server reads and writes its UDP socket itself.
-- Robotelos must write and test the cleanup for late answers and forked calls.
-- The SIP adapter must handle the `No ACK received` error when a hang-up arrives before the ACK, and still end both call legs.
+- Only if a later role owns dialogs: Robotelos must write and test the cleanup for late answers and forked calls.
+- Only if a later role owns dialogs: the SIP adapter must handle the `No ACK received` error when a hang-up arrives before the ACK, and still end both call legs.
 - sipgo depends mostly on one person. The exact pin and the single import point limit the cost of a change or a replacement.
 - The pin of ws must stay until sipgo itself asks for a fixed version.
 
