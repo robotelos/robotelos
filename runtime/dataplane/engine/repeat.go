@@ -105,8 +105,10 @@ func (e *Engine) createRepeatableOp(ctx context.Context, st *runState, o op, def
 			n = a.Asked
 		}
 		asked = approvalReportKey(stepKey, n)
-		return e.askRepeat(ctx, tx, st, repeatQuestion{node: node, key: asked, id: approvalWaitID(st.ID, node, n), objective: e.objectiveOf(ctx, st),
-			def: def, input: o.Input, pin: repeatPin{Digest: digest, Rows: earlier}})
+		return e.askRepeat(ctx, tx, st, repeatQuestion{
+			node: node, key: asked, id: approvalWaitID(st.ID, node, n), objective: e.objectiveOf(ctx, st),
+			def: def, input: o.Input, pin: repeatPin{Digest: digest, Rows: earlier},
+		})
 	})
 	if err != nil {
 		return err
