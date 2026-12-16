@@ -150,6 +150,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-released-agents-answer-chat.md](architecture/design-released-agents-answer-chat.md) | BUILT on `feat/released-agents-chat`; verified once on a local kind install | A released agent answers chat: the gateway admits the conversation to the serving release and a single model call answers with its instructions |
 | [conversation-model.md](architecture/conversation-model.md) | TARGET | Listener, workers and narrator; model-written replies, progress, interrupt and cancel |
 | [conversation-model-plan.md](architecture/conversation-model-plan.md) | PLAN | Slices and test architecture of the conversation model; slice 0 built |
+| [principal-aware-concierge-plan.md](architecture/principal-aware-concierge-plan.md) | PROPOSED | Principal-scoped shared definitions, dynamic personalization, resource resolution, qualification (robotelos/robotelos#640) |
 | [interaction-reliability.md](architecture/interaction-reliability.md) | PROPOSED | Research on reliable turn interpretation |
 | [queues-and-schedulers.md](architecture/queues-and-schedulers.md) | PROPOSED | The turn queue (built) and a proposal for delayed jobs and schedules |
 | [rls-multitenancy.md](architecture/rls-multitenancy.md) | IMPLEMENTED | Row level security with PostgreSQL and Go |

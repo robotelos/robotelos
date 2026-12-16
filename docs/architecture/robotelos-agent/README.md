@@ -19,6 +19,8 @@ glossary of [../README.md](../README.md), section 2. The status classes in the t
 
 Do not start from a `DESIGN-*` note, a study or a session note. They are inputs to the documents above; the table in section 6 says which of them still hold.
 
+For shared principal-scoped concierge definitions and dynamic personalization, see the [proposed plan](../principal-aware-concierge-plan.md) (robotelos/robotelos#640). It reuses the existing engine, identity and release mechanisms; the contract and incompatible changes require ADR review.
+
 ## 2. What exists and what is target
 
 | Part | What exists (verified 2026-11-25) | Target | Authority |
