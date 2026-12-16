@@ -257,8 +257,8 @@ func TestHasMarkSaysWhetherARevisionWasStoredForTheAgentAndEnvironment(t *testin
 	}
 }
 
-// A writer that stores no revision moves the pointer and revokes it; the mark stays, so the fleet keeps refusing items
-// without a revision.
+// A writer that stores no revision (one built before revisions) moves the pointer and revokes it; the mark stays, so
+// the fleet keeps refusing items without a revision.
 func TestAMarkSurvivesAnOldWriterPointerMoveAndUnload(t *testing.T) {
 	r := newRig(t)
 	acct, agent := uuid.NewString(), uuid.NewString()
@@ -267,9 +267,11 @@ func TestAMarkSurvivesAnOldWriterPointerMoveAndUnload(t *testing.T) {
 	}
 	seedMark(t, r, acct, agent, "stg")
 	next := item(acct, agent, "stg", 2, `{"v":2}`)
-	if err := r.writer.Load(ctx, next); err != nil {
-		t.Fatal(err)
+	// This Writer refuses an item without a revision once a mark exists; a writer built before revisions does not.
+	if err := r.writer.Load(ctx, next); !errors.Is(err, releasestore.ErrRevisionRequired) {
+		t.Fatalf("Load without a revision after a mark: err = %v, want ErrRevisionRequired", err)
 	}
+	oldWriterMove(t, r, next)
 	if err := r.writer.Unload(ctx, next.Key()); err != nil {
 		t.Fatal(err)
 	}

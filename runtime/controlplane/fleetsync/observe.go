@@ -39,9 +39,13 @@ type ObservedObject struct {
 	// CandidateDigest and CandidatePercent: for a release, the split the fleet applied.
 	CandidateDigest  string
 	CandidatePercent int
-	Epoch            string
-	Seq              int64
-	ObservedAt       time.Time
+	// EffectiveRevision and CandidateEffectiveRevision: for a release, the revisions the fleet's runtime confirmed it
+	// stored (ADR 0049); empty when it reported none.
+	EffectiveRevision          string
+	CandidateEffectiveRevision string
+	Epoch                      string
+	Seq                        int64
+	ObservedAt                 time.Time
 }
 
 // Session is the fleet's current observation stream: the epoch, the newest sequence applied, and
@@ -71,7 +75,7 @@ func (c *Coordinator) Observed(ctx context.Context, fleetID string) (Observation
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return out, fmt.Errorf("read the observation session: %w", err)
 	}
-	rows, err := c.control.Query(ctx, `SELECT kind, name, generation, phase, digest, message, ready_replicas, candidate_digest, candidate_percent, epoch, seq, observed_at
+	rows, err := c.control.Query(ctx, `SELECT kind, name, generation, phase, digest, message, ready_replicas, candidate_digest, candidate_percent, effective_revision, candidate_effective_revision, epoch, seq, observed_at
 		FROM fleet_observed_objects WHERE fleet_id = $1 ORDER BY kind, name`, fleetID)
 	if err != nil {
 		return out, fmt.Errorf("read observed objects: %w", err)
@@ -79,7 +83,7 @@ func (c *Coordinator) Observed(ctx context.Context, fleetID string) (Observation
 	defer rows.Close()
 	for rows.Next() {
 		var o ObservedObject
-		if err := rows.Scan(&o.Kind, &o.Name, &o.Generation, &o.Phase, &o.Digest, &o.Message, &o.ReadyReplicas, &o.CandidateDigest, &o.CandidatePercent, &o.Epoch, &o.Seq, &o.ObservedAt); err != nil {
+		if err := rows.Scan(&o.Kind, &o.Name, &o.Generation, &o.Phase, &o.Digest, &o.Message, &o.ReadyReplicas, &o.CandidateDigest, &o.CandidatePercent, &o.EffectiveRevision, &o.CandidateEffectiveRevision, &o.Epoch, &o.Seq, &o.ObservedAt); err != nil {
 			return out, fmt.Errorf("scan an observed object: %w", err)
 		}
 		out.Objects = append(out.Objects, o)

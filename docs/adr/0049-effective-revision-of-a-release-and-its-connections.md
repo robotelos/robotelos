@@ -2,11 +2,16 @@
 
 - **Status:** Proposed, 2026-12-14 (issue #480; the plan passed the plan check, two owner decisions are recorded below).
 - **Implemented:** partly. Part 1 (identity, protocol, verification) is built. Part 2 is split into slices: S1 (the
-  schema in the data database, decision 7) and S2 (the fleet rule of decision 6) are built; S3 (writing revisions with
-  the pointer, pins and lookup) is not. Until S3 nothing stores a revision, so no mark exists and the rule of S2 refuses
-  no item for a mark. It still fails closed when the mark cannot be read: the fleet agent passes the release writer as
-  the mark reader, so a read error (a database outage, a cancelled context at shutdown) turns an item without a
-  revision Degraded until the next sync; this changes the reported status only. Rollback behaviour is issue #492.
+  schema in the data database, decision 7) and S2 (the fleet rule of decision 6) are built. S3a built: the release
+  writer (`releasestore.Writer.Activate`) recomputes each slot's document, stores it and writes the revisions with the
+  pointer, stamped with its generation and control epoch; it succeeds for an item with revisions only when the pointer
+  then holds exactly them (an item without a control epoch is refused), and the fleet reports them
+  (`fleet.RevisionRuntime`). The reader hands out a revision only with a usable stamp and a stored document that hashes
+  to it and names the pointer's account, agent, environment and digest; otherwise the slot has no revision, and a
+  document that does not hold sets `Active.RevisionError` while the releases still serve. S3b (pins, tool input,
+  connection key, lookup) is not built. A mark that cannot be read still fails closed: the fleet agent passes the
+  release writer as the mark reader, so a read error turns an item without a revision Degraded until the next sync.
+  Rollback behaviour is issue #492.
 - **Date:** 2026-12-14
 - **Scope:** How the release an agent runs and the MCP connections it reaches in one environment get one identity, how
   that identity crosses the fleet protocol, and what a fleet does when it does not hold.
@@ -35,7 +40,7 @@ the pair. A conversation pinned to a release must later call exactly the connect
    report is Degraded. A refused revision blocks the release update of that agent and environment (owner decision 1).
    A revoke applies whatever it carries. The short-circuit of the agent compares the revisions it verified.
 4. **D2 reporting.** A fleet reports a revision (`StatusReport` and `ObservedObject` fields) only when its runtime
-   confirms it stored it. Until the data plane stores revisions (part 2) no fleet reports one. The control plane keeps
+   confirms it stored it. Since S3a the release writer stores them, so a fleet agent that uses it reports them. The control plane keeps
    reported revisions in additive columns of `agent_rollout_observations` and `fleet_observed_objects`.
 5. **D3 to D5** (part 2): content-addressed storage in the data database, written with the pointer, re-hashed on read;
    pins carry the revision and a NULL pin never gets MCP; the revision is part of the persisted tool input and of the
@@ -53,8 +58,10 @@ the pair. A conversation pinned to a release must later call exactly the connect
    (`fleet.RevisionRuntime`) is not built without marks. There is no escape: a mark is never removed (trigger, no
    DELETE grant), so a downgrade of the control plane, an item the control plane sends without a revision because it
    could not compute one, and a revoke followed by a reactivation without a revision all stay refused until items carry
-   revisions again. The check and the load are two steps, so a mark set between them is not seen by that apply; that is
-   harmless while nothing stores revisions, and S3 must check the mark again inside the transaction of its `Activate`.
+   revisions again. The check and the load are two steps, so a mark set between them is not seen by that apply; the
+   release writer therefore reads the mark again inside the transaction of `Activate`, after its pointer write (which
+   waits for a concurrent activation of the same key to commit), and refuses an item without a revision with
+   `releasestore.ErrRevisionRequired`, writing nothing (S3a).
 7. **Storage schema** (part 2, slice S1, `db/data/migrations/20261215090000_effective_revisions.sql`). The data database
    keeps each revision document in `effective_revisions` as text, not jsonb, so the exact bytes can be hashed again on
    read; the database re-hashes it on insert, checks that it names the account it is stored under, and never changes or

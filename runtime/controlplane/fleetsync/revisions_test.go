@@ -95,3 +95,58 @@ func TestReportedRevisionsAreStored(t *testing.T) {
 		t.Fatalf("observed objects with the reported revision = %d, want 1", n)
 	}
 }
+
+// A report that changes only the revision a fleet stored is a transition: the event trail records it once.
+func TestARevisionOnlyChangeIsAFleetEvent(t *testing.T) {
+	r := newRevocationRig(t)
+	it := r.fetchRevisions(t, "grpc", true).Items[0]
+	ctx := metadata.AppendToOutgoingContext(r.s.Env.Ctx(), "authorization", "Bearer "+r.fleet.Token)
+	events := func() int64 {
+		return r.s.Env.Count(`SELECT count(*) FROM fleet_events WHERE fleet_id = $1 AND kind = 'release.phase'`, r.fleet.ID)
+	}
+	report := func(revision string) {
+		t.Helper()
+		if _, err := r.grpc.ReportStatus(ctx, &fleetv1.ReportStatusRequest{Reports: []*fleetv1.StatusReport{{
+			AccountId: it.AccountID, AgentId: it.AgentID, Environment: it.Environment,
+			Generation: it.Generation, Phase: "Ready", Digest: it.Digest, EffectiveRevision: revision,
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report("")
+	before := events()
+	report(it.EffectiveRevision)
+	if got := events(); got != before+1 {
+		t.Fatalf("events after a revision-only change = %d, want %d", got, before+1)
+	}
+	report(it.EffectiveRevision)
+	if got := events(); got != before+1 {
+		t.Fatalf("events after an unchanged report = %d, want %d", got, before+1)
+	}
+}
+
+// What the control plane reads back about a fleet's releases carries the revisions the fleet reported.
+func TestObservedReturnsTheReportedRevisions(t *testing.T) {
+	r := newRevocationRig(t)
+	it := r.fetchRevisions(t, "grpc", true).Items[0]
+	ctx := metadata.AppendToOutgoingContext(r.s.Env.Ctx(), "authorization", "Bearer "+r.fleet.Token)
+	if _, err := r.grpc.ReportStatus(ctx, &fleetv1.ReportStatusRequest{Epoch: "e1", Seq: 1, Reports: []*fleetv1.StatusReport{{
+		AccountId: it.AccountID, AgentId: it.AgentID, Environment: it.Environment,
+		Generation: it.Generation, Phase: "Ready", Digest: it.Digest, EffectiveRevision: it.EffectiveRevision, CandidateEffectiveRevision: "",
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.s.Coordinator.Observed(r.s.Env.Ctx(), r.fleet.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range got.Objects {
+		if o.Kind == "release" {
+			if o.EffectiveRevision != it.EffectiveRevision || o.CandidateEffectiveRevision != "" {
+				t.Fatalf("observed release = %+v, want the reported revision %s", o, it.EffectiveRevision)
+			}
+			return
+		}
+	}
+	t.Fatalf("no observed release in %+v", got.Objects)
+}
