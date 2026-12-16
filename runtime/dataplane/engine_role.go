@@ -32,6 +32,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
+	"github.com/robotelos/robotelos/runtime/internal/mcpegress"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
@@ -64,6 +65,11 @@ const (
 	envEngineHTTPAddr = "ROBOTELOS_ENGINE_HTTP_ADDR"
 	// envEnginePassLimit is how long one pass of the work loop may run before /healthz fails.
 	envEnginePassLimit = "ROBOTELOS_ENGINE_PASS_LIMIT"
+	// The outbound rules of MCP calls (package mcpegress): the origins the engine may call, the private ranges a connection may
+	// reach, and whether plain http targets may be listed. Unset, no MCP server is called.
+	envEngineMCPTargets         = "ROBOTELOS_ENGINE_MCP_TARGETS"
+	envEngineMCPEgressAllow     = "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW"
+	envEngineMCPEgressAllowHTTP = "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP"
 )
 
 // The default pass limit is passLimitModelCalls model calls of full length, and at least minPassLimit: one pass processes a whole run
@@ -106,6 +112,10 @@ type EngineConfig struct {
 	// ShutdownProgress bounds the wait for the progress lines at shutdown and ShutdownClose all closes after it; zero selects
 	// the defaults. GracePeriod is the pod's termination grace period the bounds were checked against.
 	ShutdownProgress, ShutdownClose, GracePeriod time.Duration
+	// MCPEgress lists the MCP servers the engine may call; the zero value refuses every URL. Nothing consumes it yet: the
+	// engine dials no MCP server, and the client that will check every request against it is wired in a later step
+	// (robotelos/robotelos#470). Read at start, so that a bad setting stops the role.
+	MCPEgress mcpegress.Rules
 }
 
 // LoadEngineConfig reads the engine role's configuration. Every problem is named at once, and
@@ -215,10 +225,29 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 	}
 	cfg.PassLimit = duration(envEnginePassLimit, max(minPassLimit, passLimitModelCalls*modelTimeout))
 	problems = loadEngineShutdown(getenv, &cfg, problems)
+	problems = loadEngineMCPEgress(getenv, &cfg, problems)
 	if len(problems) > 0 {
 		return EngineConfig{}, errors.New("engine role: " + strings.Join(problems, "; "))
 	}
 	return cfg, nil
+}
+
+// loadEngineMCPEgress reads the outbound rules of MCP calls into cfg and adds every problem to problems.
+func loadEngineMCPEgress(getenv func(string) string, cfg *EngineConfig, problems []string) []string {
+	var allowHTTP bool
+	if v := strings.TrimSpace(getenv(envEngineMCPEgressAllowHTTP)); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return append(problems, envEngineMCPEgressAllowHTTP+" must be true or false")
+		}
+		allowHTTP = b
+	}
+	rules, err := mcpegress.Parse(getenv(envEngineMCPTargets), allowHTTP, getenv(envEngineMCPEgressAllow))
+	if err != nil {
+		return append(problems, fmt.Sprintf("%s, %s and %s: %v", envEngineMCPTargets, envEngineMCPEgressAllow, envEngineMCPEgressAllowHTTP, err))
+	}
+	cfg.MCPEgress = rules
+	return problems
 }
 
 // runEngine is the engine role: it opens its databases and models, builds the engine with the
