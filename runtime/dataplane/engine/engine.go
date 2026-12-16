@@ -527,30 +527,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	if changed, err := e.settleApprovals(ctx, st); changed || err != nil {
 		return changed, err
 	}
-	tree := behavior.Lower(*st.Plan)
-	outcomes := map[string]behavior.Outcome{}
-	for nodeKey, n := range tree.Nodes {
-		if n.Kind != behavior.Capability {
-			continue
-		}
-		if o, ok := st.Ops[opKeyFor(st.Plan, nodeKey)]; ok {
-			switch o.State {
-			case steps.StateSucceeded:
-				outcomes[nodeKey] = behavior.Succeeded
-			case steps.StateFailed:
-				// Only a refusal with evidence lets a set of alternatives go on (issue #46).
-				if o.OutcomeCode == codeNotApplied {
-					outcomes[nodeKey] = behavior.Refused
-				} else {
-					outcomes[nodeKey] = behavior.Failed
-				}
-			default:
-				outcomes[nodeKey] = behavior.Started
-			}
-		}
-	}
-	approvalOutcomes(st, tree, outcomes)
-	d, err := behavior.Next(tree, outcomes)
+	d, err := nextDecision(st)
 	if err != nil {
 		return false, err
 	}
@@ -623,13 +600,77 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		case "OTHER":
 			code, why = "approval_closed", stopInternal
 		}
+		// Steps left out after a refusal (robotelos/robotelos#49) are added by stopWith, as for every stop.
+		var extra map[string]any
 		if why == stopRefused && e.ownCancelRefused(st) {
 			// The run's own cancel was refused with evidence: the person is told that it was not carried out (design-cancel-with-approval.md, 3.8).
-			return e.stopWith(ctx, st, code, failedSteps(st), why, map[string]any{cancelRefusedKey: true})
+			extra = map[string]any{cancelRefusedKey: true}
 		}
-		return e.stop(ctx, st, code, failedSteps(st), why)
+		return e.stopWith(ctx, st, code, failedSteps(st), why, extra)
 	}
 	return false, nil // running: an Operation is in flight; its result will wake the run
+}
+
+// nextDecision evaluates the tree of the run's plan against what the ledger and the approvals say of its leaves.
+func nextDecision(st *runState) (behavior.Decision, error) {
+	tree := behavior.Lower(*st.Plan)
+	outcomes := map[string]behavior.Outcome{}
+	for nodeKey, n := range tree.Nodes {
+		if n.Kind != behavior.Capability {
+			continue
+		}
+		if o, ok := st.Ops[opKeyFor(st.Plan, nodeKey)]; ok {
+			switch o.State {
+			case steps.StateSucceeded:
+				outcomes[nodeKey] = behavior.Succeeded
+			case steps.StateFailed:
+				// Only a refusal with evidence lets a set of alternatives go on (issue #46).
+				if o.OutcomeCode == codeNotApplied {
+					outcomes[nodeKey] = behavior.Refused
+				} else {
+					outcomes[nodeKey] = behavior.Failed
+				}
+			default:
+				outcomes[nodeKey] = behavior.Started
+			}
+		}
+	}
+	approvalOutcomes(st, tree, outcomes)
+	return behavior.Next(tree, outcomes)
+}
+
+// stopSkipped is the data that every stop report adds (stopData and the report of a dropped outcome), for a goal_task run that went on
+// past a refusal (robotelos/robotelos#49), whatever the reason of the stop: the steps passed over so far, so the
+// person is told what was not done. It is nil for a run without a plan, a ReAct run, a run with nothing passed over, and when the tree
+// cannot be evaluated: the list is never a reason not to send the stop report.
+func (e *Engine) stopSkipped(st *runState) map[string]any {
+	if st == nil || st.Plan == nil || st.Request.Strategy == steps.StrategyReact {
+		return nil
+	}
+	d, err := nextDecision(st)
+	if err != nil || len(d.Skipped) == 0 {
+		return nil
+	}
+	return map[string]any{"skipped": e.skippedOf(st, d.Skipped)}
+}
+
+// skippedOf names the skipped steps in the words of their capabilities, in plan order, as the report lists effects.
+func (e *Engine) skippedOf(st *runState, keys []string) []map[string]any {
+	out := []map[string]any{}
+	for _, k := range keys {
+		what := k
+		for _, s := range st.Plan.Steps {
+			if s.Key != k {
+				continue
+			}
+			what = s.Capability
+			if def, ok := e.capDef(s.Capability); ok && def.Description != "" {
+				what = def.Description
+			}
+		}
+		out = append(out, map[string]any{"step": k, "what": what})
+	}
+	return out
 }
 
 // failedSteps says which steps of the plan were refused, for the reason of a pause. It names the

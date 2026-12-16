@@ -154,6 +154,10 @@ type Step struct {
 	// OpKey is the name of the Operation of a step that a revision pinned anew after it was sent: the step keeps the name it was sent
 	// under. It is no part of what the step does (StepIdentity); empty, the name follows from that.
 	OpKey string `json:"opKey,omitempty"`
+	// AfterRefusal says that the step may still run after an earlier step of the plan was refused (robotelos/robotelos#49), when it
+	// needs no approval or confirmation and every step it depends on succeeded. Only the runtime sets it (WithStepAfterRefusal): a
+	// proposal has no such field and Admit never sets it. In this release nothing in production sets it.
+	AfterRefusal bool `json:"afterRefusal,omitempty"`
 }
 
 // CapabilityPin records the contract version the plan was admitted against.
@@ -185,8 +189,10 @@ func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol P
 }
 
 // Compile is deterministic: the same proposal and pins always give the same plan and
-// digest, whatever order the model listed the steps in. Steps are ordered by
-// dependency, ties broken by key.
+// digest. Steps are ordered by dependency; among the steps that are ready, the one the
+// planner wrote first comes first (issue 495), so the written order is part of the plan.
+// A stored plan is verified by its digest and never compiled again, so plans compiled
+// under the earlier tie-break (smallest key) keep their order.
 func Compile(p Proposal, pins map[string]string) (Plan, error) {
 	return compile(p, pins, nil)
 }
@@ -221,9 +227,10 @@ func compile(p Proposal, pins map[string]string, approvals map[string]bool) (Pla
 	return plan, err
 }
 
-// order sorts steps topologically, smallest key first among the ready ones. A set of
-// alternatives is one unit, named by its key: it waits for what its branches wait for, what waits
-// for it waits for all of it, and its branches stay together, in the order they are tried.
+// order sorts steps topologically; among the ready ones, the one written first in the proposal comes
+// first. A set of alternatives is one unit, named by its key: it waits for what its branches wait for,
+// what waits for it waits for all of it, its branches stay together, in the order they are tried, and
+// it ranks by the first written of its branches.
 func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, error) {
 	member := membersOf(alts)
 	unit := func(k string) string {
@@ -239,10 +246,11 @@ func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, er
 	type node struct {
 		steps []ProposedStep
 		deps  map[string]bool
+		rank  int // the smallest index in steps of what the node holds
 	}
 	nodes := map[string]*node{}
 	for _, a := range alts {
-		n := &node{deps: map[string]bool{}}
+		n := &node{deps: map[string]bool{}, rank: len(steps)}
 		for _, b := range a.Branches {
 			if s, ok := byKey[b]; ok {
 				n.steps = append(n.steps, s)
@@ -250,13 +258,14 @@ func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, er
 		}
 		nodes[a.Key] = n
 	}
-	for _, s := range steps {
+	for i, s := range steps {
 		u := unit(s.Key)
 		n, ok := nodes[u]
 		if !ok {
-			n = &node{steps: []ProposedStep{s}, deps: map[string]bool{}}
+			n = &node{steps: []ProposedStep{s}, deps: map[string]bool{}, rank: i}
 			nodes[u] = n
 		}
+		n.rank = min(n.rank, i)
 		for _, d := range s.DependsOn {
 			if du := unit(d); du != u {
 				n.deps[du] = true
@@ -282,7 +291,14 @@ func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, er
 		if len(ready) == 0 {
 			return nil, fmt.Errorf("%w: dependency cycle", ErrMalformed)
 		}
-		sort.Strings(ready)
+		// Written order first; the key only separates nodes of the same rank, which a valid proposal
+		// with unique keys never has.
+		sort.Slice(ready, func(i, j int) bool {
+			if a, b := nodes[ready[i]].rank, nodes[ready[j]].rank; a != b {
+				return a < b
+			}
+			return ready[i] < ready[j]
+		})
 		k := ready[0]
 		out = append(out, nodes[k].steps...)
 		done[k] = true

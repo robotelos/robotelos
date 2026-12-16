@@ -127,11 +127,18 @@ func (c *GatewayClient) WaitRevision(ctx context.Context, in *fleetv1.WaitRevisi
 
 // GetSnapshot implements fleetv1.FleetSyncClient. The capability to handle secret revocations travels as the query
 // parameter supports_secret_revocations=true, which the coordinator's gateway maps to the request field; a request
-// without it sends no parameter, as a client of before the field did.
+// without it sends no parameter, as a client of before the field did. The capability to verify effective revisions
+// travels the same way, as supports_effective_revisions=true.
 func (c *GatewayClient) GetSnapshot(ctx context.Context, in *fleetv1.GetSnapshotRequest, _ ...grpc.CallOption) (*fleetv1.Snapshot, error) {
 	var query url.Values
 	if in.GetSupportsSecretRevocations() {
 		query = url.Values{"supports_secret_revocations": {"true"}}
+	}
+	if in.GetSupportsEffectiveRevisions() {
+		if query == nil {
+			query = url.Values{}
+		}
+		query.Set("supports_effective_revisions", "true")
 	}
 	out := &fleetv1.Snapshot{}
 	return out, c.callQuery(ctx, http.MethodGet, "/v1/fleet/snapshot", query, nil, out)

@@ -11,8 +11,6 @@ tooling:
     reason: Test stub of the runtime for operator tests.
   - path: protocol/cmd/protocol-schema
     reason: Schema generator for the protocol component.
-  - path: protocol/cmd/robotelos-chat
-    reason: Protocol chat client for manual checks.
   - path: protocol/cmd/robotelos-mockserver
     reason: Protocol mock server for tests.
   - path: runtime/cmd/mcpmock

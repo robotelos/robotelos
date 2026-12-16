@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: IMS core lab
+
+on:
+  pull_request:
+    paths:
+      - 'ims/**'
+      - 'cmd/robotelos-ims-as/**'
+      - 'internal/version/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/testdata/ims-lab/**'
+      - '.github/workflows/ims-core-lab.yml'
+      - 'scripts/test-ims-core-bootstrap.sh'
+      - 'scripts/test-ims-cx-profiles.py'
+      - 'scripts/robotelos_ims_lab_proof.py'
+      - 'scripts/robotelos_ims_lab_proof_test.py'
+      - 'scripts/test-ims-register.xml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    name: Application Server and live core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test the proof rules of the lab
+        run: python3 scripts/robotelos_ims_lab_proof_test.py
+      - name: Build the Application Server
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/robotelos-ims-as" ./cmd/robotelos-ims-as
+      - name: Verify the iFC and ISC signaling matrix on the pinned core
+        run: |
+          export ROBOTELOS_IMS_AS_BINARY="$RUNNER_TEMP/robotelos-ims-as"
+          bash scripts/test-ims-core-bootstrap.sh isc

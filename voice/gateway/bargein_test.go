@@ -6,6 +6,7 @@ package gateway_test
 import (
 	"context"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,8 +24,8 @@ func TestBargeInIsOnOffOrEmpty(t *testing.T) {
 		}
 	}
 	for _, v := range []string{"true", "1", "ON", "On", " on", "off ", "yes"} {
-		if got, err := gateway.ParseBargeIn(v); err == nil || got {
-			t.Errorf("%q: %v, %v; want an error", v, got, err)
+		if got, err := gateway.ParseBargeIn(v); err == nil || got || !strings.Contains(err.Error(), "ROBOTELOS_VOICE_BARGE_IN") {
+			t.Errorf("%q: %v, %v; want an error that names ROBOTELOS_VOICE_BARGE_IN", v, got, err)
 		}
 	}
 }

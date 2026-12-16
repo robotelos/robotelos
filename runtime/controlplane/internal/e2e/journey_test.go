@@ -48,7 +48,9 @@ func newDataSite(t *testing.T, s *stack.Stack, class string, accounts ...platfor
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.agent, err = fleet.New(st.link, writer, st.infra, cache, fast()); err != nil {
+	opts := fast()
+	opts.Marks = writer // the Writer stores revisions, so the agent reads its marks
+	if st.agent, err = fleet.New(st.link, writer, st.infra, cache, opts); err != nil {
 		t.Fatal(err)
 	}
 	return &dataSite{site: st, data: data, reader: reader}

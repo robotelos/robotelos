@@ -57,6 +57,26 @@ describe('accounts-client', () => {
     expect(post).toHaveBeenCalledWith('/api/v1/accounts', { body: { name: 'Docs' } });
   });
 
+  it("asks for a conversation token for one environment and fleet, always naming both", async () => {
+    post.mockResolvedValue({
+      data: { accessToken: "jwt", expiresAt: "2026-12-13T12:05:00Z", participantId: "par_1", accountId: "acct-1" },
+      response: { ok: true },
+    });
+    const { issueConversationToken } = await import("./accounts-client");
+    const token = await issueConversationToken("acct-1", { environment: "dev", fleetId: "6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f" });
+    expect(token).toEqual({ accessToken: "jwt", expiresAt: "2026-12-13T12:05:00Z", participantId: "par_1", accountId: "acct-1" });
+    expect(post).toHaveBeenCalledWith("/api/v1/accounts/{accountId}/conversation-token", {
+      params: { path: { accountId: "acct-1" } },
+      body: { environment: "dev", fleetId: "6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f" },
+    });
+  });
+
+  it("refuses a response without a token", async () => {
+    post.mockResolvedValue({ data: {}, response: { ok: true } });
+    const { issueConversationToken } = await import("./accounts-client");
+    await expect(issueConversationToken("acct-1", { environment: "dev", fleetId: "f" })).rejects.toThrow();
+  });
+
   it('updates the personal account through the generated client path', async () => {
     patch.mockResolvedValue({
       data: { id: 'personal-1', name: 'Alex Updated', isPersonalAccount: true, accountRole: 'owner' },

@@ -230,14 +230,18 @@ func TestAnUnsupportedAnswerNeedsAReasonOfBoundedLength(t *testing.T) {
 	}
 }
 
-func TestADerivedProposalIsTheSameWhateverTheOrderOfTheModelsSteps(t *testing.T) {
+// Issue 495: the order the model wrote independent steps in is the order they run in, so it is part of the plan and its digest. Where a
+// dependency fixes the order, the written order changes nothing.
+func TestTheWrittenOrderOfIndependentStepsIsPartOfThePlanAndADependencyIsNot(t *testing.T) {
 	cat := answerRegistry(t)
-	one := `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"both"},"steps":[
-	  {"key":"table","capability":"restaurant.book","input":{"party_size":2}},
-	  {"key":"remind","capability":"reminder.create","input":{"text":"x","at":"2026-11-17T09:00:00"}}]}`
-	two := `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"both"},"steps":[
-	  {"key":"remind","capability":"reminder.create","input":{"text":"x","at":"2026-11-17T09:00:00"}},
-	  {"key":"table","capability":"restaurant.book","input":{"party_size":2}}]}`
+	pair := func(dep string, remindFirst bool) string {
+		table := `{"key":"table","capability":"restaurant.book","input":{"party_size":2}}`
+		remind := `{"key":"remind","capability":"reminder.create","input":{"text":"x","at":"2026-11-17T09:00:00"}` + dep + `}`
+		if remindFirst {
+			table, remind = remind, table
+		}
+		return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"both"},"steps":[` + table + `,` + remind + `]}`
+	}
 	digest := func(raw string) string {
 		a, err := DecodeAnswer([]byte(raw))
 		if err != nil {
@@ -253,8 +257,11 @@ func TestADerivedProposalIsTheSameWhateverTheOrderOfTheModelsSteps(t *testing.T)
 		}
 		return plan.Digest
 	}
-	if digest(one) != digest(two) {
-		t.Error("the order of independent steps must not change the plan or its digest")
+	if digest(pair("", false)) == digest(pair("", true)) {
+		t.Error("independent steps written in another order are another plan: they run in the written order")
+	}
+	if digest(pair(`,"dependsOn":["table"]`, false)) != digest(pair(`,"dependsOn":["table"]`, true)) {
+		t.Error("where a dependency decides the order, the written order must not change the plan or its digest")
 	}
 	_ = json.RawMessage(nil)
 }

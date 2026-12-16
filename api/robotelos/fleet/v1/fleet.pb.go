@@ -180,8 +180,12 @@ type GetSnapshotRequest struct {
 	// removes the revocations before it computes the digest, so an agent that knows only items and pools verifies the
 	// snapshot. Over HTTP it is the query parameter supports_secret_revocations=true.
 	SupportsSecretRevocations bool `protobuf:"varint,1,opt,name=supports_secret_revocations,json=supportsSecretRevocations,proto3" json:"supports_secret_revocations,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// supports_effective_revisions says the agent verifies Item.effective_revision and Candidate.effective_revision.
+	// Without it the control plane removes them before it computes the digest, so an older agent verifies the snapshot.
+	// Over HTTP it is the query parameter supports_effective_revisions=true.
+	SupportsEffectiveRevisions bool `protobuf:"varint,2,opt,name=supports_effective_revisions,json=supportsEffectiveRevisions,proto3" json:"supports_effective_revisions,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *GetSnapshotRequest) Reset() {
@@ -221,6 +225,13 @@ func (x *GetSnapshotRequest) GetSupportsSecretRevocations() bool {
 	return false
 }
 
+func (x *GetSnapshotRequest) GetSupportsEffectiveRevisions() bool {
+	if x != nil {
+		return x.SupportsEffectiveRevisions
+	}
+	return false
+}
+
 // Item is one compiled release a fleet must serve, or stop serving (state REVOKED).
 type Item struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -243,8 +254,12 @@ type Item struct {
 	// allowed_subject is the only subject the engine admits a call from: the owner of a personal agent, empty for a team
 	// agent. It is part of the digest of the snapshot.
 	AllowedSubject string `protobuf:"bytes,12,opt,name=allowed_subject,json=allowedSubject,proto3" json:"allowed_subject,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// effective_revision identifies the stable release together with the connections it reaches in this environment
+	// (ADR 0049): "sha256:" and the hex hash of the canonical revision document. The agent recomputes it and refuses the
+	// item when it differs. Empty when the control plane could not compute it or the agent did not ask for it.
+	EffectiveRevision string `protobuf:"bytes,13,opt,name=effective_revision,json=effectiveRevision,proto3" json:"effective_revision,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Item) Reset() {
@@ -357,6 +372,13 @@ func (x *Item) GetConnections() []*Connection {
 func (x *Item) GetAllowedSubject() string {
 	if x != nil {
 		return x.AllowedSubject
+	}
+	return ""
+}
+
+func (x *Item) GetEffectiveRevision() string {
+	if x != nil {
+		return x.EffectiveRevision
 	}
 	return ""
 }
@@ -489,9 +511,11 @@ type Candidate struct {
 	// match is a label selector over what the server knows about a conversation; empty matches all.
 	Match string `protobuf:"bytes,6,opt,name=match,proto3" json:"match,omitempty"`
 	// connections of the candidate release (see Item.connections).
-	Connections   []*Connection `protobuf:"bytes,7,rep,name=connections,proto3" json:"connections,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Connections []*Connection `protobuf:"bytes,7,rep,name=connections,proto3" json:"connections,omitempty"`
+	// effective_revision of the candidate slot (see Item.effective_revision).
+	EffectiveRevision string `protobuf:"bytes,8,opt,name=effective_revision,json=effectiveRevision,proto3" json:"effective_revision,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Candidate) Reset() {
@@ -571,6 +595,13 @@ func (x *Candidate) GetConnections() []*Connection {
 		return x.Connections
 	}
 	return nil
+}
+
+func (x *Candidate) GetEffectiveRevision() string {
+	if x != nil {
+		return x.EffectiveRevision
+	}
+	return ""
 }
 
 // Pool is the desired shared runtime infrastructure of the fleet.
@@ -865,8 +896,12 @@ type StatusReport struct {
 	// and its share. Both are empty when it serves no candidate.
 	CandidateDigest  string `protobuf:"bytes,8,opt,name=candidate_digest,json=candidateDigest,proto3" json:"candidate_digest,omitempty"`
 	CandidatePercent int32  `protobuf:"varint,9,opt,name=candidate_percent,json=candidatePercent,proto3" json:"candidate_percent,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// effective_revision and candidate_effective_revision are the revisions the fleet's runtime confirmed it stored for
+	// the stable and the candidate slot. Empty when the runtime confirmed none.
+	EffectiveRevision          string `protobuf:"bytes,10,opt,name=effective_revision,json=effectiveRevision,proto3" json:"effective_revision,omitempty"`
+	CandidateEffectiveRevision string `protobuf:"bytes,11,opt,name=candidate_effective_revision,json=candidateEffectiveRevision,proto3" json:"candidate_effective_revision,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *StatusReport) Reset() {
@@ -960,6 +995,20 @@ func (x *StatusReport) GetCandidatePercent() int32 {
 		return x.CandidatePercent
 	}
 	return 0
+}
+
+func (x *StatusReport) GetEffectiveRevision() string {
+	if x != nil {
+		return x.EffectiveRevision
+	}
+	return ""
+}
+
+func (x *StatusReport) GetCandidateEffectiveRevision() string {
+	if x != nil {
+		return x.CandidateEffectiveRevision
+	}
+	return ""
 }
 
 type ReportStatusRequest struct {
@@ -2385,8 +2434,11 @@ type ObservedObject struct {
 	// candidate_digest and candidate_percent: for a release, the split the fleet applied.
 	CandidateDigest  string `protobuf:"bytes,9,opt,name=candidate_digest,json=candidateDigest,proto3" json:"candidate_digest,omitempty"`
 	CandidatePercent int32  `protobuf:"varint,10,opt,name=candidate_percent,json=candidatePercent,proto3" json:"candidate_percent,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// effective_revision and candidate_effective_revision: for a release, see StatusReport.
+	EffectiveRevision          string `protobuf:"bytes,11,opt,name=effective_revision,json=effectiveRevision,proto3" json:"effective_revision,omitempty"`
+	CandidateEffectiveRevision string `protobuf:"bytes,12,opt,name=candidate_effective_revision,json=candidateEffectiveRevision,proto3" json:"candidate_effective_revision,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *ObservedObject) Reset() {
@@ -2489,6 +2541,20 @@ func (x *ObservedObject) GetCandidatePercent() int32 {
 	return 0
 }
 
+func (x *ObservedObject) GetEffectiveRevision() string {
+	if x != nil {
+		return x.EffectiveRevision
+	}
+	return ""
+}
+
+func (x *ObservedObject) GetCandidateEffectiveRevision() string {
+	if x != nil {
+		return x.CandidateEffectiveRevision
+	}
+	return ""
+}
+
 type ObserveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// acked_seq is the newest sequence the control plane has applied in this epoch.
@@ -2543,9 +2609,10 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x05after\x18\x01 \x01(\x03R\x05after\x12\x1e\n" +
 	"\vmax_wait_ms\x18\x02 \x01(\x05R\tmaxWaitMs\"2\n" +
 	"\x14WaitRevisionResponse\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\x03R\brevision\"T\n" +
+	"\brevision\x18\x01 \x01(\x03R\brevision\"\x96\x01\n" +
 	"\x12GetSnapshotRequest\x12>\n" +
-	"\x1bsupports_secret_revocations\x18\x01 \x01(\bR\x19supportsSecretRevocations\"\xba\x03\n" +
+	"\x1bsupports_secret_revocations\x18\x01 \x01(\bR\x19supportsSecretRevocations\x12@\n" +
+	"\x1csupports_effective_revisions\x18\x02 \x01(\bR\x1asupportsEffectiveRevisions\"\xe9\x03\n" +
 	"\x04Item\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x19\n" +
@@ -2563,7 +2630,8 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\tcandidate\x18\n" +
 	" \x01(\v2\x1d.robotelos.fleet.v1.CandidateR\tcandidate\x12@\n" +
 	"\vconnections\x18\v \x03(\v2\x1e.robotelos.fleet.v1.ConnectionR\vconnections\x12'\n" +
-	"\x0fallowed_subject\x18\f \x01(\tR\x0eallowedSubject\"\xad\x02\n" +
+	"\x0fallowed_subject\x18\f \x01(\tR\x0eallowedSubject\x12-\n" +
+	"\x12effective_revision\x18\r \x01(\tR\x11effectiveRevision\"\xad\x02\n" +
 	"\n" +
 	"Connection\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x1f\n" +
@@ -2576,7 +2644,7 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x03url\x18\a \x01(\tR\x03url\x12\x1d\n" +
 	"\n" +
 	"secret_ref\x18\b \x01(\tR\tsecretRef\x12\x12\n" +
-	"\x04slot\x18\t \x01(\tR\x04slot\"\xf7\x01\n" +
+	"\x04slot\x18\t \x01(\tR\x04slot\"\xa6\x02\n" +
 	"\tCandidate\x12\x1d\n" +
 	"\n" +
 	"release_id\x18\x01 \x01(\tR\treleaseId\x12\x16\n" +
@@ -2585,7 +2653,8 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\bartifact\x18\x04 \x01(\tR\bartifact\x12\x18\n" +
 	"\apercent\x18\x05 \x01(\x05R\apercent\x12\x14\n" +
 	"\x05match\x18\x06 \x01(\tR\x05match\x12@\n" +
-	"\vconnections\x18\a \x03(\v2\x1e.robotelos.fleet.v1.ConnectionR\vconnections\"\x88\x02\n" +
+	"\vconnections\x18\a \x03(\v2\x1e.robotelos.fleet.v1.ConnectionR\vconnections\x12-\n" +
+	"\x12effective_revision\x18\b \x01(\tR\x11effectiveRevision\"\x88\x02\n" +
 	"\x04Pool\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1e\n" +
@@ -2613,7 +2682,7 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
 	"secret_ref\x18\x03 \x01(\tR\tsecretRef\x12\x1d\n" +
 	"\n" +
-	"version_id\x18\x04 \x01(\tR\tversionId\"\xaa\x02\n" +
+	"version_id\x18\x04 \x01(\tR\tversionId\"\x9b\x03\n" +
 	"\fStatusReport\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x19\n" +
@@ -2626,7 +2695,10 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x06digest\x18\x06 \x01(\tR\x06digest\x12\x18\n" +
 	"\amessage\x18\a \x01(\tR\amessage\x12)\n" +
 	"\x10candidate_digest\x18\b \x01(\tR\x0fcandidateDigest\x12+\n" +
-	"\x11candidate_percent\x18\t \x01(\x05R\x10candidatePercent\"y\n" +
+	"\x11candidate_percent\x18\t \x01(\x05R\x10candidatePercent\x12-\n" +
+	"\x12effective_revision\x18\n" +
+	" \x01(\tR\x11effectiveRevision\x12@\n" +
+	"\x1ccandidate_effective_revision\x18\v \x01(\tR\x1acandidateEffectiveRevision\"y\n" +
 	"\x13ReportStatusRequest\x12:\n" +
 	"\areports\x18\x01 \x03(\v2 .robotelos.fleet.v1.StatusReportR\areports\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\tR\x05epoch\x12\x10\n" +
@@ -2725,7 +2797,7 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"\x12\n" +
-	"\x10ObserveHeartbeat\"\xc8\x02\n" +
+	"\x10ObserveHeartbeat\"\xb9\x03\n" +
 	"\x0eObservedObject\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1e\n" +
@@ -2739,7 +2811,9 @@ const file_robotelos_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x0fconditions_json\x18\b \x01(\fR\x0econditionsJson\x12)\n" +
 	"\x10candidate_digest\x18\t \x01(\tR\x0fcandidateDigest\x12+\n" +
 	"\x11candidate_percent\x18\n" +
-	" \x01(\x05R\x10candidatePercent\".\n" +
+	" \x01(\x05R\x10candidatePercent\x12-\n" +
+	"\x12effective_revision\x18\v \x01(\tR\x11effectiveRevision\x12@\n" +
+	"\x1ccandidate_effective_revision\x18\f \x01(\tR\x1acandidateEffectiveRevision\".\n" +
 	"\x0fObserveResponse\x12\x1b\n" +
 	"\tacked_seq\x18\x01 \x01(\x03R\backedSeq*\x8d\x01\n" +
 	"\x15SecretRevocationState\x12'\n" +

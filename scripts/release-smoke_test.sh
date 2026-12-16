@@ -96,6 +96,16 @@ for ((i = 0; i < ${#args[@]}; i++)); do
   [ "${args[i]}" = -C ] && dest="${args[i + 1]}"
 done
 [ -d "$dest" ] || { echo "fake tar: no -C directory" >&2; exit 1; }
+if [[ "$*" == *robotelos-tools_* ]]; then # the tools archive: both tools, except FAKE_MISSING_TOOL
+  for t in robotelos-chat robotelos-mcpmock; do
+    [ "$t" != "${FAKE_MISSING_TOOL:-none}" ] || continue
+    out="$t $FAKE_VERSION (commit $FAKE_COMMIT7, built 2026-12-03T00:00:00Z, go1.26.0)"
+    [ "$t" != "${FAKE_DIRTY_TOOL:-none}" ] || out="$t $FAKE_VERSION (commit $FAKE_COMMIT7, dirty, built 2026-12-03T00:00:00Z, go1.26.0)"
+    printf '#!/usr/bin/env bash\necho "tool %s $*" >>"$FAKE_LOG"\necho "%s"\n' "$t" "$out" >"$dest/$t"
+    chmod +x "$dest/$t"
+  done
+  exit 0
+fi
 printf '#!/usr/bin/env bash\necho "$FAKE_CLI_OUT"\n' >"$dest/robotelos"
 chmod +x "$dest/robotelos"
 FAKE
@@ -103,6 +113,17 @@ cat >"$fakebin/docker" <<'FAKE'
 #!/usr/bin/env bash
 echo "docker $*" >>"$FAKE_LOG"
 [ -z "${FAKE_FAIL_ON:-}" ] || [[ "docker $*" != *"$FAKE_FAIL_ON"* ]] || { echo "docker: failed" >&2; exit 1; }
+if [ "$1" = run ] && [[ "$*" == *ROBOTELOS_MCPMOCK_AUTH=none* ]]; then # the refusal check of the mock image
+  case "${FAKE_REFUSAL_MODE:-refuses}" in
+    refuses)
+      echo '{"level":"ERROR","msg":"configuration","error":"ROBOTELOS_MCPMOCK_AUTH is none, which is accepted only on a loopback address, and ROBOTELOS_MCPMOCK_ADDR is not one: choose api_key or basic"}'
+      exit 2 ;;
+    starts) echo '{"level":"INFO","msg":"listening"}'; exit 0 ;;
+    othererror) echo "docker: Error response from daemon: pull access denied" >&2; exit 125 ;;
+    hangs) exec sleep 30 ;; # a server that started and never exits; the script's timeout must end it
+  esac
+fi
+if [ "$1" = rm ]; then exit 0; fi # docker rm -f <name> after a timeout
 if [ "$1" = run ]; then # docker run --rm <ref> --version
   ref="$3"
   name="${ref##*/}"
@@ -145,7 +166,7 @@ chmod +x "$fakebin"/*
 commit="0123456789abcdef0123456789abcdef01234567"
 export FAKE_COMMIT7="0123456"
 export FAKE_VERSION="1.2.3"
-images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 digests_for() {
   local img i=0 d
   for img in $images; do
@@ -163,7 +184,7 @@ asset_names() {
     for arch in amd64 arm64; do
       ext=tar.gz
       [ "$os" = windows ] && ext=zip
-      for base in robotelos robotelos-server robotelos-load; do
+      for base in robotelos robotelos-server robotelos-load robotelos-tools; do
         echo "${base}_${v}_${os}_${arch}.$ext"
         echo "${base}_${v}_${os}_${arch}.$ext.sbom.json"
       done
@@ -190,7 +211,7 @@ release() {
 reset_fakes() {
   export FAKE_PLATFORMS="linux/amd64 linux/arm64 linux/s390x"
   export FAKE_CLI_OUT="robotelos $FAKE_VERSION (commit $FAKE_COMMIT7, built 2026-12-03T00:00:00Z, go1.26.0)"
-  unset FAKE_FAIL_ON FAKE_DIRTY_IMAGE FAKE_RENAMED_IMAGE FAKE_ATT_MODE FAKE_MANIFEST_MODE
+  unset FAKE_FAIL_ON FAKE_DIRTY_IMAGE FAKE_RENAMED_IMAGE FAKE_ATT_MODE FAKE_MANIFEST_MODE FAKE_MISSING_TOOL FAKE_DIRTY_TOOL FAKE_REFUSAL_MODE
 }
 run() {
   : >"$FAKE_LOG"
@@ -208,7 +229,7 @@ release 1.2.3 true
 run robotelos/robotelos 1.2.3 "$commit"
 check "happy path: succeeds" 0 "$code" "$out"
 [ "$(count '^gh api --paginate')" = 1 ] && pass "happy: one release listing" || bad "calls: $(cat "$FAKE_LOG")"
-[ "$(count '^gh api -H')" = 40 ] && pass "happy: 40 assets downloaded (18 archives, 18 SBOMs, checksums, bundle, two installers)" || bad "downloads: $(count '^gh api -H') $(cat "$FAKE_LOG")"
+[ "$(count '^gh api -H')" = 52 ] && pass "happy: 52 assets downloaded (24 archives, 24 SBOMs, checksums, bundle, two installers)" || bad "downloads: $(count '^gh api -H') $(cat "$FAKE_LOG")"
 has 'sha256sum -c checksums.txt' && pass "happy: sha256sum -c checksums.txt" || bad "calls: $(cat "$FAKE_LOG")"
 has "cosign verify-blob --bundle checksums.txt.sigstore.json $oidc --certificate-identity-regexp $id_regexp checksums.txt" && pass "happy: verify-blob of checksums.txt with the bundle" || bad "calls: $(grep verify-blob "$FAKE_LOG")"
 for img in $images; do
@@ -218,9 +239,18 @@ for img in $images; do
   has "docker run --rm $ref --version" && pass "happy: docker run $img" || bad "calls: $(grep "docker run" "$FAKE_LOG")"
   has "docker buildx imagetools inspect $ref" && pass "happy: imagetools inspect $img" || bad "calls: $(grep imagetools "$FAKE_LOG")"
 done
-[ "$(count '^gh attestation verify')" = 7 ] && pass "happy: seven attestation checks (CLI archive + six images)" || bad "calls: $(grep attestation "$FAKE_LOG")"
+[ "$(count '^gh attestation verify')" = 9 ] && pass "happy: nine attestation checks (CLI and tools archives + seven images)" || bad "calls: $(grep attestation "$FAKE_LOG")"
 grep -E '^gh attestation verify [^o].*robotelos_1\.2\.3_linux_amd64\.tar\.gz --repo' "$FAKE_LOG" >/dev/null && pass "happy: attestation of the linux_amd64 CLI archive" || bad "calls: $(grep attestation "$FAKE_LOG")"
+grep -E '^gh attestation verify [^o].*robotelos-tools_1\.2\.3_linux_amd64\.tar\.gz --repo' "$FAKE_LOG" >/dev/null && pass "happy: attestation of the linux_amd64 tools archive" || bad "calls: $(grep attestation "$FAKE_LOG")"
 has 'tar -xzf' && pass "happy: archive extracted" || bad "calls: $(cat "$FAKE_LOG")"
+grep -E '^tar -xzf .*robotelos-tools_1\.2\.3_linux_amd64\.tar\.gz' "$FAKE_LOG" >/dev/null && pass "happy: the linux_amd64 tools archive extracted" || bad "calls: $(grep '^tar' "$FAKE_LOG")"
+for t in robotelos-chat robotelos-mcpmock; do
+  has "tool $t --version" && pass "happy: $t --version from the tools archive" || bad "calls: $(cat "$FAKE_LOG")"
+done
+mock_ref="$(grep "/robotelos-mcpmock@" <<<"$good_digests")"
+grep -E "^docker run --rm --name [a-z0-9-]+ -e ROBOTELOS_MCPMOCK_ADDR=0\.0\.0\.0:3030 -e ROBOTELOS_MCPMOCK_AUTH=none $mock_ref\$" "$FAKE_LOG" >/dev/null &&
+  pass "happy: the mock image is run unauthenticated off loopback" || bad "calls: $(grep 'docker run' "$FAKE_LOG")"
+[ "$(count '^docker rm')" = 0 ] && pass "happy: no container to remove after a refusal" || bad "calls: $(grep 'docker rm' "$FAKE_LOG")"
 if grep -E '^gh (release|api) .*(-X|--method|POST|PATCH|DELETE|PUT)|^gh release (edit|upload|delete)' "$FAKE_LOG" >/dev/null; then bad "a gh write call: $(cat "$FAKE_LOG")"; else pass "happy: no write call to GitHub"; fi
 leftover="$(find "$FAKE_TMP" -mindepth 1 | head -1)"
 [ -z "$leftover" ] && pass "happy: the temporary directory is removed" || bad "left behind: $leftover"
@@ -278,6 +308,8 @@ fails=(
   "FAKE_FAIL_ON=@sha256:3333|signature of the third image"
   "FAKE_FAIL_ON=attestation verify oci://|image attestation"
   "FAKE_FAIL_ON=linux_amd64.tar.gz --repo|archive attestation"
+  "FAKE_FAIL_ON=robotelos-tools_1.2.3_linux_amd64.tar.gz --repo|tools archive attestation"
+  "FAKE_FAIL_ON=robotelos-tools_1.2.3_linux_amd64.tar.gz -C|tools archive extraction"
   "FAKE_FAIL_ON=tar -xzf|extraction"
   "FAKE_FAIL_ON=docker run|docker run"
   "FAKE_FAIL_ON=imagetools inspect|inspect"
@@ -319,6 +351,37 @@ done
 FAKE_VERSION="1.2.4" run robotelos/robotelos 1.2.3 "$commit"
 check "wrong version in the images fails" 1 "$code" "$out" "release-smoke: FAIL"
 
+# --- The tools archive: a missing or wrong tool fails the release ---
+reset_fakes
+release 1.2.3 true
+for t in robotelos-chat robotelos-mcpmock; do
+  FAKE_MISSING_TOOL="$t" run robotelos/robotelos 1.2.3 "$commit"
+  check "tools archive without $t: fails" 1 "$code" "$out" "$t"
+  FAKE_DIRTY_TOOL="$t" run robotelos/robotelos 1.2.3 "$commit"
+  check "dirty $t in the tools archive: fails" 1 "$code" "$out" "$t"
+done
+
+# --- The mock image refuses to start unauthenticated off loopback ---
+FAKE_REFUSAL_MODE=starts run robotelos/robotelos 1.2.3 "$commit"
+check "the mock image starts without authentication: fails" 1 "$code" "$out" "started"
+FAKE_REFUSAL_MODE=othererror run robotelos/robotelos 1.2.3 "$commit"
+check "the mock image fails for another reason: fails" 1 "$code" "$out" "loopback"
+SECONDS=0
+FAKE_REFUSAL_MODE=hangs RELEASE_SMOKE_REFUSAL_TIMEOUT=2 run robotelos/robotelos 1.2.3 "$commit"
+check "the mock image never exits (a regressed guard): the timeout fails it" 1 "$code" "$out" "did not exit"
+[ "$SECONDS" -lt 25 ] && pass "hangs: the timeout ended the run (${SECONDS}s)" || bad "hangs: the run took ${SECONDS}s"
+grep -E '^docker rm -f [a-z0-9-]+$' "$FAKE_LOG" >/dev/null && pass "hangs: the container is removed" || bad "calls: $(grep docker "$FAKE_LOG")"
+for bt in 0 -1 abc 1.5 ""; do
+  RELEASE_SMOKE_REFUSAL_TIMEOUT="$bt" run robotelos/robotelos 1.2.3 "$commit"
+  if [ -z "$bt" ]; then
+    check "empty RELEASE_SMOKE_REFUSAL_TIMEOUT uses the default" 0 "$code" "$out"
+  else
+    check "RELEASE_SMOKE_REFUSAL_TIMEOUT='$bt' refused" 1 "$code" "$out" "RELEASE_SMOKE_REFUSAL_TIMEOUT"
+    [ ! -s "$FAKE_LOG" ] && pass "timeout '$bt': no call" || bad "call with timeout '$bt'"
+  fi
+done
+reset_fakes
+
 # --- Platforms ---
 for p in "linux/amd64" "linux/arm64" "linux/arm64/v8 darwin/amd64" "linux/amd64-x linux/arm64"; do
   FAKE_PLATFORMS="$p" run robotelos/robotelos 1.2.3 "$commit"
@@ -339,7 +402,7 @@ for img in $images; do
     has "cosign verify-attestation --type spdxjson --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp $id_regexp $repo@$pd" && pass "sbom: verify-attestation $img $pd" || bad "calls: $(grep verify-attestation "$FAKE_LOG" | grep "$img")"
   done
 done
-[ "$(count "^cosign verify-attestation")" = 12 ] && pass "sbom: 12 verify-attestation calls" || bad "calls: $(count "^cosign verify-attestation")"
+[ "$(count "^cosign verify-attestation")" = 14 ] && pass "sbom: 14 verify-attestation calls" || bad "calls: $(count "^cosign verify-attestation")"
 reset_fakes
 release 1.2.3 true
 for mode in wrongsubject nospdx nopackages nopackagesfield emptyout; do

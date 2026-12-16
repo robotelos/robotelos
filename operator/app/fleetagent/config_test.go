@@ -234,3 +234,51 @@ func TestLoadConfigTransports(t *testing.T) {
 		t.Errorf("a loopback plain text coordinator: %v", err)
 	}
 }
+
+// ADR 0047, decision 1 (issue #482): ROBOTELOS_FLEET_INSECURE and ROBOTELOS_FLEET_PROJECT_POOLS are parsed with
+// strconv.ParseBool after the surrounding spaces are trimmed. Unset, empty or only spaces is the default (insecure off,
+// pools projected); any other value that does not parse stops the start and names the variable.
+func TestFleetBooleansFollowParseBool(t *testing.T) {
+	files := map[string]string{"/run/cred": "mfl_secret\n"}
+	load := func(kv ...string) (config, error) {
+		m := valid()
+		m["ROBOTELOS_FLEET_ADDR"] = "127.0.0.1:8443"
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return loadConfig(env(m), reader(files))
+	}
+	for _, v := range []string{"true", "TRUE", "True", "t", "T", "1", " 1 ", "\tTRUE\n"} {
+		if cfg, err := load("ROBOTELOS_FLEET_INSECURE", v); err != nil || !cfg.insecure {
+			t.Errorf("ROBOTELOS_FLEET_INSECURE=%q: insecure = %v, %v; want on", v, cfg.insecure, err)
+		}
+	}
+	for _, v := range []string{"", "  ", "false", "0", " F "} {
+		if cfg, err := load("ROBOTELOS_FLEET_INSECURE", v); err != nil || cfg.insecure {
+			t.Errorf("ROBOTELOS_FLEET_INSECURE=%q: insecure = %v, %v; want off", v, cfg.insecure, err)
+		}
+	}
+	for _, v := range []string{"0", " 0 ", "false", "FALSE", "f", "F"} {
+		if cfg, err := load("ROBOTELOS_FLEET_PROJECT_POOLS", v); err != nil || !cfg.skipPools {
+			t.Errorf("ROBOTELOS_FLEET_PROJECT_POOLS=%q: skipPools = %v, %v; want the pools skipped", v, cfg.skipPools, err)
+		}
+	}
+	for _, v := range []string{"", "   ", "true", "1", " T "} {
+		if cfg, err := load("ROBOTELOS_FLEET_PROJECT_POOLS", v); err != nil || cfg.skipPools {
+			t.Errorf("ROBOTELOS_FLEET_PROJECT_POOLS=%q: skipPools = %v, %v; want the pools projected", v, cfg.skipPools, err)
+		}
+	}
+	for _, name := range []string{"ROBOTELOS_FLEET_INSECURE", "ROBOTELOS_FLEET_PROJECT_POOLS"} {
+		for _, v := range []string{"yes", "on", "TRUE1", "maybe", "no"} {
+			if _, err := load(name, v); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%q: err = %v; want a refusal that names the variable", name, v, err)
+			}
+		}
+	}
+	// The loopback guard holds for every spelling that switches plaintext on.
+	m := valid()
+	m["ROBOTELOS_FLEET_INSECURE"] = "TRUE"
+	if _, err := loadConfig(env(m), reader(files)); err == nil || !strings.Contains(err.Error(), "loopback") {
+		t.Errorf("ROBOTELOS_FLEET_INSECURE=TRUE for a remote coordinator: err = %v; want the loopback refusal", err)
+	}
+}

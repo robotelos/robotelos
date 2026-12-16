@@ -1,0 +1,19 @@
+{
+  "id": "heard",
+  "version": 1,
+  "use_case": "ROBOTELOS_VOICE_BARGE_IN=off: the control of unheard; the person answers the long choice question after it was played, and the answer is taken the first time",
+  "goal": "a spoken answer to a question the person heard binds at once",
+  "persona": {"name": "Alice"},
+  "start": {"say": "longpick tea,coffee", "intent": "work"},
+  "branches": [
+    {"id": "listen", "required": true, "when": {"after_agent_message": 1}, "then": {"pause_ms": 23000}},
+    {"id": "answer", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "tea", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_never_said", "value": "Once more"},
+    {"kind": "agent_said", "value": "You chose: tea"},
+    {"kind": "obligation_answered", "value": "tea", "key": "voice"},
+    {"kind": "answers_recorded", "n": 1}
+  ],
+  "stop_conditions": {"max_turns": 5, "max_seconds": 120, "quiet_ms": 1000}
+}

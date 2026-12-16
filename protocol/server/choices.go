@@ -44,7 +44,8 @@ func (s *Server) raiseChoice(tx store.Tx, t *store.Turn, spec AgentSpec, turn pr
 	}
 	// The agent's question is a normal message, so every client and the voice gateway
 	// read it; the obligation and its surface follow in the same commit. The obligation
-	// names the question by the id the journal gives it.
+	// names the question by the id the journal gives it. The question asks to pick an option, not to confirm a guess: the keys of
+	// AsksConfirmation are dropped.
 	questionID, err := s.commitTurn(tx, t.ConversationID, spec, t.ParticipantID, protocol.AgentTurn{Parts: turn.Parts}, t.TriggerEventID)
 	if err != nil {
 		return err

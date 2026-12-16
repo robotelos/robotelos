@@ -140,7 +140,7 @@ func (g *GRPCControl) WaitRevision(ctx context.Context, after int64, maxWait tim
 func (g *GRPCControl) Snapshot(ctx context.Context) (Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	r, err := g.client.GetSnapshot(ctx, &fleetv1.GetSnapshotRequest{SupportsSecretRevocations: true})
+	r, err := g.client.GetSnapshot(ctx, &fleetv1.GetSnapshotRequest{SupportsSecretRevocations: true, SupportsEffectiveRevisions: true})
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -155,7 +155,7 @@ func SnapshotFromProto(r *fleetv1.Snapshot) Snapshot {
 			AccountID: i.GetAccountId(), AgentID: i.GetAgentId(), Environment: i.GetEnvironment(), Generation: i.GetGeneration(),
 			State: i.GetState(), ReleaseID: i.GetReleaseId(), Digest: i.GetDigest(), SchemaVersion: int(i.GetSchemaVersion()), Artifact: i.GetArtifact(),
 			Candidate: candidateFromProto(i.GetCandidate()), Connections: connectionsFromProto(i.GetConnections()),
-			AllowedSubject: i.GetAllowedSubject(),
+			AllowedSubject: i.GetAllowedSubject(), EffectiveRevision: i.GetEffectiveRevision(),
 		})
 	}
 	for _, p := range r.GetPools() {
@@ -205,6 +205,7 @@ func (g *GRPCControl) ReportStatusSeq(ctx context.Context, epoch string, seq int
 			AccountId: r.AccountID, AgentId: r.AgentID, Environment: r.Environment,
 			Generation: r.Generation, Phase: r.Phase, Digest: r.Digest, Message: r.Message,
 			CandidateDigest: r.CandidateDigest, CandidatePercent: int32(r.CandidatePercent),
+			EffectiveRevision: r.EffectiveRevision, CandidateEffectiveRevision: r.CandidateEffectiveRevision,
 		})
 	}
 	_, err := g.client.ReportStatus(ctx, req)
@@ -279,5 +280,6 @@ func candidateFromProto(c *fleetv1.Candidate) *Candidate {
 	return &Candidate{
 		ReleaseID: c.GetReleaseId(), Digest: c.GetDigest(), SchemaVersion: int(c.GetSchemaVersion()),
 		Artifact: c.GetArtifact(), Percent: int(c.GetPercent()), Match: c.GetMatch(), Connections: connectionsFromProto(c.GetConnections()),
+		EffectiveRevision: c.GetEffectiveRevision(),
 	}
 }

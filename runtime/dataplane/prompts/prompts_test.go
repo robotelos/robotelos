@@ -107,3 +107,50 @@ func TestTheNarratorPromptTellsAKeptValueIsNotAskedAgain(t *testing.T) {
 		}
 	}
 }
+
+// A step held back because another request came in between (design-cancel-with-approval.md, 3.7) has its own neutral words, and the
+// prompt version moved with them.
+func TestTheNarratorPromptTellsAStepHeldByAnotherRequest(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"HELD_BY_OTHER", "came in between", "nothing was changed"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 22 {
+		t.Errorf("the narrator prompt version is %q, want 22 or later", p.Version)
+	}
+}
+
+// A spoken yes that did not follow a question heard in full approves nothing (robotelos/robotelos#522): the narrator is told how to ask the
+// question again and how to say that nothing was approved, without promising another way, and the prompt version moved with it.
+func TestTheNarratorPromptTellsHowToAskAgainAfterAnUnheardYes(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"approval.asked_again", "ASKS_APPROVAL_AGAIN", "approval.spoken_yes_gave_up", "SPOKEN_YES_GAVE_UP", "the whole question", "nothing was approved"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	for _, gone := range []string{"approval.spoken_yes_refused", "SPOKEN_YES_REFUSED", "type their yes"} {
+		if strings.Contains(p.Text, gone) {
+			t.Errorf("the narrator prompt still says %q", gone)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 24 {
+		t.Errorf("the narrator prompt version is %q, want 24 or later", p.Version)
+	}
+}
+
+// A guessed value the message asks the user to confirm is said in the message and reported with its passage (issue #522, part 3a):
+// the narrator is told to, with an example, and the prompt version moved with it.
+func TestTheNarratorPromptReportsTheGuessesItStates(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"ref"`, `"confirms"`, `"quote"`, "exact passage"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 25 {
+		t.Errorf("the narrator prompt version is %q, want 25 or later", p.Version)
+	}
+}

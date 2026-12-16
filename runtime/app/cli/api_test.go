@@ -116,7 +116,7 @@ func (f *fakeAPI) IssueConversationToken(ctx context.Context, r *controlplanev1.
 	return &controlplanev1.ConversationToken{
 		AccessToken: "conversation-secret", TokenType: "Bearer", AccountId: r.GetAccountId(), ParticipantId: "par_user-1",
 		ExpiresAt: timestamppb.New(time.Date(2026, 11, 16, 12, 5, 0, 0, time.UTC)),
-	}, f.record(ctx, "IssueConversationToken:"+r.GetAccountId())
+	}, f.record(ctx, "IssueConversationToken:"+r.GetAccountId()+"/"+r.GetEnvironment()+"/"+r.GetFleetId())
 }
 
 func (f *fakeAPI) IssueApiToken(ctx context.Context, r *controlplanev1.IssueApiTokenRequest) (*controlplanev1.ApiToken, error) { //nolint:revive // the name is fixed by the generated gRPC interface
@@ -268,7 +268,7 @@ func TestEveryCommandCallsItsOwnRPC(t *testing.T) {
 		"RevokeAccountInvitation": {[]string{"account", "revoke-invite", "a1", "i1"}, "RevokeAccountInvitation:a1/i1"},
 		"GetInvitation":           {[]string{"invitation", "show", "t1"}, "GetInvitation:t1"},
 		"AcceptInvitation":        {[]string{"invitation", "accept", "t2"}, "AcceptInvitation:t2"},
-		"IssueConversationToken":  {[]string{"account", "conversation-token", "a2"}, "IssueConversationToken:a2"},
+		"IssueConversationToken":  {[]string{"account", "conversation-token", "a2", "--environment", "stg", "--fleet", "f-1"}, "IssueConversationToken:a2/stg/f-1"},
 		"IssueApiToken":           {[]string{"account", "api-token", "a2", "--scope", "agents:read"}, "IssueApiToken:a2/agents:read"},
 		"UpdatePersonalAccount":   {[]string{"account", "profile", "set", "--name", "Alex"}, "UpdatePersonalAccount:Alex"},
 		"DeletePersonalAccount":   {[]string{"account", "profile", "delete", "--confirm-email", "alex@example.test"}, "DeletePersonalAccount:alex@example.test"},
@@ -351,7 +351,7 @@ func TestOutputIsTextByDefaultAndTheRESTJSONShapeOnRequest(t *testing.T) {
 
 func TestSecretsAreWrittenToStandardOutputOnly(t *testing.T) {
 	e := newCLIEnv(t)
-	stdout, stderr, err := e.run("account", "conversation-token", "account-1")
+	stdout, stderr, err := e.run("account", "conversation-token", "account-1", "--environment", "dev")
 	if err != nil || strings.TrimSpace(stdout) != "conversation-secret" || strings.Contains(stderr, "conversation-secret") {
 		t.Fatalf("stdout = %q, stderr = %q, err = %v; want only the token on stdout, so it can be captured by a script", stdout, stderr, err)
 	}
@@ -372,6 +372,8 @@ func TestUsageErrorsReachNoRPC(t *testing.T) {
 		{"account", "invite", "a1", "--email", "x@example.test"},
 		{"account", "revoke-invite", "a1"},
 		{"account", "conversation-token"},
+		{"account", "conversation-token", "a1"},
+		{"account", "conversation-token", "a1", "--fleet", "f-1"},
 		{"invitation", "show"},
 		{"invitation", "accept"},
 		{"invitation", "bogus", "t"},

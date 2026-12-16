@@ -44,7 +44,7 @@ const (
 	KindWorkCancelled   = "work.cancelled"      // the person stopped the work: data {"objective", "effects", "uncertain"}
 	KindWorkNone        = "work.none"           // there was nothing to stop: data {"reason"}
 	KindPlanBlocked     = "plan.blocked"        // the person was asked as often as allowed: data {"ask"}
-	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects", "uncertain"}, and DataCancelRefused
+	KindWorkStopped     = "work.stopped"        // the run stopped by itself: data {"objective", "reason", "effects", "uncertain"}, "skipped" when steps were left out after a refusal, and DataCancelRefused
 	// KindWorkRevised says that the plan of work that was started changed, because something outside
 	// changed: data {"objective", "reason"}. The person is told that, and no more.
 	KindWorkRevised = "work.revised"
@@ -59,6 +59,13 @@ const (
 	// KindApprovalRequested asks for the person's yes before a step is sent:
 	// data {"objective", "what", "details"}.
 	KindApprovalRequested = "approval.requested"
+	// KindApprovalAskedAgain asks the whole approval question again, because the person's spoken yes did not follow a question they were
+	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
+	// no fixed sentence (Fallback): the question is written by a model, or not asked again.
+	KindApprovalAskedAgain = "approval.asked_again"
+	// KindSpokenYesGaveUp says that the person's spoken yes approved nothing, after the question was asked again as often as allowed
+	// (robotelos/robotelos#522). It carries no data: nothing of the approval and no words.
+	KindSpokenYesGaveUp = "approval.spoken_yes_gave_up"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -76,6 +83,9 @@ const (
 	StopBookingAmbiguous = "BOOKING_AMBIGUOUS"
 	// StopBookingChanged: the booking the person was asked about can no longer be cancelled as asked, so it was not cancelled.
 	StopBookingChanged = "BOOKING_CHANGED"
+	// StopHeldByOther: another request came in between and relies on the same thing, so the step was not done and nothing was changed
+	// (design-cancel-with-approval.md, 3.7).
+	StopHeldByOther = "HELD_BY_OTHER"
 	// StopChanged: a fact the work rested on changed, and the rest could not be planned again without leaving out part of what the
 	// person asked for.
 	StopChanged = "CHANGED"
@@ -110,6 +120,10 @@ const (
 	AssertWorkResumed     = "WORK_RESUMED"
 	AssertWorkLimit       = "WORK_LIMIT"
 	AssertWhichWork       = "WHICH_WORK"
+	// AssertAsksApprovalAgain: the message says that nothing was approved yet and asks the whole approval question again.
+	AssertAsksApprovalAgain = "ASKS_APPROVAL_AGAIN"
+	// AssertSpokenYesGaveUp: the message says plainly that nothing was approved.
+	AssertSpokenYesGaveUp = "SPOKEN_YES_GAVE_UP"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -184,6 +198,9 @@ var needs = map[string][]string{
 	AssertWorkResumed:     {KindWorkResumed},
 	AssertWorkLimit:       {KindWorkLimit},
 	AssertWhichWork:       {KindWhichWork},
+	// A spoken yes that did not follow a question heard in full (robotelos/robotelos#522).
+	AssertAsksApprovalAgain: {KindApprovalAskedAgain},
+	AssertSpokenYesGaveUp:   {KindSpokenYesGaveUp},
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -191,7 +208,7 @@ var needs = map[string][]string{
 var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
-	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel,
+	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -261,6 +278,12 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it: more than one booking matches what you named." + done, true
 	case StopBookingChanged:
 		return "The booking you were asked about can no longer be cancelled as asked, so it was not cancelled." + done, true
+	case StopHeldByOther:
+		// Neutral words (design-cancel-with-approval.md, 3.7): what came in between is not named, and nothing is offered or asked again.
+		if done != "" {
+			return "Something came in between, so I did not do it." + done, true
+		}
+		return "Something came in between, so I did not do it and nothing was changed.", true
 	}
 	return "Something went wrong on my side and I had to stop." + done, true
 }
@@ -363,6 +386,9 @@ type HistoryItem struct {
 type Input struct {
 	Facts   []Fact
 	History []HistoryItem
+	// Require lists assertion kinds the message must make: a message without one of them is rejected and written again with the
+	// reason, and if it still lacks one, Compose fails. Each must be supported by the facts.
+	Require []string
 }
 
 // Request is everything the model sees. Render turns it into text for a provider.
@@ -384,10 +410,24 @@ type Assertion struct {
 	Fact string `json:"fact"`
 }
 
+// Confirm is the model's report that its text states one guessed value it asks the person to confirm (issue #522): the ref the fact
+// gave the value, and the passage of the text that states it. Decode keeps one only when the passage is in the text word for word. That
+// proves the passage is in the message, not that it means the value.
+type Confirm struct {
+	Ref   string `json:"ref"`
+	Quote string `json:"quote"`
+}
+
+// MaxConfirms bounds the confirms a message is read with; more are dropped.
+const MaxConfirms = 16
+
 // Message is a verified message, ready to post.
 type Message struct {
 	Text    string
 	Asserts []Assertion
+	// Confirms are the guessed values the text states, each with a non-blank passage found in Text. Which ref means which value is the
+	// caller's to know.
+	Confirms []Confirm
 	// Prompt and Attempts are for the call record.
 	Prompt   string
 	Attempts int
@@ -413,8 +453,14 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	if len(in.Facts) == 0 {
 		return Message{}, fmt.Errorf("%w: no facts", ErrRejected)
 	}
-	if len(AllowedAsserts(in.Facts)) == 0 {
+	allowed := AllowedAsserts(in.Facts)
+	if len(allowed) == 0 {
 		return Message{}, fmt.Errorf("%w: the facts allow no kind of assertion", ErrRejected)
+	}
+	for _, kind := range in.Require {
+		if !slices.Contains(allowed, kind) {
+			return Message{}, fmt.Errorf("%w: the required assertion %s is not supported by the facts", ErrRejected, kind)
+		}
 	}
 	prompt := n.Prompt
 	if prompt.ID == "" {
@@ -452,6 +498,9 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 			continue
 		}
 		msg, err := Decode(raw, in.Facts)
+		if err == nil {
+			err = missing(msg, in.Require)
+		}
 		if err != nil {
 			last = err
 			req.Feedback = err.Error()
@@ -463,11 +512,22 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	return Message{}, last
 }
 
+// missing rejects a message that does not make every required assertion: what the person must be told is not left to the model.
+func missing(msg Message, require []string) error {
+	for _, kind := range require {
+		if !slices.ContainsFunc(msg.Asserts, func(a Assertion) bool { return a.Kind == kind }) {
+			return fmt.Errorf("%w: the message must say what the assertion %s stands for, and declare it", ErrRejected, kind)
+		}
+	}
+	return nil
+}
+
 // Decode parses a model answer strictly and verifies it against the facts.
 func Decode(raw []byte, facts []Fact) (Message, error) {
 	var out struct {
-		Text    string      `json:"text"`
-		Asserts []Assertion `json:"asserts"`
+		Text     string      `json:"text"`
+		Asserts  []Assertion `json:"asserts"`
+		Confirms []Confirm   `json:"confirms"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -511,7 +571,33 @@ func Decode(raw []byte, facts []Fact) (Message, error) {
 			return Message{}, fmt.Errorf("%w: assert %s needs a fact of kind %s, but %s is %s", ErrRejected, a.Kind, strings.Join(want, " or "), f.ID, f.Kind)
 		}
 	}
-	return Message{Text: text, Asserts: out.Asserts}, nil
+	return Message{Text: text, Asserts: out.Asserts, Confirms: quoted(text, out.Confirms)}, nil
+}
+
+// quoted keeps the confirms with a ref and a non-blank passage that is in text word for word. A confirm that fails is dropped, never the
+// message: what the text asks is told all the same, and only its flag is lost.
+func quoted(text string, confirms []Confirm) []Confirm {
+	var out []Confirm
+	for _, c := range confirms {
+		if len(out) == MaxConfirms {
+			break
+		}
+		if c.Ref != "" && strings.TrimSpace(c.Quote) != "" && strings.Contains(text, c.Quote) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// QuotedRefs are the refs of the confirms, each once, in the order the model gave them.
+func (m Message) QuotedRefs() []string {
+	var out []string
+	for _, c := range m.Confirms {
+		if !slices.Contains(out, c.Ref) {
+			out = append(out, c.Ref)
+		}
+	}
+	return out
 }
 
 // Clean removes control characters and collapses whitespace: the model's words are

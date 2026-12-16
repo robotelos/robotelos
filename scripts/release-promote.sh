@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Publishes the draft GitHub release of v<version> after the smoke test passed and, for a stable version only, moves
-# the image tags X.Y and latest to the digests of the six images (ADR 0037 decision 19: `latest` moves last).
+# the image tags X.Y and latest to the digests of the seven images (ADR 0037 decision 19: `latest` moves last).
 #
 # Usage: release-promote.sh <owner/repo> <version> <commit>
 # Environment: GH_TOKEN, RELEASE_TOKEN_CAN_WRITE=true (the caller states that GH_TOKEN can write contents and the
-# docker login can write packages), IMAGE_DIGESTS = the exact output of scripts/release-digests.sh (six lines
+# docker login can write packages), IMAGE_DIGESTS = the exact output of scripts/release-digests.sh (seven lines
 # ghcr.io/robotelos/<image>@sha256:<64 hex>). BUILDVERSION is the command that compares versions (default:
 # go run ./scripts/buildversion), run in the checkout that holds the v* tags.
 #
@@ -26,7 +26,7 @@ set -uo pipefail
 
 BUILDVERSION="${BUILDVERSION:-go run ./scripts/buildversion}"
 IMAGE_REGISTRY="ghcr.io/robotelos"
-IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 # The same pattern as scripts/release-preflight.sh: the version is checked before any command uses it.
 semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'
 
@@ -38,7 +38,7 @@ fail() {
 # The validated reference (registry/image@sha256:digest) of each image, set by parse_digests.
 declare -A DIGEST_REF=()
 
-# parse_digests TEXT: exactly six distinct known images, each ghcr.io/robotelos/<image>@sha256:<64 lowercase hex>.
+# parse_digests TEXT: exactly seven distinct known images, each ghcr.io/robotelos/<image>@sha256:<64 lowercase hex>.
 parse_digests() {
   local line img n=0 known
   while IFS= read -r line; do
@@ -48,12 +48,12 @@ parse_digests() {
     img="${BASH_REMATCH[1]}"
     known=0
     for k in $IMAGES; do [ "$k" = "$img" ] && known=1; done
-    [ "$known" = 1 ] || fail "IMAGE_DIGESTS: '$img' is not one of the six release images"
+    [ "$known" = 1 ] || fail "IMAGE_DIGESTS: '$img' is not one of the seven release images"
     [ -z "${DIGEST_REF[$img]:-}" ] || fail "IMAGE_DIGESTS: image '$img' appears twice"
     DIGEST_REF[$img]="$line"
     n=$((n + 1))
   done <<<"$1"
-  [ "$n" -eq 6 ] || fail "IMAGE_DIGESTS holds $n images, want exactly six"
+  [ "$n" -eq 7 ] || fail "IMAGE_DIGESTS holds $n images, want exactly seven"
 }
 
 main() {

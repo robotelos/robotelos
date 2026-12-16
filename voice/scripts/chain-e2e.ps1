@@ -6,10 +6,13 @@
 # The runner (robotelos-e2e) runs on this machine and speaks the specs through the caller. Run it
 # once over text and once over voice and compare:
 #   pwsh voice/scripts/chain-e2e.ps1
-# The barge-in specs (chain-specs-bargein) also run by text, by voice with BARGE_IN=on (must pass) and by voice with
-# BARGE_IN=off (interrupt and typed must fail on agent_quiet_within_ms only, stop and noise on agent_paused_and_resumed
+# The barge-in specs (chain-specs-bargein) also run by text, by voice with ROBOTELOS_VOICE_BARGE_IN=on (must pass) and by voice with
+# ROBOTELOS_VOICE_BARGE_IN=off (interrupt and typed must fail on agent_quiet_within_ms only, stop and noise on agent_paused_and_resumed
 # only; choice must pass, an open choice is not interrupted either way). All three use a second mock server (:8789)
 # whose replies come 1.5 s late.
+# The unheard-answer specs (chain-specs-unheard: unheard and its control heard) run by voice with ROBOTELOS_VOICE_BARGE_IN=off against the
+# same late mock server, verbatim profile only, and must all pass: an answer spoken while the question still plays is
+# not taken, the agent asks again, and the answer after the question was heard is taken.
 # Needs Docker and Go. The tokens are fixed test values of this closed setup.
 $ErrorActionPreference = 'Stop'
 
@@ -90,18 +93,22 @@ try {
     Write-Host '--- barge-in: text'
     go run -C $root ./runtime/cmd/robotelos-e2e @common --url ws://127.0.0.1:8789/v1/ws --specs $bargeSpecs
     $bargeTextExit = $LASTEXITCODE
-    Write-Host '--- barge-in: voice with BARGE_IN=on'
+    Write-Host '--- barge-in: voice with ROBOTELOS_VOICE_BARGE_IN=on'
     go run -C $root ./runtime/cmd/robotelos-e2e @common @bargeVoice --caller-url http://127.0.0.1:8093 --out $bargeOnReport
     $bargeOnExit = $LASTEXITCODE
     Write-Quiet $bargeOnReport
-    Write-Host '--- barge-in: voice with BARGE_IN=off, the control'
+    Write-Host '--- barge-in: voice with ROBOTELOS_VOICE_BARGE_IN=off, the control'
     go run -C $root ./runtime/cmd/robotelos-e2e @common @bargeVoice --caller-url http://127.0.0.1:8094 --out $bargeOffReport
     $bargeOffExit = $LASTEXITCODE
     Write-Quiet $bargeOffReport
     $bargeOffAsExpected = $bargeOffExit -ne 0 -and (Test-OnlyExpectedFailed $bargeOffReport)
     if ($bargeOffAsExpected) { Write-Host 'as expected: choice passed, every other spec failed on its expected criterion only' }
-    else { Write-Host "with BARGE_IN=off choice must pass and every other spec fail on its expected criterion only (exit $bargeOffExit)" }
-    $passes = @($textExit, $voiceExit, $voiceOnlyExit, $baselineExit, $bargeTextExit, $bargeOnExit)
+    else { Write-Host "with ROBOTELOS_VOICE_BARGE_IN=off choice must pass and every other spec fail on its expected criterion only (exit $bargeOffExit)" }
+    Write-Host '--- unheard answers: voice with ROBOTELOS_VOICE_BARGE_IN=off, every spec must pass'
+    go run -C $root ./runtime/cmd/robotelos-e2e @common --url ws://127.0.0.1:8789/v1/ws --specs (Join-Path $PSScriptRoot 'chain-specs-unheard') --channel voice `
+        --caller-url http://127.0.0.1:8094 --voice-robotelos-url ws://robotelos-chain:8789/v1/ws --listen 10s
+    $unheardExit = $LASTEXITCODE
+    $passes = @($textExit, $voiceExit, $voiceOnlyExit, $baselineExit, $bargeTextExit, $bargeOnExit, $unheardExit)
     if (@($passes | Where-Object { $_ -ne 0 }).Count -gt 0 -or -not $bargeOffAsExpected) { exit 1 }
 } finally {
     docker rm -f robotelos-chain robotelos-chain-lk 2>$null | Out-Null

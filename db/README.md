@@ -30,7 +30,7 @@ Three chains, three sets of pgTAP tests (ADR 0013). Each applies to a database o
 |---|---|---|---|
 | Engine | `db/migrations/` | `db/tests/` | conversations, executions, goals, presence, the agent turn queue |
 | Control plane | `db/control/migrations/` | `db/control/tests/` | identity and accounts, agents and versions, rollouts, promotions, fleets, outbox, audit, the control epoch |
-| Data | `db/data/migrations/` | `db/tests/data/` | compiled releases, serving pointers, conversation pins |
+| Data | `db/data/migrations/` | `db/tests/data/` | compiled releases, serving pointers, conversation pins, effective revisions |
 
 A new migration goes in the chain whose tables it changes: `robotelos-migrate new control <name>`. The control chain creates `robotelos_app` and its schema grant itself, so it applies to a database that holds no engine tables; a pgTAP run applies it alone to prove that.
 
@@ -72,6 +72,7 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261211161035_mcp_mock.sql` | The MCP mock's data (issue #296): `mcp_mock_fixtures` (first match by position, then id), `mcp_mock_events` (one per flipped tool, the fired state kept) and `mcp_mock_lost_answers` (keyed by account and idempotency key, the stored answer immutable); the NOLOGIN group `robotelos_mcpmock` reads fixtures and events, updates only an event's `calls` and `fired_at`, claims a lost answer with `INSERT ... ON CONFLICT DO NOTHING` and updates only its `dropped_at`, never deletes; `robotelos_app` reads with `tests.read`, manages fixtures and events and deletes lost answers with `tests.manage`; account scope by `robotelos.account_id`; jsonb treats 1, 1.0 and 1e0 as equal, unlike the in-memory fixtures; an account with rows here is refused by platform account deletion (shown as a superuser in the test; see the migration comment); pgTAP `db/control/tests/mcp-mock.test.sql` |
 | `20261213130000_names_not_uuid.sql` | No name shaped like a UUID (issue #230): validated CHECKs `agents_name_not_uuid`, `prompts_name_not_uuid`, `skills_name_not_uuid`, `ai_models_name_not_uuid`, `mcp_servers_name_not_uuid`, `fleets_name_not_uuid` and `accounts_slug_not_uuid` (a NULL slug of a personal account passes); the migration first lists every UUID-shaped name (kind, account, name, id) and stops without changing a row; pgTAP: `db/control/tests/names-not-uuid.test.sql` |
 | `20261213165949_rollout_connections_revision.sql` | A changed binding reaches an environment through the rollout (issue #448, dev and staging): `agent_rollouts.connections_revision` (bigint, default 0) moves on when an apply names a binding version that differs from what the generation pins for the same release; the guard `robotelos_agent_rollouts_guard` counts it, so the generation moves on; revision kind `rebind` added to `agent_rollout_revisions_kind_valid`; no new grant; pgTAP `db/control/tests/deployment-connections.test.sql` |
+| `20261214095355_pool_names_not_uuid.sql` | No runtime pool name shaped like a UUID (issue #478, the rule of #230): validated CHECK `runtime_pool_intents_name_not_uuid`; the migration first lists every UUID-shaped pool name (fleet, pool name, id, state, DELETING rows included) and stops without changing a row; such a pool is renamed by SQL as the table owner, since `pool delete` does not remove the row; pgTAP: `db/control/tests/names-not-uuid.test.sql` |
 | `20261214143416_usage_inbox.sql` | The usage rows a fleet reports, kept until the usage role has forwarded them to the meter and for 35 days after (`usage_inbox`, the source key is the key); the batch number per fleet and agent run, for gap visibility only (`usage_report_state`); a fleet inserts only rows of an account it was granted; pgTAP: `db/control/tests/usage-inbox.test.sql` |
 | `20261214143516_usage_accounts.sql` | `usage.read` for owners and maintainers; `usage_customers` (the customer of an account in the meter and how far its set-up is) and `usage_allowances` (credits per month, a version, a suspension), both the control role's only; a definer function that lists the accounts without a customer; pgTAP: `db/control/tests/usage-accounts.test.sql` |
 | `20261214143616_usage_inbox_quarantine.sql` | `usage_inbox.rejections` and its index: a row that the meter or the rating refuses ten times is quarantined and no longer forwarded. |
@@ -113,6 +114,17 @@ only, the exact text a digest covers, which the database re-hashes on insert) an
 environment, moving forward only). It creates no control plane table and no foreign key to one. Roles: `robotelos_release_writer` (the
 fleet agent's activation adapter: fleets pull their releases, ADR 0013) adds releases and moves pointers; `robotelos_app` (admission, one account
 at a time) and `robotelos_engine` (the engine, across accounts) read.
+
+`20261215090000_effective_revisions.sql` adds the effective revision of ADR 0049 (schema only; no binary writes it yet):
+`effective_revisions` (the canonical revision document as text, immutable, re-hashed on insert and bound to the account it
+names; the engine and admission read their account's rows only), the nullable columns `effective_revision`,
+`candidate_effective_revision`, `revision_generation` and `revision_epoch` on `serving_releases` (a revision is usable only
+while `revision_generation = generation` and `revision_epoch = control_epoch`; the forward-only trigger allows one fill of
+them at the generation a pointer holds; the trigger `serving_releases_revision_guard` lets a write set the stamp only to the
+position the pointer holds after it, with stored documents of its own releases, agent and environment, and a new epoch
+clears a stamp left unchanged), `effective_revision` on `conversation_releases`, and `effective_revision_marks`
+(insert only, the first usable revision per agent and environment, set by a trigger on `serving_releases`; only the writer
+has a right on it). Apply it before the binaries that use it. pgTAP: `tests/data/effective-revisions.test.sql`.
 
 The conversation and engine tables stay in the engine chain; a data database applies the engine chain and this one. `robotelos-migrate up data` applies it to the data database; the gateway's
 schema check still knows the main chain only. The Test SDK creates a real second database for it (`platformtest.NewDataDB`).

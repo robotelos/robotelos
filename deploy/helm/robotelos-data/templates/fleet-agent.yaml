@@ -13,43 +13,6 @@ metadata:
 data:
   database.sql: |
     SELECT 'CREATE DATABASE robotelos_data' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'robotelos_data') \gexec
-  # The login of the fleet agent: it may only do what robotelos_release_writer may, which row level security binds. It runs
-  # after the migration, which creates that role.
-  writer-login.sql: |
-    SELECT 'CREATE ROLE robotelos_release_writer_login LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_release_writer'
-      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_release_writer_login') \gexec
-    ALTER ROLE robotelos_release_writer_login LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'writer_password';
-    GRANT robotelos_release_writer TO robotelos_release_writer_login;
-  {{- if .Values.releaseStore.revoker }}
-  # The fleet agent's second login: it may only do what robotelos_secret_revoker may (INSERT into
-  # fleet_secret_revocations, bound by row level security), and nothing the release writer may.
-  revoker-login.sql: |
-    SELECT 'CREATE ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_revoker'
-      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_fleet_revoker') \gexec
-    ALTER ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'revoker_password';
-    GRANT robotelos_secret_revoker TO robotelos_fleet_revoker;
-  {{- end }}
-  {{- if .Values.intake.enabled }}
-  # The login of the fleet's credential intake (templates/intake.yaml): it may only do what robotelos_secret_intake may
-  # (INSERT into fleet_secret_versions, SELECT on fleet_secret_revocations, bound by row level security). Its password comes
-  # from psql's environment, not from an argument. Unset or empty (a secretKeyRef to an empty key sets it empty), the guard
-  # raises an error before CREATE ROLE and ALTER ROLE: ON_ERROR_STOP makes psql exit non-zero (\quit would exit 0).
-  intake-login.sql: |
-    \getenv intake_password INTAKE_PASSWORD
-    -- An unset or empty INTAKE_PASSWORD fails here, before the role is created or its password changed.
-    \if :{?intake_password}
-    SELECT :'intake_password' = '' AS intake_password_empty \gset
-    \else
-    \set intake_password_empty true
-    \endif
-    \if :intake_password_empty
-    DO $$BEGIN RAISE EXCEPTION 'INTAKE_PASSWORD is unset or empty: the intake login is not created and its password not changed'; END$$;
-    \endif
-    SELECT 'CREATE ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake'
-      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'robotelos_fleet_intake') \gexec
-    ALTER ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'intake_password';
-    GRANT robotelos_secret_intake TO robotelos_fleet_intake;
-  {{- end }}
 ---
 {{- end }}
 apiVersion: apps/v1
@@ -95,33 +58,45 @@ spec:
             - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-url}}
             - {name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/data"}
+        # The logins of the fleet agent (robotelos_release_writer: only what row level security lets it), of its revoker
+        # (robotelos_secret_revoker) and of the credential service when they are on, after the migration that creates those
+        # groups. robotelos-migrate roles reads the owner's URL and each password from its environment: none is an argument,
+        # which every user of the node could read. A missing or empty password fails before any role is changed.
         - name: writer-login
-          image: {{ .Values.images.postgres }}
+          image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          {{- $logins := `psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v writer_password="$WRITER_PASSWORD" -f /sql/writer-login.sql` }}
-          {{- if .Values.releaseStore.revoker }}
-          {{- $logins = printf `%s && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -v revoker_password="$REVOKER_PASSWORD" -f /sql/revoker-login.sql` $logins }}
-          {{- end }}
-          {{- if .Values.intake.enabled }}
-          {{- /* The intake's password stays in the environment: intake-login.sql reads it with \getenv. */}}
-          {{- $logins = printf `%s && psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -f /sql/intake-login.sql` $logins }}
-          {{- end }}
-          command: [sh, -c, {{ $logins | squote }}]
+          args:
+            - roles
+            - --role
+            - robotelos_release_writer_login=robotelos_release_writer
+            {{- if .Values.releaseStore.revoker }}
+            - --role
+            - robotelos_fleet_revoker=robotelos_secret_revoker
+            {{- end }}
+            {{- if .Values.intake.enabled }}
+            - --role
+            - robotelos_fleet_intake=robotelos_secret_intake
+            {{- end }}
           env:
-            - name: OWNER_URL
+            - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-url}}
-            - name: WRITER_PASSWORD
+            - name: ROBOTELOS_ROLE_PASSWORD_ROBOTELOS_RELEASE_WRITER_LOGIN
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: writer-password}}
             {{- if .Values.releaseStore.revoker }}
-            - name: REVOKER_PASSWORD
+            - name: ROBOTELOS_ROLE_PASSWORD_ROBOTELOS_FLEET_REVOKER
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: revoker-password}}
             {{- end }}
             {{- if .Values.intake.enabled }}
-            - name: INTAKE_PASSWORD
+            - name: ROBOTELOS_ROLE_PASSWORD_ROBOTELOS_FLEET_INTAKE
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: intake-password}}
             {{- end }}
-          volumeMounts:
-            - {name: release-db-sql, mountPath: /sql, readOnly: true}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
       {{- end }}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:

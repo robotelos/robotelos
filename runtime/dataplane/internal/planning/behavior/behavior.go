@@ -179,6 +179,18 @@ type Decision struct {
 	// Refused says, for a Failure, that it was a refusal with evidence that nothing was done. A
 	// Sequence passes it up, so that the Fallback of a set sees why its branch failed.
 	Refused bool
+	// Declined says, for a refusal, that the person said no to an approval or a confirmation: an Await was refused, or a set whose
+	// branches were all refused had at least one declined. It stops the whole run, also where a later step is marked to run after a
+	// refusal (robotelos/robotelos#49). A set that succeeded never passes it on.
+	Declined bool
+	// Skipped are the keys of the steps that did not run because an earlier unit of the root was refused and they did not qualify to
+	// run after it (Step.AfterRefusal), in plan order. It is set on every result after a refusal, and only for a plan with a marked
+	// step: on a failure it lists the steps passed over before it; on a running or waiting result it lists only the steps passed over so
+	// far, never the units not yet reached.
+	Skipped []string
+	// RootFailed says that a unit of the root failed: a step outside any set, or a set whose branches all failed. It is set only for a
+	// plan with a marked step; a plan without one stops at its first failure as before.
+	RootFailed bool
 }
 
 // InputRequest says that a step waits for values of the person. The engine has opened the question already, once for all the steps of the
@@ -227,7 +239,7 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 		case Failed:
 			return Decision{Status: Failure}, nil
 		case Refused:
-			return Decision{Status: Failure, Refused: true}, nil
+			return Decision{Status: Failure, Refused: true, Declined: true}, nil
 		case Started:
 			return Decision{Status: Running, ActivePath: path}, nil
 		}
@@ -243,6 +255,9 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 			ID: inputID(n.Step), NodeKey: key, StepKey: n.Step.Key, Fields: append([]string(nil), n.Step.Open...),
 		}}}, nil
 	case Sequence:
+		if key == t.Root && marked(t) {
+			return evalRoot(t, n, outcomes, path)
+		}
 		for _, c := range n.Children {
 			d, err := eval(t, c, outcomes, path)
 			if err != nil {
@@ -258,14 +273,17 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 		// succeeded, or that failed without being refused (issue #46: it may have done something),
 		// ends the evaluation: nothing after it starts. The state is in the outcomes alone, as in a
 		// Sequence.
+		declined := false
 		for i, c := range n.Children {
 			d, err := eval(t, c, outcomes, path)
 			if err != nil {
 				return Decision{}, err
 			}
 			if d.Status == Failure && d.Refused {
+				declined = declined || d.Declined
 				continue
 			}
+			d.Declined = false // a set that goes on past a declined branch is not declined
 			for j := range d.Intents {
 				d.Intents[j].Alternative, d.Intents[j].Branch = n.Set, i
 			}
@@ -274,9 +292,114 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 			}
 			return d, nil
 		}
-		return Decision{Status: Failure, Refused: true}, nil
+		return Decision{Status: Failure, Refused: true, Declined: declined}, nil
 	}
 	return Decision{}, fmt.Errorf("behavior: node %q has unknown kind %q", key, n.Kind)
+}
+
+// marked says whether a step of the plan may run after a refusal. A plan without one is evaluated as before: its root stops at the
+// first failure.
+func marked(t Tree) bool {
+	for _, n := range t.Nodes {
+		if n.Kind == Capability && n.Step.AfterRefusal {
+			return true
+		}
+	}
+	return false
+}
+
+// unitSteps are the steps of a unit of the root: the step of a region, or the branches of a set. A unit that is no step (the gate of
+// open values) has none and never qualifies.
+func unitSteps(t Tree, key string) (unit string, out []taskplanner.Step) {
+	n := t.Nodes[key]
+	switch {
+	case n.Kind == Fallback:
+		for _, c := range n.Children {
+			out = append(out, unitSteps1(t, c)...)
+		}
+		return n.Set, out
+	case strings.HasPrefix(key, "step:"):
+		return strings.TrimPrefix(key, "step:"), unitSteps1(t, key)
+	}
+	return key, nil
+}
+
+func unitSteps1(t Tree, region string) []taskplanner.Step {
+	if c, ok := t.Nodes["cap:"+strings.TrimPrefix(region, "step:")]; ok {
+		return []taskplanner.Step{c.Step}
+	}
+	return nil
+}
+
+// evalRoot is the root Sequence of a plan with a marked step (robotelos/robotelos#49). Its units run in order as in any Sequence. After
+// a unit was refused, a later unit runs only if every step in it is marked, needs no approval or confirmation, and every unit it depends
+// on (a step key, or the key of a set) succeeded; the others are skipped. A refusal of the person (Declined) and a failure that is not a
+// refusal end the evaluation at once. When nothing more can run, the result is the first refusal with the steps that were skipped.
+func evalRoot(t Tree, n Node, outcomes map[string]Outcome, path []string) (Decision, error) {
+	setOf := map[string]string{}
+	for _, node := range t.Nodes {
+		if node.Kind == Fallback {
+			for _, c := range node.Children {
+				setOf[strings.TrimPrefix(c, "step:")] = node.Set
+			}
+		}
+	}
+	succeeded := map[string]bool{}
+	qualifies := func(steps []taskplanner.Step) bool {
+		if len(steps) == 0 {
+			return false
+		}
+		for _, s := range steps {
+			if !s.AfterRefusal || s.Approval || s.Confirm {
+				return false
+			}
+			for _, dep := range s.DependsOn {
+				if set, ok := setOf[dep]; ok {
+					dep = set
+				}
+				if !succeeded[dep] {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	var first *Decision
+	var skipped []string
+	for _, c := range n.Children {
+		unit, steps := unitSteps(t, c)
+		if first != nil && !qualifies(steps) {
+			for _, s := range steps {
+				skipped = append(skipped, s.Key)
+			}
+			continue
+		}
+		d, err := eval(t, c, outcomes, path)
+		if err != nil {
+			return Decision{}, err
+		}
+		switch {
+		case d.Status == Success:
+			succeeded[unit] = true
+			continue
+		case d.Status == Failure && d.Refused && !d.Declined:
+			if first == nil {
+				first = &d
+			}
+			continue
+		case d.Status == Failure:
+			d.RootFailed, d.Skipped = true, skipped
+			return d, nil
+		}
+		d.RootFailed, d.Skipped = first != nil, skipped
+		return d, nil // running or waiting: later units do not start yet, and are not named
+	}
+	if first == nil {
+		return Decision{Status: Success}, nil
+	}
+	out := *first
+	out.Skipped, out.RootFailed = skipped, true
+	return out, nil
 }
 
 // inputID is the identity of the need of a step: the same step with the same open fields and the same input always has the same, so that

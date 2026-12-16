@@ -100,6 +100,10 @@ ui:
   origin: http://127.0.0.1:3100
   # The conversation gateway the UI forwards /robocop to. Empty: chat is not available.
   gatewayURL: ""
+  # With gatewayURL: that gateway's environment (dev, stg or prod) and its fleet's id (gateway.environment and
+  # gateway.fleetID of its robotelos-data release). The UI asks for conversation tokens for exactly these; both required.
+  gatewayEnvironment: ""
+  gatewayFleetID: ""
   nodePort: 30000
 
 # The fleet coordinator, the one thing a data plane cluster dials. Fleets authenticate with a bearer
@@ -161,7 +165,9 @@ existingCredentialKeySecret: ""
 # Fleets known to this control plane. Only the SHA-256 of a credential is stored, never the credential.
 # class is nonprod or prod.
 fleets: []
-#  - {name: nonprod, class: nonprod, credentialHash: "<sha256 hex>"}
+#  - {name: nonprod, class: nonprod, credentialHash: "<sha256 hex>", id: "<lower-case UUID, optional>"}
+# id is optional: empty lets the database choose. Set it to the gateway.fleetID of that fleet's robotelos-data release, so
+# that the conversation tokens this control plane issues name the fleet the gateway expects.
 
 # DEVELOPMENT ONLY: a fleet of the robotelos-data chart in this same cluster (deploy/helm/README.md, "One development
 # cluster"). Install robotelos-data first with controlPlane.inCluster=true. On, this chart registers the fleet dev (class
@@ -173,6 +179,8 @@ devFleet:
   dataNamespace: robotelos-data
   # Test seam: a SHA-256 hex taken instead of the ConfigMap (64 lower-case hex characters). Empty: read the ConfigMap.
   credentialHash: ""
+  # The id of the fleet dev (a lower-case UUID), the gateway.fleetID of the robotelos-data release. Empty: the database chooses.
+  id: ""
 
 # Where the processes export their OpenTelemetry traces, metrics and logs (OTLP over HTTP), and how often they send
 # metrics, in milliseconds. Empty: nothing is exported. Only the control plane and the gateway use this.

@@ -3,7 +3,7 @@
 
 // Command voice-fakeinference is a fake of LiveKit Inference for speech, for local runs of the
 // end to end suite without a LiveKit Cloud project: the voice gateway and the voice caller both
-// point their LIVEKIT_INFERENCE_URL at it. The recognizer hears, verbatim and once, what the caller
+// point their ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL at it. The recognizer hears, verbatim and once, what the caller
 // announces at POST /_script; the synthesizer returns a tone whose length follows the text.
 // It is a test double: it checks the JWT like the real gateway, and nothing it says is speech.
 //

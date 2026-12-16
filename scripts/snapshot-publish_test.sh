@@ -33,7 +33,7 @@ FAKE
 chmod +x "$fakebin/docker"
 
 commit="31af28a0123456789012345678901234567890ab"
-images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate"
+images="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 snap="0.0.0-dev.17+31af28a"
 tag="0.0.0-dev.17-31af28a"
 
@@ -50,14 +50,14 @@ count() { grep -c -- "$1" "$FAKE_LOG"; }
 # --- A snapshot on main with PUSH=true ---
 V="$snap" TS=clean PUSH_MODE=true REF=refs/heads/main run_pub
 check "snapshot push: succeeds" 0 "$code" "$all"
-[ "$(count '^docker push ')" = 12 ] && pass "push: 12 per-architecture pushes" || bad "calls: $(cat "$FAKE_LOG")"
-[ "$(count '^docker buildx imagetools create')" = 6 ] && pass "push: 6 multi-architecture creates" || bad "calls: $(cat "$FAKE_LOG")"
+[ "$(count '^docker push ')" = 14 ] && pass "push: 14 per-architecture pushes" || bad "calls: $(cat "$FAKE_LOG")"
+[ "$(count '^docker buildx imagetools create')" = 7 ] && pass "push: 7 multi-architecture creates" || bad "calls: $(cat "$FAKE_LOG")"
 for img in $images; do
   grep -qx "docker push ghcr.io/robotelos/$img:$tag-amd64" "$FAKE_LOG" && grep -qx "docker push ghcr.io/robotelos/$img:$tag-arm64" "$FAKE_LOG" && pass "push: $img both per-architecture tags" || bad "missing push of $img: $(cat "$FAKE_LOG")"
   grep -qx "docker buildx imagetools create -t ghcr.io/robotelos/$img:main -t ghcr.io/robotelos/$img:sha-31af28a -t ghcr.io/robotelos/$img:$tag ghcr.io/robotelos/$img:$tag-amd64 ghcr.io/robotelos/$img:$tag-arm64" "$FAKE_LOG" && pass "push: $img tags main, sha-<short>, snapshot" || bad "create of $img: $(cat "$FAKE_LOG")"
   grep -qx "ghcr.io/robotelos/$img@sha256:[0-9a-f]\{64\}" <<<"$out" && pass "push: $img digest line on stdout" || bad "no digest line for $img: $out"
 done
-[ "$(grep -c '@sha256:' <<<"$out")" = 6 ] && pass "push: stdout holds six digest lines only" || bad "stdout: $out"
+[ "$(grep -c '@sha256:' <<<"$out")" = 7 ] && pass "push: stdout holds seven digest lines only" || bad "stdout: $out"
 first_create="$(grep -n "imagetools create" "$FAKE_LOG" | head -1 | cut -d: -f1)"
 [ -n "$first_create" ] && pass "push: creates present" || bad "no create"
 grep -E 'latest|:0\.0$|:0\.0 |:0\.1' "$FAKE_LOG" >/dev/null && bad "a forbidden tag was used: $(cat "$FAKE_LOG")" || pass "push: never latest, X.Y or a release tag"

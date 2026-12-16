@@ -1,7 +1,8 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: no named resource has a name shaped like a UUID (migration 20261213130000, issue #230).
+-- pgTAP: no named resource has a name shaped like a UUID (migration 20261213130000, issue #230; runtime pools: issue
+-- #478).
 --
 -- What these tests pin down, written as the table owner:
 --   * each new constraint exists and is validated,
@@ -11,7 +12,7 @@
 
 BEGIN;
 
-SELECT plan(25);
+SELECT plan(30);
 
 INSERT INTO robotelos_users (user_id, email) VALUES ('00000000-0000-0000-0000-0000000230a1', 'o@uuid-names.test');
 INSERT INTO accounts (id, primary_owner_user_id, name, slug) VALUES
@@ -54,6 +55,17 @@ SELECT throws_like($$INSERT INTO fleets (name, fleet_class) VALUES ('3f2a9c1e-7b
   '%fleets_name_not_uuid%', 'a fleet named like an id is refused');
 SELECT lives_ok($$INSERT INTO fleets (name, fleet_class) VALUES ('uuid-names-fleet', 'nonprod')$$,
   'a fleet with an ordinary name is stored');
+
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'runtime_pool_intents_name_not_uuid' AND convalidated),
+  'runtime_pool_intents_name_not_uuid exists and is validated');
+SELECT throws_like($$INSERT INTO runtime_pool_intents (fleet_id, name, profile, digest) SELECT id, '3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b', '{"image":"x"}', 'd' FROM fleets WHERE name = 'uuid-names-fleet'$$,
+  '%runtime_pool_intents_name_not_uuid%', 'a pool named like an id is refused');
+SELECT lives_ok($$INSERT INTO runtime_pool_intents (fleet_id, name, profile, digest) SELECT id, '3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9', '{"image":"x"}', 'd' FROM fleets WHERE name = 'uuid-names-fleet'$$,
+  'a pool name one hex digit short of an id is stored');
+SELECT lives_ok($$INSERT INTO runtime_pool_intents (fleet_id, name, profile, digest) SELECT id, 'shared', '{"image":"x"}', 'd' FROM fleets WHERE name = 'uuid-names-fleet'$$,
+  'a pool with an ordinary name is stored');
+SELECT throws_like($$UPDATE runtime_pool_intents SET name = '3F2A9C1E-7B4D-4E8A-9F10-2C5D6E7F8A9B' WHERE name = 'shared'$$,
+  '%runtime_pool_intents_name_not_uuid%', 'a pool renamed to one like an id in capitals is refused');
 
 SELECT throws_like($$INSERT INTO accounts (id, primary_owner_user_id, name, slug) VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000230a1', 'Id', '3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b')$$,
   '%accounts_slug_not_uuid%', 'a team account with a slug like an id is refused');

@@ -52,13 +52,16 @@ type observation struct {
 	phase, digest    string
 	candidateDigest  string
 	candidatePercent int
+	// revision and candidateRevision are the effective revisions the fleet reported it stored (ADR 0049).
+	revision, candidateRevision string
 }
 
 func previousObservation(ctx context.Context, tx pgx.Tx, accountID, agentID, envID, fleetID string) (observation, error) {
 	o := observation{found: true}
-	err := tx.QueryRow(ctx, `SELECT observed_generation, phase, COALESCE(observed_release_digest, ''), observed_candidate_digest, observed_candidate_percent
+	err := tx.QueryRow(ctx, `SELECT observed_generation, phase, COALESCE(observed_release_digest, ''), observed_candidate_digest, observed_candidate_percent,
+			observed_effective_revision, observed_candidate_effective_revision
 		FROM agent_rollout_observations WHERE account_id = $1 AND agent_id = $2 AND environment_id = $3 AND fleet_id = $4`,
-		accountID, agentID, envID, fleetID).Scan(&o.generation, &o.phase, &o.digest, &o.candidateDigest, &o.candidatePercent)
+		accountID, agentID, envID, fleetID).Scan(&o.generation, &o.phase, &o.digest, &o.candidateDigest, &o.candidatePercent, &o.revision, &o.candidateRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return observation{}, nil
 	}
@@ -69,7 +72,7 @@ func previousObservation(ctx context.Context, tx pgx.Tx, accountID, agentID, env
 }
 
 // changedBy says whether a report is a transition of what was observed before it: new, or a different phase,
-// generation, digest or applied split. A report of an older generation was not applied and is not one.
+// generation, digest, applied split or stored revision. A report of an older generation was not applied and is not one.
 func (o observation) changedBy(r fleet.StatusReport) bool {
 	if !o.found {
 		return true
@@ -78,5 +81,6 @@ func (o observation) changedBy(r fleet.StatusReport) bool {
 		return false
 	}
 	return r.Generation != o.generation || r.Phase != o.phase || r.Digest != o.digest ||
-		r.CandidateDigest != o.candidateDigest || r.CandidatePercent != o.candidatePercent
+		r.CandidateDigest != o.candidateDigest || r.CandidatePercent != o.candidatePercent ||
+		r.EffectiveRevision != o.revision || r.CandidateEffectiveRevision != o.candidateRevision
 }

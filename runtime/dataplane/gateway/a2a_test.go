@@ -16,7 +16,7 @@ func a2aEnv() map[string]string {
 	m := valid()
 	m["ROBOTELOS_GATEWAY_A2A"] = "true"
 	m["ROBOTELOS_GATEWAY_DATA_URL"] = "postgres://app@db/robotelos_data"
-	m["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "prod"
+	m["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "stg"
 	m["ROBOTELOS_GATEWAY_PUBLIC_URL"] = "https://gw.example.test"
 	return m
 }

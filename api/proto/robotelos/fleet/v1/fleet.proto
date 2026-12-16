@@ -63,6 +63,10 @@ message GetSnapshotRequest {
   // removes the revocations before it computes the digest, so an agent that knows only items and pools verifies the
   // snapshot. Over HTTP it is the query parameter supports_secret_revocations=true.
   bool supports_secret_revocations = 1;
+  // supports_effective_revisions says the agent verifies Item.effective_revision and Candidate.effective_revision.
+  // Without it the control plane removes them before it computes the digest, so an older agent verifies the snapshot.
+  // Over HTTP it is the query parameter supports_effective_revisions=true.
+  bool supports_effective_revisions = 2;
 }
 
 // Item is one compiled release a fleet must serve, or stop serving (state REVOKED).
@@ -86,6 +90,10 @@ message Item {
   // allowed_subject is the only subject the engine admits a call from: the owner of a personal agent, empty for a team
   // agent. It is part of the digest of the snapshot.
   string allowed_subject = 12;
+  // effective_revision identifies the stable release together with the connections it reaches in this environment
+  // (ADR 0049): "sha256:" and the hex hash of the canonical revision document. The agent recomputes it and refuses the
+  // item when it differs. Empty when the control plane could not compute it or the agent did not ask for it.
+  string effective_revision = 13;
 }
 
 // Connection is one MCP server of a release as this environment reaches it: the address and how it authenticates.
@@ -120,6 +128,8 @@ message Candidate {
   string match = 6;
   // connections of the candidate release (see Item.connections).
   repeated Connection connections = 7;
+  // effective_revision of the candidate slot (see Item.effective_revision).
+  string effective_revision = 8;
 }
 
 // Pool is the desired shared runtime infrastructure of the fleet.
@@ -174,6 +184,10 @@ message StatusReport {
   // and its share. Both are empty when it serves no candidate.
   string candidate_digest = 8;
   int32 candidate_percent = 9;
+  // effective_revision and candidate_effective_revision are the revisions the fleet's runtime confirmed it stored for
+  // the stable and the candidate slot. Empty when the runtime confirmed none.
+  string effective_revision = 10;
+  string candidate_effective_revision = 11;
 }
 message ReportStatusRequest {
   // reports is the whole set of releases the fleet observes.
@@ -380,6 +394,9 @@ message ObservedObject {
   // candidate_digest and candidate_percent: for a release, the split the fleet applied.
   string candidate_digest = 9;
   int32 candidate_percent = 10;
+  // effective_revision and candidate_effective_revision: for a release, see StatusReport.
+  string effective_revision = 11;
+  string candidate_effective_revision = 12;
 }
 
 message ObserveResponse {

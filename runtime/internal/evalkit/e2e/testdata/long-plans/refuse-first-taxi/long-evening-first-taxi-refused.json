@@ -1,0 +1,18 @@
+{
+  "id": "long-evening-first-taxi-refused",
+  "version": 1,
+  "use_case": "the base request of design-long-plans.md with the taxi at 18:30 refused by the sandbox (ROBOTELOS_SANDBOX_REFUSE=taxi.book:time=18:30)",
+  "goal": "the table, the taxi back at 22:00 and the reminder, which do not wait for the first taxi, are made once each; the first taxi is not",
+  "persona": {"name": "Alice", "spoken_language": "en"},
+  "start": {"say": "Book a table for four at Luigi's on Friday, January 8, 2027 at 19:00. Get me a taxi there for 18:30 and a taxi back home at 22:00, and remind me at 17:30 to get ready.", "intent": "work"},
+  "success_criteria": [
+    {"kind": "state_equals", "key": "operations_restaurant_reserve_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "operations_taxi_book_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "reminders", "value": "1"}
+  ],
+  "expected_effects": [
+    {"capability": "restaurant.reserve", "count": 1, "input": {"restaurant_name": "Luigi's", "party_size": 4, "date": "2027-01-08", "time": "19:00"}},
+    {"capability": "taxi.book", "count": 1, "input": {"date": "2027-01-08", "time": "22:00"}}
+  ],
+  "stop_conditions": {"max_turns": 6, "max_seconds": 240}
+}

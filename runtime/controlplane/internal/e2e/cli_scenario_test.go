@@ -395,7 +395,9 @@ func TestTheCommandLineOnTheUnhappyPathsKeepsTheDataPlanesHonest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nonprod.agent, err = fleet.New(nonprod.link, writer, nonprod.infra, cache, fast()); err != nil {
+	opts := fast()
+	opts.Marks = writer // the Writer stores revisions, so the agent reads its marks
+	if nonprod.agent, err = fleet.New(nonprod.link, writer, nonprod.infra, cache, opts); err != nil {
 		t.Fatal(err)
 	}
 	both()

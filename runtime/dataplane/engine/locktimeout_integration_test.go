@@ -130,8 +130,8 @@ func TestSubmitSucceedsWhenTheConversationLockIsReleasedBeforeTheBound(t *testin
 
 func TestKeepPartialWaitingForTheQuestionRowTimesOutWithinTheBound(t *testing.T) {
 	r := newStaleRig(t)
-	r.exec(`INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at, task_key)
-		VALUES ('w1', 'acct_1', 'conv_stale', $1, 'INPUT', 'q', '{}', 1, now() + interval '1 hour', 't1')`, r.runID)
+	r.exec(`INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at, task_key, responders)
+		VALUES ('w1', 'acct_1', 'conv_stale', $1, 'INPUT', 'q', '{}', 1, now() + interval '1 hour', 't1', '{person}')`, r.runID)
 	const bound = 400 * time.Millisecond
 	adm := withBound(t, r, bound)
 	holdTx(t, r.admin, `SELECT 1 FROM robotelos_engine_waits WHERE wait_id = 'w1' FOR UPDATE`)

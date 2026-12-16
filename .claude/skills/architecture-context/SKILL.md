@@ -19,6 +19,7 @@ Ask which two or three documents govern the code in front of you. Do not browse 
 | `docs/adr/NNNN-*.md` | Decisions and why they were taken | Authoritative when `Status: Accepted`; see below for `Proposed` |
 | `docs/architecture/**/*.md` | Designs, plans and records; each has a `> Status:` banner under its title | As its banner says (below) |
 | `internal/architecture/architecture_test.go` | The allowed dependency direction between top-level packages | Enforced by `go test` |
+| Requirements wiki: repository robotelos/robotelos-arc, https://arc.robotelos.dev | Requirements and the reasons behind decisions | Secondary. Pages are drafts, not accepted requirements. An Accepted ADR or the code here wins when they differ |
 
 The code is the only proof of what shipped. A plan is never evidence that something exists.
 

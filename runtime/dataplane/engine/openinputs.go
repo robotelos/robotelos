@@ -37,7 +37,8 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 	ttl := e.inputTTL()
 	request := taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)
 	// Only the principal that started the run may answer, as for an approval: the run goes on under that principal's
-	// authority, and an answer must not steer what is done with it. A run without a principal has no one to name.
+	// authority, and an answer must not steer what is done with it. A run without a principal has no one to name, and its question is
+	// answered by nobody (ADR 0050, decision 7).
 	responders := respondersOf(st.Request.Origin.Subject)
 	for _, step := range steps {
 		for i, a := range byStep[step] {
@@ -70,7 +71,13 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 			return fmt.Errorf("engine: open the question of %s: %w", step, err)
 		}
 	}
-	in, err := planlessReportInput(st, reportOpenInput, narratorFact("plan.needs_input", said))
+	// The guesses the first round asks to confirm get a ref in what is said, and their keys go beside the facts (confirmkey.go). said
+	// lists the first round's asks in the order of firstRoundAsks.
+	confirm := guessRefs{}
+	if entries, ok := said["ask"].([]map[string]any); ok {
+		confirm.mark(entries, firstRoundAsks(asks), func(a taskplanner.Ask) string { return taskWaitID(st.ID, a.Step) }, nil)
+	}
+	in, err := reportInputAsking(st, reportOpenInput, narratorFact("plan.needs_input", said), confirm)
 	if err != nil {
 		return err
 	}

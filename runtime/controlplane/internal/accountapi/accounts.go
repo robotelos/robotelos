@@ -38,7 +38,7 @@ type accountOperations interface {
 }
 
 type conversationTokens interface {
-	Issue(context.Context, apiidentity.Principal, string) (conversationaccess.Token, error)
+	Issue(context.Context, apiidentity.Principal, conversationaccess.Request) (conversationaccess.Token, error)
 }
 
 type apiTokens interface {
@@ -343,10 +343,22 @@ func (s *Server) IssueConversationToken(ctx context.Context, request *controlpla
 	if s.tokens == nil {
 		return nil, status.Error(codes.FailedPrecondition, "conversation access is not configured")
 	}
-	token, err := s.tokens.Issue(ctx, principal, request.GetAccountId())
+	token, err := s.tokens.Issue(ctx, principal, conversationaccess.Request{
+		AccountID: request.GetAccountId(), Environment: request.GetEnvironment(), FleetID: request.GetFleetId(),
+	})
 	switch {
 	case errors.Is(err, accounts.ErrAccountNotFound):
 		return nil, status.Error(codes.NotFound, "account not found")
+	case errors.Is(err, conversationaccess.ErrFleetNotFound):
+		return nil, status.Error(codes.NotFound, "no active fleet of this account serves the environment")
+	case errors.Is(err, conversationaccess.ErrInvalidRequest):
+		return nil, status.Error(codes.InvalidArgument, "the environment must be dev, stg or prod and the fleet must be given by its id")
+	case errors.Is(err, conversationaccess.ErrEnvironmentUnavailable):
+		return nil, status.Error(codes.InvalidArgument, "the environment is not one of the account's enabled environments")
+	case errors.Is(err, conversationaccess.ErrFleetAmbiguous):
+		return nil, status.Error(codes.InvalidArgument, "more than one fleet serves the environment; name the fleet")
+	case errors.Is(err, conversationaccess.ErrProductionNeedsSigner):
+		return nil, status.Error(codes.FailedPrecondition, "production conversation tokens need an asymmetric signing key")
 	case errors.Is(err, conversationaccess.ErrNotConfigured):
 		return nil, status.Error(codes.FailedPrecondition, "conversation access is not configured")
 	case err != nil:

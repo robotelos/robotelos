@@ -27,7 +27,7 @@ import (
 // reactAgent is a release that runs react, with the given tools.
 func reactAgent(tools ...react.Tool) engine.Agent {
 	return engine.Agent{
-		Digest: "sha256:rel", Strategy: steps.StrategyReact,
+		Digest: "sha256:rel", Strategy: steps.StrategyReact, EffectiveRevision: reactRevision,
 		React: &react.Spec{AgentID: "concierge", ReleaseDigest: "sha256:rel", MaxSteps: 10, Tools: tools},
 	}
 }
@@ -52,6 +52,8 @@ func (w *world) reactEngine(owner string, hooks engine.Hooks, sm engine.StepMode
 			"restaurant.reserve":    w.rest,
 		},
 	}
+	// Every release is active unless a scenario says otherwise; without a checker no tool call is sent.
+	cfg.Releases, cfg.Environment = &releaseSwitch{}, "test"
 	for _, c := range configure {
 		c(&cfg)
 	}
@@ -63,7 +65,7 @@ func (w *world) reactEngine(owner string, hooks engine.Hooks, sm engine.StepMode
 }
 
 // submitReact starts a conversation with the concierge and submits a react run for text in it,
-// as the gateway will.
+// as the gateway will, as alice: a run without a starter could not be stopped by anyone (ADR 0050, decision 3).
 func (w *world) submitReact(text string) (runID, convID string) {
 	w.t.Helper()
 	conv, err := w.client.Start(w.ctx, "concierge", "Chat")
@@ -72,7 +74,7 @@ func (w *world) submitReact(text string) (runID, convID string) {
 	}
 	runID, _, err = engine.Submit(w.ctx, w.appDB(), engine.Request{
 		AccountID: alice.Account, ConversationID: conv.ID(), TriggerEventID: conv.ID() + "/1",
-		AgentID: "concierge", Text: text, Strategy: steps.StrategyReact,
+		AgentID: "concierge", Text: text, Strategy: steps.StrategyReact, Origin: engine.Origin{Subject: alice.ID},
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -158,8 +160,36 @@ type mcpWorld struct {
 
 const mcpServerID = "srv-1"
 
+// noApproval is the send flag of a tool that needs no approval; a tool that does not say needs one.
+var noApproval = false
+
+// releaseSwitch is a release checker that a scenario can turn off or make fail. It records what it was asked.
+type releaseSwitch struct {
+	mu       sync.Mutex
+	inactive bool
+	failWith error
+	asked    []string
+}
+
+// ReleaseActive implements engine.ReleaseChecker.
+func (r *releaseSwitch) ReleaseActive(_ context.Context, account, agent, environment, release string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked = append(r.asked, account+"|"+agent+"|"+environment+"|"+release)
+	if r.failWith != nil {
+		return false, r.failWith
+	}
+	return !r.inactive, nil
+}
+
+func (r *releaseSwitch) set(inactive bool, failWith error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inactive, r.failWith = inactive, failWith
+}
+
 // echoTool is the tool of the mock server as the release links it.
-var echoTool = react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "echo", ToolVersionID: "t1", TimeoutMS: 5000, ReadOnly: true}
+var echoTool = react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "echo", ToolVersionID: "t1", TimeoutMS: 5000, ReadOnly: true, NeedsApproval: &noApproval}
 
 func (w *world) mcpMock() mcpWorld {
 	w.t.Helper()
@@ -194,7 +224,7 @@ func (w *world) mcpMockServing(handler http.Handler, count func(tool string) int
 	for _, option := range options {
 		option(&limits, server)
 	}
-	key := mcpconn.Key{AccountID: alice.Account, AgentID: "concierge", Environment: "test", ReleaseDigest: "sha256:rel", ServerID: mcpServerID}
+	key := mcpconn.Key{AccountID: alice.Account, AgentID: "concierge", Environment: "test", ReleaseDigest: "sha256:rel", ServerID: mcpServerID, EffectiveRevision: reactRevision}
 	connections := mcpconn.Static{key: {URL: server.URL + "/mcp", Transport: mcpclient.TransportStreamableHTTP}}
 	p, err := mcptools.NewProvider(mcpconn.NewRunner(connections, mcpclient.New(policy, limits)), "test", w.telemetry)
 	if err != nil {

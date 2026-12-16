@@ -80,5 +80,21 @@ baseline, a spec that does not load).`
 		}
 		return nil
 	}
+	telephony := &cobra.Command{
+		Use: "telephony EVIDENCE.json", Short: "Grade a native telephony lab report",
+		Long: `Grade a native telephony lab report.
+
+With --profile, grade a version 2 result file against a compatibility profile instead.
+Exit codes: 0 passed; 1 failed or incomplete, or the result could not be written; 2 wrong usage.`,
+		Args: cobra.ExactArgs(1),
+	}
+	grade := e2ecli.ConfigureTelephony(telephony.Flags(), e2ecli.Config{Name: "robotelos-e2e telephony", Codes: e2ecli.LegacyCodes})
+	telephony.RunE = func(c *cobra.Command, args []string) error {
+		if code := grade(c.Context(), args, c.OutOrStdout(), c.ErrOrStderr()); code != 0 {
+			return &clikit.ExitError{Code: code}
+		}
+		return nil
+	}
+	cmd.AddCommand(telephony)
 	return cmd
 }

@@ -1,0 +1,146 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package architecture
+
+import (
+	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
+)
+
+const (
+	// sipLibrary is the SIP library of ADR 0051. One package imports it, so that a change of the library touches one
+	// place.
+	sipLibrary = "github.com/emiago/sipgo"
+	// sipMessages is the one package of it that the Application Server uses: no transport, no transactions.
+	sipMessages = sipLibrary + "/sip"
+	// sipAdapterDir is the only directory that may import it.
+	sipAdapterDir = "ims/isc"
+	// sipLabDir holds lab programs that are no part of the product (ADR 0051, decision 3).
+	sipLabDir = "scripts/testdata"
+)
+
+// sipImportViolations returns the imports of the SIP library, as "file imports package", that are neither in lab code
+// nor the message package in the adapter. It also counts the files it read and the allowed imports of the adapter.
+func sipImportViolations(root string) (violations []string, checked, allowed int, err error) {
+	fset := token.NewFileSet()
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return fmt.Errorf("relative path of %s: %w", path, err)
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if n := d.Name(); n == ".git" || n == "node_modules" || rel == sipLabDir {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if err != nil {
+			return fmt.Errorf("parse %s: %w", path, err)
+		}
+		checked++
+		for _, imp := range f.Imports {
+			p, err := strconv.Unquote(imp.Path.Value)
+			if err != nil || p != sipLibrary && !strings.HasPrefix(p, sipLibrary+"/") {
+				continue
+			}
+			if p == sipMessages && strings.HasPrefix(rel, sipAdapterDir+"/") {
+				allowed++
+				continue
+			}
+			violations = append(violations, rel+" imports "+p)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, checked, allowed, fmt.Errorf("scan %s for sipgo imports: %w", root, err)
+	}
+	return violations, checked, allowed, nil
+}
+
+func TestOnlyTheSIPAdapterImportsSipgo(t *testing.T) {
+	violations, checked, allowed, err := sipImportViolations(repo.Path(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked < 500 || allowed == 0 {
+		t.Fatalf("%d Go files were checked and %d imports of the adapter found; the test is not looking at the repository", checked, allowed)
+	}
+	for _, v := range violations {
+		t.Errorf("%s: only %s may import sipgo, and only its message package (ADR 0051)", v, sipAdapterDir)
+	}
+}
+
+func TestSipgoImportCheckReportsAnImportOutsideTheAdapter(t *testing.T) {
+	root := t.TempDir()
+	for rel, imported := range map[string]string{
+		"ims/isc/ok.go":                         sipMessages,
+		"ims/isc/ok_test.go":                    sipMessages,
+		"ims/isc/transport.go":                  sipLibrary,
+		"ims/app/bad.go":                        sipMessages,
+		"ims/iscx/near.go":                      sipMessages,
+		"voice/bad_test.go":                     sipLibrary,
+		"scripts/testdata/ims-signaling/lab.go": sipMessages,
+		"scripts/other/bad.go":                  sipMessages,
+		"other/fine.go":                         "github.com/emiago/sipgox",
+	} {
+		writeTestFile(t, filepath.Join(root, filepath.FromSlash(rel)), "package x\nimport _ \""+imported+"\"\n")
+	}
+	got, checked, allowed, err := sipImportViolations(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	want := []string{
+		"ims/app/bad.go imports " + sipMessages,
+		"ims/isc/transport.go imports " + sipLibrary,
+		"ims/iscx/near.go imports " + sipMessages,
+		"scripts/other/bad.go imports " + sipMessages,
+		"voice/bad_test.go imports " + sipLibrary,
+	}
+	if !slices.Equal(got, want) || checked != 8 || allowed != 2 {
+		t.Errorf("checked %d, allowed %d, violations %q\nwant 8, 2 and %q", checked, allowed, got, want)
+	}
+}
+
+// The Application Server is built with the other binaries, but is no part of a release yet and has no container image
+// (issue 542).
+func TestTheIMSApplicationServerIsBuiltButNotReleased(t *testing.T) {
+	const name = "robotelos-ims-as"
+	read := func(file string) string {
+		t.Helper()
+		data, err := os.ReadFile(repo.Path(t, filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	for file, want := range map[string]string{"Makefile": " " + name + "\n", "scripts/check.ps1": "'" + name + "'"} {
+		if !strings.Contains(strings.ReplaceAll(read(file), "\r\n", "\n"), want) {
+			t.Errorf("%s does not list %s", file, name)
+		}
+	}
+	for _, file := range []string{".goreleaser.yaml", "scripts/release-licenses.sh", "deploy/app/Dockerfile"} {
+		if strings.Contains(read(file), name) {
+			t.Errorf("%s lists %s", file, name)
+		}
+	}
+}

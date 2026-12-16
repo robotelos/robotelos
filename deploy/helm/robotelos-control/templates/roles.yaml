@@ -1,42 +1,42 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
-# What runs in the database after the migrations: a login for each part of the control plane, and the
-# fleets this installation knows. All of it can be repeated.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: robotelos-bootstrap
-  labels: {{- include "robotelos.labels" . | nindent 4 }}
-data:
-  logins.sql: |
-    SELECT format('CREATE ROLE %I LOGIN', r) FROM (VALUES ('svc_web'), ('svc_control'), ('svc_fleet')) v(r)
-      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = v.r) \gexec
-    ALTER ROLE svc_web LOGIN PASSWORD :'web_password';
-    ALTER ROLE svc_control LOGIN PASSWORD :'control_password';
-    ALTER ROLE svc_fleet LOGIN PASSWORD :'fleet_password';
-    GRANT robotelos_app TO svc_web;
-    GRANT robotelos_control TO svc_control;
-    GRANT robotelos_fleet TO svc_fleet;
-  fleet.sql: |
-    INSERT INTO fleets (name, fleet_class) VALUES (:'fleet_name', :'fleet_class') ON CONFLICT (name) DO NOTHING;
-    INSERT INTO fleet_revisions (fleet_id) SELECT id FROM fleets WHERE name = :'fleet_name' ON CONFLICT DO NOTHING;
-    INSERT INTO fleet_registrations (fleet_id, credential_hash)
-      SELECT id, :'fleet_hash' FROM fleets WHERE name = :'fleet_name' ON CONFLICT (credential_hash) DO NOTHING;
-  bootstrap.sh: |
-    set -eu
-    psql() { command psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" "$@"; }
-    psql -v web_password="$WEB_PASSWORD" -v control_password="$CONTROL_PASSWORD" -v fleet_password="$FLEET_PASSWORD" -f /bootstrap/logins.sql
-    {{- range .Values.fleets }}
-    psql -v fleet_name={{ .name | quote }} -v fleet_class={{ .class | quote }} -v fleet_hash={{ .credentialHash | quote }} -f /bootstrap/fleet.sql
-    {{- end }}
-    {{- if .Values.devFleet.enabled }}
-    {{- /* Development only: the fleet of the robotelos-data chart in this cluster, by the hash it publishes. */}}
-    {{- $hash := .Values.devFleet.credentialHash }}
-    {{- if not $hash }}
-    {{- $cm := lookup "v1" "ConfigMap" .Values.devFleet.dataNamespace "robotelos-fleet-credential-hash" }}
-    {{- $hash = index (default (dict) (and $cm $cm.data)) "credentialHash" | default "" }}
-    {{- if not $hash }}{{ fail (printf "devFleet.enabled: no ConfigMap robotelos-fleet-credential-hash with credentialHash in namespace %s: install the robotelos-data chart first with controlPlane.inCluster=true" .Values.devFleet.dataNamespace) }}{{ end }}
-    {{- end }}
-    {{- if not (regexMatch "^[0-9a-f]{64}$" $hash) }}{{ fail (printf "devFleet: the credential hash %q is not 64 lower-case hex characters (the SHA-256 the robotelos-data chart publishes)" $hash) }}{{ end }}
-    psql -v fleet_name="dev" -v fleet_class="nonprod" -v fleet_hash={{ $hash | quote }} -f /bootstrap/fleet.sql
-    {{- end }}
+{{- /*
+What runs in the database after the migrations and the logins (the init container logins of controlplane.yaml): the
+fleets this installation knows. The init container bootstrap of controlplane.yaml runs robotelos-migrate fleets with
+these arguments; the owner's URL is in its environment, never an argument (issue #634). A fleet id is optional: empty
+lets the database choose. Given, it must be the id of the fleet of that name, because the fleet's gateway names it
+(gateway.fleetID of robotelos-data) and a conversation token carries it in its audience. All of it can be repeated.
+Without a fleet (fleets empty, devFleet off) the container is not rendered: robotelos-migrate fleets refuses to run
+without --fleet. Each --fleet is name=...,class=...,hash=...,id=..., so every field is set and holds no comma.
+*/}}
+{{- define "robotelos.hasFleets" -}}
+{{- if or .Values.fleets .Values.devFleet.enabled }}true{{ end }}
+{{- end }}
+{{- define "robotelos.bootstrapArgs" -}}
+- fleets
+{{- range $i, $f := .Values.fleets }}
+{{- range $k := list "name" "class" "credentialHash" }}
+{{- $v := toString (index $f $k | default "") }}
+{{- if not $v }}{{ fail (printf "fleets: fleet %d has no %s" $i $k) }}{{ end }}
+{{- if contains "," $v }}{{ fail (printf "fleets: the %s %q of fleet %d contains a comma" $k $v $i) }}{{ end }}
+{{- end }}
+{{- with $f }}
+{{- if and .id (not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" (toString .id))) }}{{ fail (printf "fleets: the id %q of fleet %s is not a lower-case UUID" (toString .id) .name) }}{{ end }}
+- --fleet
+- {{ printf "name=%s,class=%s,hash=%s,id=%s" (toString .name) (toString .class) (toString .credentialHash) (toString (.id | default "")) | quote }}
+{{- end }}
+{{- end }}
+{{- if .Values.devFleet.enabled }}
+{{- /* Development only: the fleet of the robotelos-data chart in this cluster, by the hash it publishes. */}}
+{{- $hash := .Values.devFleet.credentialHash }}
+{{- if not $hash }}
+{{- $cm := lookup "v1" "ConfigMap" .Values.devFleet.dataNamespace "robotelos-fleet-credential-hash" }}
+{{- $hash = index (default (dict) (and $cm $cm.data)) "credentialHash" | default "" }}
+{{- if not $hash }}{{ fail (printf "devFleet.enabled: no ConfigMap robotelos-fleet-credential-hash with credentialHash in namespace %s: install the robotelos-data chart first with controlPlane.inCluster=true" .Values.devFleet.dataNamespace) }}{{ end }}
+{{- end }}
+{{- if not (regexMatch "^[0-9a-f]{64}$" $hash) }}{{ fail (printf "devFleet: the credential hash %q is not 64 lower-case hex characters (the SHA-256 the robotelos-data chart publishes)" $hash) }}{{ end }}
+{{- with .Values.devFleet.id }}{{ if not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" (toString .)) }}{{ fail (printf "devFleet.id %q is not a lower-case UUID" (toString .)) }}{{ end }}{{ end }}
+- --fleet
+- {{ printf "name=dev,class=nonprod,hash=%s,id=%s" $hash (toString (.Values.devFleet.id | default "")) | quote }}
+{{- end }}
+{{- end }}

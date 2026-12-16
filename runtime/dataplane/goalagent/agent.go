@@ -14,6 +14,7 @@
 package goalagent
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -176,9 +177,15 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 	out := interaction.Decide(in)
+	// A yes that was not typed (spoken, or of a modality or content that cannot be read) approves a step only when it follows the whole
+	// question, heard in full (robotelos/robotelos#522); it is checked once the approval it is about is known, below. A no is taken however
+	// it came: it never sends anything.
+	spoken := out.Approve && !out.Reject && len(allApprovals) > 0 && !typed(last)
+	spokenOutcome := ""
 
 	// 3. The facts the narrator may speak from.
 	facts := []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": text}}}
+	var require []string
 	for i, act := range out.Acts {
 		if act.Kind == interaction.ActRequestWork || act.Kind == interaction.ActAnswerInput || act.Kind == interaction.ActAmendWork || act.Kind == interaction.ActSuspendWork || act.Kind == interaction.ActResumeWork {
 			continue
@@ -280,7 +287,42 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			approval = byRun[id]
 		}
 	}
-	if (out.Approve || out.Reject) && approval != nil {
+	// A yes that was not typed, for the approval it is about: heard in full, it is recorded as a typed one. Otherwise nothing is approved,
+	// and the whole question is asked again, at most maxReasks times; after that the person is told that nothing was approved.
+	unheard, reasked := false, false
+	// A yes from anybody but the starter is refused below (ErrNotYourWork), as it always was: it is not checked and asks nothing again.
+	starter := false
+	if spoken && approval != nil {
+		switch err := engine.RequireStarter(ctx, a.DB, account, approval.RunID, last.Sender); {
+		case err == nil:
+			starter = true
+		case !errors.Is(err, engine.ErrNotYourWork):
+			return protocol.AgentTurn{}, fmt.Errorf("goalagent: look up who started the work: %w", err)
+		}
+	}
+	if spoken && approval != nil && starter {
+		check, err := a.checkSpokenYes(ctx, account, last, *approval)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		switch {
+		case check.heard:
+			spokenOutcome = spokenHeard
+		case check.reask != "":
+			unheard, reasked, spokenOutcome = true, true, spokenUnheard
+			if !check.posted {
+				if err := a.askAgain(ctx, account, last, prior, *approval, check.reask); err != nil {
+					return protocol.AgentTurn{}, err
+				}
+			}
+		default:
+			unheard, spokenOutcome = true, spokenGaveUp
+			// A closed fact: nothing of the approval and no words of the person.
+			facts = append(facts, narrator.Fact{ID: gaveUpID, Kind: narrator.KindSpokenYesGaveUp, Data: map[string]any{}})
+			require = []string{narrator.AssertSpokenYesGaveUp}
+		}
+	}
+	if (out.Approve || out.Reject) && approval != nil && !unheard {
 		decision := engine.DecisionApprove
 		if out.Reject {
 			decision = engine.DecisionReject
@@ -337,12 +379,16 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: record the change: %w", err)
 		}
 	}
+	var partialKeys map[string]string // the refs and keys of the guesses the question asked again after a partial answer asks (issue #522)
 	switch {
 	case out.Answer && len(obligations) > 0 && open == nil:
 		// The values the person gave go to the steps that wait for them. What is still missing is asked again; a step that
 		// has all it needs goes on with the same Goal, and nothing is planned again.
 		answers, changes := splitChanges(resolveAnswerNames(answerValues(in), obligations), changeable)
-		recorded, refused, more, err := a.answerObligations(ctx, account, last, obligations, answers, changeTexts(changes))
+		var recorded, refused bool
+		var more []narrator.Fact
+		var err error
+		recorded, refused, more, partialKeys, err = a.answerObligations(ctx, account, last, obligations, answers, changeTexts(changes))
 		if err != nil {
 			return protocol.AgentTurn{}, err
 		}
@@ -405,9 +451,11 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 	// A turn that is none of those leaves the question open, and the person hears it again with the reply.
+	var openKeys map[string]string // the refs and keys of the guesses the open question asks, when the turn asks it (issue #522)
 	asking := len(obligations) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume
 	if asking {
-		facts = append(facts, stillAsking(obligations)...)
+		asked, keys := stillAskingRefs(obligations)
+		facts, openKeys = append(facts, asked...), keys
 	}
 	// A question whose report could not be told (design-lost-question.md, L1b) is told with this turn, whatever the person said: a
 	// request, small talk, or words that were not for the assistant. Not with an answer, a stop, a wait, a go-on or a yes or no: the
@@ -415,17 +463,24 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	untold := untoldObligations(obligations, last.EventID)
 	carry := len(untold) > 0 && !wish && !out.Answer && !decided && !pauseTold && !stopTold && !answerTold
 	if carry && !asking {
-		facts = append(facts, stillAsking(untold)...)
+		asked, keys := stillAskingRefs(untold)
+		facts, openKeys = append(facts, asked...), keys
 	}
-	a.interpreted(ctx, turnOutcome(out))
-	quiet := out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work)
+	a.interpreted(ctx, turnOutcome(out, spokenOutcome))
+	// A spoken yes that approved nothing is always told: the person must not take silence for a yes that was taken. The question asked
+	// again tells it; the turn adds a reply only for what else it carries.
+	gaveUp := spokenOutcome == spokenGaveUp
+	quiet := !gaveUp && (out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work) ||
+		(reasked && len(facts) == 1))
 	if quiet && !carry {
 		return protocol.AgentTurn{Silent: true}, nil
 	}
 
 	// 5. The reply is written by the narrator and checked against the facts. If the model
-	// is unavailable the turn fails; nothing is invented.
-	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior)})
+	// is unavailable the turn fails; nothing is invented. A reply that must tell that a spoken yes approved nothing and does
+	// not is written again, and fails the turn if it still does not.
+	openAsked := true // the open question was given to the narrator
+	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior), Require: require})
 	if err != nil && carry && ctx.Err() == nil {
 		// The turn that carries the question could not be written: it is written once more without it, and the question stays untold
 		// for the next turn. A turn that would have been silent without it stays silent.
@@ -433,17 +488,22 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		if quiet {
 			return protocol.AgentTurn{Silent: true}, nil
 		}
-		msg, err = a.Narrator.Compose(ctx, narrator.Input{Facts: withoutFact(facts, stillAskingID), History: narratorHistory(prior)})
+		openAsked = false // written without it: the reply asks to confirm nothing of it
+		msg, err = a.Narrator.Compose(ctx, narrator.Input{Facts: withoutFact(facts, stillAskingID), History: narratorHistory(prior), Require: require})
 	}
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: write the reply: %w", err)
 	}
 	// The reply asks the question: it is marked told, as close to the post as this turn comes (the server commits the reply after
 	// Reply returns). If that commit is lost, the same message is processed again and its reply asks again (Obligation.Untold).
-	if carry && asserts(msg, narrator.AssertNeedsInput, stillAskingID) {
+	if carry && asksFor(msg, stillAskingID) {
 		a.markTold(ctx, account, untold, last.EventID)
 	}
-	return say(msg.Text), nil
+	turn := say(msg.Text)
+	// Only the guesses the reply asks for and states, with a passage found in its text, are flagged: the voice gateway then reports what
+	// the person heard of it.
+	turn.AsksConfirmation = confirmationFor(msg, partialKeys, openKeys, openAsked)
+	return turn, nil
 }
 
 // workAccepted is the fact that work was started. It carries no request: the plan has not been
@@ -482,6 +542,20 @@ func (a *Agent) Resume(context.Context, []protocol.Event, protocol.ApprovalReque
 
 func say(s string) protocol.AgentTurn {
 	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart(s)}}
+}
+
+// typed says whether a message was typed: its content reads as a message, and the server stamped no modality on it. A spoken message, a
+// modality this agent does not know, and content that cannot be read are not typed.
+func typed(e protocol.Event) bool {
+	raw := bytes.TrimSpace(e.Content)
+	if len(raw) == 0 || raw[0] != '{' {
+		return false
+	}
+	var c protocol.MessageContent
+	if json.Unmarshal(raw, &c) != nil {
+		return false
+	}
+	return c.Modality == ""
 }
 
 func firstText(e protocol.Event) string {

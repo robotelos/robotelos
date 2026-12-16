@@ -432,7 +432,7 @@ func TestACancelledRunSendsNoToolCall(t *testing.T) {
 		t.Fatalf("the tool call is %s at the crash, want AUTHORIZED/0", got)
 	}
 	if _, err := engine.RequestAbandon(w.ctx, w.appDB(), engine.AbandonRequest{
-		AccountID: alice.Account, ConversationID: convID, TriggerEventID: convID + "/2", Reason: "Forget it", RunID: runID,
+		AccountID: alice.Account, ConversationID: convID, TriggerEventID: convID + "/2", Reason: "Forget it", RunID: runID, By: alice.ID,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -571,9 +571,9 @@ func TestATransportFailureIsUnknownAndPausesTheRun(t *testing.T) {
 		checkEngine(t, w.admin)
 	})
 
-	// Pins the behaviour before task 10 (owner decision 2026-12-01): until task 10 every tool failure is
-	// UNKNOWN, also a call that was refused before anything was sent. Task 10 maps such a call to FAILED
-	// with the reason refused, and this case then changes. The error text is not asserted: on Windows a
+	// A server that cannot be reached is not a transport failure after the send: the session was never opened,
+	// so tools/call was never sent (#470). The call is FAILED not_sent at attempt 1, it is not reported to the
+	// model as refused, nothing is sent, and the run goes on. The error text is not asserted: on Windows a
 	// refused localhost dial can take up to the connect limit and surface as a timeout.
 	t.Run("closed_server", func(t *testing.T) {
 		w := newWorld(t)
@@ -586,11 +586,24 @@ func TestATransportFailureIsUnknownAndPausesTheRun(t *testing.T) {
 		writing := echoTool
 		writing.ReadOnly = false
 		w.agents = &fakeAgents{agent: reactAgent(writing)}
-		w.start(w.reactEngine("engine-A", engine.Hooks{}, echoThenAnswer("never posted"), mock.withTools))
+		sm := echoThenAnswer("never posted")
+		w.start(w.reactEngine("engine-A", engine.Hooks{}, sm, mock.withTools))
 
 		runID, convID := w.submitReact("Echo pong-42.")
-		requirePausedUnknown(t, w, runID, convID)
-		stays(t, w, runID, mock, 0)
+		w.eventually("the run to complete", func() bool { return w.runStatus(runID) == "COMPLETED" })
+		if got := w.str(`SELECT state || '/' || attempt || '/' || error FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "FAILED/1/not_sent" {
+			t.Errorf("the tool call is %s, want FAILED/1/not_sent", got)
+		}
+		if n := mock.calls("echo"); n != 0 {
+			t.Errorf("echo reached the server %d times, want 0", n)
+		}
+		reqs := sm.Requests()
+		if len(reqs) != 2 || len(reqs[1].ToolResults) != 1 || !reqs[1].ToolResults[0].IsError || reqs[1].ToolResults[0].Refused {
+			t.Errorf("the model was told %+v, want one error result that is not a refusal", reqs)
+		}
+		if n := w.messagesWith(convID, "no tool result"); n != 1 {
+			t.Errorf("the answer was posted %d times, want once", n)
+		}
 		checkEngine(t, w.admin)
 	})
 }
@@ -600,7 +613,7 @@ func TestATransportFailureIsUnknownAndPausesTheRun(t *testing.T) {
 func TestAToolErrorResultIsRecordedSucceededAndTold(t *testing.T) {
 	w := newWorld(t)
 	mock := w.mcpMock()
-	fail := react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "fail", ToolVersionID: "t2", TimeoutMS: 5000}
+	fail := react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "fail", ToolVersionID: "t2", TimeoutMS: 5000, NeedsApproval: &noApproval}
 	w.agents = &fakeAgents{agent: reactAgent(fail)}
 	const answer = "The tool failed."
 	sm := toolThenAnswer("fail", `{}`, answer)

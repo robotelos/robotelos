@@ -950,9 +950,13 @@ func (s *Server) commitTurn(tx store.Tx, convID string, spec AgentSpec, particip
 		return "", nil // a silent turn writes nothing; the caller still completes the turn
 	}
 	d := draft{
-		typ:       protocol.TypeMessage,
-		sender:    participantID,
-		content:   protocol.MessageContent{Parts: turn.Parts, Agent: &protocol.AgentRef{AgentID: spec.ID, Version: spec.Version}},
+		typ:    protocol.TypeMessage,
+		sender: participantID,
+		content: protocol.MessageContent{
+			Parts: turn.Parts, Agent: &protocol.AgentRef{AgentID: spec.ID, Version: spec.Version},
+			// The keys of the guesses the words ask to confirm (issue #522). An outcome below has no such field and drops them.
+			AsksConfirmation: turn.AsksConfirmation,
+		},
 		relations: []protocol.Relation{{EventID: causeEventID, RelType: protocol.RelReply}},
 	}
 	if turn.Outcome != "" {

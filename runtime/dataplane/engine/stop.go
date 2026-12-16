@@ -31,6 +31,9 @@ const (
 	stopBookingAmbiguous = "BOOKING_AMBIGUOUS"
 	// stopBookingChanged: the booking pinned when the person was asked can no longer be cancelled as asked (resolve.go, bindPinned).
 	stopBookingChanged = "BOOKING_CHANGED"
+	// stopHeldByOther: another step of the lineage under the stored key of the resource came in between, so the step that supersedes it was
+	// not created (resolve.go, design-cancel-with-approval.md, 3.7).
+	stopHeldByOther = "HELD_BY_OTHER"
 	// stopChanged: a fact the work rested on changed and the rest could not be planned again without leaving out part of the goal.
 	stopChanged = "CHANGED"
 	// stopUnmet: the steps of the plan were carried out and the goal's criteria were not met (robotelos/robotelos#293).
@@ -122,18 +125,26 @@ func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why strin
 	return e.stopWith(ctx, st, code, reason, why, nil)
 }
 
+// stopData is the data of the work.stopped report that stopWith writes: what the run was for, why it stopped, what it did and what may
+// have been done; for a goal_task run that went on past a refusal, the steps it passed over (skipped, robotelos/robotelos#49), whatever
+// the reason of the stop. extra is added last and wins over a key of the same name.
+func (e *Engine) stopData(ctx context.Context, st *runState, why string, extra map[string]any) map[string]any {
+	data := map[string]any{
+		"objective": e.objectiveOf(ctx, st), "reason": why, "effects": e.effectsOf(st),
+		"uncertain": e.unreadableOf(st),
+	}
+	maps.Copy(data, e.stopSkipped(st))
+	maps.Copy(data, extra)
+	return data
+}
+
 // stopWith is stop with more data for the report (the facts of the bookings a reference matched).
 func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why string, extra map[string]any) (bool, error) {
 	key := stopReportKey(st, why)
 	rep, made := st.Ops[key]
 	switch {
 	case !made:
-		data := map[string]any{
-			"objective": e.objectiveOf(ctx, st), "reason": why, "effects": e.effectsOf(st),
-			"uncertain": e.unreadableOf(st),
-		}
-		maps.Copy(data, extra)
-		in, err := e.reportInput(st, key, st.Request.Text, "work.stopped", data)
+		in, err := e.reportInput(st, key, st.Request.Text, "work.stopped", e.stopData(ctx, st, why, extra))
 		if err != nil {
 			return false, err
 		}
@@ -142,7 +153,8 @@ func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why s
 	case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
 		return true, e.advanceOp(ctx, st, rep)
 	}
-	if why == stopDeclined || why == stopExpired || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged {
+	if why == stopDeclined || why == stopExpired || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
+		why == stopHeldByOther {
 		// The person decided, or did not answer: the run ends, it is not paused for someone to look at.
 		return true, e.cancelAfterStop(ctx, st, strings.ToLower(why))
 	}

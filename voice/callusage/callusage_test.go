@@ -6,10 +6,12 @@ package callusage
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/robotelos/robotelos/usagestore"
+	"github.com/robotelos/robotelos/voice/envconfig"
 	"github.com/robotelos/robotelos/voice/gateway"
 )
 
@@ -90,11 +92,20 @@ func TestWithoutADatabaseThereIsNoRecorderAndWithoutATokenItIsRefused(t *testing
 		t.Fatalf("no database: recorder %v, err %v; want none and no error", rec, err)
 	}
 	closeFn()
-	if _, _, err := Connect(context.Background(), "postgres://voice@localhost/db", ""); err == nil {
+	_, _, err = Connect(context.Background(), "postgres://voice@localhost/db", "")
+	if err == nil {
 		t.Fatal("a recorder without the API token was allowed: any caller could name any account")
 	}
-	if _, _, err := Connect(context.Background(), "::not a url::", "token"); err == nil {
+	// The error names the setting by its current name and is a configuration error: the gateway exits 2 (ADR 0045).
+	if !strings.Contains(err.Error(), "ROBOTELOS_VOICE_GATEWAY_TOKEN") || envconfig.ExitStatus(err) != 2 {
+		t.Fatalf("missing token: %v (exit status %d); want the name ROBOTELOS_VOICE_GATEWAY_TOKEN and exit status 2", err, envconfig.ExitStatus(err))
+	}
+	_, _, err = Connect(context.Background(), "::not a url::", "token")
+	if err == nil {
 		t.Fatal("a database URL that cannot be read was accepted")
+	}
+	if envconfig.ExitStatus(err) != 2 {
+		t.Fatalf("unreadable database URL: %v (exit status %d); want a configuration error, exit status 2", err, envconfig.ExitStatus(err))
 	}
 	rec, closeFn, err = Connect(context.Background(), "postgres://voice@localhost:1/db?connect_timeout=1", "token")
 	if err != nil || rec == nil {

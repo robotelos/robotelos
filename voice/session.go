@@ -27,7 +27,10 @@ type Conversation interface {
 }
 
 // The gateway hands the client's conversation to the session as it is.
-var _ Conversation = (*robotelos.Conversation)(nil)
+var (
+	_ Conversation    = (*robotelos.Conversation)(nil)
+	_ FeatureReporter = (*robotelos.Conversation)(nil)
+)
 
 // ChoiceReporter is optionally implemented by a Conversation that knows which choices the person can still answer; *robotelos.Conversation
 // implements it. A session calls both from the goroutine that calls Next, at every message, and OpenChoices also from the goroutine
@@ -62,6 +65,8 @@ type Session struct {
 	Grace       time.Duration
 	JoinTimeout time.Duration
 	Log         *slog.Logger
+	// SuppressTranscriptLogs records recognition without the recognized words.
+	SuppressTranscriptLogs bool
 	// Timeline, when set, records when the stages of each turn were reached (see Timeline).
 	Timeline *Timeline
 	// BargeIn lets the person's speech pause and interrupt the agent's (see bargeTrigger). With it, typed text of the person interrupts too,
@@ -139,10 +144,10 @@ func (s *Session) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	defer func() { _ = s.Transport.Close() }()
 	if err := s.Transport.Join(ctx); err != nil {
 		return fmt.Errorf("voice: join the call: %w", err)
 	}
-	defer func() { _ = s.Transport.Close() }()
 	stt, err := s.STT.Open(ctx, s.STTOptions)
 	if err != nil {
 		return fmt.Errorf("voice: open speech recognition: %w", err)
@@ -158,6 +163,12 @@ func (s *Session) Run(ctx context.Context) error {
 	po := newPlayout(s.Transport)
 	po.waitForRoom = !s.BargeIn
 	marks := newHeardMarks(s.Conversation, log)
+	// Whether the person spoke while an approval question played, with or without barge-in; it never interrupts (ADR 0038 M14).
+	watch := newSpeechWatch()
+	marks.watch = watch
+	if fr, ok := s.Conversation.(FeatureReporter); ok {
+		marks.feature = func() bool { return fr.HasServerFeature(protocol.FeatureHeardSpokeBeforeEnd) }
+	}
 	choices, _ := s.Conversation.(ChoiceReporter)
 	var trigger *bargeTrigger
 	if s.BargeIn {
@@ -169,9 +180,7 @@ func (s *Session) Run(ctx context.Context) error {
 	wg.Go(func() { po.run(ctx) })
 	wg.Go(func() { marks.run(ctx) })
 	wg.Go(func() { s.recordPlayback(ctx, played, log) })
-	if trigger != nil {
-		wg.Go(func() { watchSpeech(ctx, trigger, stt) })
-	}
+	wg.Go(func() { watchSpeech(ctx, trigger, watch, stt) })
 
 	gone := make(chan struct{})
 	if pr, ok := s.Transport.(PeopleReporter); ok {
@@ -200,6 +209,7 @@ func (s *Session) Run(ctx context.Context) error {
 	// the network, so audio goes through a bounded queue and an overflow drops audio.
 	audio := make(chan []int16, 512)
 	s.Transport.SetAudioHandler(func(pcm []int16) {
+		watch.audio(time.Now(), pcm)
 		if trigger != nil {
 			trigger.audio(time.Now(), pcm) // here, so that the pause is set before the audio waits for anything
 		}
@@ -223,6 +233,7 @@ func (s *Session) Run(ctx context.Context) error {
 			case pcm := <-audio:
 				meter.add(pcm, log)
 				if err := stt.Write(pcm); err != nil {
+					watch.failed()
 					report(fmt.Errorf("voice: send audio to recognition: %w", err))
 					return
 				}
@@ -240,8 +251,15 @@ func (s *Session) Run(ctx context.Context) error {
 	defer turns.Stop()
 	wg.Go(func() {
 		for tr := range stt.Transcripts() {
+			if tr.Text != "" {
+				watch.transcript(time.Now())
+			}
 			if tr.Final && tr.Text != "" {
-				log.Info("voice: heard", "text", tr.Text)
+				if s.SuppressTranscriptLogs {
+					log.Info("voice: heard", "chars", len(tr.Text))
+				} else {
+					log.Info("voice: heard", "text", tr.Text)
+				}
 				s.Timeline.FinalTranscript()
 			}
 			// Before the caption and the turn: the agent goes quiet without waiting for either.
@@ -262,6 +280,7 @@ func (s *Session) Run(ctx context.Context) error {
 			turns.Add(tr)
 		}
 		if ctx.Err() == nil {
+			watch.failed()
 			report(errors.New("voice: speech recognition ended"))
 		}
 	})

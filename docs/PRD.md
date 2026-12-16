@@ -4,23 +4,40 @@
 
 ## 1. Purpose
 
-Robotelos is an open source platform (Apache-2.0) for agents that people talk to. It is a durable engine that executes versioned agent definitions: it infers goals from conversations, plans the tasks, carries them out through authorized capabilities, and keeps the work and its external effects recoverable. A Go control plane manages accounts, agents, releases and deployments; a Go data plane handles execution and conversations; each has its own PostgreSQL database ([ADR 0013](adr/0013-separate-control-plane-and-data-plane-databases.md)).
+Robotelos enables organizations to build, deploy, manage and operate AI agents that pursue goals, adapt to changing circumstances and reliably achieve meaningful outcomes.
 
-An organization can run the whole platform itself, including on premises, with its own PostgreSQL, identity provider and Kubernetes cluster. No vendor-operated service is required in the path. A hosted offering is one way to run the same software, never a different product.
+The vision is an open-source, infrastructure-independent platform for the entire agent lifecycle: development, evaluation, deployment, operation and continuous improvement. Agents are not just stateless chatbots. They can pursue durable goals, carry ongoing responsibilities and respond proactively to authorized events and schedules, even when no user is connected.
 
-Robotelos does more than run agents as Kubernetes workloads. It manages versioned agent definitions and releases, customer goals and tasks, authorization and capability grants, durable effects, cross-agent planning, human decisions, and shared interaction state. Kubernetes, kagent, Agent Substrate and AX are useful infrastructure and design references; they do not own Robotelos's customer-facing work and authority model.
+Inspired by autonomous robotics, Robotelos combines AI reasoning with deterministic software: semantic capabilities, hierarchical task planning, reactive execution and evidence-based outcome verification. Models help understand intent and handle uncertainty; software controls what may run, when it may run and how results are recorded.
 
-The product separates **domain decisions** (what work means, who may do it, what is recorded) from **implementation choices** (Go, PostgreSQL, a given execution host or transport). An implementation choice may change; the domain contract changes only through a recorded decision.
+A unified Control Plane and distributed Data Planes let organizations retain control of their agents, data, models, capabilities and customer experiences. Kubernetes is a supported deployment option, not the domain model or a required foundation for every workload. The target spans cloud, on-premises, edge and standalone environments.
+
+Native multimodal interaction connects text, real-time voice, files and artifacts, and interactive generative UI across devices and channels. The work, its authority and its progress persist independently of any client or process.
+
+The Control Plane manages versioned agent definitions, releases, deployments and policy; the Data Plane owns execution, goals, tasks, authorization, external effects and shared interaction state. Both use separate PostgreSQL databases ([ADR 0013](adr/0013-separate-control-plane-and-data-plane-databases.md)). A hosted offering runs the same software; no mandatory vendor-operated service is in the path. Infrastructure, model providers, tools and transports are replaceable implementation choices, not domain authorities.
+
+The product's initial focus is durable conversational AI. Proactive activation, ongoing concerns, wider multimodal interaction, and non-Kubernetes fleet deployment are strategic target outcomes. This purpose does not declare them implemented or change the accepted ADRs.
 
 ## 2. Users and outcomes
 
 | User | Outcome |
 |---|---|
-| Customer or represented person | Start work in one channel, continue on another device, approve exact effects, cancel a defined scope, and understand unresolved consequences. |
-| Agent and agent builder | Discover and use only version-pinned, authorized capabilities; decompose goals into tasks; delegate within an attenuated authority grant. |
+| Customer or represented person | Delegate outcomes and ongoing responsibilities within agreed limits; start work in one channel, continue on another device, approve exact effects, cancel a defined scope, and understand unresolved consequences. |
+| Agent and agent builder | Develop and evaluate agents with reusable capabilities; discover and use only version-pinned, authorized capabilities; decompose goals into tasks; delegate within an attenuated authority grant. |
 | Tenant administrator | Configure agents, models, capabilities, policies, environments, and rollout cohorts through versioned declarative resources. |
 | Operator | Inspect leases, workflow progress, effect certainty, retries, costs, placement, and audit history; recover without duplicating external effects. |
 | Integrator | Add a protocol, execution provider, model provider, or capability adapter without changing domain semantics. |
+
+### Strategic outcomes
+
+- Organizations can develop, evaluate, release, operate and improve agents without rebuilding the platform foundation.
+- Agents achieve evidence-backed goals and, when authorized, proactively pursue ongoing responsibilities.
+- Hybrid intelligence improves outcome quality, reliability and cost per achieved goal; model and strategy choices are evaluated rather than assumed.
+- People use text, voice, files and interactive UI with consistent progress and authority across channels.
+- Organizations retain provider and infrastructure choice, including self-hosted non-Kubernetes deployments.
+- Operators can scale shared trusted runtimes economically, require stronger workload isolation when needed, and audit and control autonomous actions.
+
+Measures, baselines and release horizons are maintained in the [architecture and requirements wiki](https://arc.robotelos.dev/goals/). Existing product invariants remain authoritative.
 
 ## 3. Product principles and invariants
 
@@ -75,6 +92,7 @@ The product separates **domain decisions** (what work means, who may do it, what
   semantics.
 - Agent admission and execution lifecycle; leases with fencing tokens; durable
   commands, events, effects, signals, timers, and recovery boundaries.
+- Target: authorized event- and schedule-triggered work, ongoing concerns, bounded proactive observation and goal reconciliation. No continuously running model loop is required for an idle agent.
 - Hierarchical customer Goals and Tasks, per-agent TaskPlanner configuration,
   semantic capability discovery, and bounded delegation.
 - Deterministic semantic-plan-to-reactive-behavior compiler/runtime. The planner
@@ -85,12 +103,13 @@ The product separates **domain decisions** (what work means, who may do it, what
 - An account-scoped authoritative interaction stream with committed event
   order, snapshots, cursors, replay, concurrent subscriptions, and typed
   commands.
+- Native multimodal interaction as a target: text, real-time voice, files/artifacts and generative UI with shared, resumable state and explicit client capability negotiation.
 - Provider and transport adapters with explicit capability gaps and test
   contracts. Candidate boundaries include A2A, MCP, AG-UI/A2UI and voice,
   IMS/WebRTC.
 - Execution-provider seam supporting shared workers and isolated sandbox/actor
   execution without changing AgentExecution semantics.
-- Self-hosting: every part runs on infrastructure the organization controls,
+- Self-hosting and portable deployment: every part should run on infrastructure the organization controls,
   with its own identity provider, secret store, model providers and MCP servers.
 
 ### Out of scope

@@ -328,16 +328,28 @@ func buildAccountRevokeInvite(cmd *cobra.Command) argumentBuilder[invocation] {
 	}
 }
 
+// buildConversationToken asks for a token for the gateway of one environment of one fleet. The environment is required; the
+// fleet may be left out when only one fleet of the account serves the environment.
 func buildConversationToken(cmd *cobra.Command) argumentBuilder[invocation] {
-	output := commandOutput(cmd, "account conversation-token <account-id> [-o text|json]", 1)
+	const usage = "account conversation-token <account-id> --environment dev|stg|prod [--fleet FLEET-ID] [-o text|json]"
+	var environment, fleet string
+	output := commandOutput(cmd, usage, 1)
+	{
+		flags := cmd.Flags()
+		flags.StringVar(&environment, "environment", "", "the environment of the gateway: dev, stg or prod (required)")
+		flags.StringVar(&fleet, "fleet", "", "the id of the fleet whose gateway verifies the token; needed when more than one fleet serves the environment")
+	}
 	return func(positional []string) (invocation, error) {
 		format, err := output()
 		if err != nil {
 			return nil, err
 		}
+		if environment == "" {
+			return nil, errors.New("usage: robotelos " + usage)
+		}
 		return func(ctx context.Context, rt apiRuntime, stdout io.Writer) error {
 			c := rt.Accounts
-			token, err := c.IssueConversationToken(ctx, &controlplanev1.IssueConversationTokenRequest{AccountId: positional[0]})
+			token, err := c.IssueConversationToken(ctx, &controlplanev1.IssueConversationTokenRequest{AccountId: positional[0], Environment: environment, FleetId: fleet})
 			if err != nil {
 				return err
 			}

@@ -678,6 +678,10 @@ func TestPlatformAdministrationOverTheAPI(t *testing.T) {
 	if _, err := a.fleets.PutRuntimePool(admin, &controlplanev1.PutRuntimePoolRequest{FleetId: fleetID, Name: "bad", Profile: profile, ReplicasMin: 5, ReplicasMax: 1}); code(err) != codes.InvalidArgument {
 		t.Fatalf("an invalid pool = %v, want INVALID_ARGUMENT", err)
 	}
+	if _, err := a.fleets.PutRuntimePool(admin, &controlplanev1.PutRuntimePoolRequest{FleetId: fleetID, Name: "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b", Profile: profile, ReplicasMin: 1, ReplicasMax: 1}); code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "must not look like an id") {
+		// The CEL rule name.not_uuid refuses it before the service runs.
+		t.Fatalf("a pool named like an id = %v, want INVALID_ARGUMENT naming the rule", err)
+	}
 	list, err := a.fleets.ListRuntimePools(admin, &controlplanev1.ListRuntimePoolsRequest{FleetId: fleetID})
 	if err != nil || len(list.GetPools()) != 1 {
 		t.Fatalf("ListRuntimePools = %+v, %v", list, err)

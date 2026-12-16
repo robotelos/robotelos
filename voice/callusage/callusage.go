@@ -9,13 +9,13 @@ package callusage
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/usagestore"
+	"github.com/robotelos/robotelos/voice/envconfig"
 	"github.com/robotelos/robotelos/voice/gateway"
 )
 
@@ -88,11 +88,12 @@ func Connect(ctx context.Context, databaseURL, apiToken string) (gateway.CallRec
 		return nil, func() {}, nil
 	}
 	if apiToken == "" {
-		return nil, nil, errors.New("VOICE_USAGE_DATABASE_URL needs GATEWAY_TOKEN: the account of a call is named by the caller")
+		return nil, nil, envconfig.Errorf("VOICE_USAGE_DATABASE_URL needs ROBOTELOS_VOICE_GATEWAY_TOKEN: the account of a call is named by the caller")
 	}
+	// pgxpool.New does not connect; it fails only on a URL it cannot read, which is a configuration error (exit status 2).
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
-		return nil, nil, fmt.Errorf("connect the usage database: %w", err)
+		return nil, nil, envconfig.Wrap(fmt.Errorf("connect the usage database: %w", err))
 	}
 	w, err := usagestore.NewWriter(pool)
 	if err != nil {

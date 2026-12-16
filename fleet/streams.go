@@ -55,6 +55,9 @@ type ObservedObject struct {
 	// CandidateDigest and CandidatePercent: for a release, the split the fleet applied.
 	CandidateDigest  string
 	CandidatePercent int
+	// EffectiveRevision and CandidateEffectiveRevision: for a release, the revisions the runtime confirmed it stored.
+	EffectiveRevision          string
+	CandidateEffectiveRevision string
 }
 
 // ObserveSession is one run of the Observe stream. Every change has a sequence number that rises
@@ -208,5 +211,6 @@ func objectToProto(o ObservedObject) *fleetv1.ObservedObject {
 		Kind: o.Kind, Name: o.Name, Generation: o.Generation, Phase: o.Phase, Digest: o.Digest,
 		Message: o.Message, ReadyReplicas: int32(o.ReadyReplicas), ConditionsJson: o.Conditions,
 		CandidateDigest: o.CandidateDigest, CandidatePercent: int32(o.CandidatePercent),
+		EffectiveRevision: o.EffectiveRevision, CandidateEffectiveRevision: o.CandidateEffectiveRevision,
 	}
 }

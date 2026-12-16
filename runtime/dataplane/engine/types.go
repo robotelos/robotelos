@@ -59,6 +59,9 @@ type Agent struct {
 	// Strategy is how the release runs, and React what a ReAct release pins; both are empty for a goal and a plan.
 	Strategy string
 	React    *react.Spec
+	// EffectiveRevision is the revision of the release and its connections the conversation was pinned with (ADR
+	// 0049); empty for a pin made without one. The engine hands it to react, which writes it into every MCP call.
+	EffectiveRevision string
 }
 
 // Origin is what the server knows about how a conversation started, as the conversation recorded it. None of it comes
@@ -79,6 +82,13 @@ type Origin struct {
 // act for the same release however the rollout moves. It reads the data database only.
 type AgentAdmitter interface {
 	Admit(ctx context.Context, accountID, agentID, conversationID string, origin Origin) (Agent, error)
+}
+
+// ReleaseChecker says whether a release of an agent is active in an environment. The engine asks it right before
+// it sends a ReAct tool call, uncached, so a release that was revoked after the call was decided sends nothing. An
+// error is no answer: nothing is sent and nothing is written, and the call is decided again on the next pass.
+type ReleaseChecker interface {
+	ReleaseActive(ctx context.Context, accountID, agentID, environment, releaseDigest string) (bool, error)
 }
 
 // Call is one attempt to run a capability. IdempotencyKey is the same on every
@@ -194,6 +204,10 @@ type Config struct {
 	Agents AgentAdmitter
 	// StepModel answers the model steps of a ReAct run; without it such a run stops and sends nothing.
 	StepModel StepModel
+	// Releases says, right before a ReAct tool call would be sent, whether the release the call was decided under
+	// is still active in Environment. Without it no tool call is sent: each is settled release_inactive.
+	Releases    ReleaseChecker
+	Environment string
 	// Progress selects the progress lines. Without a provider for ProgressCapability none are made.
 	Progress ProgressPolicy
 	// MaxAsks is how often a person is asked for values about one request before the run is

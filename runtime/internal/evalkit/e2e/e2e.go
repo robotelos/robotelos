@@ -260,6 +260,10 @@ type RunResult struct {
 	Persona *PersonaRef `json:"persona,omitempty"`
 	// Judge is what the model judge says of the spec's judge criteria. It is advisory: no verdict or metric reads it.
 	Judge []judge.Result `json:"judge,omitempty"`
+	// Effects are the provider effects this run owns (the ones its effect criteria counted), set only when the spec expects effects. In
+	// applied_at order when every entry has an applied_at; otherwise in the provider's order, which is not the order of creation.
+	// Report-only: no verdict or baseline reads it.
+	Effects []ReportedEffect `json:"effects,omitempty"`
 	// Record is the evidence the grading of this run read (see Record). It is not part of the result.
 	Record *Record `json:"-"`
 	// Complete says that the run's verdict-affecting work ended before any cancel: what a cancel cut after that is judge work only. It is
@@ -1118,11 +1122,14 @@ turns:
 			return fail("read provider effects after the run: %v", err)
 		}
 		in.Effects = EffectsInput{Read: true, Owned: []EffectInput{}, Before: beforeKeys(beforeEffects), Conversation: conv.ID()}
+		var owned []providerEffect // the same effects as in.Effects.Owned, with the provider's applied_at for the report's list
 		for _, effect := range after {
 			if ownedBy(effect, conv.ID(), beforeEffects) {
 				in.Effects.Owned = append(in.Effects.Owned, EffectInput{Capability: effect.Capability, IdempotencyKey: effect.IdempotencyKey, ConversationID: effect.ConversationID, Input: []byte(effect.Input)})
+				owned = append(owned, effect)
 			}
 		}
+		res.Effects = reportedEffects(owned)
 		eff, _ := gradeEffects(s, in)
 		graded.Findings = append(graded.Findings, eff...)
 		partial()
@@ -1217,6 +1224,56 @@ type providerEffect struct {
 	Input          json.RawMessage `json:"input"`
 	// ConversationID is the conversation that caused the effect, when the provider says so.
 	ConversationID string `json:"conversation_id,omitempty"`
+	// AppliedAt is the provider's time of the first write, as sent; kept raw so that a value the report cannot read does not fail the
+	// read-back. Only the report's effect list reads it.
+	AppliedAt json.RawMessage `json:"applied_at,omitempty"`
+}
+
+// ReportedEffect is one effect the run owns, as the report lists it. It is report-only: no verdict, finding or baseline reads it. It
+// carries no result, trace or idempotency key.
+type ReportedEffect struct {
+	Capability string          `json:"capability"`
+	Input      json.RawMessage `json:"input"`
+	// AppliedAt is the provider's applied_at in RFC 3339; empty when the provider sent none or one that could not be read.
+	AppliedAt string `json:"applied_at,omitempty"`
+}
+
+// reportedEffects lists the owned effects for the report. The provider lists its record by capability and key, so its order is not the
+// order of creation: when every effect has a readable applied_at the list is ordered by it, and otherwise it keeps the provider's order
+// and claims none.
+func reportedEffects(owned []providerEffect) []ReportedEffect {
+	if len(owned) == 0 {
+		return nil
+	}
+	out := make([]ReportedEffect, len(owned))
+	at := make([]time.Time, len(owned))
+	ordered := true
+	for i, effect := range owned {
+		out[i] = ReportedEffect{Capability: effect.Capability, Input: effect.Input}
+		var text string
+		if len(effect.AppliedAt) > 0 && json.Unmarshal(effect.AppliedAt, &text) == nil {
+			if parsed, err := time.Parse(time.RFC3339Nano, text); err == nil {
+				at[i] = parsed
+				out[i].AppliedAt = parsed.Format(time.RFC3339Nano)
+			}
+		}
+		if out[i].AppliedAt == "" {
+			ordered = false
+		}
+	}
+	if !ordered {
+		return out
+	}
+	index := make([]int, len(out))
+	for i := range index {
+		index[i] = i
+	}
+	slices.SortStableFunc(index, func(a, b int) int { return at[a].Compare(at[b]) })
+	sorted := make([]ReportedEffect, len(out))
+	for i, j := range index {
+		sorted[i] = out[j]
+	}
+	return sorted
 }
 
 func fetchEffects(ctx context.Context, endpoint string) ([]providerEffect, error) {

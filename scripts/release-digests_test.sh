@@ -53,8 +53,8 @@ run() {
 FAKE_DOCKER_MODE=ok run 0.1.0
 check "digests: success" 0 "$code" "$out" "ghcr.io/robotelos/robotelos-migrate@sha256:"
 n="$(printf '%s\n' "$out" | grep -cE '^ghcr\.io/robotelos/robotelos-[a-z-]+@sha256:[0-9a-f]{64}$')"
-[ "$n" = 6 ] && pass "digests: six well-formed lines" || bad "digests: $n well-formed lines: $out"
-for img in robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate; do
+[ "$n" = 7 ] && pass "digests: seven well-formed lines" || bad "digests: $n well-formed lines: $out"
+for img in robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock; do
   grep -q "^buildx imagetools inspect ghcr.io/robotelos/$img:0.1.0 --format" "$FAKE_DOCKER_LOG" && pass "digests: inspects $img" || bad "$img not inspected: $(cat "$FAKE_DOCKER_LOG")"
 done
 grep -q '{{json .Image}}' "$FAKE_DOCKER_LOG" && bad "digests: reads labels without --revision" || pass "digests: no label read without --revision"

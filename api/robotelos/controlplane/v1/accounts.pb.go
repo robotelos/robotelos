@@ -1146,8 +1146,14 @@ func (x *AcceptInvitationRequest) GetToken() string {
 }
 
 type IssueConversationTokenRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// The environment of the gateway: dev, stg or prod.
+	Environment string `protobuf:"bytes,2,opt,name=environment,proto3" json:"environment,omitempty"`
+	// The id (UUID) of the fleet whose gateway will verify the token. When it is
+	// empty the only active fleet granted to the account that serves the
+	// environment is chosen; with more than one the request is refused.
+	FleetId       string `protobuf:"bytes,3,opt,name=fleet_id,json=fleetId,proto3" json:"fleet_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1185,6 +1191,20 @@ func (*IssueConversationTokenRequest) Descriptor() ([]byte, []int) {
 func (x *IssueConversationTokenRequest) GetAccountId() string {
 	if x != nil {
 		return x.AccountId
+	}
+	return ""
+}
+
+func (x *IssueConversationTokenRequest) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+func (x *IssueConversationTokenRequest) GetFleetId() string {
+	if x != nil {
+		return x.FleetId
 	}
 	return ""
 }
@@ -1503,11 +1523,13 @@ const file_robotelos_controlplane_v1_accounts_proto_rawDesc = "" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\x05token\";\n" +
 	"\x17AcceptInvitationRequest\x12 \n" +
 	"\x05token\x18\x01 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\x05token\"J\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x04R\x05token\"\xa7\x01\n" +
 	"\x1dIssueConversationTokenRequest\x12)\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\taccountId\"\xd6\x01\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\taccountId\x127\n" +
+	"\venvironment\x18\x02 \x01(\tB\x15\xbaH\x12r\x10R\x03devR\x03stgR\x04prodR\venvironment\x12\"\n" +
+	"\bfleet_id\x18\x03 \x01(\tB\a\xbaH\x04r\x02\x18@R\afleetId\"\xd6\x01\n" +
 	"\x11ConversationToken\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\x1d\n" +
 	"\n" +
@@ -1531,7 +1553,7 @@ const file_robotelos_controlplane_v1_accounts_proto_rawDesc = "" +
 	"\n" +
 	"account_id\x18\x04 \x01(\tR\taccountId\x12\x12\n" +
 	"\x04role\x18\x05 \x01(\tR\x04role\x12\x16\n" +
-	"\x06scopes\x18\x06 \x03(\tR\x06scopes2\xd5\x10\n" +
+	"\x06scopes\x18\x06 \x03(\tR\x06scopes2\xd8\x10\n" +
 	"\bAccounts\x12\x84\x01\n" +
 	"\x0eGetCurrentUser\x120.robotelos.controlplane.v1.GetCurrentUserRequest\x1a&.robotelos.controlplane.v1.CurrentUser\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/api/v1/users/me\x12\xa7\x01\n" +
 	"\x10SetActiveAccount\x122.robotelos.controlplane.v1.SetActiveAccountRequest\x1a3.robotelos.controlplane.v1.SetActiveAccountResponse\"*\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/v1/users/me/active-account\x12\xa2\x01\n" +
@@ -1543,8 +1565,8 @@ const file_robotelos_controlplane_v1_accounts_proto_rawDesc = "" +
 	"\x17CreateAccountInvitation\x129.robotelos.controlplane.v1.CreateAccountInvitationRequest\x1a:.robotelos.controlplane.v1.CreateAccountInvitationResponse\"4\x82\xd3\xe4\x93\x02.:\x01*\")/api/v1/accounts/{account_id}/invitations\x12\xd3\x01\n" +
 	"\x17RevokeAccountInvitation\x129.robotelos.controlplane.v1.RevokeAccountInvitationRequest\x1a:.robotelos.controlplane.v1.RevokeAccountInvitationResponse\"A\x82\xd3\xe4\x93\x02;*9/api/v1/accounts/{account_id}/invitations/{invitation_id}\x12\x93\x01\n" +
 	"\rGetInvitation\x12/.robotelos.controlplane.v1.GetInvitationRequest\x1a,.robotelos.controlplane.v1.AccountInvitation\"#\x82\xd3\xe4\x93\x02\x1d\x12\x1b/api/v1/invitations/{token}\x12\x96\x01\n" +
-	"\x10AcceptInvitation\x122.robotelos.controlplane.v1.AcceptInvitationRequest\x1a\".robotelos.controlplane.v1.Account\"*\x82\xd3\xe4\x93\x02$\"\"/api/v1/invitations/{token}/accept\x12\xba\x01\n" +
-	"\x16IssueConversationToken\x128.robotelos.controlplane.v1.IssueConversationTokenRequest\x1a,.robotelos.controlplane.v1.ConversationToken\"8\x82\xd3\xe4\x93\x022\"0/api/v1/accounts/{account_id}/conversation-token\x12\x99\x01\n" +
+	"\x10AcceptInvitation\x122.robotelos.controlplane.v1.AcceptInvitationRequest\x1a\".robotelos.controlplane.v1.Account\"*\x82\xd3\xe4\x93\x02$\"\"/api/v1/invitations/{token}/accept\x12\xbd\x01\n" +
+	"\x16IssueConversationToken\x128.robotelos.controlplane.v1.IssueConversationTokenRequest\x1a,.robotelos.controlplane.v1.ConversationToken\";\x82\xd3\xe4\x93\x025:\x01*\"0/api/v1/accounts/{account_id}/conversation-token\x12\x99\x01\n" +
 	"\rIssueApiToken\x12/.robotelos.controlplane.v1.IssueApiTokenRequest\x1a#.robotelos.controlplane.v1.ApiToken\"2\x82\xd3\xe4\x93\x02,:\x01*\"'/api/v1/accounts/{account_id}/api-tokenBMZKgithub.com/robotelos/robotelos/api/robotelos/controlplane/v1;controlplanev1b\x06proto3"
 
 var (

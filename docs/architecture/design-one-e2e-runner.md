@@ -24,7 +24,7 @@ slice 3, did not run in CI either (the `voice gateway` job gave them no LiveKit 
 | Heard marker in the journal | criterion `agent_heard_marker` (task A12, [design-voice-barge-in.md](design-voice-barge-in.md), section 4) | Needs V3b and the marker `played_ms` within a tolerance of the caller-measured agent audio | Not applicable | Not built |
 | Recording of the call | `--record-audio` and `--record-dir` ([design-e2e-audio-recording.md](design-e2e-audio-recording.md), [ADR 0040](../adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)) | The caller writes `person.wav`, `agent.wav`, `mix.wav` and `timeline.json`; files come back over the caller API | Refused | Not built |
 
-The barge-in specs also run once with `BARGE_IN=off` and must fail. That replaces the Go control
+The barge-in specs also run once with `ROBOTELOS_VOICE_BARGE_IN=off` and must fail. That replaces the Go control
 test. The one exception is the open-choice spec (F2, section 5), which must pass.
 
 ## 3. What the code looks like today (read 2026-11-30)
@@ -229,7 +229,7 @@ What covers each deleted test (specs are in `voice/scripts`):
 | Deleted Go test | Covered by |
 |---|---|
 | `TestBargeInStopsTheAgentWhenThePersonInterrupts` | `interrupt.json`. Old audio never continues after an interrupt: `TestTalkingOverTheAgentStopsIt` (`voice/trigger_session_test.go`), `TestInterruptStopsSpeechAndDropsWhatWaits` (`voice/bargein_test.go`) |
-| `TestBargeInOffTheAgentTalksOn` | The `BARGE_IN=off` pass of the chain |
+| `TestBargeInOffTheAgentTalksOn` | The `ROBOTELOS_VOICE_BARGE_IN=off` pass of the chain |
 | `TestBargeInThroughTheCallersAPITalkOver` | `interrupt.json`, which talks over through the caller's API |
 | `TestBargeInTypedTextOfTheSamePersonInterrupts` | `typed.json` |
 | `TestBargeInResumesAfterNoise` | `noise.json`. No replay after noise: `TestPlayoutPauseAndResumeLoseNothing` (`voice/playout_test.go`), `TestSessionResumesAfterNoise` (`voice/trigger_session_test.go`) |

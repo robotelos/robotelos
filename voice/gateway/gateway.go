@@ -105,7 +105,7 @@ type Config struct {
 	Log *slog.Logger
 }
 
-// ParseBargeIn reads the BARGE_IN setting: "on" or "off"; empty means off.
+// ParseBargeIn reads the ROBOTELOS_VOICE_BARGE_IN setting: "on" or "off"; empty means off.
 func ParseBargeIn(v string) (bool, error) {
 	switch v {
 	case "on":
@@ -113,7 +113,7 @@ func ParseBargeIn(v string) (bool, error) {
 	case "off", "":
 		return false, nil
 	default:
-		return false, fmt.Errorf("gateway: BARGE_IN is %q, use on or off", v)
+		return false, fmt.Errorf("gateway: ROBOTELOS_VOICE_BARGE_IN is %q, use on or off", v)
 	}
 }
 
@@ -233,53 +233,91 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 		_ = closer.Close()
 		return StartResponse{}, err
 	}
-	sctx, cancel := context.WithCancel(context.Background())
+	tr := g.cfg.NewTransport(room)
+	sctx := g.startSession(context.Background(), id, room, false, PreparedSession{
+		Conversation: conv, Closer: closer, Transport: tr, Language: req.Language,
+	}, &segments{g: g, key: usageKey, req: req})
+	if lp, ok := tr.(voice.LaneProvider); ok && g.cfg.DialUpstream != nil {
+		// Only the identity minted for this person has a room data lane.
+		go g.serveLane(sctx, lp, identity, req, g.cfg.Log.With("session", id))
+	}
+	return StartResponse{ID: id, Room: room, LiveKitURL: g.cfg.PublicLiveKitURL, UserToken: token}, nil
+}
+
+// PreparedSession holds the resources for a voice session. For a native call,
+// the controller admits participation and supplies a conversation whose input
+// authority and output audience match the call.
+type PreparedSession struct {
+	Conversation voice.Conversation
+	Closer       io.Closer // releases the conversation connection
+	Transport    voice.Transport
+	Language     string
+}
+
+// StartNative starts a prepared audio session without room provisioning or a
+// room data lane. The context owns the participation, so callers must pass its
+// lifetime context. On success the gateway owns the transport and closer.
+// The returned ID can be passed to Stop and Timings.
+func (g *Gateway) StartNative(ctx context.Context, session PreparedSession) (string, error) {
+	if session.Conversation == nil || session.Closer == nil || session.Transport == nil {
+		return "", errors.New("gateway: native session requires a conversation, closer and transport")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("gateway: start native session: %w", err)
+	}
+	id := newID()
+	g.startSession(ctx, id, "", true, session, nil)
+	return id, nil
+}
+
+// startSession runs a session. A native session keeps recognized words out of
+// the log, because its audience is a shared call and not a single customer.
+// usage records the voice minutes of the call as it runs; nil records nothing
+// (a native session names no account).
+func (g *Gateway) startSession(ctx context.Context, id, room string, native bool, session PreparedSession, usage *segments) context.Context {
+	sctx, cancel := context.WithCancel(ctx)
 	timeline := voice.NewTimeline(time.Now)
 	r := &running{room: room, cancel: cancel, done: make(chan struct{}), timeline: timeline}
 	stt := g.cfg.STTOptions
-	if req.Language != "" {
-		stt.Language = req.Language
-	}
 	tts := g.cfg.TTSOptions
-	if req.Language != "" {
-		tts.Language = req.Language
+	if session.Language != "" {
+		stt.Language = session.Language
+		tts.Language = session.Language
 	}
-	tr := g.cfg.NewTransport(room)
 	sess := &voice.Session{
-		Conversation: conv, STT: g.cfg.STT, TTS: g.cfg.TTS, Transport: tr,
+		Conversation: session.Conversation, STT: g.cfg.STT, TTS: g.cfg.TTS, Transport: session.Transport,
 		STTOptions: stt, TTSOptions: tts, Quiet: g.cfg.Quiet, Grace: g.cfg.Grace, JoinTimeout: g.cfg.JoinTimeout, Log: g.cfg.Log.With("session", id), Timeline: timeline,
-		BargeIn: g.cfg.BargeIn,
+		BargeIn: g.cfg.BargeIn, SuppressTranscriptLogs: native,
 	}
 	g.mu.Lock()
 	g.sessions[id] = r
 	g.mu.Unlock()
-	if lp, ok := tr.(voice.LaneProvider); ok && g.cfg.DialUpstream != nil {
-		// Only the identity of the token that was minted for this person has a lane: whoever holds
-		// that token is in the room as that identity, and nobody else is.
-		go g.serveLane(sctx, lp, identity, req, g.cfg.Log.With("session", id))
-	}
 	go func() {
 		defer close(r.done)
-		defer func() { _ = closer.Close() }()
-		seg := &segments{g: g, key: usageKey, req: req}
 		stopTicks := make(chan struct{})
 		ticked := make(chan struct{})
 		go func() {
 			defer close(ticked)
-			seg.tick(sess, stopTicks)
+			if usage != nil {
+				usage.tick(sess, stopTicks)
+			}
 		}()
 		r.err = sess.Run(sctx)
 		close(stopTicks)
 		<-ticked
+		cancel()
+		_ = session.Closer.Close()
 		if r.err != nil {
 			g.cfg.Log.Warn("voice session ended with an error", "session", id, "error", r.err)
 		}
-		seg.flush(sess.Length())
+		if usage != nil {
+			usage.flush(sess.Length())
+		}
 		g.mu.Lock()
 		delete(g.sessions, id)
 		g.mu.Unlock()
 	}()
-	return StartResponse{ID: id, Room: room, LiveKitURL: g.cfg.PublicLiveKitURL, UserToken: token}, nil
+	return sctx
 }
 
 // serveLane bridges the customer's lane to the server for as long as the session lives. A customer

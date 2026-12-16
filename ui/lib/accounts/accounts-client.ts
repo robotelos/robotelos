@@ -188,6 +188,31 @@ export const acceptInvitation = async (token: string): Promise<ApiAccount> =>
     ),
   );
 
+/** The environment and the fleet of the gateway a conversation token is for (the UI server's /robocop/target). */
+export type ConversationTarget = { environment: string; fleetId: string };
+
+export type ConversationToken = { accessToken: string; expiresAt: string; participantId: string; accountId: string };
+
+/**
+ * issueConversationToken asks the Control API for a token for the gateway of one environment of one fleet. Both are always
+ * sent: the gateway accepts only a token whose audience names its own environment and fleet.
+ */
+export async function issueConversationToken(accountId: string, target: ConversationTarget): Promise<ConversationToken> {
+  const issued = unwrap(
+    await client().POST('/api/v1/accounts/{accountId}/conversation-token', {
+      params: { path: { accountId } },
+      body: { environment: target.environment, fleetId: target.fleetId },
+    }),
+  );
+  if (!issued.accessToken || !issued.expiresAt) throw new ControlApiError(502, 'The Control API returned no conversation token.');
+  return {
+    accessToken: issued.accessToken,
+    expiresAt: issued.expiresAt,
+    participantId: issued.participantId ?? '',
+    accountId: issued.accountId ?? accountId,
+  };
+}
+
 /** react-query's retry rule for these reads: a refusal (4xx) is the answer and is not asked again; a failure of the network or the server is, twice. */
 export function retryTransient(failureCount: number, error: unknown): boolean {
   if (error instanceof ControlApiError && error.status >= 400 && error.status < 500) return false;

@@ -19,7 +19,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 
-var key = Key{AccountID: "acc", AgentID: "agent", Environment: "prod", ReleaseDigest: "sha256:1", ServerID: "srv"}
+var key = Key{AccountID: "acc", AgentID: "agent", Environment: "prod", ReleaseDigest: "sha256:1", ServerID: "srv", EffectiveRevision: "sha256:rev"}
 
 type world struct {
 	connections Static
