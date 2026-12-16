@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
 
 // recordFn records the outcome of a send: e.record, or e.recordModelCall for a model call, which
@@ -17,6 +19,13 @@ type recordFn func(ctx context.Context, st *runState, o op, attempt int, result 
 // refused for good (an agent that is not available to the conversation). sendMarked records it as
 // FAILED with e.record and fires no hook.
 type notSent struct{ err error }
+
+// ErrNotSent is what a tool provider wraps into its error to say that the call failed before its request was
+// sent: the input could not be read, no connection was found, or the connection could not be opened. The
+// provider decides by position, never by the kind of the error: an error after the request was sent is not
+// ErrNotSent, because the tool may have run. The engine then settles the call FAILED with a fixed text and
+// never sends it again; any other error of a call is UNKNOWN.
+var ErrNotSent = errors.New("engine: the call was not sent")
 
 func (n *notSent) Error() string { return n.err.Error() }
 func (n *notSent) Unwrap() error { return n.err }
@@ -36,6 +45,12 @@ func (e *Engine) sendMarked(ctx context.Context, st *runState, o op, attempt int
 	result, refused, err := send(callCtx)
 	if ns, ok := errors.AsType[*notSent](err); ok {
 		return e.recordOutcome(ctx, st, o, attempt, nil, ns.err, true, false) // never sent: no refusal by a provider
+	}
+	// Only a tool call may say that it was not sent: its provider decides by position, before its tools/call.
+	// Any other capability that returned ErrNotSent stays on the path below, where an error is UNKNOWN.
+	if o.Capability == steps.ToolKindMCP && errors.Is(err, ErrNotSent) {
+		endSpan("failed", err)
+		return e.settleUnsent(ctx, st, o, steps.StateDispatching, attempt, steps.ReasonNotSent)
 	}
 	refused = refused || (err != nil && errors.Is(err, ErrRefused))
 	switch {

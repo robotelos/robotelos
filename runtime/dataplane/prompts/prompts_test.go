@@ -154,3 +154,17 @@ func TestTheNarratorPromptReportsTheGuessesItStates(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 25 or later", p.Version)
 	}
 }
+
+// A guess a spoken answer did not take (robotelos/robotelos#522, part 3b) is said to be not taken, and the whole question asked again;
+// after the limit the person is asked to type it. The prompt version moved with it.
+func TestTheNarratorPromptTellsAGuessNotTakenByVoice(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"not_heard"`, "guess.spoken_gave_up", "GUESS_SPOKEN_GAVE_UP", "type it", "the whole question again"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 26 {
+		t.Errorf("the narrator prompt version is %q, want 26 or later", p.Version)
+	}
+}

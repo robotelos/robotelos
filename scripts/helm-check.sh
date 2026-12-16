@@ -91,7 +91,9 @@ for want in 'name: ROBOTELOS_WEB_CREDENTIAL_KEY_FILE' 'name: ROBOTELOS_WEB_SECRE
   has "${store}" "${want}" || fail "the development secret store is incomplete: no ${want}"
 done
 pass "the development secret store has its key, directory, environment and volume"
-store="$(helm template robotelos-control "${control}" "${control_args[@]}" --set secretStore.dev=false --set webAPI.nodePortEnabled=false)"
+# The CronJob of the development fleet grants (database.dev) sets ROBOTELOS_ENVIRONMENT for itself; it is not the store's.
+store="$(helm template robotelos-control "${control}" "${control_args[@]}" --set secretStore.dev=false --set webAPI.nodePortEnabled=false |
+  awk '/^---/{f=0} /^kind: CronJob$/{f=1} !f')"
 for not in ROBOTELOS_WEB_CREDENTIAL_KEY_FILE ROBOTELOS_WEB_SECRET_STORE_DIR ROBOTELOS_ENVIRONMENT robotelos-secret-store; do
   has "${store}" "${not}" && fail "secretStore.dev=false still renders ${not}"
 done
@@ -167,6 +169,150 @@ gw_fleet=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f
 gw_args=("${data_args[@]}" --set gateway.enabled=true --set gateway.jwksURL=http://robotelos-controlplane.robotelos-control.svc:8090/.well-known/jwks.json \
   --set gateway.environment=dev --set gateway.fleetID="${gw_fleet}")
 gw="$(helm template robotelos-data "${data}" "${gw_args[@]}")"
+
+# Login and wait steps (issue #425). The arguments of a process are readable by every user of its node, its environment
+# by its own user only. So no init container that creates a login or waits for one carries a password, a psql
+# -v *_password variable or a database URL on its command line: each runs robotelos-migrate (roles or wait) from the
+# migrate image, with the URL and the passwords in its environment, under a hardened security context. Every problem is
+# listed before the check fails.
+login_problems=()
+login_problem() { login_problems+=("$*"); }
+init_container() { # name, rendered -> the lines of that init container
+  awk -v n="        - name: $1" '$0 == n {f=1; print; next} f && (/^        - name: / || /^      [^ ]/) {f=0} f' <<<"$2"
+}
+args_of() { # container lines -> its args, space-separated, in either YAML style
+  awk '/^          args: \[/ {s=$0; sub(/^          args: \[/, "", s); sub(/\]$/, "", s); gsub(/, /, " ", s); print s; done=1; exit}
+    /^          args:$/ {f=1; next}
+    f && /^            - / {s=$0; sub(/^            - /, "", s); a = a (a == "" ? "" : " ") s; next}
+    f {print a; done=1; exit}
+    END {if (f && !done) print a}' <<<"$1"
+}
+check_login_step() { # label, rendered, container, wanted args, wanted environment variables...
+  local label="$1" out="$2" name="$3" want_args="$4" block got e sec; shift 4
+  block="$(init_container "${name}" "${out}")"
+  [ -n "${block}" ] || { login_problem "${label}: no init container ${name}"; return 0; }
+  has "${block}" '^          image: "?ghcr\.io/robotelos/robotelos-migrate:' || login_problem "${label}: ${name} does not run the migrate image"
+  has "${block}" '^          command:' && login_problem "${label}: ${name} sets a command; the migrate image's entrypoint is the binary"
+  has "${block}" 'psql|pg_isready|password=|_password|PASSWORD"|\$\{?[A-Z_]*(URL|PASSWORD)|postgres://' \
+    && login_problem "${label}: ${name} passes a password, a psql password variable or a URL on its command line"
+  got="$(args_of "${block}")"
+  [ "${got}" = "${want_args}" ] || login_problem "${label}: ${name} runs '${got}', not '${want_args}'"
+  has "${block}" '^            - name: ROBOTELOS_DATABASE_URL$' || login_problem "${label}: ${name} has no ROBOTELOS_DATABASE_URL"
+  for e in "$@"; do
+    grep -A1 -E "^            - name: ${e}$" <<<"${block}" | grep -qE 'valueFrom: \{secretKeyRef: ' \
+      || login_problem "${label}: ${name} does not read ${e} from a secret"
+  done
+  sec="$(awk '/^          securityContext:$/{f=1;next} f && /^          [^ ]/{f=0} f' <<<"${block}")"
+  for want in '^            readOnlyRootFilesystem: true$' '^            allowPrivilegeEscalation: false$' '^            capabilities: \{drop: \[ALL\]\}$'; do
+    has "${sec}" "${want}" || login_problem "${label}: ${name} lacks ${want}"
+  done
+  has "${sec}" 'runAsUser: (0|70)$|privileged: true|runAsNonRoot: false' && login_problem "${label}: ${name} runs as root, as the postgres user or privileged"
+  return 0
+}
+pw=ROBOTELOS_ROLE_PASSWORD_
+full_args=("${gw_args[@]}" --set engine.enabled=true --set engine.models.ollamaURL=http://ollama.example:11434 --set releaseStore.dev=true \
+  --set releaseStore.revoker=true --set gateway.releasedAgents.environment=dev --set intake.enabled=true \
+  --set intake.fleetID=0b4f6a2e-1c3d-4e5f-8a9b-0c1d2e3f4a5b)
+check_login_step "control" "${c}" logins \
+  "roles --role svc_web=robotelos_app --role svc_control=robotelos_control --role svc_fleet=robotelos_fleet" \
+  "${pw}SVC_WEB" "${pw}SVC_CONTROL" "${pw}SVC_FLEET"
+check_login_step "release store" "$(helm template robotelos-data "${data}" "${data_args[@]}" --set releaseStore.dev=true -s templates/fleet-agent.yaml)" writer-login \
+  "roles --role robotelos_release_writer_login=robotelos_release_writer" "${pw}ROBOTELOS_RELEASE_WRITER_LOGIN"
+check_login_step "revoker and intake" "$(helm template robotelos-data "${data}" "${full_args[@]}" -s templates/fleet-agent.yaml)" writer-login \
+  "roles --role robotelos_release_writer_login=robotelos_release_writer --role robotelos_fleet_revoker=robotelos_secret_revoker --role robotelos_fleet_intake=robotelos_secret_intake" \
+  "${pw}ROBOTELOS_RELEASE_WRITER_LOGIN" "${pw}ROBOTELOS_FLEET_REVOKER" "${pw}ROBOTELOS_FLEET_INTAKE"
+check_login_step "gateway" "${gw}" logins "roles --role svc_gateway=robotelos_app --role svc_gateway_worker=robotelos_worker" \
+  "${pw}SVC_GATEWAY" "${pw}SVC_GATEWAY_WORKER"
+full_gw="$(helm template robotelos-data "${data}" "${full_args[@]}" -s templates/gateway.yaml)"
+check_login_step "gateway with the engine" "${full_gw}" logins \
+  "roles --role svc_gateway=robotelos_app --role svc_gateway_worker=robotelos_worker --role svc_engine_role=robotelos_engine" \
+  "${pw}SVC_GATEWAY" "${pw}SVC_GATEWAY_WORKER" "${pw}SVC_ENGINE_ROLE"
+check_login_step "released agents" "${full_gw}" wait-for-data-database "wait --wait 5m --column public.serving_releases.allowed_subject"
+check_login_step "engine" "$(helm template robotelos-data "${data}" "${full_args[@]}" -s templates/engine.yaml)" wait-for-login \
+  "wait --wait 5m --member-of robotelos_engine --relation robotelos_engine_runs"
+check_login_step "intake" "$(helm template robotelos-data "${data}" "${full_args[@]}" -s templates/intake.yaml)" wait-for-login \
+  "wait --wait 5m --member-of robotelos_secret_intake --relation fleet_secret_versions"
+all_rendered="${c}
+$(helm template robotelos-data "${data}" "${full_args[@]}")"
+has "${all_rendered}" "(-v [a-z_]*password=)|PASSWORD :'|\\\\getenv [a-z_]*password" && login_problem "a chart still hands a password to psql"
+# The fleet registration and the development fleet grants (issue #634) run robotelos-migrate as well: the owner URL, which
+# carries the most privileged password, is in their environment only. No rendered psql takes a URL as an argument.
+boot_hash=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+cboot="$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=true --set "devFleet.credentialHash=${boot_hash}")"
+check_login_step "control bootstrap" "${cboot}" bootstrap \
+  "fleets --fleet \"name=nonprod,class=nonprod,hash=00,id=\" --fleet \"name=dev,class=nonprod,hash=${boot_hash},id=\""
+grants="$(awk '/^---/{f=0} /^kind: CronJob$/{f=1} f' <<<"${c}")"
+if [ -z "${grants}" ]; then login_problem "database.dev=true renders no CronJob for the development fleet grants"; else
+  has "${grants}" '^  name: robotelos-dev-fleet-grants$' || login_problem "the CronJob is not robotelos-dev-fleet-grants"
+  has "${grants}" 'image: "?ghcr\.io/robotelos/robotelos-migrate:' || login_problem "the development fleet grants do not run the migrate image"
+  has "${grants}" 'psql|command:|postgres://|"\$\{?[A-Z_]*URL' && login_problem "the development fleet grants pass a URL or run psql on their command line"
+  has "${grants}" '^ +args: \[dev-grants\]$' || login_problem "the development fleet grants do not run 'dev-grants'"
+  grep -A1 -E '^ +- name: ROBOTELOS_DATABASE_URL$' <<<"${grants}" | grep -qE 'valueFrom: \{secretKeyRef: \{name: [a-z-]+, key: owner-url\}\}' \
+    || login_problem "the development fleet grants do not read ROBOTELOS_DATABASE_URL from the owner-url secret key"
+  has "${grants}" '[-] \{name: ROBOTELOS_ENVIRONMENT, value: development\}' || login_problem "the development fleet grants do not set ROBOTELOS_ENVIRONMENT=development"
+  for want in 'runAsNonRoot: true$' 'runAsUser: 65532$' 'runAsGroup: 65532$' 'readOnlyRootFilesystem: true$' 'allowPrivilegeEscalation: false$' 'capabilities: \{drop: \[ALL\]\}$'; do
+    has "${grants}" "${want}" || login_problem "the development fleet grants lack ${want}"
+  done
+fi
+helm template x "${control}" "${control_args[@]}" --set database.dev=false --set database.existingSecret=db | grep -q '^kind: CronJob$' \
+  && login_problem "database.dev=false still renders the development fleet grants"
+has "${all_rendered}
+${cboot}" 'psql[^#]*("?\$\{?[A-Z_]*URL|postgres://)' && login_problem "a chart passes a database URL to psql as an argument"
+if [ "${#login_problems[@]}" -gt 0 ]; then
+  printf 'FAIL: %s\n' "${login_problems[@]}" >&2
+  fail "${#login_problems[@]} problems with the login and wait steps"
+fi
+pass "no login or wait step carries a password or a database URL on its command line"
+# The migrate image's USER is nonroot:nonroot, a name the kubelet cannot check against runAsNonRoot: it refuses to start
+# such a container unless a numeric runAsUser is set on the container or its pod. One line per offending container.
+migrate_uid_problems() { # rendered -> kind/name: container
+  awk '
+    function sc(line, who) {
+      if (line ~ /runAsNonRoot: true/) { if (who == "p") pnr = "true"; else cnr = "true" }
+      if (line ~ /runAsNonRoot: false/) { if (who == "p") pnr = "false"; else cnr = "false" }
+      if (line ~ /runAsUser: [0-9]+/) { if (who == "p") pu = 1; else cu = 1 }
+    }
+    function endc() { if (cn != "" && cm) { n++; nm[n] = cn; nr[n] = cnr; nu[n] = cu } cn = ""; cm = 0; cnr = ""; cu = 0; csec = 0 }
+    function enddoc(  i, nonroot) {
+      endc()
+      for (i = 1; i <= n; i++) { nonroot = (nr[i] != "" ? nr[i] : pnr); if (nonroot == "true" && !nu[i] && !pu) print kind "/" obj ": " nm[i] }
+      n = 0; pnr = ""; pu = 0; psec = 0; kind = ""; obj = ""
+    }
+    /^---/ { enddoc(); next }
+    /^kind: / { kind = $2 }
+    /^  name: / && obj == "" { obj = $2 }
+    /^      [^ ]/ { endc(); psec = ($0 ~ /^      securityContext:/); if (psec) sc($0, "p"); next }
+    psec && /^        [^ ]/ { sc($0, "p"); next }
+    /^        - name: / { endc(); cn = $3; next }
+    cn != "" && /^          [^ ]/ {
+      csec = ($0 ~ /^          securityContext:/); if (csec) sc($0, "c")
+      if ($0 ~ /^          image: "?[^ ]*\/robotelos-migrate[:@]/) cm = 1
+      next
+    }
+    cn != "" && csec && /^            [^ ]/ { sc($0, "c"); next }
+    END { enddoc() }' <<<"$1"
+}
+# The checker itself: a migrate container with runAsNonRoot and no numeric user is reported, one with a user (its own or
+# the pod's) is not, and neither is another image.
+uid_pod() { # pod security context lines, container security context lines, image
+  printf '%s\n' '---' 'kind: Deployment' 'metadata:' '  name: x' 'spec:' '  template:' '    spec:' "$1" '      initContainers:' \
+    '        - name: c' "          image: \"$3\"" '          securityContext:' "$2" '      containers:' '        - name: main' '          image: "busybox:1"'
+}
+mig=ghcr.io/robotelos/robotelos-migrate:1.0.0
+[ "$(migrate_uid_problems "$(uid_pod '      automountServiceAccountToken: false' '            runAsNonRoot: true' "${mig}")")" = "Deployment/x: c" ] \
+  || fail "the migrate user check accepts a migrate container with runAsNonRoot and no numeric runAsUser"
+[ "$(migrate_uid_problems "$(uid_pod '      securityContext: {runAsNonRoot: true}' '            readOnlyRootFilesystem: true' "${mig}")")" = "Deployment/x: c" ] \
+  || fail "the migrate user check accepts a pod-level runAsNonRoot without a numeric runAsUser"
+[ -z "$(migrate_uid_problems "$(uid_pod '      automountServiceAccountToken: false' '            runAsNonRoot: true
+            runAsUser: 65532' "${mig}")")" ] || fail "the migrate user check rejects a container with runAsUser"
+[ -z "$(migrate_uid_problems "$(uid_pod '      securityContext:
+        runAsUser: 65532' '            runAsNonRoot: true' "${mig}")")" ] || fail "the migrate user check rejects a pod-level runAsUser"
+[ -z "$(migrate_uid_problems "$(uid_pod '      automountServiceAccountToken: false' '            runAsNonRoot: true' busybox:1)")" ] \
+  || fail "the migrate user check looks at another image"
+uid_problems="$(for r in "${c}" "${d}" "$(helm template robotelos-data "${data}" "${full_args[@]}")"; do migrate_uid_problems "${r}"; done)"
+[ -z "${uid_problems}" ] || fail "containers of the migrate image set runAsNonRoot without a numeric runAsUser, so the kubelet refuses them:
+${uid_problems}"
+pass "every container of the migrate image that must run as non-root names a numeric user"
 for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: ROBOTELOS_DATAPLANE_ROLES, value: gateway' \
   'name: ROBOTELOS_GATEWAY_AGENT, value: "mock"' 'name: ROBOTELOS_GATEWAY_JWT_JWKS_URL' 'name: ROBOTELOS_GATEWAY_JWT_ISSUER, value: robotelos-control' \
   'name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: robotelos-gateway' 'name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: "dev"' "name: ROBOTELOS_GATEWAY_FLEET_ID, value: \"${gw_fleet}\"" 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' \
@@ -283,16 +429,11 @@ done
 has "${agent}" 'ROBOTELOS_FLEET_RELEASE_DIR' && fail "the fleet agent has both a release directory and a data database"
 inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${agent}" | tr '\n' ' ')"
 [ "${inits}" = "create-database migrate writer-login " ] || fail "the fleet agent's init containers are '${inits}', not create-database, migrate, writer-login"
-# The writer-login command, exactly: every development install runs it, so a change for an optional login must leave it alone.
-login_cmd() { grep -E '^          command: \[sh, -c, .*/sql/writer-login\.sql' <<<"$1" || true; }
-want_login="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql']"
-[ "$(login_cmd "${agent}")" = "${want_login}" ] || fail "the writer-login command changed: '$(login_cmd "${agent}")'"
 db="$(helm template robotelos-data "${data}" "${rs_args[@]}" -s templates/conversation-db.yaml)"
 has "${db}" 'secretKeyRef: \{name: my-owner-secret, key: owner-password\}' || fail "the development database ignores devDatabase.ownerSecret"
 for want in 'name: robotelos-conversation-db' \
   "SELECT 'CREATE DATABASE robotelos_data' WHERE NOT EXISTS" '\\gexec' \
-  'CREATE ROLE robotelos_release_writer_login LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_release_writer' \
-  'ALTER ROLE robotelos_release_writer_login LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD'; do
+  'robotelos_release_writer_login=robotelos_release_writer' 'name: ROBOTELOS_ROLE_PASSWORD_ROBOTELOS_RELEASE_WRITER_LOGIN'; do
   has "${rs}" "${want}" || fail "the development release store is incomplete: no ${want}"
 done
 has "${rs}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "the release writer login is a superuser or bypasses row level security"
@@ -308,14 +449,11 @@ for not in robotelos_fleet_revoker ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE rev
   has "${rs}" "${not}" && fail "releaseStore.revoker=false still renders ${not}"
 done
 rv="$(helm template robotelos-data "${data}" "${rs_args[@]}" --set releaseStore.revoker=true)"
-for want in 'CREATE ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_revoker' \
-  'ALTER ROLE robotelos_fleet_revoker LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD' \
+for want in 'robotelos_fleet_revoker=robotelos_secret_revoker' 'name: ROBOTELOS_ROLE_PASSWORD_ROBOTELOS_FLEET_REVOKER' \
   'name: ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE, value: /etc/robotelos/release-db/revoker-url' \
   '\{key: revoker-url, path: revoker-url\}' 'key: revoker-password'; do
   has "${rv}" "${want}" || fail "with releaseStore.revoker the fleet agent has no revoker login: no ${want}"
 done
-want_login_rv="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v revoker_password=\"\$REVOKER_PASSWORD\" -f /sql/revoker-login.sql']"
-[ "$(login_cmd "${rv}")" = "${want_login_rv}" ] || fail "the writer-login command with the revoker changed: '$(login_cmd "${rv}")'"
 has "${rv}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "the revoker login is a superuser or bypasses row level security"
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${rv}" || fail "the revoker login does not render valid Kubernetes"
 if out="$(helm template robotelos-data "${data}" "${data_args[@]}" --set releaseStore.revoker=true 2>&1)"; then fail "releaseStore.revoker renders without releaseStore.dev"; fi
@@ -327,8 +465,13 @@ rv_keys="$( { grep -oE 'name: robotelos-release-db, key: [a-z-]+' <<<"${rv}" | s
   grep -E 'secretName: robotelos-release-db' <<<"${rv}" | grep -oE 'key: [a-z-]+' | sed -E 's/key: //'; } | sort -u)"
 [ -n "${rv_keys}" ] || fail "the revoker render reads no key of robotelos-release-db"
 install_script="${root}/scripts/k8s-install.sh"
+# The script sends each Secret as a manifest on stdin (apply_secret, issue #634): a key is followed by its value in the
+# call of create_release_db_secret, and no value is ever an argument of kubectl.
+grep -qE -- '--from-literal' "${install_script}" && fail "scripts/k8s-install.sh puts a secret value on the kubectl command line (--from-literal)"
+release_secret_fn="$(awk '/^create_release_db_secret\(\) /{f=1} f; f && /^}$/{exit}' "${install_script}")"
+grep -qE '^[[:space:]]+apply_secret ' <<<"${release_secret_fn}" || fail "scripts/k8s-install.sh does not create robotelos-release-db with apply_secret"
 for k in ${rv_keys}; do
-  grep -qE -- "--from-literal=${k}=" "${install_script}" || fail "scripts/k8s-install.sh creates robotelos-release-db without the key ${k}"
+  grep -qE -- "(^|[[:space:]])${k} \"" <<<"${release_secret_fn}" || fail "scripts/k8s-install.sh creates robotelos-release-db without the key ${k}"
 done
 grep -qE -- '--set releaseStore\.revoker=true' "${install_script}" || fail "scripts/k8s-install.sh does not turn releaseStore.revoker on"
 pass "scripts/k8s-install.sh creates every key of robotelos-release-db the fleet agent reads with releaseStore.revoker, and turns it on"
@@ -385,31 +528,10 @@ done
 for not in owner-url owner-password writer-url revoker-url 'postgres://' httpGet; do
   has "${indeploy}" "${not}" && fail "the intake's pod gets ${not}: only intake-url and a tcpSocket probe belong there"
 done
-for want in 'CREATE ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake' \
-  'ALTER ROLE robotelos_fleet_intake LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD' 'GRANT robotelos_secret_intake TO robotelos_fleet_intake' \
-  '^    \\getenv intake_password INTAKE_PASSWORD$' "PASSWORD :'intake_password';" 'key: intake-password'; do
+for want in 'robotelos_fleet_intake=robotelos_secret_intake' 'name: ROBOTELOS_ROLE_PASSWORD_ROBOTELOS_FLEET_INTAKE' 'key: intake-password'; do
   has "${in}" "${want}" || fail "with intake.enabled the fleet agent makes no intake login: no ${want}"
 done
-# An unset or empty INTAKE_PASSWORD (a secretKeyRef to an empty key sets it empty) fails the init container before the role
-# is created or its password changed: psql's \quit would exit 0, so the guard raises an error that ON_ERROR_STOP turns into
-# a non-zero exit. The intake-login.sql lines up to CREATE ROLE, exactly.
-intake_sql_head="$(awk '/^  intake-login\.sql: \|$/{f=1;next} f && /^    SELECT .CREATE ROLE robotelos_fleet_intake /{exit} f' <<<"${in}")"
-want_intake_sql_head='    \getenv intake_password INTAKE_PASSWORD
-    -- An unset or empty INTAKE_PASSWORD fails here, before the role is created or its password changed.
-    \if :{?intake_password}
-    SELECT :'"'"'intake_password'"'"' = '"'"''"'"' AS intake_password_empty \gset
-    \else
-    \set intake_password_empty true
-    \endif
-    \if :intake_password_empty
-    DO $$BEGIN RAISE EXCEPTION '"'"'INTAKE_PASSWORD is unset or empty: the intake login is not created and its password not changed'"'"'; END$$;
-    \endif'
-[ "${intake_sql_head}" = "${want_intake_sql_head}" ] || fail "intake-login.sql does not start with the empty-password guard before CREATE ROLE: '${intake_sql_head}'"
 inagent="$(helm template robotelos-data "${data}" "${in_args[@]}" -s templates/fleet-agent.yaml)"
-# The intake's password reaches psql through its environment (\getenv in the SQL), never as an argument: a process's
-# arguments are readable by every user of its node, its environment by its own user only.
-want_login_in="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -f /sql/intake-login.sql']"
-[ "$(login_cmd "${inagent}")" = "${want_login_in}" ] || fail "with intake.enabled the writer-login command is '$(login_cmd "${inagent}")'"
 has "${in}" 'INTAKE_PASSWORD"|intake_password=' && fail "with intake.enabled the intake's password is a psql argument"
 inits="$(awk '/^      initContainers:/{f=1;next} /^      containers:/{f=0} f && /^        - name: /{print $3}' <<<"${inagent}" | tr '\n' ' ')"
 [ "${inits}" = "create-database migrate writer-login " ] || fail "with intake.enabled the fleet agent's init containers are '${inits}', not create-database, migrate, writer-login"
@@ -428,9 +550,6 @@ has "${in}" '^kind: (ClusterRole|ClusterRoleBinding)$' && fail "with intake.enab
 has "${in}" '(^|[^O])(SUPERUSER|BYPASSRLS)' && fail "with intake.enabled a login is a superuser or bypasses row level security"
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${in}" || fail "the intake does not render valid Kubernetes"
 helm lint "${data}" "${in_args[@]}" >/dev/null || fail "robotelos-data does not lint with intake.enabled"
-inrv="$(helm template robotelos-data "${data}" "${in_args[@]}" --set releaseStore.revoker=true -s templates/fleet-agent.yaml)"
-want_login_inrv="          command: [sh, -c, 'psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v writer_password=\"\$WRITER_PASSWORD\" -f /sql/writer-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -v revoker_password=\"\$REVOKER_PASSWORD\" -f /sql/revoker-login.sql && psql -X -v ON_ERROR_STOP=1 \"\$OWNER_URL\" -f /sql/intake-login.sql']"
-[ "$(login_cmd "${inrv}")" = "${want_login_inrv}" ] || fail "the intake and the revoker together: the writer-login command is '$(login_cmd "${inrv}")'"
 intake_refuses() { # message, helm template arguments...
   local want="$1" out; shift
   if out="$(helm template x "${data}" "$@" 2>&1)"; then fail "the intake renders although: ${want}"; fi
@@ -675,8 +794,8 @@ for want in 'name: ROBOTELOS_GATEWAY_DIAG_ADDR, value: "127\.0\.0\.1:6060"' '^  
 done
 has "${prof}" 'ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE' && fail "profiling opens the gateway's diagnostics beyond loopback"
 gwdeploy="$(helm template robotelos-data "${data}" "${prof_args[@]}" -s templates/gateway.yaml)"
-[ "$(grep -c 'readOnlyRootFilesystem: true' <<<"${gwdeploy}")" = 2 ] || fail "the alloy sidecar's file system is not read-only"
-[ "$(grep -c 'allowPrivilegeEscalation: false' <<<"${gwdeploy}")" = 2 ] || fail "the alloy sidecar may escalate privileges"
+has "$(awk '/^        - name: alloy$/{f=1;print;next} f && /^(      [a-zA-Z]|        - name:|---)/{f=0} f' <<<"${gwdeploy}")" 'readOnlyRootFilesystem: true' || fail "the alloy sidecar's file system is not read-only"
+has "$(awk '/^        - name: alloy$/{f=1;print;next} f && /^(      [a-zA-Z]|        - name:|---)/{f=0} f' <<<"${gwdeploy}")" 'allowPrivilegeEscalation: false' || fail "the alloy sidecar may escalate privileges"
 has "${gwdeploy}" 'name: alloy-data, emptyDir: ' || fail "the alloy sidecar has no emptyDir for its storage"
 kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${prof}" || fail "profiling does not render valid Kubernetes"
 helm lint "${data}" "${prof_args[@]}" >/dev/null || fail "robotelos-data does not lint with profiling"
@@ -763,8 +882,8 @@ done
 has "${engdeploy}" 'containerPort: 8790' || fail "the engine's probes have no port"
 has "${engdeploy}" '^  strategy: \{type: Recreate\}' || fail "the engine is not replaced by Recreate: a rollout would run two engines at once"
 has "${engdeploy}" 'DIAG_ADDR|name: alloy' && fail "without profiling.enabled the engine renders a profiler"
-for want in "VALUES \('svc_engine_role'\)" 'ALTER ROLE svc_engine_role LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD' \
-  'GRANT robotelos_engine TO svc_engine_role' 'key: engine-password' 'name: ROBOTELOS_GATEWAY_AGENT, value: "goal"' \
+for want in 'svc_engine_role=robotelos_engine' 'name: ROBOTELOS_ROLE_PASSWORD_SVC_ENGINE_ROLE' \
+  'key: engine-password' 'name: ROBOTELOS_GATEWAY_AGENT, value: "goal"' \
   'name: ROBOTELOS_MODELS_INTERPRETER, value: "qwen3:8b"'; do
   has "${eng}" "${want}" || fail "the installation with the engine is incomplete: no ${want}"
 done
@@ -952,13 +1071,13 @@ pass "controlPlane.namespace moves the in-cluster address, a given address wins,
 dev_args=("${control_args[@]}" --set devFleet.enabled=true --set "devFleet.credentialHash=${hash}")
 cdev="$(helm template robotelos-control "${control}" "${dev_args[@]}" 2>&1)" || fail "the control chart does not render with devFleet.enabled=true: ${cdev}"
 printf '%s\n' "${cdev}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "the control chart with devFleet.enabled=true renders invalid Kubernetes"
-has "${cdev}" "psql -v fleet_id=\"\" -v fleet_name=\"dev\" -v fleet_class=\"nonprod\" -v fleet_hash=\"${hash}\" -f /bootstrap/fleet.sql" \
+has "${cdev}" "^            - \"name=dev,class=nonprod,hash=${hash},id=\"$" \
   || fail "devFleet.enabled=true does not register the fleet dev of class nonprod with the data chart's hash"
-has "${cdev}" 'psql -v fleet_id="" -v fleet_name="nonprod" -v fleet_class="nonprod" -v fleet_hash="00"' || fail "devFleet.enabled=true drops the fleets that are listed"
+has "${cdev}" '^            - "name=nonprod,class=nonprod,hash=00,id="$' || fail "devFleet.enabled=true drops the fleets that are listed"
 # A fleet id on both sides: the control chart registers the fleet with the id its gateway names (gateway.fleetID).
 cid="$(helm template robotelos-control "${control}" "${dev_args[@]}" --set devFleet.id=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f --set "fleets[0].id=7f3d1a6b-2c4e-4d8f-8b9a-1e2f3a4b5c6d")"
-has "${cid}" 'psql -v fleet_id="6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f" -v fleet_name="dev"' || fail "devFleet.id does not reach the registration of the fleet dev"
-has "${cid}" 'psql -v fleet_id="7f3d1a6b-2c4e-4d8f-8b9a-1e2f3a4b5c6d" -v fleet_name="nonprod"' || fail "fleets[].id does not reach the registration of its fleet"
+has "${cid}" "^            - \"name=dev,class=nonprod,hash=${hash},id=6f1c2b9e-3a1d-4c55-9d0e-1a2b3c4d5e6f\"\$" || fail "devFleet.id does not reach the registration of the fleet dev"
+has "${cid}" '^            - "name=nonprod,class=nonprod,hash=00,id=7f3d1a6b-2c4e-4d8f-8b9a-1e2f3a4b5c6d"$' || fail "fleets[].id does not reach the registration of its fleet"
 helm template x "${control}" "${dev_args[@]}" --set devFleet.id=dev-1 >/dev/null 2>&1 && fail "devFleet.id renders although it is not a UUID"
 helm template x "${control}" "${dev_args[@]}" --set "fleets[0].id=NONPROD" >/dev/null 2>&1 && fail "fleets[].id renders although it is not a UUID"
 pass "fleets[].id and devFleet.id register a fleet with the id its gateway names, and only a lower-case UUID"
@@ -982,7 +1101,34 @@ done
 out="$(helm template robotelos-control "${control}" "${control_args[@]}" --set devFleet.enabled=true 2>&1)" && fail "devFleet.enabled=true renders without a hash"
 has "${out}" 'install the robotelos-data chart first with controlPlane.inCluster=true' || fail "devFleet.enabled=true without a hash fails without naming the data chart: ${out}"
 pass "devFleet.enabled=true refuses a hash that is not 64 lower-case hex, and a missing one with the data chart to install first"
-for not in 'name: robotelos-fleet-ca$' 'fleet_name="dev"'; do
+# Without a fleet (the defaults: fleets [] and devFleet.enabled false) there is nothing to register: robotelos-migrate fleets
+# refuses to run without --fleet (exit 2), so the chart renders no bootstrap container, or the control plane never starts.
+nofleet="$(helm template robotelos-control "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" 2>&1)" \
+  || fail "the control chart does not render without a fleet: ${nofleet}"
+[ -z "$(init_container bootstrap "${nofleet}")" ] || fail "the control chart without a fleet renders the bootstrap container, which exits without --fleet"
+has "${nofleet}" '^ *- fleets$|\[fleets' && fail "the control chart without a fleet still runs robotelos-migrate fleets"
+has "${nofleet}" 'checksum/bootstrap' && fail "the control chart without a fleet still renders the checksum of the fleet list"
+pass "without a fleet the control chart renders no bootstrap container"
+# Each --fleet is name=...,class=...,hash=...,id=...: a missing or empty field, or a comma in one, would register another
+# fleet than the one listed or fail at start, so the chart refuses it at render. An "=" inside a value parses.
+for f in name class credentialHash; do
+  set_args=()
+  for g in name class credentialHash; do [ "${g}" = "${f}" ] || set_args+=(--set-string "fleets[0].${g}=x"); done
+  out="$(helm template x "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" "${set_args[@]}" 2>&1)" \
+    && fail "fleets[0] without ${f} renders"
+  has "${out}" "fleets: fleet 0 has no ${f}" || fail "fleets[0] without ${f} fails without the clear message: ${out}"
+  out="$(helm template x "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" "${set_args[@]}" --set-string "fleets[0].${f}=" 2>&1)" \
+    && fail "fleets[0] with an empty ${f} renders"
+  has "${out}" "fleets: fleet 0 has no ${f}" || fail "fleets[0] with an empty ${f} fails without the clear message: ${out}"
+  out="$(helm template x "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" "${set_args[@]}" --set-string "fleets[0].${f}=a\\,b" 2>&1)" \
+    && fail "fleets[0] with a comma in ${f} renders"
+  has "${out}" "fleets: the ${f} .* of fleet 0 contains a comma" || fail "fleets[0] with a comma in ${f} fails without the clear message: ${out}"
+done
+out="$(helm template x "${control}" --namespace robotelos-control --set "fleetEndpoint.hosts={172.18.0.2}" --set-string "fleets[0].name=a=b" \
+  --set-string fleets[0].class=nonprod --set-string fleets[0].credentialHash=00 2>&1)" || fail "fleets[0] with an = in its name does not render: ${out}"
+has "${out}" '^            - "name=a=b,class=nonprod,hash=00,id="$' || fail "fleets[0] with an = in its name does not reach its --fleet"
+pass "fleets[] refuses a missing or empty name, class or credentialHash and a comma in one; an = inside a value renders"
+for not in 'name: robotelos-fleet-ca$' '"name=dev,'; do
   has "${c}" "${not}" && fail "devFleet.enabled=false still renders ${not}"
 done
 mask_random() { sed -E 's/^( *(ca\.crt|tls\.crt|tls\.key|signing-key|credential-key):).*/\1 RANDOM/'; }

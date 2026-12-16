@@ -3,6 +3,8 @@
 {{- if .Values.database.dev }}
 # Development only: every account gets every fleet of this installation, a minute after it is created.
 # A real installation grants a fleet to the accounts that may use it (the fleet administration of the Control API).
+# robotelos-migrate dev-grants reads the owner's URL from its environment, never from an argument (issue #634), and
+# refuses outside a development environment, which the container sets below.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -21,12 +23,18 @@ spec:
           {{- include "robotelos.pullSecrets" . | nindent 10 }}
           containers:
             - name: grant
-              image: {{ .Values.images.postgres }}
+              image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
               imagePullPolicy: {{ .Values.images.pullPolicy }}
-              command: [sh, -c]
-              args:
-                - psql -X -v ON_ERROR_STOP=1 "$OWNER_URL" -c "INSERT INTO fleet_account_grants (fleet_id, account_id) SELECT f.id, a.id FROM fleets f CROSS JOIN accounts a ON CONFLICT DO NOTHING"
+              args: [dev-grants]
               env:
-                - name: OWNER_URL
+                - name: ROBOTELOS_DATABASE_URL
                   valueFrom: {secretKeyRef: {name: {{ include "robotelos.dbsecret" . }}, key: owner-url}}
+                - {name: ROBOTELOS_ENVIRONMENT, value: development}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                runAsGroup: 65532
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
 {{- end }}

@@ -242,6 +242,9 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s := af.Metadata.Scope; s != "" && s != "team" && s != "personal" {
+		return nil, fmt.Errorf("%s: metadata.scope must be team or personal, got %q", label, s)
+	}
 	parsed := spec
 	return func(ctx context.Context, c platformClients, acct string) (applyResult, error) {
 		var agentID, outcome string
@@ -259,6 +262,17 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 		switch {
 		case err == nil:
 			agentID = existing
+			// The scope is set when the agent is created and no update changes it: a file that states another one is
+			// refused before the first write.
+			if scope := af.Metadata.Scope; scope != "" {
+				held, err := c.Agents.GetAgent(ctx, &controlplanev1.GetAgentRequest{AccountId: acct, AgentId: agentID})
+				if err != nil {
+					return applyResult{}, err
+				}
+				if held.GetScope() != scope {
+					return applyResult{}, otherScope(af.Metadata.Name, held.GetScope(), scope)
+				}
+			}
 			current, err := c.Agents.GetAgentDraft(ctx, &controlplanev1.GetAgentDraftRequest{AccountId: acct, AgentId: agentID})
 			if err != nil {
 				return applyResult{}, err
@@ -306,6 +320,15 @@ func buildApplyAgent(label string, raw []byte) (applier, error) {
 			message: &controlplanev1.CreateAgentResponse{Agent: &controlplanev1.Agent{Id: agentID, Name: af.Metadata.Name}, Draft: draft},
 		}, nil
 	}, nil
+}
+
+// otherScope refuses a file that states another scope than the agent has, and says how to get a copy with it.
+func otherScope(name, held, stated string) error {
+	hint := "robotelos agent duplicate <account-id> " + name
+	if stated == "personal" {
+		hint += " --personal"
+	}
+	return fmt.Errorf("agent %q is %s, the file says %s: the scope of an agent cannot change; `%s` makes a %s copy", name, held, stated, hint, stated)
 }
 
 // resolveServerPins turns the names of MCP servers in a spec into their ids: a server may be given by name or by id.

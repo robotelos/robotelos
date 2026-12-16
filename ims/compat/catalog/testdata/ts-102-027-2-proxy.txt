@@ -1,0 +1,239 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The test purposes for a proxy in ETSI TS 102 027-2 V4.1.1, clauses 5.3.3, 5.4.3 and 5.5.5.
+# Columns, separated by a tab: purpose, clause, status line as printed, decision.
+SIP_CC_PR_MP_RQ_V_001	5.3.3.1.1.1	PICS: A.79/4.14 Status/Sending	excluded
+SIP_CC_PR_MP_RQ_V_002	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_003	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_004	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_005	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_006	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_007	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_008	5.3.3.1.1.1	PICS: A.79/4.22 Status/Sending	excluded
+SIP_CC_PR_MP_RQ_V_009	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_010	5.3.3.1.1.1	Void	void
+SIP_CC_PR_MP_RQ_V_011	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_012	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_013	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_014	5.3.3.1.1.1	Recommended	recommended
+SIP_CC_PR_MP_RQ_V_015	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_016	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_017	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_018	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_019	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_020	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_021	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_022	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_023	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_024	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_025	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_026	5.3.3.1.1.1	Recommended	recommended
+SIP_CC_PR_MP_RQ_V_027	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_028	5.3.3.1.1.1	Void	void
+SIP_CC_PR_MP_RQ_V_029	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_030	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_031	5.3.3.1.1.1	PICS: A.82/4.12 Status/Sending	excluded
+SIP_CC_PR_MP_RQ_V_032	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_033	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_034	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_035	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_036	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_037	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_038	5.3.3.1.1.1	PICS: A.82/4.19 Status/Sending	excluded
+SIP_CC_PR_MP_RQ_V_039	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_040	5.3.3.1.1.1	PICS: A.82/4.14 Status/Sending	excluded
+SIP_CC_PR_MP_RQ_V_041	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_042	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_043	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_044	5.3.3.1.1.1	Recommended	recommended
+SIP_CC_PR_MP_RQ_V_045	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_046	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_047	5.3.3.1.1.1	Recommended	recommended
+SIP_CC_PR_MP_RQ_V_048	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_049	5.3.3.1.1.1	PICS: A.81/4.14 Status/Sending	excluded
+SIP_CC_PR_MP_RQ_V_050	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_051	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_052	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_053	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_054	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_055	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_056	5.3.3.1.1.1	PICS: A.81/4.22 Status/Sending	excluded
+SIP_CC_PR_MP_RQ_V_057	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_058	5.3.3.1.1.1	PICS: A.81/4.17 Status/Sending	excluded
+SIP_CC_PR_MP_RQ_V_059	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_060	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_061	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_062	5.3.3.1.1.1	Recommended	recommended
+SIP_CC_PR_MP_RQ_V_063	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_064	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_065	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_066	5.3.3.1.1.1	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_V_067	5.3.3.1.1.1	PICS: A.77/1.4	excluded
+SIP_CC_PR_MP_RQ_I_001	5.3.3.1.1.2	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_I_002	5.3.3.1.1.2	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_I_003	5.3.3.1.1.2	Mandatory	mandatory
+SIP_CC_PR_MP_RQ_I_004	5.3.3.1.1.2	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_001	5.3.3.1.2.1	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_002	5.3.3.1.2.1	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_003	5.3.3.1.2.1	Void	void
+SIP_CC_PR_MP_RS_V_004	5.3.3.1.2.1	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_005	5.3.3.1.2.1	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_006	5.3.3.1.2.1	PICS: A.77/1.1 OR A.77/2.1 OR A.77/3.1 OR A.77/4.1	mandatory
+SIP_CC_PR_MP_RS_V_007	5.3.3.1.2.1	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_008	5.3.3.1.2.1	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_009	5.3.3.1.2.1	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_010	5.3.3.1.2.1	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_011	5.3.3.1.2.1	Mandatory	mandatory
+SIP_CC_PR_MP_RS_V_012	5.3.3.1.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_MP_RS_V_013	5.3.3.1.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_MP_RS_V_014	5.3.3.1.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_MP_RS_V_015	5.3.3.1.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_MP_RS_V_016	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_MP_RS_V_017	5.3.3.1.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_MP_RS_V_018	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_019	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_020	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_021	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_022	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_023	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_024	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_025	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_026	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_027	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_028	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_029	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_030	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_031	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_032	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_033	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_034	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_035	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_036	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_037	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_038	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_039	5.3.3.1.2.1	Recommended AND PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_040	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_041	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4ork	excluded
+SIP_CC_PR_MP_RS_V_042	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_043	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_044	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_045	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_046	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_047	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_048	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_049	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_050	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_051	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_052	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_MP_RS_V_053	5.3.3.1.2.1	PICS: A.77/1.2 AND A.77/1.4	excluded
+SIP_CC_PR_TR_CL_V_001	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_002	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_003	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_004	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_005	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_006	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_007	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_008	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_009	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_010	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_011	5.3.3.2.1.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_V_012	5.3.3.2.1.1	PICS: A.92/1	mandatory
+SIP_CC_PR_TR_CL_V_013	5.3.3.2.1.1	PICS: A.92/1	mandatory
+SIP_CC_PR_TR_CL_V_014	5.3.3.2.1.1	PICS: A.92/1	mandatory
+SIP_CC_PR_TR_CL_TI_001	5.3.3.2.1.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_TI_002	5.3.3.2.1.2	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_TI_003	5.3.3.2.1.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_TI_004	5.3.3.2.1.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_TI_005	5.3.3.2.1.2	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_TI_006	5.3.3.2.1.2	Void	void
+SIP_CC_PR_TR_CL_TI_007	5.3.3.2.1.2	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_TI_008	5.3.3.2.1.2	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_TI_009	5.3.3.2.1.2	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_TI_010	5.3.3.2.1.2	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_CL_TI_011	5.3.3.2.1.2	Void	void
+SIP_CC_PR_TR_CL_TI_012	5.3.3.2.1.2	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_CL_TI_013	5.3.3.2.1.2	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_CL_TI_014	5.3.3.2.1.2	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_CL_TI_015	5.3.3.2.1.2	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_CL_TI_016	5.3.3.2.1.2	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_CL_TI_017	5.3.3.2.1.2	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_CL_TI_018	5.3.3.2.1.2	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_CL_TI_019	5.3.3.2.1.2	PICS: A.77/3.2 AND A.99/9	excluded
+SIP_CC_PR_TR_SE_V_001	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_002	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_003	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_004	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_005	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_006	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_007	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_008	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_009	5.3.3.2.2.1	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_010	5.3.3.2.2.1	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_011	5.3.3.2.2.1	Recommended AND PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_012	5.3.3.2.2.1	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_SE_V_013	5.3.3.2.2.1	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_SE_V_014	5.3.3.2.2.1	PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_SE_V_015	5.3.3.2.2.1	Recommended AND PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_SE_V_016	5.3.3.2.2.1	Recommended AND PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_SE_V_017	5.3.3.2.2.1	Recommended AND PICS: A.77/3.2	excluded
+SIP_CC_PR_TR_SE_V_018	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_019	5.3.3.2.2.1	PICS: A.77/1.2 AND A.79/4.24 Status/Sending	excluded
+SIP_CC_PR_TR_SE_V_020	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_021	5.3.3.2.2.1	PICS: A.77/1.2 AND A.79/4.24 Status/Sending	excluded
+SIP_CC_PR_TR_SE_V_022	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_023	5.3.3.2.2.1	PICS: A.77/1.2 AND A.79/4.24 Status/Sending	excluded
+SIP_CC_PR_TR_SE_V_024	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_025	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_026	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_027	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_028	5.3.3.2.2.1	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_V_029	5.3.3.2.2.1	PICS: A.77/1.2 AND A.79/4.18 Status/Sending	excluded
+SIP_CC_PR_TR_SE_TI_001	5.3.3.2.2.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_TI_002	5.3.3.2.2.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_TI_003	5.3.3.2.2.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_TI_004	5.3.3.2.2.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_TI_005	5.3.3.2.2.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_TI_006	5.3.3.2.2.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_TI_007	5.3.3.2.2.2	Mandator PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_TI_008	5.3.3.2.2.2	PICS: A.77/1.2	excluded
+SIP_CC_PR_TR_SE_TI_009	5.3.3.2.2.2	PICS: A.77/3.2	excluded
+SIP_QC_PR_V_001	5.4.3.1	Mandatory	mandatory
+SIP_QC_PR_V_002	5.4.3.1	Mandatory	mandatory
+SIP_QC_PR_V_003	5.4.3.1	Mandatory	mandatory
+SIP_QC_PR_V_004	5.4.3.1	Mandatory	mandatory
+SIP_QC_PR_V_005	5.4.3.1	Mandatory	mandatory
+SIP_QC_PR_V_006	5.4.3.1	Recommended	recommended
+SIP_QC_PR_V_007	5.4.3.1	Recommended	recommended
+SIP_QC_PR_V_008	5.4.3.1	Recommended	recommended
+SIP_QC_PR_V_009	5.4.3.1	PICS: A.77/1.4	excluded
+SIP_QC_PR_V_010	5.4.3.1	PICS: A.77/1.4	excluded
+SIP_QC_PR_V_011	5.4.3.1	PICS: A.105/1	mandatory
+SIP_QC_PR_V_012	5.4.3.1	PICS: A.105/1	mandatory
+SIP_QC_PR_V_013	5.4.3.1	PICS: A.105/1	mandatory
+SIP_MG_PR_V_001	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_002	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_003	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_004	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_005	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_006	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_007	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_008	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_009	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_010	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_011	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_012	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_013	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_014	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_015	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_V_016	5.5.5.1	Mandatory	mandatory
+SIP_MG_PR_I_001	5.5.5.2	Mandatory	mandatory
+SIP_MG_PR_I_002	5.5.5.2	Mandatory	mandatory
+SIP_MG_PR_I_003	5.5.5.2	Mandatory	mandatory
+SIP_MG_PR_I_004	5.5.5.2	Mandatory	mandatory
+SIP_MG_PR_I_005	5.5.5.2	Recommended	recommended
+SIP_MG_PR_I_006	5.5.5.2	Mandatory	mandatory
+SIP_MG_PR_I_007	5.5.5.2	Recommended	recommended
+SIP_MG_PR_I_008	5.5.5.2	Recommended	recommended
+SIP_MG_PR_I_009	5.5.5.2	Recommended	recommended
+SIP_MG_PR_I_010	5.5.5.2	Recommended	recommended

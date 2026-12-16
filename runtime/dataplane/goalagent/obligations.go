@@ -162,7 +162,11 @@ func notTaken(err error) bool {
 // answered, and the engine goes on with its step. Of one that is not, what was given is kept on the question, which stays open, and
 // the person is asked again for what is still missing. It reports whether any answer was recorded that the engine can take,
 // whether one was recorded that it will refuse (and ask again), and the facts the narrator may speak from.
-func (a *Agent) answerObligations(ctx context.Context, account string, last protocol.Event, obligations []engine.Obligation, values map[string]interaction.Value, changes map[string]string) (recorded, refused bool, facts []narrator.Fact, confirm map[string]string, err error) {
+//
+// guesses judges the guesses of a spoken answer (nil for a typed one): a guess it does not take is left out of the answer and asked
+// again (marked not_heard); a correction of a kept value it does not take holds back the whole answer of that question, as a refused
+// correction does.
+func (a *Agent) answerObligations(ctx context.Context, account string, last protocol.Event, obligations []engine.Obligation, values map[string]interaction.Value, changes map[string]string, guesses *spokenGuesses) (recorded, refused bool, facts []narrator.Fact, confirm map[string]string, err error) {
 	refs := newGuessRefs(partialRefPrefix)
 	defer func() { confirm = refs.keys }()
 	sort.Slice(obligations, func(i, j int) bool { return obligations[i].ID < obligations[j].ID })
@@ -197,6 +201,33 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 			if raw, ok := given(v, dateFormat(o, field)); ok {
 				replace[field] = raw
 			}
+		}
+		unheard, err := guesses.judge(ctx, o, mergedValues(answer, replace), at)
+		if err != nil {
+			return recorded, refused, facts, confirm, err
+		}
+		heldCorrection := false
+		for field := range unheard {
+			if _, ok := answer[field]; ok {
+				delete(answer, field)
+				complete = false
+			}
+			if _, ok := replace[field]; ok {
+				delete(replace, field)
+				heldCorrection = true
+				notReplaced = append(notReplaced, refusedOf{o: o, field: field, description: keptDescription(o, field), notHeard: true})
+			}
+		}
+		if heldCorrection {
+			// As a refused correction: nothing of the question is taken, and it is asked again with what it keeps.
+			for _, ask := range o.Asks {
+				entry := askEntry(ask)
+				entry["field"] = key(o, ask)
+				stillAsked = append(stillAsked, entry)
+				refs.mark(entry, confirmKey(o, ask))
+			}
+			keptBy = appendKept(keptBy, keptOf{o, o.Kept()})
+			continue
 		}
 		whole := answersWhole(o, answer, complete, at)
 		version := o.Version
@@ -301,6 +332,9 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 			}
 			entry := askEntry(ask)
 			entry["field"] = key(o, ask)
+			if unheard[ask.Field] {
+				entry["not_heard"] = true
+			}
 			stillAsked = append(stillAsked, entry)
 			refs.mark(entry, confirmKey(o, ask))
 			asking = true
@@ -390,11 +424,31 @@ func splitCorrections(values map[string]interaction.Value, obligations []engine.
 	return answers, corrections
 }
 
-// refusedOf is a correction of a kept value that was not taken, with why.
+// refusedOf is a correction of a kept value that was not taken, with why: the faults, or that it took a guess the person was not shown
+// to have heard asked (notHeard).
 type refusedOf struct {
 	o                  engine.Obligation
 	field, description string
 	faults             []engine.FieldFault
+	notHeard           bool
+}
+
+// mergedValues are the answer and the corrections of one question, by field.
+func mergedValues(answer, replace map[string]json.RawMessage) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(answer))
+	maps.Copy(out, answer)
+	maps.Copy(out, replace)
+	return out
+}
+
+// keptDescription is what a kept field of the question means, or "".
+func keptDescription(o engine.Obligation, field string) string {
+	for _, k := range o.Kept() {
+		if k.Field == field {
+			return k.Description
+		}
+	}
+	return ""
 }
 
 // appendRefused adds the refused corrections of a question, one per field.
@@ -415,7 +469,7 @@ func appendRefused(all []refusedOf, o engine.Obligation, faults []engine.FieldFa
 				description = k.Description
 			}
 		}
-		all = append(all, refusedOf{o, field, description, byField[field]})
+		all = append(all, refusedOf{o: o, field: field, description: description, faults: byField[field]})
 	}
 	return all
 }
@@ -437,7 +491,11 @@ func refusedEntries(of []refusedOf) []map[string]any {
 				break
 			}
 		}
-		out = append(out, map[string]any{"field": key(named[i], named[i].Asks[0]), "description": r.description, "constraint": constraint})
+		entry := map[string]any{"field": key(named[i], named[i].Asks[0]), "description": r.description, "constraint": constraint}
+		if r.notHeard {
+			entry["not_heard"] = true
+		}
+		out = append(out, entry)
 	}
 	return out
 }

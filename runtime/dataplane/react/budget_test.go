@@ -59,6 +59,7 @@ func TestAFinalStepThatAnswersIsEmittedAndCompletes(t *testing.T) {
 func settledFinalCall(i int, callID, name string) steps.Invoke {
 	input, _ := json.Marshal(steps.ToolInput{
 		Tool: steps.ToolPin{Name: name}, Arguments: json.RawMessage(`{"a":2,"b":3}`), CallID: callID,
+		AgentID: spec.AgentID, ReleaseDigest: spec.ReleaseDigest,
 	})
 	return steps.Invoke{
 		Key: steps.ToolKey(3, i), Tool: steps.ToolKindMCP, Input: input,

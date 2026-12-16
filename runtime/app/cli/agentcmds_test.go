@@ -35,6 +35,8 @@ type fakeAgents struct {
 	// listErr, when set, is what ListAgents returns; listNone makes it return no agent.
 	listErr  error
 	listNone bool
+	// storedScope is the scope GetAgent answers with; empty means the one of storedAgentOf.
+	storedScope string
 	// others are further agents ListAgents returns after "support" (the sub-agents of the name tests).
 	others []*controlplanev1.Agent
 }
@@ -79,7 +81,13 @@ func (f *fakeAgents) ListAgents(_ context.Context, r *controlplanev1.ListAgentsR
 
 func (f *fakeAgents) GetAgent(_ context.Context, r *controlplanev1.GetAgentRequest) (*controlplanev1.Agent, error) {
 	f.record("GetAgent:" + r.GetAccountId() + "/" + r.GetAgentId())
-	return storedAgentOf(r.GetAgentId()), nil
+	agent := storedAgentOf(r.GetAgentId())
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.storedScope != "" {
+		agent.Scope = f.storedScope
+	}
+	return agent, nil
 }
 
 func (f *fakeAgents) GetAgentDraft(_ context.Context, r *controlplanev1.GetAgentDraftRequest) (*controlplanev1.AgentDraft, error) {
@@ -512,5 +520,102 @@ func TestAgentUpdateHasNoNameOption(t *testing.T) {
 	}
 	if e.agents.update != nil {
 		t.Fatalf("an update was sent: %+v", e.agents.update)
+	}
+}
+
+// The scope of an agent is set when it is created and never changes: a file that states another one is refused
+// before anything is written.
+func TestApplyAgentRefusesAnotherScopeAndWritesNothing(t *testing.T) {
+	const head = "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\n  category: ops\n"
+	const spec = "spec:\n  model: 00000000-0000-0000-0000-0000000000f1\n"
+	manifest := func(description, scope string) string {
+		if scope != "" {
+			scope = "  scope: " + scope + "\n"
+		}
+		return head + "  description: " + description + "\n" + scope + spec
+	}
+	for name, c := range map[string]struct {
+		stored, file, description string
+		wantErr                   []string
+		wantNoErrText             string
+	}{
+		"team stored, personal in the file": {
+			stored: "team", file: "personal", description: "first line",
+			wantErr: []string{`agent "support"`, "is team", "says personal", "the scope of an agent cannot change", "robotelos agent duplicate <account-id> support --personal"},
+		},
+		"personal stored, team in the file": {
+			stored: "personal", file: "team", description: "first line",
+			wantErr:       []string{`agent "support"`, "is personal", "says team", "the scope of an agent cannot change", "robotelos agent duplicate <account-id> support"},
+			wantNoErrText: "--personal",
+		},
+		"a new description with another scope": {
+			stored: "team", file: "personal", description: "second line",
+			wantErr: []string{"the scope of an agent cannot change"},
+		},
+		"the same team scope":                   {stored: "team", file: "team", description: "first line"},
+		"the same personal scope":               {stored: "personal", file: "personal", description: "first line"},
+		"no scope for a team agent":             {stored: "team", description: "first line"},
+		"no scope for a personal agent":         {stored: "personal", description: "first line"},
+		"the same scope with a new description": {stored: "personal", file: "personal", description: "second line"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newCLIEnv(t)
+			e.agents.storedScope = c.stored
+			_, _, err := e.run("apply", "-f", writeFile(t, "agent.yaml", manifest(c.description, c.file)), "--account", "a1")
+			calls := strings.Join(e.agents.snapshot(), ",")
+			if len(c.wantErr) == 0 {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if e.agents.draft == nil {
+					t.Fatalf("the draft was not sent: %s", calls)
+				}
+				if changed := c.description != "first line"; changed != (e.agents.update != nil) {
+					t.Errorf("record update sent = %v, want %v: %s", e.agents.update != nil, changed, calls)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("the file was applied: %s", calls)
+			}
+			for _, want := range c.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %q, want it to contain %q", err, want)
+				}
+			}
+			if c.wantNoErrText != "" && strings.Contains(err.Error(), c.wantNoErrText) {
+				t.Errorf("error = %q, want it without %q", err, c.wantNoErrText)
+			}
+			if e.agents.draft != nil || e.agents.update != nil {
+				t.Errorf("a refused file wrote something: %s", calls)
+			}
+		})
+	}
+}
+
+func TestApplyAgentCreatesWithTheScopeOfTheFileAndRefusesAnyOtherValue(t *testing.T) {
+	manifest := func(scope string) string {
+		return "apiVersion: robotelos.io/v1\nkind: Agent\nmetadata:\n  name: support\n  scope: " + scope + "\nspec:\n  model: 00000000-0000-0000-0000-0000000000f1\n"
+	}
+	e := newCLIEnv(t)
+	e.agents.listNone = true
+	if _, stderr, err := e.run("apply", "-f", writeFile(t, "new.yaml", manifest("personal")), "--account", "a1"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if got := e.agents.created.GetScope(); got != "personal" {
+		t.Errorf("CreateAgent scope = %q, want personal", got)
+	}
+	for _, bad := range []string{"everyone", "Personal"} {
+		for _, absent := range []bool{true, false} {
+			e.agents.reset()
+			e.agents.listNone = absent
+			_, _, err := e.run("apply", "-f", writeFile(t, "bad.yaml", manifest(bad)), "--account", "a1")
+			if err == nil || !strings.Contains(err.Error(), "metadata.scope must be team or personal") {
+				t.Errorf("scope %q = %v, want a refusal naming the two values", bad, err)
+			}
+			if got := e.agents.snapshot(); len(got) != 0 {
+				t.Errorf("scope %q reached the API: %v", bad, got)
+			}
+		}
 	}
 }

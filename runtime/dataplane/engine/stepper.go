@@ -70,6 +70,9 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 		if o.Capability == steps.CapModelStep {
 			return false, e.dispatchStep(ctx, st, o, agent)
 		}
+		if o.Capability == steps.ToolKindMCP {
+			return e.sendTool(ctx, st, o)
+		}
 		return false, e.dispatch(ctx, st, o)
 	case steps.Model:
 		in, err := json.Marshal(stepInput{Step: req.Step, Final: req.Final, ReleaseDigest: spec.ReleaseDigest, After: settledBefore(st)})
@@ -94,6 +97,33 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 	default:
 		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
 	}
+}
+
+// sendTool is the only place a ReAct tool call is sent. Right before the mark it checks the stored Operation
+// again, so a call that was decided before a restart is checked as if it were new: the stored send flags, then the
+// release it was decided under, read uncached. A call either check refuses is settled FAILED with a fixed text and
+// the run goes on. An error of the release checker sends nothing and writes nothing: the pass fails, and the run
+// is woken again after the engine's retry delay.
+func (e *Engine) sendTool(ctx context.Context, st *runState, o op) (bool, error) {
+	in, err := steps.DecodeToolInput(o.Input)
+	if err != nil {
+		// The provider could not read it either: nothing can be checked, so nothing is sent.
+		return true, e.settleUnsent(ctx, st, o, steps.StateAuthorized, o.Attempt, steps.ReasonNotSent)
+	}
+	if reason := in.MaySend(); reason != "" {
+		return true, e.settleUnsent(ctx, st, o, steps.StateAuthorized, o.Attempt, reason)
+	}
+	if e.cfg.Releases == nil {
+		return true, e.settleUnsent(ctx, st, o, steps.StateAuthorized, o.Attempt, steps.ReasonReleaseInactive)
+	}
+	active, err := e.cfg.Releases.ReleaseActive(ctx, st.Account, in.AgentID, e.cfg.Environment, in.ReleaseDigest)
+	if err != nil {
+		return false, fmt.Errorf("engine: ask whether the release of %s is active: %w", st.ID, err)
+	}
+	if !active {
+		return true, e.settleUnsent(ctx, st, o, steps.StateAuthorized, o.Attempt, steps.ReasonReleaseInactive)
+	}
+	return false, e.dispatch(ctx, st, o)
 }
 
 // stepInput is the frozen input of a model step: what it follows, by digest.
