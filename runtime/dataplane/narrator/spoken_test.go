@@ -67,3 +67,14 @@ func TestARequiredAssertTheFactsCannotSupportIsRejectedWithoutAskingTheModel(t *
 		t.Fatalf("Compose = %v after %d calls, want ErrRejected before any call", err, m.calls)
 	}
 }
+
+// A spoken answer that took no guess after its question was asked as often as allowed (robotelos/robotelos#522, part 3b) is told with
+// its own fact and assert, and has no fixed sentence.
+func TestTheSpokenGuessGaveUpFactOffersItsOwnAssert(t *testing.T) {
+	if got := AllowedAsserts([]Fact{{ID: "v2", Kind: KindGuessSpokenGaveUp}}); !slices.Equal(got, []string{AssertGuessSpokenGaveUp}) {
+		t.Errorf("a spoken guess given up on offers %v, want only %s", got, AssertGuessSpokenGaveUp)
+	}
+	if text, ok := Fallback(Fact{ID: "v2", Kind: KindGuessSpokenGaveUp}); ok {
+		t.Errorf("a spoken guess given up on has a fixed sentence: %q", text)
+	}
+}
