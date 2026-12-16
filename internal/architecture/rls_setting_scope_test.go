@@ -4,6 +4,7 @@
 package architecture
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -69,7 +70,7 @@ func rlsSettingViolations(src string) []string {
 func sqlCallArgs(s string) ([]string, bool) {
 	var args []string
 	depth, start, quoted := 0, 0, false
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		c := s[i]
 		switch {
 		case quoted:
@@ -114,12 +115,12 @@ func TestRLSSettingsAreTransactionLocal(t *testing.T) {
 		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
-			return err
+			return fmt.Errorf("relative path of %s: %w", path, err)
 		}
 		rel = filepath.ToSlash(rel)
 		raw, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			return fmt.Errorf("read %s: %w", rel, err)
 		}
 		src := string(raw)
 		if generatedComment.MatchString(src) || rlsSettingAllowlist[rel] {
