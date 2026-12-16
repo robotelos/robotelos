@@ -308,6 +308,32 @@ func TestTheDrainEndsAfterTheConfiguredTime(t *testing.T) {
 	}
 }
 
+// The stop also closes the connection of a client that sent only half a health request.
+func TestTheStopClosesAStalledHealthConnection(t *testing.T) {
+	p := start(t, "0s", nil)
+	p.untilReadyz(http.StatusOK)
+	stalled, err := net.Dial("tcp4", p.health) //nolint:noctx // a local connection
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stalled.Close() }()
+	if _, err := io.WriteString(stalled, "GET /healthz HTTP/1.1\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	p.untilReadyz(http.StatusOK) // the server takes connections in order, so it has the stalled one now
+	p.stop()
+	if status := p.wait(); status != 0 {
+		t.Errorf("status %d, want 0", status)
+	}
+	if err := stalled.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var timeout net.Error
+	if _, err := stalled.Read(make([]byte, 1)); err == nil || errors.As(err, &timeout) && timeout.Timeout() {
+		t.Errorf("the stalled connection is still open after the end: %v", err)
+	}
+}
+
 func TestInvalidSettingsEndWith2AndOpenNoSocket(t *testing.T) {
 	log, opened := &logBuffer{}, 0
 	status := run(t.Context(), environment{
