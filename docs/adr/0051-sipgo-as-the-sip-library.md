@@ -8,6 +8,10 @@
 - **Drivers:** robotelos/robotelos#531, [Epic #449](https://github.com/robotelos/robotelos/issues/449).
 - **Evidence:** the [signaling study](../architecture/ims-signaling-reuse-study.md), the [signaling spike run 49565686265](https://github.com/robotelos/robotelos/actions/runs/49565686265), and a dependency check in a throwaway checkout on 2026-12-15 (see "Evidence").
 
+## Compatibility amendment — 2026-12-16
+
+SIPGo remains selected for the initial stateless ISC proxy. The independent wire oracle uses SIPp and independently authored raw SIP fixtures rather than the same SIPGo parser. B2BUA/conference tests apply only to a declared role; see [IMS AS compatibility kit](../architecture/design-ims-as-compatibility-kit.md) (#620/#621). No mandatory LiveKit or TITAN.
+
 ## Context
 
 Robotelos needs to speak SIP to take part in calls on an operator's IMS network (the phone core of a mobile or fixed operator). SIP has many rules for repeated messages, timers and messages that cross on the way. A library should own these rules. Robotelos should own the call identity, the permissions and the assistant's participation.
