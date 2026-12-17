@@ -3,13 +3,17 @@
 
 """What the IMS lab accepts as proof that a call passed the Application Server, or did not.
 
-It needs neither Docker nor PyHSS, so its tests run anywhere. The lab mounts it into the PyHSS container. The long
-name keeps it apart from the modules of PyHSS.
+It needs neither Docker nor PyHSS, so its tests run anywhere. The lab mounts it into the container "runner", next to the
+Diameter codec of PyHSS. The long name keeps it apart from the modules of PyHSS.
+
+As a program it creates the directory of a run and prints it: robotelos_ims_lab_proof.py <results> <name>
 """
 
+from pathlib import Path
 import re
 import socket
 import struct
+import sys
 from typing import NamedTuple
 
 
@@ -18,6 +22,42 @@ COUNTER = "robotelos_ims_as_messages_total"
 # The product counts an answer without a direction. It can also be a late repeat of an earlier answer.
 ANSWER = ("forwarded_response", "unknown")
 LATE_ANSWER = ("dropped_via", "unknown")
+
+
+def new_run(results, name):
+    """Creates the directory of one run. An existing one is refused: an old file must not pass as evidence of a new run."""
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) is None:
+        raise RuntimeError(f"{name!r} cannot be the name of a run: use letters, digits, dot, underscore and hyphen")
+    run = Path(results) / name
+    try:
+        run.mkdir()
+    except FileExistsError:
+        raise RuntimeError(f"{run} exists already: every run needs a directory of its own") from None
+    return run
+
+
+class TraceFiles(NamedTuple):
+    errors: Path
+    messages: Path
+
+
+def trace_files(run, phone):
+    """Names the two traces that one SIPp process writes."""
+    files = TraceFiles(run / f"{phone}-errors.log", run / f"{phone}-messages.log")
+    for file in files:
+        if file.exists():
+            raise RuntimeError(f"{file} exists already: it belongs to another call")
+    return files
+
+
+def check_fresh(subscribers):
+    """Refuses a lab that a proof has used. subscribers is the answer of PyHSS to /ims_subscriber/list."""
+    if not isinstance(subscribers, list):
+        raise RuntimeError(f"PyHSS did not list its subscribers: {subscribers!r}")
+    if subscribers:
+        raise RuntimeError(
+            f"this lab has {len(subscribers)} subscribers already, and a proof needs a fresh one. Reset it with "
+            "'docker compose -f deploy/ims-lab/compose.yaml down --volumes' (and the same -p), then start it again")
 
 
 def as_address(uri):
@@ -39,6 +79,15 @@ def as_settings(uri, lab_ip, scscf_ip, domain, host=None):
         "ROBOTELOS_IMS_AS_HEALTH_LISTEN": HEALTH_ADDRESS,
         "ROBOTELOS_IMS_AS_DRAIN": "0s",
     }
+
+
+def describe_counters(before, after):
+    """Returns one line for each counter. after is None when the server did not answer any more."""
+    if after is None:
+        return "The counters after the call could not be read.\n" + "".join(
+            f"{' '.join(key)}: {before[key]} -> ?\n" for key in sorted(before))
+    lines = [f"{' '.join(key)}: {before.get(key, 0)} -> {after.get(key, 0)}\n" for key in sorted(before | after)]
+    return "".join(lines) or "The server counted nothing.\n"
 
 
 def parse_counters(text):
@@ -150,6 +199,7 @@ def check_callee(trace, token, hosts, port, through):
 
 class Datagram(NamedTuple):
     source: str
+    destination: str
     cut: bool  # the first fragment of a longer datagram
     text: str
 
@@ -162,17 +212,23 @@ def read_udp(packet, port):
     fragment = struct.unpack_from("!H", packet, 6)[0]
     if fragment & 0x1FFF or len(packet) < start + 8 or struct.unpack_from("!H", packet, start + 2)[0] != port:
         return None
-    return Datagram(".".join(map(str, packet[12:16])), bool(fragment & 0x2000),
+    return Datagram(".".join(map(str, packet[12:16])), ".".join(map(str, packet[16:20])), bool(fragment & 0x2000),
                     packet[start + 8:].decode("utf-8", errors="replace"))
 
 
-def check_captured(datagrams, token, source):
-    """The core sent the INVITE of this call to the server."""
-    invites = [d for d in datagrams if d.source == source and d.text.startswith("INVITE ")]
+def datagram_text(datagram):
+    cut = " (first fragment)" if datagram.cut else ""
+    return f"{datagram.source} -> {datagram.destination}{cut}\n{datagram.text}\n"
+
+
+def check_captured(datagrams, token, source, destination):
+    """The core (source) sent the INVITE of this call to the address of the server (destination)."""
+    invites = [d for d in datagrams
+               if (d.source, d.destination) == (source, destination) and d.text.startswith("INVITE ")]
     if any(is_of_call(d.text, token) for d in invites):
         return
     if not invites:
-        raise RuntimeError(f"the capture holds no INVITE from {source}")
+        raise RuntimeError(f"the capture holds no INVITE from {source} to {destination}")
     if any(d.cut and not any(name in ("call-id", "i") for name, _ in headers(d.text)) for d in invites):
         raise RuntimeError("the first fragment of a captured INVITE does not hold its Call-ID")
     raise RuntimeError("the capture holds only an INVITE of another call")
@@ -223,3 +279,7 @@ def wait_for_listener(listening, own, status, where, clock, sleep, limit=5.0):
         if clock() - start >= limit:
             raise RuntimeError(f"the callee (SIPp) did not listen on {where} within {limit:.0f} s")
         sleep(0.05)
+
+
+if __name__ == "__main__":
+    print(new_run(*sys.argv[1:]))

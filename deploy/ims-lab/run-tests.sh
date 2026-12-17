@@ -3,20 +3,20 @@
 # SPDX-License-Identifier: Apache-2.0
 
 set -euo pipefail
+usage="usage: ims-lab-test [cx|register|access|isc] [name of the run]"
 mode=${1:-cx}
 case "$mode" in
   cx|register|access|isc) ;;
-  *) echo "usage: ims-lab-test [cx|register|access|isc]" >&2; exit 2 ;;
+  *) echo "$usage" >&2; exit 2 ;;
 esac
-# Keep the existing proof in PyHSS's namespace: it deliberately uses loopback
-# for its API, the pinned Diameter codec, local iFC files and raw SIP capture.
-tests=/opt/robotelos-tests
-ln -sfn "$tests/test-ims-register.xml" /tmp/robotelos-register.xml
-ln -sfn "$tests/testdata/ims-lab/uac.xml" /tmp/robotelos-isc-uac.xml
-ln -sfn "$tests/testdata/ims-lab/uas.xml" /tmp/robotelos-isc-uas.xml
-if [[ "$mode" == isc && ! -x /tmp/robotelos-ims-as ]]; then
-  echo "copy the built product AS to /tmp/robotelos-ims-as in pyhss first" >&2
-  exit 1
+if (( $# > 2 )); then
+  echo "$usage" >&2
+  exit 2
 fi
+tests=/opt/robotelos-tests
+run=$(python3 -B "$tests/robotelos_ims_lab_proof.py" /results "${2:-$(date -u +%Y%m%dT%H%M%SZ)-$mode}")
+echo "evidence of this run: $run"
+# The Diameter codec of PyHSS opens ../config.yaml.
 cd /pyhss/services
-exec python3 -B "$tests/test-ims-cx-profiles.py" /opt/ims-lab/CxDataType_Rel7.xsd "$mode"
+# pipefail keeps the exit status of the proof.
+python3 -B "$tests/test-ims-cx-profiles.py" /opt/ims-lab/CxDataType_Rel7.xsd "$run" "$mode" 2>&1 | tee "$run/proof.log"

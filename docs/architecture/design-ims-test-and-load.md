@@ -32,7 +32,7 @@ Neither `robotelos-e2e` nor `robotelos-load` can answer them today.
 
 | Part | Today | What is missing |
 | --- | --- | --- |
-| IMS lab ([Compose lab](../../deploy/ims-lab/README.md), [call driver](../../scripts/test-ims-cx-profiles.py)) | Runs a pinned open-source core and real call setups with SIPp, one call at a time. Every call ends with "busy". | An answered call. A result that a program can read: the lab writes only log lines. |
+| IMS lab ([Compose lab](../../deploy/ims-lab/README.md), [call driver](../../scripts/test-ims-cx-profiles.py)) | Runs a pinned open-source core and real call setups with SIPp, one call at a time. Every call ends with "busy". | An answered call. A result that a program can read: the lab keeps traces, counters and logs of every run, but no result file. |
 | `robotelos-e2e` | Runs conversations by text and by voice. `robotelos-e2e telephony FILE` grades a result file. | A way to make a phone call. A criterion for calls without an assistant. A producer of IMS result files. |
 | Result format ([evidence.go](../../protocol/protocoltest/telephony/evidence.go)) | Named checks, each passed, failed or missing. `ims` is one of the profiles. | Where the result came from (robotelos/robotelos#546). A grade that respects the profile (robotelos/robotelos#545). |
 | [Pull request 487](https://github.com/robotelos/robotelos/pull/487) | Draft. A grader for an IMS run with an assistant, and for two cores. | It asks for less than Gate B: for example, it has no check for a failed AS. Nothing produces its input. |

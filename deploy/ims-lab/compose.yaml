@@ -8,7 +8,7 @@ x-build: &build
   context: .
   dockerfile: Dockerfile
   additional_contexts:
-    upstream: https://github.com/herlesupreeth/docker_open5gs.git#da68435950ae1a761e5d812aace5b6281b855da2
+    upstream: &upstream https://github.com/herlesupreeth/docker_open5gs.git#da68435950ae1a761e5d812aace5b6281b855da2
 
 # Only synthetic subscriber data. No host ports, Docker socket or privileged
 # containers. Another project name (-p) and another IMS_LAB_PREFIX give a second,
@@ -27,6 +27,7 @@ x-lab-env: &lab-env
   SCSCF_BIND_PORT: "3870"
   PCSCF_IP: "${IMS_LAB_PREFIX:-172.22.0}.21"
   PCSCF_BIND_PORT: "3871"
+  RUNNER_IP: "${IMS_LAB_PREFIX:-172.22.0}.22"
   # Unused access-core and DNS template variables are kept for the pinned
   # upstream configuration. No corresponding mobile-core services run.
   PCRF_IP: "${IMS_LAB_PREFIX:-172.22.0}.4"
@@ -96,13 +97,42 @@ services:
       mysql:
         condition: service_healthy
     volumes:
-      - ../../scripts:/opt/robotelos-tests:ro
+      # The filter rules that the runner writes.
+      - ifc:/pyhss/ifc:ro
     healthcheck:
       <<: *health
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ims_subscriber/list', timeout=3).close()"]
     networks:
       default:
         ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.18"
+
+  # The SIP phones, the Application Server under test and the packet capture.
+  runner:
+    image: "${COMPOSE_PROJECT_NAME}-runner:local"
+    build:
+      <<: *build
+      target: runner
+      additional_contexts:
+        upstream: *upstream
+        repo: ../..
+    init: true
+    cap_add: [NET_RAW] # the capture opens a packet socket
+    dns: "${IMS_LAB_PREFIX:-172.22.0}.15"
+    environment: *lab-env
+    depends_on:
+      pyhss:
+        condition: service_healthy
+    volumes:
+      - ../../scripts:/opt/robotelos-tests:ro
+      - ifc:/pyhss/ifc
+      - "${IMS_LAB_RESULTS:-./results}:/results"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "ims-lab-runner", "ready"]
+    networks:
+      default:
+        ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.22"
+        # The core finds the Application Server under this name, also while it is stopped.
         aliases: [robotelos-ims-as]
 
   scscf:
@@ -155,3 +185,4 @@ networks:
 
 volumes:
   dbdata:
+  ifc:

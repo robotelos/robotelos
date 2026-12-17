@@ -29,7 +29,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Derived from docker_open5gs at da68435950ae1a761e5d812aace5b6281b855da2.
-# BuildKit named context 'upstream' is pinned in compose.yaml. Runtime never fetches or patches source.
+# BuildKit named context 'upstream' is pinned in compose.yaml; 'repo' is this repository. Runtime never fetches or patches source.
 
 FROM ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS dns
 
@@ -134,13 +134,33 @@ RUN mkdir -p /pyhss/log/
 WORKDIR /pyhss
 
 COPY --from=upstream /pyhss/ /mnt/pyhss/
+CMD ["/mnt/pyhss/pyhss_init.sh"]
+
+# The product under test, from the working tree.
+FROM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS ims-as
+# A go.mod that needs a newer Go fails here instead of downloading one.
+ENV GOTOOLCHAIN=local CGO_ENABLED=0
+WORKDIR /src
+COPY --from=repo go.mod go.sum ./
+COPY --from=repo ims ims
+COPY --from=repo internal/version internal/version
+COPY --from=repo cmd/robotelos-ims-as cmd/robotelos-ims-as
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -o /out/robotelos-ims-as ./cmd/robotelos-ims-as
+
+# The SIP phones, the product under test and the packet capture. It starts from the PyHSS image only to use the pinned
+# Diameter codec; no PyHSS service runs here.
+FROM pyhss AS runner
 COPY --from=upstream /scscf/CxDataType_Rel7.xsd /opt/ims-lab/CxDataType_Rel7.xsd
 RUN apt-get update && apt-get install -y --no-install-recommends python3-lxml \
     && rm -rf /var/lib/apt/lists/*
 # Pinned upstream static Linux x86-64 SIPp binary; same as the previous runner.
 RUN test "$(uname -m)" = x86_64 \
-    && curl --fail --silent --show-error --location --retry 3 https://github.com/SIPp/sipp/releases/download/v3.8.0/sipp -o /tmp/robotelos-sipp \
-    && printf '%s  %s\n' e4093db1f461b36404e0355a2d72618fd7423419d1fe7e8d5299f0a728629a1d /tmp/robotelos-sipp | sha256sum --check \
-    && chmod 755 /tmp/robotelos-sipp
+    && curl --fail --silent --show-error --location --retry 3 https://github.com/SIPp/sipp/releases/download/v3.8.0/sipp -o /usr/local/bin/sipp \
+    && printf '%s  %s\n' e4093db1f461b36404e0355a2d72618fd7423419d1fe7e8d5299f0a728629a1d /usr/local/bin/sipp | sha256sum --check \
+    && chmod 755 /usr/local/bin/sipp
+# Only the layers from here on change with our code.
+COPY --chmod=755 runner.sh /usr/local/bin/ims-lab-runner
 COPY --chmod=755 run-tests.sh /usr/local/bin/ims-lab-test
-CMD ["/mnt/pyhss/pyhss_init.sh"]
+COPY --from=ims-as /out/robotelos-ims-as /usr/local/bin/robotelos-ims-as
+CMD ["ims-lab-runner", "start"]
