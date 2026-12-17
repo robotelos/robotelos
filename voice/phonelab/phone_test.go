@@ -22,15 +22,20 @@ import (
 
 // sipPeer is the proxy and the far end in one: it answers on one socket and has the audio on another.
 type sipPeer struct {
-	t            *testing.T
-	sip, media   *net.UDPConn
+	t          *testing.T
+	sip, media *net.UDPConn
+
+	mu       sync.Mutex
+	behavior behavior
+	from     netip.AddrPort
+	requests []message
+}
+
+// behavior is how the far end answers.
+type behavior struct {
 	inviteStatus string // the final answer to the INVITE; empty: none
 	lateAnswer   bool   // answers the INVITE only after a CANCEL
 	byeLost      int    // so many BYE get no answer
-
-	mu       sync.Mutex
-	from     netip.AddrPort
-	requests []message
 }
 
 // The route set and the Contact of an answer that the lab core gave on 2026-12-17.
@@ -46,9 +51,16 @@ var recorded = []string{
 
 func newSIPPeer(t *testing.T) *sipPeer {
 	t.Helper()
-	p := &sipPeer{t: t, sip: loopback(t), media: loopback(t), inviteStatus: "200 OK"}
+	p := &sipPeer{t: t, sip: loopback(t), media: loopback(t), behavior: behavior{inviteStatus: "200 OK"}}
 	go p.serve()
 	return p
+}
+
+// behave changes how the far end answers from the next request on.
+func (p *sipPeer) behave(b behavior) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.behavior = b
 }
 
 func loopback(t *testing.T) *net.UDPConn {
@@ -75,6 +87,7 @@ func (p *sipPeer) serve() {
 		}
 		p.mu.Lock()
 		p.from = from
+		now := p.behavior
 		p.requests = append(p.requests, m)
 		byes := 0
 		for _, r := range p.requests {
@@ -87,14 +100,14 @@ func (p *sipPeer) serve() {
 		case "INVITE":
 			p.answer(m, "100 Trying")
 			p.answer(m, "180 Ringing")
-			if !p.lateAnswer && p.inviteStatus != "" {
-				p.answer(m, p.inviteStatus)
+			if !now.lateAnswer && now.inviteStatus != "" {
+				p.answer(m, now.inviteStatus)
 			}
 		case "CANCEL":
 			p.answer(m, "200 OK")
-			p.answer(p.received("INVITE")[0], p.inviteStatus)
+			p.answer(p.received("INVITE")[0], now.inviteStatus)
 		case "BYE":
-			if byes > p.byeLost {
+			if byes > now.byeLost {
 				p.answer(m, "200 OK")
 			}
 		}
@@ -221,7 +234,7 @@ func TestAPhoneCallsThroughTheProxyAndKeepsTheRouteOfTheAnswer(t *testing.T) {
 	p.answer(invite, "200 OK")
 	checkDialog(p.await("ACK", 2)[1], "1 ACK")
 
-	p.byeLost = 2
+	p.behave(behavior{byeLost: 2})
 	if err := phone.Hangup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +250,7 @@ func TestAPhoneCallsThroughTheProxyAndKeepsTheRouteOfTheAnswer(t *testing.T) {
 
 func TestARefusedCallIsAcknowledgedAndSaysWhy(t *testing.T) {
 	p := newSIPPeer(t)
-	p.inviteStatus = "486 Busy Here"
+	p.behave(behavior{inviteStatus: "486 Busy Here"})
 	phone, _ := testPhone(t, p)
 	if err := phone.Dial(t.Context()); err == nil || !strings.Contains(err.Error(), "486 Busy Here") {
 		t.Fatalf("dial: %v, want the status line", err)
@@ -272,7 +285,7 @@ func TestAnInviteIsRepeatedAndGivenUp(t *testing.T) {
 
 func TestACancelledDialEndsACallThatWasAnsweredMeanwhile(t *testing.T) {
 	p := newSIPPeer(t)
-	p.lateAnswer = true
+	p.behave(behavior{inviteStatus: "200 OK", lateAnswer: true})
 	phone, _ := testPhone(t, p)
 	ctx, cancel := context.WithCancel(t.Context())
 	go func() {
@@ -357,15 +370,14 @@ func TestAPhoneSendsPacedAudioWithSilenceBetweenSpeech(t *testing.T) {
 	if took := time.Since(began); took < 450*time.Millisecond || took > 1500*time.Millisecond {
 		t.Errorf("500 ms of speech took %v", took)
 	}
-	time.Sleep(100 * time.Millisecond)
 
-	_ = p.media.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+	_ = p.media.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var loud, quietAfter int
 	var last *packet.Packet
-	for buf := make([]byte, 2048); ; {
+	for buf := make([]byte, 2048); quietAfter < 3; {
 		n, err := p.media.Read(buf)
 		if err != nil {
-			break
+			t.Fatalf("after %d loud and %d quiet frames: %v", loud, quietAfter, err)
 		}
 		var pkt packet.Packet
 		if err := pkt.Unmarshal(append([]byte(nil), buf[:n]...)); err != nil || len(pkt.Payload) != 160 || pkt.PayloadType != 0 {
@@ -385,12 +397,10 @@ func TestAPhoneSendsPacedAudioWithSilenceBetweenSpeech(t *testing.T) {
 			t.Errorf("sample %d", v)
 		}
 	}
-	if loud != 25 || quietAfter < 3 {
-		t.Errorf("%d loud frames and %d quiet after them, want 25 and some", loud, quietAfter)
+	if loud != 25 {
+		t.Errorf("%d loud frames before the silence, want 25", loud)
 	}
-	if n := len(sent.all()); n < 28 {
-		t.Errorf("%d frames given to the recording", n)
-	}
+	eventually(t, "28 frames given to the recording", func() bool { return len(sent.all()) >= 28 })
 
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Millisecond)
 	defer cancel()
