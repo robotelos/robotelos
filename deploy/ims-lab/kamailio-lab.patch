@@ -1,0 +1,133 @@
+--- a/pcscf/pcscf.cfg
++++ b/pcscf/pcscf.cfg
+@@ -130,24 +130,24 @@
+-# Enabled Features for this host:
+-##!define WITH_DEBUG
+-##!define WITH_DEBUG_TRACE
+-#!define WITH_NAT
+-##!define WITH_NATPING
+-#!define FORCE_RTPRELAY
+-##!define WITH_TLS
+-##!define WITH_XMLRPC
+-##!define WITH_IPBLOCK
+-##!define WITH_ANTIFLOOD
+-#!define WITH_RX
+-##!define WITH_N5
+-#!define WITH_TCP
+-##!define WITH_RTPIPV4
+-##!define WITH_SBC
+-##!define WITH_SBC_CALL
+-##!define WITH_REGINFO
+-##!define WITH_RTPPING
+-##!define WITH_WEBSOCKET
+-#!define WITH_IPSEC
+-#!define WITH_IMS_HDR_CACHE
+-#!define WITH_PING_UDP
+-#!define WITH_PING_TCP
+-
++# Enabled Features for this host:
++##!define WITH_DEBUG
++##!define WITH_DEBUG_TRACE
++#!define WITH_NAT
++##!define WITH_NATPING
++##!define FORCE_RTPRELAY
++##!define WITH_TLS
++##!define WITH_XMLRPC
++##!define WITH_IPBLOCK
++##!define WITH_ANTIFLOOD
++##!define WITH_RX
++##!define WITH_N5
++#!define WITH_TCP
++##!define WITH_RTPIPV4
++##!define WITH_SBC
++##!define WITH_SBC_CALL
++##!define WITH_REGINFO
++##!define WITH_RTPPING
++##!define WITH_WEBSOCKET
++##!define WITH_IPSEC
++#!define WITH_IMS_HDR_CACHE
++#!define WITH_PING_UDP
++#!define WITH_PING_TCP
++
+--- a/scscf/kamailio_scscf.cfg
++++ b/scscf/kamailio_scscf.cfg
+@@ -882,14 +882,15 @@
+-	# Start new transaction:
+-	t_newtran();
+-
+-	# check if dialog saved as fwded to AS
+-	if (isc_match_filter("orig", "location")) {
+-		t_on_failure("isc_orig_failure");
+-		xlog("Orig - msg was fwded to AS\n");
+-		exit;
+-	}
+-
+-	if (!isc_from_as("orig")) {
+-		remove_hf("P-Asserted-Identity");
+-		append_hf("P-Asserted-Identity: <sip:$fU@$fd>\r\n");
+-	}
++	# Start new transaction:
++	t_newtran();
++
++	# check if dialog saved as fwded to AS
++	t_on_failure("isc_orig_failure");
++	if (isc_match_filter("orig", "location")) {
++		xlog("Orig - msg was fwded to AS\n");
++		exit;
++	}
++	t_on_failure("0");
++
++	if (!isc_from_as("orig")) {
++		remove_hf("P-Asserted-Identity");
++		append_hf("P-Asserted-Identity: <sip:$fU@$fd>\r\n");
++	}
+@@ -1004,21 +1005,28 @@
+-failure_route[isc_orig_failure]
+-{
+-	xlog("L_DBG","ISC_Orig_failure\n");
+-
+-	if (t_check_status("(408)|(5..)")){
+-		t_on_failure("isc_orig_failure");
+-		if (isc_match_filter("orig","location")){
+-			xlog("L_DBG","ISC_Orig_failure - msg was fwded to AS\n");
+-			exit;
+-		}
+-
+-		if (isc_from_as("origfail")) {
+-			remove_hf("P-Asserted-Identity");
+-			append_hf("P-Asserted-Identity: <sip:$fU@$fd>\r\n");
+-		}
+-
+-		t_on_reply("orig_reply");
+-
+-		t_relay();
+-	}
+-}
++failure_route[isc_orig_failure]
++{
++	xlog("L_DBG","ISC_Orig_failure\n");
++
++	if (t_check_status("(408)|(5..)")){
++		t_on_failure("isc_orig_failure");
++		if (isc_match_filter("orig","location")){
++			xlog("L_DBG","ISC_Orig_failure - msg was fwded to AS\n");
++			exit;
++		}
++
++		if ($rc != -1 || t_is_canceled()) {
++			exit;
++		}
++
++		if (isc_from_as("origfail")) {
++			remove_hf("P-Asserted-Identity");
++			append_hf("P-Asserted-Identity: <sip:$fU@$fd>\r\n");
++		}
++
++		t_on_reply("orig_reply");
++
++		t_on_failure("0");
++		resetdsturi();
++		append_branch();
++		t_relay();
++	}
++}

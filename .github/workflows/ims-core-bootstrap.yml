@@ -6,6 +6,7 @@ name: IMS core bootstrap
 on:
   pull_request:
     paths:
+      - 'deploy/ims-lab/**'
       - 'scripts/test-ims-core-bootstrap.sh'
       - 'scripts/test-ims-cx-profiles.py'
       - 'scripts/robotelos_ims_lab_proof.py'
