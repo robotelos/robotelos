@@ -61,6 +61,13 @@ func TestTheCommandIsConfiguredByItsEnvironment(t *testing.T) {
 			t.Errorf("without %s: %v", name, err)
 		}
 	}
+	for value, want := range map[string]int{"": 0, "15s": 0, "soon": 2, "0s": 2, "-1s": 2} {
+		vars := maps.Clone(all)
+		vars["ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER"] = value
+		if _, _, err := configure(t.Context(), getenv(vars), slog.New(slog.DiscardHandler)); (err != nil) != (want != 0) || (err != nil && envconfig.ExitStatus(err) != want) {
+			t.Errorf("an authority that stops after %q: %v", value, err)
+		}
+	}
 	all["ROBOTELOS_PHONE_ARI"] = "http://192.0.2.1:8088/ari"
 	if _, _, err := configure(t.Context(), getenv(all), slog.New(slog.DiscardHandler)); envconfig.ExitStatus(err) != 2 || strings.Contains(err.Error(), "ari-secret") {
 		t.Errorf("plain http to another machine: %v", err)
