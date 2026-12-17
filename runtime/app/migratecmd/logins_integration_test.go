@@ -7,6 +7,7 @@ package migratecmd
 
 import (
 	"database/sql"
+	"net"
 	neturl "net/url"
 	"strings"
 	"testing"
@@ -219,8 +220,33 @@ func newWaitRig(t *testing.T) *waitRig {
 	mustExec(t, r.admin,
 		"CREATE ROLE "+r.login+" LOGIN PASSWORD 'wait-pw'",
 		"GRANT USAGE ON SCHEMA "+r.schema+" TO "+r.login)
-	r.vars = map[string]string{"ROBOTELOS_DATABASE_URL": urlAs(t, base, r.login, "wait-pw")}
+	r.vars = map[string]string{"ROBOTELOS_DATABASE_URL": waitURL(t, urlAs(t, base, r.login, "wait-pw"))}
 	return r
+}
+
+// waitURL bounds each connect of the wait and keeps it on IPv4 loopback. On Docker Desktop for Windows a handshake
+// with the published port on [::1] can stall until the attempt times out (a probe: 23 of 500 connects to [::1] got
+// no answer within 10s; none of 500 to 127.0.0.1 took over 0.7s), which used up the whole wait. So a literal
+// localhost host becomes 127.0.0.1, and connect_timeout ends a stalled connect early (pgx applies it per address).
+func waitURL(t *testing.T, raw string) string {
+	t.Helper()
+	u, err := neturl.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Hostname() == "localhost" {
+		if port := u.Port(); port != "" {
+			u.Host = net.JoinHostPort("127.0.0.1", port)
+		} else {
+			u.Host = "127.0.0.1"
+		}
+	}
+	q := u.Query()
+	if q.Get("connect_timeout") == "" {
+		q.Set("connect_timeout", "3")
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func (r *waitRig) run(t *testing.T, wait string, flags ...string) (result, time.Duration) {
@@ -247,29 +273,29 @@ func TestWaitReturnsOnlyWhenEachConditionHolds(t *testing.T) {
 			"CREATE TABLE " + r.schema + ".waited_releases (id int)",
 		}},
 	} {
-		res, d := r.run(t, "3s", c.flags...)
+		res, d := r.run(t, "5s", c.flags...)
 		wantFailure(t, res, c.flags, c.named)
-		if d < 3*time.Second || d > 30*time.Second {
-			t.Fatalf("%v: unmet, it returned after %v, want shortly after the 3s deadline", c.flags, d)
+		if d < 5*time.Second || d > 35*time.Second {
+			t.Fatalf("%v: unmet, it returned after %v, want shortly after the 5s deadline", c.flags, d)
 		}
 		mustExec(t, r.admin, c.meet...)
 		if c.flags[0] == "--column" {
 			// The table alone is not enough; a dropped column does not count either.
-			res, _ = r.run(t, "3s", c.flags...)
+			res, _ = r.run(t, "5s", c.flags...)
 			wantFailure(t, res, c.flags, c.named)
 			mustExec(t, r.admin, "ALTER TABLE "+r.schema+".waited_releases ADD COLUMN allowed_subject text",
 				"ALTER TABLE "+r.schema+".waited_releases DROP COLUMN allowed_subject")
-			res, _ = r.run(t, "3s", c.flags...)
+			res, _ = r.run(t, "5s", c.flags...)
 			wantFailure(t, res, c.flags, c.named)
 			mustExec(t, r.admin, "ALTER TABLE "+r.schema+".waited_releases ADD COLUMN allowed_subject text")
 		}
-		res, d = r.run(t, "10s", c.flags...)
-		if res.code != 0 || d > 20*time.Second {
+		res, d = r.run(t, "30s", c.flags...)
+		if res.code != 0 || d > 30*time.Second {
 			t.Fatalf("%v: met, code %d after %v: %+v", c.flags, res.code, d, res)
 		}
 	}
 	all := []string{"--member-of", r.group, "--relation", "waited_runs", "--column", r.schema + ".waited_releases.allowed_subject"}
-	if res, _ := r.run(t, "5s", all...); res.code != 0 {
+	if res, _ := r.run(t, "30s", all...); res.code != 0 {
 		t.Fatalf("all three conditions: %+v", res)
 	}
 }
@@ -280,9 +306,9 @@ func TestWaitRetriesAQueryErrorUntilTheGroupExists(t *testing.T) {
 	t.Chdir(t.TempDir())
 	r := newWaitRig(t)
 	flags := []string{"--member-of", r.group}
-	res, d := r.run(t, "3s", flags...)
+	res, d := r.run(t, "5s", flags...)
 	wantFailure(t, res, flags, "does not exist")
-	if d < 3*time.Second {
+	if d < 5*time.Second {
 		t.Fatalf("a query error ended the wait after %v, before its deadline", d)
 	}
 	done := make(chan result, 1)
@@ -302,7 +328,7 @@ func TestWaitRetriesAQueryErrorUntilTheGroupExists(t *testing.T) {
 		if res.code != 0 {
 			t.Fatalf("the wait failed after the group appeared: %+v", res)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the wait did not see the group")
 	}
 }

@@ -903,6 +903,114 @@ pass "engine.passLimit reaches the engine, and only when it is set"
 profiled robotelos-engine ROBOTELOS_ENGINE_DIAG_ADDR "${data}" engine.yaml "${eng_args[@]}"
 pass "with profiling.enabled the engine serves pprof on loopback only, to the same hardened sidecar"
 
+# The engine's MCP calls (robotelos/robotelos#470), for development only: off by default, and then nothing of them is
+# rendered. Switched on, the operator lists the targets and the egress of the database, the model server and the MCP
+# servers; the chart restricts the engine's egress to those rules and DNS, and refuses a rule that would open everything.
+for rendered in "${d}" "${gw}" "${eng}" "${prof}"; do
+  has "${rendered}" 'ROBOTELOS_ENGINE_MCP_|robotelos-engine-egress|policyTypes: \[Egress\]' && fail "without engine.mcp.enabled the data plane renders a part of the MCP egress"
+done
+mcp_args=("${eng_args[@]}" --set engine.mcp.enabled=true --set 'engine.mcp.targets={https://mcp.example.com,http://mcp.internal:8080}'
+  --set engine.mcp.allowHTTP=true --set 'engine.mcp.allowRanges={10.20.0.0/16}'
+  --set-json 'engine.mcp.networkPolicy.databaseEgress=[{"to":[{"podSelector":{"matchLabels":{"app":"robotelos-conversation-db"}}}],"ports":[{"port":5432,"protocol":"TCP"}]}]'
+  --set-json 'engine.mcp.networkPolicy.modelEgress=[{"to":[{"ipBlock":{"cidr":"10.30.0.0/16"}}],"ports":[{"port":11434,"protocol":"TCP"}]}]'
+  --set-json 'engine.mcp.networkPolicy.serverEgress=[{"to":[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"mcp"}}}],"ports":[{"port":"https","protocol":"TCP"}]}]')
+mcp="$(helm template robotelos-data "${data}" "${mcp_args[@]}")"
+mcp_eng="$(helm template robotelos-data "${data}" "${mcp_args[@]}" -s templates/engine.yaml)"
+for want in 'name: ROBOTELOS_ENGINE_MCP_TARGETS, value: "https://mcp\.example\.com,http://mcp\.internal:8080"' \
+  'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW, value: "10\.20\.0\.0/16"' 'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP, value: "true"'; do
+  has "${mcp_eng}" "${want}" || fail "with engine.mcp.enabled the engine lacks ${want}"
+done
+policy="$(awk 'BEGIN{RS="---"} /\n  name: robotelos-engine-egress\n/' <<<"${mcp}")"
+[ -n "${policy}" ] || fail "with engine.mcp.enabled there is no NetworkPolicy robotelos-engine-egress"
+for want in '^kind: NetworkPolicy$' '^  podSelector: \{matchLabels: \{app: robotelos-engine\}\}$' '^  policyTypes: \[Egress\]$' \
+  'kubernetes.io/metadata.name: kube-system' 'port: 53' 'protocol: UDP' 'app: robotelos-conversation-db' 'port: 5432' \
+  'cidr: 10\.30\.0\.0/16' 'port: 11434' 'kubernetes.io/metadata.name: mcp' 'port: https'; do
+  has "${policy}" "${want}" || fail "the engine's egress policy lacks ${want}"
+done
+[ "$(grep -c '^    - ' <<<"${policy}")" -eq 4 ] || fail "the engine's egress policy has not exactly the rules DNS, database, model server and MCP servers"
+kubeconform -strict -summary -ignore-missing-schemas - >/dev/null <<<"${mcp}" || fail "the engine with MCP egress does not render valid Kubernetes"
+helm lint "${data}" "${mcp_args[@]}" >/dev/null || fail "robotelos-data does not lint with the engine's MCP egress"
+has "$(helm template robotelos-data "${data}" "${mcp_args[@]}" --set 'engine.mcp.allowRanges=null' --set engine.mcp.allowHTTP=false \
+  --set 'engine.mcp.targets={https://mcp.example.com}' -s templates/engine.yaml)" 'MCP_EGRESS_ALLOW' \
+  && fail "without allowRanges and allowHTTP the engine still gets their settings"
+pass "with engine.mcp.enabled the engine gets its targets, and its egress is DNS and the listed rules alone"
+mcp_refuses() { # message, helm template arguments...
+  local want="$1" out; shift
+  if out="$(helm template x "${data}" "$@" 2>&1)"; then fail "the engine's MCP egress renders although: ${want}"; fi
+  has "${out}" "${want}" || fail "the engine's MCP egress is refused without the message '${want}': ${out}"
+}
+rule_json() { printf '[{"to":[%s],"ports":[%s]}]' "$1" "$2"; }
+mcp_refuses 'engine.mcp.enabled needs engine.enabled' "${gw_args[@]}" "${mcp_args[@]:${#eng_args[@]}}"
+mcp_refuses 'engine.mcp.enabled needs gateway.enabled' "${data_args[@]}" "${mcp_args[@]:${#eng_args[@]}}" --set engine.enabled=true --set engine.models.ollamaURL=http://o:1
+mcp_refuses 'engine.mcp.enabled is not supported with engine.envFrom' "${mcp_args[@]}" --set 'engine.envFrom[0].secretRef.name=engine-settings'
+mcp_refuses 'engine.mcp.enabled is for development only' "${mcp_args[@]}" --set gateway.environment=stg
+mcp_refuses 'engine.mcp.enabled cannot be used with gateway.externalConfig' "${mcp_args[@]}" --set gateway.externalConfig=true --set 'gateway.envFrom[0].configMapRef.name=gateway-settings'
+mcp_refuses 'engine.mcp.targets is required' "${mcp_args[@]}" --set 'engine.mcp.targets=null'
+for kind in databaseEgress modelEgress serverEgress; do
+  mcp_refuses "engine.mcp.networkPolicy.${kind} is required" "${mcp_args[@]}" --set "engine.mcp.networkPolicy.${kind}=null"
+done
+mcp_refuses 'engine.mcp.networkPolicy.extraEgress is required with profiling.enabled' "${mcp_args[@]}" --set profiling.enabled=true --set profiling.pyroscopeURL=http://p:4040
+helm template x "${data}" "${mcp_args[@]}" --set profiling.enabled=true --set profiling.pyroscopeURL=http://p:4040 \
+  --set-json "engine.mcp.networkPolicy.extraEgress=$(rule_json '{"ipBlock":{"cidr":"10.40.0.0/16"}}' '{"port":4040,"protocol":"TCP"}')" >/dev/null \
+  || fail "the engine's MCP egress does not render with profiling and its extra egress"
+port='{"port":443,"protocol":"TCP"}'
+for open in "no to:[{\"ports\":[${port}]}]" "empty to:[{\"to\":[],\"ports\":[${port}]}]" \
+  "no ports:[{\"to\":[{\"ipBlock\":{\"cidr\":\"10.0.0.0/8\"}}]}]" "empty ports:$(rule_json '{"ipBlock":{"cidr":"10.0.0.0/8"}}' '')" \
+  "a port entry without a port:$(rule_json '{"ipBlock":{"cidr":"10.0.0.0/8"}}' '{"protocol":"TCP"}')" \
+  "an endPort:$(rule_json '{"ipBlock":{"cidr":"10.0.0.0/8"}}' '{"port":443,"endPort":8443,"protocol":"TCP"}')" \
+  "an empty peer:$(rule_json '{}' "${port}")" \
+  "an empty namespaceSelector:$(rule_json '{"namespaceSelector":{}}' "${port}")" \
+  "an empty podSelector:$(rule_json '{"podSelector":{}}' "${port}")" \
+  "two empty selectors:$(rule_json '{"namespaceSelector":{"matchLabels":{}},"podSelector":{"matchExpressions":[]}}' "${port}")" \
+  "an ipBlock without a cidr:$(rule_json '{"ipBlock":{}}' "${port}")" \
+  "an ipBlock without a prefix length:$(rule_json '{"ipBlock":{"cidr":"10.0.0.1"}}' "${port}")" \
+  "every IPv4 address:$(rule_json '{"ipBlock":{"cidr":"0.0.0.0/0"}}' "${port}")" \
+  "half of IPv4:$(rule_json '{"ipBlock":{"cidr":"0.0.0.0/1"}}' "${port}")" \
+  "a /7:$(rule_json '{"ipBlock":{"cidr":"10.0.0.0/7"}}' "${port}")" \
+  "every IPv6 address:$(rule_json '{"ipBlock":{"cidr":"::/0"}}' "${port}")" \
+  "half of IPv6:$(rule_json '{"ipBlock":{"cidr":"::/1"}}' "${port}")" \
+  "a /15 of IPv6:$(rule_json '{"ipBlock":{"cidr":"2001::/15"}}' "${port}")"; do
+  rule="${open#*:}"
+  for kind in databaseEgress modelEgress serverEgress extraEgress; do
+    mcp_refuses "engine.mcp.networkPolicy.${kind} has an open rule" "${mcp_args[@]}" --set-json "engine.mcp.networkPolicy.${kind}=${rule}"
+  done
+done
+for open in "an empty peer:{\"to\":[{}],\"ports\":[{\"port\":53,\"protocol\":\"UDP\"}]}" \
+  "no ports:{\"to\":[{\"namespaceSelector\":{\"matchLabels\":{\"kubernetes.io/metadata.name\":\"kube-system\"}}}],\"ports\":null}" \
+  "every IPv4 address:{\"to\":[{\"ipBlock\":{\"cidr\":\"0.0.0.0/0\"}}],\"ports\":[{\"port\":53,\"protocol\":\"UDP\"}]}"; do
+  mcp_refuses 'engine.mcp.networkPolicy.dnsEgress has an open rule' "${mcp_args[@]}" --set-json "engine.mcp.networkPolicy.dnsEgress=${open#*:}"
+done
+# Only known forms pass: a to entry of ipBlock alone or of selectors that each restrict by themselves, and a cidr that
+# is a plain IPv4 range or a global unicast or unique local IPv6 range. Mapped, NAT64, 6to4, Teredo and link-local
+# ranges, which reach other addresses than they show, are refused.
+for open in '::ffff:0.0.0.0/96' '::/96' '0:0:0:0:0:ffff:0:0/96' '64:ff9b::/96' '64:ff9b:1::/48' '2002::/16' \
+  '010.0.0.0/8' '10.0.0.0/08' 'fe80::/64' '2::/16' '2001:db8::1.2.3.4/96' '256.0.0.0/8' '2001::/32' '2001:0::/32' \
+  '2001:0000::/32' '2001:0:1::/48' 'FE80::/16' '10.0.0.0/33' '2001:db8::/129' '2001:db8::/016'; do
+  mcp_refuses 'engine.mcp.networkPolicy.serverEgress has an open rule' "${mcp_args[@]}" \
+    --set-json "engine.mcp.networkPolicy.serverEgress=$(rule_json "{\"ipBlock\":{\"cidr\":\"${open}\"}}" "${port}")"
+done
+ns='"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"mcp"}}'
+for open in "a cidr that is no string:{\"ipBlock\":{\"cidr\":10}}" \
+  "an empty namespaceSelector beside a restrictive podSelector:{\"namespaceSelector\":{},\"podSelector\":{\"matchLabels\":{\"app\":\"x\"}}}" \
+  "a null podSelector beside a restrictive namespaceSelector:{${ns},\"podSelector\":null}" \
+  "DoesNotExist:{\"podSelector\":{\"matchExpressions\":[{\"key\":\"app\",\"operator\":\"DoesNotExist\"}]}}" \
+  "NotIn:{\"podSelector\":{\"matchExpressions\":[{\"key\":\"app\",\"operator\":\"NotIn\",\"values\":[\"x\"]}]}}" \
+  "Exists:{\"podSelector\":{\"matchExpressions\":[{\"key\":\"app\",\"operator\":\"Exists\"}]}}" \
+  "In without values:{\"podSelector\":{\"matchExpressions\":[{\"key\":\"app\",\"operator\":\"In\",\"values\":[]}]}}" \
+  "an unknown key:{${ns},\"nodeSelector\":{\"matchLabels\":{\"a\":\"b\"}}}" \
+  "an ipBlock beside a selector:{\"ipBlock\":{\"cidr\":\"10.0.0.0/8\"},${ns}}"; do
+  mcp_refuses 'engine.mcp.networkPolicy.serverEgress has an open rule' "${mcp_args[@]}" \
+    --set-json "engine.mcp.networkPolicy.serverEgress=$(rule_json "${open#*:}" "${port}")"
+done
+for closed in '{"ipBlock":{"cidr":"fd00:1234::/32"}}' '{"ipBlock":{"cidr":"2001:db8::/32"}}' '{"ipBlock":{"cidr":"10.0.0.0/8"}}' \
+  '{"ipBlock":{"cidr":"192.168.1.7/32"}}' '{"ipBlock":{"cidr":"2a01:4f8::/32"}}' \
+  '{"namespaceSelector":{"matchExpressions":[{"key":"kubernetes.io/metadata.name","operator":"In","values":["mcp"]}]}}' \
+  '{"namespaceSelector":{"matchLabels":{"team":"mcp"}},"podSelector":{"matchLabels":{"app":"mcp"}}}'; do
+  helm template x "${data}" "${mcp_args[@]}" --set-json "engine.mcp.networkPolicy.serverEgress=$(rule_json "${closed}" "${port}")" >/dev/null \
+    || fail "the engine's MCP egress refuses the closed peer ${closed}"
+done
+pass "engine.mcp.enabled is refused without the engine, the gateway, development or its required values, and an open egress rule is refused"
+
 # Released agents in the gateway (docs/architecture/design-released-agents-answer-chat.md): off by default. With an
 # environment, the gateway reads the data database as svc_gateway, whose URL comes from the secret, never from the chart.
 for rendered in "${gw}" "${eng}" "${rs}"; do
