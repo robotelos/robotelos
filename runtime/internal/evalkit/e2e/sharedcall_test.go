@@ -249,7 +249,15 @@ func TestThePhoneSpecIsTheScriptedBookingInsideACall(t *testing.T) {
 	if issues := evals.Lint(s); len(issues) != 0 {
 		t.Errorf("lint: %+v", issues)
 	}
-	if !reflect.DeepEqual(s.Start, twin.Start) || !reflect.DeepEqual(s.ExpectedEffects, twin.ExpectedEffects) || !reflect.DeepEqual(s.Success, twin.Success) {
+	// Nobody hears the accent of Café, so the call books a restaurant whose spelling can be heard.
+	booking := func(s evals.Spec) string {
+		b, err := json.Marshal([]any{s.Start, s.ExpectedEffects, s.Success})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.ReplaceAll(string(b), "River Café", "Blue Garden")
+	}
+	if booking(s) != booking(twin) {
 		t.Errorf("start, effects and end state are not those of %s: %+v", twin.ID, s)
 	}
 	if s.Call == nil || s.Persona.TTSVoice != "af_bella" || s.Call.Other != (evals.CallPerson{Name: "Bob", TTSVoice: "am_michael"}) || s.Stop.MaxSeconds != 240 {
@@ -259,7 +267,7 @@ func TestThePhoneSpecIsTheScriptedBookingInsideACall(t *testing.T) {
 	tg := withInspect(target(t), newInspection(t, map[string]int{
 		"operations_restaurant_reserve_succeeded": 1, "goals_achieved": 1, "runs_completed": 1,
 	}).srv.URL)
-	tg.EffectURL = tableProvider(t, `{"restaurant_name":"River Café","party_size":2,"date":"2030-06-15","time":"19:00"}`)
+	tg.EffectURL = tableProvider(t, `{"restaurant_name":"Blue Garden","party_size":2,"date":"2030-06-15","time":"19:00"}`)
 	c := &talkingCaller{split: true} // two messages of the person: the mock agent answers twice, as the real one acknowledges and then reports
 	o := fast
 	o.Channel = c.start(t, tg)
@@ -269,7 +277,7 @@ func TestThePhoneSpecIsTheScriptedBookingInsideACall(t *testing.T) {
 	if run.Verdict != evals.VerdictPass {
 		t.Fatalf("%v %q: %+v", run.Verdict, run.Error, run.Findings)
 	}
-	if said := userSaid(run); len(said) != 2 || said[0] != twin.Start.Say || said[1] != "Thank you, that is all." {
+	if said := userSaid(run); len(said) != 2 || said[0] != s.Start.Say || said[1] != "Thank you, that is all." {
 		t.Errorf("said %q", said)
 	}
 	if !slices.Contains(c.requests, "POST /v1/calls/call-1/dismiss") || c.started["call"] == nil {
