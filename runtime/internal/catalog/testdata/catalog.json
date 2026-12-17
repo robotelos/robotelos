@@ -565,7 +565,8 @@
       ],
       "specs": [
         "evalkit/e2e/testdata/specs/approval-yes.json",
-        "evalkit/e2e/testdata/specs/approval-no-fallback.json"
+        "evalkit/e2e/testdata/specs/approval-no-fallback.json",
+        "evalkit/e2e/testdata/specs/approval-repeat.json"
       ]
     },
     {

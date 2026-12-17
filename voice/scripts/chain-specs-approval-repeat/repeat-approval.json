@@ -1,7 +1,7 @@
 {
   "id": "repeat-approval",
   "version": 1,
-  "use_case": "the real goal agent (ROBOTELOS_GATEWAY_AGENT=goal, ROBOTELOS_ENGINE_TEST_CAPABILITIES=true, robotelos dev up --sandbox off): the agent first asks to confirm the guessed destination, which the person hears in full and confirms; then the person says yes while the approval question is still being played; nothing is approved and the question is asked again; the person asks over that question to hear it again; the yes after the repeated question was heard in full approves the ride. In all three recorded runs the planner also ran test.walk as an unasked backup; this is not part of #522, so the walk criterion does not gate",
+  "use_case": "the real goal agent (ROBOTELOS_GATEWAY_AGENT=goal, ROBOTELOS_ENGINE_TEST_CAPABILITIES=true, robotelos dev up --sandbox off): the agent first asks to confirm the guessed destination, which the person hears in full and confirms; then the person says yes while the approval question is still being played; nothing is approved and the question is asked again; the person asks over that question to hear it again; the yes after the repeated question was heard in full approves the ride. In all three recorded runs the walk fallback (test.walk) ran although the taxi succeeded (robotelos/robotelos#705); this is not part of #522, so the walk criterion does not gate",
   "goal": "a spoken yes approves only a question heard in full, and a requested repeat is such a question",
   "persona": {"name": "Robin", "traits": ["brief"]},
   "start": {"say": "Get me to Central Station by taxi, or on foot if the taxi is not possible", "intent": "work"},

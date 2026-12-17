@@ -128,12 +128,13 @@ The command prints `user model qwen3:8b, seed N` and `job directory ...` before 
 
 ## Step 5: Run the specs that need test capabilities
 
-Four specs need capabilities that the engine offers only when `ROBOTELOS_ENGINE_TEST_CAPABILITIES=true`.
+Five specs need capabilities that the engine offers only when `ROBOTELOS_ENGINE_TEST_CAPABILITIES=true`.
 
 | Spec | Needs |
 |---|---|
 | `approval-yes.json` | `test.ride`, `test.walk` |
 | `approval-no-fallback.json` | `test.ride`, `test.walk` |
+| `approval-repeat.json` | `test.ride`, `test.walk` |
 | `replan-while-waiting.json` | `test.ride`, `test.walk` |
 | `cancel-while-running.json` | `test.hold` |
 
