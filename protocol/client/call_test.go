@@ -132,12 +132,10 @@ func TestDecodeResponse(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), "the-op") {
 					t.Fatalf("err = %v, want text naming the operation", err)
 				}
-				var ute *json.UnmarshalTypeError
-				if !errors.As(err, &ute) {
+				if _, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok {
 					t.Fatalf("err = %v, want it to wrap *json.UnmarshalTypeError", err)
 				}
-				var perr *protocol.Error
-				if errors.As(err, &perr) {
+				if _, ok := errors.AsType[*protocol.Error](err); ok {
 					t.Fatalf("err = %v, must not be a *protocol.Error", err)
 				}
 			},
