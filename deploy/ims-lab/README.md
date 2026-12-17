@@ -48,7 +48,7 @@ A complete run takes about two minutes and does this:
 1. It adds six subscribers to PyHSS. Then it asks PyHSS for their profiles over Cx, as the core does, and checks them against the pinned XML schema of Cx.
 2. It registers the phones of the subscribers through the P-CSCF. SIPp answers the AKA challenge, and PyHSS must know the S-CSCF of every phone.
 3. It places 20 calls. Some are refused as busy, some are answered, and one is cancelled. In other calls our server is stopped, is paused or answers 500, or a second service gets the call after ours. Two calls are only recorded, and their lines start with `OPEN`. The [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases.
-4. It registers one more phone directly at the I-CSCF. This phone names the visited network itself, which the P-CSCF does for the others.
+4. It registers one more phone directly at the I-CSCF. This phone names the visited network itself, which the P-CSCF does for the others. Its profile is checked over Cx too.
 
 A complete run stops at its first failure. To run one case alone, give its name:
 
