@@ -337,7 +337,8 @@ func (c *Call) tend(ctx context.Context, live *activation, open []participations
 	if live != nil && live == c.live.Load() {
 		live.silenced.Store(true)
 		c.config.Dismissed(live.id)
-		if live.missing++; live.missing == 2 { // once it can have ended just before the list was read
+		live.missing++
+		if live.missing == 2 { // once it can have ended just before the list was read
 			c.config.Log.Error("participation: the database has lost an open activation; the call stays blocked while this process keeps it",
 				"call", c.config.Key.Call, "activation", live.id)
 		}
