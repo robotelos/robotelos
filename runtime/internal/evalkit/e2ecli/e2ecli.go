@@ -22,7 +22,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
-	"github.com/robotelos/robotelos/runtime/internal/catalog"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/catalog"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/judge"
@@ -110,7 +110,7 @@ func configureRun(fs *pflag.FlagSet, c Config, positional bool) Action {
 		tokenEnv      = fs.String("token-env", "ROBOTELOS_E2E_TOKEN", "the environment variable that holds the token")
 		agent         = fs.String("agent", "", "the agent to talk to")
 		specs         = fs.String("specs", "", "a directory of spec files")
-		catFile       = fs.String("catalog", "", "the scenario catalog (runtime/internal/catalog/testdata/catalog.json): with --tier, it chooses the specs instead of --specs")
+		catFile       = fs.String("catalog", "", "the scenario catalog (runtime/internal/evalkit/catalog/testdata/catalog.json): with --tier, it chooses the specs instead of --specs")
 		catRoot       = fs.String("catalog-root", "runtime/internal", "the directory the catalog's spec paths are relative to")
 		tier          = fs.String("tier", "", "smoke or full: which scenarios of the catalog to run")
 		profile       = fs.String("profile", "", "scripted or live: which criteria apply; empty: only those that name no profile")
