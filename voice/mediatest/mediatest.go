@@ -24,7 +24,7 @@
 //     tone, so fewer frames count as sent, and the loss does not show
 //   - neighbouring frames in swapped order, in either direction
 //   - every fourth frame from Play lost, in most cases: about 10 to 14 of 50 frames are missing then, and the bound is
-//     10. Only same-id-attached-twice-makes-one-resource found it in every run so far, 110 of 110. both-hear-assistant
+//     10. Only same-id-attached-twice-makes-one-resource found it in every run so far. both-hear-assistant
 //     and people-hear-each-other-during found it in some runs, and the other cases in none
 //   - how the transport filters the audio from 24 kHz: the three samples that it makes one of are equal
 //   - the second sample of each pair of 16 kHz audio: only the first is read
