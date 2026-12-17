@@ -434,3 +434,47 @@ func TestTheCancelOfATableIsOfferedOnlyForTestsAndOnlyWithTheRestaurant(t *testi
 		}
 	}
 }
+
+// The engine calls no MCP server unless the operator lists it: unset, the rules refuse every URL.
+func TestTheEngineListsNoMCPTargetUnlessTheOperatorDoes(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.MCPEgress.Empty() || cfg.MCPEgress.CheckURL("https://mcp.example.com/mcp") == nil {
+		t.Errorf("no setting = %+v; want rules that refuse every URL", cfg.MCPEgress)
+	}
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_MCP_TARGETS"] = " https://mcp.example.com, http://mcp.internal:8080 "
+	e["ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP"] = "true"
+	e["ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW"] = "10.0.0.0/8"
+	cfg, err = LoadEngineConfig(env(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MCPEgress.CheckURL("http://mcp.internal:8080/mcp") != nil || cfg.MCPEgress.CheckURL("https://mcp.example.com/mcp") != nil ||
+		cfg.MCPEgress.CheckURL("https://other.example.com/mcp") == nil || cfg.MCPEgress.Ranges() != "10.0.0.0/8" || !cfg.MCPEgress.AllowHTTP() {
+		t.Errorf("the listed targets = %+v", cfg.MCPEgress)
+	}
+}
+
+// A bad MCP egress setting stops the role at start, with the other problems.
+func TestABadMCPEgressSettingIsRefusedAtStartup(t *testing.T) {
+	for name, set := range map[string]map[string]string{
+		"a target with a path":           {"ROBOTELOS_ENGINE_MCP_TARGETS": "https://mcp.example.com/mcp"},
+		"a wildcard target":              {"ROBOTELOS_ENGINE_MCP_TARGETS": "https://*.example.com"},
+		"an http target without http":    {"ROBOTELOS_ENGINE_MCP_TARGETS": "http://mcp.internal"},
+		"a bad range":                    {"ROBOTELOS_ENGINE_MCP_TARGETS": "https://mcp.internal", "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW": "10.0.0.0/33"},
+		"ranges without a target":        {"ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW": "10.0.0.0/8"},
+		"http without a target":          {"ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP": "true"},
+		"an http switch that is no bool": {"ROBOTELOS_ENGINE_MCP_TARGETS": "https://mcp.internal", "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP": "maybe"},
+	} {
+		e := engineEnv()
+		maps.Copy(e, set)
+		e["ROBOTELOS_ENGINE_ZONE"] = "Mars/Olympus"
+		_, err := LoadEngineConfig(env(e))
+		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_MCP_") || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ZONE") {
+			t.Errorf("%s: err = %v, want the MCP setting named with the other problems", name, err)
+		}
+	}
+}
