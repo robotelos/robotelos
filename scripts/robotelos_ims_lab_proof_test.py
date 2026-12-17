@@ -28,6 +28,15 @@ def invite(token=TOKEN, vias=(CORE_VIA,)):
                         "CSeq: 1 INVITE", "Content-Length: 0", "", ""])
 
 
+def request(method, token=TOKEN, vias=(CORE_VIA,)):
+    return "\r\n".join([f"{method} sip:phone@lab SIP/2.0", *vias, f"Call-ID: {token}-1@172.22.0.18",
+                        f"CSeq: 2 {method}", "Content-Length: 0", "", ""])
+
+
+def final(status, method="INVITE", token=TOKEN):
+    return "\r\n".join([f"SIP/2.0 {status} Text", CORE_VIA, f"Call-ID: {token}-1@172.22.0.18", f"CSeq: 1 {method}", "", ""])
+
+
 def traced(message, action="received"):
     # The form in which SIPp v3.8.0 writes a message trace (trace_sent and its counterpart in src/socket.cpp).
     return (f"{'-' * 47} 2026-12-16 15:00:00.000000\nTCP message {action} [{len(message)}] bytes:\n\n{message}\n")
@@ -229,6 +238,149 @@ class Verdicts(unittest.TestCase):
         for after in ({ORIG: 1}, {}):
             with self.subTest(after), self.assertRaisesRegex(RuntimeError, "fell"):
                 proof.check_not_asked({ORIG: 2}, after)
+
+
+class SetupOnly(unittest.TestCase):
+    def test_one_direction(self):
+        proof.check_setup_only({}, {ORIG: 1, ANSWER: 3}, {"originating"})
+        # Counters of earlier calls do not count, and a repeat over UDP may raise one by more.
+        proof.check_setup_only({OWN_ACK: 1, TERM: 1, ANSWER: 2}, {OWN_ACK: 1, TERM: 3, ANSWER: 7}, {"terminating"})
+
+    def test_both_directions(self):
+        proof.check_setup_only({}, {ORIG: 1, TERM: 1, ANSWER: 6}, {"originating", "terminating"})
+
+    def test_every_later_message_at_the_server_is_named(self):
+        for method in ("ACK", "BYE", "UPDATE", "PRACK", "CANCEL"):
+            for result, direction in (("forwarded_request", "unknown"), ("forwarded_request", "originating"),
+                                      ("forwarded_response", "unknown"), ("answered_500", "unknown"),
+                                      ("dropped_route", "unknown")):
+                after = {ORIG: 1, ANSWER: 3, (result, direction, method): 1}
+                with self.subTest(method=method, result=result), self.assertRaisesRegex(
+                        RuntimeError, f"counted more than .*{result} {direction} {method}"):
+                    proof.check_setup_only({}, after, {"originating"})
+
+    def test_a_dropped_message_fails(self):
+        for key in (("dropped_untrusted", "unknown", "unknown"), ("dropped_malformed", "unknown", "unknown"),
+                    ("dropped_via", "unknown", "INVITE")):
+            with self.subTest(key), self.assertRaisesRegex(RuntimeError, f"counted more than .*{key[0]}"):
+                proof.check_setup_only({}, {ORIG: 1, ANSWER: 3, key: 1}, {"originating"})
+
+    def test_a_direction_too_many_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "counted more than .*terminating INVITE"):
+            proof.check_setup_only({}, {ORIG: 1, TERM: 1, ANSWER: 6}, {"originating"})
+
+    def test_a_direction_or_the_answer_that_is_missing_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "did not count .*terminating INVITE"):
+            proof.check_setup_only({}, {ORIG: 1, ANSWER: 3}, {"originating", "terminating"})
+        with self.assertRaisesRegex(RuntimeError, "did not count .*forwarded_response unknown INVITE"):
+            proof.check_setup_only({ANSWER: 1}, {ORIG: 1, ANSWER: 1}, {"originating"})
+
+    def test_a_call_that_the_server_did_not_see_proves_nothing(self):
+        for name, after in {"nothing": {ORIG: 4}, "only an ACK": {ORIG: 4, ("forwarded_request", "unknown", "ACK"): 1}}.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "the proof is missing"):
+                proof.check_setup_only({ORIG: 4}, after, {"originating"})
+
+
+class Cancelled(unittest.TestCase):
+    AFTER = {ORIG: 1, ANSWER: 3, ("forwarded_request", "unknown", "CANCEL"): 1,
+             ("forwarded_response", "unknown", "CANCEL"): 1, ("forwarded_request", "unknown", "ACK"): 1}
+
+    def test_the_server_passes_the_cancel_on(self):
+        proof.check_cancelled({}, self.AFTER, "originating")
+
+    def test_every_message_is_needed(self):
+        for key in set(self.AFTER) - {ORIG}:
+            with self.subTest(key), self.assertRaisesRegex(RuntimeError, f"did not count .*{' '.join(key)}"):
+                proof.check_cancelled({}, {k: v for k, v in self.AFTER.items() if k != key}, "originating")
+
+    def test_anything_else_fails(self):
+        for key in (("forwarded_request", "unknown", "BYE"), TERM, ("dropped_via", "unknown", "INVITE"), OWN_ACK):
+            with self.subTest(key), self.assertRaisesRegex(RuntimeError, "counted more than"):
+                proof.check_cancelled({}, self.AFTER | {key: 1}, "originating")
+
+    def test_a_call_that_the_server_did_not_see_proves_nothing(self):
+        with self.assertRaisesRegex(RuntimeError, "the proof is missing"):
+            proof.check_cancelled({}, {}, "originating")
+
+    def test_the_phone_must_be_told(self):
+        proof.check_stopped_ringing(traced(invite()) + traced(request("CANCEL")), TOKEN)
+        for name, trace in {"nothing": traced(invite()), "another call": traced(request("CANCEL", token="other")),
+                            "its own": traced(request("CANCEL"), "sent")}.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "the callee's trace has no CANCEL of this call"):
+                proof.check_stopped_ringing(trace, TOKEN)
+
+
+class RingsOnce(unittest.TestCase):
+    SECOND = f"Via: SIP/2.0/UDP {HOST}:{PORT};received=172.22.0.22;branch=z9hG4bKtwo"
+
+    def check(self, trace, passes=1):
+        proof.check_rings_once(trace, TOKEN, HOST, PORT, passes)
+
+    def test_one_invite_with_one_entry_for_each_pass(self):
+        self.check(traced(invite(vias=(CORE_VIA, AS_VIA))))
+        self.check(traced(invite(vias=(AS_VIA, CORE_VIA, self.SECOND))), 2)
+        self.check(traced(invite(vias=(f"{AS_VIA}, {self.SECOND[5:]}",))), 2)
+
+    def test_a_second_invite_fails_whatever_its_call_id_is(self):
+        one = traced(invite(vias=(AS_VIA,)))
+        for name, second in {"same": one, "other": traced(invite(token="other", vias=(AS_VIA,)))}.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "the callee received 2 INVITEs"):
+                self.check(one + second)
+
+    def test_only_the_invite_of_this_call_counts(self):
+        for trace in ("", traced(invite(token="other", vias=(AS_VIA,))), traced(invite(vias=(AS_VIA,)), "sent")):
+            with self.subTest(trace), self.assertRaisesRegex(RuntimeError, "no INVITE of this call"):
+                self.check(trace)
+
+    def test_the_number_of_passes_must_agree(self):
+        for vias, passes in (((CORE_VIA,), 1), ((AS_VIA, self.SECOND), 1), ((AS_VIA,), 2)):
+            with self.subTest(vias), self.assertRaisesRegex(RuntimeError, f"passed the Application Server .* expected {passes}"):
+                self.check(traced(invite(vias=vias)), passes)
+
+    def test_the_same_branch_twice_is_one_pass(self):
+        with self.assertRaisesRegex(RuntimeError, "expected 2"):
+            self.check(traced(invite(vias=(AS_VIA, AS_VIA))), 2)
+
+
+class Direct(unittest.TestCase):
+    def test_a_message_without_the_server(self):
+        proof.check_direct(traced(request("ACK")) + traced(request("BYE")), TOKEN, "BYE", HOST, PORT)
+
+    def test_a_message_through_the_server_fails(self):
+        for trace in (traced(request("ACK", vias=(CORE_VIA, AS_VIA))),
+                      traced(request("ACK")) + traced(request("ACK", vias=(AS_VIA,)))):
+            with self.assertRaisesRegex(RuntimeError, "a received ACK has a Via"):
+                proof.check_direct(trace, TOKEN, "ACK", HOST, PORT)
+
+    def test_a_message_that_did_not_arrive_fails(self):
+        for trace in ("", traced(request("ACK")), traced(request("BYE"), "sent"), traced(request("BYE", token="other"))):
+            with self.subTest(trace), self.assertRaisesRegex(RuntimeError, "no BYE of this call"):
+                proof.check_direct(trace, TOKEN, "BYE", HOST, PORT)
+
+
+class Open(unittest.TestCase):
+    THROUGH, DIRECT = traced(invite(vias=(AS_VIA,))), traced(invite())
+
+    def describe(self, callee, caller):
+        return proof.describe_server_error(callee, caller, TOKEN, HOST, PORT)
+
+    def test_what_happened_is_told_and_not_judged(self):
+        self.assertEqual(self.describe(self.THROUGH + self.DIRECT, traced(final(100)) + traced(final(500))),
+                         "the callee received 2 INVITEs (1. through the Application Server, 2. without it), "
+                         "and the caller received 500")
+        self.assertEqual(self.describe(self.THROUGH, traced(final(503))),
+                         "the callee received 1 INVITE (1. through the Application Server), and the caller received 503")
+
+    def test_no_invite_through_the_server_fails(self):
+        for callee in ("", self.DIRECT):
+            with self.subTest(callee), self.assertRaisesRegex(RuntimeError, "the proof is missing"):
+                self.describe(callee, traced(final(500)))
+
+    def test_no_final_answer_fails(self):
+        for name, caller in {"nothing": "", "ringing": traced(final(180)), "another request": traced(final(200, "CANCEL")),
+                             "another call": traced(final(500, token="other")), "sent": traced(final(500), "sent")}.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "the caller received no final answer"):
+                self.describe(self.THROUGH, caller)
 
 
 class Capture(unittest.TestCase):

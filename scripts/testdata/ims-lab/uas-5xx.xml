@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- The S-CSCF takes a 5xx that comes back through the Application Server for a failure of that server,
+     and may ask the callee again without it. So the callee waits 5 s for a second INVITE and refuses it too. -->
+<scenario name="Callee who answers 503">
+  <recv request="INVITE" timeout="35000"/>
+  <send>
+    <![CDATA[
+SIP/2.0 503 Service Unavailable
+[last_Via:]
+[last_From:]
+[last_To:];tag=callee-[pid]
+[last_Call-ID:]
+[last_CSeq:]
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv request="ACK" timeout="5000"/>
+  <recv request="INVITE" timeout="5000" ontimeout="1"/>
+  <send>
+    <![CDATA[
+SIP/2.0 503 Service Unavailable
+[last_Via:]
+[last_From:]
+[last_To:];tag=callee-[pid]
+[last_Call-ID:]
+[last_CSeq:]
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv request="ACK" timeout="5000"/>
+  <label id="1"/>
+  <!-- A third INVITE ends the call with an error. -->
+  <pause milliseconds="1500"/>
+</scenario>

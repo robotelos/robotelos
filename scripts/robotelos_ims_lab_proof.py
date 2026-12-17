@@ -162,6 +162,34 @@ def check_refused(before, after):
         raise RuntimeError("dropped_own_ack did not rise for an ACK: nothing shows that the core received the 500")
 
 
+def check_exactly(rose, expected):
+    """The server counted these messages and no other. Numbers do not decide: a repeat over UDP raises them."""
+    if not any(method == "INVITE" for _, _, method in rose):
+        raise RuntimeError("the proof is missing: the Application Server counted no INVITE")
+    if more := rose - expected:
+        raise RuntimeError(f"the Application Server counted more than it should: {', '.join(sorted(map(' '.join, more)))}")
+    if missing := expected - rose:
+        raise RuntimeError(f"the Application Server did not count {', '.join(sorted(map(' '.join, missing)))}")
+
+
+def check_setup_only(before, after, directions):
+    """The server passed on the INVITE for these sides of an answered call and its answers, and saw nothing after that."""
+    check_exactly(risen(before, after),
+                  {("forwarded_request", direction, "INVITE") for direction in directions} | {(*ANSWER, "INVITE")})
+
+
+def check_cancelled(before, after, direction):
+    """Until the final answer the server is on the way of the call, so the CANCEL and the ACK of the 487 pass it too.
+
+    Both have no P-Served-User, so the product counts them without a direction.
+    """
+    check_exactly(risen(before, after), {
+        ("forwarded_request", direction, "INVITE"), (*ANSWER, "INVITE"),
+        ("forwarded_request", "unknown", "CANCEL"), (*ANSWER, "CANCEL"),
+        ("forwarded_request", "unknown", "ACK"),
+    })
+
+
 def headers(message):
     """Returns the headers of a SIP message as (lower-case name, value), with folded lines joined."""
     head = re.split(r"\r?\n\r?\n", message, maxsplit=1)[0]
@@ -174,29 +202,88 @@ def is_of_call(message, token):
     return any(name in ("call-id", "i") and value.startswith(f"{token}-") for name, value in headers(message))
 
 
-def received_invites(trace, token):
-    """Returns the INVITEs of one call that SIPp received, from its message trace."""
+def received(trace, start):
+    """Returns the messages that SIPp received and that begin with start, from its message trace."""
     parts = re.split(r"^-{47} .*\r?\n\S+ (?:control )?message (received|sent) \[[0-9]+\] bytes:\r?\n\r?\n",
                      trace, flags=re.MULTILINE)
     return [message for action, message in zip(parts[1::2], parts[2::2])
-            if action == "received" and message.startswith("INVITE ") and is_of_call(message, token)]
+            if action == "received" and message.startswith(start)]
+
+
+def received_requests(trace, token, method):
+    return [message for message in received(trace, f"{method} ") if is_of_call(message, token)]
+
+
+def vias_of(message, host, port):
+    """Returns the Via entries of host and port."""
+    entry = re.compile(rf"SIP/2\.0/UDP[ \t]+{re.escape(host)}:{port}[ \t]*(?:;.*)?", re.IGNORECASE)
+    return [part.strip() for name, value in headers(message) if name in ("via", "v") for part in value.split(",")
+            if entry.fullmatch(part.strip())]
 
 
 def has_via(message, host, port):
-    entry = re.compile(rf"SIP/2\.0/UDP[ \t]+{re.escape(host)}:{port}[ \t]*(?:;.*)?", re.IGNORECASE)
-    return any(entry.fullmatch(part.strip())
-               for name, value in headers(message) if name in ("via", "v") for part in value.split(","))
+    return bool(vias_of(message, host, port))
 
 
 def check_callee(trace, token, hosts, port, through):
     """Every INVITE of this call at the phone has a Via of the server (through), or none has."""
-    invites = received_invites(trace, token)
+    invites = received_requests(trace, token, "INVITE")
     if not invites:
         raise RuntimeError("the callee's trace holds no INVITE of this call")
     for message in invites:
         for host in hosts:
             if has_via(message, host, port) != through:
                 raise RuntimeError(f"an INVITE at the callee has {'no' if through else 'a'} Via of {host}:{port}")
+
+
+def check_rings_once(trace, token, host, port, passes):
+    """The phone received one INVITE of any call. It passed the server this often, each time with a branch of its own.
+
+    The callee's phone uses TCP, so a second INVITE is never a repeat of the transport.
+    """
+    if not received_requests(trace, token, "INVITE"):
+        raise RuntimeError("the callee's trace holds no INVITE of this call")
+    invites = received(trace, "INVITE ")
+    if len(invites) != 1:
+        raise RuntimeError(f"the callee received {len(invites)} INVITEs, so it rang more than once")
+    vias = vias_of(invites[0], host, port)
+    branches = {match[1].lower() for via in vias if (match := re.search(r";\s*branch=([^;\s]+)", via, re.IGNORECASE))}
+    if not len(vias) == len(branches) == passes:
+        raise RuntimeError(f"the INVITE passed the Application Server {len(vias)} times with {len(branches)} different "
+                           f"branches, expected {passes}")
+
+
+def check_direct(trace, token, method, host, port):
+    """The request reached this phone, and on a way without the server."""
+    requests = received_requests(trace, token, method)
+    if not requests:
+        raise RuntimeError(f"the trace of the receiver holds no {method} of this call")
+    if any(has_via(request, host, port) for request in requests):
+        raise RuntimeError(f"a received {method} has a Via of {host}:{port}")
+
+
+def check_stopped_ringing(trace, token):
+    if not received_requests(trace, token, "CANCEL"):
+        raise RuntimeError("the callee's trace has no CANCEL of this call: the phone rings on")
+
+
+def describe_server_error(callee_trace, caller_trace, token, host, port):
+    """Says what the core did after the callee answered 5xx. That is the work of the core and not of our server, so it judges neither.
+
+    It fails only when the call is no evidence at all.
+    """
+    through = [has_via(invite, host, port) for invite in received_requests(callee_trace, token, "INVITE")]
+    if not any(through):
+        raise RuntimeError("the proof is missing: no INVITE came to the callee through the Application Server")
+    final = [message.split(" ")[1] for message in received(caller_trace, "SIP/2.0 ")
+             if is_of_call(message, token) and re.match(r"SIP/2\.0 [2-6]", message)
+             and any(name == "cseq" and value.split()[-1] == "INVITE" for name, value in headers(message))]
+    if not final:
+        raise RuntimeError("the caller received no final answer")
+    ways = ", ".join(f"{number}. {'through the Application Server' if way else 'without it'}"
+                     for number, way in enumerate(through, start=1))
+    return (f"the callee received {len(through)} INVITE{'s' if len(through) > 1 else ''} ({ways}), "
+            f"and the caller received {final[0]}")
 
 
 class Datagram(NamedTuple):

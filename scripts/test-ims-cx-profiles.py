@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import NamedTuple
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 from lxml import etree as ET
@@ -52,6 +53,15 @@ SPEECH_PROFILES = (
     ("user", SessionCase.ORIGINATING),
     ("other", SessionCase.ORIGINATING),
     ("room", None),
+)
+
+# Answered calls: caller, callee, who hangs up, and the sides for which the core asks the Application Server.
+ANSWERED_CALLS = (
+    ("originating", "bypass", "caller", {"originating"}),
+    ("originating", "bypass", "callee", {"originating"}),
+    ("bypass", "terminating", "caller", {"terminating"}),
+    ("bypass", "terminating", "callee", {"terminating"}),
+    ("originating", "terminating", "caller", {"originating", "terminating"}),
 )
 
 
@@ -238,13 +248,20 @@ def verify_registration(run: Path, domain: str, name: str, imsi: str, number: st
     return service_routes[-1]
 
 
-def run_isc_call(run, case, domain, caller, callee):
-    """Runs one call. Returns the random start of its Call-ID and the callee's message trace."""
+class Call(NamedTuple):
+    token: str  # the random start of its Call-ID
+    caller: str  # the message trace of each phone
+    callee: str
+
+
+def run_isc_call(run, case, domain, caller, callee, caller_file="uac.xml", callee_file="uas.xml"):
+    """Runs one call with these two scenarios."""
     caller_id, caller_port, service_route = caller
     callee_id, callee_port, _ = callee
     target = f"{os.environ['PCSCF_IP']}:5060"
     token = secrets.token_hex(8)
     common = ["sipp", "-i", RUNNER_IP, "-m", "1",
+              "-key", "from_impu", f"{caller_id}@{domain}", "-key", "to_impu", f"{callee_id}@{domain}",
               "-nostdin", "-timeout", "45", "-timeout_error", "-trace_err", "-trace_msg"]
     uac_errors, uac_messages = proof.trace_files(run, f"{case}-caller")
     uas_errors, uas_messages = proof.trace_files(run, f"{case}-callee")
@@ -252,26 +269,24 @@ def run_isc_call(run, case, domain, caller, callee):
     proof.check_port_free(tcp_listeners(RUNNER_IP, callee_port), where)
     # The pinned P-CSCF retries large SIP requests over TCP after adding its Via and routes.
     with subprocess.Popen(common + [
-        "-p", str(callee_port), "-t", "t1", "-sf", str(SCENARIOS / "uas.xml"),
+        "-p", str(callee_port), "-t", "t1", "-sf", str(SCENARIOS / callee_file),
         "-error_file", str(uas_errors), "-message_file", str(uas_messages),
     ]) as uas:
         try:
             proof.wait_for_listener(lambda: tcp_listeners(RUNNER_IP, callee_port), lambda: own_sockets(uas), uas.poll,
                                     where, time.monotonic, time.sleep)
             subprocess.run(common + [
-                target, "-p", str(caller_port), "-sf", str(SCENARIOS / "uac.xml"),
+                target, "-p", str(caller_port), "-sf", str(SCENARIOS / caller_file),
                 "-error_file", str(uac_errors), "-message_file", str(uac_messages),
                 "-cid_str", f"{token}-%u@%s",
-                "-key", "from_impu", f"{caller_id}@{domain}",
-                "-key", "to_impu", f"{callee_id}@{domain}",
                 "-key", "service_route", service_route,
             ], check=True, timeout=50)
             if uas.wait(timeout=10) != 0:
-                raise RuntimeError("the callee did not complete the INVITE transaction")
+                raise RuntimeError("the callee did not complete its side of the call")
         finally:
             if uas.poll() is None:
                 uas.terminate()
-    return token, uas_messages.read_text(encoding="utf-8", errors="replace")
+    return Call(token, *(file.read_text(encoding="utf-8", errors="replace") for file in (uac_messages, uas_messages)))
 
 
 def read_counters():
@@ -392,6 +407,11 @@ def verify_isc(run, domain, subscribers):
         verify_running_as(run, domain, registered, log)
         verify_stopped_as(run, domain, registered)
         verify_refusing_as(run, domain, registered, log)
+        with running_as(proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain), log):
+            for caller, callee, ends, directions in ANSWERED_CALLS:
+                verify_answered_call(run, domain, registered, caller, callee, ends, directions)
+            verify_cancelled_call(run, domain, registered)
+            record_server_error(run, domain, registered)
 
 
 def prepare_speech(run, domain, subscribers):
@@ -410,11 +430,11 @@ def prepare_speech(run, domain, subscribers):
 
 def verify_call(run, case, domain, registered, caller, callee, through, wrong_host=None):
     """Runs one call and checks its way to the callee. Returns the random start of its Call-ID."""
-    token, trace = run_isc_call(run, case, domain, registered[caller], registered[callee])
+    call = run_isc_call(run, case, domain, registered[caller], registered[callee])
     as_host, as_port = proof.as_address(AS_URI)
     hosts = (as_host,) if wrong_host is None else (as_host, wrong_host)
-    proof.check_callee(trace, token, hosts, as_port, through)
-    return token
+    proof.check_callee(call.callee, call.token, hosts, as_port, through)
+    return call.token
 
 
 def verify_running_as(run, domain, registered, log):
@@ -451,6 +471,44 @@ def verify_refusing_as(run, domain, registered, log):
             verify_call(run, "as-refusing", domain, registered, "originating", "bypass", through=False, wrong_host=wrong_host)
         proof.check_refused(*counters)
         print("DefaultHandling verified: the Application Server answered 500, and the callee was reached", flush=True)
+
+
+def verify_answered_call(run, domain, registered, caller, callee, ends, directions):
+    """One phone answers, and one of them hangs up (ends). The server may take part only in the setup."""
+    case = f"answered-{caller}-to-{callee}-{ends}-ends"
+    scenarios = {side: f"{phone}-answered-{'ends' if side == ends else 'waits'}.xml"
+                 for side, phone in (("caller", "uac"), ("callee", "uas"))}
+    with counted(run / f"{case}-counters.txt") as counters:
+        call = run_isc_call(run, case, domain, registered[caller], registered[callee],
+                            scenarios["caller"], scenarios["callee"])
+    proof.check_setup_only(*counters, directions)
+    address = proof.as_address(AS_URI)
+    proof.check_rings_once(call.callee, call.token, *address, len(directions))
+    proof.check_direct(call.callee, call.token, "ACK", *address)
+    proof.check_direct(call.callee if ends == "caller" else call.caller, call.token, "BYE", *address)
+    print(f"Answered call verified: {caller} to {callee}, the {ends} hung up, and the Application Server saw only the setup",
+          flush=True)
+
+
+def verify_cancelled_call(run, domain, registered):
+    with counted(run / "cancelled-counters.txt") as counters:
+        call = run_isc_call(run, "cancelled", domain, registered["originating"], registered["bypass"],
+                            "uac-cancel.xml", "uas-cancel.xml")
+    proof.check_cancelled(*counters, "originating")
+    proof.check_rings_once(call.callee, call.token, *proof.as_address(AS_URI), 1)
+    proof.check_stopped_ringing(call.callee, call.token)
+    print("Cancelled call verified: originating to bypass stopped ringing, and the caller received 487", flush=True)
+
+
+def record_server_error(run, domain, registered):
+    """The callee answers 503. What follows is the work of the core and not of our server, so the result is neither passed nor failed."""
+    with counted(run / "callee-503-counters.txt") as counters:
+        call = run_isc_call(run, "callee-503", domain, registered["originating"], registered["bypass"],
+                            "uac-5xx.xml", "uas-5xx.xml")
+    what = proof.describe_server_error(call.callee, call.caller, call.token, *proof.as_address(AS_URI))
+    counted_messages = ", ".join(sorted(map(" ".join, proof.risen(*counters))))
+    print(f"OPEN, neither passed nor failed: a callee that answers 503: {what}. "
+          f"The Application Server counted: {counted_messages}", flush=True)
 
 
 def tcp_listeners(host, port):

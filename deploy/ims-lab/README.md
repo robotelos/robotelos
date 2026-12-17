@@ -44,7 +44,7 @@ docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test isc
 | `cx` | The generated subscriber profiles and the Cx User-Data that PyHSS returns follow the pinned Cx XML schema |
 | `register` | `cx`, and a registration through the I-CSCF. The fixture supplies the visited network, as an access proxy would |
 | `access` | `cx`, and a registration through the P-CSCF, which supplies the visited network. SIPp answers the AKA challenge, and the fixture checks the serving S-CSCF that PyHSS recorded |
-| `isc` | `cx`, three registrations through the P-CSCF and the calls through the Application Server. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
+| `isc` | `cx`, three registrations through the P-CSCF and the calls through the Application Server: refused as busy, answered and cancelled. One more result, marked `OPEN`, is only recorded. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
 
 Always use `exec`, not `run`: the address and the name of the Application Server belong to the one container of the service.
 
