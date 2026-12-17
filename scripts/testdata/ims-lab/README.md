@@ -37,13 +37,13 @@ These cases run after the ones above, with an AS of their own. SIPp waits a limi
 
 When the AS counted no INVITE, an answered or cancelled call fails with "the proof is missing". The numbers do not decide, only which counters rose, because a repeat over UDP raises a counter too.
 
-The whole proof has 24 results that must pass and two that are open. The lines of the open ones start with `OPEN`. The one of this case says how many INVITEs the callee received, which of them came through the AS, the status that the caller received, and what the AS counted. In the runs of 2026-12-17 the callee received two INVITEs, the second one without the AS, and the caller received 500: the configuration of the S-CSCF takes a 5xx that comes back through the AS for a failure of the AS. By 3GPP TS 24.229 (5.4.3.2) it may do that only while the AS has not sent the call back. So this is a fault of the lab core and says nothing about another core. The lab does not correct it. The case fails only when it is no evidence: no INVITE came through the AS, the AS ended, or the caller received no 408, 500, 502, 503 or 504.
+The whole proof has 34 results that must pass and two that are open. The lines of the open ones start with `OPEN`. The one of this case says how many INVITEs the callee received, which of them came through the AS, the status that the caller received, and what the AS counted. In the runs of 2026-12-17 the callee received two INVITEs, the second one without the AS, and the caller received 500: the configuration of the S-CSCF takes a 5xx that comes back through the AS for a failure of the AS. By 3GPP TS 24.229 (5.4.3.2) it may do that only while the AS has not sent the call back. So this is a fault of the lab core and says nothing about another core. The lab does not correct it. The case fails only when it is no evidence: no INVITE came through the AS, the AS ended, or the caller received no 408, 500, 502, 503 or 504.
 
 The phones offer and accept PCMU audio but send none. The cases do not yet carry the catalog numbers of robotelos/robotelos#620, and the lab does not compare the headers before and after the AS. Both come with the result file (robotelos/robotelos#587, robotelos/robotelos#623).
 
 ## The Application Server fails
 
-A call must reach the phone also when our server does not work. The table above has the first two cases, a stopped AS and an AS that answers 500, for a call *by* the subscriber. These cases run last and add the rest. The calls end as busy.
+A call must reach the phone also when our server does not work. The table above has the first two cases, a stopped AS and an AS that answers 500, for a call *by* the subscriber. These cases add the rest. The calls end as busy.
 
 | Case | Proof |
 | --- | --- |
@@ -56,6 +56,27 @@ A call must reach the phone also when our server does not work. The table above 
 When a call fails, the error names the case and the start of its Call-ID, and says whether the phone was reached and what the caller received.
 
 In the open case the phone rings for 8 seconds. After the 180 has reached the caller, the lab kills the AS with SIGKILL and starts a new one. The line says whether the call was connected, what the caller received, and what the new process counted. In all three runs of 2026-12-17 the call was connected through the new process: the caller received 200, and the callee received ACK and BYE. The new process was ready 0.1 s after the kill, and it passed the 200 on without ever having seen the INVITE. This says nothing about an AS that is away when the phone answers, or that comes back under another address. The case fails only when it is no evidence: the first process did not pass the INVITE on, the phone did not ring before the kill, the phone never answered, or the new process was not ready before the answer.
+
+## A second service after ours
+
+An operator can send one call to several services, one after the other. Our server must hand the call back, so that the next one still gets it. The service `downstream` of the lab plays the next one. These cases run last, with an AS of their own. The calls end as busy.
+
+The subscriber `chained` has two filter rules for calls by it and two for calls to it: our AS with the priorities 0 and 2, and the next service with 1 and 3. The lower number is asked first, and no priority occurs twice, as 3GPP TS 29.228 (B.2.2) requires. The rule of the next service stands first in the profile, so the order comes from the priorities. The subscriber `downstream-only` has a rule for the next service for calls by it, and one for our AS for calls to it.
+
+| Case | Proof |
+| --- | --- |
+| A call by `chained`, a call to `chained` | The INVITE at the callee has the marker of the next service once, and one `Via` entry of each of the two. The entry of the next service is the newer one, so it got the call after our AS. `/metrics` counts as for a call through our AS alone. |
+| A call by `downstream-only` | The INVITE has the marker and the `Via` entry of the next service and none of our AS, and the AS counted no call setup. |
+| Control: the two calls through our AS at the start of the proof, by subscribers without a rule for the next service | The check of the chain must fail with "the next service did not get the call". |
+| Control: the call by `chained`, checked as if our AS had no part | The check must fail, because our AS is on the way. |
+
+The controls make no call of their own. They show that the check notices a chain that ends after our server.
+
+The lines that start with `Recorded, not judged` list the `Via` entries of the INVITE at the phone and count its `P-Served-User` headers. In the runs of 2026-12-17 there were two of them after two services: this core adds one each time that it asks a service, and keeps the earlier one. In these calls our AS was asked first and saw one header. It sees two when both people have a rule for it, as in the call from `originating` to `terminating`, and it passes that call on.
+
+How the chain continues on this core: the S-CSCF puts two `Route` entries on the call, first the service and then itself. The second one has the fixed user part `iscmark`, and its parameters keep the position: `s` is the number of the next rule to look at, `h` the handling when the service fails, `d` the direction and `a` the subscriber. A service removes its own entry and leaves the other one alone. When the call comes back with it, the core goes on at rule `s`. On 2026-12-17 a packet trace showed this in both directions: our AS sent the second entry back exactly as it got it. The trace was taken by hand and is not part of the proof.
+
+This shows our lab core with one release of Kamailio and a next service that we wrote for the test. It says nothing about the core or the services of an operator. Not tested: more than two services, a failure of one of the two, an answered call, and a call where both people have such a chain.
 
 ## Rules
 

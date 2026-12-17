@@ -31,6 +31,8 @@ import robotelos_ims_lab_speech as speech
 
 
 AS_URI = "sip:robotelos-ims-as:5090"
+# The service after ours in the chain. The name and the port are also in deploy/ims-lab/downstream.cfg.
+DOWNSTREAM_URI = "sip:robotelos-ims-downstream:5091"
 # DefaultHandling: what the core does with the call when the Application Server fails.
 CONTINUE_SERVICE_CHAIN = "0"
 END_CALL = "1"
@@ -50,20 +52,29 @@ class SessionCase(IntEnum):
 class Rule(NamedTuple):
     case: SessionCase
     handling: str = CONTINUE_SERVICE_CHAIN
+    server: str = AS_URI
+    priority: int = 0
 
 
 PROFILES = (
-    ("originating", Rule(SessionCase.ORIGINATING)),
-    ("terminating", Rule(SessionCase.TERMINATING_REGISTERED)),
-    ("bypass", None),
+    ("originating", (Rule(SessionCase.ORIGINATING),)),
+    ("terminating", (Rule(SessionCase.TERMINATING_REGISTERED),)),
+    ("bypass", ()),
     # Only for the control: a call to it must not reach the phone while the Application Server is stopped.
-    ("ending", Rule(SessionCase.TERMINATING_REGISTERED, END_CALL)),
+    ("ending", (Rule(SessionCase.TERMINATING_REGISTERED, END_CALL),)),
+    # The rule of the next service stands first, so only the priority says that ours is asked first. A priority may occur
+    # only once in a profile (3GPP TS 29.228, B.2.2).
+    ("chained", tuple(rule for case in SessionCase for rule in (
+        Rule(case, server=DOWNSTREAM_URI, priority=2 * case + 1), Rule(case, priority=2 * case)))),
+    # It has a rule for our server too, so the core decides not to ask it about a call by this subscriber.
+    ("downstream-only", (
+        Rule(SessionCase.ORIGINATING, server=DOWNSTREAM_URI), Rule(SessionCase.TERMINATING_REGISTERED, priority=1))),
 )
 # Two people who call the same room. The core asks the Application Server about the calls of both.
 SPEECH_PROFILES = (
-    ("user", Rule(SessionCase.ORIGINATING)),
-    ("other", Rule(SessionCase.ORIGINATING)),
-    ("room", None),
+    ("user", (Rule(SessionCase.ORIGINATING),)),
+    ("other", (Rule(SessionCase.ORIGINATING),)),
+    ("room", ()),
 )
 
 # Answered calls: caller, callee, who hangs up, and the sides for which the core asks the Application Server.
@@ -76,7 +87,7 @@ ANSWERED_CALLS = (
 )
 
 
-def profile_xml(domain: str, imsi: str, number: str, rule: Rule | None) -> bytes:
+def profile_xml(domain: str, imsi: str, number: str, rules: tuple[Rule, ...]) -> bytes:
     root = ET.Element("IMSSubscription")
     ET.SubElement(root, "PrivateID").text = f"{imsi}@{domain}"
     profile = ET.SubElement(root, "ServiceProfile")
@@ -84,9 +95,9 @@ def profile_xml(domain: str, imsi: str, number: str, rule: Rule | None) -> bytes
         public = ET.SubElement(profile, "PublicIdentity")
         ET.SubElement(public, "BarringIndication").text = "0"
         ET.SubElement(public, "Identity").text = identity
-    if rule is not None:
+    for rule in rules:
         criterion = ET.SubElement(profile, "InitialFilterCriteria")
-        ET.SubElement(criterion, "Priority").text = "0"
+        ET.SubElement(criterion, "Priority").text = str(rule.priority)
         trigger = ET.SubElement(criterion, "TriggerPoint")
         ET.SubElement(trigger, "ConditionTypeCNF").text = "1"
         for group, (tag, value) in enumerate((("Method", "INVITE"), ("SessionCase", str(rule.case.value)))):
@@ -95,7 +106,7 @@ def profile_xml(domain: str, imsi: str, number: str, rule: Rule | None) -> bytes
             ET.SubElement(spt, "Group").text = str(group)
             ET.SubElement(spt, tag).text = value
         app = ET.SubElement(criterion, "ApplicationServer")
-        ET.SubElement(app, "ServerName").text = AS_URI
+        ET.SubElement(app, "ServerName").text = rule.server
         ET.SubElement(app, "DefaultHandling").text = rule.handling
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
@@ -180,7 +191,7 @@ def validate_profile(schema: ET.XMLSchema, body: bytes, label: str) -> ET._Eleme
         raise RuntimeError(f"{label} does not conform to the pinned Cx XML schema: {error}") from error
 
 
-def check_profile(root: ET._Element, domain: str, imsi: str, number: str, rule: Rule | None):
+def check_profile(root: ET._Element, domain: str, imsi: str, number: str, rules: tuple[Rule, ...]):
     profiles = root.findall("ServiceProfile")
     if len(profiles) != 1 or root.findtext("PrivateID") != f"{imsi}@{domain}":
         raise RuntimeError("Cx returned the wrong subscriber profile")
@@ -188,25 +199,21 @@ def check_profile(root: ET._Element, domain: str, imsi: str, number: str, rule: 
                   for node in profiles[0].findall("PublicIdentity")]
     if len(identities) != 2 or set(identities) != {(f"sip:{imsi}@{domain}", "0"), (f"sip:{number}@{domain}", "0")}:
         raise RuntimeError("Cx returned different public identities or barring indications")
-    rules = profiles[0].findall("InitialFilterCriteria")
-    if rule is None:
-        if rules:
-            raise RuntimeError("the bypass profile contains a trigger")
-        return
-    if len(rules) != 1:
-        raise RuntimeError("Cx did not return exactly one iFC")
-    criterion = rules[0]
-    probes = [
-        (node.findtext("ConditionNegated"), node.findtext("Group"),
-         node.findtext("Method"), node.findtext("SessionCase"))
-        for node in criterion.findall("TriggerPoint/SPT")
-    ]
-    if (criterion.findtext("Priority") != "0"
-            or criterion.findtext("TriggerPoint/ConditionTypeCNF") != "1"
-            or probes != [("0", "0", "INVITE", None), ("0", "1", None, str(rule.case.value))]
-            or criterion.findtext("ApplicationServer/ServerName") != AS_URI
-            or criterion.findtext("ApplicationServer/DefaultHandling") != rule.handling):
-        raise RuntimeError("Cx returned different trigger criteria or service handling")
+    criteria = profiles[0].findall("InitialFilterCriteria")
+    if len(criteria) != len(rules):
+        raise RuntimeError(f"Cx returned {len(criteria)} iFCs, expected {len(rules)}")
+    for criterion, rule in zip(criteria, rules):
+        probes = [
+            (node.findtext("ConditionNegated"), node.findtext("Group"),
+             node.findtext("Method"), node.findtext("SessionCase"))
+            for node in criterion.findall("TriggerPoint/SPT")
+        ]
+        if (criterion.findtext("Priority") != str(rule.priority)
+                or criterion.findtext("TriggerPoint/ConditionTypeCNF") != "1"
+                or probes != [("0", "0", "INVITE", None), ("0", "1", None, str(rule.case.value))]
+                or criterion.findtext("ApplicationServer/ServerName") != rule.server
+                or criterion.findtext("ApplicationServer/DefaultHandling") != rule.handling):
+            raise RuntimeError("Cx returned different trigger criteria or service handling")
 
 
 def verify_registration(run: Path, domain: str, name: str, imsi: str, number: str, through_pcscf: bool, port: int = 5092,
@@ -476,7 +483,7 @@ def verify_isc(run, domain, subscribers):
         route = verify_registration(run, domain, name, imsi, number, True, port, expires=3600)
         registered[name] = (imsi, port, route)
     with (run / "robotelos-ims-as.log").open("w", encoding="utf-8") as log:
-        verify_running_as(run, domain, registered, log)
+        unchained = verify_running_as(run, domain, registered, log)
         verify_stopped_as(run, domain, registered)
         verify_refusing_as(run, domain, registered, log)
         with running_as(proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain), log):
@@ -487,6 +494,7 @@ def verify_isc(run, domain, subscribers):
         verify_failing_as(run, domain, registered, log)
         verify_control(run, domain, registered)
         record_restart(run, domain, registered, log)
+        verify_chain(run, domain, registered, log, unchained)
 
 
 def prepare_speech(run, domain, subscribers):
@@ -504,16 +512,18 @@ def prepare_speech(run, domain, subscribers):
 
 
 def verify_call(run, case, domain, registered, caller, callee, through, wrong_host=None):
-    """Runs one call and checks its way to the callee. Returns the random start of its Call-ID."""
+    """Runs one call and checks its way to the callee."""
     call = run_isc_call(run, case, domain, registered[caller], registered[callee])
     as_host, as_port = proof.as_address(AS_URI)
     hosts = (as_host,) if wrong_host is None else (as_host, wrong_host)
     proof.check_callee(call.callee, call.token, hosts, as_port, through)
     proof.check_rings_once(call.callee, call.token, as_host, as_port, 1 if through else 0)
-    return call.token
+    return call
 
 
 def verify_running_as(run, domain, registered, log):
+    """Returns the two calls that passed the server, for the control of the chain."""
+    calls = []
     with running_as(proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain), log):
         for caller, callee, direction in (
             ("originating", "bypass", "originating"),
@@ -521,20 +531,21 @@ def verify_running_as(run, domain, registered, log):
         ):
             case = f"as-running-{direction}"
             with counted(run / f"{case}-counters.txt") as counters:
-                verify_call(run, case, domain, registered, caller, callee, through=True)
+                calls.append(verify_call(run, case, domain, registered, caller, callee, through=True))
             proof.check_passed(*counters, direction)
             print(f"iFC signaling verified: {caller} to {callee} passed the Application Server", flush=True)
         with counted(run / "no-rule-counters.txt") as counters:
             verify_call(run, "no-rule", domain, registered, "terminating", "bypass", through=False)
         proof.check_not_asked(*counters)
         print("iFC signaling verified: terminating to bypass did not reach the Application Server", flush=True)
+    return calls
 
 
 def verify_stopped_as(run, domain, registered):
     _, as_port = proof.as_address(AS_URI)
     with Capture(as_port, run / "as-stopped-capture.txt") as capture:
-        token = verify_call(run, "as-stopped", domain, registered, "originating", "bypass", through=False)
-    proof.check_captured(capture.datagrams, token, os.environ["SCSCF_IP"], RUNNER_IP)
+        call = verify_call(run, "as-stopped", domain, registered, "originating", "bypass", through=False)
+    proof.check_captured(capture.datagrams, call.token, os.environ["SCSCF_IP"], RUNNER_IP)
     print("DefaultHandling verified: the core asked the stopped Application Server, and the callee was reached", flush=True)
 
 
@@ -565,8 +576,8 @@ def verify_failing_as(run, domain, registered, log):
     def verify_asked(case, caller, callee):
         # A stopped or paused server counts nothing, so only the capture shows that the core asked it.
         with Capture(as_port, run / f"{case}-capture.txt") as capture:
-            token = verify_call(run, case, domain, registered, caller, callee, through=False)
-        proof.check_captured(capture.datagrams, token, scscf_ip, RUNNER_IP)
+            call = verify_call(run, case, domain, registered, caller, callee, through=False)
+        proof.check_captured(capture.datagrams, call.token, scscf_ip, RUNNER_IP)
 
     verify_asked("as-stopped-terminating", "bypass", "terminating")
     print("DefaultHandling verified: the core asked the stopped Application Server about a call to the subscriber, "
@@ -663,6 +674,35 @@ def record_restart(run, domain, registered, log):
           f"{f'. {problem}' if problem else ''}", flush=True)
 
 
+def verify_chain(run, domain, registered, log, unchained):
+    """The service after ours in the filter rules still gets the call. unchained are calls without such a rule, for the control."""
+    servers = proof.as_address(AS_URI), proof.as_address(DOWNSTREAM_URI)
+    chained = []
+    with running_as(proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain), log):
+        for caller, callee, direction in (("chained", "bypass", "originating"), ("bypass", "chained", "terminating")):
+            case = f"chained-{direction}"
+            with counted(run / f"{case}-counters.txt") as counters:
+                call = verify_call(run, case, domain, registered, caller, callee, through=True)
+            proof.check_passed(*counters, direction)
+            proof.check_chain(call.callee, call.token, *servers, through_ours=True)
+            chained.append(call)
+            print(f"Service chain verified: {caller} to {callee} passed the Application Server and then the next service",
+                  flush=True)
+            print(f"Recorded, not judged: the INVITE of {caller} to {callee} reached the phone with "
+                  f"{proof.describe_chain(call.callee, call.token)}", flush=True)
+        with counted(run / "downstream-only-counters.txt") as counters:
+            call = verify_call(run, "downstream-only", domain, registered, "downstream-only", "bypass", through=False)
+        proof.check_not_asked(*counters)
+        proof.check_chain(call.callee, call.token, *servers, through_ours=False)
+        print("Service chain verified: downstream-only to bypass passed the next service without the Application Server",
+              flush=True)
+    controls = [(call, True, "the next service did not get the call") for call in unchained]
+    controls.append((chained[0], False, "passed our Application Server 1 times, expected 0"))
+    for call, through_ours, problem in controls:
+        found = proof.check_fails(problem, proof.check_chain, call.callee, call.token, *servers, through_ours)
+        print(f"Control verified: the check of the chain fails for the call with the Call-ID {call.token}-1: {found}", flush=True)
+
+
 def tcp_listeners(host, port):
     return proof.listener_inodes(Path("/proc/net/tcp").read_text(encoding="ascii"),
                                  Path("/proc/net/tcp6").read_text(encoding="ascii"), host, port)
@@ -701,28 +741,28 @@ def main():
     wait_for_api()
     proof.check_fresh(api("/ims_subscriber/list"))
     subscribers = []
-    for index, (name, rule) in enumerate(SPEECH_PROFILES if mode == "speech" else PROFILES, start=1):
+    for index, (name, rules) in enumerate(SPEECH_PROFILES if mode == "speech" else PROFILES, start=1):
         imsi = mcc + mnc + str(index).zfill(15 - len(mcc) - len(mnc))
         number = f"555010{index}"
         template = f"ifc/{name}.xml"  # PyHSS reads the same volume below its own directory
-        body = profile_xml(domain, imsi, number, rule)
+        body = profile_xml(domain, imsi, number, rules)
         validate_profile(schema, body, f"outbound {name} profile")
         (Path("/pyhss") / template).write_bytes(body)
         api("/ims_subscriber/", {"imsi": imsi, "msisdn": number, "ifc_path": template})
-        subscribers.append((name, rule, imsi, number))
+        subscribers.append((name, rules, imsi, number))
 
     origin = f"testclient.hss.{domain}"
     codec = Diameter(QuietLog(), originHost=origin, originRealm=domain, mcc=mcc, mnc=mnc.zfill(3))
     with connect_cx(os.environ["PYHSS_IP"], int(os.environ["PYHSS_BIND_PORT"]), codec) as peer:
         with peer.makefile("rb") as stream:
-            for name, rule, imsi, number in subscribers:
+            for name, rules, imsi, number in subscribers:
                 # Server-Assignment-Type 0 requests data without registration.
                 answer = exchange(peer, stream, codec, codec.Request_16777216_301(imsi, domain, 0), 301, 16777216)
                 user_data = codec.get_avp_data(answer, 606)
                 if len(user_data) != 1:
                     raise RuntimeError(f"Cx did not return one User-Data AVP for {name}")
                 root = validate_profile(schema, bytes.fromhex(user_data[0]), f"returned {name} profile")
-                check_profile(root, domain, imsi, number, rule)
+                check_profile(root, domain, imsi, number, rules)
                 print(f"Cx profile verified: {name}", flush=True)
 
     if mode == "isc":

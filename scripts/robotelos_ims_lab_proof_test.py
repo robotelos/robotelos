@@ -318,6 +318,88 @@ class Cancelled(unittest.TestCase):
                 proof.check_stopped_ringing(trace, TOKEN)
 
 
+class Chain(unittest.TestCase):
+    OURS = (HOST, PORT)
+    NEXT = ("robotelos-ims-downstream", 5091)
+    NEXT_VIA = f"Via: SIP/2.0/UDP {NEXT[0]}:{NEXT[1]};branch=z9hG4bKnext"
+    MARKER = "X-Robotelos-Lab-Downstream: downstream"
+    # The newest Via is the first one.
+    PASSED = (CORE_VIA, MARKER, NEXT_VIA, CORE_VIA, AS_VIA, CORE_VIA)
+
+    def check(self, trace, through_ours=True):
+        proof.check_chain(trace, TOKEN, self.OURS, self.NEXT, through_ours)
+
+    def test_the_next_service_got_the_call_after_ours(self):
+        self.check(traced(invite(vias=self.PASSED)))
+        self.check(traced(invite(vias=(self.MARKER, f"{self.NEXT_VIA}, {CORE_VIA[5:]}, {AS_VIA[5:]}"))))
+
+    def test_the_next_service_alone(self):
+        self.check(traced(invite(vias=(CORE_VIA, self.MARKER, self.NEXT_VIA))), through_ours=False)
+
+    def test_a_chain_that_ends_after_our_server_fails(self):
+        for through_ours in (True, False):
+            with self.subTest(through_ours), self.assertRaisesRegex(RuntimeError, "the next service did not get the call"):
+                self.check(traced(invite(vias=(CORE_VIA, AS_VIA))), through_ours)
+
+    def test_the_next_service_needs_one_marker_and_one_via(self):
+        for name, vias in {
+            "no marker": (self.NEXT_VIA, AS_VIA),
+            "no Via": (self.MARKER, CORE_VIA, AS_VIA),
+            "the Via of another port": (self.MARKER, self.NEXT_VIA.replace("5091", "5060"), AS_VIA),
+            "two markers": (self.MARKER, self.MARKER, self.NEXT_VIA, AS_VIA),
+            "two Via entries": (self.MARKER, self.NEXT_VIA, self.NEXT_VIA, AS_VIA),
+            "twice": (self.MARKER, self.NEXT_VIA, self.MARKER, self.NEXT_VIA, AS_VIA),
+        }.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "expected one of each"):
+                self.check(traced(invite(vias=vias)))
+
+    def test_the_wrong_order_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "before our Application Server"):
+            self.check(traced(invite(vias=(AS_VIA, CORE_VIA, self.MARKER, self.NEXT_VIA))))
+
+    def test_our_server_is_on_the_way_once_or_not_at_all(self):
+        alone = (self.MARKER, self.NEXT_VIA, CORE_VIA)
+        for vias, through_ours, problem in ((alone, True, "0 times, expected 1"), (self.PASSED, False, "1 times, expected 0"),
+                                            ((*self.PASSED, AS_VIA), True, "2 times, expected 1")):
+            with self.subTest(problem), self.assertRaisesRegex(RuntimeError, f"passed our Application Server {problem}"):
+                self.check(traced(invite(vias=vias)), through_ours)
+
+    def test_only_a_received_invite_of_this_call_counts(self):
+        for name, trace in {"empty": "", "another call": traced(invite(token="other", vias=self.PASSED)),
+                            "sent": traced(invite(vias=self.PASSED), "sent"),
+                            "another method": traced(request("ACK", vias=self.PASSED))}.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "no INVITE of this call"):
+                self.check(trace)
+
+    def test_every_invite_of_the_call_must_agree(self):
+        with self.assertRaisesRegex(RuntimeError, "the next service did not get the call"):
+            self.check(traced(invite(vias=self.PASSED)) + traced(invite(vias=(CORE_VIA, AS_VIA))))
+
+    def test_the_description_names_the_hops_and_counts_the_served_users(self):
+        served = ("P-Served-User: <sip:a@lab>;sescase=orig;regstate=reg",) * 2
+        self.assertEqual(
+            proof.describe_chain(traced(invite(vias=(*self.PASSED[:4], AS_VIA, *served))), TOKEN),
+            "4 Via entries, the newest first (172.22.0.20:6060, robotelos-ims-downstream:5091, 172.22.0.20:6060, "
+            "robotelos-ims-as:5090), and 2 P-Served-User headers")
+
+
+class Control(unittest.TestCase):
+    @staticmethod
+    def failing(problem):
+        raise RuntimeError(problem)
+
+    def test_a_check_that_fails_as_planned(self):
+        self.assertEqual(str(proof.check_fails("no call", self.failing, "there is no call here")), "there is no call here")
+
+    def test_a_check_that_passes_is_no_control(self):
+        with self.assertRaisesRegex(RuntimeError, "the control failed.*no call"):
+            proof.check_fails("no call", lambda: None)
+
+    def test_a_check_that_fails_for_another_reason_is_no_control(self):
+        with self.assertRaisesRegex(RuntimeError, "the control failed.*another reason"):
+            proof.check_fails("no call", self.failing, "another reason")
+
+
 class RingsOnce(unittest.TestCase):
     SECOND = f"Via: SIP/2.0/UDP {HOST}:{PORT};received=172.22.0.22;branch=z9hG4bKtwo"
 
