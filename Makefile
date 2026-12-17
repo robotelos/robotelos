@@ -261,7 +261,7 @@ test-race-control:
 # function of the root module is listed here, with its tag, and that no entry names a missing function.
 #   make test-fuzz-short    every target for FUZZTIME each (default 10s; about 10 minutes in all)
 #   make test-fuzz-long     every target for FUZZTIME_LONG each (default 5m; about 3 hours in all)
-#   make test-fuzz-control  the targets of runtime/internal; make fuzz: the targets of the protocol
+#   make test-fuzz-control  the Control API targets (runtime/controlplane and the selector); make fuzz: the protocol
 # A failure leaves its input under <pkg>/testdata/fuzz/<Name>/ of the package: commit it with the fix.
 # A target with a build tag needs what the tag needs: the tag integration starts PostgreSQL through
 # Testcontainers (Docker or Podman). FUZZ_SKIP_TAGS lists tags whose targets are skipped, with a printed note,
@@ -335,7 +335,7 @@ test-fuzz-long:
 # The Control API targets (28): the selector target and the integration-tagged cp/e2e target are in it, so without Docker run
 # `make test-fuzz-control FUZZ_SKIP_TAGS=integration`.
 test-fuzz-control:
-	$(call fuzz-run,$(filter .:runtime/internal/%,$(FUZZ_TARGETS)),$(FUZZTIME))
+	$(call fuzz-run,$(filter .:runtime/controlplane/% .:runtime/internal/selector:%,$(FUZZ_TARGETS)),$(FUZZTIME))
 # The fuzz targets of the protocol, FUZZTIME each.
 fuzz:
 	$(call fuzz-run,$(filter .:protocol%,$(FUZZ_TARGETS)),$(FUZZTIME))
