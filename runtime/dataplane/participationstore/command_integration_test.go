@@ -108,6 +108,17 @@ func (w *world) waits(what string, err error, over, most time.Duration) {
 	}
 }
 
+// deadlineIsOneCommandFromNow compares the deadline with the clock of the database.
+func (w *world) deadlineIsOneCommandFromNow() {
+	w.t.Helper()
+	var bounded bool
+	if err := w.admin.QueryRowContext(w.ctx, `
+		SELECT operation_deadline BETWEEN updated_at + interval '4 minutes' AND updated_at + interval '5 minutes'
+		  FROM robotelos_participations`).Scan(&bounded); err != nil || !bounded {
+		w.t.Fatalf("the deadline is not one command from now: %v", err)
+	}
+}
+
 func TestTheWholeLifeOfAnAssistant(t *testing.T) {
 	w, own := reserved(t)
 	for _, op := range []string{Create, Attach} {
@@ -120,12 +131,7 @@ func TestTheWholeLifeOfAnAssistant(t *testing.T) {
 			a.SettleAfter.Sub(a.OperationDeadline) != testTiming.Settle {
 			t.Fatalf("%s on its way: %+v", op, a)
 		}
-		var bounded bool
-		if err := w.admin.QueryRowContext(w.ctx, `
-			SELECT operation_deadline BETWEEN updated_at + interval '4 minutes' AND updated_at + interval '5 minutes'
-			  FROM robotelos_participations`).Scan(&bounded); err != nil || !bounded {
-			t.Fatalf("the deadline is not one command from now: %v", err)
-		}
+		w.deadlineIsOneCommandFromNow()
 		w.finishes(own, op, Present)
 		if a = w.receipt("one"); a.Operation != "" || !a.OperationDeadline.IsZero() || a.Observed != Present {
 			t.Fatalf("after the %s: %+v", op, a)
@@ -253,12 +259,23 @@ func TestACommandCountsFromBeforeTheRequest(t *testing.T) {
 	if want := (*shown)[0].Add(testTiming.Command); cmd.SendBefore != want {
 		t.Fatalf("send before %v, want %v", cmd.SendBefore, want)
 	}
+	if cmd.lease != own.ValidUntil {
+		t.Fatalf("the command knows %v as the end of the lease, want %v", cmd.lease, own.ValidUntil)
+	}
 	w.store.now = time.Now
 	w.finishes(own, Create, Present)
 	own.ValidUntil = time.Now().Add(testTiming.Command / 2)
 	if cmd = w.begins(own, Attach); cmd.SendBefore != own.ValidUntil {
 		t.Fatalf("send before %v, want %v: the end of the lease", cmd.SendBefore, own.ValidUntil)
 	}
+}
+
+// With a deadline from a local clock that is behind, the settle time would end too early.
+func TestTheDeadlineIsOnTheClockOfTheDatabase(t *testing.T) {
+	w, own := reserved(t)
+	w.store.now = func() time.Time { return time.Now().Add(-3 * time.Minute) }
+	w.begins(own, Create)
+	w.deadlineIsOneCommandFromNow()
 }
 
 // The database has stored the command, but its answer comes too late for one of the two clocks.

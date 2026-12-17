@@ -35,7 +35,8 @@ type Command struct {
 	// Provider and Resource name the assistant on the media server.
 	Provider string
 	Resource string
-	// SendBefore is on the local clock, counted from before the request of Begin. It is never after the end of the ownership.
+	// SendBefore is on the local clock, counted from before the request of Begin. On the steady clock it is never after the end of the
+	// ownership.
 	SendBefore time.Time
 
 	// The end of the ownership. After a suspension of the machine it can come first on the wall clock and second on the steady one.

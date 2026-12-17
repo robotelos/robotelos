@@ -194,6 +194,37 @@ func TestRaceTakeoverBesideBegin(t *testing.T) {
 	})
 }
 
+func TestRaceTakeoverBesideEnd(t *testing.T) {
+	looked := func(t *testing.T) (*world, func() error) {
+		w, own := reserved(t)
+		w.creates(own, Present)
+		w.closes(own)
+		w.settle()
+		look := w.looks(own)
+		w.endLease(testKey)
+		return w, func() error { return w.store.End(w.ctx, own, look) }
+	}
+	t.Run("end first", func(t *testing.T) {
+		w, end := looked(t)
+		var next Ownership
+		ended, takeover := w.beside(end, w.claiming("b", &next))
+		w.want("end", ended, nil)
+		w.want("takeover", takeover, nil)
+		w.reserve(next, "two")
+	})
+	t.Run("takeover first", func(t *testing.T) {
+		w, end := looked(t)
+		var next Ownership
+		takeover, ended := w.beside(w.claiming("b", &next), end)
+		w.want("takeover", takeover, nil)
+		w.want("end of the old owner", ended, ErrLost)
+		if a := w.receipt("one"); a.State != StateClosing {
+			t.Fatalf("the look of the old owner ended it: %+v", a)
+		}
+		w.ends(next, w.looks(next))
+	})
+}
+
 func TestRaceReleaseBesideBegin(t *testing.T) {
 	t.Run("begin first", func(t *testing.T) {
 		w, own := reserved(t)
