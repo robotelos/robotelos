@@ -198,8 +198,10 @@ func TestUpWithTheBuiltInKeycloak(t *testing.T) {
 	if len(probed) == 0 || probed[0] != issuer {
 		t.Fatalf("readiness must poll the discovery document of %s: %v", issuer, probed)
 	}
-	wantCreate := []string{"create", "--name", o.KeycloakContainerName, "--env-file", filepath.Join(o.StateDir, "keycloak.env"),
-		"-p", "127.0.0.1:" + itoa(o.KeycloakPort) + ":8080", defaultKeycloakImage, "start-dev", "--import-realm"}
+	wantCreate := []string{
+		"create", "--name", o.KeycloakContainerName, "--env-file", filepath.Join(o.StateDir, "keycloak.env"),
+		"-p", "127.0.0.1:" + itoa(o.KeycloakPort) + ":8080", defaultKeycloakImage, "start-dev", "--import-realm",
+	}
 	var order []string
 	for _, c := range f.calls {
 		if c[0] == "create" && !slices.Equal(c, wantCreate) {

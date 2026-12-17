@@ -75,7 +75,11 @@ func realmDocument(o Options, st State) ([]byte, error) {
 		"firstName": "Dev", "lastName": "User",
 		"credentials": []map[string]any{{"type": "password", "value": st.DevUserPassword, "temporary": false}},
 	}}
-	return json.MarshalIndent(realm, "", "  ")
+	out, err := json.MarshalIndent(realm, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encode the realm: %w", err)
+	}
+	return out, nil
 }
 
 // realmTar is the archive that docker cp extracts into the data directory: the import directory and the realm file, owned by the
@@ -183,7 +187,7 @@ func waitKeycloak(ctx context.Context, o Options) error {
 			return ctx.Err()
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("Keycloak in container %s did not answer at %s within %s: %w; see docker logs %s",
+			return fmt.Errorf("the Keycloak in container %s did not answer at %s within %s: %w; see docker logs %s",
 				o.KeycloakContainerName, issuer, o.KeycloakReadyTimeout, err, o.KeycloakContainerName)
 		}
 		select {

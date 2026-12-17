@@ -109,7 +109,7 @@ func seedIdentity(ctx context.Context, env Env, url string, d devIdentity) error
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.user_id', $1, true)`, d.UserID); err != nil {
 		return fmt.Errorf("set the user context: %w", err)
 	}
-	personal := strings.SplitN(d.Email, "@", 2)[0]
+	personal, _, _ := strings.Cut(d.Email, "@")
 	var changed int64
 	for _, s := range []struct {
 		what  string
