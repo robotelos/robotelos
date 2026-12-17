@@ -14,7 +14,7 @@ docker compose -f deploy/ims-lab/compose.yaml ps
 docker compose -f deploy/ims-lab/compose.yaml logs -f scscf
 ```
 
-Builds happen only at image build time. Compose owns the service definitions, private network, health checks and volumes. No ports are published; upstream database passwords are synthetic and must never be used outside this lab. Do not connect real subscribers. If another lab uses the default subnet, set `IMS_LAB_PREFIX` to a free three-octet private IPv4 prefix and use a distinct Compose project (`-p`) in every command, `build` included. The images carry the project name, so one lab never runs the images of another. Do not change the prefix during a running project. The upstream P-CSCF initialization may report denied IPsec/packet routing setup commands in this restricted profile; those facilities are deliberately disabled. Readiness is checked with the actual CSCF RPC and open Cx peer.
+Builds happen only at image build time. Compose owns the service definitions, private network, health checks and volumes. No ports are published, except the one of the [spoken call](#spoken-call); upstream database passwords are synthetic and must never be used outside this lab. Do not connect real subscribers. If another lab uses the default subnet, set `IMS_LAB_PREFIX` to a free three-octet private IPv4 prefix and use a distinct Compose project (`-p`) in every command, `build` included. The images carry the project name, so one lab never runs the images of another. Do not change the prefix during a running project. The upstream P-CSCF initialization may report denied IPsec/packet routing setup commands in this restricted profile; those facilities are deliberately disabled. Readiness is checked with the actual CSCF RPC and open Cx peer.
 
 | Service | Holds |
 | --- | --- |
@@ -56,6 +56,71 @@ docker compose -f deploy/ims-lab/compose.yaml down --volumes
 
 This removes only this project's disposable lab database. `down` without `--volumes` keeps it.
 
+## Spoken call
+
+With a second file, `compose.speech.yaml`, the lab also holds a call of two people who speak. Both simulated phones call a room on Asterisk, through the P-CSCF, the S-CSCF and the Application Server. The assistant joins them there. The scenario runner `robotelos-e2e` drives the call from your machine.
+
+| Service | Holds |
+| --- | --- |
+| `runner` | Registers the two phones and the room when it starts, and is healthy only after that |
+| `ims-as` | The Robotelos Application Server, from the image of the runner |
+| `asterisk` | The room |
+| `phone-caller` | The two phones (`voice/cmd/phone-caller`), with their API on `127.0.0.1:8095` |
+
+The last three share the network of `runner`, because the phones and the room registered its address.
+
+You need two more services on your machine. The first is a speech server with the API of OpenAI (such as Speaches) on port 8000. The second is a Robotelos stack with the goal agent: the gateway on port 8787, and the sandbox in which the agent books on port 8793. [Steps 1 and 2 here](../../runtime/internal/evalkit/e2e/testdata/model-user/README.md#1-build) build and start it with a local model, and step 3 says where the token of the person is. Choose a token for the phones and start the lab:
+
+```sh
+export ROBOTELOS_PHONE_TOKEN=$(openssl rand -hex 32)
+export ROBOTELOS_E2E_CALLER_TOKEN=$ROBOTELOS_PHONE_TOKEN
+docker compose -f deploy/ims-lab/compose.yaml -f deploy/ims-lab/compose.speech.yaml build
+docker compose -f deploy/ims-lab/compose.yaml -f deploy/ims-lab/compose.speech.yaml up -d --no-build --pull never --wait --wait-timeout 300
+```
+
+Then run the specs, with the token of the person at the agent in `ROBOTELOS_E2E_TOKEN`:
+
+```sh
+go run ./runtime/cmd/robotelos-e2e --url ws://127.0.0.1:8787/v1/ws --transport ws --agent concierge --profile live \
+  --specs runtime/internal/evalkit/e2e/testdata/phone --language en --listen 25s \
+  --channel voice --caller-url http://127.0.0.1:8095 --voice-robotelos-url ws://host.docker.internal:8787/v1/ws \
+  --effects-url http://127.0.0.1:8793 --inspect-url http://127.0.0.1:8787
+```
+
+Stop the lab with both files:
+
+```sh
+docker compose -f deploy/ims-lab/compose.yaml -f deploy/ims-lab/compose.speech.yaml down --volumes
+```
+
+With only `compose.yaml`, Compose leaves the last three containers and the volume `speech`, with the password in it. The phones hang up first and write their files, which can take up to 90 seconds. The recordings stay in `deploy/ims-lab/results/<time>-speech/recordings`, with one directory for each call. `call.wav` is the whole call. `alice.wav` and `bob.wav` have what each phone sent (left) and heard (right). `call.json` has the steps with their times and is written last, so a directory that has it is complete. The logs of the services go away with the containers; save them before with `logs` when you need them.
+
+| Variable | Default |
+| --- | --- |
+| `ROBOTELOS_PHONE_TOKEN` | None. Without it `phone-caller` ends with status 2 and `up --wait` fails; `logs phone-caller` says why |
+| `ROBOTELOS_PHONE_PORT` | `8095`, always on `127.0.0.1` |
+| `ROBOTELOS_PHONE_SPEACHES_URL` | `http://host.docker.internal:8000/v1` |
+| `ROBOTELOS_PHONE_ALLOWED_URL` | `ws://host.docker.internal:8787/v1/ws`. The phones send the token of the person only to these addresses |
+
+Keep in mind:
+
+- The lab asks for registrations of one hour (3600 s), and the core grants 54 minutes (3240 s). After that the lab still looks healthy, but calls fail. Reset it and start it again.
+- When the runner restarts, it does not register again. `docker compose ... restart runner`, with both files, also restarts the three services that share its network. A plain `docker restart` of the runner takes the network from them, and `phone-caller` becomes unhealthy. The `up` command does not repair that; use `restart runner`.
+- Every lab for spoken calls needs a fresh project. The proof modes refuse on it, and the preparation refuses on a lab that a proof has used.
+- `docker compose config` without `--quiet` prints the token.
+- On Linux `host.docker.internal` is the address of the Docker bridge. The speech server and the agent must listen there too, not only on `127.0.0.1`.
+- The preparation makes a random password for the interface of Asterisk. It is only in the volume `speech` and in the containers, and `down --volumes` removes it.
+
+What such a run shows, and what it does not:
+
+- The signaling of both calls passes the core and the Application Server. The audio goes directly between the phones and Asterisk, not through a media function of the core.
+- The room is an Asterisk that SIPp registered as a subscriber. It is not a conference service of an operator.
+- The lab program sets the consent of both people. Nothing recognizes it from their words.
+- The caller service checks by sound level that both phones heard the notice, not by its words.
+- `call.wav` is put together from the packets of the phones by their time of arrival.
+
+CI only builds and starts these services, checks that the phones are healthy and that they refuse a request without the token, and looks for the two secrets in the logs and results. It makes no call, because a call needs speech models and an agent. A pull request starts the workflow when it changes `voice/phonelab` or `voice/cmd/phone-caller`, but not for the other packages of `voice` and `protocol` that they use.
+
 ## Evidence of a run
 
 Every run creates a new directory `deploy/ims-lab/results/<time>-<mode>` and reads only its own files. A second argument of `ims-lab-test` gives another name; a name that exists already is refused. Set `IMS_LAB_RESULTS` to keep the results elsewhere. Git ignores the directory.
@@ -67,6 +132,7 @@ Every run creates a new directory `deploy/ims-lab/results/<time>-<mode>` and rea
 | `<case>-counters.txt` | The counters of the Application Server before and after the call |
 | `as-stopped-capture.txt` | The datagrams that reached the address of the stopped Application Server |
 | `robotelos-ims-as.log` | The log of the Application Server |
+| `recordings/` | Only of a lab for spoken calls: the recordings of its calls |
 
 When the proof fails in CI, the workflow keeps this directory and the container logs for 7 days.
 

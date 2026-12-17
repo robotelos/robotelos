@@ -24,7 +24,7 @@ func TestTheControlPlaneAndTheCLIImportNoFleetSecretStore(t *testing.T) {
 	// One token per entry, "package=>kind=>import" (goList splits its output on white space).
 	format := `{{$p := .ImportPath}}{{$p}}=>self=> {{range .Imports}}{{$p}}=>import=>{{.}} {{end}}{{range .Deps}}{{$p}}=>dep=>{{.}} {{end}}{{range .TestImports}}{{$p}}=>test=>{{.}} {{end}}{{range .XTestImports}}{{$p}}=>test=>{{.}} {{end}}`
 	for _, tag := range []string{"", "integration"} {
-		tokens := goList(t, repoRoot(t), tag, "-mod=readonly", "-f", format, "./runtime/controlplane/...", "./runtime/app/cli/...")
+		tokens := goList(t, repoRoot(t), tag, append([]string{"-mod=readonly", "-f", format}, controlPlaneAndCLIPatterns...)...)
 		graph, err := parseImportGraph(tokens)
 		if err != nil {
 			t.Fatal(err)
@@ -37,6 +37,10 @@ func TestTheControlPlaneAndTheCLIImportNoFleetSecretStore(t *testing.T) {
 		}
 	}
 }
+
+// controlPlaneAndCLIPatterns are the packages of the control plane and the CLI. A pattern that matches nothing makes
+// go list warn, not fail, so stale_paths_test.go requires that each matches a package.
+var controlPlaneAndCLIPatterns = []string{"./runtime/controlplane/...", "./runtime/app/cli/..."}
 
 // fleetSecretBanned is what the control plane and the CLI never import.
 var fleetSecretBanned = []string{modulePath + "runtime/internal/fleetsecrets", secretRevokePkg}
@@ -120,7 +124,7 @@ func TestTheFleetSecretExceptionIsNoWiderThanItsName(t *testing.T) {
 func TestTheControlPlaneAndTheCLILinkNoFleetSecretStore(t *testing.T) {
 	banned := []string{modulePath + "runtime/internal/fleetsecrets", secretRevokePkg}
 	for _, tag := range []string{"", "integration"} {
-		deps := goList(t, repoRoot(t), tag, "-mod=readonly", "-deps", "./runtime/controlplane/...", "./runtime/app/cli/...")
+		deps := goList(t, repoRoot(t), tag, append([]string{"-mod=readonly", "-deps"}, controlPlaneAndCLIPatterns...)...)
 		if len(deps) < 50 {
 			t.Fatalf("go list -deps returned %d packages: the walk is broken", len(deps))
 		}

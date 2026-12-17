@@ -329,6 +329,12 @@ class FreshLab(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "2 subscribers.*down --volumes"):
             proof.check_fresh([{"imsi": "1"}, {"imsi": "2"}])
 
+    def test_the_reset_of_the_lab_with_the_spoken_call_is_named_too(self):
+        with self.assertRaises(RuntimeError) as caught:
+            proof.check_fresh([{"imsi": "1"}])
+        for files in ("-f deploy/ims-lab/compose.yaml", "-f deploy/ims-lab/compose.yaml -f deploy/ims-lab/compose.speech.yaml"):
+            self.assertIn(f"'docker compose {files} down --volumes'", str(caught.exception))
+
     def test_an_answer_that_is_no_list_is_refused(self):
         for answer in (None, {}, {"result": "Failed"}, "", 0):
             with self.subTest(answer), self.assertRaisesRegex(RuntimeError, "did not list"):

@@ -579,3 +579,19 @@ func TestACallThatNobodyEndsFreesTheLine(t *testing.T) {
 	}
 	lab.Close(t.Context())
 }
+
+// TestTheLimitOfAnEndedCallIsStopped: the timer of a call that ended must not wait on for minutes and hold the call.
+func TestTheLimitOfAnEndedCallIsStopped(t *testing.T) {
+	lab, _ := testLab(t, &world{})
+	s, err := lab.StartShared(t.Context(), sharedRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := lab.find(s.ID)
+	if err := lab.Stop(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if call.limit.Stop() {
+		t.Error("the limit of the call was still running")
+	}
+}

@@ -1,6 +1,6 @@
 # IMS signaling lab
 
-The cases of the proof `isc`. The [lab README](../../../deploy/ims-lab/README.md) says how to start the lab, run a proof and read its results. The rules of the proof have tests that need no Docker:
+The cases of the proof `isc`. The [lab README](../../../deploy/ims-lab/README.md) says how to start the lab, run a proof and read its results, and how to run a [spoken call](../../../deploy/ims-lab/README.md#spoken-call). The rules of the proof have tests that need no Docker:
 
 ```sh
 python3 -B scripts/robotelos_ims_lab_proof_test.py
