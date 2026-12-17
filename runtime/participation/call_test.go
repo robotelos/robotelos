@@ -839,7 +839,9 @@ func TestALossThatCannotBeCheckedIsReported(t *testing.T) {
 		w.isDone(true)
 		w.alarms(1)
 		w.store.setBefore(nil)
-		w.at(30 * time.Second)
+		// The cleanup of the new owner asks the same database. A try that began at second 20 waits until second 30, and the
+		// next renewal repeats it.
+		w.at(40 * time.Second)
 		w.ok("release", next.Release(w.t.Context()))
 	})
 }

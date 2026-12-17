@@ -418,6 +418,9 @@ class CounterEvidence(unittest.TestCase):
         self.assertEqual(proof.describe_counters(self.before, after),
                          "forwarded originating ACK: 0 -> 2\nforwarded originating INVITE: 1 -> 1\n")
 
+    def test_says_that_nothing_was_counted(self):
+        self.assertEqual(proof.describe_counters({}, {}), "The server counted nothing.\n")
+
     def test_keeps_the_first_reading_when_the_server_died(self):
         text = proof.describe_counters(self.before, None)
         self.assertIn("could not be read", text)
