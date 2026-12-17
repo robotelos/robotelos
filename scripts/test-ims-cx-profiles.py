@@ -62,11 +62,13 @@ PROFILES = (
     ("bypass", ()),
     # Only for the control: a call to it must not reach the phone while the Application Server is stopped.
     ("ending", (Rule(SessionCase.TERMINATING_REGISTERED, END_CALL),)),
-    # The rule of the next service stands first, so only the priority says that ours is asked first.
+    # The rule of the next service stands first, so only the priority says that ours is asked first. A priority may occur
+    # only once in a profile (3GPP TS 29.228, B.2.2).
     ("chained", tuple(rule for case in SessionCase for rule in (
-        Rule(case, server=DOWNSTREAM_URI, priority=1), Rule(case)))),
+        Rule(case, server=DOWNSTREAM_URI, priority=2 * case + 1), Rule(case, priority=2 * case)))),
     # It has a rule for our server too, so the core decides not to ask it about a call by this subscriber.
-    ("downstream-only", (Rule(SessionCase.ORIGINATING, server=DOWNSTREAM_URI), Rule(SessionCase.TERMINATING_REGISTERED))),
+    ("downstream-only", (
+        Rule(SessionCase.ORIGINATING, server=DOWNSTREAM_URI), Rule(SessionCase.TERMINATING_REGISTERED, priority=1))),
 )
 # Two people who call the same room. The core asks the Application Server about the calls of both.
 SPEECH_PROFILES = (

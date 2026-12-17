@@ -61,7 +61,7 @@ In the open case the phone rings for 8 seconds. After the 180 has reached the ca
 
 An operator can send one call to several services, one after the other. Our server must hand the call back, so that the next one still gets it. The service `downstream` of the lab plays the next one. These cases run last, with an AS of their own. The calls end as busy.
 
-The subscriber `chained` has two filter rules for calls by it and two for calls to it: our AS with priority 0 and the next service with priority 1. The rule of the next service stands first in the profile, so the order comes from the priorities. The subscriber `downstream-only` has a rule for the next service for calls by it, and one for our AS for calls to it.
+The subscriber `chained` has two filter rules for calls by it and two for calls to it: our AS with the priorities 0 and 2, and the next service with 1 and 3. The lower number is asked first, and no priority occurs twice, as 3GPP TS 29.228 (B.2.2) requires. The rule of the next service stands first in the profile, so the order comes from the priorities. The subscriber `downstream-only` has a rule for the next service for calls by it, and one for our AS for calls to it.
 
 | Case | Proof |
 | --- | --- |
@@ -72,7 +72,7 @@ The subscriber `chained` has two filter rules for calls by it and two for calls 
 
 The controls make no call of their own. They show that the check notices a chain that ends after our server.
 
-The lines that start with `Recorded, not judged` list the `Via` entries of the INVITE at the phone and count its `P-Served-User` headers. In the runs of 2026-12-17 there were two of them after two services: this core adds one each time that it asks a service, and keeps the earlier one. Our AS was asked first in these calls, so how it handles a call with two such headers is not shown here.
+The lines that start with `Recorded, not judged` list the `Via` entries of the INVITE at the phone and count its `P-Served-User` headers. In the runs of 2026-12-17 there were two of them after two services: this core adds one each time that it asks a service, and keeps the earlier one. In these calls our AS was asked first and saw one header. It sees two when both people have a rule for it, as in the call from `originating` to `terminating`, and it passes that call on.
 
 How the chain continues on this core: the S-CSCF puts two `Route` entries on the call, first the service and then itself. The second one has the fixed user part `iscmark`, and its parameters keep the position: `s` is the number of the next rule to look at, `h` the handling when the service fails, `d` the direction and `a` the subscriber. A service removes its own entry and leaves the other one alone. When the call comes back with it, the core goes on at rule `s`. On 2026-12-17 a packet trace showed this in both directions: our AS sent the second entry back exactly as it got it. The trace was taken by hand and is not part of the proof.
 
