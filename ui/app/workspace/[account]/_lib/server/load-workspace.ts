@@ -22,6 +22,8 @@ export interface WorkspaceAccount {
   name: string;
   slug: string;
   isPersonalAccount: boolean;
+  /** What the member's role may do in the account (Account.permissions); a page hides what it would be refused. */
+  permissions?: string[];
 }
 
 export interface WorkspaceFrame {

@@ -46,6 +46,7 @@ const (
 func asking(w *world) bool {
 	return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'INPUT' AND status = 'OPEN'`) >= 1
 }
+
 func done(w *world) bool {
 	return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`) >= 1
 }

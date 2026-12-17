@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { AudioLines, KeyRound, LayoutDashboard, Users, type LucideIcon } from "lucide-react";
+import { AudioLines, KeyRound, ReceiptText, LayoutDashboard, Users, type LucideIcon } from "lucide-react";
 
 import { AppLogo } from "~/components/app-logo";
 import {
@@ -31,6 +31,7 @@ interface Destination {
 const DESTINATIONS: Destination[] = [
   { href: "/admin", label: "Dashboard", Icon: LayoutDashboard, exact: true },
   { href: "/admin/accounts", label: "Accounts", Icon: Users },
+  { href: "/admin/plans", label: "Plans", Icon: ReceiptText },
   { href: "/admin/voice-catalog", label: "Voice catalog", Icon: AudioLines },
   { href: "/admin/mcp-oauth-clients", label: "MCP OAuth clients", Icon: KeyRound },
 ];
