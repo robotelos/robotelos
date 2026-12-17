@@ -348,7 +348,15 @@ func TestPersonalFixtureAuditIsPrivateBeforeAndAfterDeletion(t *testing.T) {
 	if events, _, listErr := f.audit.List(ctx, f.owner, audit.Filter{ResourceType: "persona", ResourceID: createdPersona.ID}); listErr != nil || len(events) != 0 {
 		t.Fatalf("another member saw personal persona audit before deletion: %d events, %v", len(events), listErr)
 	}
-	if err = f.svc.DeletePersona(ctx, f.developer, createdPersona.ID, testfixtures.ExpectVersion(1)); err != nil {
+	persona.Description = "changed by its owner"
+	updatedPersona, err := f.svc.UpdatePersona(ctx, f.developer, createdPersona.ID, persona, testfixtures.ExpectVersion(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updatedPersona.Version != 2 {
+		t.Fatalf("version after update = %d, want 2", updatedPersona.Version)
+	}
+	if err = f.svc.DeletePersona(ctx, f.developer, createdPersona.ID, testfixtures.ExpectVersion(2)); err != nil {
 		t.Fatal(err)
 	}
 	if events, _, err := f.audit.List(ctx, f.owner, audit.Filter{ResourceType: "persona", ResourceID: createdPersona.ID}); err != nil || len(events) != 0 {
@@ -372,29 +380,10 @@ func TestPersonalFixtureAuditIsPrivateBeforeAndAfterDeletion(t *testing.T) {
 	}
 }
 
+// A mock user can still move from personal to team; a persona cannot (#676), so only the mock user is published here.
 func TestPersonalFixtureAuditStaysPrivateWhenPublished(t *testing.T) {
 	f := newFixture(t)
 	ctx := f.env.Ctx()
-	persona := personaSpec("published private persona")
-	persona.Scope = "personal"
-	createdPersona, err := f.svc.CreatePersona(ctx, f.developer, persona)
-	if err != nil {
-		t.Fatal(err)
-	}
-	persona.Scope = "team"
-	if _, err = f.svc.UpdatePersona(ctx, f.developer, createdPersona.ID, persona, testfixtures.ExpectVersion(1)); err != nil {
-		t.Fatal(err)
-	}
-	if events, _, err := f.audit.List(ctx, f.owner, audit.Filter{ResourceType: "persona", ResourceID: createdPersona.ID}); err != nil || len(events) != 0 {
-		t.Fatalf("another auditor saw private persona history after publication: %d events, %v", len(events), err)
-	}
-	if err = f.svc.DeletePersona(ctx, f.developer, createdPersona.ID, testfixtures.ExpectVersion(2)); err != nil {
-		t.Fatal(err)
-	}
-	if events, _, err := f.audit.List(ctx, f.owner, audit.Filter{ResourceType: "persona", ResourceID: createdPersona.ID}); err != nil || len(events) != 1 || events[0].Action != "persona.delete" {
-		t.Fatalf("auditor after publication/delete saw %v, %v; want only the public delete event", actions(events), err)
-	}
-
 	user := mockUserSpec("published private mock user", "published-private-user")
 	user.Scope = "personal"
 	createdUser, err := f.svc.CreateMockUser(ctx, f.developer, user)
@@ -598,8 +587,9 @@ func TestARenameOntoATakenPersonaNameIsRefused(t *testing.T) {
 	}
 }
 
-// #675 acceptance 6: a scope change keeps the name and raises the version by one.
-func TestAScopeChangeKeepsThePersonaName(t *testing.T) {
+// #675 acceptance 6, changed by #676: the scope of a persona is fixed, so a move to another scope is refused and the
+// persona keeps its name, scope and version. Moving it is a delete and a create, which may take the same name.
+func TestAScopeChangeIsRefusedAndTheNameStaysFree(t *testing.T) {
 	f := newFixture(t)
 	ctx := f.env.Ctx()
 	private := personaSpec("caller")
@@ -610,9 +600,18 @@ func TestAScopeChangeKeepsThePersonaName(t *testing.T) {
 	}
 	team := personaSpec("caller")
 	team.Scope = "team"
-	got, err := f.svc.UpdatePersona(ctx, f.developer, p.ID, team, testfixtures.ExpectVersion(1))
-	if err != nil || got.Name != "caller" || got.Scope != "team" || got.Version != 2 {
-		t.Fatalf("scope change: %+v, %v", got, err)
+	if _, err := f.svc.UpdatePersona(ctx, f.developer, p.ID, team, testfixtures.ExpectVersion(1)); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("scope change = %v, want invalid", err)
+	}
+	if got, err := f.svc.GetPersona(ctx, f.developer, p.ID); err != nil || got.Name != "caller" || got.Scope != "personal" || got.Version != 1 {
+		t.Fatalf("after the refused scope change: %+v, %v", got, err)
+	}
+	if err := f.svc.DeletePersona(ctx, f.developer, p.ID, testfixtures.ExpectVersion(1)); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := f.svc.CreatePersona(ctx, f.developer, team)
+	if err != nil || moved.Name != "caller" || moved.Scope != "team" || moved.ID == p.ID {
+		t.Fatalf("create in the other scope after the delete: %+v, %v", moved, err)
 	}
 }
 

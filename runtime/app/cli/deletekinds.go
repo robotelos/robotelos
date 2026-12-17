@@ -36,6 +36,8 @@ type deleteKind struct {
 	lookup func(ctx context.Context, c platformClients, acct, name, scope string) (id string, version int32, found bool, err error)
 	// remove deletes the resource if the version is still the stored one.
 	remove func(ctx context.Context, c platformClients, acct, id string, version int32) error
+	// showID adds the id the name resolved to to the output line.
+	showID bool
 }
 
 func found[T interface {
@@ -93,6 +95,18 @@ var (
 			return err //nolint:wrapcheck // deleteRequest.deleteFailed adds the operation
 		},
 	}
+	// A persona name is unique in the account, team and personal alike (#675), so there is no --scope.
+	personaDelete = &deleteKind{
+		noun: "persona", showID: true,
+		lookup: func(ctx context.Context, c platformClients, acct, name, _ string) (string, int32, bool, error) {
+			p, err := findPersona(ctx, c, acct, name)
+			return found(p, p != nil, err)
+		},
+		remove: func(ctx context.Context, c platformClients, acct, id string, version int32) error {
+			_, err := c.Personas.DeletePersona(ctx, &controlplanev1.DeletePersonaRequest{AccountId: acct, PersonaId: id, ExpectedVersion: &version})
+			return err //nolint:wrapcheck // deleteRequest.deleteFailed adds the operation
+		},
+	}
 	// An agent goes with its draft and its releases. Its name is unique in the account, so there is no --scope, and a
 	// name is never taken as an id.
 	agentDelete = &deleteKind{
@@ -118,6 +132,7 @@ var deleteKinds = map[string]*deleteKind{
 	"skill": skillDelete, "skills": skillDelete,
 	"mcp-server": mcpServerDelete, "mcp-servers": mcpServerDelete,
 	"agent": agentDelete, "agents": agentDelete,
+	"persona": personaDelete, "personas": personaDelete,
 }
 
 func deleteKindNames() []string {
@@ -138,9 +153,9 @@ type deleteFlags struct {
 
 func newDeleteFlags(cmd *cobra.Command) *deleteFlags {
 	setCommandUsage(cmd, "delete KIND NAME [--yes] [--ignore-not-found] [--scope S] [--account ID]")
-	cmd.Short = "Delete a prompt, model, skill, MCP server or agent by name"
+	cmd.Short = "Delete a prompt, model, skill, MCP server, agent or persona by name"
 	cmd.Long = cmd.Short + ".\n\nA deletion cannot be undone. It asks first and reads the answer from standard input (a terminal or a pipe); --yes skips the question.\n" +
-		"An agent goes with its draft and its releases. Archive a model or an MCP server instead to keep it. KIND is prompt, model, skill, mcp-server or agent."
+		"An agent goes with its draft and its releases. Archive a model or an MCP server instead to keep it. KIND is prompt, model, skill, mcp-server, agent or persona."
 	f := &deleteFlags{cmd: cmd}
 	flags := cmd.Flags()
 	flags.BoolVar(&f.yes, "yes", false, "delete without asking")
@@ -213,6 +228,10 @@ func (r *deleteRequest) remove(p *pendingDelete) platformInvocation {
 	return func(ctx context.Context, c platformClients, stdout io.Writer) error {
 		if err := r.kind.remove(ctx, c, p.acct, p.id, p.version); err != nil {
 			return r.deleteFailed(err, p.version)
+		}
+		if r.kind.showID {
+			_, err := fmt.Fprintf(stdout, "%s deleted (id %s)\n", r.ref(), p.id)
+			return err
 		}
 		_, err := fmt.Fprintf(stdout, "%s deleted\n", r.ref())
 		return err

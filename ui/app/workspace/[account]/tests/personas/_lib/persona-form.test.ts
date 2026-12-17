@@ -92,7 +92,7 @@ describe('persona translations', () => {
     >;
   const used = [
     'personaCreated', 'personaUpdated', 'createPersonaError', 'updatePersonaError', 'basicInformation', 'characteristics',
-    'voiceAndSpeech', 'scopeLabel', 'scopeTeam', 'scopePersonal', 'unspecified', 'languageEnglish', 'languageGerman', 'traitsLabel',
+    'voiceAndSpeech', 'scopeLabel', 'scopeTeam', 'scopePersonal', 'scopeFixed', 'unspecified', 'languageEnglish', 'languageGerman', 'traitsLabel',
     'ttsVoiceLabel', 'spokenLanguageLabel', 'speechStyleLabel', 'fillersLabel', 'selfCorrectionsLabel', 'pauseMsLabel', 'rateLabel',
     'addEntry', 'removeEntry', 'suggestions', 'created_at', 'updated_at',
     'scopeAll', 'behaviorModifierFilter', 'sortDefault', 'sortNameAsc', 'sortNameDesc', 'sortToneAsc', 'sortToneDesc', 'sortScopeAsc',

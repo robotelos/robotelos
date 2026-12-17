@@ -43,25 +43,6 @@ func parityPersona(name string) *controlplanev1.PersonaSpec {
 	}
 }
 
-// isNested says whether a field is one message, whose own fields are checked one by one.
-func isNested(f protoreflect.FieldDescriptor) bool {
-	return f.Message() != nil && !f.IsList() && !f.IsMap()
-}
-
-func requireEveryField(t *testing.T, m protoreflect.Message) {
-	t.Helper()
-	fields := m.Descriptor().Fields()
-	for i := range fields.Len() {
-		f := fields.Get(i)
-		if !m.Has(f) {
-			t.Fatalf("the fixture does not set %s", f.FullName())
-		}
-		if isNested(f) {
-			requireEveryField(t, m.Get(f).Message())
-		}
-	}
-}
-
 // requireSchema fails for a field of the message that the input schema of a tool does not offer.
 func requireSchema(t *testing.T, tool string, schema map[string]any, message protoreflect.MessageDescriptor) {
 	t.Helper()
@@ -153,8 +134,8 @@ func createOverREST(t *testing.T, conn *grpc.ClientConn, account, user string, s
 	}
 }
 
-// createOverMCP checks that the persona tools offer every field, then creates the persona through the tool.
-func createOverMCP(t *testing.T, conn *grpc.ClientConn, account, user string, spec *controlplanev1.PersonaSpec) {
+// mcpSession connects to the MCP tools of the API as the user.
+func mcpSession(t *testing.T, conn *grpc.ClientConn, user string) *mcp.ClientSession {
 	t.Helper()
 	mux := http.NewServeMux()
 	web := httptest.NewServer(mux)
@@ -174,7 +155,13 @@ func createOverMCP(t *testing.T, conn *grpc.ClientConn, account, user string, sp
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
+	return session
+}
 
+// createOverMCP checks that the persona tools offer every field and that update_persona says the scope is fixed, then
+// creates the persona through the tool.
+func createOverMCP(t *testing.T, session *mcp.ClientSession, account string, spec *controlplanev1.PersonaSpec) {
+	t.Helper()
 	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +177,9 @@ func createOverMCP(t *testing.T, conn *grpc.ClientConn, account, user string, sp
 			t.Fatalf("the input schema of %s is a %T", tool.Name, tool.InputSchema)
 		}
 		requireSchema(t, tool.Name, schema, spec.ProtoReflect().Descriptor())
+		if tool.Name == updateTool && !strings.Contains(tool.Description, "The scope cannot change") {
+			t.Errorf("the description of %s does not say the scope is fixed: %s", tool.Name, tool.Description)
+		}
 		checked++
 	}
 	if checked != 2 {
@@ -223,10 +213,19 @@ func TestAPersonaIsTheSameOverRESTMCPAndTheCommandLine(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 
 	createOverREST(t, conn, acct, owner, parityPersona("over-rest"))
-	createOverMCP(t, conn, acct, owner, parityPersona("over-mcp"))
-	file := specFile(t, string(protoNames(t, parityPersona("over-cli"))))
-	if out, err := h.run(owner, "persona create "+acct+" --spec-file "+file); err != nil {
-		t.Fatalf("persona create: %v\n%s", err, out)
+	session := mcpSession(t, conn, owner)
+	createOverMCP(t, session, acct, parityPersona("over-mcp"))
+	// The command line applies a Persona file, written by the code that writes the file of get.
+	doc, err := personaItem(personaContent(parityPersona("over-cli"))).document(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file strings.Builder
+	if err := writeYAMLDocs(&file, nil, []any{doc}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := h.run(owner, "apply -f "+personaFile(t, file.String())+" --account "+acct); err != nil {
+		t.Fatalf("apply: %v\n%s", err, out)
 	}
 
 	// What is stored, read back the same way for all three.
@@ -263,11 +262,40 @@ func TestAPersonaIsTheSameOverRESTMCPAndTheCommandLine(t *testing.T) {
 		}
 	}
 
+	// #676 acceptance 13 over MCP: update_persona with another scope is refused and the row stays; the same update with
+	// the stored scope or none succeeds.
+	mcpPersona := stored["over-mcp"]
+	update := func(scope, description string) *mcp.CallToolResult {
+		t.Helper()
+		arguments := map[string]any{}
+		if err := json.Unmarshal(protoNames(t, parityPersona("over-mcp")), &arguments); err != nil {
+			t.Fatal(err)
+		}
+		arguments["account_id"], arguments["persona_id"], arguments["scope"], arguments["description"] = acct, mcpPersona.GetId(), scope, description
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: mcpapi.AuthoringToolForMethod["Personas/UpdatePersona"], Arguments: arguments})
+		if err != nil {
+			t.Fatalf("MCP update: %v", err)
+		}
+		return result
+	}
+	if result := update("team", "moved"); !result.IsError {
+		t.Errorf("MCP update to another scope was accepted: %+v", result.Content)
+	}
+	if after, err := personas.GetPersona(t.Context(), &controlplanev1.GetPersonaRequest{AccountId: acct, PersonaId: mcpPersona.GetId()}, asOwner); err != nil ||
+		after.GetScope() != "personal" || after.GetOwnerUserId() != mcpPersona.GetOwnerUserId() || after.GetVersion() != mcpPersona.GetVersion() || after.GetDescription() != mcpPersona.GetDescription() {
+		t.Errorf("after the refused MCP move: %v, %v", after, err)
+	}
+	for i, scope := range []string{"personal", ""} {
+		if result := update(scope, fmt.Sprintf("kept %d", i)); result.IsError {
+			t.Errorf("MCP update with scope %q: %+v", scope, result.Content)
+		}
+	}
+
 	// The text output of the command line shows every field. The ID is cut so that a number cannot match inside it.
 	id := stored["over-cli"].GetId()
-	shown, err := h.run(owner, "persona show "+acct+" "+id)
+	shown, err := h.run(owner, "get persona over-cli --account "+acct)
 	if err != nil {
-		t.Fatalf("persona show: %v\n%s", err, shown)
+		t.Fatalf("get persona: %v\n%s", err, shown)
 	}
 	requireInText(t, strings.ReplaceAll(shown, id, ""), parityPersona("over-cli").ProtoReflect())
 }

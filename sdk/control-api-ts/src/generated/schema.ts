@@ -3072,7 +3072,10 @@ export interface components {
         v1PersonaSpec: {
             name?: string;
             description?: string;
-            /** @description team or personal. Empty creates a team persona and preserves scope on update. */
+            /**
+             * @description team or personal. Empty creates a team persona and preserves scope on update. The scope is fixed when the persona
+             *     is created: an update that names another scope is refused, with force too; delete and create it again to move it.
+             */
             scope?: string;
             /** @description Empty creates an English persona and preserves the language on update. */
             language?: string;
