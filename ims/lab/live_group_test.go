@@ -1,0 +1,96 @@
+//go:build imslab && linux
+
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package lab
+
+import (
+	"context"
+	"slices"
+	"testing"
+)
+
+// runningGroup runs the cases and the controls of one group and tells the results how each of them ended.
+type runningGroup struct {
+	t     *testing.T
+	asked []string // the cases that the body asked for, also those that -run leaves out
+}
+
+// caseRun is one case while it runs.
+type caseRun struct {
+	ctx context.Context
+	id  string
+}
+
+// runGroup writes the passes of the group after body has returned. A body that panics or stops never gets there.
+func runGroup(t *testing.T, g group, body func(*runningGroup)) {
+	t.Helper()
+	t.Run(g.name, func(t *testing.T) {
+		if err := live.results.begin(g); err != nil {
+			t.Fatal(err)
+		}
+		running := &runningGroup{t: t}
+		body(running)
+		if !slices.Equal(running.asked, g.cases) {
+			t.Fatalf("this group must ask for its cases in the order of the layout\n%q\nand not\n%q", g.cases, running.asked)
+		}
+		complete, err := live.results.end()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !complete {
+			t.Log("Not every case of this group ran and passed, so the result file has no pass from it.")
+		}
+	})
+}
+
+// run runs one case as a test of its own.
+func (g *runningGroup) run(id string, place func(caseRun) error) {
+	g.t.Helper()
+	g.asked = append(g.asked, id)
+	g.t.Run(id, func(t *testing.T) {
+		failure := place(caseRun{ctx: t.Context(), id: id})
+		if err := live.results.caseEnded(id, failure); err != nil {
+			t.Error(err)
+		}
+		if failure != nil {
+			t.Fatal(failure)
+		}
+	})
+}
+
+// firstProblem returns the first error of these checks of one call. One fault can fail several checks, so their order decides
+// which observation the result file gets. It is the order of the Python proof.
+func firstProblem(checks ...error) error {
+	for _, err := range checks {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// control runs a check that can take back the passes of the cases before it.
+func (g *runningGroup) control(name string, check func() error) {
+	g.t.Helper()
+	failure := check()
+	if err := live.results.controlEnded(name, failure); err != nil {
+		g.t.Error(err)
+	}
+	if failure != nil {
+		g.t.Errorf("the control %q failed: %v", name, failure)
+	}
+}
+
+// withServer runs the Application Server during body. That it ends without an error is a control of the group.
+func (g *runningGroup) withServer(body func()) {
+	g.t.Helper()
+	server, err := live.startServer(g.t.Context())
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	defer server.kill()
+	body()
+	g.control(serverStops, server.stop)
+}
