@@ -19,11 +19,19 @@ import (
 
 var (
 	testCommit = strings.Repeat("a", 40)
-	allGroups  = []group{busyCalls, ringingCalls}
+	allGroups  = []group{busyCalls, failingServerCalls, ringingCalls, restartCall, nextServiceCalls}
 	passed     = telephony.Result{Outcome: telephony.Pass}
 )
 
 type caseResults = map[string]telephony.Result
+
+// goodResult is what a case gets that ended without an error.
+func goodResult(id string) telephony.Result {
+	if slices.Contains(openCases, id) {
+		return telephony.Result{Outcome: telephony.Open, Reason: "recorded and not judged yet"}
+	}
+	return passed
+}
 
 func failedWith(seen observation) telephony.Result {
 	return telephony.Result{Outcome: telephony.Fail, Observation: string(seen)}
@@ -106,8 +114,7 @@ func TestACompleteRunWritesTheFileOfTheLab(t *testing.T) {
 	playCompleteRun(t, r, everyStepPasses)
 
 	want := readRun(t, "../../scripts/testdata/ims-lab/telephony-run.json")
-	maps.DeleteFunc(want.Cases, func(id string, _ telephony.Result) bool { return !r.seen[id] })
-	if found := readRun(t, r.file); len(found.Cases) == 0 || !reflect.DeepEqual(found, want) {
+	if found := readRun(t, r.file); !reflect.DeepEqual(found, want) {
 		t.Errorf("run  = %+v\nwant %+v", found, want)
 	}
 }
@@ -136,7 +143,7 @@ func TestAFailureAtAnyStepNeverLooksLikeACompleteRun(t *testing.T) {
 			})
 		}
 		for _, id := range g.cases {
-			earlier[id] = passed
+			earlier[id] = goodResult(id)
 		}
 	}
 }
@@ -168,6 +175,21 @@ func TestAGroupWithoutAllItsStepsInOrderWritesNoPass(t *testing.T) {
 			wantEnd(t, r, false)
 			wantCases(t, r, caseResults{})
 		})
+	}
+}
+
+func TestAControlThatNeedsTheCallsWaitsForAllOfThem(t *testing.T) {
+	r := newResults(t)
+	noError(t, r.begin(nextServiceCalls))
+	for _, id := range nextServiceCalls.cases {
+		if r.everyCaseRan() {
+			t.Errorf("every case ran, but %s did not run yet", id)
+		}
+		noError(t, r.caseEnded(id, nil))
+	}
+	noError(t, r.controlEnded(serverStops, nil))
+	if !r.everyCaseRan() {
+		t.Error("not every case ran")
 	}
 }
 
@@ -278,5 +300,12 @@ func TestAnExistingResultFileIsRefused(t *testing.T) {
 	noError(t, err)
 	if !bytes.Equal(before, after) {
 		t.Errorf("the file became\n%s", after)
+	}
+}
+
+func TestAFailedLookForAnEarlierResultFileIsNamed(t *testing.T) {
+	_, err := openResults("no\x00directory", testCommit, "", "")
+	if err == nil || !strings.Contains(err.Error(), "look for an earlier result file") || strings.Contains(err.Error(), "exists already") {
+		t.Errorf("error = %v", err)
 	}
 }

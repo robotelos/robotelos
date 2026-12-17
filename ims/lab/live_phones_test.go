@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/netip"
 	"os"
@@ -31,6 +32,8 @@ var (
 	callerHangsUp = scenario{"uac-answered-ends.xml", "uas-answered-waits.xml"}
 	calleeHangsUp = scenario{"uac-answered-waits.xml", "uas-answered-ends.xml"}
 	callerCancels = scenario{"uac-cancel.xml", "uas-cancel.xml"}
+	answers503    = scenario{"uac-5xx.xml", "uas-5xx.xml"}
+	answersLate   = scenario{"uac-late-answer.xml", "uas-late-answer.xml"}
 )
 
 // phone is one running SIPp. It plays one scenario once.
@@ -62,10 +65,13 @@ func (l *liveLab) startPhone(ctx context.Context, name, scenarioFile string, por
 	return &phone{started, trace}, nil
 }
 
-func (p *phone) messages() []message {
+func (p *phone) messages() ([]message, error) {
 	trace, err := os.ReadFile(p.trace)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil // SIPp writes the file with its first message
+	}
 	if err != nil {
-		return nil // SIPp writes the file with its first message
+		return nil, fmt.Errorf("open the trace of SIPp: %w", err)
 	}
 	return readTrace(string(trace))
 }
@@ -83,33 +89,68 @@ func (c caseRun) dial(caller, callee string, phones scenario) (call, error) {
 		err = fmt.Errorf("after the call with the %v: %w", placed, err)
 	}
 	placed.before, placed.after = before, after
+	live.calls[c.id] = placed
 	evidence := os.WriteFile(live.file(c.id+"-counters.txt"), []byte(describeCounters(before, after)), 0o644)
 	return placed, errors.Join(err, failure, evidence)
 }
 
 // placeCall lets the two phones play their scenarios and reads their traces afterwards.
 func (l *liveLab) placeCall(ctx context.Context, name string, from, to subscriber, phones scenario) (call, error) {
-	callee, err := l.startCallee(ctx, name+"-callee", from, to, phones.callee)
+	running, err := l.startCall(ctx, name, from, to, phones)
 	if err != nil {
 		return call{}, err
 	}
-	defer callee.kill()
-	token := newToken()
-	caller, err := l.startPhone(ctx, name+"-caller", filepath.Join(scenarios, phones.caller), from.port,
-		append(l.people(from, to), "-cid_str", token+"-%u@%s", "-key", "service_route", from.route, l.pcscf())...)
+	defer running.kill()
+	failure := running.end()
+	placed, err := running.soFar()
 	if err != nil {
-		return call{}, err
+		return placed, errors.Join(err, failure)
 	}
-	defer caller.kill()
-	failure := bothEnd(caller, callee)
-	caller.endNow()
-	callee.endNow()
-
-	placed := call{token: token, caller: caller.messages(), callee: callee.messages()}
 	if failure != nil {
 		return placed, placed.notCompleted(failure)
 	}
 	return placed, nil
+}
+
+// runningCall is a call whose phones still play their scenarios.
+type runningCall struct {
+	token          string
+	caller, callee *phone
+}
+
+func (l *liveLab) startCall(ctx context.Context, name string, from, to subscriber, phones scenario) (*runningCall, error) {
+	callee, err := l.startCallee(ctx, name+"-callee", from, to, phones.callee)
+	if err != nil {
+		return nil, err
+	}
+	token := newToken()
+	caller, err := l.startPhone(ctx, name+"-caller", filepath.Join(scenarios, phones.caller), from.port,
+		append(l.people(from, to), "-cid_str", token+"-%u@%s", "-key", "service_route", from.route, l.pcscf())...)
+	if err != nil {
+		callee.kill()
+		return nil, err
+	}
+	return &runningCall{token: token, caller: caller, callee: callee}, nil
+}
+
+// soFar is what the phones have written until now.
+func (r *runningCall) soFar() (call, error) {
+	caller, callerErr := r.caller.messages()
+	callee, calleeErr := r.callee.messages()
+	return call{token: r.token, caller: caller, callee: callee}, errors.Join(callerErr, calleeErr)
+}
+
+// end waits until both phones have played their scenarios. Afterwards their traces are complete.
+func (r *runningCall) end() error {
+	failure := bothEnd(r.caller, r.callee)
+	r.caller.endNow()
+	r.callee.endNow()
+	return failure
+}
+
+func (r *runningCall) kill() {
+	r.caller.kill()
+	r.callee.kill()
 }
 
 // startCallee returns when the phone of the callee listens. The P-CSCF sends large requests over TCP, so it uses TCP (t1).

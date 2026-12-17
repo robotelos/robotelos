@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"syscall"
 	"time"
 )
 
@@ -20,15 +21,15 @@ const serverProgram = "/usr/local/bin/robotelos-ims-as"
 // server is the running Application Server, the product under test.
 type server struct{ *process }
 
-// startServer starts the server and waits until it is ready. A new server has counted nothing.
-func (l *liveLab) startServer(ctx context.Context) (*server, error) {
+// startServer starts the server under this name and waits until it is ready. A new server has counted nothing.
+func (l *liveLab) startServer(ctx context.Context, host string) (*server, error) {
 	log, err := os.OpenFile(l.file("robotelos-ims-as.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return nil, fmt.Errorf("open the log of the Application Server: %w", err)
 	}
 	defer func() { _ = log.Close() }() // the server has its own handle
 	cmd := exec.CommandContext(ctx, serverProgram)
-	cmd.Env = append(os.Environ(), serverSettings(l.runnerIP, l.scscfIP, l.domain)...)
+	cmd.Env = append(os.Environ(), serverSettings(host, l.runnerIP, l.scscfIP, l.domain)...)
 	cmd.Stdout, cmd.Stderr = log, log
 	started, err := startProcess("the Application Server", cmd)
 	if err != nil {
@@ -78,6 +79,33 @@ func (s *server) stop() error {
 		return problem(serverFailed, "after SIGTERM: %v", err)
 	}
 	return nil
+}
+
+// withServer runs a server of its own for one case. The case passes only when that server also stops without an error.
+func (c caseRun) withServer(host string, place func() error) error {
+	s, err := live.startServer(c.ctx, host)
+	if err != nil {
+		return err
+	}
+	defer s.kill()
+	if err := place(); err != nil {
+		return err
+	}
+	return s.stop()
+}
+
+// pause stops the process and keeps its port open. It returns the state that must stay until the end of the call.
+func (s *server) pause() (processState, error) {
+	if err := s.cmd.Process.Signal(syscall.SIGSTOP); err != nil {
+		return processState{}, problem(serverFailed, "pause the Application Server: %v", err)
+	}
+	err := waitUntil("the Application Server was not paused", 5*time.Second, func() (bool, error) { return s.state().state == pausedState, nil })
+	return s.state(), err
+}
+
+func (s *server) state() processState {
+	stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", s.cmd.Process.Pid)) // without the file the state is empty
+	return readProcessState(string(stat))
 }
 
 func readCounters(ctx context.Context) (counters, error) {

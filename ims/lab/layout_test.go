@@ -19,18 +19,26 @@ func TestEveryCaseIsInTheCatalogAndOnceInTheLayout(t *testing.T) {
 	if list.Version != catalogVersion {
 		t.Errorf("the catalog has the version %d, the result file says %d", list.Version, catalogVersion)
 	}
-	judged := make(map[string]bool)
+	var inCatalog, open, inLayout []string
 	for _, c := range list.Cases {
-		judged[c.ID] = c.Profile == "ims-ordinary-calls" && !strings.HasPrefix(c.Asserts, "Recorded, not judged yet")
-	}
-	seen := make(map[string]bool)
-	for _, id := range slices.Concat(busyCalls.cases, ringingCalls.cases) {
-		if !judged[id] || seen[id] {
-			t.Errorf("%s is not a case that the lab judges, or it is twice in the layout", id)
+		if c.Profile == "ims-ordinary-calls" {
+			inCatalog = append(inCatalog, c.ID)
+			if strings.HasPrefix(c.Asserts, "Recorded, not judged yet") {
+				open = append(open, c.ID)
+			}
 		}
-		seen[id] = true
 	}
-	if len(seen) == 0 {
-		t.Error("the layout has no case")
+	for _, g := range allGroups {
+		inLayout = append(inLayout, g.cases...)
+	}
+	wantSame(t, "cases", inLayout, inCatalog)
+	wantSame(t, "open cases", openCases, open)
+}
+
+// wantSame compares two lists without regard to their order. A name that occurs twice counts twice.
+func wantSame(t *testing.T, what string, found, want []string) {
+	t.Helper()
+	if found, want = slices.Sorted(slices.Values(found)), slices.Sorted(slices.Values(want)); !slices.Equal(found, want) {
+		t.Errorf("%s of the layout = %q\nof the catalog = %q", what, found, want)
 	}
 }

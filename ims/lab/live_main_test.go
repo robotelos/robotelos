@@ -26,6 +26,7 @@ type liveLab struct {
 	domain                              string
 	runnerIP, pyhssIP, pcscfIP, scscfIP string
 	subscribers                         map[string]subscriber
+	calls                               map[string]call // the calls of this run by their case
 	results                             *results
 }
 
@@ -61,7 +62,7 @@ func runTests(m *testing.M) error {
 
 // openLab reads the settings of the container, and starts the result file before anything can fail.
 func openLab() (*liveLab, error) {
-	l := &liveLab{subscribers: make(map[string]subscriber)}
+	l := &liveLab{subscribers: make(map[string]subscriber), calls: make(map[string]call)}
 	var mcc, mnc string
 	for name, value := range map[string]*string{
 		"IMS_LAB_RUN": &l.directory, "RUNNER_IP": &l.runnerIP, "PYHSS_IP": &l.pyhssIP, "PCSCF_IP": &l.pcscfIP,

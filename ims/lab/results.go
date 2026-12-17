@@ -47,8 +47,10 @@ func openResults(directory, commit, programSHA256, image string) (*results, erro
 		return nil, errors.New("ROBOTELOS_COMMIT is not a full commit of 40 hexadecimal digits: use $(git rev-parse HEAD)")
 	}
 	file := filepath.Join(directory, resultFile)
-	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(file); err == nil {
 		return nil, fmt.Errorf("%s exists already, and it belongs to another run", file)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("look for an earlier result file: %w", err)
 	}
 	core, coreErr := os.ReadFile(filepath.Join(image, "core-commit"))
 	sources, sourcesErr := os.ReadFile(filepath.Join(image, "sources-sha256"))
@@ -122,7 +124,17 @@ func (r *results) end() (bool, error) {
 	if !slices.Equal(r.done, r.group.steps()) {
 		return false, nil
 	}
-	return true, r.record(telephony.Result{Outcome: telephony.Pass}, r.group.cases...)
+	isOpen := func(id string) bool { return slices.Contains(openCases, id) }
+	isJudged := func(id string) bool { return !isOpen(id) }
+	return true, errors.Join(
+		r.record(telephony.Result{Outcome: telephony.Open, Reason: openReason}, slices.DeleteFunc(slices.Clone(r.group.cases), isJudged)...),
+		r.record(telephony.Result{Outcome: telephony.Pass}, slices.DeleteFunc(slices.Clone(r.group.cases), isOpen)...),
+	)
+}
+
+// everyCaseRan says whether every case of the group ended without an error. A control can have failed all the same.
+func (r *results) everyCaseRan() bool {
+	return !slices.ContainsFunc(r.group.cases, func(id string) bool { return !slices.Contains(r.done, id) })
 }
 
 func (r *results) record(result telephony.Result, ids ...string) error {

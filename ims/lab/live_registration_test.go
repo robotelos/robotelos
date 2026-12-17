@@ -8,6 +8,7 @@ package lab
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -64,7 +65,8 @@ func (l *liveLab) register(ctx context.Context, s subscriber) (string, error) {
 	}
 	defer phone.kill()
 	if err := phone.wait(55 * time.Second); err != nil {
-		return "", fmt.Errorf("%w, and the phone received %s", err, receivedNames(phone.messages()))
+		messages, traceErr := phone.messages()
+		return "", errors.Join(fmt.Errorf("%w, and the phone received %s", err, receivedNames(messages)), traceErr)
 	}
 	if err := l.checkServingCSCF(ctx, s.imsi); err != nil {
 		return "", err

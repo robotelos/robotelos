@@ -13,7 +13,10 @@ import "testing"
 //	ims-lab-test go -run 'TestCalls/busy/call-busy-originating$'
 func TestCalls(t *testing.T) {
 	runGroup(t, busyCalls, placeBusyCalls)
+	runGroup(t, failingServerCalls, placeFailingServerCalls)
 	runGroup(t, ringingCalls, placeRingingCalls)
+	runGroup(t, restartCall, placeRestartCall)
+	runGroup(t, nextServiceCalls, placeNextServiceCalls)
 }
 
 // In these calls the phone that is called is busy.
@@ -81,6 +84,19 @@ func placeRingingCalls(g *runningGroup) {
 				),
 				placed.rangOnce(), placed.passedServer(1), placed.stoppedRinging(),
 			)
+		})
+
+		// The phone answers 503, and the core calls it again without our server. Nobody judges that yet.
+		g.run("call-callee-answers-503", func(c caseRun) error {
+			placed, err := c.dial("originating", "bypass", answers503)
+			if err != nil {
+				return err
+			}
+			what, err := placed.after503()
+			if err == nil {
+				c.log("OPEN, neither passed nor failed: %s", what)
+			}
+			return err
 		})
 	})
 }

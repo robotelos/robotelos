@@ -96,20 +96,23 @@ jobs:
             ${{ runner.temp }}/ims-lab-verdict.json
           if-no-files-found: error
       # The same calls as Go tests (ims/lab), which will replace the Python proof (robotelos/robotelos#718). Every run needs a
-      # fresh lab. Until then both must agree on every case that the Go tests have.
+      # fresh lab. Until then both must write the same result file.
       - name: Start a second fresh lab
         timeout-minutes: 5
         run: |
           docker compose down --volumes
           docker compose up --detach --no-build --pull never --wait --wait-timeout 240
       - name: Place the calls of the Go tests
-        timeout-minutes: 3
+        timeout-minutes: 5
+        run: docker compose exec -T runner ims-lab-test go "$RUN_NAME-go"
+      # Every value in them is a constant, a commit or a digest, so a difference is a different result.
+      - name: Compare the two result files
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
         run: |
-          docker compose exec -T runner ims-lab-test go "$RUN_NAME-go"
-          jq --exit-status --slurp '
-            (.[0] | del(.cases)) == (.[1] | del(.cases)) and (.[1].cases | length) == 9
-            and (.[0].cases as $python | .[1].cases | to_entries | all($python[.key] == .value))' \
-            "deploy/ims-lab/results/$RUN_NAME/telephony-run.json" "deploy/ims-lab/results/$RUN_NAME-go/telephony-run.json"
+          jq --sort-keys . "deploy/ims-lab/results/$RUN_NAME/telephony-run.json" > "$RUNNER_TEMP/ims-lab-python.json"
+          jq --sort-keys . "deploy/ims-lab/results/$RUN_NAME-go/telephony-run.json" > "$RUNNER_TEMP/ims-lab-go.json"
+          diff "$RUNNER_TEMP/ims-lab-python.json" "$RUNNER_TEMP/ims-lab-go.json"
       # The steps of the spoken call show that its services start and that the phones want the token. Nobody calls: a call
       # needs speech models and an agent.
       - name: Build the images of the spoken call

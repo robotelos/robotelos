@@ -189,3 +189,31 @@ func TestTheServerCountsOnlyWhatIsExpected(t *testing.T) {
 		wantProblem(t, c.serverCountedOnly(setup...), proofMissing, "the proof is missing")
 	}
 }
+
+func TestTheServerRefusesTheCall(t *testing.T) {
+	ownAck := counter{"dropped_own_ack", "unknown", "ACK"}
+	for _, c := range []call{callWith(refused, ownAck), callWith(refused, ownAck, passedAnswer, lateAnswer)} {
+		if err := c.serverRefused(originating); err != nil {
+			t.Error(err)
+		}
+	}
+	toCalleeRefused := counter{"answered_500", terminating, "INVITE"}
+	if err := callWith(toCalleeRefused, ownAck).serverRefused(terminating); err != nil {
+		t.Error(err)
+	}
+	for name, c := range map[string]call{
+		"nothing":           callWith(ownAck),
+		"passed on as well": callWith(refused, byCaller, ownAck),
+		"the other side":    callWith(toCalleeRefused, ownAck),
+		"another method":    callWith(counter{"answered_500", originating, "BYE"}, ownAck),
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantProblem(t, c.serverRefused(originating), wrongCounters, "counted the INVITE as")
+		})
+	}
+	for _, other := range []counter{passedAnswer, {"dropped_route", originating, "ACK"}, {"dropped_own_ack", "unknown", "BYE"}} {
+		wantProblem(t, callWith(refused, other).serverRefused(originating), wrongCounters, "no ACK for its 500")
+	}
+	fell := call{before: counters{refused: 2}, after: counters{refused: 1}}
+	wantProblem(t, fell.serverRefused(originating), wrongCounters, "fell from 2")
+}
