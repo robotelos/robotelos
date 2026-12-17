@@ -69,7 +69,7 @@ func TestUpWithTheGoalAgentRunsTheSandboxAndTellsTheDataPlane(t *testing.T) {
 		return map[string]string{"ROBOTELOS_GATEWAY_AGENT": "goal", "ROBOTELOS_MODELS_OLLAMA_URL": "http://127.0.0.1:11434"}[k]
 	}
 	r := startUp(t, o)
-	killStrays(t, waitForLine(t, record))
+	waitStack(t, record)
 
 	conf, err := os.ReadFile(filepath.Join(o.StateDir, "config", "data-plane.env"))
 	if err != nil {
@@ -119,7 +119,7 @@ func TestUpWithTheMockAgentStartsNoSandbox(t *testing.T) {
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
 	r := startUp(t, o)
-	killStrays(t, waitForLine(t, record))
+	waitStack(t, record)
 	conf, err := os.ReadFile(filepath.Join(o.StateDir, "config", "data-plane.env"))
 	if err != nil || strings.Contains(string(conf), "RESTAURANT_URL") {
 		t.Fatalf("the mock agent needs no sandbox: %v\n%s", err, conf)
