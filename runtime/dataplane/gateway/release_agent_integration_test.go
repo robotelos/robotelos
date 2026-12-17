@@ -58,9 +58,10 @@ func newReleaseRigOn(t *testing.T, viaProxy bool, users ...releaseUser) releaseR
 // newReleaseRigWith is newReleaseRigOn that lets a test change the configuration before the gateway starts.
 func newReleaseRigWith(t *testing.T, mutate func(*Config), viaProxy bool, users ...releaseUser) releaseRig {
 	t.Helper()
-	// The data database is created before the gateway starts: cleanups run last in, first out, so the
+	// The data database (engine and data chains, as robotelos_data in the charts) is created before the gateway starts:
+	// cleanups run last in, first out, so the
 	// gateway closes its pool before the database is dropped.
-	data := platformtest.NewDataDB(t)
+	data := platformtest.NewSharedDataDB(t)
 	writer, err := releasestore.NewWriter(data.Writer)
 	if err != nil {
 		t.Fatal(err)

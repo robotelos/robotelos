@@ -331,12 +331,12 @@ var _ taskplanner.Policy = allowAll{}
 
 // checkSchema refuses to run on a database that is older than the code needs.
 func checkSchema(ctx context.Context, db *sql.DB) error {
-	var version sql.NullString
-	if err := db.QueryRowContext(ctx, `SELECT max(version) FROM robotelos_schema_migrations`).Scan(&version); err != nil {
+	var recorded bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_schema_migrations WHERE version = $1)`, gateway.RequiredSchemaVersion).Scan(&recorded); err != nil {
 		return fmt.Errorf("the database has no migration record (%w): run the migration command first (cmd/robotelos-migrate)", err)
 	}
-	if !version.Valid || version.String < gateway.RequiredSchemaVersion {
-		return fmt.Errorf("the database schema is at version %q but the engine needs %s: run the migration command first", version.String, gateway.RequiredSchemaVersion)
+	if !recorded {
+		return fmt.Errorf("the database has not recorded the engine migration %s that the engine needs: run the migration command first", gateway.RequiredSchemaVersion)
 	}
 	return nil
 }
