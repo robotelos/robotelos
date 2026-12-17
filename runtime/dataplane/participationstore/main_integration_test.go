@@ -167,7 +167,7 @@ func (w *world) want(what string, err, kind error) {
 	if pe, ok := errors.AsType[*pgconn.PgError](err); ok {
 		text += pe.Detail + pe.Where
 	}
-	for _, secret := range []string{"principal-secret", "grant-secret", "account-"} {
+	for _, secret := range []string{"principal-secret", "other-secret", "grant-secret", "account-"} {
 		if strings.Contains(text, secret) {
 			w.t.Fatalf("%s: the error names %q: %s", what, secret, text)
 		}

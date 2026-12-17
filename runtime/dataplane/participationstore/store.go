@@ -16,7 +16,8 @@
 // which one was begun ends only after a look at the media server ([Store.StartLook], [Store.End]). The caller sends the commands and
 // looks; this package only keeps the record.
 //
-// Not built: the sweep that finds the calls of a stopped owner, and the use of this package. No process uses it yet.
+// The package runtime/participation uses the store for the record of a call. Not built: the sweep that finds the calls of a stopped
+// owner. No process uses either package yet.
 package participationstore
 
 import (

@@ -103,6 +103,12 @@ components:
       - runtime/dataplane
       - cmd/robotelos-data-plane
     mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke]
+  # The record of the assistant in a call (voice) on PostgreSQL (the store of the data plane). Neither side imports the other, and the
+  # controller of robotelos/robotelos#532 will import this one.
+  - name: rt-participation
+    paths:
+      - runtime/participation
+    mayImport: [rt-dataplane, voice]
   - name: rt-domain
     paths:
       - runtime/internal/domain
