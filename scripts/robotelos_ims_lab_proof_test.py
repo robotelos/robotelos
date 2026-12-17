@@ -268,5 +268,72 @@ class Capture(unittest.TestCase):
             self.check(packet(invite().encode(), source="172.22.0.19"))
 
 
+class Listener(unittest.TestCase):
+    # Two lines of /proc/net/tcp of the lab, read on 2026-12-17 while SIPp v3.8.0 ran with -i 172.22.0.18 -p 5099 -t t1.
+    HEADER = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+    CALLEE = ("   4: 120016AC:13EB 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4171062 1 "
+              "00000000ff586d11 100 0 0 10 0\n")
+    EVERYWHERE = CALLEE.replace("120016AC", "00000000").replace("4171062", "77")
+    ADDRESS = ("172.22.0.18", 5099)
+
+    def inodes(self, table, table6="", address=ADDRESS):
+        return proof.listener_inodes(self.HEADER + table, self.HEADER + table6, *address)
+
+    def test_the_callee_is_found_by_its_address(self):
+        self.assertEqual(self.inodes(self.CALLEE), {"4171062"})
+
+    def test_a_listener_on_all_addresses_takes_the_port_too(self):
+        self.assertEqual(self.inodes(self.EVERYWHERE), {"77"})
+        line = self.CALLEE.replace("120016AC", "0" * 32).replace("4171062", "78")
+        self.assertEqual(self.inodes("", line), {"78"})
+
+    def test_other_sockets_do_not_count(self):
+        for name, table, address in (
+            ("another port", self.CALLEE, ("172.22.0.18", 5098)),
+            ("another address", self.CALLEE, ("172.22.0.19", 5099)),
+            ("a connection of the port", self.CALLEE.replace(" 0A ", " 01 "), self.ADDRESS),
+            ("nothing", "", self.ADDRESS),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.inodes(table, address=address), set())
+
+    def test_the_sockets_of_a_process(self):
+        links = ("/dev/null", "pipe:[12]", "socket:[4171062]", "socket:[4171063]", "anon_inode:[eventpoll]")
+        self.assertEqual(proof.socket_inodes(links), {"4171062", "4171063"})
+
+    def wait(self, found, status=None, steps=200):
+        ticks = iter(range(steps))
+        answers = iter(found)
+        proof.wait_for_listener(lambda: next(answers, set()), lambda: {"4171062", "5"}, lambda: status,
+                                "172.22.0.18:5099", lambda: next(ticks) * 0.05, lambda _: None)
+
+    def test_ready_only_when_the_callee_itself_listens(self):
+        asked = []
+
+        def listening():
+            asked.append(1)
+            return {"4171062"} if len(asked) == 4 else set()
+
+        proof.wait_for_listener(listening, lambda: {"4171062"}, lambda: None, "x", lambda: 0.0, lambda _: None)
+        self.assertEqual(len(asked), 4)
+
+    def test_a_callee_that_never_listens_is_named(self):
+        with self.assertRaisesRegex(RuntimeError, "callee.*did not listen on 172.22.0.18:5099 within 5 s"):
+            self.wait([])
+
+    def test_a_foreign_listener_is_not_the_callee(self):
+        with self.assertRaisesRegex(RuntimeError, "another process listens on 172.22.0.18:5099"):
+            self.wait([set(), {"99"}])
+
+    def test_a_callee_that_ended_is_reported(self):
+        with self.assertRaisesRegex(RuntimeError, "callee.*ended with status 255 before it listened on 172.22.0.18:5099"):
+            self.wait([], status=255)
+
+    def test_a_port_in_use_is_refused_before_the_callee_starts(self):
+        proof.check_port_free(set(), "172.22.0.18:5099")
+        with self.assertRaisesRegex(RuntimeError, "172.22.0.18:5099.*callee.*another process"):
+            proof.check_port_free({"99"}, "172.22.0.18:5099")
+
+
 if __name__ == "__main__":
     unittest.main()

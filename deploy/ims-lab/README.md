@@ -47,6 +47,6 @@ This removes only this project's disposable lab database. `down` without `--volu
 ## Reproducibility and provenance
 
 - [docker_open5gs source](https://github.com/herlesupreeth/docker_open5gs/tree/da68435950ae1a761e5d812aace5b6281b855da2) (BSD-2-Clause), pinned BuildKit Git context.
-- Ubuntu base digest, Kamailio source commit, PyHSS source commit and SIPp SHA-256 are pinned in Dockerfile. Apt and pip packages still float, as before; image IDs are logged in CI. Do not claim bit-for-bit reproducible builds yet.
+- Ubuntu base digest, Redis image digest (PyHSS needs Redis 7; only its two programs are copied), Kamailio source commit, PyHSS source commit and SIPp SHA-256 are pinned in Dockerfile. Apt and pip packages still float, as before; image IDs are logged in CI. Do not claim bit-for-bit reproducible builds yet.
 - `kamailio-lab.patch` carries the same P-CSCF restricted-profile settings and S-CSCF originating ISC failure-route changes previously applied at runtime. It is applied once at build with zero fuzz. The modified fixture is not unmodified upstream conformance evidence.
 - The legacy `scripts/test-ims-core-bootstrap.sh` now only invokes Compose and runs/cleans up tests. CI and local use the same declarative stack. Existing mode names and proof code are retained.
