@@ -22,7 +22,7 @@ The product's initial focus is durable conversational AI. Proactive activation, 
 
 | User | Outcome |
 |---|---|
-| Customer or represented party | Delegate outcomes and ongoing responsibilities within agreed limits; start work in one channel, continue on another device, approve exact effects, cancel a defined scope, and understand unresolved consequences. |
+| Customer or represented person | Delegate outcomes and ongoing responsibilities within agreed limits; start work in one channel, continue on another device, approve exact effects, cancel a defined scope, and understand unresolved consequences. |
 | Agent and agent builder | Develop and evaluate agents with reusable capabilities; discover and use only version-pinned, authorized capabilities; decompose goals into tasks; delegate within an attenuated authority grant. |
 | Tenant administrator | Configure agents, models, capabilities, policies, environments, and rollout cohorts through versioned declarative resources. |
 | Operator | Inspect leases, workflow progress, effect certainty, retries, costs, placement, and audit history; recover without duplicating external effects. |

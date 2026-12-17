@@ -91,7 +91,7 @@ Tests against the real services skip themselves without credentials:
 
 Environment of the gateway: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (required); `ROBOTELOS_VOICE_LIVEKIT_PUBLIC_URL`,
 `ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT`, `ROBOTELOS_VOICE_LISTEN`, `ROBOTELOS_VOICE_STT_MODEL`, `ROBOTELOS_VOICE_TTS_MODEL`, `ROBOTELOS_VOICE_TTS_VOICE`, `ROBOTELOS_VOICE_QUIET_MS`,
-`ROBOTELOS_VOICE_BARGE_IN` (`on` or `off`, default `off`) (see `voice/app/gatewaycmd/run.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
+`ROBOTELOS_VOICE_BARGE_IN` (`on` or `off`, default `off`), `VOICE_USAGE_DATABASE_URL` (the data database as the insert-only role `robotelos_voice`; calls of an account are recorded as voice minutes, ADR 0041, in segments every `SegmentEvery` (default one minute) and once more at the end; needs `ROBOTELOS_VOICE_GATEWAY_TOKEN`) and `VOICE_ENVIRONMENT` (dev, stg or prod) (see `voice/app/gatewaycmd/run.go`). A start request names `account_id`, `member_id` and `agent_id` for the usage of the call; without an account the call is not recorded. Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
 
 `ROBOTELOS_VOICE_GATEWAY_TOKEN` is required unless `ROBOTELOS_VOICE_GATEWAY_INSECURE` is true; the same holds for `CALLER_TOKEN` and `CALLER_INSECURE` of
 `voice-caller`. Both switches follow ADR 0047, decision 1 (issue #482): trimmed, then `strconv.ParseBool`; unset, empty
