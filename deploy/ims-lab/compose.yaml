@@ -79,7 +79,9 @@ services:
       - dbdata:/var/lib/mysql
     healthcheck:
       <<: *health
-      test: ["CMD", "mysqladmin", "ping", "--silent"]
+      # The upstream script first runs a temporary server, kills it and then becomes mysqld_safe. Only the server after that
+      # stays: PyHSS fails when it starts in between.
+      test: ["CMD-SHELL", "grep -qx mysqld_safe /proc/1/comm && mysqladmin ping --silent"]
     networks:
       default:
         ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.17"

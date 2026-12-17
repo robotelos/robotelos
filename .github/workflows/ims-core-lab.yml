@@ -11,6 +11,9 @@ on:
       - 'ims/**'
       - 'cmd/robotelos-ims-as/**'
       - 'internal/version/**'
+      # The phones of the spoken call. They also use other packages of voice/ and protocol/, which do not start this lab.
+      - 'voice/phonelab/**'
+      - 'voice/cmd/phone-caller/**'
       - 'go.mod'
       - 'go.sum'
       - 'scripts/testdata/ims-lab/**'
@@ -18,6 +21,8 @@ on:
       - 'scripts/test-ims-cx-profiles.py'
       - 'scripts/robotelos_ims_lab_proof.py'
       - 'scripts/robotelos_ims_lab_proof_test.py'
+      - 'scripts/robotelos_ims_lab_speech.py'
+      - 'scripts/robotelos_ims_lab_speech_test.py'
       - 'scripts/test-ims-register.xml'
   workflow_dispatch:
 
@@ -29,9 +34,10 @@ jobs:
     name: Application Server and live core
     runs-on: ubuntu-24.04
     # More than the sum of the limits below, so that the last two steps always run.
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       COMPOSE_FILE: deploy/ims-lab/compose.yaml
+      WITH_SPEECH: deploy/ims-lab/compose.yaml:deploy/ims-lab/compose.speech.yaml
       COMPOSE_PROJECT_NAME: robotelos-ims-ci-${{ github.run_id }}-${{ github.run_attempt }}
       RUN_NAME: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -39,7 +45,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Test the proof rules of the lab
-        run: python3 scripts/robotelos_ims_lab_proof_test.py
+        run: |
+          python3 scripts/robotelos_ims_lab_proof_test.py
+          python3 scripts/robotelos_ims_lab_speech_test.py
       - name: Build the images
         timeout-minutes: 16
         run: |
@@ -53,20 +61,60 @@ jobs:
       - name: Verify the iFC and ISC signaling matrix on the pinned core
         timeout-minutes: 5
         run: docker compose exec -T runner ims-lab-test isc "$RUN_NAME"
+      # The steps of the spoken call show that its services start and that the phones want the token. Nobody calls: a call
+      # needs speech models and an agent.
+      - name: Build the images of the spoken call
+        timeout-minutes: 5
+        run: |
+          docker compose down --volumes
+          export COMPOSE_FILE="$WITH_SPEECH"
+          docker compose config --quiet
+          docker compose --progress plain build asterisk phone-caller
+      - name: Start the lab of the spoken call
+        timeout-minutes: 5
+        run: |
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          echo "ROBOTELOS_PHONE_TOKEN=$token" >> "$GITHUB_ENV"
+          COMPOSE_FILE="$WITH_SPEECH" ROBOTELOS_PHONE_TOKEN="$token" \
+            docker compose up --detach --no-build --pull never --wait --wait-timeout 240
+      - name: Ask the phones
+        timeout-minutes: 1
+        run: |
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8095/healthz
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST --data '{}' http://127.0.0.1:8095/v1/calls)
+          test "$status" = 401
+      - name: Look for secrets in the logs and results
+        id: secrets
+        timeout-minutes: 1
+        run: |
+          export COMPOSE_FILE="$WITH_SPEECH"
+          password=$(docker compose exec -T runner sed -n 's/^ROBOTELOS_PHONE_ARI_PASSWORD=//p' /speech/phone.env)
+          echo "::add-mask::$password"
+          # An empty pattern would match every line, and a wrong one none.
+          [[ "$password" =~ ^[0-9a-f]{64}$ && "$ROBOTELOS_PHONE_TOKEN" =~ ^[0-9a-f]{64}$ ]]
+          docker compose logs --no-color > "$RUNNER_TEMP/ims-lab-speech.log"
+          ls -d deploy/ims-lab/results/*-speech
+          found=0
+          sudo grep --recursive --quiet --fixed-strings --regexp "$password" --regexp "$ROBOTELOS_PHONE_TOKEN" \
+            deploy/ims-lab/results "$RUNNER_TEMP/ims-lab-speech.log" || found=$?
+          test "$found" = 1 # grep found nothing; 2 is an error
       - name: Read the container logs
         if: failure() || cancelled()
-        run: docker compose logs --no-color > "$RUNNER_TEMP/ims-lab-containers.log"
-      # Synthetic subscribers and public test keys only.
+        run: COMPOSE_FILE="$WITH_SPEECH" docker compose logs --no-color > "$RUNNER_TEMP/ims-lab-containers.log"
+      # Synthetic subscribers and public test keys only. The spoken call has a random token and a random password for this
+      # run, useless when the lab is gone. Nothing is kept when the search above found one of them or could not look.
       - name: Keep the evidence of the failed run
-        if: failure() || cancelled()
+        if: (failure() || cancelled()) && steps.secrets.outcome != 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ims-core-lab-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             deploy/ims-lab/results/${{ github.run_id }}-${{ github.run_attempt }}/
+            deploy/ims-lab/results/*-speech/
             ${{ runner.temp }}/ims-lab-containers.log
           if-no-files-found: warn
           retention-days: 7
       - name: Remove the lab
         if: always()
-        run: docker compose down --volumes
+        run: COMPOSE_FILE="$WITH_SPEECH" docker compose down --volumes

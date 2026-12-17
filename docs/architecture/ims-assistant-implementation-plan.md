@@ -103,7 +103,7 @@ The owner decided on 2026-12-17: Kamailio and PyHSS in Compose are the reference
 | --- | --- | --- | --- |
 | 1 | robotelos/robotelos#541 | **Built.** The lab builds and passes the old proof. The check for the callee only looks and never takes the port. One workflow, one build of the images | – |
 | 2 | robotelos/robotelos#541 | **Built.** A service `runner` apart from PyHSS: it holds the SIP phones, the product under test and the packet capture, and talks to PyHSS over the network. Compose builds the Application Server. Every run keeps its SIP traces, logs and capture in a directory of its own. The old script is gone | step 1 |
-| 3 | robotelos/robotelos#652 | An additional Compose file for the spoken call: Asterisk as the room, two phones with audio, the Application Server as a service of its own | step 2 |
+| 3 | robotelos/robotelos#652 | **Built.** An additional Compose file for the [spoken call](../../deploy/ims-lab/README.md#spoken-call): Asterisk as the room, two phones with audio, the Application Server as a service of its own. Three spoken runs with a real agent passed on 2026-12-17, by hand | step 2 |
 | 4 | robotelos/robotelos#539, then robotelos/robotelos#540 and robotelos/robotelos#603 | Answered calls with ACK, CANCEL and BYE, the failing server in both directions, a second service in the chain | step 2 |
 | 5 | robotelos/robotelos#587, robotelos/robotelos#545, robotelos/robotelos#623 | The lab writes the result file, and `robotelos-e2e telephony` grades it | step 4 |
 | 6 | robotelos/robotelos#619, robotelos/robotelos#622 | The shared audio cases with RTPengine | step 2 |
