@@ -19,12 +19,23 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
-// schemaDB is a private schema with every migration applied (see pgtest).
+// schemaDB is a private database with every migration applied (see pgtest). Every
+// connection of a test must come from its URLs: base is another database.
 type schemaDB struct{ pgtest.Schema }
 
 func baseURL(t *testing.T) string { return pgtest.BaseURL(t) }
 
+// newSchema clones the migrated template database (pgtest.NewDatabase) instead of
+// applying every migration again, which made the package slow. The schema name is the
+// same in every clone; isolation is the database.
 func newSchema(t *testing.T, base string) schemaDB {
+	t.Helper()
+	return schemaDB{pgtest.NewDatabase(t, base, pgtest.MigrationsDir(t))}
+}
+
+// newMigratedSchema applies every migration in a private schema, for the test of the
+// migration runner, which must see a schema that the migrations built.
+func newMigratedSchema(t *testing.T, base string) schemaDB {
 	t.Helper()
 	return schemaDB{pgtest.NewSchema(t, base, pgtest.MigrationsDir(t))}
 }
@@ -101,7 +112,7 @@ func TestCreateNeedsAnAccount(t *testing.T) {
 // migration, and two runners at once take turns.
 func TestMigrationRunner(t *testing.T) {
 	base := baseURL(t)
-	sd := newSchema(t, base) // applies all migrations once
+	sd := newMigratedSchema(t, base) // applies all migrations once
 	db := openDB(t, sd.Admin, 10)
 	ctx := context.Background()
 
