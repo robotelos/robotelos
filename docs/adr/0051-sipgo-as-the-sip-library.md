@@ -1,6 +1,6 @@
 # ADR 0051: sipgo as the SIP library, behind one package
 
-- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. The choice of sipgo (decision 1) was made by the owner in conversation. Decisions 2 to 6 are defaults written by the agent. They were accepted with this document and were not reviewed one by one. Amended 2026-12-16 (owner, robotelos/robotelos#621): tests of the Application Server read and write SIP without sipgo.
+- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. The choice of sipgo (decision 1) was made by the owner in conversation. Decisions 2 to 6 are defaults written by the agent. They were accepted with this document and were not reviewed one by one. Amended 2026-12-16 (owner, robotelos/robotelos#621): tests of the Application Server read and write SIP without sipgo. Amended 2026-12-17 (robotelos/robotelos#731): `voice/softphone` is a second importer of `sipgo/sip`, see "Second importer: the softphone".
 - **Implemented:** partly (2026-12-16, robotelos/robotelos#542). The IMS Application Server imports the message package `sipgo/sip` in `ims/isc`. See "First product import".
 - **Date:** 2026-12-15
 - **Scope:** Which Go library Robotelos uses for SIP, the protocol that sets up and ends phone calls. This ADR covers the first topology of [ADR 0048](0048-ims-assistant-participation-and-call-control.md), where an external mixer connects the two people. It does not cover audio transport or who may add the assistant.
@@ -75,6 +75,17 @@ Added 2026-12-16 with robotelos/robotelos#542, the IMS Application Server.
 - **Modules.** `go.mod` got sipgo v1.7.5, `gobwas/ws` v1.5.0 and `gobwas/httphead` v0.1.0. `icholy/digest` is not needed for `sipgo/sip`. No other version changed.
 - **The import test** is `internal/architecture/sipgo_import_test.go`. It allows only `sipgo/sip`, and only in `ims/isc`.
 - **Checks on 2026-12-16** (decision 6): `scripts/dependency-licenses.ps1` passed for `./...`. `govulncheck` found no vulnerabilities in `cmd/robotelos-ims-as` and `ims/...`. `make check` was run on a Windows machine that other work kept busy. It stopped at the tests: 197 packages passed and 11 failed, 22 tests, nearly all with database or start timeouts and none in the new packages. The same steps passed in CI on Linux for this pull request. Vet and lint passed on their own.
+
+## Second importer: the softphone
+
+Amended 2026-12-17 with robotelos/robotelos#731.
+
+- **`voice/softphone` imports `github.com/emiago/sipgo/sip`.** It is the second package that may. The import test (`internal/architecture/sipgo_import_test.go`) allows `sipgo/sip` in `ims/isc` and `voice/softphone`, and nothing else of sipgo anywhere. `ims/isc` is unchanged.
+- **The phone uses the transport and the transactions of `sipgo/sip`.** It owns the UDP socket on its bound address and hands it to the transport layer; that socket drops packets from any IP other than the proxy's and does not pass on read errors other than a closed socket, because the read loop of sipgo ends on any error. The transaction layer repeats requests and answers, acknowledges final answers other than 2xx, and keeps the timers. The root package of sipgo and its dialog code stay unused.
+- **The phone owns its dialog handling.** It writes INVITE, ACK, CANCEL and BYE itself, with the route of the registration and later the route set of the answer. A 2xx that is repeated gets the same ACK again. A 2xx of another fork gets an ACK and a BYE of its own. A 2xx that crosses the CANCEL opens the dialog, which the phone then ends with a BYE. This is the cleanup that the consequences below ask for when a role owns dialogs.
+- **Size.** The transport of sipgo refuses a UDP message larger than 1,300 bytes. The phone checks the INVITE before it sends it and says so.
+- **Tests of the phone read SIP without sipgo**, with the parser the phone had before (in the test files), so that a mistake of sipgo is not hidden by sipgo on both sides.
+- **Not covered:** REGISTER and authentication, TCP, and a hang-up that arrives before the ACK.
 
 ## Not proven
 

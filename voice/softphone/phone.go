@@ -21,6 +21,12 @@
 //
 // The phone trusts little. It takes SIP only from the IP of the proxy and audio only from the address in the answer of the far end.
 // Targets, the identity and the routes are refused when they hold characters that could add SIP headers.
+//
+// The SIP transport and transactions are those of the package sip of sipgo (ADR 0051): it reads and writes the SIP socket of
+// the call, repeats requests, acknowledges refusals and keeps the timers. The phone writes INVITE, ACK, CANCEL and BYE itself and
+// owns its dialog: a repeated 2xx gets the same ACK again, a 2xx of another fork gets an ACK and a BYE of its own, and a 2xx that
+// crosses the CANCEL opens the dialog that the phone then ends. An INVITE larger than 1300 bytes is refused before it is sent,
+// since sipgo sends no larger SIP message over UDP.
 package softphone
 
 import (
@@ -32,6 +38,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/emiago/sipgo/sip"
 )
 
 // The audio of a call: PCMU at 8 kHz, in frames of 20 ms.
@@ -128,7 +136,7 @@ type Phone struct {
 	cfg  Config
 	busy atomic.Bool // true from the start of a Dial until its call has ended
 
-	repeat, inviteLimit, byeLimit time.Duration // the SIP timers; tests shorten them
+	inviteLimit, byeLimit time.Duration // how long a call rings and a BYE is repeated; tests shorten them
 }
 
 // New checks cfg and returns a phone that has not dialed.
@@ -157,7 +165,7 @@ func New(cfg Config) (*Phone, error) {
 	if cfg.Listener == nil {
 		cfg.Listener = NopListener{}
 	}
-	return &Phone{cfg: cfg, repeat: 500 * time.Millisecond, inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second}, nil
+	return &Phone{cfg: cfg, inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second}, nil
 }
 
 // Dial calls target, a SIP URI such as "sip:room@ims.example", and returns the call once the far end has answered and audio flows.
@@ -170,6 +178,10 @@ func New(cfg Config) (*Phone, error) {
 func (p *Phone) Dial(ctx context.Context, target string) (*Call, error) {
 	if err := checkURI("target", target); err != nil {
 		return nil, err
+	}
+	var uri sip.Uri
+	if err := sip.ParseUri(target, &uri); err != nil {
+		return nil, fmt.Errorf("softphone: target %q is not a SIP URI: %w", target, err)
 	}
 	if !p.busy.CompareAndSwap(false, true) {
 		return nil, ErrBusy
