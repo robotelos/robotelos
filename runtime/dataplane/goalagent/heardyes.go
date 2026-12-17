@@ -8,10 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"slices"
 	"strconv"
-	"time"
 
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server"
@@ -81,6 +80,28 @@ func (a *Agent) checkSpokenYes(ctx context.Context, account string, yes protocol
 				latest, latestSeq = e.Event.EventID, e.Seq
 			}
 		}
+		// The times the person asked to hear it again: their ids are derived from the wait and the person's messages before the yes
+		// (repeatEventID), never found by the asks_approval flag, which names no approval.
+		if y.Seq > 0 {
+			msgs := r.Messages(y.Seq - 1)
+			repeats := map[string]bool{}
+			// Only the starter is repeated to, and only the starter's yes is checked here: the requests are the yes sender's own messages,
+			// found by sender without decoding any content.
+			for _, m := range msgs {
+				if m.Sender == yes.Sender {
+					repeats[repeatEventID(ap.ID, m.EventID)] = true
+				}
+			}
+			for _, m := range slices.Backward(msgs) {
+				if !repeats[m.EventID] {
+					continue
+				}
+				if e, ok := r.Event(m.EventID); ok && e.Seq < y.Seq && e.Seq > latestSeq {
+					latest = e.Event.EventID
+				}
+				break
+			}
+		}
 		if latest != "" && server.HeardInFull(r, latest, yes.EventID, yes.Sender) {
 			out.heard = true
 			return nil
@@ -98,48 +119,23 @@ func (a *Agent) checkSpokenYes(ctx context.Context, account string, yes protocol
 }
 
 // askAgain has the narrator write the whole question of the approval again and posts it as the agent's message that asks for an approval,
-// with the event id id: posting twice appends one message. It has no fixed sentence: when no model can write it, the turn fails.
-func (a *Agent) askAgain(ctx context.Context, account string, yes protocol.Event, prior []protocol.Event, ap engine.Approval, id string) error {
+// with the event id id: posting twice appends one message. kind is narrator.KindApprovalAskedAgain after an unheard spoken yes and
+// narrator.KindApprovalRepeated when the person asked to hear it again. It has no fixed sentence: when no model can write it, the turn
+// fails.
+func (a *Agent) askAgain(ctx context.Context, account string, yes protocol.Event, prior []protocol.Event, ap engine.Approval, id, kind string) error {
 	data := map[string]any{}
 	if err := json.Unmarshal(ap.Payload, &data); err != nil {
 		return fmt.Errorf("goalagent: read the approval question: %w", err)
 	}
 	facts := []narrator.Fact{
 		{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": firstText(yes)}},
-		{ID: askedAgainID, Kind: narrator.KindApprovalAskedAgain, Data: data},
+		{ID: askedAgainID, Kind: kind, Data: data},
 	}
 	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior), Require: []string{narrator.AssertAsksApprovalAgain}})
 	if err != nil {
 		return fmt.Errorf("goalagent: write the approval question again: %w", err)
 	}
-	err = a.Conversations.Update(store.WithAccount(ctx, account), yes.ConversationID, func(tx store.Tx) error {
-		if tx.HasEvent(id) {
-			return nil
-		}
-		sender := ""
-		for pid, m := range tx.Members() {
-			if m.Kind == "agent" && m.AgentID == a.AgentID && m.Membership == "join" {
-				sender = pid
-				break
-			}
-		}
-		if sender == "" {
-			return errors.New("the agent is not in the conversation")
-		}
-		content, err := json.Marshal(protocol.MessageContent{
-			Parts: []protocol.Part{protocol.TextPart(msg.Text)}, Agent: &protocol.AgentRef{AgentID: a.AgentID}, AsksApproval: true,
-		})
-		if err != nil {
-			return fmt.Errorf("encode the question: %w", err)
-		}
-		_, err = tx.Append("", "", []protocol.Event{{
-			EventID: id, ConversationID: yes.ConversationID, Type: protocol.TypeMessage, Sender: sender,
-			CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Content: content,
-		}})
-		return err
+	return a.post(ctx, "the approval question", account, yes.ConversationID, id, protocol.MessageContent{
+		Parts: []protocol.Part{protocol.TextPart(msg.Text)}, Agent: &protocol.AgentRef{AgentID: a.AgentID}, AsksApproval: true,
 	})
-	if err != nil {
-		return fmt.Errorf("goalagent: post the approval question again to %s: %w", yes.ConversationID, err)
-	}
-	return nil
 }

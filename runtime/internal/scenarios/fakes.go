@@ -333,6 +333,8 @@ const (
 	// InterpretSuspend and InterpretResume are the person asking the work to wait, and to go on.
 	InterpretSuspend = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"SUSPEND_WORK"}]}`
 	InterpretResume  = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"RESUME_WORK"}]}`
+	// InterpretRepeat is the person asking to hear the open question again (robotelos/robotelos#522).
+	InterpretRepeat = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"REPEAT_QUESTION"}]}`
 	// InterpretSilent is a turn that was not for the assistant.
 	InterpretSilent = `{"format":"interaction-v1","disposition":"SILENT","acts":[]}`
 )
@@ -445,6 +447,10 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 	if aa, ok := by[narrator.KindApprovalAskedAgain]; ok {
 		// The whole question again, after a spoken yes that did not follow a question heard in full (robotelos/robotelos#522).
 		return answer("Nothing was approved yet. Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApprovalAgain, aa.ID), nil
+	}
+	if ar, ok := by[narrator.KindApprovalRepeated]; ok {
+		// The whole question again, because the person asked to hear it again (robotelos/robotelos#522).
+		return answer("Here is the question again. Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApprovalAgain, ar.ID), nil
 	}
 	if sy, ok := by[narrator.KindSpokenYesGaveUp]; ok {
 		// A spoken yes that approved nothing is told whatever else the turn carries (robotelos/robotelos#522); a question that is still

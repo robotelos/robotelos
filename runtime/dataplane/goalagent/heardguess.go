@@ -56,14 +56,20 @@ type spokenGuesses struct {
 	// unkeyed says that a guess without a key was not taken: it cannot have been asked, and the turn must still reply.
 	unkeyed  bool
 	outcomes []string
+	// hold says that the answer came with a request to hear the question again (robotelos/robotelos#522): it takes no guess its words do
+	// not show, typed or spoken, whatever was heard, and nothing is counted or given up on.
+	hold bool
+	// obligations are the open questions for values, by which a repeat on request is found (hearGuesses).
+	obligations []engine.Obligation
 }
 
-// spokenGuessesFor is the judge of the guesses of the answer last, or nil when it was typed.
-func (a *Agent) spokenGuessesFor(account string, last protocol.Event) *spokenGuesses {
-	if typed(last) {
+// spokenGuessesFor is the judge of the guesses of the answer last, or nil when it was typed and holds nothing. With hold (the answer came
+// with a request to repeat the question) every guess the words do not show is held, typed or spoken.
+func (a *Agent) spokenGuessesFor(account string, last protocol.Event, hold bool, obligations []engine.Obligation) *spokenGuesses {
+	if typed(last) && !hold {
 		return nil
 	}
-	return &spokenGuesses{a: a, account: account, answer: last, words: firstText(last), withheld: map[string]bool{}}
+	return &spokenGuesses{a: a, account: account, answer: last, words: firstText(last), withheld: map[string]bool{}, hold: hold, obligations: obligations}
 }
 
 // judge returns the fields of values (the answer to question o and its corrections, by field, as the engine takes them) whose guess is not
@@ -75,8 +81,17 @@ func (g *spokenGuesses) judge(ctx context.Context, o engine.Obligation, values m
 	held := map[string]bool{}
 	for _, ask := range o.UnshownGuesses(values, g.words, at) {
 		key := engine.ConfirmationKey(o.ID, ask.Field, ask.Assumed)
+		if g.hold {
+			if key == "" {
+				g.unkeyed = true
+			} else {
+				g.withheld[key] = true
+			}
+			held[ask.Field] = true
+			continue
+		}
 		if g.hearing == nil {
-			hearing, err := g.a.hearGuesses(ctx, g.account, g.answer)
+			hearing, err := g.a.hearGuesses(ctx, g.account, g.answer, g.obligations)
 			if err != nil {
 				return nil, err
 			}
@@ -137,8 +152,13 @@ func (g *spokenGuesses) count(ctx context.Context) {
 // hearGuesses reads, in one view of the conversation, for every guess key an agent message before the answer asks to confirm: whether
 // the latest such message was heard in full by the person who answered, and how many of the agent's replies to spoken messages asked it.
 // A reply is an agent message related to the message it answers (protocol.RelReply); the engine's own reports relate to none, and a
-// reply to a typed message does not count. An answer that is not in the conversation is an error.
-func (a *Agent) hearGuesses(ctx context.Context, account string, answer protocol.Event) (map[string]guessHearing, error) {
+// reply to a typed message does not count. Two messages the agent posts as its own are found only by their ids, derived from the
+// answerer's own messages before the answer and never from the questions open (obligations gives only the keys): a repeat on request
+// (repeatGuesses, by run and request) and a reply that asked a withheld guess again without stating it (Reply, by the answer it replied
+// to). Such a message that does not list an open guess is the latest question of that guess and was not heard for it, so a late marker
+// of an earlier question cannot make the guess heard; the second also counts as a reply to a spoken message when its answer was spoken.
+// An answer that is not in the conversation is an error.
+func (a *Agent) hearGuesses(ctx context.Context, account string, answer protocol.Event, obligations []engine.Obligation) (map[string]guessHearing, error) {
 	out := map[string]guessHearing{}
 	err := a.Conversations.View(store.WithAccount(ctx, account), answer.ConversationID, func(r store.Reader) error {
 		y, ok := r.Event(answer.EventID)
@@ -149,10 +169,44 @@ func (a *Agent) hearGuesses(ctx context.Context, account string, answer protocol
 		if y.Seq > 0 {
 			msgs = r.Messages(y.Seq - 1)
 		}
-		latest := map[string]string{}
+		// The ids the agent's own messages that ask guesses again would have, by the answerer's messages before the answer (stable: the
+		// run and the request, or the answer, never the questions open), with the open keys each is about.
+		type posted struct {
+			keys    []string
+			counted bool // a reply to a spoken answer, counted toward maxGuessReplies
+		}
+		own := map[string]posted{}
+		sets := guessQuestions(obligations, answer.Sender)
+		var all []string
+		for _, set := range sets {
+			all = append(all, guessKeys(set)...)
+		}
+		for _, m := range msgs {
+			if m.Sender != answer.Sender {
+				continue
+			}
+			for run, set := range sets {
+				own[guessRepeatEventID(run, m.EventID)] = posted{keys: guessKeys(set)}
+			}
+			own[guessReaskEventID(m.EventID)] = posted{keys: all, counted: !typed(m)}
+		}
+		latest := map[string]string{} // "" for such a message that did not list the key
 		for _, e := range slices.Backward(msgs) {
 			var mc protocol.MessageContent
-			if json.Unmarshal(e.Content, &mc) != nil || mc.Agent == nil || len(mc.AsksConfirmation) == 0 {
+			decoded := json.Unmarshal(e.Content, &mc) == nil
+			if p, ok := own[e.EventID]; ok {
+				for _, k := range p.keys {
+					if _, seen := latest[k]; !seen && (!decoded || !slices.Contains(mc.AsksConfirmation, k)) {
+						latest[k] = ""
+					}
+					if p.counted {
+						h := out[k]
+						h.asked++
+						out[k] = h
+					}
+				}
+			}
+			if !decoded || mc.Agent == nil || len(mc.AsksConfirmation) == 0 {
 				continue
 			}
 			spoken := false
@@ -177,7 +231,7 @@ func (a *Agent) hearGuesses(ctx context.Context, account string, answer protocol
 		}
 		for k, q := range latest {
 			h := out[k]
-			h.heard = server.HeardInFull(r, q, answer.EventID, answer.Sender)
+			h.heard = q != "" && server.HeardInFull(r, q, answer.EventID, answer.Sender)
 			out[k] = h
 		}
 		return nil
