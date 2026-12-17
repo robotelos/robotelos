@@ -272,7 +272,7 @@ Runs without a break, on Windows with Docker Desktop, fake speech services, unco
 
 ## 11. The `call` block (2026-12-17, robotelos/robotelos#652)
 
-State: built in the spec format, the runner and a caller service for the IMS lab (`voice/cmd/phone-caller`). The live runs below used a start script for Asterisk and the phones that is not in the repository. It comes with the Compose lab of the IMS core (robotelos/robotelos#541), as an additional Compose file. Until then nobody can repeat the runs from the repository alone. CI does not run them.
+State: built in the spec format, the runner and a caller service for the IMS lab (`voice/cmd/phone-caller`). [`compose.speech.yaml`](../../deploy/ims-lab/README.md#spoken-call) of the IMS lab starts Asterisk, the Application Server and the phones; the lab README has the commands and says what such a run shows and what not. The live runs below used an older start script that is not in the repository. They have not been repeated with the Compose file yet. CI starts the services but makes no call.
 
 ```json
 "call": {
@@ -308,4 +308,6 @@ CPU, the agent with `qwen3:8b` on Ollama. 14 runs, 11 passed:
   phone heard every line of the other person and of the assistant, and after the dismissal only the other person.
 - The time from the end of the person's speech to the first audio of the answer was 7.3 s at the median and 20.4 s at most. Other
   work ran on the machine, so this is no statement about the product.
+- A run does not show media through the core, a conference service of an operator, or consent that is recognized from words: the
+  audio goes directly between the phones and Asterisk, and the lab program sets the consent.
 - Open: a session whose recognition ended leaves a silent assistant in the call. Nobody in the call is told.

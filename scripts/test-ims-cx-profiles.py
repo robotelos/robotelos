@@ -24,6 +24,7 @@ from urllib.request import Request, urlopen
 from lxml import etree as ET
 
 import robotelos_ims_lab_proof as proof
+import robotelos_ims_lab_speech as speech
 
 
 AS_URI = "sip:robotelos-ims-as:5090"
@@ -45,6 +46,12 @@ PROFILES = (
     ("originating", SessionCase.ORIGINATING),
     ("terminating", SessionCase.TERMINATING_REGISTERED),
     ("bypass", None),
+)
+# Two people who call the same room. The core asks the Application Server about the calls of both.
+SPEECH_PROFILES = (
+    ("user", SessionCase.ORIGINATING),
+    ("other", SessionCase.ORIGINATING),
+    ("room", None),
 )
 
 
@@ -181,7 +188,8 @@ def check_profile(root: ET._Element, domain: str, imsi: str, number: str, case: 
         raise RuntimeError("Cx returned different trigger criteria or service handling")
 
 
-def verify_registration(run: Path, domain: str, name: str, imsi: str, number: str, through_pcscf: bool, port: int = 5092):
+def verify_registration(run: Path, domain: str, name: str, imsi: str, number: str, through_pcscf: bool, port: int = 5092,
+                        expires: int = 300):
     # Public Milenage test set 1. These values belong to the disposable lab.
     key = "465b5ce8b199b49faa5f0a2ee238a6bc"
     operator = "cdc202d5123e20f62b6d676ac72cb318"
@@ -207,6 +215,7 @@ def verify_registration(run: Path, domain: str, name: str, imsi: str, number: st
     result = subprocess.run([
         "sipp", destination, "-sf", str(SCRIPTS / "test-ims-register.xml"),
         "-key", "lab_visited_header", visited_header,
+        "-key", "lab_expires", str(expires),
         "-inf", str(data), "-i", RUNNER_IP, "-p", str(port),
         "-trace_msg", "-message_file", str(messages),
         "-m", "1", "-nostdin", "-timeout", "45", "-timeout_error",
@@ -385,6 +394,20 @@ def verify_isc(run, domain, subscribers):
         verify_refusing_as(run, domain, registered, log)
 
 
+def prepare_speech(run, domain, subscribers):
+    """Registers both phones and the room, and writes what the services of the spoken call read."""
+    registered = {}
+    for port, (name, _, imsi, number) in enumerate(subscribers, start=5092):
+        # Nobody registers again, so it asks for an hour. The core grants 3240 s.
+        registered[name] = (imsi, port, verify_registration(run, domain, name, imsi, number, True, port, expires=3600))
+    speech.SpokenCall(
+        domain=domain, runner_ip=RUNNER_IP, pcscf_ip=os.environ["PCSCF_IP"], run=str(run), registered=registered,
+        as_settings=proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain),
+        password=secrets.token_hex(32),
+    ).write(Path(speech.DIRECTORY))
+    print("The spoken call is prepared: both phones and the room are registered", flush=True)
+
+
 def verify_call(run, case, domain, registered, caller, callee, through, wrong_host=None):
     """Runs one call and checks its way to the callee. Returns the random start of its Call-ID."""
     token, trace = run_isc_call(run, case, domain, registered[caller], registered[callee])
@@ -468,7 +491,7 @@ def main():
     wait_for_api()
     proof.check_fresh(api("/ims_subscriber/list"))
     subscribers = []
-    for index, (name, case) in enumerate(PROFILES, start=1):
+    for index, (name, case) in enumerate(SPEECH_PROFILES if mode == "speech" else PROFILES, start=1):
         imsi = mcc + mnc + str(index).zfill(15 - len(mcc) - len(mnc))
         number = f"555010{index}"
         template = f"ifc/{name}.xml"  # PyHSS reads the same volume below its own directory
@@ -494,6 +517,8 @@ def main():
 
     if mode == "isc":
         verify_isc(run, domain, subscribers)
+    elif mode == "speech":
+        prepare_speech(run, domain, subscribers)
     elif mode in ("register", "access"):
         name, _, imsi, number = subscribers[0]
         verify_registration(run, domain, name, imsi, number, through_pcscf=mode == "access")

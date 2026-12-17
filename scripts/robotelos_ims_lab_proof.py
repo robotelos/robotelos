@@ -57,7 +57,9 @@ def check_fresh(subscribers):
     if subscribers:
         raise RuntimeError(
             f"this lab has {len(subscribers)} subscribers already, and a proof needs a fresh one. Reset it with "
-            "'docker compose -f deploy/ims-lab/compose.yaml down --volumes' (and the same -p), then start it again")
+            "'docker compose -f deploy/ims-lab/compose.yaml down --volumes', or a lab for spoken calls with "
+            "'docker compose -f deploy/ims-lab/compose.yaml -f deploy/ims-lab/compose.speech.yaml down --volumes' "
+            "(and the same -p), then start it again")
 
 
 def as_address(uri):

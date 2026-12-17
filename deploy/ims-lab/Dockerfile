@@ -164,3 +164,31 @@ COPY --chmod=755 runner.sh /usr/local/bin/ims-lab-runner
 COPY --chmod=755 run-tests.sh /usr/local/bin/ims-lab-test
 COPY --from=ims-as /out/robotelos-ims-as /usr/local/bin/robotelos-ims-as
 CMD ["ims-lab-runner", "start"]
+
+# The spoken call (compose.speech.yaml). Nothing above needs the stages from here on, so the lab without it does not build them.
+FROM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS phone-caller-build
+ENV GOTOOLCHAIN=local CGO_ENABLED=0
+WORKDIR /src
+COPY --from=repo go.mod go.sum ./
+COPY --from=repo protocol protocol
+COPY --from=repo voice voice
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -o /out/phone-caller ./voice/cmd/phone-caller
+
+# Ubuntu 24.04 as on the runner of .github/workflows/asterisk-mixer-lab.yml, which pins the same package of Asterisk.
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS speech-base
+# The health checks ask over HTTP.
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM speech-base AS asterisk
+# The version of .github/workflows/asterisk-mixer-lab.yml.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends 'asterisk=1:20.6.0~dfsg+~cs6.13.40431414-2build5' \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=755 asterisk.sh /usr/local/bin/ims-lab-asterisk
+CMD ["ims-lab-asterisk", "start"]
+
+FROM speech-base AS phone-caller
+COPY --from=phone-caller-build /out/phone-caller /usr/local/bin/phone-caller
+CMD ["phone-caller"]
