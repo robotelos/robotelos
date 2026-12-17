@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: end-to-end and load tests for the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Nothing here is built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Of this design, the cases of robotelos/robotelos#542 and robotelos/robotelos#539 in [section 4.3](#43-cases) run in the lab (2026-12-17); the rest is not built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
 The [compatibility kit](design-ims-as-compatibility-kit.md) owns the list of cases, the profiles and the evidence format. This document describes the cases on the real core and the load tests.
 
@@ -32,7 +32,7 @@ Neither `robotelos-e2e` nor `robotelos-load` can answer them today.
 
 | Part | Today | What is missing |
 | --- | --- | --- |
-| IMS lab ([Compose lab](../../deploy/ims-lab/README.md), [call driver](../../scripts/test-ims-cx-profiles.py)) | Runs a pinned open-source core and real call setups with SIPp, one call at a time. Every call ends with "busy". | An answered call. A result that a program can read: the lab keeps traces, counters and logs of every run, but no result file. |
+| IMS lab ([Compose lab](../../deploy/ims-lab/README.md), [call driver](../../scripts/test-ims-cx-profiles.py)) | Runs a pinned open-source core and real call setups with SIPp, one call at a time. Calls end with "busy", are answered and hung up by either side, or are cancelled while they ring. | A result that a program can read: the lab keeps traces, counters and logs of every run, but no result file. |
 | `robotelos-e2e` | Runs conversations by text and by voice. `robotelos-e2e telephony FILE` grades a result file. | A way to make a phone call. A criterion for calls without an assistant. A producer of IMS result files. |
 | Result format ([evidence.go](../../protocol/protocoltest/telephony/evidence.go)) | Named checks, each passed, failed or missing. `ims` is one of the profiles. | Where the result came from (robotelos/robotelos#546). A grade that respects the profile (robotelos/robotelos#545). |
 | [Pull request 487](https://github.com/robotelos/robotelos/pull/487) | Draft. A grader for an IMS run with an assistant, and for two cores. | It asks for less than Gate B: for example, it has no check for a failed AS. Nothing produces its input. |
@@ -84,7 +84,7 @@ The criterion in pull request 487 needs the assistant, audio and consent. No run
 - **Not passed on:** neither of the two.
 - **Asked, but no answer:** a packet capture in the container of the AS shows the INVITE with the Call-ID of this call. Only yes or no goes into the result file. The capture is deleted with the lab.
 
-That the phone can see the `Via` entry in this lab is expected, not tested.
+The phone sees the `Via` entry in this lab (tested on 2026-12-16).
 
 | Case | Must be true | Issue |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ That the phone can see the `Via` entry in this lab is expected, not tested.
 | Answered, then the person called hangs up | The same. | #539 |
 | Both are subscribers | The phone gets one call. The AS passed it on once in each direction. | #539 |
 | The caller hangs up while the phone rings | Passed on. The phone stops ringing. The caller gets 487. | #539 |
-| The phone answers 5xx | **Open:** how often the phone is called. | #539 |
+| The phone answers 5xx | **Open:** how often the phone is called. Recorded on 2026-12-17 with 503: twice, the second time without the AS, and the caller got 500. By 3GPP TS 24.229 (5.4.3.2) the core should not ask again, because the AS had sent the call back. | #539 |
 | AS restarted while the phone rings | **Open:** whether the call is still connected. | #540 |
 
 **Open cases.** For two cases it is not known how the core behaves. The lab records the result, and then the owner sets the rule. A pull request can pass with an open case. A Gate B grade with an open case is incomplete.
@@ -224,4 +224,4 @@ Still to do:
 
 - **A green lab on one core says nothing about another core.** The verdict names the core and its version.
 - **The lab is slow.** It builds the core for each run. The issue robotelos/robotelos#541 covers part of this.
-- **UNKNOWN:** whether the pinned core handles an answered call through our AS, how it treats a call to a subscriber when the AS fails, and whether the load tool can send faster than the AS can read on one machine. If it cannot, the result is a lower bound, and the record must say so.
+- **UNKNOWN:** how the pinned core treats a call to a subscriber when the AS fails, and whether the load tool can send faster than the AS can read on one machine. If it cannot, the result is a lower bound, and the record must say so.

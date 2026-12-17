@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Pull request 1, the command, is built (robotelos/robotelos#617). Pull request 2 makes the lab run the command. The command passed the five lab cases in section 2 on one open-source core (2026-12-16). Answered calls are not tested. Facts about the older code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#542). The owner took the five decisions in section 3 on 2026-12-16. Pull request 1, the command, is built (robotelos/robotelos#617). Pull request 2 makes the lab run the command. The command passed the lab cases in section 2 on one open-source core (2026-12-16 and 2026-12-17). An outage of the AS during an answered call, and later changes of a call, are not tested. Facts about the older code were read from `main` at 5559a347. Items marked UNKNOWN were not verified.
 
 ## State boundary clarification — 2026-12-16
 
@@ -31,12 +31,12 @@ Read in ETSI TS 124 229 V19.7.0 (2026-08), the published form of 3GPP TS 24.229,
 | When does the core continue the call without the AS? | If the filter rule allows it, and either no SIP response comes within a configured time, or the AS answers 408 or 5xx. A 408 or 5xx counts only if the AS has not yet sent a 1xx answer and has not yet sent the request back. | 5.4.3.2, 5.4.3.3 |
 | What does another final answer do, such as 403? | The core passes it to the caller. The call fails. | 5.4.3.2 |
 | What does the lab core do? | Its configuration continues on `(408)\|(5..)`. The lab tests an answer 500 from the AS and a stopped AS: the callee is reached in both cases. `fr_timer` is set to 10 seconds, but the test call with the AS down took only about 5.1 seconds. The reason is UNKNOWN. Tested only for a call by our subscriber, and only with our patch of the core configuration ([patch](../../deploy/ims-lab/kamailio-lab.patch)). Not tested for a call to our subscriber. | `kamailio_scscf.cfg` at the pinned revision |
-| Does the lab core check that the AS had not yet sent the call back? | The configuration looks only at the status; the module behind it was not read. If the phone of the person called answers 5xx, the core may start the call a second time. UNKNOWN, and not specific to our AS. The lab has to show it. | the same file |
+| Does the lab core check that the AS had not yet sent the call back? | The configuration looks only at the status; the module behind it was not read. If the phone of the person called answers 5xx, this core starts the call a second time (seen on 2026-12-17 with 503). By the rule above it should not. It is a fault of this configuration, and not specific to our AS. | the same file |
 | Must the AS change a charging header? | Yes. It replaces the operator identifiers (`orig-ioi`, `term-ioi`) in `P-Charging-Vector`. See section 6. | 5.7.4 |
 
 ### What is tested today
 
-Only these points are tested on an IMS core, with the product command `robotelos-ims-as`. The lab runs one open-source core (Kamailio), one AS, and calls that end with "busy" ([run 49827365092](https://github.com/robotelos/robotelos/actions/runs/49827365092), 2026-12-16).
+Only these points are tested on an IMS core, with the product command `robotelos-ims-as`. The lab runs one open-source core (Kamailio) and one AS. The first five rows are calls that end with "busy" ([run 49827365092](https://github.com/robotelos/robotelos/actions/runs/49827365092), 2026-12-16). The calls below them ring; they ran on a development machine on 2026-12-17 (robotelos/robotelos#539).
 
 | Tested | Result | How it was seen |
 | --- | --- | --- |
@@ -45,6 +45,10 @@ Only these points are tested on an IMS core, with the product command `robotelos
 | A call where no rule matches (the caller has only the rule for incoming calls, the person called has none) does not reach the AS | passed | No `Via` of the AS, and no request counted |
 | A call by our subscriber with the AS process stopped and its host still reachable | passed, with our patch of the core configuration. The whole test call took about 5.2 seconds. | The core's setup for this call was seen on the network, and the called phone was reached. |
 | A call by our subscriber that the AS refuses with 500 | passed | The AS counted the 500 and the core's confirmation, and the called phone was reached. |
+| Answered calls by and to our subscriber, ended by the caller and by the called phone | passed | Both phones completed the call. The AS counted the INVITE and its answers, and no ACK and no BYE. The ACK and the BYE have no `Via` of the AS. |
+| An answered call between two of our subscribers | passed | The AS counted both directions. The called phone received one INVITE, with two `Via` entries of the AS. |
+| A call by our subscriber that the caller cancels while it rings | passed | The called phone received the CANCEL, and the caller received 487. |
+| A called phone that answers 503 | open | The core called the phone a second time without the AS, and the caller received 500. See the next to last row of the table above. |
 
 With a deliberate fault the lab fails: once it expected the wrong direction, once the server was not stopped ([run 49830612474](https://github.com/robotelos/robotelos/actions/runs/49830612474)). Before the product existed, a test relay passed the first four cases ([run 49546154296](https://github.com/robotelos/robotelos/actions/runs/49546154296) and three earlier runs).
 
@@ -66,7 +70,7 @@ A is enough because the assistant joins an established call through the mixer, n
 
 ### D2. Does the AS stay on the path after the call is answered?
 
-**Decided: no.** The AS does not add itself to `Record-Route`. After the answer, the ACK, later changes and the hang-up should not pass through it. An outage of the AS should then not affect a call that is already running. The lab has not tested an answered call yet.
+**Decided: no.** The AS does not add itself to `Record-Route`. After the answer, the ACK, later changes and the hang-up should not pass through it. An outage of the AS should then not affect a call that is already running. The [lab](../../scripts/testdata/ims-lab/README.md#calls-that-ring) shows for its core that the ACK and the hang-up do not reach the AS, from either side. It has not tested an outage during a call, nor a later change of the call.
 
 The price: the AS does not see the hang-up. The participation controller must learn it from the element that carries the audio (the mixer in the lab) or from another trusted source in the network. That fits ADR 0048, where that element owns the running call, but it makes a trusted hang-up signal mandatory for robotelos/robotelos#532 and plan item 4.2.
 
@@ -187,7 +191,7 @@ Nothing in this table is tested, except where it says so.
 | Nothing to lose | The AS stores nothing. The state of a running call is in the phones, the core and the mixer. The record of the assistant's participation belongs in the database of the data plane (robotelos/robotelos#533, not built). | Follows from the design: there is no store. |
 | One server fails before it has passed the setup on | A core with failover tries another server. By its source code the lab core does not (not tested, the lab has one AS). It continued without us after about 5 seconds. | Tested with the relay for one AS and a call by our subscriber: the whole call took about 5.1 seconds. An operator should set a short time. |
 | One server fails while a phone rings | The answer goes to the address of the server that passed the setup on. The phone repeats its final answer (200) for 64 times the timer T1: 32 seconds by the SIP default, 128 seconds with the value TS 24.229 recommends for phones (table 7.7.1). If a server is back at the same address in that time, the call can still be connected. | If not, the call fails. A server at another address takes over only if the core falls back to the name in `Via`. UNKNOWN in the lab. |
-| One server fails after the answer | No effect, because the AS has left the path (D2). | Not tested. The lab has never run an answered call. |
+| One server fails after the answer | No effect, because the AS has left the path (D2). | Tested in part: in the lab the ACK and the BYE of an answered call do not pass the AS. No server was stopped during a call. |
 | Too many calls at once | Packets that the AS cannot read in time are lost. The core repeats them and then continues without us. | Not tested. Limits belong to plan item 6.2. |
 
 An operator runs at least two servers. There are two ways, and neither is tested:
@@ -234,7 +238,7 @@ The other lab cases have their own issues (decision T5 of 2026-12-16): robotelos
 
 The lab needs Linux and Docker and is not part of `make check`. It proves the profile of one open-source core, not an operator's.
 
-**Risks:** the core could read a message in another way than the AS. The AS uses sipgo to parse and writes the received text itself, because sipgo changes headers when it writes. The rules under "Check the text" and for the `Route` entries refuse the ambiguous forms we know; tests and a fuzz test with a second reader cover them. The lab core has read the five calls of section 2, not the unusual forms. UNKNOWN: how the pinned core treats an answered call through the AS, because the lab has never run one.
+**Risks:** the core could read a message in another way than the AS. The AS uses sipgo to parse and writes the received text itself, because sipgo changes headers when it writes. The rules under "Check the text" and for the `Route` entries refuse the ambiguous forms we know; tests and a fuzz test with a second reader cover them. The lab core has read the calls of the [lab cases](../../scripts/testdata/ims-lab/README.md), not the unusual forms. It completes answered and cancelled calls through the AS. When the callee answers 503, it calls the callee a second time without the AS; whether that is right is open.
 
 ## 8. Changes to the issue text
 

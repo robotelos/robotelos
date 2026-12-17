@@ -83,7 +83,7 @@ Added 2026-12-16 with robotelos/robotelos#542, the IMS Application Server.
 - Call transfer and replacement (REFER and Replaces).
 - Recovery of calls after a process restart.
 - The TLS profile (encrypted signaling) of an operator.
-- Answered calls over ISC with the product's own Application Server. ISC is the SIP interface between the IMS core and an Application Server. Calls that end with "busy" passed on one open-source core on 2026-12-16 ([what is tested](../architecture/design-ims-application-server.md#what-is-tested-today)). The earlier lab relay used only the message package `sipgo/sip`, not the dialog code of sipgo.
+- Answered calls over ISC, the SIP interface between the IMS core and an Application Server, with dialog code of sipgo. The product's own Application Server has none. On one open-source core it passed calls that end with "busy" (2026-12-16) and answered and cancelled calls (2026-12-17), see [what is tested](../architecture/design-ims-application-server.md#what-is-tested-today). The earlier lab relay used only the message package `sipgo/sip`, not the dialog code of sipgo.
 - Behavior under overload, and shutdown without losing running calls.
 - Calls forked through a SIP router, and several final answers at the same moment.
 - Forked calls before anyone has answered (early forks).
@@ -91,7 +91,7 @@ Added 2026-12-16 with robotelos/robotelos#542, the IMS Application Server.
 
 ## Use in the Application Server
 
-The Application Server (robotelos/robotelos#542) passes calls on without memory (built with robotelos/robotelos#617, tested on one open-source core with calls that end with "busy"), as the owner accepted on 2026-12-16 ([design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)). It uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport, transactions and dialogs stay unused there, so the cleanup for late answers and forked calls is not needed in that component.
+The Application Server (robotelos/robotelos#542) passes calls on without memory (built with robotelos/robotelos#617, tested on one open-source core with busy, answered and cancelled calls), as the owner accepted on 2026-12-16 ([design](../architecture/design-ims-application-server.md#3-decisions-of-the-owner)). It uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport, transactions and dialogs stay unused there, so the cleanup for late answers and forked calls is not needed in that component.
 
 The independent tests of the [compatibility kit](../architecture/design-ims-as-compatibility-kit.md) read and write SIP with code of their own. A test that used sipgo on both sides would not find a mistake of sipgo.
 

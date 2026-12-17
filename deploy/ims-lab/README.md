@@ -44,7 +44,7 @@ docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test isc
 | `cx` | The generated subscriber profiles and the Cx User-Data that PyHSS returns follow the pinned Cx XML schema |
 | `register` | `cx`, and a registration through the I-CSCF. The fixture supplies the visited network, as an access proxy would |
 | `access` | `cx`, and a registration through the P-CSCF, which supplies the visited network. SIPp answers the AKA challenge, and the fixture checks the serving S-CSCF that PyHSS recorded |
-| `isc` | `cx`, three registrations through the P-CSCF and the calls through the Application Server. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
+| `isc` | `cx`, three registrations through the P-CSCF and the calls through the Application Server: refused as busy, answered and cancelled. One more result, marked `OPEN`, is only recorded. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
 
 Always use `exec`, not `run`: the address and the name of the Application Server belong to the one container of the service.
 
@@ -154,4 +154,5 @@ Both labs may share the results directory, because every run has its own name th
 - [docker_open5gs source](https://github.com/herlesupreeth/docker_open5gs/tree/da68435950ae1a761e5d812aace5b6281b855da2) (BSD-2-Clause), pinned BuildKit Git context.
 - Ubuntu base digest, Redis image digest (PyHSS needs Redis 7; only its two programs are copied), Kamailio source commit, PyHSS source commit and SIPp SHA-256 are pinned in Dockerfile. Apt and pip packages still float, as before; image IDs are logged in CI. Do not claim bit-for-bit reproducible builds yet.
 - `kamailio-lab.patch` carries the same P-CSCF restricted-profile settings and S-CSCF originating ISC failure-route changes previously applied at runtime. It is applied once at build with zero fuzz. The modified fixture is not unmodified upstream conformance evidence.
+- The build changes one line of the start script of PyHSS: the second program waits until the first one answers. With the fixed 5 seconds of the upstream script two programs could create the same table on a slow machine, and PyHSS ended.
 - [The workflow](../../.github/workflows/ims-core-lab.yml) calls Compose directly, so CI and local use are the same. Tested locally with Docker Compose v5.6.0 and BuildKit v0.33.1; older versions are not tested.

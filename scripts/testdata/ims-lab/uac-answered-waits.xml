@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- The callee hangs up: uas-answered-ends.xml. -->
+<scenario name="Caller of an answered call who waits for the hang-up">
+  <send retrans="500">
+    <![CDATA[
+INVITE sip:[to_impu] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=z9hG4bK[pid]-invite;rport
+Max-Forwards: 70
+From: <sip:[from_impu]>;tag=caller-[pid]
+To: <sip:[to_impu]>
+Call-ID: [call_id]
+CSeq: 1 INVITE
+Contact: <sip:fixture@[local_ip]:[local_port]>
+Route: [service_route]
+P-Preferred-Identity: <sip:[from_impu]>
+Content-Type: application/sdp
+Content-Length: [len]
+
+v=0
+o=- 1 1 IN IP4 [local_ip]
+s=IMS lab
+c=IN IP4 [local_ip]
+t=0 0
+m=audio 40000 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+
+    ]]>
+  </send>
+  <recv response="100" timeout="5000"/>
+  <recv response="180" timeout="10000"/>
+  <recv response="200" rrs="true" timeout="10000"/>
+  <!-- The ACK of a 200 is a transaction of its own, so it has a new branch. -->
+  <send>
+    <![CDATA[
+ACK [next_url] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=z9hG4bK[pid]-ack;rport
+Max-Forwards: 70
+[routes]
+From: <sip:[from_impu]>;tag=caller-[pid]
+To: <sip:[to_impu]>[peer_tag_param]
+Call-ID: [call_id]
+CSeq: 1 ACK
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv request="BYE" timeout="10000"/>
+  <send>
+    <![CDATA[
+SIP/2.0 200 OK
+[last_Via:]
+[last_From:]
+[last_To:]
+[last_Call-ID:]
+[last_CSeq:]
+Content-Length: 0
+
+    ]]>
+  </send>
+</scenario>

@@ -134,6 +134,10 @@ RUN mkdir -p /pyhss/log/
 WORKDIR /pyhss
 
 COPY --from=upstream /pyhss/ /mnt/pyhss/
+# Each of the three programs creates the tables that are missing. The upstream script starts the second one after 5 s. On a
+# slow machine two of them create the same table, and one ends. So the others wait until the first one answers.
+RUN sed -i '/^python3 apiService.py &$/,/^sleep 5$/ s#^sleep 5$#api=$!; until curl -sf -o /dev/null http://127.0.0.1:8080/ims_subscriber/list; do kill -0 $api || exit 1; sleep 1; done#' /mnt/pyhss/pyhss_init.sh \
+    && test "$(grep -c '^api=$!; until curl' /mnt/pyhss/pyhss_init.sh)" = 1
 CMD ["/mnt/pyhss/pyhss_init.sh"]
 
 # The product under test, from the working tree.
