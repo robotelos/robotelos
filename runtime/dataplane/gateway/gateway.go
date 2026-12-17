@@ -239,7 +239,8 @@ func (g *Gateway) closePools() {
 
 // Close stops the listeners, lets running agent turns stop (their leases expire
 // and another process continues them), and closes the database, in three ordered
-// groups under the one deadline of ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT (see
+// groups: the first under ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT, the others
+// under ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT counted from its end (see
 // stop). A close that does not end in time is logged by name, left behind and
 // returned as an error. Parts that were never built are skipped.
 func (g *Gateway) Close() error {

@@ -172,16 +172,85 @@ func TestCloseWithNilParts(t *testing.T) {
 	}
 }
 
-// The listeners and the protocol server close within the server bound, the bus, store, notifier and pools within the
-// close bound after it.
+// The listeners and the protocol server close within the server bound from the start of the stop; the bus, store,
+// notifier and pools within the close bound counted from the end of the server phases.
 func TestClosePhasesSplitTheServerAndTheCloseBound(t *testing.T) {
 	one := []shutdown.Step{{Name: "x", Run: func() {}}}
 	got := closePhases(4*time.Second, 6*time.Second, one, one, one, one)
-	want := []time.Duration{2 * time.Second, 4 * time.Second, 7 * time.Second, 10 * time.Second}
+	want := []struct {
+		until   time.Duration
+		restart bool
+	}{{2 * time.Second, false}, {4 * time.Second, false}, {3 * time.Second, true}, {6 * time.Second, false}}
+	if len(got) != len(want) {
+		t.Fatalf("%d phases, want %d", len(got), len(want))
+	}
 	for i, p := range got {
-		if p.until != want[i] {
-			t.Errorf("phase %d ends at %s, want %s", i, p.until, want[i])
+		if p.until != want[i].until || p.restart != want[i].restart {
+			t.Errorf("phase %d ends at %s (restart %v), want %s (restart %v)", i, p.until, p.restart, want[i].until, want[i].restart)
 		}
+	}
+}
+
+// After a fast server close, a pool close that hangs is abandoned within the close bound, not within server plus close.
+func TestAStuckPoolIsAbandonedWithinTheCloseBoundAfterAFastServerClose(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	const server, closing = 3 * time.Second, 300 * time.Millisecond
+	s := gatewayStop{phases: closePhases(server, closing,
+		nil,
+		[]shutdown.Step{{Name: "protocol server", Run: func() {}}},
+		nil,
+		[]shutdown.Step{{Name: "data database pool", Run: func() { <-release }}},
+	)}
+	start := time.Now()
+	err := s.run(slog.New(slog.DiscardHandler))
+	if elapsed := time.Since(start); elapsed >= server {
+		t.Fatalf("the stop took %v, want about the close bound of %v, not the server bound plus it", elapsed, closing)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "data database pool") {
+		t.Fatalf("run = %v, want a deadline error naming the pool", err)
+	}
+}
+
+// With no server phases at all, the close bound is still counted from where they would have ended.
+func TestAStuckPoolIsAbandonedWithinTheCloseBoundWithoutServerSteps(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	const server, closing = 3 * time.Second, 300 * time.Millisecond
+	s := gatewayStop{phases: closePhases(server, closing, nil, nil, nil,
+		[]shutdown.Step{{Name: "data database pool", Run: func() { <-release }}})}
+	start := time.Now()
+	err := s.run(slog.New(slog.DiscardHandler))
+	if elapsed := time.Since(start); elapsed >= server {
+		t.Fatalf("the stop took %v, want about the close bound of %v", elapsed, closing)
+	}
+	if err == nil || !strings.Contains(err.Error(), "data database pool") {
+		t.Fatalf("run = %v, want the pool named", err)
+	}
+}
+
+// A protocol server close that hangs for its whole bound still leaves the bus, store, notifier and pools the whole
+// close bound: a pool close that needs most of it is waited for and not reported as cut.
+func TestAServerHungForItsBoundStillLeavesThePoolsTheWholeCloseBound(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	const server, closing = 200 * time.Millisecond, 1200 * time.Millisecond
+	poolDone := make(chan struct{})
+	s := gatewayStop{phases: closePhases(server, closing,
+		nil,
+		[]shutdown.Step{{Name: "protocol server", Run: func() { <-release }}},
+		[]shutdown.Step{{Name: "conversation store", Run: func() { time.Sleep(400 * time.Millisecond) }}},
+		// Starts after the store, about 600ms after the stop began; needs 500ms more of the 1200ms close bound.
+		[]shutdown.Step{{Name: "data database pool", Run: func() { time.Sleep(500 * time.Millisecond); close(poolDone) }}},
+	)}
+	err := s.run(slog.New(slog.DiscardHandler))
+	select {
+	case <-poolDone:
+	default:
+		t.Fatal("the stop returned before the pool close ended")
+	}
+	if err == nil || !strings.Contains(err.Error(), "protocol server") || strings.Contains(err.Error(), "data database pool") || strings.Contains(err.Error(), "conversation store") {
+		t.Fatalf("run = %v, want only the protocol server named as cut", err)
 	}
 }
 

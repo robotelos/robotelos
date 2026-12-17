@@ -116,10 +116,15 @@ func loadShutdown(getenv func(string) string, cfg *Config, problems []string) []
 	return problems
 }
 
-// closePhase is a set of independent closes that run at once; until is its deadline, counted from the start of the stop.
+// closePhase is a set of independent closes that run at once. until is its deadline, counted from the anchor: the start
+// of the stop, or the moment the first phase with restart set was reached (the end of the server phases), whichever
+// came last.
 type closePhase struct {
 	until time.Duration
-	steps []shutdown.Step
+	// restart moves the anchor to the moment this phase is reached, so this phase and the later ones are counted
+	// from the actual end of the phases before it, not from the start of the stop.
+	restart bool
+	steps   []shutdown.Step
 }
 
 // gatewayStop is the close sequence after the drain. It is a value so that a test can give it steps that hang.
@@ -127,17 +132,23 @@ type gatewayStop struct {
 	phases []closePhase
 }
 
-// run closes the phases in order, each under its own deadline from the start of the stop, so an earlier phase that
-// hangs leaves the later ones their time. A close that does not end in time is logged by name, left behind and returned
-// as an error; the later phases still run.
+// run closes the phases in order, each under its own deadline from its anchor. Phases counted from the start of the stop
+// give a hung earlier phase no more than its share; a phase with restart set is counted from when it is reached, so a
+// server phase that ends early does not lend its unused time to the pools, and one that hangs for its whole bound still
+// leaves them the full close bound. A close that does not end in time is logged by name, left behind and returned as an
+// error; the later phases still run.
 func (s gatewayStop) run(logger *slog.Logger) error {
-	start := time.Now()
+	anchor := time.Now()
 	var errs []error
 	for _, p := range s.phases {
+		if p.restart {
+			// Taken even when the phase has no steps, so that the later phases keep the same anchor.
+			anchor = time.Now()
+		}
 		if len(p.steps) == 0 {
 			continue
 		}
-		ctx, cancel := context.WithDeadline(context.Background(), start.Add(p.until))
+		ctx, cancel := context.WithDeadline(context.Background(), anchor.Add(p.until))
 		errs = append(errs, shutdown.CloseAll(ctx, logger, p.steps...))
 		cancel()
 	}
@@ -148,8 +159,9 @@ func (s gatewayStop) run(logger *slog.Logger) error {
 //
 //  1. server bound: the profiler and the listeners (until half of it), then the protocol server, which stops the turn
 //     workers, waits for its wait group and unregisters the presence (until the whole server bound);
-//  2. close bound, after the server bound: the live-frame bus and the conversation store, which both use the notifier
-//     (until half of it), then the notifier and the database pools (until the whole close bound).
+//  2. close bound, counted from the actual end of the server phases: the live-frame bus and the conversation store,
+//     which both use the notifier (until half of it), then the notifier and the database pools (until the whole close
+//     bound). The worst case stays server bound plus close bound.
 func (g *Gateway) stop() (gatewayStop, *closeErrors) {
 	server, closing := g.shutdownServer, g.shutdownClose
 	if server <= 0 {
@@ -195,13 +207,15 @@ func (g *Gateway) stop() (gatewayStop, *closeErrors) {
 
 // closePhases lays the gateway's close groups out over the server bound and then the close bound. The listeners and the
 // protocol server have deadlines of their own, so a listener close that hangs cannot use up the time the server's close
-// is waited for; likewise the bus and store against the notifier and pools.
+// is waited for; likewise the bus and store against the notifier and pools. The close bound restarts when the server
+// phases end, so a stuck pool is abandoned within the close bound after a fast server close, and a server close that
+// hangs for its whole bound still leaves the pools the whole close bound.
 func closePhases(server, closing time.Duration, listeners, serverSteps, services, last []shutdown.Step) []closePhase {
 	return []closePhase{
 		{until: server / 2, steps: listeners},
 		{until: server, steps: serverSteps},
-		{until: server + closing/2, steps: services},
-		{until: server + closing, steps: last},
+		{until: closing / 2, restart: true, steps: services},
+		{until: closing, steps: last},
 	}
 }
 
