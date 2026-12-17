@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/robotelos/robotelos/internal/clikit"
@@ -38,11 +39,13 @@ what controllers did on the new primary before this command.
 Use the database of the participation controllers. In a Helm install this is the gateway's database of the data
 chart (the key owner-url of the secret gateway.databaseSecret). It is not the data database of the fleet agent, which
 has no participation tables. It is not the control database either: that one can have the tables too, but a new epoch
-there has no effect on calls. Check the database name in the output. The epoch of the control database is another
-one: robotelos-control-plane rotate-epoch.
+there has no effect on calls. The output names the server and the database. Check the server: both databases are called
+robotelos in the charts. With a port-forward the server is 127.0.0.1, so check which service you forward. The epoch of
+the control database is another one: robotelos-control-plane rotate-epoch.
 
-Running the command again is always safe: it sets another epoch and starts the wait again. Neither the URL nor its
-password is ever printed.
+While the controllers are stopped it is always safe to run the command again: it sets another epoch and starts the wait
+again. Beside running controllers a new epoch ends the assistants that are live. Neither the URL nor its password is
+ever printed.
 
 Environment:
   ROBOTELOS_DATABASE_URL     PostgreSQL connection string of the owner (read from the environment only)`
@@ -51,7 +54,7 @@ Environment:
 // beside the rotation is stored in this same database, so its own row protects the call. rotated_at covers only the commands whose
 // row was lost, and those began before the restore. A missing row gets a new epoch too.
 const rotateEpochSQL = `INSERT INTO robotelos_participation_store (epoch, rotated_at) VALUES (gen_random_uuid(), clock_timestamp())
-	ON CONFLICT (singleton) DO UPDATE SET epoch = EXCLUDED.epoch, rotated_at = EXCLUDED.rotated_at
+	ON CONFLICT (singleton) DO UPDATE SET epoch = EXCLUDED.epoch, rotated_at = clock_timestamp()
 	RETURNING epoch::text, current_database()`
 
 func runRotateParticipationEpoch(ctx context.Context, env Env, confirmed bool) error {
@@ -66,6 +69,10 @@ func runRotateParticipationEpoch(ctx context.Context, env Env, confirmed bool) e
 }
 
 func rotateParticipationEpoch(ctx context.Context, env Env, url string) error {
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		return errors.New("ROBOTELOS_DATABASE_URL is not a valid PostgreSQL connection string")
+	}
 	ctx, cancel := context.WithTimeout(ctx, migrationTimeout)
 	defer cancel()
 	d, err := openDatabase(ctx, url)
@@ -77,9 +84,9 @@ func rotateParticipationEpoch(ctx context.Context, env Env, url string) error {
 	if err := d.db.QueryRowContext(ctx, rotateEpochSQL).Scan(&epoch, &name); err != nil {
 		return rotateError(err)
 	}
-	_, err = fmt.Fprintf(env.Stdout, `new participation epoch %s in database %s
+	_, err = fmt.Fprintf(env.Stdout, `new participation epoch %s in database %s on server %s:%d
 calls of the older epoch can now only be cleaned up; a new assistant waits until the owner lease or the command deadline (the longer one) and the settle time have passed
-`, epoch, name)
+`, epoch, name, cfg.Host, cfg.Port)
 	return err
 }
 
@@ -88,7 +95,7 @@ calls of the older epoch can now only be cleaned up; a new assistant waits until
 func rotateError(err error) error {
 	var pg *pgconn.PgError
 	if !errors.As(err, &pg) || strings.HasPrefix(pg.Code, "08") || strings.HasPrefix(pg.Code, "57") {
-		return fmt.Errorf("it is unknown whether the new participation epoch is set; run the command again, which is always safe: %w", err)
+		return fmt.Errorf("it is unknown whether the new participation epoch is set; run the command again while the controllers are stopped: %w", err)
 	}
 	if pg.Code == "42P01" {
 		return fmt.Errorf("this database has no participation tables, nothing was changed; use the database of the participation controllers, after robotelos-migrate up with the engine chain: %w", err)

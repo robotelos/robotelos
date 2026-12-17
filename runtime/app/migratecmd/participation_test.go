@@ -54,7 +54,7 @@ func TestRotateErrorIsUnknownUnlessPostgreSQLRefused(t *testing.T) {
 			if !strings.Contains(got.Error(), c.want) || strings.Contains(got.Error(), unknownEpoch) != c.unknown {
 				t.Fatalf("error = %q, want %q, unknown %v", got, c.want, c.unknown)
 			}
-			if c.unknown && !strings.Contains(got.Error(), "run the command again") {
+			if c.unknown && !strings.Contains(got.Error(), "run the command again while the controllers are stopped") {
 				t.Fatalf("error = %q, want what to do", got)
 			}
 			if !errors.Is(got, c.err) {
