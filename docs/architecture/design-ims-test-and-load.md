@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: end-to-end and load tests for the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Of this design, the cases of robotelos/robotelos#542, robotelos/robotelos#539, robotelos/robotelos#540 and robotelos/robotelos#603 in [section 4.3](#43-cases-of-ims-ordinary-calls) run in the lab (2026-12-17). The grader knows the profile `ims-ordinary-calls` and the block `ims_run` (robotelos/robotelos#587), but the lab does not write a result file yet. The rest is not built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Of this design, the cases of robotelos/robotelos#542, robotelos/robotelos#539, robotelos/robotelos#540 and robotelos/robotelos#603 in [section 4.3](#43-cases-of-ims-ordinary-calls) run in the lab (2026-12-17). The lab writes a result file and the grader knows its profile `ims-ordinary-calls` (robotelos/robotelos#587), but the workflow does not grade it yet. The rest is not built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
 The [compatibility kit](design-ims-as-compatibility-kit.md) owns the list of cases, the profiles and the evidence format. This document describes the cases on the real core and the load tests.
 
@@ -32,8 +32,8 @@ Neither `robotelos-e2e` nor `robotelos-load` can answer them today.
 
 | Part | Today | What is missing |
 | --- | --- | --- |
-| IMS lab ([Compose lab](../../deploy/ims-lab/README.md), [call driver](../../scripts/test-ims-cx-profiles.py)) | Runs a pinned open-source core and real call setups with SIPp, one call at a time. Calls end with "busy", are answered and hung up by either side, or are cancelled while they ring. | A result that a program can read: the lab keeps traces, counters and logs of every run, but no result file. |
-| `robotelos-e2e` | Runs conversations by text and by voice. `robotelos-e2e telephony FILE` grades a result file. | A way to make a phone call. A producer of IMS result files. |
+| IMS lab ([Compose lab](../../deploy/ims-lab/README.md), [call driver](../../scripts/test-ims-cx-profiles.py)) | Runs a pinned open-source core and real call setups with SIPp, one call at a time. Calls end with "busy", are answered and hung up by either side, or are cancelled while they ring. | A grade in the workflow: every run writes a result file, and so far only a person grades it. |
+| `robotelos-e2e` | Runs conversations by text and by voice. `robotelos-e2e telephony FILE` grades a result file. | A way to make a phone call. |
 | Result format ([evidence.go](../../protocol/protocoltest/telephony/evidence.go)) | Named checks, each passed, failed or missing. `ims` is one of the profiles, and only `sip-lab` can pass the native criteria. | Where the result came from (robotelos/robotelos#546). |
 | [Pull request 487](https://github.com/robotelos/robotelos/pull/487) | Draft. A grader for an IMS run with an assistant, and for two cores. | It asks for less than Gate B: for example, it has no check for a failed AS. Nothing produces its input. |
 | `robotelos-load` ([measurement design](measurement-design.md), part G) | Sends on a fixed schedule, measures from the intended time, counts losses, writes a record with a verdict. Four scenarios, all for conversations. | Any SIP traffic. The step mode of section 3.1 there, which finds the highest rate, is designed and not built. |
@@ -205,7 +205,7 @@ No new dependency, and no change to the rule that only `ims/isc` imports sipgo. 
 | --- | --- | --- |
 | 1 | The lab runs the product instead of the relay; AS answers 500 (#542, second pull request) | the AS on `main` |
 | 2 | The grade respects the profile (#545) | nothing |
-| 3 | The lab writes the result file (not built) and the runner grades it (built); takes over the reusable part of pull request 487 (robotelos/robotelos#587) | 1, 2 |
+| 3 | The lab writes the result file (built), the runner grades it (built) and the workflow uses the verdict (not built); takes over the reusable part of pull request 487 (robotelos/robotelos#587) | 1, 2 |
 | 4 | Answered calls, both subscribers, CANCEL, 5xx (#539). The other failure cases (#540). A second service in the chain (#603). Built before step 3, so their results are only in the output of the proof | 3 |
 | 5 | L1 with the correctness check in CI (robotelos/robotelos#588) | the AS on `main` |
 | 6 | L2 and L3 (robotelos/robotelos#589) | 5 |
