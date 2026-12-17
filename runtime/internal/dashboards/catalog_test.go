@@ -20,10 +20,14 @@ import (
 	"github.com/robotelos/robotelos/internal/repo"
 	protocoltelemetry "github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
+	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
+	usageworker "github.com/robotelos/robotelos/runtime/controlplane/usage/worker"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
 	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
 	"github.com/robotelos/robotelos/runtime/internal/dashboards"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
@@ -138,10 +142,14 @@ var instrumented = []string{
 	"fleet",
 	"protocol/telemetry",
 	"runtime/controlplane/deploy",
+	"runtime/controlplane/fleetsync",
+	"runtime/controlplane/usage/worker",
 	"runtime/dataplane/engine",
 	"runtime/dataplane/goalagent",
 	"runtime/dataplane/inspect",
 	"runtime/dataplane/models",
+	"runtime/dataplane/usagegate",
+	"runtime/dataplane/usagerecord",
 }
 
 // catalog runs every instrument constructor and returns the series Prometheus will know.
@@ -158,6 +166,10 @@ func catalog(t *testing.T) map[string]bool {
 	inspect.Handler(inspect.Reader{Telemetry: p}, nil)
 	fleet.CreateInstruments(r)
 	deploy.CreateInstruments(r)
+	fleetsync.CreateInstruments(r)
+	usageworker.CreateInstruments(r)
+	usagerecord.CreateInstruments(p)
+	usagegate.CreateInstruments(r)
 
 	// One name of each source, so that a constructor that stopped creating is noticed here.
 	for _, n := range []string{

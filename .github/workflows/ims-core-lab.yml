@@ -11,6 +11,7 @@ on:
       - 'ims/**'
       - 'cmd/robotelos-ims-as/**'
       - 'internal/version/**'
+      - 'protocol/protocoltest/telephony/**'
       # The phones of the spoken call. They also use other packages of voice/ and protocol/, which do not start this lab.
       - 'voice/phonelab/**'
       - 'voice/softphone/**'
@@ -20,6 +21,7 @@ on:
       - 'scripts/testdata/ims-lab/**'
       - '.github/workflows/ims-core-lab.yml'
       - 'scripts/test-ims-cx-profiles.py'
+      - 'scripts/robotelos_ims_lab_cx.py'
       - 'scripts/robotelos_ims_lab_proof.py'
       - 'scripts/robotelos_ims_lab_proof_test.py'
       - 'scripts/robotelos_ims_lab_result.py'
@@ -37,7 +39,7 @@ jobs:
     name: Application Server and live core
     runs-on: ubuntu-24.04
     # More than the sum of the limits below, so that the last two steps always run.
-    timeout-minutes: 50
+    timeout-minutes: 60
     env:
       COMPOSE_FILE: deploy/ims-lab/compose.yaml
       WITH_SPEECH: deploy/ims-lab/compose.yaml:deploy/ims-lab/compose.speech.yaml
@@ -93,6 +95,24 @@ jobs:
             deploy/ims-lab/results/${{ github.run_id }}-${{ github.run_attempt }}/telephony-run.json
             ${{ runner.temp }}/ims-lab-verdict.json
           if-no-files-found: error
+      # The same calls as Go tests (ims/lab), which will replace the Python proof (robotelos/robotelos#718). Every run needs a
+      # fresh lab. Until then both must write the same result file.
+      - name: Start a second fresh lab
+        timeout-minutes: 5
+        run: |
+          docker compose down --volumes
+          docker compose up --detach --no-build --pull never --wait --wait-timeout 240
+      - name: Place the calls of the Go tests
+        timeout-minutes: 5
+        run: docker compose exec -T runner ims-lab-test go "$RUN_NAME-go"
+      # Every value in them is a constant, a commit or a digest, so a difference is a different result.
+      - name: Compare the two result files
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        run: |
+          jq --sort-keys . "deploy/ims-lab/results/$RUN_NAME/telephony-run.json" > "$RUNNER_TEMP/ims-lab-python.json"
+          jq --sort-keys . "deploy/ims-lab/results/$RUN_NAME-go/telephony-run.json" > "$RUNNER_TEMP/ims-lab-go.json"
+          diff "$RUNNER_TEMP/ims-lab-python.json" "$RUNNER_TEMP/ims-lab-go.json"
       # The steps of the spoken call show that its services start and that the phones want the token. Nobody calls: a call
       # needs speech models and an agent.
       - name: Build the images of the spoken call
@@ -143,6 +163,7 @@ jobs:
           name: ims-core-lab-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             deploy/ims-lab/results/${{ github.run_id }}-${{ github.run_attempt }}/
+            deploy/ims-lab/results/${{ github.run_id }}-${{ github.run_attempt }}-go/
             deploy/ims-lab/results/*-speech/
             ${{ runner.temp }}/ims-lab-containers.log
           if-no-files-found: warn

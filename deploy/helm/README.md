@@ -307,8 +307,9 @@ telemetry in this installation; it is profiled with `profiling.enabled`.
 #### The engine's MCP egress
 
 `engine.mcp.enabled` (off by default, development only) gives the engine its list of MCP servers and restricts the
-egress of its pod (robotelos/robotelos#470). No MCP client of the engine uses the list yet: the engine reads it at start
-and refuses a bad entry, and a later step makes every request of the client pass it. Nothing listed means no MCP server
+egress of its pod (robotelos/robotelos#470). The engine reads the list at start, refuses a bad entry, and gates
+every request of its MCP client with it (a listed origin, and the origin of the server); it gets
+`ROBOTELOS_ENGINE_ENVIRONMENT` from `gateway.environment`. Nothing listed means no MCP server
 is called, not even a public one.
 
 - `engine.mcp.targets` (required): origins such as `https://mcp.example.com` or `https://mcp.example.com:8443`, without

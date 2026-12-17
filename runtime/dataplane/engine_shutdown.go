@@ -142,6 +142,9 @@ type engineStop struct {
 	services []shutdown.Step
 	// pools close after the services: the bus drains through the engine pool.
 	pools []shutdown.Step
+	// servicePools close with the pools only when every service closed in time: a hung service (a tool call) may still
+	// hold one of their connections, and closing a pgx pool waits for them. Then they are left to the process exit.
+	servicePools []shutdown.Step
 }
 
 // newEngineStop builds the stop of a configuration; zero bounds select the defaults.
@@ -172,7 +175,13 @@ func (s engineStop) run(logger *slog.Logger) error {
 	errServices := shutdown.CloseAll(servicesCtx, logger, s.services...)
 	poolsCtx, cancelPools := context.WithDeadline(context.Background(), start.Add(s.close))
 	defer cancelPools()
-	errPools := shutdown.CloseAll(poolsCtx, logger, s.pools...)
+	pools := s.pools
+	if errServices == nil {
+		pools = append(append([]shutdown.Step(nil), s.servicePools...), pools...)
+	} else if len(s.servicePools) > 0 {
+		logger.Warn("a service did not close; the pools it may still use are left to the process exit", "pools", len(s.servicePools))
+	}
+	errPools := shutdown.CloseAll(poolsCtx, logger, pools...)
 	return errors.Join(errServices, errPools)
 }
 

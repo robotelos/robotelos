@@ -910,7 +910,7 @@ pass "with profiling.enabled the engine serves pprof on loopback only, to the sa
 # rendered. Switched on, the operator lists the targets and the egress of the database, the model server and the MCP
 # servers; the chart restricts the engine's egress to those rules and DNS, and refuses a rule that would open everything.
 for rendered in "${d}" "${gw}" "${eng}" "${prof}"; do
-  has "${rendered}" 'ROBOTELOS_ENGINE_MCP_|robotelos-engine-egress|policyTypes: \[Egress\]' && fail "without engine.mcp.enabled the data plane renders a part of the MCP egress"
+  has "${rendered}" 'ROBOTELOS_ENGINE_MCP_|ROBOTELOS_ENGINE_ENVIRONMENT|robotelos-engine-egress|policyTypes: \[Egress\]' && fail "without engine.mcp.enabled the data plane renders a part of the MCP egress"
 done
 mcp_args=("${eng_args[@]}" --set engine.mcp.enabled=true --set 'engine.mcp.targets={https://mcp.example.com,http://mcp.internal:8080}'
   --set engine.mcp.allowHTTP=true --set 'engine.mcp.allowRanges={10.20.0.0/16}'
@@ -920,7 +920,8 @@ mcp_args=("${eng_args[@]}" --set engine.mcp.enabled=true --set 'engine.mcp.targe
 mcp="$(helm template robotelos-data "${data}" "${mcp_args[@]}")"
 mcp_eng="$(helm template robotelos-data "${data}" "${mcp_args[@]}" -s templates/engine.yaml)"
 for want in 'name: ROBOTELOS_ENGINE_MCP_TARGETS, value: "https://mcp\.example\.com,http://mcp\.internal:8080"' \
-  'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW, value: "10\.20\.0\.0/16"' 'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP, value: "true"'; do
+  'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW, value: "10\.20\.0\.0/16"' 'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP, value: "true"' \
+  'name: ROBOTELOS_ENGINE_ENVIRONMENT, value: "dev"'; do
   has "${mcp_eng}" "${want}" || fail "with engine.mcp.enabled the engine lacks ${want}"
 done
 policy="$(awk 'BEGIN{RS="---"} /\n  name: robotelos-engine-egress\n/' <<<"${mcp}")"
@@ -1143,6 +1144,20 @@ for want in 'name: robotelos-ui' 'port: 3000' 'name: ROBOTELOS_WEB_ORIGIN' 'imag
 done
 has "$(helm install robotelos-control "${control}" --dry-run=client "${control_args[@]}" --set ui.enabled=true | sed -n '/^NOTES:/,$p')" 'UI:' || fail "ui.enabled=true prints no UI in the notes"
 pass "ui.enabled=false renders no UI, no port 3000 and no UI line; ui.enabled=true renders all three"
+# Tenant usage (ADR 0041): off by default. With usage.enabled the usage role is a unit of its own, and the accounts role is told where the
+# meter is; the address is required, and the token only ever comes from a secret.
+has "${c}" 'robotelos-usage|ROBOTELOS_OPENMETER_URL' && fail "without usage.enabled the control plane chart renders a part of usage"
+helm template x "${control}" "${control_args[@]}" --set usage.enabled=true >/dev/null 2>&1 && fail "the usage role renders without the address of OpenMeter"
+usage_args=("${control_args[@]}" --set usage.enabled=true --set usage.openmeterURL=http://openmeter:8888 --set usage.tokenSecret=openmeter-token)
+usage_out="$(helm template robotelos-control "${control}" "${usage_args[@]}")"
+usage_dep="$(helm template robotelos-control "${control}" "${usage_args[@]}" -s templates/usage.yaml)"
+has "${usage_dep}" 'name: robotelos-usage' || fail "usage.enabled renders no usage deployment"
+has "${usage_dep}" 'ROBOTELOS_CONTROLPLANE_ROLES, value: "usage"' || fail "the usage deployment runs more than the usage role"
+has "${usage_dep}" 'ROBOTELOS_OPENMETER_TOKEN_FILE' || fail "the token of OpenMeter is not read from a file"
+has "${usage_dep}" 'ROBOTELOS_OPENMETER_TOKEN[^_]' && fail "the token of OpenMeter is passed in the environment"
+has "${usage_out}" 'ROBOTELOS_OPENMETER_URL' || fail "the accounts role is not told where OpenMeter is"
+printf '%s\n' "${usage_out}" | kubeconform -strict -summary -ignore-missing-schemas - >/dev/null || fail "what usage.enabled renders is not valid Kubernetes"
+pass "usage.enabled adds the usage role as a unit of its own and tells the accounts role where the meter is"
 
 # One development cluster (issue 435): the data chart with controlPlane.inCluster makes the fleet's token in its own
 # namespace and publishes only its SHA-256; the control chart with devFleet.enabled registers that hash as the fleet dev

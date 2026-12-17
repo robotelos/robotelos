@@ -14,7 +14,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretstore"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 // A binding is how a server is reached in one environment: an address and the reference of a credential. Every change
