@@ -23,6 +23,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/robotelos/robotelos/voice"
 	"github.com/robotelos/robotelos/voice/mediatest"
 	"github.com/robotelos/robotelos/voice/rtp"
 )
@@ -69,11 +70,62 @@ func runMediaCases(t *testing.T, name string, assistant startFunc) {
 		Call: func(t *testing.T) mediatest.Call {
 			t.Helper()
 			lab := startMixerLab(t)
-			a := addMarker(t, lab.ctx, lab.client, lab.bridge, "a-"+lab.suffix, lab.host, mediatest.ToneA, 1)
-			b := addMarker(t, lab.ctx, lab.client, lab.bridge, "b-"+lab.suffix, lab.host, mediatest.ToneB, 2)
+			a, b := lab.addHumans(t)
 			return &mixerCall{Client: lab.client, t: t, lab: lab, a: a, b: b, start: assistant, assistants: map[string]markerEndpoint{}}
 		},
 	})
+}
+
+// TestParticipationOnExternalMediaMixer runs the common cases of consent and
+// revocation. The assistant is on the RTP transport of the product.
+func TestParticipationOnExternalMediaMixer(t *testing.T) {
+	mediatest.RunParticipation(t, mediatest.ParticipationBackend{
+		Name: "Asterisk, participation with voice/rtp", Version: labVersion(t), Digest: os.Getenv("ROBOTELOS_TEST_ASTERISK_DIGEST"),
+		Call: func(t *testing.T) mediatest.ParticipationCall {
+			t.Helper()
+			lab := startMixerLab(t)
+			a, b := lab.addHumans(t)
+			return mediatest.ParticipationCall{
+				A: a.Endpoint, B: b.Endpoint, Bridge: lab.bridge,
+				Provider: &labProvider{Client: lab.client, t: t, host: lab.host, conns: map[string]*net.UDPConn{}},
+			}
+		},
+	})
+}
+
+// labProvider is the lab as a provider of the participation cases. The client
+// attaches, removes and observes the assistant channel.
+type labProvider struct {
+	*Client
+	t     *testing.T
+	host  netip.Addr
+	conns map[string]*net.UDPConn // by resource ID
+}
+
+// Create binds the socket first, because the mixer needs its address. The test
+// closes it, also when nobody asks for the transport.
+func (p *labProvider) Create(ctx context.Context, id string) error {
+	conn, destination, err := openLeg(p.t, p.Client, id, p.host)
+	if err != nil {
+		return err
+	}
+	p.conns[id] = conn
+	return p.Client.Create(ctx, id, destination)
+}
+
+// Transport needs Create before it.
+func (p *labProvider) Transport(ctx context.Context, id string) (voice.Transport, error) {
+	peer, err := p.Peer(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	transport, err := rtp.New(p.conns[id], peer)
+	if err != nil {
+		return nil, err
+	}
+	p.t.Cleanup(func() { _ = transport.Close() })
+	err = transport.Join(ctx)
+	return transport, err
 }
 
 // mixerCall is the lab's bridge as a call of the common media cases. The
@@ -189,6 +241,13 @@ func labVersion(t *testing.T) string {
 	return info.System.Version
 }
 
+func (l mixerLab) addHumans(t *testing.T) (a, b markerEndpoint) {
+	t.Helper()
+	a = addMarker(t, l.ctx, l.client, l.bridge, "a-"+l.suffix, l.host, mediatest.ToneA, 1)
+	b = addMarker(t, l.ctx, l.client, l.bridge, "b-"+l.suffix, l.host, mediatest.ToneB, 2)
+	return a, b
+}
+
 func (l mixerLab) attachHuman(t *testing.T) {
 	t.Helper()
 	select {
@@ -290,14 +349,15 @@ func addMarker(t *testing.T, ctx context.Context, client *Client, bridge, id str
 	return addParty(t, ctx, client, bridge, id, host, hz, ssrc, startProbe)
 }
 
-func addParty(t *testing.T, ctx context.Context, client *Client, bridge, id string, host netip.Addr, hz int, ssrc uint32, start startFunc) markerEndpoint {
+// openLeg binds the socket of one leg. The end of the test closes it and removes
+// the channel.
+func openLeg(t *testing.T, client *Client, id string, host netip.Addr) (conn *net.UDPConn, destination netip.AddrPort, err error) {
 	t.Helper()
-	conn, err := net.ListenUDP("udp4", nil)
+	conn, err = net.ListenUDP("udp4", nil)
 	if err != nil {
-		t.Fatal(err)
+		return nil, destination, fmt.Errorf("bind the RTP socket: %w", err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	destination := netip.AddrPortFrom(host, uint16(conn.LocalAddr().(*net.UDPAddr).Port))
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
@@ -305,6 +365,15 @@ func addParty(t *testing.T, ctx context.Context, client *Client, bridge, id stri
 			t.Errorf("remove lab channel %s: %v", id, err)
 		}
 	})
+	return conn, netip.AddrPortFrom(host, uint16(conn.LocalAddr().(*net.UDPAddr).Port)), nil
+}
+
+func addParty(t *testing.T, ctx context.Context, client *Client, bridge, id string, host netip.Addr, hz int, ssrc uint32, start startFunc) markerEndpoint {
+	t.Helper()
+	conn, destination, err := openLeg(t, client, id, host)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := client.Create(ctx, id, destination); err != nil {
 		t.Fatal(err)
 	}

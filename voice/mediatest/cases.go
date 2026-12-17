@@ -184,12 +184,8 @@ func (r *room) silentAfter(removal func() error) error {
 	ws := watches{r.watch(r.a, r.b), r.watch(r.b, r.a), assistant}
 	defer ws.stop()
 	for i, ends := range [][]int{{assistantTone}, {assistantTone}, {ToneA, ToneB}} {
-		for _, hz := range ends {
-			level, err := r.toneLevel(ws[i].ear, nil, hz)
-			if err != nil {
-				return fmt.Errorf("%s before the removal: %w", ws[i].name, err)
-			}
-			ws[i].absent[hz] = maxLateRatio * level
+		if err := r.mustEnd(ws[i], nil, ends...); err != nil {
+			return fmt.Errorf("%s before the removal: %w", ws[i].name, err)
 		}
 	}
 	if err := removal(); err != nil {
@@ -202,11 +198,31 @@ func (r *room) silentAfter(removal func() error) error {
 		return err
 	}
 	// The late frames could hide an assistant that stopped sending with the removal.
-	if sent := int(r.assistant.sent.Load()) - assistant.sent; sent < lateFrames+toneFrames {
-		return tooFew(assistant.name, sent, lateFrames+toneFrames, quietLimit)
+	if err := r.assistantWasSending(assistant.sent); err != nil {
+		return err
 	}
 	if err := r.stopAndJudge(ws); err != nil {
 		return fmt.Errorf("after the removal: %w", err)
+	}
+	return nil
+}
+
+// mustEnd measures how loud the endpoint hears the tones, after the frames to skip. From then on it must not hear them.
+func (r *room) mustEnd(w *watch, skip []int, tones ...int) error {
+	for _, hz := range tones {
+		level, err := r.toneLevel(w.ear, skip, hz)
+		if err != nil {
+			return err
+		}
+		w.absent[hz] = maxLateRatio * level
+	}
+	return nil
+}
+
+// assistantWasSending checks that the assistant sent past the late frames since its count was before.
+func (r *room) assistantWasSending(before int) error {
+	if sent := int(r.assistant.sent.Load()) - before; sent < lateFrames+toneFrames {
+		return tooFew(r.name(r.assistant), sent, lateFrames+toneFrames, quietLimit)
 	}
 	return nil
 }
@@ -350,19 +366,24 @@ func assistantStops(r *room) error {
 func peopleNotInterrupted(r *room) error {
 	people := watches{r.watch(r.a, r.b), r.watch(r.b, r.a)}
 	defer people.stop()
-	for _, d := range people.ways() {
-		err := r.waitFor(d.ear, nil, d.name+": the tone does not arrive", func(s [][]heardFrame) bool { return holds(s, d.tone) })
-		if err != nil {
-			return err
-		}
-		if err := d.start(); err != nil {
-			return err
-		}
+	if err := r.countFromNow(people); err != nil {
+		return err
 	}
 	if err := r.comeAndGo(people.ways()); err != nil {
 		return err
 	}
 	return r.stopAndJudge(people)
+}
+
+// countFromNow starts the count of every way at once, when its tone arrives.
+func (r *room) countFromNow(ws watches) error {
+	return ws.each(func(d *direction) error {
+		err := r.waitFor(d.ear, nil, d.name+": the tone does not arrive", func(s [][]heardFrame) bool { return holds(s, d.tone) })
+		if err != nil {
+			return err
+		}
+		return d.start()
+	})
 }
 
 // comeAndGo brings the assistant in, lets it speak and removes it.

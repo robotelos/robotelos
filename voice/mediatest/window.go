@@ -154,7 +154,13 @@ func (r *room) tone(e *Endpoint) int {
 
 // watch listens to one endpoint, which must hear the tones of the given senders. The caller stops the listener.
 func (r *room) watch(e *Endpoint, senders ...*Endpoint) *watch {
-	w := &watch{name: r.name(e), endpoint: e, ear: listen(e), absent: map[int]float64{}}
+	return r.watchOn(listen(e), r.name(e), e, senders...)
+}
+
+// watchOn is watch on a listener that runs already. Without senders it is judged from the first frame of the listener on,
+// unless beginNow sets a later start.
+func (r *room) watchOn(ear *listener, name string, e *Endpoint, senders ...*Endpoint) *watch {
+	w := &watch{name: name, endpoint: e, ear: ear, absent: map[int]float64{}}
 	for _, from := range senders {
 		w.ways = append(w.ways, &direction{name: "from " + r.name(from) + " to " + w.name, tone: r.tone(from), from: from, ear: w.ear, betweenReads: r.betweenReads})
 	}
@@ -367,14 +373,28 @@ func (r *room) judgeAgain(ws watches, attach func() error) error {
 	if err != nil {
 		return err
 	}
-	if err := r.awaitSent(ws, judgedFrames, hearsLimit, nil); err != nil {
+	return r.judgeSending(ws, judgedFrames, hearsLimit)
+}
+
+// judgeGoingOn is judgeSteady for a window that does not end the call: everybody goes on sending after it.
+func (r *room) judgeGoingOn(ws watches) error {
+	if err := r.begin(ws); err != nil {
+		return err
+	}
+	return r.judgeSending(ws, judgedFrames, hearsLimit)
+}
+
+// judgeSending ends a window that has begun, once every judged sender sent that many frames, and stops nobody. As
+// judgeAgain says, it reads every way again while lateFrames more frames are sent.
+func (r *room) judgeSending(ws watches, frames int, limit time.Duration) error {
+	if err := r.awaitSent(ws, frames, limit, nil); err != nil {
 		return err
 	}
 	if err := ws.each((*direction).finish); err != nil {
 		return err
 	}
 	// The tones that must be absent are judged after the late frames, so they need some frames more.
-	err = r.awaitSent(ws, lateFrames+judgedFrames, hearsLimit, func() error { return ws.each((*direction).reread) })
+	err := r.awaitSent(ws, lateFrames+frames, hearsLimit, func() error { return ws.each((*direction).reread) })
 	if err != nil {
 		return err
 	}

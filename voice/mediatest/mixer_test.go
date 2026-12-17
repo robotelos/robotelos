@@ -151,25 +151,12 @@ func (m *mixer) listen() (socket, netip.AddrPort, error) {
 	return conn, address, nil
 }
 
-// addLeg opens the mixer's side and the endpoint's side of one leg. The endpoint receives that many streams.
+// addLeg opens one leg and starts the endpoint on it. The endpoint receives that many streams.
 func (m *mixer) addLeg(ctx context.Context, index, tone, streams int) (*Endpoint, error) {
-	conn, peer, err := m.listen()
+	receive, peer, err := m.openLeg(index, streams)
 	if err != nil {
 		return nil, err
 	}
-	l := &leg{conn: conn}
-	receive := make([]packetConn, streams)
-	for i := range receive {
-		var address netip.AddrPort
-		if receive[i], address, err = m.listen(); err != nil {
-			return nil, err
-		}
-		l.to = append(l.to, address)
-	}
-	m.mu.Lock()
-	m.legs[index] = l
-	m.mu.Unlock()
-	m.running.Go(func() { m.read(l) })
 	if index == legX && m.join != nil {
 		transport, err := m.join(ctx, receive[0].(socket), peer)
 		if err != nil {
@@ -178,6 +165,28 @@ func (m *mixer) addLeg(ctx context.Context, index, tone, streams int) (*Endpoint
 		return StartTransport(ctx, transport, tone), nil
 	}
 	return Start(ctx, receive[0], peer, tone, uint32(index+1), receive...), nil
+}
+
+// openLeg opens the mixer's side and the endpoint's side of one leg. The endpoint sends to peer.
+func (m *mixer) openLeg(index, streams int) (receive []packetConn, peer netip.AddrPort, err error) {
+	conn, peer, err := m.listen()
+	if err != nil {
+		return nil, peer, err
+	}
+	l := &leg{conn: conn}
+	receive = make([]packetConn, streams)
+	for i := range receive {
+		var address netip.AddrPort
+		if receive[i], address, err = m.listen(); err != nil {
+			return nil, peer, err
+		}
+		l.to = append(l.to, address)
+	}
+	m.mu.Lock()
+	m.legs[index] = l
+	m.mu.Unlock()
+	m.running.Go(func() { m.read(l) })
+	return receive, peer, nil
 }
 
 func (m *mixer) read(l *leg) {
