@@ -28,14 +28,19 @@ type fakeDocker struct {
 	volumes    map[string]bool
 	ports      map[string]string   // name -> published "127.0.0.1:PORT"
 	onRun      func(args []string) // called for "docker run"
+	inputs     [][]byte            // the stdin of each docker call with input (docker cp -)
 }
 
 func installFakeDocker(t *testing.T) *fakeDocker {
 	t.Helper()
 	f := &fakeDocker{t: t, containers: map[string]string{}, volumes: map[string]bool{}, ports: map[string]string{}}
-	prev := docker
+	prev, prevInput := docker, dockerInput
 	docker = f.run
-	t.Cleanup(func() { docker = prev })
+	dockerInput = func(ctx context.Context, stdin []byte, args ...string) (string, error) {
+		f.inputs = append(f.inputs, slices.Clone(stdin))
+		return f.run(ctx, args...)
+	}
+	t.Cleanup(func() { docker, dockerInput = prev, prevInput })
 	return f
 }
 
@@ -71,6 +76,9 @@ func (f *fakeDocker) run(_ context.Context, args ...string) (string, error) {
 		f.volumes[strings.Split(args[slices.Index(args, "-v")+1], ":")[0]] = true
 		p := args[slices.Index(args, "-p")+1]
 		f.ports[name] = p[:strings.LastIndex(p, ":")]
+		return "abc", nil
+	case args[0] == "create":
+		f.containers[args[slices.Index(args, "--name")+1]] = "created"
 		return "abc", nil
 	case args[0] == "port":
 		return f.ports[args[1]], nil
@@ -144,8 +152,8 @@ func TestUpWithoutAnIssuerRunsOnlyTheDataPlane(t *testing.T) {
 			t.Errorf("%s exists without an issuer: %v", p, err)
 		}
 	}
-	if strings.Contains(r.out.String(), "control plane") {
-		t.Errorf("the banner names a control plane that does not run:\n%s", r.out.String())
+	if strings.Contains(r.out.String(), "web (sign-in") || !strings.Contains(r.out.String(), "control plane         not started") {
+		t.Errorf("the banner must say that the control plane does not start:\n%s", r.out.String())
 	}
 }
 
@@ -161,8 +169,8 @@ func TestControlPlaneSettingsWithoutAnIssuerAreRefused(t *testing.T) {
 		{"--fleet-grpc", func(o *Options) { o.FleetGRPCAddr = "127.0.0.1:18443" }},
 		{"--control-api", func(o *Options) { o.ControlAPIAddr = "off" }},
 		{"--platform-admin", func(o *Options) { o.PlatformAdmins = []string{"11111111-2222-3333-4444-555555555555"} }},
-		{"--control-database-url-file", func(o *Options) { o.ControlDatabaseURL = testControlDatabaseURL }},
 		{"--control-postgres-port", func(o *Options) { o.ControlPostgresPort = 5998 }},
+		{"--keycloak-port", func(o *Options) { o.KeycloakPort = 18081 }},
 	} {
 		t.Run(tc.flag, func(t *testing.T) {
 			dir := t.TempDir()
