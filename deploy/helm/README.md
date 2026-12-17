@@ -256,9 +256,24 @@ refuses it with `engine.envFrom` or `gateway.externalConfig`. The gateway then r
 `svc_gateway` (already a member of `robotelos_app`; no new login) through the key `data-url` of the Secret
 `robotelos-conversation-db` (`ROBOTELOS_GATEWAY_DATA_URL`; the chart renders no URL and no Secret), and an init container waits
 for the newest data migration before the gateway starts.
-`ROBOTELOS_PLAYGROUND_AGENTS` changes the list when the UI image is built. The gateway's
-database carries both migration sets, because the gateway requires the newest of each; the control plane's tables in
-it stay empty.
+`ROBOTELOS_PLAYGROUND_AGENTS` changes the list when the UI image is built.
+
+**One data database (robotelos/robotelos#677).** The gateway, the engine and the fleet agent share the database
+`robotelos_data` of `robotelos-conversation-db`; there is no separate conversation database any more. It holds the engine
+chain and the data chain: the gateway's init container applies `/migrations/app:/migrations/data`, the fleet agent's
+`/migrations/data` (it leaves the engine rows alone). The control chain is not in it: it shares five versions with the data
+chain, and `robotelos-migrate` refuses to mix the two. Every URL of the Secret `robotelos-conversation-db` (`owner-url`,
+`app-url`, `worker-url`, `engine-url`, `data-url`) and of `robotelos-release-db` names `robotelos_data`, so
+`ROBOTELOS_GATEWAY_DATA_URL` and the gateway's main URL name the same database. The gateway refuses to start when its data
+URL names a database with the data chain alone: it reads the version of the data chain from the ledger with the right
+that only the engine chain grants. No login gained a right.
+
+**An existing install is recreated, not migrated.** A database migrated in the old layout (engine and control chains in
+`robotelos`, the data chain alone in `robotelos_data`) is not converted. Run `scripts/k8s-install.sh up` again, which
+writes the Secrets with the new URLs and the charts with the new migration lists; then, because the development PostgreSQL
+has no volume, delete its pod (`kubectl -n robotelos-data delete pod robotelos-conversation-db-0`) and restart the fleet
+agent (`rollout restart deploy/robotelos-fleet-agent`), the gateway (a StatefulSet with peer routing, else a Deployment)
+and the engine if it runs. No installation holds data to keep (owner's assumption). Not yet checked on a live install.
 
 ### The engine
 
@@ -330,7 +345,8 @@ A fleet agent that activates releases in a directory cannot serve a candidate, s
 prod cluster has no gateway; it gets the same PostgreSQL with a password of its own (`devDatabase.ownerSecret`).
 
 Three init containers of the agent prepare it each time its pod starts: create `robotelos_data` if it is missing, apply the
-data chain (`/migrations/data`, alone: it shares version numbers with the control plane's chain), then create or update
+data chain (`/migrations/data`: never the control chain, which shares version numbers with it; in the shared database the
+gateway applies the engine chain beside it), then create or update
 `robotelos_release_writer_login`, a member of `robotelos_release_writer` that is no superuser and does not bypass row level
 security. The chart renders no secret: create `releaseStore.databaseSecret` (`robotelos-release-db`) first, with the keys
 listed in `values.yaml`.
@@ -498,8 +514,9 @@ Limits (issue robotelos/robotelos#181; one run on kind, not accepted by a review
 Limits:
 
 - **The split is reported, not served.** The gateway does not read releases yet, so no conversation reaches a candidate.
-- `robotelos_data` is a database of its own, which deviates from decision 3 of
-  [ADR 0023](../../docs/adr/0023-agent-visibility-addressing-and-tenant-isolation.md); see the note in
+- The deviation from decision 3 of
+  [ADR 0023](../../docs/adr/0023-agent-visibility-addressing-and-tenant-isolation.md) (a database of its own for releases) is
+  closed: the gateway reads releases from `robotelos_data`, its own database; see the note of 2026-12-17 in
   [ADR 0013](../../docs/adr/0013-separate-control-plane-and-data-plane-databases.md).
 - The database has no volume, and **the fleet agent does not restore it by itself**: after a restart of
   `robotelos-conversation-db`, restart the agent and, in nonprod, the gateway

@@ -24,7 +24,9 @@ the owner lease or the command deadline (the longer one) and the settle time hav
 After a restore to an earlier point:
   1. Stop all participation controllers.
   2. Restore the database.
-  3. Run robotelos-migrate up (without a chain: the engine chain and the control chain).
+  3. Run the migrations of that database: robotelos-migrate up engine and robotelos-migrate up data on the data
+     database of a Helm install (robotelos_data); robotelos-migrate up on a database with the engine chain and the
+     control chain.
   4. Run this command.
   5. Start the controllers.
 
@@ -36,12 +38,13 @@ After a failover that can have lost a confirmed write:
 The wait counts from this command. It does not cover a controller that still writes to the old database, and not
 what controllers did on the new primary before this command.
 
-Use the database of the participation controllers. In a Helm install this is the gateway's database of the data
-chart (the key owner-url of the secret gateway.databaseSecret). It is not the data database of the fleet agent, which
-has no participation tables. It is not the control database either: that one can have the tables too, but a new epoch
-there has no effect on calls. The output names the server and the database. Check the server: both databases are called
-robotelos in the charts. With a port-forward the server is 127.0.0.1, so check which service you forward. The epoch of
-the control database is another one: robotelos-control-plane rotate-epoch.
+Use the database of the participation controllers. In a Helm install this is the data database of the data chart,
+robotelos_data (the key owner-url of the secret gateway.databaseSecret), which the gateway, the engine and the fleet
+agent share. A release database of a fleet agent that holds only the data chain has no participation tables. The control
+database is not it either: that one can have the tables too, but a new epoch there has no effect on calls. The output
+names the server and the database. Check both: the control database is called robotelos. With a port-forward the server
+is 127.0.0.1, so check which service you forward. The epoch of the control database is another one:
+robotelos-control-plane rotate-epoch.
 
 While the controllers are stopped it is always safe to run the command again: it sets another epoch and starts the wait
 again. Beside running controllers a new epoch ends the assistants that are live. Neither the URL nor its password is

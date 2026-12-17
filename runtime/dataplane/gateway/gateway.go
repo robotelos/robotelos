@@ -217,13 +217,16 @@ func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
 		if err := checkDataSchema(ctx, q); err != nil {
 			return err
 		}
+		if err := checkDataVersion(ctx, q); err != nil {
+			return err
+		}
 	}
-	var version sql.NullString
-	if err := g.appDB.QueryRowContext(ctx, `SELECT max(version) FROM robotelos_schema_migrations`).Scan(&version); err != nil {
+	var recorded bool
+	if err := g.appDB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_schema_migrations WHERE version = $1)`, RequiredSchemaVersion).Scan(&recorded); err != nil {
 		return fmt.Errorf("the database has no migration record (%w): run the migration command first (cmd/robotelos-migrate)", err)
 	}
-	if !version.Valid || version.String < RequiredSchemaVersion {
-		return fmt.Errorf("the database schema is at version %q but the gateway needs %s: run the migration command first (cmd/robotelos-migrate)", version.String, RequiredSchemaVersion)
+	if !recorded {
+		return fmt.Errorf("the database has not recorded the engine migration %s that the gateway needs: run the migration command first (cmd/robotelos-migrate)", RequiredSchemaVersion)
 	}
 	return nil
 }

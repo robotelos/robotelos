@@ -466,10 +466,10 @@ h=robotelos-conversation-db
 ok=1
 want_secret robotelos-grafana-admin admin-password MARKER-PW-grafana-admin || ok=0
 o=MARKER-PW-conversation-db-owner a=MARKER-PW-conversation-db-app w=MARKER-PW-conversation-db-worker e=MARKER-PW-conversation-db-engine
-for kv in "owner-password=${o}" "owner-url=postgres://robotelos:${o}@${h}:5432/robotelos?sslmode=disable" "app-password=${a}" \
-  "app-url=postgres://svc_gateway:${a}@${h}:5432/robotelos?sslmode=disable" "data-url=postgres://svc_gateway:${a}@${h}:5432/robotelos_data?sslmode=disable" \
-  "worker-password=${w}" "worker-url=postgres://svc_gateway_worker:${w}@${h}:5432/robotelos?sslmode=disable" \
-  "engine-password=${e}" "engine-url=postgres://svc_engine_role:${e}@${h}:5432/robotelos?sslmode=disable"; do
+for kv in "owner-password=${o}" "owner-url=postgres://robotelos:${o}@${h}:5432/robotelos_data?sslmode=disable" "app-password=${a}" \
+  "app-url=postgres://svc_gateway:${a}@${h}:5432/robotelos_data?sslmode=disable" "data-url=postgres://svc_gateway:${a}@${h}:5432/robotelos_data?sslmode=disable" \
+  "worker-password=${w}" "worker-url=postgres://svc_gateway_worker:${w}@${h}:5432/robotelos_data?sslmode=disable" \
+  "engine-password=${e}" "engine-url=postgres://svc_engine_role:${e}@${h}:5432/robotelos_data?sslmode=disable"; do
   want_secret robotelos-conversation-db "${kv%%=*}" "${kv#*=}" || ok=0
 done
 # The nonprod fleet shares the gateway database's owner; prod has its own. The manifests come in call order.

@@ -263,3 +263,22 @@ func releaseResolver(cfg Config, pool *pgxpool.Pool, completer *models.Models, c
 	}
 	return newReleaseAgents(releaseAgentCacheSize, build).resolve, nil
 }
+
+// dataVersionQuery asks whether the ledger recorded RequiredDataSchemaVersion. The version is a constant, not input.
+const dataVersionQuery = `SELECT EXISTS (SELECT 1 FROM robotelos_schema_migrations WHERE version = '` + RequiredDataSchemaVersion + `')`
+
+// checkDataVersion refuses a data database that has not recorded the newest data migration. It reads the ledger with
+// the right the engine chain grants to robotelos_app; the data chain grants none. A ledger the login cannot read is a
+// refusal, never a skipped check: the data database holds the engine chain and the data chain (ADR 0013).
+func checkDataVersion(ctx context.Context, q rowQuerier) error {
+	var recorded bool
+	if err := q.queryRow(ctx, dataVersionQuery, &recorded); err != nil {
+		return fmt.Errorf("the data database's migration record cannot be read, so the data migration %s cannot be checked; "+
+			"the data database holds the engine chain and the data chain (robotelos-migrate up engine and up data) and the login "+
+			"must be a member of robotelos_app: %w", RequiredDataSchemaVersion, err)
+	}
+	if !recorded {
+		return fmt.Errorf("the data database has not recorded the data migration %s: run robotelos-migrate up data on it first", RequiredDataSchemaVersion)
+	}
+	return nil
+}
