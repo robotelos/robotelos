@@ -93,7 +93,7 @@ docker compose -f deploy/ims-lab/compose.yaml build
 docker compose -f deploy/ims-lab/compose.yaml up -d --no-build --pull never --wait --wait-timeout 300
 ```
 
-The [IMS core workflow](../../.github/workflows/ims-core-lab.yml) builds the images once and runs the whole proof: the profiles over Cx, the registration of three subscribers through the P-CSCF, the calls through the Application Server in both directions, a call without a rule, and the calls while the server is stopped or answers 500. `scripts/test-ims-core-bootstrap.sh` only starts the Compose lab, runs a proof and cleans up. It gets no new duties.
+The [IMS core workflow](../../.github/workflows/ims-core-lab.yml) builds the images once and runs the whole proof: the profiles over Cx, the registration of three subscribers through the P-CSCF, the calls through the Application Server in both directions, a call without a rule, and the calls while the server is stopped or answers 500. It calls Compose directly. The phones, the Application Server and the packet capture run in the service `runner`; every run keeps its evidence in a directory of its own, and a failed run uploads it.
 
 ### Plan for the Compose lab (2026-12-17)
 
@@ -101,8 +101,8 @@ The owner decided on 2026-12-17: Kamailio and PyHSS in Compose are the reference
 
 | Step | Issue | Content | Waits for |
 | --- | --- | --- | --- |
-| 1 | robotelos/robotelos#541 | The lab builds and passes the old proof. The check for the callee only looks and never takes the port. One workflow, one build of the images | – |
-| 2 | robotelos/robotelos#541 | A service `runner` apart from PyHSS: it holds the SIP phones, the product under test and the packet capture, and talks to PyHSS over the network. Compose builds the Application Server. Failed runs keep their SIP traces and logs. The old script goes away | step 1 |
+| 1 | robotelos/robotelos#541 | **Built.** The lab builds and passes the old proof. The check for the callee only looks and never takes the port. One workflow, one build of the images | – |
+| 2 | robotelos/robotelos#541 | **Built.** A service `runner` apart from PyHSS: it holds the SIP phones, the product under test and the packet capture, and talks to PyHSS over the network. Compose builds the Application Server. Every run keeps its SIP traces, logs and capture in a directory of its own. The old script is gone | step 1 |
 | 3 | robotelos/robotelos#652 | An additional Compose file for the spoken call: Asterisk as the room, two phones with audio, the Application Server as a service of its own | step 2 |
 | 4 | robotelos/robotelos#539, then robotelos/robotelos#540 and robotelos/robotelos#603 | Answered calls with ACK, CANCEL and BYE, the failing server in both directions, a second service in the chain | step 2 |
 | 5 | robotelos/robotelos#587, robotelos/robotelos#545, robotelos/robotelos#623 | The lab writes the result file, and `robotelos-e2e telephony` grades it | step 4 |

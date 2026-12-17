@@ -3,7 +3,9 @@
 
 """Tests of the parts of the IMS lab that need no Docker: python3 scripts/robotelos_ims_lab_proof_test.py"""
 
+from pathlib import Path
 import struct
+import tempfile
 import unittest
 
 import robotelos_ims_lab_proof as proof
@@ -31,11 +33,11 @@ def traced(message, action="received"):
     return (f"{'-' * 47} 2026-12-16 15:00:00.000000\nTCP message {action} [{len(message)}] bytes:\n\n{message}\n")
 
 
-def packet(payload, source="172.22.0.20", port=PORT, offset=0, more=False, protocol=17):
+def packet(payload, source="172.22.0.20", destination="172.22.0.22", port=PORT, offset=0, more=False, protocol=17):
     udp = struct.pack("!HHHH", 6060, port, 8 + len(payload), 0) + payload
     flags = (0x2000 if more else 0) | offset
     return struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 1, flags, 64, protocol, 0,
-                       bytes(map(int, source.split("."))), bytes((172, 22, 0, 18))) + udp
+                       bytes(map(int, source.split("."))), bytes(map(int, destination.split(".")))) + udp
 
 
 class Settings(unittest.TestCase):
@@ -231,10 +233,11 @@ class Verdicts(unittest.TestCase):
 
 class Capture(unittest.TestCase):
     SCSCF = "172.22.0.20"
+    RUNNER = "172.22.0.22"
 
     def check(self, *packets):
         read = [proof.read_udp(p, PORT) for p in packets]
-        proof.check_captured([p for p in read if p is not None], TOKEN, self.SCSCF)
+        proof.check_captured([p for p in read if p is not None], TOKEN, self.SCSCF, self.RUNNER)
 
     def test_the_invite_of_the_call(self):
         self.check(packet(invite(token="other").encode()), packet(invite().encode()))
@@ -266,6 +269,70 @@ class Capture(unittest.TestCase):
     def test_another_sender(self):
         with self.assertRaisesRegex(RuntimeError, "no INVITE"):
             self.check(packet(invite().encode(), source="172.22.0.19"))
+
+    def test_another_receiver(self):
+        # With the name of the server on the PyHSS container, the INVITE goes there.
+        with self.assertRaisesRegex(RuntimeError, "no INVITE from 172.22.0.20 to 172.22.0.22"):
+            self.check(packet(invite().encode(), destination="172.22.0.18"))
+
+    def test_the_capture_can_be_kept_as_text(self):
+        text = proof.datagram_text(proof.read_udp(packet(b"INVITE sip:x SIP/2.0\r\n", more=True), PORT))
+        self.assertEqual(text, "172.22.0.20 -> 172.22.0.22 (first fragment)\nINVITE sip:x SIP/2.0\r\n\n")
+
+
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.results = Path(directory.name)
+
+    def test_every_run_gets_a_new_directory(self):
+        run = proof.new_run(self.results, "20261217T090000Z-isc")
+        self.assertEqual(run, self.results / "20261217T090000Z-isc")
+        self.assertEqual(list(run.iterdir()), [])
+
+    def test_the_directory_of_an_earlier_run_is_refused(self):
+        (proof.new_run(self.results, "one") / "old.log").write_text("old")
+        with self.assertRaisesRegex(RuntimeError, "one exists already"):
+            proof.new_run(self.results, "one")
+
+    def test_a_missing_results_directory_is_not_created(self):
+        with self.assertRaises(FileNotFoundError):
+            proof.new_run(self.results / "missing", "one")
+
+    def test_a_name_stays_below_the_results(self):
+        for name in ("", ".", "..", "../one", "/one", "a/b", "-x", "a b"):
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "name of a run"):
+                proof.new_run(self.results, name)
+
+    def test_every_phone_of_a_call_has_its_own_files(self):
+        caller = proof.trace_files(self.results, "as-stopped-caller")
+        callee = proof.trace_files(self.results, "as-stopped-callee")
+        self.assertEqual(caller.errors, self.results / "as-stopped-caller-errors.log")
+        self.assertEqual(caller.messages, self.results / "as-stopped-caller-messages.log")
+        self.assertEqual(len({*caller, *callee}), 4)
+
+    def test_a_trace_that_exists_is_not_read_again(self):
+        for kind in ("errors", "messages"):
+            with self.subTest(kind):
+                trace = self.results / f"{kind}-caller-{kind}.log"
+                trace.write_text("old")
+                with self.assertRaisesRegex(RuntimeError, "exists already"):
+                    proof.trace_files(self.results, f"{kind}-caller")
+
+
+class FreshLab(unittest.TestCase):
+    def test_an_empty_database_is_accepted(self):
+        proof.check_fresh([])
+
+    def test_a_used_lab_is_refused_and_the_reset_is_named(self):
+        with self.assertRaisesRegex(RuntimeError, "2 subscribers.*down --volumes"):
+            proof.check_fresh([{"imsi": "1"}, {"imsi": "2"}])
+
+    def test_an_answer_that_is_no_list_is_refused(self):
+        for answer in (None, {}, {"result": "Failed"}, "", 0):
+            with self.subTest(answer), self.assertRaisesRegex(RuntimeError, "did not list"):
+                proof.check_fresh(answer)
 
 
 class Listener(unittest.TestCase):
@@ -335,6 +402,20 @@ class Listener(unittest.TestCase):
         proof.check_port_free(set(), "172.22.0.18:5099")
         with self.assertRaisesRegex(RuntimeError, "172.22.0.18:5099.*callee.*another process"):
             proof.check_port_free({"99"}, "172.22.0.18:5099")
+
+
+class CounterEvidence(unittest.TestCase):
+    before = {("forwarded", "originating", "INVITE"): 1}
+
+    def test_shows_both_readings(self):
+        after = self.before | {("forwarded", "originating", "ACK"): 2}
+        self.assertEqual(proof.describe_counters(self.before, after),
+                         "forwarded originating ACK: 0 -> 2\nforwarded originating INVITE: 1 -> 1\n")
+
+    def test_keeps_the_first_reading_when_the_server_died(self):
+        text = proof.describe_counters(self.before, None)
+        self.assertIn("could not be read", text)
+        self.assertIn("forwarded originating INVITE: 1 -> ?", text)
 
 
 if __name__ == "__main__":

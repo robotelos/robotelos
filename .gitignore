@@ -65,3 +65,6 @@ docs/private/
 Thumbs.db
 .claude/settings.local.json
 /apps/console/console
+
+# Evidence of IMS lab runs (deploy/ims-lab)
+/deploy/ims-lab/results/

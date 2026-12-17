@@ -1,10 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Provision synthetic iFCs and read them back over Cx in the pinned PyHSS lab."""
+"""Provision synthetic iFCs in the pinned PyHSS lab, read them back over Cx, and place calls over the core.
+
+It runs in the container "runner" of deploy/ims-lab: test-ims-cx-profiles.py <Cx schema> <directory of this run> <mode>
+"""
 
 from contextlib import contextmanager, suppress
 from enum import IntEnum
+import hashlib
 import json
 import os
 import re
@@ -24,6 +28,12 @@ import robotelos_ims_lab_proof as proof
 
 AS_URI = "sip:robotelos-ims-as:5090"
 CONTINUE_SERVICE_CHAIN = "0"
+AS_BINARY = Path("/usr/local/bin/robotelos-ims-as")
+SCRIPTS = Path(__file__).parent
+SCENARIOS = SCRIPTS / "testdata/ims-lab"
+PYHSS_API = f"http://{os.environ['PYHSS_IP']}:8080"
+# The address of this container: of the phones, of the Application Server and of the capture.
+RUNNER_IP = os.environ["RUNNER_IP"]
 
 
 class SessionCase(IntEnum):
@@ -65,7 +75,7 @@ def profile_xml(domain: str, imsi: str, number: str, case: SessionCase | None) -
 def api(path, payload=None):
     data = json.dumps(payload).encode() if payload is not None else None
     request = Request(
-        f"http://127.0.0.1:8080{path}",
+        f"{PYHSS_API}{path}",
         data=data,
         headers={"Content-Type": "application/json"},
         method="PUT" if data is not None else "GET",
@@ -171,7 +181,7 @@ def check_profile(root: ET._Element, domain: str, imsi: str, number: str, case: 
         raise RuntimeError("Cx returned different trigger criteria or service handling")
 
 
-def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool, port: int = 5092):
+def verify_registration(run: Path, domain: str, name: str, imsi: str, number: str, through_pcscf: bool, port: int = 5092):
     # Public Milenage test set 1. These values belong to the disposable lab.
     key = "465b5ce8b199b49faa5f0a2ee238a6bc"
     operator = "cdc202d5123e20f62b6d676ac72cb318"
@@ -187,8 +197,7 @@ def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool
     credentials = f"[authentication username={private_id} aka_K=0x{key} aka_OP=0x{operator}]"
     data = Path("/tmp/robotelos-register.csv")
     data.write_text(f"SEQUENTIAL\n{imsi};{domain};{credentials}\n", encoding="ascii")
-    trace = Path("/tmp/robotelos-register-errors.log")
-    messages = Path("/tmp/robotelos-register-messages.log")
+    trace, messages = proof.trace_files(run, f"register-{name}")
     if through_pcscf:
         destination = f"{os.environ['PCSCF_IP']}:5060"
         visited_header = ""
@@ -196,9 +205,9 @@ def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool
         destination = f"{os.environ['ICSCF_IP']}:4060"
         visited_header = f'\r\nP-Visited-Network-ID: "{domain}"'
     result = subprocess.run([
-        "/tmp/robotelos-sipp", destination, "-sf", "/tmp/robotelos-register.xml",
+        "sipp", destination, "-sf", str(SCRIPTS / "test-ims-register.xml"),
         "-key", "lab_visited_header", visited_header,
-        "-inf", str(data), "-i", os.environ["PYHSS_IP"], "-p", str(port),
+        "-inf", str(data), "-i", RUNNER_IP, "-p", str(port),
         "-trace_msg", "-message_file", str(messages),
         "-m", "1", "-nostdin", "-timeout", "45", "-timeout_error",
         "-trace_err", "-error_file", str(trace),
@@ -220,34 +229,29 @@ def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool
     return service_routes[-1]
 
 
-CALL_TRACES = tuple(Path(f"/tmp/robotelos-isc-{side}-{kind}.log")
-                    for side in ("uac", "uas") for kind in ("errors", "messages"))
-
-
-def run_isc_call(lab_ip, domain, caller, callee):
+def run_isc_call(run, case, domain, caller, callee):
     """Runs one call. Returns the random start of its Call-ID and the callee's message trace."""
     caller_id, caller_port, service_route = caller
     callee_id, callee_port, _ = callee
     target = f"{os.environ['PCSCF_IP']}:5060"
     token = secrets.token_hex(8)
-    common = ["/tmp/robotelos-sipp", "-i", lab_ip, "-m", "1",
+    common = ["sipp", "-i", RUNNER_IP, "-m", "1",
               "-nostdin", "-timeout", "45", "-timeout_error", "-trace_err", "-trace_msg"]
-    for trace in CALL_TRACES:
-        trace.unlink(missing_ok=True)
-    uac_errors, uac_messages, uas_errors, uas_messages = map(str, CALL_TRACES)
-    where = f"{lab_ip}:{callee_port}"
-    proof.check_port_free(tcp_listeners(lab_ip, callee_port), where)
+    uac_errors, uac_messages = proof.trace_files(run, f"{case}-caller")
+    uas_errors, uas_messages = proof.trace_files(run, f"{case}-callee")
+    where = f"{RUNNER_IP}:{callee_port}"
+    proof.check_port_free(tcp_listeners(RUNNER_IP, callee_port), where)
     # The pinned P-CSCF retries large SIP requests over TCP after adding its Via and routes.
     with subprocess.Popen(common + [
-        "-p", str(callee_port), "-t", "t1", "-sf", "/tmp/robotelos-isc-uas.xml",
-        "-error_file", uas_errors, "-message_file", uas_messages,
+        "-p", str(callee_port), "-t", "t1", "-sf", str(SCENARIOS / "uas.xml"),
+        "-error_file", str(uas_errors), "-message_file", str(uas_messages),
     ]) as uas:
         try:
-            proof.wait_for_listener(lambda: tcp_listeners(lab_ip, callee_port), lambda: own_sockets(uas), uas.poll,
+            proof.wait_for_listener(lambda: tcp_listeners(RUNNER_IP, callee_port), lambda: own_sockets(uas), uas.poll,
                                     where, time.monotonic, time.sleep)
             subprocess.run(common + [
-                target, "-p", str(caller_port), "-sf", "/tmp/robotelos-isc-uac.xml",
-                "-error_file", uac_errors, "-message_file", uac_messages,
+                target, "-p", str(caller_port), "-sf", str(SCENARIOS / "uac.xml"),
+                "-error_file", str(uac_errors), "-message_file", str(uac_messages),
                 "-cid_str", f"{token}-%u@%s",
                 "-key", "from_impu", f"{caller_id}@{domain}",
                 "-key", "to_impu", f"{callee_id}@{domain}",
@@ -258,7 +262,7 @@ def run_isc_call(lab_ip, domain, caller, callee):
         finally:
             if uas.poll() is None:
                 uas.terminate()
-    return token, Path(uas_messages).read_text(encoding="utf-8", errors="replace")
+    return token, uas_messages.read_text(encoding="utf-8", errors="replace")
 
 
 def read_counters():
@@ -268,6 +272,21 @@ def read_counters():
 
 def settled_counters():
     return proof.settled(read_counters, time.monotonic, time.sleep)
+
+
+@contextmanager
+def counted(file):
+    """Yields a list that holds the counters before and after the block, and keeps them in file."""
+    before = settled_counters()
+    counters, after = [before], None
+    try:
+        yield counters
+    finally:  # they also explain a call that failed, and a server that died in it
+        try:
+            after = settled_counters()
+            counters.append(after)
+        finally:
+            file.write_text(proof.describe_counters(before, after), encoding="utf-8")
 
 
 def wait_for_as(server):
@@ -301,7 +320,7 @@ def stop_as(server):
 @contextmanager
 def running_as(settings, log):
     """Runs the product. A block that ends without an error stops it with SIGTERM and needs exit status 0."""
-    with subprocess.Popen(["/tmp/robotelos-ims-as"], env=os.environ | settings,
+    with subprocess.Popen([str(AS_BINARY)], env=os.environ | settings,
                           stdout=log, stderr=subprocess.STDOUT) as server:
         try:
             wait_for_as(server)
@@ -313,10 +332,14 @@ def running_as(settings, log):
 
 
 class Capture:
-    """Records the UDP datagrams to one port that reach this container, also when no process listens there."""
+    """Records the UDP datagrams to one port that reach this container, also when no process listens there.
 
-    def __init__(self, port):
+    It keeps them in file, also when the block fails.
+    """
+
+    def __init__(self, port, file):
         self.port = port
+        self.file = file
         self.datagrams = []
         self.error = None
         self.stopping = threading.Event()
@@ -345,62 +368,65 @@ class Capture:
         self.stopping.set()
         self.thread.join()
         self.socket.close()
+        self.file.write_text("".join(map(proof.datagram_text, self.datagrams)), encoding="utf-8")
         if self.error is not None and kind is None:
             raise RuntimeError("the capture failed") from self.error
 
 
-def verify_isc(domain, subscribers):
-    lab_ip = os.environ["PYHSS_IP"]
-    scscf_ip = os.environ["SCSCF_IP"]
+def verify_isc(run, domain, subscribers):
+    print(f"Application Server under test: SHA-256 {hashlib.sha256(AS_BINARY.read_bytes()).hexdigest()}", flush=True)
     registered = {}
     for port, (name, _, imsi, number) in enumerate(subscribers, start=5092):
-        route = verify_registration(domain, imsi, number, True, port)
+        route = verify_registration(run, domain, name, imsi, number, True, port)
         registered[name] = (imsi, port, route)
-
-    log_path = Path("/tmp/robotelos-ims-as.log")
-    try:
-        with log_path.open("w", encoding="utf-8") as log:
-            verify_isc_calls(domain, registered, lab_ip, scscf_ip, log)
-    except Exception:
-        for trace in (*CALL_TRACES, log_path):
-            if trace.is_file():
-                print(f"{trace}:\n{trace.read_text(encoding='utf-8', errors='replace')}", file=sys.stderr)
-        raise
+    with (run / "robotelos-ims-as.log").open("w", encoding="utf-8") as log:
+        verify_running_as(run, domain, registered, log)
+        verify_stopped_as(run, domain, registered)
+        verify_refusing_as(run, domain, registered, log)
 
 
-def verify_isc_calls(domain, registered, lab_ip, scscf_ip, log):
+def verify_call(run, case, domain, registered, caller, callee, through, wrong_host=None):
+    """Runs one call and checks its way to the callee. Returns the random start of its Call-ID."""
+    token, trace = run_isc_call(run, case, domain, registered[caller], registered[callee])
     as_host, as_port = proof.as_address(AS_URI)
+    hosts = (as_host,) if wrong_host is None else (as_host, wrong_host)
+    proof.check_callee(trace, token, hosts, as_port, through)
+    return token
 
-    def call(caller, callee, through, hosts=(as_host,)):
-        token, trace = run_isc_call(lab_ip, domain, registered[caller], registered[callee])
-        proof.check_callee(trace, token, hosts, as_port, through)
-        return token
 
-    with running_as(proof.as_settings(AS_URI, lab_ip, scscf_ip, domain), log):
+def verify_running_as(run, domain, registered, log):
+    with running_as(proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain), log):
         for caller, callee, direction in (
             ("originating", "bypass", "originating"),
             ("bypass", "terminating", "terminating"),
         ):
-            before = settled_counters()
-            call(caller, callee, through=True)
-            proof.check_passed(before, settled_counters(), direction)
+            case = f"as-running-{direction}"
+            with counted(run / f"{case}-counters.txt") as counters:
+                verify_call(run, case, domain, registered, caller, callee, through=True)
+            proof.check_passed(*counters, direction)
             print(f"iFC signaling verified: {caller} to {callee} passed the Application Server", flush=True)
-        before = settled_counters()
-        call("terminating", "bypass", through=False)
-        proof.check_not_asked(before, settled_counters())
+        with counted(run / "no-rule-counters.txt") as counters:
+            verify_call(run, "no-rule", domain, registered, "terminating", "bypass", through=False)
+        proof.check_not_asked(*counters)
         print("iFC signaling verified: terminating to bypass did not reach the Application Server", flush=True)
 
-    with Capture(as_port) as capture:
-        token = call("originating", "bypass", through=False)
-    proof.check_captured(capture.datagrams, token, scscf_ip)
+
+def verify_stopped_as(run, domain, registered):
+    _, as_port = proof.as_address(AS_URI)
+    with Capture(as_port, run / "as-stopped-capture.txt") as capture:
+        token = verify_call(run, "as-stopped", domain, registered, "originating", "bypass", through=False)
+    proof.check_captured(capture.datagrams, token, os.environ["SCSCF_IP"], RUNNER_IP)
     print("DefaultHandling verified: the core asked the stopped Application Server, and the callee was reached", flush=True)
 
+
+def verify_refusing_as(run, domain, registered, log):
     # Under another name the product refuses every route and answers 500.
     wrong_host = "wrong.invalid"
-    with running_as(proof.as_settings(AS_URI, lab_ip, scscf_ip, domain, host=wrong_host), log):
-        before = settled_counters()
-        call("originating", "bypass", through=False, hosts=(as_host, wrong_host))
-        proof.check_refused(before, settled_counters())
+    settings = proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain, host=wrong_host)
+    with running_as(settings, log):
+        with counted(run / "as-refusing-counters.txt") as counters:
+            verify_call(run, "as-refusing", domain, registered, "originating", "bypass", through=False, wrong_host=wrong_host)
+        proof.check_refused(*counters)
         print("DefaultHandling verified: the Application Server answered 500, and the callee was reached", flush=True)
 
 
@@ -426,8 +452,7 @@ class QuietLog:
 
 
 def main():
-    # The fixture runs in PyHSS's own disposable lab container and reuses
-    # the exact Diameter codec bundled with the pinned PyHSS image.
+    # The image of the runner contains the pinned PyHSS, only for its Diameter codec.
     sys.path.insert(0, "/pyhss/lib")
     from diameter import Diameter
 
@@ -437,13 +462,16 @@ def main():
             and mnc.isascii() and mnc.isdigit() and len(mnc) in (2, 3)):
         raise RuntimeError("invalid test PLMN")
     domain = f"ims.mnc{mnc.zfill(3)}.mcc{mcc}.3gppnetwork.org"
-    schema = ET.XMLSchema(file=sys.argv[1])
+    schema_file, run, mode = sys.argv[1:]
+    run = Path(run)
+    schema = ET.XMLSchema(file=schema_file)
     wait_for_api()
+    proof.check_fresh(api("/ims_subscriber/list"))
     subscribers = []
     for index, (name, case) in enumerate(PROFILES, start=1):
         imsi = mcc + mnc + str(index).zfill(15 - len(mcc) - len(mnc))
         number = f"555010{index}"
-        template = f"robotelos-{name}.xml"
+        template = f"ifc/{name}.xml"  # PyHSS reads the same volume below its own directory
         body = profile_xml(domain, imsi, number, case)
         validate_profile(schema, body, f"outbound {name} profile")
         (Path("/pyhss") / template).write_bytes(body)
@@ -452,9 +480,7 @@ def main():
 
     origin = f"testclient.hss.{domain}"
     codec = Diameter(QuietLog(), originHost=origin, originRealm=domain, mcc=mcc, mnc=mnc.zfill(3))
-    host = socket.gethostbyname(socket.gethostname())
-    port = int(os.environ["PYHSS_BIND_PORT"])
-    with connect_cx(host, port, codec) as peer:
+    with connect_cx(os.environ["PYHSS_IP"], int(os.environ["PYHSS_BIND_PORT"]), codec) as peer:
         with peer.makefile("rb") as stream:
             for name, case, imsi, number in subscribers:
                 # Server-Assignment-Type 0 requests data without registration.
@@ -466,11 +492,11 @@ def main():
                 check_profile(root, domain, imsi, number, case)
                 print(f"Cx profile verified: {name}", flush=True)
 
-    if sys.argv[2:] == ["isc"]:
-        verify_isc(domain, subscribers)
-    elif sys.argv[2:] in (["register"], ["access"]):
-        _, _, imsi, number = subscribers[0]
-        verify_registration(domain, imsi, number, through_pcscf=sys.argv[2] == "access")
+    if mode == "isc":
+        verify_isc(run, domain, subscribers)
+    elif mode in ("register", "access"):
+        name, _, imsi, number = subscribers[0]
+        verify_registration(run, domain, name, imsi, number, through_pcscf=mode == "access")
 
 
 if __name__ == "__main__":
