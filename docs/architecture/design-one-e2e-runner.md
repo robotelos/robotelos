@@ -22,7 +22,7 @@ slice 3, did not run in CI either (the `voice gateway` job gave them no LiveKit 
 | Not paused | criterion `agent_not_paused` | From the timeline of the call | Not applicable | Built (2b) |
 | Does not talk over the person | criterion `agent_not_over_person` | Needs the timeline of the call | Not applicable | Not built |
 | Heard marker in the journal | criterion `agent_heard_marker` (task A12, [design-voice-barge-in.md](design-voice-barge-in.md), section 4) | Needs V3b and the marker `played_ms` within a tolerance of the caller-measured agent audio | Not applicable | Not built |
-| Call of two people that the assistant joins | block `call` of the spec (section 11) | The caller plays both people, the notice and the leaving of the assistant | Nothing of it is done; the result has `call_not_run` | Built in the runner; not yet run over IMS |
+| Call of two people that the assistant joins | block `call` of the spec (section 11) | The caller plays both people, the notice and the leaving of the assistant | Nothing of it is done; the result has `call_not_run` | Built; run by hand over the local IMS core (section 11), not in CI |
 | Recording of the call | `--record-audio` and `--record-dir` ([design-e2e-audio-recording.md](design-e2e-audio-recording.md), [ADR 0040](../adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)) | The caller writes `person.wav`, `agent.wav`, `mix.wav` and `timeline.json`; files come back over the caller API | Refused | Not built |
 
 The barge-in specs also run once with `ROBOTELOS_VOICE_BARGE_IN=off` and must fail. That replaces the Go control
@@ -272,7 +272,7 @@ Runs without a break, on Windows with Docker Desktop, fake speech services, unco
 
 ## 11. The `call` block (2026-12-17, robotelos/robotelos#652)
 
-State: built in the spec format and the runner, and tested against a fake caller. Not run over IMS yet.
+State: built in the spec format, the runner and a caller service for the IMS lab (`voice/cmd/phone-caller`). [The lab](../../scripts/testdata/ims-lab/README.md#run-a-spoken-call) says how to repeat it and what it does not show. CI does not run it.
 
 ```json
 "call": {
@@ -293,3 +293,19 @@ State: built in the spec format and the runner, and tested against a fake caller
   the timeline, with a limit of 120 s. A failure is a technical error of the run.
 - A voice channel without a second person gives a technical error before anything is said.
 - Spec: `runtime/internal/evalkit/e2e/testdata/phone/phone-reserve-table-en.json`.
+
+Live runs by hand on 2026-12-17: one Windows machine, the local IMS core and the AS, Whisper small and Kokoro in Speaches on the
+CPU, the agent with `qwen3:8b` on Ollama. 14 runs, 11 passed:
+
+| Runs | Passed | Cause of the failures |
+| --- | --- | --- |
+| 1 | 0 | The recognizer wrote "River Cafe" for "River Café". The spec books "Blue Garden" since then |
+| 3 | 2 | Asterisk refused a new media leg that was not ready yet (422). `asterisk.Client.Attach` repeats the request since then |
+| 5 | 4 | Recognition took 43 s for a sentence of 6 s, because test suites ran on the same machine, and the session ended |
+| 5 | 5 | |
+
+- In the last five runs the word error rate of the recognizer was 0. The recordings of both phones were recognized again: each
+  phone heard every line of the other person and of the assistant, and after the dismissal only the other person.
+- The time from the end of the person's speech to the first audio of the answer was 7.3 s at the median and 20.4 s at most. Other
+  work ran on the machine, so this is no statement about the product.
+- Open: a session whose recognition ended leaves a silent assistant in the call. Nobody in the call is told.
