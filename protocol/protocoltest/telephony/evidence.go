@@ -6,8 +6,6 @@
 package telephony
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -66,7 +64,10 @@ func NewEvidence(profile Profile) Evidence {
 }
 
 // Record records a probe result. A repeated observation cannot erase a failure.
-func (e Evidence) Record(check Check, passed bool) {
+func (e *Evidence) Record(check Check, passed bool) {
+	if e.Checks == nil {
+		e.Checks = make(map[Check]bool)
+	}
 	if previous, ok := e.Checks[check]; ok {
 		passed = previous && passed
 	}
@@ -75,26 +76,15 @@ func (e Evidence) Record(check Check, passed bool) {
 
 // Read decodes one versioned report and rejects unknown evidence fields.
 func Read(r io.Reader) (Evidence, error) {
-	const limit = 64 << 10
-	data, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil {
-		return Evidence{}, fmt.Errorf("read telephony evidence: %w", err)
-	}
-	if len(data) > limit {
-		return Evidence{}, errors.New("telephony evidence exceeds 64 KiB")
-	}
 	var record Evidence
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&record); err != nil {
-		return Evidence{}, fmt.Errorf("decode telephony evidence: %w", err)
+	if err := readStrict(r, 64<<10, &record); err != nil {
+		return Evidence{}, fmt.Errorf("telephony evidence: %w", err)
 	}
-	var trailing json.RawMessage
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return Evidence{}, errors.New("telephony evidence must contain one JSON object")
+	if record.Version != evidenceVersion {
+		return Evidence{}, fmt.Errorf("unsupported telephony evidence version %d", record.Version)
 	}
-	if record.Version != evidenceVersion || record.Checks == nil {
-		return Evidence{}, errors.New("unsupported or incomplete telephony evidence schema")
+	if record.Checks == nil {
+		return Evidence{}, errors.New("telephony evidence has no checks")
 	}
 	switch record.Profile {
 	case SIPLab, IMS, MRF, Carrier:
@@ -110,13 +100,15 @@ func Read(r io.Reader) (Evidence, error) {
 }
 
 // Verdict reports failed and absent checks for the native SIP participation
-// journey. It makes no claim about IMS, MRF or carrier conformance.
+// journey in the SIP lab. It makes no claim about IMS, MRF or carrier conformance.
 type Verdict struct {
 	Profile   Profile `json:"profile"`
 	Criterion string  `json:"criterion"`
 	Passed    bool    `json:"passed"`
 	Failed    []Check `json:"failed,omitempty"`
 	Missing   []Check `json:"missing,omitempty"`
+	// NotApplicable says why the criterion does not cover the profile of the evidence. It is never a pass then.
+	NotApplicable string `json:"not_applicable,omitempty"`
 }
 
 func (e Evidence) Grade() Verdict {
@@ -140,6 +132,9 @@ func (e Evidence) grade(criterion string, expected []Check) Verdict {
 			result.Failed = append(result.Failed, check)
 		}
 	}
-	result.Passed = len(result.Missing)+len(result.Failed) == 0
+	if e.Profile != SIPLab {
+		result.NotApplicable = fmt.Sprintf("the criterion covers the profile %q and not %q", SIPLab, e.Profile)
+	}
+	result.Passed = len(result.Missing)+len(result.Failed) == 0 && result.NotApplicable == ""
 	return result
 }
