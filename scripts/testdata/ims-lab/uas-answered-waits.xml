@@ -19,7 +19,7 @@ Content-Length: 0
     ]]>
   </send>
   <!-- The proxies could change the order of two answers that follow each other at once. -->
-  <pause milliseconds="500"/>
+  <pause milliseconds="1500"/>
   <send>
     <![CDATA[
 SIP/2.0 200 OK
