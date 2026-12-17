@@ -312,7 +312,11 @@ func (c *Call) claim(ctx context.Context) bool {
 		if errors.Is(err, participationstore.ErrOwned) {
 			c.over.Store(true)
 			if a := c.live.Load(); a != nil {
-				c.reportLost(ctx, a, "another process has the call and can bring in a second assistant")
+				const consequence = "another process has the call and can bring in a second assistant"
+				if err := c.reportLost(ctx, a, requestLimit, consequence); err != nil { // nobody asks again
+					c.config.Log.Error("participation: another process has the call, and it is not known whether it can find our assistant",
+						"call", c.config.Key.Call, "activation", a.id, "error", err)
+				}
 			}
 		}
 		c.config.Log.Warn("participation: a call was not claimed again", "call", c.config.Key.Call, "error", err)
@@ -342,22 +346,27 @@ func (c *Call) tend(ctx context.Context, live *activation, open []participations
 	if live != nil && live == c.live.Load() {
 		live.silenced.Store(true)
 		c.config.Dismissed(live.id)
-		c.reportLost(ctx, live, "the call stays blocked while this process keeps it")
+		// A short limit, because the next renewal waits for it. After an error that renewal asks again.
+		_ = c.reportLost(ctx, live, retryPause, "the call stays blocked while this process keeps it")
 	}
 }
 
 // reportLost raises the alarm, once for each consequence, when the database does not know the live activation. One that has ended is known.
-func (c *Call) reportLost(ctx context.Context, live *activation, consequence string) {
+// An error means that the database gave no answer.
+func (c *Call) reportLost(ctx context.Context, live *activation, limit time.Duration, consequence string) error {
 	if live.reported == consequence {
-		return
+		return nil
 	}
-	limited, cancel := context.WithTimeout(ctx, requestLimit)
+	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	if _, err := c.store.Receipt(limited, c.config.Key, live.id); errors.Is(err, participationstore.ErrNotFound) {
-		live.reported = consequence
-		c.config.Log.Error("participation: the database has lost an open activation; "+consequence,
-			"call", c.config.Key.Call, "activation", live.id)
+	_, err := c.store.Receipt(limited, c.config.Key, live.id)
+	if !errors.Is(err, participationstore.ErrNotFound) {
+		return err //nolint:wrapcheck // only for the log
 	}
+	live.reported = consequence
+	c.config.Log.Error("participation: the database has lost an open activation; "+consequence,
+		"call", c.config.Key.Call, "activation", live.id)
+	return nil
 }
 
 // tendLive closes the live activation when it is not wanted or not allowed any more. The store may not know that yet: a

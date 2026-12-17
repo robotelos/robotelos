@@ -808,3 +808,38 @@ func TestAnEndWhoseAnswerWasLostIsNoAlarm(t *testing.T) {
 		w.ok("release", w.call.Release(w.t.Context()))
 	})
 }
+
+// TestAReceiptThatHangsDoesNotCostTheLease: the question whether the activation is lost is asked between two renewals.
+func TestAReceiptThatHangsDoesNotCostTheLease(t *testing.T) {
+	owned(t, func(w *world) {
+		w.active("one")
+		w.store.edit(func() { w.store.rows = nil })
+		w.store.setBefore(hangs("receipt"))
+		for second := 3; second < 30; second++ {
+			w.at(time.Duration(second) * time.Second)
+			if w.call.ownership.Load().Expired(time.Now()) {
+				w.t.Fatalf("the lease has ended at second %d", second)
+			}
+		}
+		w.store.setBefore(nil)
+		w.at(40 * time.Second)
+		w.alarms(1)
+	})
+}
+
+// TestALossThatCannotBeCheckedIsReported: another process has the call, and the database does not say whether it knows the assistant.
+func TestALossThatCannotBeCheckedIsReported(t *testing.T) {
+	owned(t, func(w *world) {
+		w.active("one")
+		w.store.edit(func() { w.store.owner, w.store.leaseUntil = "", time.Time{} })
+		next, err := own(w.t.Context(), testConfig("other", w.provider, &told{}, &logs{}), w.store)
+		w.ok("own", err)
+		w.store.setBefore(hangs("receipt"))
+		w.at(20 * time.Second)
+		w.isDone(true)
+		w.alarms(1)
+		w.store.setBefore(nil)
+		w.at(30 * time.Second)
+		w.ok("release", next.Release(w.t.Context()))
+	})
+}
