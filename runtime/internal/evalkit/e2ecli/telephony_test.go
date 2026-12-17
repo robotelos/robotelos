@@ -51,7 +51,7 @@ func TestTelephonyActionGradesCompleteEvidenceAndReportsIOErrors(t *testing.T) {
 	if err := os.WriteFile(good, []byte(`{"version":1,"profile":"sip-lab","checks":{"before-human-a-to-b":true,"before-human-b-to-a":true,"during-human-a-to-b":true,"during-human-b-to-a":true,"assistant-to-a":true,"assistant-to-b":true,"after-human-a-to-b":true,"after-human-b-to-a":true,"assistant-resource-removed":true}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bad, []byte(`{"version":1,"profile":"sip-lab","checks":null}`), 0o600); err != nil {
+	if err := os.WriteFile(bad, []byte(`{"version":1,"profile":"sip-lab","checks":{"unknown":true}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -63,7 +63,7 @@ func TestTelephonyActionGradesCompleteEvidenceAndReportsIOErrors(t *testing.T) {
 	}{
 		{"missing argument", nil, io.Discard, TestCodes.Usage, "usage:"},
 		{"unreadable report", []string{filepath.Join(dir, "missing.json")}, io.Discard, TestCodes.Usage, "missing.json"},
-		{"invalid schema", []string{bad}, io.Discard, TestCodes.Usage, "unsupported or incomplete"},
+		{"invalid schema", []string{bad}, io.Discard, TestCodes.Usage, "unknown telephony check"},
 		{"closed output", []string{good}, telephonyBrokenOutput{}, TestCodes.Error, "write telephony result"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,6 +76,30 @@ func TestTelephonyActionGradesCompleteEvidenceAndReportsIOErrors(t *testing.T) {
 	var out, stderr bytes.Buffer
 	if code := action(t.Context(), []string{good}, &out, &stderr); code != TestCodes.Pass ||
 		!strings.Contains(out.String(), `"passed":true`) || stderr.Len() != 0 {
+		t.Fatalf("exit %d, out %q, err %q", code, &out, &stderr)
+	}
+}
+
+func TestTelephonyActionDoesNotPassEvidenceOfAnotherProfile(t *testing.T) {
+	action := ConfigureTelephony(nil, Config{Name: "robotelos test telephony", Codes: TestCodes})
+	evidence := telephony.NewEvidence(telephony.IMS)
+	for _, check := range []telephony.Check{
+		telephony.BeforeAToB, telephony.BeforeBToA, telephony.DuringAToB, telephony.DuringBToA, telephony.AssistantToA,
+		telephony.AssistantToB, telephony.AfterAToB, telephony.AfterBToA, telephony.AssistantRemoved,
+	} {
+		evidence.Record(check, true)
+	}
+	raw, err := json.Marshal(evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "ims.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := action(t.Context(), []string{path}, &out, &stderr); code != TestCodes.Incomplete ||
+		!strings.Contains(out.String(), "not_applicable") || stderr.Len() != 0 {
 		t.Fatalf("exit %d, out %q, err %q", code, &out, &stderr)
 	}
 }

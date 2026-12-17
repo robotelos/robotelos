@@ -6,6 +6,7 @@ package telephony
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -34,17 +35,44 @@ func TestEvidenceDistinguishesFailedMissingAndObservedChecks(t *testing.T) {
 }
 
 func TestReadRejectsInvalidEvidence(t *testing.T) {
-	for _, raw := range []string{
-		`{"version":2,"profile":"sip-lab","checks":{}}`,
-		`{"version":1,"profile":"unknown","checks":{}}`,
-		`{"version":1,"profile":"sip-lab","checks":{"unknown":true}}`,
-		`{"version":1,"profile":"sip-lab","checks":{},"raw_audio":"forbidden"}`,
-		`{"version":1,"profile":"sip-lab","checks":{}} {}`,
-		strings.Repeat(" ", 65537),
+	for _, test := range []struct{ name, raw, want string }{
+		{"other version", `{"version":2,"profile":"sip-lab","checks":{}}`, "unsupported or incomplete"},
+		{"no checks", `{"version":1,"profile":"sip-lab"}`, "unsupported or incomplete"},
+		{"unknown profile", `{"version":1,"profile":"unknown","checks":{}}`, "unknown telephony evidence profile"},
+		{"unknown check", `{"version":1,"profile":"sip-lab","checks":{"unknown":true}}`, `unknown telephony check "unknown"`},
+		{"unknown field", `{"version":1,"profile":"sip-lab","checks":{},"raw_audio":"forbidden"}`, `unknown field "raw_audio"`},
+		{"second object", `{"version":1,"profile":"sip-lab","checks":{}} {}`, "trailing data"},
+		{"profile twice", `{"version":1,"profile":"ims","profile":"sip-lab","checks":{}}`, "duplicate"},
+		{"too long", strings.Repeat(" ", 65537), "exceeds 65536 bytes"},
 	} {
-		if _, err := Read(strings.NewReader(raw)); err == nil {
-			t.Fatal("accepted invalid evidence")
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := Read(strings.NewReader(test.raw)); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestNativeCriteriaApplyOnlyToTheSIPLab(t *testing.T) {
+	for _, profile := range []Profile{IMS, MRF, Carrier} {
+		e := NewEvidence(profile)
+		for _, check := range slices.Concat(required, admissionChecks) {
+			e.Record(check, true)
 		}
+		for _, report := range []Verdict{e.Grade(), e.GradeAdmission()} {
+			if report.Passed || report.Profile != profile || !strings.Contains(report.NotApplicable, string(profile)) ||
+				len(report.Failed)+len(report.Missing) != 0 {
+				t.Fatalf("%s verdict: %+v", profile, report)
+			}
+		}
+	}
+}
+
+func TestRecordOnZeroValue(t *testing.T) {
+	var e Evidence
+	e.Record(BeforeAToB, false)
+	if report := e.Grade(); !slices.Equal(report.Failed, []Check{BeforeAToB}) {
+		t.Fatalf("verdict: %+v", report)
 	}
 }
 

@@ -63,7 +63,7 @@ func ConfigureTelephony(flags *pflag.FlagSet, c Config) Action {
 		switch {
 		case len(report.Failed) > 0:
 			return c.Codes.Failed
-		case len(report.Missing) > 0:
+		case !report.Passed: // checks are missing, or the criterion does not apply
 			return c.Codes.Incomplete
 		}
 		return c.Codes.Pass
