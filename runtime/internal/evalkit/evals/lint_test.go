@@ -125,6 +125,7 @@ func TestPositiveIsDecidedByTheKindOfACriterion(t *testing.T) {
 		CritAgentSpokeAtLeastMS:   false,
 		CritAgentNotPaused:        false,
 		CritJudge:                 false,
+		CritUserMessages:          false, // a silent agent passes a count of what the user said
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), "spec.go", nil, 0)
 	if err != nil {

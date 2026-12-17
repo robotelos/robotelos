@@ -32,6 +32,45 @@ func TestQueuedLinesAreRecognizedFirstAndOnlyOnce(t *testing.T) {
 	}
 }
 
+// {"forget": true} drops the queued lines that were not heard, so that a line the gateway never transcribed cannot become the
+// transcript of the next phrase; the script goes on where it was.
+func TestForgettingDropsTheUnheardQueuedLinesOnly(t *testing.T) {
+	s := inferencetest.NewServer("secret", "scripted a", "scripted b")
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	post := func(body string) int {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/_script", strings.NewReader(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if got := s.NextLine(); got != "scripted a" {
+		t.Fatalf("heard %q", got)
+	}
+	for _, body := range []string{`{"text":"the other person, never transcribed"}`, `{"forget":true}`, `{"text":"Hey Robo"}`} {
+		if code := post(body); code != http.StatusNoContent {
+			t.Fatalf("%s: status %d", body, code)
+		}
+	}
+	if got := s.NextLine(); got != "Hey Robo" {
+		t.Errorf("heard %q, want the line queued after the forgetting", got)
+	}
+	if code := post(`{"forget":true}`); code != http.StatusNoContent || s.Pending() != 0 {
+		t.Errorf("forgetting an empty queue: %d, pending %d", code, s.Pending())
+	}
+	if got := s.NextLine(); got != "scripted b" {
+		t.Errorf("heard %q, want the script where it was", got)
+	}
+	for _, body := range []string{`{"forget":true,"text":"x"}`, `{"forget":true,"noise":true}`, `{"forget":false}`} {
+		if code := post(body); code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", body, code)
+		}
+	}
+}
+
 func TestTheScriptEndpointQueuesTheWordsAPersonWillSay(t *testing.T) {
 	s := inferencetest.NewServer("secret")
 	srv := httptest.NewServer(s.Handler())

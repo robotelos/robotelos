@@ -1,0 +1,25 @@
+{
+  "id": "follow-up",
+  "version": 1,
+  "use_case": "a call of two people with the answering agent: the owner asks with \"Hey Robo\" and follows up at once without it, which is taken; after a pause a line without \"Hey Robo\" is not (robotelos/robotelos#712)",
+  "goal": "a follow-up right after an addressed line is the agent's, a line after a pause without \"Hey Robo\" is not",
+  "persona": {"name": "Alice", "tts_voice": "af_bella"},
+  "call": {
+    "other": {"name": "Bob", "tts_voice": "am_michael"},
+    "notice": "The assistant is joining the call."
+  },
+  "start": {"say": "Hey Robo, what time is it?", "intent": "question"},
+  "branches": [
+    {"id": "follow-up", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "And what is the weather?", "intent": "question"}},
+    {"id": "wait", "required": true, "when": {"after_agent_message": 1}, "then": {"pause_ms": 15000}},
+    {"id": "side-talk", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "I think it will rain later.", "intent": "chat", "unaddressed": true}},
+    {"id": "control", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "Hey Robo, how is the traffic?", "intent": "question"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "weather"},
+    {"kind": "agent_said", "value": "traffic"},
+    {"kind": "user_messages", "n": 3},
+    {"kind": "agent_messages_at_most", "n": 3}
+  ],
+  "stop_conditions": {"max_turns": 6, "max_seconds": 180, "quiet_ms": 1000}
+}
