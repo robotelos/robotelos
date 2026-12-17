@@ -118,10 +118,11 @@ RUN apt-get update && \
         gpg
 
 
-RUN curl -fsSL https://packages.redis.io/gpg | gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg && \
-    echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | tee /etc/apt/sources.list.d/redis.list && \
-    apt-get update && \
-    apt-get install -y --no-install-recommends redis
+# packages.redis.io refuses its key file since 2026-12-16. PyHSS needs BLMPOP, so Redis 7: Ubuntu 22.04 has 6. The program
+# comes from the official image of Redis 7.2, the last version with the BSD license.
+COPY --from=redis@sha256:8ee762cfc4d740ebe5f1371b108487a129cf5fd68b40156d183fc17f0ae512dc /usr/local/bin/redis-server /usr/local/bin/redis-cli /usr/local/bin/
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends libssl3 && redis-server --version
 
 # Get pyhss code and install
 RUN git clone https://github.com/nickvsnetworking/pyhss && \
@@ -139,7 +140,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-lxml \
 # Pinned upstream static Linux x86-64 SIPp binary; same as the previous runner.
 RUN test "$(uname -m)" = x86_64 \
     && curl --fail --silent --show-error --location --retry 3 https://github.com/SIPp/sipp/releases/download/v3.8.0/sipp -o /tmp/robotelos-sipp \
-    && printf '%s  %s\\n' e4093db1f461b36404e0355a2d72618fd7423419d1fe7e8d5299f0a728629a1d /tmp/robotelos-sipp | sha256sum --check \
+    && printf '%s  %s\n' e4093db1f461b36404e0355a2d72618fd7423419d1fe7e8d5299f0a728629a1d /tmp/robotelos-sipp | sha256sum --check \
     && chmod 755 /tmp/robotelos-sipp
 COPY --chmod=755 run-tests.sh /usr/local/bin/ims-lab-test
 CMD ["/mnt/pyhss/pyhss_init.sh"]
