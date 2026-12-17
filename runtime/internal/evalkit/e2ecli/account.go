@@ -148,7 +148,7 @@ func lookupAccountPersonas(ctx context.Context, c Config, account string, entrie
 		}
 		switch len(exact) {
 		case 0:
-			return nil, fmt.Errorf("no persona named %q in account %s: the name must match exactly, case included (robotelos persona list shows the names)", name, got.AccountID)
+			return nil, fmt.Errorf("no persona named %q in account %s: the name must match exactly, case included (robotelos get personas shows the names)", name, got.AccountID)
 		case 1:
 		default:
 			var which []string

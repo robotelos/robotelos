@@ -56,6 +56,7 @@ var applyBuilders = map[string]func(path string, raw []byte) (applier, error){
 	"McpServer":    buildApplyMcpServer,
 	"Environment":  buildApplyEnvironment,
 	"Model":        buildApplyModel,
+	"Persona":      buildApplyPersona,
 	"Prompt":       buildApplyPrompt,
 	"Skill":        buildApplySkill,
 }
@@ -656,6 +657,8 @@ type getter struct {
 	resource *resourceKind
 	// docs is set for agent and agents, which write -o yaml and -o name themselves.
 	docs bool
+	// personaList is set for persona and personas: without a name the list takes the filters of personaFilters and pages.
+	personaList bool
 }
 
 var getters = map[string]getter{
@@ -682,6 +685,8 @@ var getters = map[string]getter{
 	"skills":       {needs: "?name", resource: skillKind},
 	"mcp-server":   {needs: "?name", resource: mcpServerKind},
 	"mcp-servers":  {needs: "?name", resource: mcpServerKind},
+	"persona":      {needs: "?name", resource: personaKind, personaList: true},
+	"personas":     {needs: "?name", resource: personaKind, personaList: true},
 }
 
 // getKinds lists every kind name `robotelos get` accepts.
@@ -729,11 +734,13 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 		flags.Lookup(name).Usage += " (" + strings.Join(pagedKinds(), " and ") + " only)"
 	}
 	account := flags.String("account", "", accountUsage)
-	scope := flags.String("scope", "", "the scope of a prompt or skill: team or personal (get prompt and get skill only); needed when a name is in both")
-	flags.Lookup("o").Usage = "output format: text or json (json is for scripts and CI); yaml and name for get agent, prompt, model, skill and mcp-server"
+	scope := flags.String("scope", "", "the scope of a prompt or skill: team or personal (get prompt and get skill); needed when a name is in both. get persona and get personas take it as a filter")
+	var personas personaFilters
+	personas.register(flags)
+	flags.Lookup("o").Usage = "output format: text or json (json is for scripts and CI); yaml and name for get agent, prompt, model, skill, mcp-server and persona"
 	return func(positional []string) (platformInvocation, error) {
 		if len(positional) < 1 || len(positional) > 2 {
-			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [--scope S] [--page-size N] [--page-token T] [--all] [-o text|json|yaml|name]")
+			return nil, errors.New("usage: robotelos get KIND [NAME] [--account ID] [--scope S] [--page-size N] [--page-token T] [--all] [-o text|json|yaml|name]; get personas also takes --query, --tone, --knowledge-level, --emotional-state and --behavior-modifier")
 		}
 		resourceFormat := *output == "yaml" || *output == "name"
 		if !resourceFormat {
@@ -779,14 +786,28 @@ func buildGet(cmd *cobra.Command) argumentBuilder[platformInvocation] {
 			}
 			return nil, fmt.Errorf("get %s needs a name: %s", positional[0], g.needs)
 		}
+		personaList := g.personaList && name == ""
+		if !personaList {
+			for _, f := range personaFilterNames {
+				if flags.Changed(f) {
+					return nil, fmt.Errorf("get %s does not take --%s: it is for get personas", positional[0], f)
+				}
+			}
+		}
 		var run reader
 		var err error
-		if g.paged != nil {
+		switch {
+		case personaList:
+			if _, err := page.pageSize(); err != nil {
+				return nil, err
+			}
+			run = getPersonaList(&personas, *scope, &page)
+		case g.paged != nil:
 			if _, err := page.pageSize(); err != nil {
 				return nil, err
 			}
 			run, err = g.paged(name, &page)
-		} else {
+		default:
 			for _, f := range []string{"page-size", "page-token", "all"} {
 				if flags.Changed(f) {
 					return nil, fmt.Errorf("get %s does not page: --%s is for get %s", positional[0], f, strings.Join(pagedKinds(), " and get "))

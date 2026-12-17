@@ -59,6 +59,11 @@ export function personasApi(request: APIRequestContext, baseURL: string) {
     async status(accountId: string, id: string) {
       return (await request.get(`/api/v1/accounts/${accountId}/personas/${id}`)).status();
     },
+    /** How many personas of the account have exactly this name. */
+    async countNamed(accountId: string, name: string): Promise<number> {
+      const response = await ok(await request.get(`/api/v1/accounts/${accountId}/personas?pageSize=100&query=${encodeURIComponent(name)}`));
+      return (((await response.json()) as { personas?: ApiPersona[] }).personas ?? []).filter((persona) => persona.name === name).length;
+    },
     async byName(accountId: string, name: string): Promise<ApiPersona> {
       const response = await ok(await request.get(`/api/v1/accounts/${accountId}/personas?pageSize=100&query=${encodeURIComponent(name)}`));
       const found = ((await response.json()) as { personas?: ApiPersona[] }).personas?.find((persona) => persona.name === name);

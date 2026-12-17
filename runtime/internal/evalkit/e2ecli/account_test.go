@@ -366,7 +366,7 @@ func TestTheLookupRefusesBeforeAnythingIsWrittenOrTheTargetIsContacted(t *testin
 		code     int
 		want     string
 	}{
-		"not found":          {persona: "account:hesitant", code: 2, want: `no persona named "hesitant"`},
+		"not found":          {persona: "account:hesitant", code: 2, want: `no persona named "hesitant" in account acct-1: the name must match exactly, case included (robotelos get personas shows the names)`},
 		"substring only":     {personas: []*controlplanev1.Persona{stored("very hesitant", "Polite"), stored("hesitant caller", "Polite")}, persona: "account:hesitant", code: 2, want: `no persona named "hesitant"`},
 		"other case":         {personas: []*controlplanev1.Persona{stored("Hesitant", "Polite")}, persona: "account:hesitant", code: 2, want: `no persona named "hesitant"`},
 		"ambiguous":          {personas: two, persona: "account:hesitant", code: 2, want: "ambiguous"},

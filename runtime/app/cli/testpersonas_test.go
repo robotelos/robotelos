@@ -21,6 +21,7 @@ import (
 	"golang.org/x/oauth2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/internal/cliauth"
@@ -37,9 +38,49 @@ type fakePersonas struct {
 	queries  []string
 	accounts []string
 	failWith error
+	// hook, when set, answers every RPC (personaapply_test.go).
+	hook controlplanev1.PersonasServer
 }
 
-func (f *fakePersonas) ListPersonas(_ context.Context, r *controlplanev1.ListPersonasRequest) (*controlplanev1.ListPersonasResponse, error) {
+func (f *fakePersonas) GetPersona(ctx context.Context, r *controlplanev1.GetPersonaRequest) (*controlplanev1.Persona, error) {
+	if f.hook == nil {
+		return f.UnimplementedPersonasServer.GetPersona(ctx, r)
+	}
+	return f.hook.GetPersona(ctx, r)
+}
+
+func (f *fakePersonas) CreatePersona(ctx context.Context, r *controlplanev1.CreatePersonaRequest) (*controlplanev1.Persona, error) {
+	if f.hook == nil {
+		return f.UnimplementedPersonasServer.CreatePersona(ctx, r)
+	}
+	return f.hook.CreatePersona(ctx, r)
+}
+
+func (f *fakePersonas) UpdatePersona(ctx context.Context, r *controlplanev1.UpdatePersonaRequest) (*controlplanev1.Persona, error) {
+	if f.hook == nil {
+		return f.UnimplementedPersonasServer.UpdatePersona(ctx, r)
+	}
+	return f.hook.UpdatePersona(ctx, r)
+}
+
+func (f *fakePersonas) DuplicatePersona(ctx context.Context, r *controlplanev1.DuplicatePersonaRequest) (*controlplanev1.Persona, error) {
+	if f.hook == nil {
+		return f.UnimplementedPersonasServer.DuplicatePersona(ctx, r)
+	}
+	return f.hook.DuplicatePersona(ctx, r)
+}
+
+func (f *fakePersonas) DeletePersona(ctx context.Context, r *controlplanev1.DeletePersonaRequest) (*emptypb.Empty, error) {
+	if f.hook == nil {
+		return f.UnimplementedPersonasServer.DeletePersona(ctx, r)
+	}
+	return f.hook.DeletePersona(ctx, r)
+}
+
+func (f *fakePersonas) ListPersonas(ctx context.Context, r *controlplanev1.ListPersonasRequest) (*controlplanev1.ListPersonasResponse, error) {
+	if f.hook != nil {
+		return f.hook.ListPersonas(ctx, r)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.queries = append(f.queries, r.GetQuery())

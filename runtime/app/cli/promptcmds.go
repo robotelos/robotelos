@@ -193,8 +193,9 @@ func readProtoJSONFile(path string, into proto.Message) error {
 // removedCommands makes `<noun> create`, `<noun> update` and `<noun> delete` fail with a pointer to apply or delete
 // instead of a complaint about the first flag of the old command. A flag error on the group itself is replaced only when
 // the first word before the flag was one of them; any other unknown flag stays an error. kind is the kind of the file
-// that replaces create and update, deleteKind the KIND of `robotelos delete KIND NAME`.
-func removedCommands(group *cobra.Command, noun, kind, deleteKind string) {
+// that replaces create and update, deleteKind the KIND of `robotelos delete KIND NAME`. With readsGone, `<noun> list` and
+// `<noun> show` are gone too and point to `robotelos get`.
+func removedCommands(group *cobra.Command, noun, kind, deleteKind string, readsGone bool) {
 	removed := func(cmd *cobra.Command, args []string) error {
 		if len(args) == 0 {
 			return nil
@@ -204,6 +205,14 @@ func removedCommands(group *cobra.Command, noun, kind, deleteKind string) {
 			return fmt.Errorf("unknown command %q for %q: %ss are written by file; put the %s in a %s file and run \"robotelos apply -f FILE\"", args[0], cmd.CommandPath(), noun, noun, kind)
 		case "delete":
 			return fmt.Errorf("unknown command %q for %q: delete by name with \"robotelos delete %s NAME\"", args[0], cmd.CommandPath(), deleteKind)
+		case "list":
+			if readsGone {
+				return fmt.Errorf("unknown command %q for %q: list with \"robotelos get %ss\"", args[0], cmd.CommandPath(), deleteKind)
+			}
+		case "show":
+			if readsGone {
+				return fmt.Errorf("unknown command %q for %q: read one by name with \"robotelos get %s NAME\"", args[0], cmd.CommandPath(), deleteKind)
+			}
 		}
 		return nil
 	}
