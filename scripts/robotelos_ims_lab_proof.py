@@ -23,6 +23,8 @@ COUNTER = "robotelos_ims_as_messages_total"
 # The product counts an answer without a direction. It can also be a late repeat of an earlier answer.
 ANSWER = ("forwarded_response", "unknown")
 LATE_ANSWER = ("dropped_via", "unknown")
+# deploy/ims-lab/downstream.cfg adds it. The names of headers() are in lower case.
+DOWNSTREAM_MARKER = "x-robotelos-lab-downstream"
 
 
 def new_run(results, name):
@@ -226,11 +228,15 @@ def received_requests(trace, token, method):
     return [message for message in received(trace, f"{method} ") if is_of_call(message, token)]
 
 
+def vias(message):
+    """Returns the Via entries, the newest first."""
+    return [part.strip() for name, value in headers(message) if name in ("via", "v") for part in value.split(",")]
+
+
 def vias_of(message, host, port):
     """Returns the Via entries of host and port."""
     entry = re.compile(rf"SIP/2\.0/UDP[ \t]+{re.escape(host)}:{port}[ \t]*(?:;.*)?", re.IGNORECASE)
-    return [part.strip() for name, value in headers(message) if name in ("via", "v") for part in value.split(",")
-            if entry.fullmatch(part.strip())]
+    return [via for via in vias(message) if entry.fullmatch(via)]
 
 
 def has_via(message, host, port):
@@ -263,6 +269,49 @@ def check_rings_once(trace, token, host, port, passes):
     if not len(vias) == len(branches) == passes:
         raise RuntimeError(f"the INVITE passed the Application Server {len(vias)} times with {len(branches)} different "
                            f"branches, expected {passes}")
+
+
+def check_chain(trace, token, ours, downstream, through_ours):
+    """The next service got the call once, and before it our server did (through_ours), or our server did not get it at all.
+
+    ours and downstream are host and port. Every INVITE of this call at the phone must show it.
+    """
+    invites = received_requests(trace, token, "INVITE")
+    if not invites:
+        raise RuntimeError("the callee's trace holds no INVITE of this call")
+    for message in invites:
+        markers = sum(name == DOWNSTREAM_MARKER for name, _ in headers(message))
+        own, following = vias_of(message, *ours), vias_of(message, *downstream)
+        if not markers and not following:
+            raise RuntimeError("the next service did not get the call")
+        if not markers == len(following) == 1:
+            raise RuntimeError(f"an INVITE at the callee has {markers} markers and {len(following)} Via entries of the next "
+                               "service, expected one of each")
+        if len(own) != through_ours:
+            raise RuntimeError(f"an INVITE at the callee passed our Application Server {len(own)} times, "
+                               f"expected {int(through_ours)}")
+        hops = vias(message)
+        if own and hops.index(own[0]) < hops.index(following[0]):
+            raise RuntimeError("the next service got the call before our Application Server")
+
+
+def describe_chain(trace, token):
+    """Says which way the INVITE took to the phone, and does not judge it."""
+    invite = received_requests(trace, token, "INVITE")[0]
+    hops = [re.split(r"[ \t]+|;", via)[1] for via in vias(invite)]
+    served = sum(name == "p-served-user" for name, _ in headers(invite))
+    return f"{len(hops)} Via entries, the newest first ({', '.join(hops)}), and {served} P-Served-User headers"
+
+
+def check_fails(problem, check, *arguments):
+    """A control: the check must fail here, and for this reason. Returns its error."""
+    try:
+        check(*arguments)
+    except RuntimeError as error:
+        if problem not in str(error):
+            raise RuntimeError(f"the control failed: the check found another reason than {problem!r}: {error}") from error
+        return error
+    raise RuntimeError(f"the control failed: the check passed, but it must fail with {problem!r}")
 
 
 def check_direct(trace, token, method, host, port):
