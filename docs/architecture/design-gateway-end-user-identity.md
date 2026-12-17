@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 > Status: TARGET | 2026-12-14, accepted by the owner 2026-12-16 | Built: none | Issue robotelos/robotelos#521. Owner decisions of 2026-12-14 and 2026-12-16 are in section 2; on 2026-12-16 the owner accepted recommendations O1 to O8 (section 12). The owner accepted the document as a whole on 2026-12-16. Code read on `main` at b0961394 (after robotelos/robotelos#570). Every file:line was read. Nothing was built or run. Consistent with [ADR 0050](../adr/0050-who-may-give-an-agent-a-task.md) (Proposed), decisions 3 and 7.
 
-Note 2026-12-17: the PROPOSED [design-gateway-token-exchange.md](design-gateway-token-exchange.md) would change how end-user identity tokens are issued and would replace O8; its section 9 lists each change. Until the owner accepts it, the text below stays unchanged and holds.
+Note 2026-12-17: the PROPOSED [design-gateway-token-exchange.md](design-gateway-token-exchange.md) would change how end-user identity tokens are issued and would replace O8 (the owner chose that replacement as its decision 12a, but has not yet accepted that document as a whole); its section 9 lists each change. Until the owner accepts it, the text below stays unchanged and holds.
 
 ## 1. Why
 
