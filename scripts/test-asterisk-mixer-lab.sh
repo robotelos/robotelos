@@ -54,5 +54,11 @@ export ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD="$password"
 curl --silent --show-error --fail --retry 5 --retry-connrefused --retry-max-time 15 \
   --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/asterisk/info" >/dev/null
 export ROBOTELOS_TEST_TELEPHONY_EVIDENCE="${ROBOTELOS_TEST_TELEPHONY_EVIDENCE:-$RUNNER_TEMP/telephony-evidence.json}"
-go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|SIPCallMixer|NativeGatewayInSIPCall)$' -v -count=1
+test_log="$(mktemp)"
+go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|ExternalMediaMixerWithNativeTransport|SIPCallMixer|NativeGatewayInSIPCall)$' -v -count=1 | tee "$test_log"
+# go test also succeeds when a test is skipped or no longer matches the pattern.
+if ! grep -q '^--- PASS: TestExternalMediaMixerWithNativeTransport ' "$test_log"; then
+  echo "TestExternalMediaMixerWithNativeTransport did not run and pass" >&2
+  exit 1
+fi
 go run ./runtime/cmd/robotelos-e2e telephony --require-admission "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE" | tee "${ROBOTELOS_TEST_TELEPHONY_GRADE:-$RUNNER_TEMP/telephony-grade.json}"
