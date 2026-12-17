@@ -96,7 +96,7 @@ There is no hook. xphone answers every 401/407 with `client.DoDigestAuth` and a 
 
 ## Comparison with voice/phonelab
 
-`voice/phonelab` drives two phones over sipgo directly (`sip.go`, `phone.go`) behind the `Telephone` interface of `lab.go`; it has the room, the assistant, recordings and the e2e runner. xphone would add decoded PCM, pacing, a jitter buffer, DTMF and call states, but it duplicates the SIP layer we already own on the same sipgo, and its defects above (CANCEL on the callee side, Contact without port, DTMF offer) need workarounds.
+`voice/phonelab` drives two phones with SIP written by hand on `net.UDPConn`, without sipgo (`sip.go`, `phone.go`), and media over pion/rtp and `voice/rtp`, behind the `Telephone` interface of `lab.go`; it has the room, the assistant, recordings and the e2e runner. xphone would add decoded PCM, pacing, a jitter buffer, DTMF and call states, but it duplicates the SIP layer we already own (ours hand-written, xphone's on sipgo), and its defects above (CANCEL on the callee side, Contact without port, DTMF offer) need workarounds.
 
 ## Integration proposal (text only, nothing built)
 
@@ -114,4 +114,4 @@ If the owner accepts the license and the defects are fixed upstream: one test-on
 
 ## Recommendation
 
-**Reject for IMS** (no AKA hook, no fixed port, no REGISTER headers). **For ordinary SIP: do not adopt now.** The run shows working registration, calls, PCMU, two-way audio, DTMF (with a workaround), busy, BYE from both sides, concurrency and clean teardown against Asterisk, but the callee side of CANCEL and timeout fails (an xphone defect; the wire and sipgo were correct) and the license check fails on g722. "Adopt for ordinary SIP only" becomes possible only after the owner's explicit license decision and the CANCEL fix in xphone. Until then the existing sipgo-based phonelab and SIPp stay.
+**Reject for IMS** (no AKA hook, no fixed port, no REGISTER headers). **For ordinary SIP: do not adopt now.** The run shows working registration, calls, PCMU, two-way audio, DTMF (with a workaround), busy, BYE from both sides, concurrency and clean teardown against Asterisk, but the callee side of CANCEL and timeout fails (an xphone defect; the wire and sipgo were correct) and the license check fails on g722. "Adopt for ordinary SIP only" becomes possible only after the owner's explicit license decision and the CANCEL fix in xphone. Until then the existing phonelab (hand-written SIP, no sipgo) and SIPp stay.
