@@ -33,8 +33,8 @@ func TestA503WithoutEvidenceIsAProblem(t *testing.T) {
 	}
 	for name, caller := range map[string][]message{
 		"nothing": nil, "only ringing": answered("180"), "answer to the CANCEL": got("SIP/2.0 200 OK", "CSeq: 1 CANCEL"),
-		"another call": readTrace(traced("received", sip("other", "SIP/2.0 500 Text", cseqInvite))),
-		"sent":         readTrace(traced("sent", sip(testToken, "SIP/2.0 500 Text", cseqInvite))),
+		"another call": mustRead(traced("received", sip("other", "SIP/2.0 500 Text", cseqInvite))),
+		"sent":         mustRead(traced("sent", sip(testToken, "SIP/2.0 500 Text", cseqInvite))),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := call{token: testToken, caller: caller, callee: got(invite, ourVia)}.after503()
@@ -52,7 +52,7 @@ func second(after float64) time.Time {
 }
 
 func at(after float64, direction, firstLine string) []message {
-	return readTrace(tracedAt(second(after).Format("2006-01-02T15:04:05.000000"), direction, sip(testToken, firstLine, cseqInvite)))
+	return mustRead(tracedAt(second(after).Format("2006-01-02T15:04:05.000000"), direction, sip(testToken, firstLine, cseqInvite)))
 }
 
 // restartedCall is a call that rings after 0.2 seconds and is answered after 8. The server was killed and ready again after 2.

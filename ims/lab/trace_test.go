@@ -6,6 +6,7 @@ package lab
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,35 +42,54 @@ func tracedAt(time, direction, text string) string {
 		strings.Repeat("-", 47), time, direction, len(text), text)
 }
 
+// mustRead is for the traces that these tests write themselves.
+func mustRead(trace string) []message {
+	messages, err := readTrace(trace)
+	if err != nil {
+		panic(err)
+	}
+	return messages
+}
+
 // got and sent return a trace with one message of the test call.
 func got(firstLine string, more ...string) []message {
-	return readTrace(traced("received", sip(testToken, firstLine, more...)))
+	return mustRead(traced("received", sip(testToken, firstLine, more...)))
 }
 
 func sent(firstLine string) []message {
-	return readTrace(traced("sent", sip(testToken, firstLine)))
+	return mustRead(traced("sent", sip(testToken, firstLine)))
 }
 
 // gotFromOtherCall returns a trace with a message whose Call-ID starts with another token.
 func gotFromOtherCall(token, firstLine string) []message {
-	return readTrace(traced("received", sip(token, firstLine)))
+	return mustRead(traced("received", sip(token, firstLine)))
 }
 
 func TestTheTraceIsReadInItsOrder(t *testing.T) {
 	trace := traced("received", sip(testToken, invite)) + traced("sent", sip(testToken, busyHere)) +
 		strings.ReplaceAll(traced("received", "ACK sip:callee@lab SIP/2.0\n\n"), "\n", "\r\n")
 	var order []string
-	for _, m := range readTrace(trace) {
+	for _, m := range mustRead(trace) {
 		order = append(order, fmt.Sprint(m.name(), " ", m.received))
 	}
 	if want := []string{"INVITE true", "486 false", "ACK true"}; !slices.Equal(order, want) {
 		t.Errorf("messages = %q, want %q", order, want)
 	}
-	if at := readTrace(trace)[0].at; !at.Equal(time.Date(2026, 12, 16, 15, 0, 0, 0, time.Local)) {
+	if at := mustRead(trace)[0].at; !at.Equal(time.Date(2026, 12, 16, 15, 0, 0, 0, time.Local)) {
 		t.Errorf("the time is %v", at)
 	}
-	if len(readTrace("")) != 0 {
+	if len(mustRead("")) != 0 {
 		t.Error("an empty trace has messages")
+	}
+}
+
+func TestATimeThatCannotBeReadIsNamed(t *testing.T) {
+	for _, unreadable := range []string{"2026-12-16 15:00:00.000000", "yesterday", ""} {
+		trace := traced("received", sip(testToken, invite)) + tracedAt(unreadable, "sent", sip(testToken, busyHere))
+		messages, err := readTrace(trace)
+		if err == nil || !strings.Contains(err.Error(), strconv.Quote(unreadable)) || messages != nil {
+			t.Errorf("messages = %v, error = %v, want one that names %q", messages, err, unreadable)
+		}
 	}
 }
 

@@ -33,12 +33,14 @@ func stayedPaused(before, after processState) error {
 	return nil
 }
 
-// waitUntil looks for the condition until the limit. what says what did not happen.
-func waitUntil(what string, limit time.Duration, condition func() bool) error {
-	for start := time.Now(); !condition(); time.Sleep(50 * time.Millisecond) {
+// waitUntil looks for the condition until the limit. what says what did not happen. An error of the condition ends it.
+func waitUntil(what string, limit time.Duration, condition func() (bool, error)) error {
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		if fulfilled, err := condition(); fulfilled || err != nil {
+			return err
+		}
 		if time.Since(start) >= limit {
 			return problem(proofMissing, "%s within %v", what, limit)
 		}
 	}
-	return nil
 }

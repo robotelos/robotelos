@@ -20,8 +20,8 @@ func placeFailingServerCalls(g *runningGroup) {
 	g.run("call-as-paused-originating", byCaller.paused)
 	g.run("call-as-paused-terminating", toCallee.paused)
 
-	if g.everyCasePassed() {
-		g.control(ruleEndsCall, func() error { return callEndsByRule(g.caseRun("control-rule-ends-call")) })
+	if g.everyCaseRan() {
+		g.control(ruleEndsCall, func() (string, error) { return callEndsByRule(g.caseRun("control-rule-ends-call")) })
 	}
 }
 
@@ -67,7 +67,7 @@ func (f failingServerCall) paused(c caseRun) error {
 
 // callEndsByRule is a call to a subscriber whose rule ends the call when our server fails. The phone stays silent, so it shows
 // that the checks above notice a phone that was not reached.
-func callEndsByRule(c caseRun) error {
+func callEndsByRule(c caseRun) (string, error) {
 	placed, failure := c.dialWithCapture("bypass", "ending", busy)
-	return firstProblem(placed.endedByRule(failure), placed.coreAsked(live.scscfIP, live.runnerIP))
+	return placed.String(), firstProblem(placed.endedByRule(failure), placed.coreAsked(live.scscfIP, live.runnerIP))
 }

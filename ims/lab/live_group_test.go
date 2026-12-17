@@ -73,16 +73,18 @@ func firstProblem(checks ...error) error {
 	return nil
 }
 
-// control runs a check that can take back the passes of the cases before it.
-func (g *runningGroup) control(name string, check func() error) {
+// control runs a check that can take back the passes of the cases before it. The check returns an error, and what it looked at.
+func (g *runningGroup) control(name string, check func() (string, error)) {
 	g.t.Helper()
-	failure := check()
+	evidence, failure := check()
 	if err := live.results.controlEnded(name, failure); err != nil {
 		g.t.Error(err)
 	}
 	if failure != nil {
 		g.t.Errorf("the control %q failed: %v", name, failure)
+		return
 	}
+	g.t.Logf("the control %q passed: %s", name, evidence)
 }
 
 // caseRun is for a control that places a call. id is the name of its files.
@@ -90,8 +92,8 @@ func (g *runningGroup) caseRun(id string) caseRun {
 	return caseRun{ctx: g.t.Context(), id: id, log: g.t.Logf}
 }
 
-// everyCasePassed is asked before a control that needs the calls of the group, or that places one of its own.
-func (g *runningGroup) everyCasePassed() bool { return live.results.everyCasePassed() }
+// everyCaseRan is asked before a control that needs the calls of the group, or that places one of its own.
+func (g *runningGroup) everyCaseRan() bool { return live.results.everyCaseRan() }
 
 // withServer runs the Application Server during body. That it ends without an error is a control of the group.
 func (g *runningGroup) withServer(body func()) {
@@ -102,5 +104,5 @@ func (g *runningGroup) withServer(body func()) {
 	}
 	defer server.kill()
 	body()
-	g.control(serverStops, server.stop)
+	g.control(serverStops, func() (string, error) { return "exit status 0 after SIGTERM", server.stop() })
 }

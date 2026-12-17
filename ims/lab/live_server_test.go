@@ -99,7 +99,7 @@ func (s *server) pause() (processState, error) {
 	if err := s.cmd.Process.Signal(syscall.SIGSTOP); err != nil {
 		return processState{}, problem(serverFailed, "pause the Application Server: %v", err)
 	}
-	err := waitUntil("the Application Server was not paused", 5*time.Second, func() bool { return s.state().state == pausedState })
+	err := waitUntil("the Application Server was not paused", 5*time.Second, func() (bool, error) { return s.state().state == pausedState, nil })
 	return s.state(), err
 }
 

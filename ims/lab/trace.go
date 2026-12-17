@@ -4,6 +4,7 @@
 package lab
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,8 +29,8 @@ var (
 	foldedLine = regexp.MustCompile(`\r?\n[ \t]+`)
 )
 
-// readTrace reads the message trace of SIPp.
-func readTrace(trace string) []message {
+// readTrace reads the message trace of SIPp. A time that it cannot read is an error: without it nobody can say what came first.
+func readTrace(trace string) ([]message, error) {
 	heads := traceHead.FindAllStringSubmatchIndex(trace, -1)
 	messages := make([]message, 0, len(heads))
 	for i, head := range heads {
@@ -37,10 +38,13 @@ func readTrace(trace string) []message {
 		if i+1 < len(heads) {
 			end = heads[i+1][0]
 		}
-		at, _ := time.ParseInLocation("2006-01-02T15:04:05", trace[head[2]:head[3]], time.Local) // a wrong time stays zero
+		at, err := time.ParseInLocation("2006-01-02T15:04:05", trace[head[2]:head[3]], time.Local)
+		if err != nil {
+			return nil, fmt.Errorf("read the trace of SIPp: %w", err)
+		}
 		messages = append(messages, message{received: trace[head[4]:head[5]] == "received", at: at, text: trace[head[1]:end]})
 	}
-	return messages
+	return messages, nil
 }
 
 // name is the method of a request and the status of an answer, for example INVITE or 486.

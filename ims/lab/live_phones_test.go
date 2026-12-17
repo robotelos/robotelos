@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/netip"
 	"os"
@@ -64,10 +65,13 @@ func (l *liveLab) startPhone(ctx context.Context, name, scenarioFile string, por
 	return &phone{started, trace}, nil
 }
 
-func (p *phone) messages() []message {
+func (p *phone) messages() ([]message, error) {
 	trace, err := os.ReadFile(p.trace)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil // SIPp writes the file with its first message
+	}
 	if err != nil {
-		return nil // SIPp writes the file with its first message
+		return nil, fmt.Errorf("open the trace of SIPp: %w", err)
 	}
 	return readTrace(string(trace))
 }
@@ -97,7 +101,15 @@ func (l *liveLab) placeCall(ctx context.Context, name string, from, to subscribe
 		return call{}, err
 	}
 	defer running.kill()
-	return running.end()
+	failure := running.end()
+	placed, err := running.soFar()
+	if err != nil {
+		return placed, errors.Join(err, failure)
+	}
+	if failure != nil {
+		return placed, placed.notCompleted(failure)
+	}
+	return placed, nil
 }
 
 // runningCall is a call whose phones still play their scenarios.
@@ -122,20 +134,18 @@ func (l *liveLab) startCall(ctx context.Context, name string, from, to subscribe
 }
 
 // soFar is what the phones have written until now.
-func (r *runningCall) soFar() call {
-	return call{token: r.token, caller: r.caller.messages(), callee: r.callee.messages()}
+func (r *runningCall) soFar() (call, error) {
+	caller, callerErr := r.caller.messages()
+	callee, calleeErr := r.callee.messages()
+	return call{token: r.token, caller: caller, callee: callee}, errors.Join(callerErr, calleeErr)
 }
 
-// end waits until both phones have played their scenarios.
-func (r *runningCall) end() (call, error) {
+// end waits until both phones have played their scenarios. Afterwards their traces are complete.
+func (r *runningCall) end() error {
 	failure := bothEnd(r.caller, r.callee)
 	r.caller.endNow()
 	r.callee.endNow()
-	placed := r.soFar()
-	if failure != nil {
-		return placed, placed.notCompleted(failure)
-	}
-	return placed, nil
+	return failure
 }
 
 func (r *runningCall) kill() {

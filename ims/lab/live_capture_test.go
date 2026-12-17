@@ -80,7 +80,8 @@ func (c *capture) stop(file string) ([]datagram, error) {
 	return c.found, c.failure
 }
 
-// dialWithCapture places a call while nobody answers on the address of our server. The counters cannot be read then.
+// dialWithCapture places a call while nobody answers on the address of our server. The counters cannot be read then. The error
+// is that of the call. An error of the capture is in the call, and coreAsked returns it.
 func (c caseRun) dialWithCapture(caller, callee string, phones scenario) (call, error) {
 	// The capture starts before the call. The core asks only once, and that packet would be lost.
 	asked, err := startCapture(serverPort)
@@ -88,6 +89,6 @@ func (c caseRun) dialWithCapture(caller, callee string, phones scenario) (call, 
 		return call{}, err
 	}
 	placed, failure := live.placeCall(c.ctx, c.id, live.subscribers[caller], live.subscribers[callee], phones)
-	placed.captured, err = asked.stop(live.file(c.id + "-capture.txt"))
-	return placed, errors.Join(failure, err)
+	placed.captured, placed.captureFailure = asked.stop(live.file(c.id + "-capture.txt"))
+	return placed, failure
 }

@@ -5,7 +5,10 @@
 
 package lab
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // An operator can send one call to several services. Our server must hand the call back to the core, so that the next service
 // gets it too.
@@ -28,7 +31,7 @@ func placeNextServiceCalls(g *runningGroup) {
 			return firstProblem(placed.passedServer(0), placed.rangOnce(), placed.serverWasNotAsked(), placed.nextServiceGotCall(false))
 		})
 	})
-	if g.everyCasePassed() {
+	if g.everyCaseRan() {
 		g.control(nextServiceCheckFails, checkFailsForOtherCalls)
 	}
 }
@@ -43,15 +46,17 @@ func (c caseRun) passesBothServices(caller, callee, side string) error {
 }
 
 // checkFailsForOtherCalls uses the check for calls that went another way. It must notice that. No new call is needed.
-func checkFailsForOtherCalls() error {
+func checkFailsForOtherCalls() (string, error) {
 	byCaller, toCallee := live.calls["call-busy-originating"], live.calls["call-busy-terminating"]
+	both := live.calls["call-next-service-originating"]
 	if byCaller.token == "" || toCallee.token == "" {
-		return errors.New("it needs the calls of the group busy, so run that group too")
+		return "", errors.New("it needs the calls of the group busy, so run that group too")
 	}
 	const notReached = "the next service did not get the call"
-	return firstProblem(
+	evidence := fmt.Sprintf("the check failed for the calls with the Call-IDs %s-1, %s-1 and %s-1", byCaller.token, toCallee.token, both.token)
+	return evidence, firstProblem(
 		mustFail(byCaller.nextServiceGotCall(true), notReached),
 		mustFail(toCallee.nextServiceGotCall(true), notReached),
-		mustFail(live.calls["call-next-service-originating"].nextServiceGotCall(false), "passed our server 1 times, expected 0"),
+		mustFail(both.nextServiceGotCall(false), "passed our server 1 times, expected 0"),
 	)
 }

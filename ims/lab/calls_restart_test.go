@@ -27,8 +27,12 @@ func placeRestartCall(g *runningGroup) {
 		}
 		defer running.kill()
 		// The caller must have the 180 too. Then the first process has done its part, and no answer is on its way.
-		if err := waitUntil("the phone did not ring", 10*time.Second, func() bool { return running.soFar().ringing() }); err != nil {
-			return fmt.Errorf("%v: %w", running.soFar(), err)
+		err = waitUntil("the phone did not ring", 10*time.Second, func() (bool, error) {
+			placed, err := running.soFar()
+			return placed.ringing(), err
+		})
+		if err != nil {
+			return fmt.Errorf("the call with the Call-ID %s-1: %w", running.token, err)
 		}
 		second, seen, err := first.restart(c.ctx)
 		if err != nil {
@@ -37,7 +41,11 @@ func placeRestartCall(g *runningGroup) {
 		defer second.kill()
 
 		// The phone answers 8 seconds after its 180. A call that fails then is no error here, because nobody judges it.
-		placed, phonesFailed := running.end()
+		phonesFailed := running.end()
+		placed, err := running.soFar()
+		if err != nil {
+			return errors.Join(err, phonesFailed)
+		}
 		if seen.second, err = settledCounters(c.ctx, readCounters); err != nil {
 			return err
 		}

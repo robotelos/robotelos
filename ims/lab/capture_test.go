@@ -60,6 +60,12 @@ func TestAnInviteFromTheCoreShowsThatItAsked(t *testing.T) {
 	wantProblem(t, cut.coreAsked(coreIP, serverIP), proofMissing, "first fragment")
 }
 
+func TestABrokenCaptureShowsNothing(t *testing.T) {
+	c := callWithPackets(udpPacket(sip(testToken, invite)))
+	c.captureFailure = problem(proofMissing, "the capture failed")
+	wantProblem(t, c.coreAsked(coreIP, serverIP), proofMissing, "the capture failed")
+}
+
 func TestOtherPacketsDoNotShowThatTheCoreAsked(t *testing.T) {
 	packet := udpPacket(sip(testToken, invite))
 	for name, other := range map[string][]byte{

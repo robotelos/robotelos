@@ -132,8 +132,8 @@ func (r *results) end() (bool, error) {
 	)
 }
 
-// everyCasePassed says whether the cases of the group are done. Only then a control can take something back.
-func (r *results) everyCasePassed() bool {
+// everyCaseRan says whether every case of the group ended without an error. A control can have failed all the same.
+func (r *results) everyCaseRan() bool {
 	return !slices.ContainsFunc(r.group.cases, func(id string) bool { return !slices.Contains(r.done, id) })
 }
 

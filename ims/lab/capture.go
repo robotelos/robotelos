@@ -47,8 +47,12 @@ func readDatagram(packet []byte, port string) (datagram, bool) {
 	}, true
 }
 
-// coreAsked checks that the core sent the INVITE of this call to the address of our server.
+// coreAsked checks that the core sent the INVITE of this call to the address of our server. A capture that broke is no proof,
+// also when it still saw that INVITE.
 func (c call) coreAsked(core, server string) error {
+	if c.captureFailure != nil {
+		return c.captureFailure
+	}
 	var invites []datagram
 	for _, d := range c.captured {
 		if d.from.String() == core && d.to.String() == server && d.message.name() == "INVITE" {

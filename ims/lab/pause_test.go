@@ -4,6 +4,7 @@
 package lab
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"testing/synctest"
@@ -37,16 +38,21 @@ func TestThePausedServerMustStayPaused(t *testing.T) {
 func TestWaitingEndsWithTheConditionOrTheLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
-		if err := waitUntil("it did not come", 5*time.Second, func() bool { return time.Since(start) >= 2*time.Second }); err != nil {
+		if err := waitUntil("it did not come", 5*time.Second, func() (bool, error) { return time.Since(start) >= 2*time.Second, nil }); err != nil {
 			t.Error(err)
 		}
 		if waited := time.Since(start); waited > 2200*time.Millisecond {
 			t.Errorf("it took %v", waited)
 		}
 		start = time.Now()
-		wantProblem(t, waitUntil("it did not come", 5*time.Second, func() bool { return false }), proofMissing, "it did not come within 5s")
+		wantProblem(t, waitUntil("it did not come", 5*time.Second, func() (bool, error) { return false, nil }), proofMissing, "it did not come within 5s")
 		if waited := time.Since(start); waited > 5200*time.Millisecond {
 			t.Errorf("it gave up after %v", waited)
+		}
+		start = time.Now()
+		broken := errors.New("it cannot be read")
+		if err := waitUntil("it did not come", 5*time.Second, func() (bool, error) { return false, broken }); !errors.Is(err, broken) || time.Since(start) > 0 {
+			t.Errorf("error = %v after %v, want at once %v", err, time.Since(start), broken)
 		}
 	})
 }

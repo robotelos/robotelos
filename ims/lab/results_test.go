@@ -182,14 +182,14 @@ func TestAControlThatNeedsTheCallsWaitsForAllOfThem(t *testing.T) {
 	r := newResults(t)
 	noError(t, r.begin(nextServiceCalls))
 	for _, id := range nextServiceCalls.cases {
-		if r.everyCasePassed() {
-			t.Errorf("every case passed, but %s did not run yet", id)
+		if r.everyCaseRan() {
+			t.Errorf("every case ran, but %s did not run yet", id)
 		}
 		noError(t, r.caseEnded(id, nil))
 	}
 	noError(t, r.controlEnded(serverStops, nil))
-	if !r.everyCasePassed() {
-		t.Error("not every case passed")
+	if !r.everyCaseRan() {
+		t.Error("not every case ran")
 	}
 }
 

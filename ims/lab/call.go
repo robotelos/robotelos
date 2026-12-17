@@ -32,6 +32,7 @@ type call struct {
 	caller, callee []message // the traces of the two phones
 	before, after  counters  // of the server
 	captured       []datagram
+	captureFailure error // the capture broke, so it can miss packets
 }
 
 // viaOf finds the Via entries of a server.
