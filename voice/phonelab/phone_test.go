@@ -5,11 +5,12 @@ package phonelab
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,48 +21,26 @@ import (
 	"github.com/robotelos/robotelos/voice/rtp"
 )
 
-// sipPeer is the proxy and the far end in one: it answers on one socket and has the audio on another.
-type sipPeer struct {
+// farEnd is the proxy and the far end in one, seen only from outside the phone: it answers an INVITE with refuse or 200 OK, every
+// BYE with 200 OK, and has the audio on a second socket. The SIP and RTP details of the phone are tested in voice/softphone; this
+// fake checks only what the lab adds on top.
+type farEnd struct {
 	t          *testing.T
 	sip, media *net.UDPConn
+	refuse     string        // a final answer instead of 200 OK, for example "486 Busy Here"
+	hold       chan struct{} // when set, an INVITE is answered only once it is closed
 
 	mu       sync.Mutex
-	behavior behavior
-	from     netip.AddrPort
-	requests []message
+	phone    netip.AddrPort // where the SIP of the phone comes from
+	callID   string
+	requests []string // the methods the phone sent, and "SIP/2.0" for its answers
 }
 
-// behavior is how the far end answers.
-type behavior struct {
-	inviteStatus string // the final answer to the INVITE; empty: none
-	lateAnswer   bool   // answers the INVITE only after a CANCEL
-	byeLost      int    // so many BYE get no answer
-	events       string // the payload type of telephone-event in the answer; empty: none
-}
-
-// The route set and the Contact of an answer that the lab core gave on 2026-12-17.
-const farEnd = "sip:172.22.0.18:5094;transport=TCP"
-
-var recorded = []string{
-	"<sip:mt@172.22.0.21;lr;ftag=1;rm=7;did=55b.52e2>",
-	"<sip:mt@172.22.0.20:6060;lr;ftag=1;did=55b.0bf>",
-	"<sip:mo@172.22.0.20:6060;lr;ftag=1;did=55b.faf>",
-	"<sip:mo@172.22.0.20:6060;lr;ftag=1;did=55b.eaf>",
-	"<sip:mo@172.22.0.21;lr;ftag=1;rm=8;did=55b.42e2>",
-}
-
-func newSIPPeer(t *testing.T) *sipPeer {
+func newFarEnd(t *testing.T, refuse string) *farEnd {
 	t.Helper()
-	p := &sipPeer{t: t, sip: loopback(t), media: loopback(t), behavior: behavior{inviteStatus: "200 OK"}}
-	go p.serve()
-	return p
-}
-
-// behave changes how the far end answers from the next request on.
-func (p *sipPeer) behave(b behavior) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.behavior = b
+	f := &farEnd{t: t, sip: loopback(t), media: loopback(t), refuse: refuse}
+	go f.serve()
+	return f
 }
 
 func loopback(t *testing.T) *net.UDPConn {
@@ -74,99 +53,131 @@ func loopback(t *testing.T) *net.UDPConn {
 	return conn
 }
 
-func (p *sipPeer) serve() {
+func (f *farEnd) serve() {
 	buf := make([]byte, 64<<10)
 	for {
-		n, from, err := p.sip.ReadFromUDPAddrPort(buf)
-		if err != nil {
+		n, from, err := f.sip.ReadFromUDPAddrPort(buf)
+		if errors.Is(err, net.ErrClosed) {
 			return
 		}
-		m, ok := parseMessage(buf[:n])
-		if !ok {
-			p.t.Errorf("not a SIP message: %q", buf[:n])
+		if err != nil {
+			continue // Windows reports an unreachable port as a read error
+		}
+		head, _, _ := strings.Cut(string(buf[:n]), "\r\n\r\n")
+		lines := strings.Split(head, "\r\n")
+		header := func(name string) string {
+			for _, line := range lines[1:] {
+				if k, v, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(k), name) {
+					return strings.TrimSpace(v)
+				}
+			}
+			return ""
+		}
+		method, _, _ := strings.Cut(lines[0], " ")
+		f.mu.Lock()
+		f.phone, f.requests = from, append(f.requests, method)
+		if method == "INVITE" {
+			f.callID = header("Call-ID")
+		}
+		f.mu.Unlock()
+		var reply strings.Builder
+		status, body := "200 OK", ""
+		switch method {
+		case "INVITE":
+			if f.hold != nil {
+				<-f.hold
+			}
+			if f.refuse != "" {
+				status = f.refuse
+			} else {
+				body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=far\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP 0 101\r\n"+
+					"a=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\n", f.media.LocalAddr().(*net.UDPAddr).Port)
+			}
+		case "BYE":
+		default:
 			continue
 		}
-		p.mu.Lock()
-		p.from = from
-		now := p.behavior
-		p.requests = append(p.requests, m)
-		byes := 0
-		for _, r := range p.requests {
-			if r.method == "BYE" {
-				byes++
-			}
+		fmt.Fprintf(&reply, "SIP/2.0 %s\r\nVia: %s\r\nFrom: %s\r\nTo: %s;tag=far\r\nCall-ID: %s\r\nCSeq: %s\r\n", status,
+			header("Via"), header("From"), header("To"), header("Call-ID"), header("CSeq"))
+		if body != "" {
+			fmt.Fprintf(&reply, "Contact: <sip:far@%s>\r\nContent-Type: application/sdp\r\n", f.sip.LocalAddr())
 		}
-		p.mu.Unlock()
-		switch m.method {
-		case "INVITE":
-			p.answer(m, "100 Trying")
-			p.answer(m, "180 Ringing")
-			if !now.lateAnswer && now.inviteStatus != "" {
-				p.answer(m, now.inviteStatus)
-			}
-		case "CANCEL":
-			p.answer(m, "200 OK")
-			p.answer(p.received("INVITE")[0], now.inviteStatus)
-		case "BYE":
-			if byes > now.byeLost {
-				p.answer(m, "200 OK")
-			}
-		}
+		fmt.Fprintf(&reply, "Content-Length: %d\r\n\r\n%s", len(body), body)
+		_, _ = f.sip.WriteToUDPAddrPort([]byte(reply.String()), from)
 	}
 }
 
-func (p *sipPeer) answer(m message, status string) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "SIP/2.0 %s\r\nVia: %s\r\nFrom: %s\r\nCall-ID: %s\r\nCSeq: %s\r\n", status, m.get("Via"), m.get("From"), m.get("Call-ID"), m.get("CSeq"))
-	to := m.get("To")
-	if !strings.Contains(to, "tag=") && !strings.HasPrefix(status, "100") {
-		to += ";tag=far"
-	}
-	fmt.Fprintf(&b, "To: %s\r\n", to)
-	body := ""
-	if m.method == "INVITE" && strings.HasPrefix(status, "200") {
-		port := p.media.LocalAddr().(*net.UDPAddr).Port
-		p.mu.Lock()
-		events := p.behavior.events
-		p.mu.Unlock()
-		formats, eventLines := "0", ""
-		if events != "" {
-			formats += " " + events
-			eventLines = fmt.Sprintf("a=rtpmap:%s telephone-event/8000\r\na=fmtp:%s 0-16\r\n", events, events)
-		}
-		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\na=rtpmap:0 PCMU/8000\r\n%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, eventLines)
-		for _, route := range recorded {
-			fmt.Fprintf(&b, "Record-Route: %s\r\n", route)
-		}
-		fmt.Fprintf(&b, "Contact: <%s>\r\nContent-Type: application/sdp\r\n", farEnd)
-	}
-	fmt.Fprintf(&b, "Content-Length: %d\r\n\r\n%s", len(body), body)
-	p.send(b.String())
-}
-
-func (p *sipPeer) send(text string) {
-	p.mu.Lock()
-	to := p.from
-	p.mu.Unlock()
-	_, _ = p.sip.WriteToUDPAddrPort([]byte(text), to)
-}
-
-func (p *sipPeer) received(method string) []message {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	var out []message
-	for _, m := range p.requests {
-		if m.method == method {
-			out = append(out, m)
+func (f *farEnd) count(method string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, m := range f.requests {
+		if m == method {
+			n++
 		}
 	}
-	return out
+	return n
 }
 
-func (p *sipPeer) await(method string, n int) []message {
-	p.t.Helper()
-	eventually(p.t, fmt.Sprintf("%d %s", n, method), func() bool { return len(p.received(method)) >= n })
-	return p.received(method)
+// inviteCallID is the Call-ID of the last INVITE.
+func (f *farEnd) inviteCallID() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.callID
+}
+
+// hangUp sends the BYE of the far end and waits for the answer of the phone.
+func (f *farEnd) hangUp() {
+	f.t.Helper()
+	f.mu.Lock()
+	to, callID := f.phone, f.callID
+	f.mu.Unlock()
+	bye := fmt.Sprintf("BYE sip:lab@%s SIP/2.0\r\nVia: SIP/2.0/UDP %s;branch=z9hG4bKfar\r\nFrom: <sip:room@x>;tag=far\r\nTo: <sip:alice@x>;tag=me\r\n"+
+		"Call-ID: %s\r\nCSeq: 9 BYE\r\nContent-Length: 0\r\n\r\n", to, f.sip.LocalAddr(), callID)
+	if _, err := f.sip.WriteToUDPAddrPort([]byte(bye), to); err != nil {
+		f.t.Fatal(err)
+	}
+	eventually(f.t, "the answer to the BYE", func() bool { return f.count("SIP/2.0") >= 1 })
+}
+
+// next reads the next audio packet of the phone and returns its middle sample and where it came from.
+func (f *farEnd) next() (sample int16, from netip.AddrPort) {
+	f.t.Helper()
+	_ = f.media.SetReadDeadline(time.Now().Add(3 * time.Second))
+	buf := make([]byte, 2048)
+	n, from, err := f.media.ReadFromUDPAddrPort(buf)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var pkt packet.Packet
+	if err := pkt.Unmarshal(buf[:n]); err != nil {
+		f.t.Fatal(err)
+	}
+	if len(pkt.Payload) > 80 {
+		sample = rtp.DecodePCMU(pkt.Payload[80])
+	}
+	return sample, from
+}
+
+// sendAudio sends packets to the phone: a frame of 4000 and the key 7.
+func (f *farEnd) sendAudio(to netip.AddrPort) {
+	f.t.Helper()
+	payload := make([]byte, 160)
+	for i := range payload {
+		payload[i] = rtp.EncodePCMU(4000)
+	}
+	for _, pkt := range []*packet.Packet{
+		{Version: 2, PayloadType: 0, SequenceNumber: 1, Timestamp: 160, SSRC: 7, Payload: payload},
+		{Version: 2, PayloadType: 101, SequenceNumber: 2, Timestamp: 320, SSRC: 7, Payload: []byte{7, 0x8a, 1, 0xe0}},
+	} {
+		data, err := pkt.Marshal()
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		if _, err := f.media.WriteToUDPAddrPort(data, to); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {
@@ -179,196 +190,50 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("never happened: %s", what)
 }
 
-type frames struct {
-	mu  sync.Mutex
-	at  []time.Time
-	pcm [][]int16
+// events counts what the phone handed to its PhoneConfig.
+type events struct {
+	mu                sync.Mutex
+	sent, heard       int
+	pressed           []string
+	firstHeardSamples int
 }
 
-func (f *frames) add(at time.Time, pcm []int16) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.at, f.pcm = append(f.at, at), append(f.pcm, pcm)
+func (e *events) config(f *farEnd) PhoneConfig {
+	return PhoneConfig{
+		Proxy: f.sip.LocalAddr().(*net.UDPAddr).AddrPort(), Room: "sip:room@ims.example",
+		Line: Line{Identity: "sip:alice@ims.example", Address: netip.MustParseAddrPort("127.0.0.1:0"), Route: "<sip:orig@172.22.0.20:6060;lr>"},
+		Log:  slog.New(slog.DiscardHandler),
+		Sent: func(time.Time, []int16) { e.mu.Lock(); e.sent++; e.mu.Unlock() },
+		Heard: func(_ time.Time, pcm []int16) {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			e.heard++
+			if e.heard == 1 {
+				e.firstHeardSamples = len(pcm)
+			}
+		},
+		Pressed: func(_ time.Time, digit string) { e.mu.Lock(); e.pressed = append(e.pressed, digit); e.mu.Unlock() },
+	}
 }
 
-func (f *frames) all() [][]int16 {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([][]int16(nil), f.pcm...)
+func (e *events) counts() (sent, heard int, pressed []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.sent, e.heard, slices.Clone(e.pressed)
 }
 
-func testPhone(t *testing.T, p *sipPeer) (phone *Phone, heard *frames) {
-	t.Helper()
-	heard = &frames{}
-	phone = NewPhone(PhoneConfig{
-		Proxy: p.sip.LocalAddr().(*net.UDPAddr).AddrPort(), Room: "sip:room@ims.example",
-		Line: Line{Identity: "sip:alice@ims.example", Address: netip.MustParseAddrPort("127.0.0.1:0"), Route: "<sip:orig@172.22.0.20:6060;lr>,<sip:second@x;lr>"},
-		Log:  slog.New(slog.DiscardHandler), Heard: heard.add,
-	})
-	phone.repeat, phone.byeLimit, phone.inviteLimit = 20*time.Millisecond, 400*time.Millisecond, time.Second
+func TestAPhoneSpeaksAtEightKilohertzHearsAndHangsUp(t *testing.T) {
+	f := newFarEnd(t, "")
+	var ev events
+	phone := NewPhone(ev.config(f))
 	t.Cleanup(func() { _ = phone.Hangup(context.Background()) })
-	return phone, heard
-}
-
-func TestAPhoneCallsThroughTheProxyAndKeepsTheRouteOfTheAnswer(t *testing.T) {
-	p := newSIPPeer(t)
-	phone, _ := testPhone(t, p)
 	if err := phone.Dial(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	invite := p.await("INVITE", 1)[0]
-	if invite.uri != "sip:room@ims.example" || invite.get("Route") != "<sip:orig@172.22.0.20:6060;lr>,<sip:second@x;lr>" ||
-		invite.get("P-Preferred-Identity") != "<sip:alice@ims.example>" || !strings.HasPrefix(invite.get("Contact"), "<sip:lab@127.0.0.1:") {
-		t.Errorf("INVITE %s %v", invite.uri, invite.headers)
+	if phone.CallID() == "" {
+		t.Error("no Call-ID after the dial")
 	}
-	if !strings.Contains(invite.body, "RTP/AVP 0 101\r\n") || !strings.Contains(invite.body, "a=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\n") || invite.get("Content-Length") != strconv.Itoa(len(invite.body)) {
-		t.Errorf("offer %q, Content-Length %s", invite.body, invite.get("Content-Length"))
-	}
-	checkDialog := func(m message, cseq string) {
-		t.Helper()
-		if m.uri != farEnd {
-			t.Errorf("%s target %s, want %s", m.method, m.uri, farEnd)
-		}
-		want := strings.Join([]string{recorded[4], recorded[3], recorded[2], recorded[1], recorded[0]}, ", ")
-		if got := m.all("Route"); len(got) != 1 || got[0] != want {
-			t.Errorf("%s routes %q, want the answer's in reverse order", m.method, got)
-		}
-		if !strings.HasSuffix(m.get("To"), ";tag=far") || m.get("CSeq") != cseq || m.get("Call-ID") != phone.CallID() {
-			t.Errorf("%s outside the dialog: %v", m.method, m.headers)
-		}
-	}
-	checkDialog(p.await("ACK", 1)[0], "1 ACK")
-
-	// The far end repeats its answer when the ACK was lost.
-	p.answer(invite, "200 OK")
-	checkDialog(p.await("ACK", 2)[1], "1 ACK")
-
-	p.behave(behavior{byeLost: 2})
-	if err := phone.Hangup(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	byes := p.received("BYE")
-	if len(byes) != 3 {
-		t.Errorf("%d BYE, want 3: two were lost", len(byes))
-	}
-	checkDialog(byes[0], "2 BYE")
-	if err := phone.Hangup(t.Context()); err != nil || len(p.received("BYE")) != len(byes) {
-		t.Errorf("second hang-up: %v", err)
-	}
-}
-
-func TestARefusedCallIsAcknowledgedAndSaysWhy(t *testing.T) {
-	p := newSIPPeer(t)
-	p.behave(behavior{inviteStatus: "486 Busy Here"})
-	phone, _ := testPhone(t, p)
-	if err := phone.Dial(t.Context()); err == nil || !strings.Contains(err.Error(), "486 Busy Here") {
-		t.Fatalf("dial: %v, want the status line", err)
-	}
-	ack := p.await("ACK", 1)[0]
-	if ack.uri != "sip:room@ims.example" || ack.get("Via") != p.received("INVITE")[0].get("Via") {
-		t.Errorf("the ACK of a refusal belongs to the INVITE: %s %v", ack.uri, ack.headers)
-	}
-	if err := phone.Hangup(t.Context()); err != nil || len(p.received("BYE")) != 0 {
-		t.Errorf("hang-up without a call: %v, %d BYE", err, len(p.received("BYE")))
-	}
-}
-
-func TestAnInviteIsRepeatedAndGivenUp(t *testing.T) {
-	silent := loopback(t)
-	phone, _ := testPhone(t, &sipPeer{t: t, sip: silent})
-	phone.inviteLimit = 200 * time.Millisecond
-	if err := phone.Dial(t.Context()); err == nil {
-		t.Fatal("a call without an answer succeeded")
-	}
-	_ = silent.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
-	n := 0
-	for buf := make([]byte, 4096); ; n++ {
-		if _, err := silent.Read(buf); err != nil {
-			break
-		}
-	}
-	if n < 2 {
-		t.Errorf("%d INVITE, want repeats", n)
-	}
-}
-
-func TestACancelledDialEndsACallThatWasAnsweredMeanwhile(t *testing.T) {
-	p := newSIPPeer(t)
-	p.behave(behavior{inviteStatus: "200 OK", lateAnswer: true})
-	phone, _ := testPhone(t, p)
-	ctx, cancel := context.WithCancel(t.Context())
-	go func() {
-		p.await("INVITE", 1)
-		time.Sleep(50 * time.Millisecond)
-		cancel()
-	}()
-	if err := phone.Dial(ctx); err == nil {
-		t.Fatal("a cancelled dial succeeded")
-	}
-	if err := phone.Hangup(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if len(p.received("CANCEL")) != 1 || len(p.await("ACK", 1)) == 0 || len(p.received("BYE")) != 1 {
-		t.Errorf("CANCEL %d, ACK %d, BYE %d; want 1 each", len(p.received("CANCEL")), len(p.received("ACK")), len(p.received("BYE")))
-	}
-}
-
-func TestAPhoneAnswersThePeersRequests(t *testing.T) {
-	p := newSIPPeer(t)
-	phone, _ := testPhone(t, p)
-	if err := phone.Dial(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	p.await("ACK", 1)
-	answers := make(chan string, 8)
-	probe := loopback(t)
-	ask := func(method, callID string) string {
-		t.Helper()
-		text := fmt.Sprintf("%s sip:lab@127.0.0.1 SIP/2.0\r\nVia: SIP/2.0/UDP a;branch=z9hG4bKx\r\nVia: SIP/2.0/UDP b;branch=z9hG4bKy\r\nFrom: <sip:room@x>;tag=far\r\nTo: <sip:alice@x>;tag=me\r\nCall-ID: %s\r\nCSeq: 9 %s\r\nContent-Length: 0\r\n\r\n", method, callID, method)
-		p.mu.Lock()
-		to := p.from
-		p.mu.Unlock()
-		if _, err := probe.WriteToUDPAddrPort([]byte(text), to); err != nil {
-			t.Fatal(err)
-		}
-		go func() {
-			buf := make([]byte, 4096)
-			_ = probe.SetReadDeadline(time.Now().Add(2 * time.Second))
-			n, _ := probe.Read(buf)
-			answers <- string(buf[:n])
-		}()
-		return <-answers
-	}
-	for _, tc := range []struct{ method, callID, want string }{
-		{"OPTIONS", "other", "SIP/2.0 200 "},
-		{"INVITE", phone.CallID(), "SIP/2.0 488 "},
-		{"MESSAGE", "other", "SIP/2.0 501 "},
-		{"BYE", "other", "SIP/2.0 481 "},
-		{"BYE", phone.CallID(), "SIP/2.0 200 "},
-	} {
-		got := ask(tc.method, tc.callID)
-		if !strings.HasPrefix(got, tc.want) || strings.Count(got, "Via: ") != 2 || !strings.Contains(got, "CSeq: 9 "+tc.method) {
-			t.Errorf("%s: %q, want %s", tc.method, got, tc.want)
-		}
-	}
-	// The far end has hung up: nothing can be said and no BYE is owed.
-	if err := phone.Speak(t.Context(), make([]int16, 4800)); err == nil {
-		t.Error("spoke into a call that has ended")
-	}
-	if err := phone.Hangup(t.Context()); err != nil || len(p.received("BYE")) != 0 {
-		t.Errorf("hang-up: %v, %d BYE; want none", err, len(p.received("BYE")))
-	}
-}
-
-func TestAPhoneSendsPacedAudioWithSilenceBetweenSpeech(t *testing.T) {
-	p := newSIPPeer(t)
-	phone, _ := testPhone(t, p)
-	var sent frames
-	phone.cfg.Sent = sent.add
-	if err := phone.Dial(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	speech := make([]int16, 24000/2) // 500 ms
+	speech := make([]int16, 24000/2) // 500 ms at 24 kHz
 	for i := range speech {
 		speech[i] = 8000 + int16(i%3)*300 // averages to 8300
 	}
@@ -379,86 +244,116 @@ func TestAPhoneSendsPacedAudioWithSilenceBetweenSpeech(t *testing.T) {
 	if took := time.Since(began); took < 450*time.Millisecond || took > 1500*time.Millisecond {
 		t.Errorf("500 ms of speech took %v", took)
 	}
-
-	_ = p.media.SetReadDeadline(time.Now().Add(5 * time.Second))
-	var loud, quietAfter int
-	var last *packet.Packet
-	for buf := make([]byte, 2048); quietAfter < 3; {
-		n, err := p.media.Read(buf)
-		if err != nil {
-			t.Fatalf("after %d loud and %d quiet frames: %v", loud, quietAfter, err)
-		}
-		var pkt packet.Packet
-		if err := pkt.Unmarshal(append([]byte(nil), buf[:n]...)); err != nil || len(pkt.Payload) != 160 || pkt.PayloadType != 0 {
-			t.Fatalf("not a PCMU frame of 20 ms: %v %v", err, pkt.Header)
-		}
-		if last != nil && (pkt.SequenceNumber != last.SequenceNumber+1 || (pkt.Timestamp-last.Timestamp)%160 != 0 || pkt.SSRC != last.SSRC) {
-			t.Errorf("packet %v after %v", pkt.Header, last.Header)
-		}
-		last = &pkt
-		switch v := rtp.DecodePCMU(pkt.Payload[80]); {
-		case v > 7900 && v < 8700:
+	loud, media := 0, netip.AddrPort{}
+	for v, from := f.next(); ; v, from = f.next() {
+		media = from
+		if v > 7900 && v < 8700 {
 			loud++
-			quietAfter = 0
-		case v == 0 && loud > 0:
-			quietAfter++
-		case v != 0:
-			t.Errorf("sample %d", v)
+		} else if loud > 0 {
+			break
 		}
 	}
 	if loud != 25 {
-		t.Errorf("%d loud frames before the silence, want 25", loud)
+		t.Errorf("%d loud frames, want 25: 24 kHz becomes 8 kHz", loud)
 	}
-	eventually(t, "28 frames given to the recording", func() bool { return len(sent.all()) >= 28 })
-
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Millisecond)
-	defer cancel()
-	if err := phone.Speak(ctx, speech); err == nil {
-		t.Error("cancelled speech reported no error")
+	f.sendAudio(media)
+	eventually(t, "the far end heard", func() bool { _, heard, pressed := ev.counts(); return heard == 1 && len(pressed) == 1 })
+	if _, _, pressed := ev.counts(); !slices.Equal(pressed, []string{"7"}) || ev.firstHeardSamples != 160 {
+		t.Errorf("pressed %q, a frame of %d samples", pressed, ev.firstHeardSamples)
+	}
+	if err := phone.Hangup(t.Context()); err != nil || f.count("BYE") != 1 {
+		t.Fatalf("hang-up: %v, %d BYE", err, f.count("BYE"))
+	}
+	sent, heard, _ := ev.counts()
+	f.sendAudio(media)
+	time.Sleep(100 * time.Millisecond)
+	if s, h, _ := ev.counts(); s != sent || h != heard {
+		t.Errorf("handed on after Hangup: sent %d then %d, heard %d then %d", sent, s, heard, h)
+	}
+	if err := phone.Hangup(t.Context()); err != nil {
+		t.Errorf("second hang-up: %v", err)
 	}
 }
 
-func TestAPhoneHearsOnlyItsPeer(t *testing.T) {
-	p := newSIPPeer(t)
-	phone, heard := testPhone(t, p)
+func TestAPhoneThatTheFarEndHungUpHangsUpWithoutError(t *testing.T) {
+	f := newFarEnd(t, "")
+	var ev events
+	phone := NewPhone(ev.config(f))
 	if err := phone.Dial(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	buf := make([]byte, 2048)
-	_ = p.media.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, phoneMedia, err := p.media.ReadFromUDPAddrPort(buf)
-	if err != nil {
+	f.hangUp()
+	eventually(t, "the call ended", func() bool { return phone.Speak(t.Context(), make([]int16, 480)) != nil })
+	if err := phone.Hangup(t.Context()); err != nil || f.count("BYE") != 0 {
+		t.Errorf("hang-up: %v, %d BYE; want none", err, f.count("BYE"))
+	}
+}
+
+func TestAPhoneOfASilentFarEndReportsTheInactivity(t *testing.T) {
+	f := newFarEnd(t, "")
+	var ev events
+	cfg := ev.config(f)
+	cfg.MediaTimeout = 100 * time.Millisecond
+	phone := NewPhone(cfg)
+	if err := phone.Dial(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	frame := func(seq uint16, v int16) []byte {
-		payload := make([]byte, 160)
-		for i := range payload {
-			payload[i] = rtp.EncodePCMU(v)
-		}
-		b, err := (&packet.Packet{Version: 2, SequenceNumber: seq, Timestamp: uint32(seq) * 160, SSRC: 7, Payload: payload}).Marshal()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
+	eventually(t, "the BYE of the phone", func() bool { return f.count("BYE") == 1 })
+	err := phone.Hangup(t.Context())
+	if !errors.Is(err, ErrMediaInactive) || !strings.Contains(err.Error(), "100ms") {
+		t.Fatalf("hang-up: %v, want the inactivity", err)
 	}
-	foreign := loopback(t)
-	for _, s := range []struct {
-		from *net.UDPConn
-		data []byte
-	}{{foreign, frame(1, 9000)}, {p.media, frame(1, 4000)}, {p.media, frame(1, 9000)}, {p.media, []byte("x")}, {p.media, frame(2, 4000)}} {
-		if _, err := s.from.WriteToUDPAddrPort(s.data, phoneMedia); err != nil {
-			t.Fatal(err)
-		}
+	if again := phone.Hangup(t.Context()); !errors.Is(again, err) {
+		t.Errorf("second hang-up: %v, first %v", again, err)
 	}
-	eventually(t, "two frames", func() bool { return len(heard.all()) >= 2 })
-	time.Sleep(50 * time.Millisecond)
-	got := heard.all()
-	if len(got) != 2 {
-		t.Fatalf("%d frames, want 2: no foreign source and no repeated packet", len(got))
+}
+
+func TestARefusedDialSaysWhyAndLeavesNothingToHangUp(t *testing.T) {
+	f := newFarEnd(t, "486 Busy Here")
+	var ev events
+	phone := NewPhone(ev.config(f))
+	if err := phone.Dial(t.Context()); err == nil || !strings.Contains(err.Error(), "486 Busy Here") {
+		t.Fatalf("dial: %v", err)
 	}
-	for _, f := range got {
-		if len(f) != 160 || f[0] < 3800 || f[0] > 4200 {
-			t.Errorf("frame of %d samples, first %d", len(f), f[0])
-		}
+	if callID := f.inviteCallID(); phone.CallID() == "" || phone.CallID() != callID {
+		t.Errorf("Call-ID %q after a refusal, want %q of the INVITE", phone.CallID(), callID)
+	}
+	if err := phone.Hangup(t.Context()); err != nil || f.count("BYE") != 0 {
+		t.Errorf("hang-up after a refusal: %v, %d BYE", err, f.count("BYE"))
+	}
+	never := NewPhone(ev.config(f))
+	if err := never.Hangup(t.Context()); err != nil || never.CallID() != "" {
+		t.Errorf("hang-up of a phone that never dialed: %v, Call-ID %q", err, never.CallID())
+	}
+	if err := never.Speak(t.Context(), make([]int16, 480)); err == nil {
+		t.Error("spoke without a call")
+	}
+	bad := ev.config(f)
+	bad.Room = "sip:room@x\r\nVia: evil"
+	if err := NewPhone(bad).Dial(t.Context()); err == nil {
+		t.Error("dialed a room that breaks the header")
+	}
+}
+
+func TestAPhoneHungUpWhileItDialsKeepsTheCallID(t *testing.T) {
+	f := &farEnd{t: t, sip: loopback(t), media: loopback(t), hold: make(chan struct{})}
+	go f.serve()
+	var ev events
+	phone := NewPhone(ev.config(f))
+	dialed := make(chan error, 1)
+	go func() { dialed <- phone.Dial(t.Context()) }()
+	eventually(t, "the INVITE", func() bool { return f.count("INVITE") >= 1 })
+	if err := phone.Hangup(t.Context()); err != nil {
+		t.Fatalf("hang-up while dialing: %v", err)
+	}
+	close(f.hold)
+	if err := <-dialed; err == nil || !strings.Contains(err.Error(), "hung up while it dialed") {
+		t.Fatalf("dial: %v, want the hang-up", err)
+	}
+	if callID := f.inviteCallID(); phone.CallID() == "" || phone.CallID() != callID {
+		t.Errorf("Call-ID %q, want %q of the INVITE", phone.CallID(), callID)
+	}
+	if n := f.count("BYE"); n != 1 {
+		t.Errorf("%d BYE, want the call that was answered meanwhile ended", n)
 	}
 }
