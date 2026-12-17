@@ -5,6 +5,7 @@ package catalog
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 
@@ -93,6 +94,49 @@ func TestOrdinaryCallsAreExactlyTheseCases(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("cases:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+// The lab keeps its own list of the cases, in scripts/robotelos_ims_lab_result.py. Its test makes this file from that
+// list and compares every byte, so the list, the form of the file and the catalog cannot drift apart.
+func TestTheFileOfTheLabHoldsExactlyTheCasesOfTheCatalog(t *testing.T) {
+	catalog, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open("../../../scripts/testdata/ims-lab/telephony-run.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	run, err := telephony.ReadRun(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Catalog != catalog.Version {
+		t.Errorf("the file is for catalog version %d, not %d", run.Catalog, catalog.Version)
+	}
+	open := []string{"call-as-restarted-while-ringing", "call-callee-answers-503"}
+	var judged []string
+	for _, item := range casesOf(catalog, "ims-ordinary-calls") {
+		if !slices.Contains(open, item.ID) {
+			judged = append(judged, item.ID)
+		}
+	}
+	slices.Sort(judged)
+	if len(run.Cases) != len(judged)+len(open) {
+		t.Errorf("the file has %d cases, the catalog has %d", len(run.Cases), len(judged)+len(open))
+	}
+	verdict, err := telephony.GradeProfile(run, catalog, "ims-ordinary-calls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict.Status() != telephony.StatusIncomplete ||
+		!slices.Equal(verdict.IncompleteBecause, []telephony.IncompleteReason{telephony.IncompleteOpen}) {
+		t.Errorf("status = %s because of %v", verdict.Status(), verdict.IncompleteBecause)
+	}
+	if !slices.Equal(verdict.Pass, judged) || !slices.Equal(verdict.Open, open) {
+		t.Errorf("pass = %q, open = %q\nwant %q and %q", verdict.Pass, verdict.Open, judged, open)
 	}
 }
 

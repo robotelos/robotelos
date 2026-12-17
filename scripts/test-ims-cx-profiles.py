@@ -27,7 +27,9 @@ from urllib.request import Request, urlopen
 from lxml import etree as ET
 
 import robotelos_ims_lab_proof as proof
+import robotelos_ims_lab_result as lab_result
 import robotelos_ims_lab_speech as speech
+from robotelos_ims_lab_result import LabError, Observation
 
 
 AS_URI = "sip:robotelos-ims-as:5090"
@@ -344,8 +346,12 @@ def run_isc_call(run, case, domain, caller, callee, caller_file="uac.xml", calle
 
 
 def read_counters():
-    with urlopen(f"http://{proof.HEALTH_ADDRESS}/metrics", timeout=5) as response:
-        return proof.parse_counters(response.read().decode())
+    try:
+        with urlopen(f"http://{proof.HEALTH_ADDRESS}/metrics", timeout=5) as response:
+            page = response.read().decode()
+    except OSError as error:
+        raise LabError(Observation.SERVER_FAILED, "the Application Server does not show its counters") from error
+    return proof.parse_counters(page)
 
 
 def settled_counters():
@@ -375,24 +381,27 @@ def wait_for_as(server):
                 break
         except OSError as error:
             if server.poll() is not None:
-                raise RuntimeError(f"the Application Server ended with status {server.returncode}") from error
+                raise LabError(Observation.SERVER_FAILED,
+                               f"the Application Server ended with status {server.returncode}") from error
             if time.monotonic() >= deadline:
-                raise RuntimeError("the Application Server was not ready within 5 s") from error
+                raise LabError(Observation.SERVER_FAILED, "the Application Server was not ready within 5 s") from error
             time.sleep(0.05)
     counters = read_counters()
     if server.poll() is not None:
-        raise RuntimeError(f"the Application Server ended with status {server.returncode}")
+        raise LabError(Observation.SERVER_FAILED, f"the Application Server ended with status {server.returncode}")
     if counters:
-        raise RuntimeError(f"the Application Server counted messages before the first call: {counters}")
+        raise LabError(Observation.WRONG_COUNTERS,
+                       f"the Application Server counted messages before the first call: {counters}")
 
 
 def stop_as(server):
     if server.poll() is not None:
-        raise RuntimeError(f"the Application Server ended on its own with status {server.returncode}")
+        raise LabError(Observation.SERVER_FAILED,
+                       f"the Application Server ended on its own with status {server.returncode}")
     server.terminate()
     status = server.wait(timeout=10)
     if status != 0:
-        raise RuntimeError(f"the Application Server ended with status {status} after SIGTERM")
+        raise LabError(Observation.SERVER_FAILED, f"the Application Server ended with status {status} after SIGTERM")
 
 
 @contextmanager
@@ -472,29 +481,44 @@ class Capture:
         self.socket.close()
         self.file.write_text("".join(map(proof.datagram_text, self.datagrams)), encoding="utf-8")
         if self.error is not None and kind is None:
-            raise RuntimeError("the capture failed") from self.error
+            raise LabError(Observation.PROOF_MISSING, "the capture failed") from self.error
 
 
-def verify_isc(run, domain, subscribers):
-    print(f"Application Server under test: SHA-256 {hashlib.sha256(AS_BINARY.read_bytes()).hexdigest()}", flush=True)
+def program_sha256():
+    return hashlib.sha256(AS_BINARY.read_bytes()).hexdigest()
+
+
+def verify_isc(run, domain, subscribers, result):
+    print(f"Application Server under test: SHA-256 {program_sha256()}", flush=True)
     registered = {}
     for port, (name, _, imsi, number) in enumerate(subscribers, start=5092):
         # Nobody registers again, so it asks for an hour. The core grants 3240 s, more than the proof takes.
         route = verify_registration(run, domain, name, imsi, number, True, port, expires=3600)
         registered[name] = (imsi, port, route)
     with (run / "robotelos-ims-as.log").open("w", encoding="utf-8") as log:
-        unchained = verify_running_as(run, domain, registered, log)
-        verify_stopped_as(run, domain, registered)
-        verify_refusing_as(run, domain, registered, log)
-        with running_as(proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain), log):
-            for caller, callee, ends, directions in ANSWERED_CALLS:
-                verify_answered_call(run, domain, registered, caller, callee, ends, directions)
-            verify_cancelled_call(run, domain, registered)
-            record_server_error(run, domain, registered)
-        verify_failing_as(run, domain, registered, log)
-        verify_control(run, domain, registered)
-        record_restart(run, domain, registered, log)
-        verify_chain(run, domain, registered, log, unchained)
+        with result.block():
+            unchained = verify_running_as(run, domain, registered, log, result)
+        # The control at the end of this block belongs to the six cases of a failing server.
+        with result.block():
+            with result.case("call-as-stopped-originating"):
+                verify_stopped_as(run, domain, registered)
+            with result.case("call-as-refusing-originating"):
+                verify_refusing_as(run, domain, registered, log)
+            with result.block(), running_as(proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain), log):
+                for caller, callee, ends, directions in ANSWERED_CALLS:
+                    side = "both-subscribers" if len(directions) > 1 else min(directions)
+                    with result.case(f"call-answered-{side}-{ends}-hangs-up"):
+                        verify_answered_call(run, domain, registered, caller, callee, ends, directions)
+                with result.case("call-cancelled-while-ringing"):
+                    verify_cancelled_call(run, domain, registered)
+                with result.case("call-callee-answers-503"):
+                    record_server_error(run, domain, registered)
+            verify_failing_as(run, domain, registered, log, result)
+            verify_control(run, domain, registered)
+        with result.case("call-as-restarted-while-ringing"):
+            record_restart(run, domain, registered, log)
+        with result.block():
+            verify_chain(run, domain, registered, log, unchained, result)
 
 
 def prepare_speech(run, domain, subscribers):
@@ -521,7 +545,7 @@ def verify_call(run, case, domain, registered, caller, callee, through, wrong_ho
     return call
 
 
-def verify_running_as(run, domain, registered, log):
+def verify_running_as(run, domain, registered, log, result):
     """Returns the two calls that passed the server, for the control of the chain."""
     calls = []
     with running_as(proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain), log):
@@ -530,13 +554,15 @@ def verify_running_as(run, domain, registered, log):
             ("bypass", "terminating", "terminating"),
         ):
             case = f"as-running-{direction}"
-            with counted(run / f"{case}-counters.txt") as counters:
-                calls.append(verify_call(run, case, domain, registered, caller, callee, through=True))
-            proof.check_passed(*counters, direction)
+            with result.case(f"call-busy-{direction}"):
+                with counted(run / f"{case}-counters.txt") as counters:
+                    calls.append(verify_call(run, case, domain, registered, caller, callee, through=True))
+                proof.check_passed(*counters, direction)
             print(f"iFC signaling verified: {caller} to {callee} passed the Application Server", flush=True)
-        with counted(run / "no-rule-counters.txt") as counters:
-            verify_call(run, "no-rule", domain, registered, "terminating", "bypass", through=False)
-        proof.check_not_asked(*counters)
+        with result.case("call-busy-no-rule"):
+            with counted(run / "no-rule-counters.txt") as counters:
+                verify_call(run, "no-rule", domain, registered, "terminating", "bypass", through=False)
+            proof.check_not_asked(*counters)
         print("iFC signaling verified: terminating to bypass did not reach the Application Server", flush=True)
     return calls
 
@@ -560,12 +586,13 @@ def verify_refusing_as(run, domain, registered, log):
         print("DefaultHandling verified: the Application Server answered 500, and the callee was reached", flush=True)
 
 
-def verify_failing_as(run, domain, registered, log):
+def verify_failing_as(run, domain, registered, log, result):
     """The cases of a failing server that the two functions above leave out: calls to a subscriber, and a paused server."""
     scscf_ip = os.environ["SCSCF_IP"]
     _, as_port = proof.as_address(AS_URI)
     wrong_host = "wrong.invalid"
-    with running_as(proof.as_settings(AS_URI, RUNNER_IP, scscf_ip, domain, host=wrong_host), log):
+    with (result.case("call-as-refusing-terminating"),
+          running_as(proof.as_settings(AS_URI, RUNNER_IP, scscf_ip, domain, host=wrong_host), log)):
         with counted(run / "as-refusing-terminating-counters.txt") as counters:
             verify_call(run, "as-refusing-terminating", domain, registered, "bypass", "terminating", through=False,
                         wrong_host=wrong_host)
@@ -579,12 +606,14 @@ def verify_failing_as(run, domain, registered, log):
             call = verify_call(run, case, domain, registered, caller, callee, through=False)
         proof.check_captured(capture.datagrams, call.token, scscf_ip, RUNNER_IP)
 
-    verify_asked("as-stopped-terminating", "bypass", "terminating")
+    with result.case("call-as-stopped-terminating"):
+        verify_asked("as-stopped-terminating", "bypass", "terminating")
     print("DefaultHandling verified: the core asked the stopped Application Server about a call to the subscriber, "
           "and the callee was reached", flush=True)
     for direction, caller, callee, side in (("originating", "originating", "bypass", "by"),
                                             ("terminating", "bypass", "terminating", "to")):
-        with paused_as(proof.as_settings(AS_URI, RUNNER_IP, scscf_ip, domain), log):
+        with (result.case(f"call-as-paused-{direction}"),
+              paused_as(proof.as_settings(AS_URI, RUNNER_IP, scscf_ip, domain), log)):
             verify_asked(f"as-paused-{direction}", caller, callee)
         print(f"DefaultHandling verified: the core asked the paused Application Server about a call {side} the subscriber, "
               "and the callee was reached", flush=True)
@@ -668,32 +697,35 @@ def record_restart(run, domain, registered, log):
     call = phones.read()
     try:
         what = proof.describe_restart(restart, call.caller, call.callee, call.token)
-    except RuntimeError as error:
-        raise RuntimeError(f"the call as-restarted (Call-ID {call.token}-1): {error}{f'. {problem}' if problem else ''}") from None
+    except LabError as error:
+        raise LabError(error.observation, f"the call as-restarted (Call-ID {call.token}-1): {error}"
+                                          f"{f'. {problem}' if problem else ''}") from None
     print(f"OPEN, neither passed nor failed: the Application Server restarts while the phone rings: {what}"
           f"{f'. {problem}' if problem else ''}", flush=True)
 
 
-def verify_chain(run, domain, registered, log, unchained):
+def verify_chain(run, domain, registered, log, unchained, result):
     """The service after ours in the filter rules still gets the call. unchained are calls without such a rule, for the control."""
     servers = proof.as_address(AS_URI), proof.as_address(DOWNSTREAM_URI)
     chained = []
     with running_as(proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain), log):
         for caller, callee, direction in (("chained", "bypass", "originating"), ("bypass", "chained", "terminating")):
             case = f"chained-{direction}"
-            with counted(run / f"{case}-counters.txt") as counters:
-                call = verify_call(run, case, domain, registered, caller, callee, through=True)
-            proof.check_passed(*counters, direction)
-            proof.check_chain(call.callee, call.token, *servers, through_ours=True)
+            with result.case(f"call-next-service-{direction}"):
+                with counted(run / f"{case}-counters.txt") as counters:
+                    call = verify_call(run, case, domain, registered, caller, callee, through=True)
+                proof.check_passed(*counters, direction)
+                proof.check_chain(call.callee, call.token, *servers, through_ours=True)
             chained.append(call)
             print(f"Service chain verified: {caller} to {callee} passed the Application Server and then the next service",
                   flush=True)
             print(f"Recorded, not judged: the INVITE of {caller} to {callee} reached the phone with "
                   f"{proof.describe_chain(call.callee, call.token)}", flush=True)
-        with counted(run / "downstream-only-counters.txt") as counters:
-            call = verify_call(run, "downstream-only", domain, registered, "downstream-only", "bypass", through=False)
-        proof.check_not_asked(*counters)
-        proof.check_chain(call.callee, call.token, *servers, through_ours=False)
+        with result.case("call-next-service-only"):
+            with counted(run / "downstream-only-counters.txt") as counters:
+                call = verify_call(run, "downstream-only", domain, registered, "downstream-only", "bypass", through=False)
+            proof.check_not_asked(*counters)
+            proof.check_chain(call.callee, call.token, *servers, through_ours=False)
         print("Service chain verified: downstream-only to bypass passed the next service without the Application Server",
               flush=True)
     controls = [(call, True, "the next service did not get the call") for call in unchained]
@@ -737,6 +769,9 @@ def main():
     domain = f"ims.mnc{mnc.zfill(3)}.mcc{mcc}.3gppnetwork.org"
     schema_file, run, mode = sys.argv[1:]
     run = Path(run)
+    if mode == "isc":  # before anything that can fail or that uses up the fresh lab
+        result = lab_result.start(run, os.environ.get("ROBOTELOS_COMMIT"), program_sha256())
+        print(result.describe(), flush=True)
     schema = ET.XMLSchema(file=schema_file)
     wait_for_api()
     proof.check_fresh(api("/ims_subscriber/list"))
@@ -766,7 +801,8 @@ def main():
                 print(f"Cx profile verified: {name}", flush=True)
 
     if mode == "isc":
-        verify_isc(run, domain, subscribers)
+        verify_isc(run, domain, subscribers, result)
+        print(result.describe(), flush=True)
     elif mode == "speech":
         prepare_speech(run, domain, subscribers)
     elif mode in ("register", "access"):

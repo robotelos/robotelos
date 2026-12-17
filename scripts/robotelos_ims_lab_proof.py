@@ -17,6 +17,8 @@ import struct
 import sys
 from typing import NamedTuple
 
+from robotelos_ims_lab_result import LabError, Observation
+
 
 HEALTH_ADDRESS = "127.0.0.1:8091"
 COUNTER = "robotelos_ims_as_messages_total"
@@ -117,7 +119,7 @@ def settled(read, clock, sleep, quiet=1.0, limit=20.0):
     counters, since = read(), start
     while clock() - since < quiet:
         if clock() - start >= limit:
-            raise RuntimeError(f"the counters did not come to rest within {limit:g} s")
+            raise LabError(Observation.PROOF_MISSING, f"the counters did not come to rest within {limit:g} s")
         sleep(0.1)
         latest = read()
         if latest != counters:
@@ -129,7 +131,7 @@ def risen(before, after):
     """Returns the counters that rose."""
     for key, count in before.items():
         if after.get(key, 0) < count:
-            raise RuntimeError(f"the counter {key} fell from {count} to {after.get(key, 0)}")
+            raise LabError(Observation.WRONG_COUNTERS, f"the counter {key} fell from {count} to {after.get(key, 0)}")
     return {key for key, count in after.items() if count > before.get(key, 0)}
 
 
@@ -137,7 +139,8 @@ def check_setups(rose, expected, ignored):
     """Compares the (result, direction) pairs of the INVITEs. Repeats over UDP may raise a counter by more than one."""
     pairs = {(result, direction) for result, direction, method in rose if method == "INVITE"} - ignored
     if pairs != expected:
-        raise RuntimeError(f"call setups were counted as {sorted(pairs)}, expected {sorted(expected)}")
+        raise LabError(Observation.WRONG_COUNTERS,
+                       f"call setups were counted as {sorted(pairs)}, expected {sorted(expected)}")
 
 
 def check_passed(before, after, direction):
@@ -145,7 +148,7 @@ def check_passed(before, after, direction):
     rose = risen(before, after)
     check_setups(rose, {("forwarded_request", direction)}, {ANSWER})
     if (*ANSWER, "INVITE") not in rose:
-        raise RuntimeError("no answer came back through the Application Server")
+        raise LabError(Observation.WRONG_COUNTERS, "no answer came back through the Application Server")
 
 
 def check_not_asked(before, after):
@@ -154,7 +157,7 @@ def check_not_asked(before, after):
     check_setups(rose, set(), {ANSWER})
     dropped = {result for result, _, _ in rose} & {"dropped_untrusted", "dropped_malformed"}
     if dropped:
-        raise RuntimeError(f"the Application Server dropped a request: {sorted(dropped)}")
+        raise LabError(Observation.WRONG_COUNTERS, f"the Application Server dropped a request: {sorted(dropped)}")
 
 
 def check_refused(before, after, direction):
@@ -162,17 +165,20 @@ def check_refused(before, after, direction):
     rose = risen(before, after)
     check_setups(rose, {("answered_500", direction)}, {ANSWER, LATE_ANSWER})
     if not any(result == "dropped_own_ack" and method == "ACK" for result, _, method in rose):
-        raise RuntimeError("dropped_own_ack did not rise for an ACK: nothing shows that the core received the 500")
+        raise LabError(Observation.WRONG_COUNTERS,
+                       "dropped_own_ack did not rise for an ACK: nothing shows that the core received the 500")
 
 
 def check_exactly(rose, expected):
     """The server counted these messages and no other. Numbers do not decide: a repeat over UDP raises them."""
     if not any(method == "INVITE" for _, _, method in rose):
-        raise RuntimeError("the proof is missing: the Application Server counted no INVITE")
+        raise LabError(Observation.PROOF_MISSING, "the proof is missing: the Application Server counted no INVITE")
     if more := rose - expected:
-        raise RuntimeError(f"the Application Server counted more than it should: {', '.join(sorted(map(' '.join, more)))}")
+        raise LabError(Observation.WRONG_COUNTERS,
+                       f"the Application Server counted more than it should: {', '.join(sorted(map(' '.join, more)))}")
     if missing := expected - rose:
-        raise RuntimeError(f"the Application Server did not count {', '.join(sorted(map(' '.join, missing)))}")
+        raise LabError(Observation.WRONG_COUNTERS,
+                       f"the Application Server did not count {', '.join(sorted(map(' '.join, missing)))}")
 
 
 def check_setup_only(before, after, directions):
@@ -247,11 +253,12 @@ def check_callee(trace, token, hosts, port, through):
     """Every INVITE of this call at the phone has a Via of the server (through), or none has."""
     invites = received_requests(trace, token, "INVITE")
     if not invites:
-        raise RuntimeError("the callee's trace holds no INVITE of this call")
+        raise LabError(Observation.PHONE_NOT_REACHED, "the callee's trace holds no INVITE of this call")
     for message in invites:
         for host in hosts:
             if has_via(message, host, port) != through:
-                raise RuntimeError(f"an INVITE at the callee has {'no' if through else 'a'} Via of {host}:{port}")
+                raise LabError(Observation.WRONG_PATH,
+                               f"an INVITE at the callee has {'no' if through else 'a'} Via of {host}:{port}")
 
 
 def check_rings_once(trace, token, host, port, passes):
@@ -260,15 +267,17 @@ def check_rings_once(trace, token, host, port, passes):
     The callee's phone uses TCP, so a second INVITE is never a repeat of the transport.
     """
     if not received_requests(trace, token, "INVITE"):
-        raise RuntimeError("the callee's trace holds no INVITE of this call")
+        raise LabError(Observation.PHONE_NOT_REACHED, "the callee's trace holds no INVITE of this call")
     invites = received(trace, "INVITE ")
     if len(invites) != 1:
-        raise RuntimeError(f"the callee received {len(invites)} INVITEs, so it rang more than once")
+        raise LabError(Observation.PHONE_RANG_AGAIN,
+                       f"the callee received {len(invites)} INVITEs, so it rang more than once")
     vias = vias_of(invites[0], host, port)
     branches = {match[1].lower() for via in vias if (match := re.search(r";\s*branch=([^;\s]+)", via, re.IGNORECASE))}
     if not len(vias) == len(branches) == passes:
-        raise RuntimeError(f"the INVITE passed the Application Server {len(vias)} times with {len(branches)} different "
-                           f"branches, expected {passes}")
+        raise LabError(Observation.WRONG_PATH,
+                       f"the INVITE passed the Application Server {len(vias)} times with {len(branches)} different "
+                       f"branches, expected {passes}")
 
 
 def check_chain(trace, token, ours, downstream, through_ours):
@@ -278,21 +287,23 @@ def check_chain(trace, token, ours, downstream, through_ours):
     """
     invites = received_requests(trace, token, "INVITE")
     if not invites:
-        raise RuntimeError("the callee's trace holds no INVITE of this call")
+        raise LabError(Observation.PHONE_NOT_REACHED, "the callee's trace holds no INVITE of this call")
     for message in invites:
         markers = sum(name == DOWNSTREAM_MARKER for name, _ in headers(message))
         own, following = vias_of(message, *ours), vias_of(message, *downstream)
         if not markers and not following:
-            raise RuntimeError("the next service did not get the call")
+            raise LabError(Observation.NEXT_SERVICE_NOT_REACHED, "the next service did not get the call")
         if not markers == len(following) == 1:
-            raise RuntimeError(f"an INVITE at the callee has {markers} markers and {len(following)} Via entries of the next "
-                               "service, expected one of each")
+            raise LabError(Observation.WRONG_PATH,
+                           f"an INVITE at the callee has {markers} markers and {len(following)} Via entries of the next "
+                           "service, expected one of each")
         if len(own) != through_ours:
-            raise RuntimeError(f"an INVITE at the callee passed our Application Server {len(own)} times, "
-                               f"expected {int(through_ours)}")
+            raise LabError(Observation.WRONG_PATH,
+                           f"an INVITE at the callee passed our Application Server {len(own)} times, "
+                           f"expected {int(through_ours)}")
         hops = vias(message)
         if own and hops.index(own[0]) < hops.index(following[0]):
-            raise RuntimeError("the next service got the call before our Application Server")
+            raise LabError(Observation.WRONG_PATH, "the next service got the call before our Application Server")
 
 
 def describe_chain(trace, token):
@@ -318,14 +329,14 @@ def check_direct(trace, token, method, host, port):
     """The request reached this phone, and on a way without the server."""
     requests = received_requests(trace, token, method)
     if not requests:
-        raise RuntimeError(f"the trace of the receiver holds no {method} of this call")
+        raise LabError(Observation.PROOF_MISSING, f"the trace of the receiver holds no {method} of this call")
     if any(has_via(request, host, port) for request in requests):
-        raise RuntimeError(f"a received {method} has a Via of {host}:{port}")
+        raise LabError(Observation.WRONG_PATH, f"a received {method} has a Via of {host}:{port}")
 
 
 def check_stopped_ringing(trace, token):
     if not received_requests(trace, token, "CANCEL"):
-        raise RuntimeError("the callee's trace has no CANCEL of this call: the phone rings on")
+        raise LabError(Observation.PHONE_RINGS_ON, "the callee's trace has no CANCEL of this call: the phone rings on")
 
 
 def answers(trace, token, action):
@@ -340,11 +351,11 @@ def final_statuses(caller_trace, token):
     return [status for status, _ in answers(caller_trace, token, "received") if status >= 200]
 
 
-class PhoneNotReached(RuntimeError):
+class PhoneNotReached(LabError):
     """The phone received no INVITE of this call."""
 
     def __init__(self, message, token, status):
-        super().__init__(message)
+        super().__init__(Observation.PHONE_NOT_REACHED, message)
         self.token = token
         self.status = status  # what the caller received, or None
 
@@ -355,7 +366,7 @@ def failed_call(case, token, caller_trace, callee_trace, reason):
     answer = f"received {statuses[0]}" if statuses else "received no final answer"
     call = f"the call {case} (Call-ID {token}-1)"  # every SIPp process makes one call, with the number 1
     if received_requests(callee_trace, token, "INVITE"):
-        return RuntimeError(f"{call} reached the phone, but {reason}, and the caller {answer}")
+        return LabError(Observation.CALL_NOT_COMPLETED, f"{call} reached the phone, but {reason}, and the caller {answer}")
     return PhoneNotReached(f"{call} did not reach the phone: {reason}, and the caller {answer}", token,
                            statuses[0] if statuses else None)
 
@@ -373,10 +384,11 @@ def describe_server_error(callee_trace, caller_trace, token, host, port):
     """
     through = [has_via(invite, host, port) for invite in received_requests(callee_trace, token, "INVITE")]
     if not any(through):
-        raise RuntimeError("the proof is missing: no INVITE came to the callee through the Application Server")
+        raise LabError(Observation.PROOF_MISSING,
+                       "the proof is missing: no INVITE came to the callee through the Application Server")
     final = final_statuses(caller_trace, token)
     if not final:
-        raise RuntimeError("the caller received no final answer")
+        raise LabError(Observation.CALL_NOT_COMPLETED, "the caller received no final answer")
     ways = ", ".join(f"{number}. {'through the Application Server' if way else 'without it'}"
                      for number, way in enumerate(through, start=1))
     return (f"the callee received {len(through)} INVITE{'s' if len(through) > 1 else ''} ({ways}), "
@@ -406,18 +418,18 @@ def describe_restart(restart, caller_trace, callee_trace, token):
     """
     missing = "the proof is missing: "
     if not {("forwarded_request", "originating", "INVITE"), (*ANSWER, "INVITE")} <= restart.first.keys():
-        raise RuntimeError(f"{missing}the first process did not pass the INVITE and an answer on")
+        raise LabError(Observation.PROOF_MISSING, f"{missing}the first process did not pass the INVITE and an answer on")
     if restart.first_pid == restart.second_pid:
-        raise RuntimeError(f"{missing}the same process served the whole call")
+        raise LabError(Observation.PROOF_MISSING, f"{missing}the same process served the whole call")
     sent = {}
     for status, time in answers(callee_trace, token, "sent"):
         sent.setdefault(status, time)  # a later one is a repeat
     if 180 not in sent or sent[180] >= restart.killed:
-        raise RuntimeError(f"{missing}the phone did not ring before the kill")
+        raise LabError(Observation.PROOF_MISSING, f"{missing}the phone did not ring before the kill")
     if 200 not in sent:
-        raise RuntimeError(f"{missing}the phone sent no 200")
+        raise LabError(Observation.PROOF_MISSING, f"{missing}the phone sent no 200")
     if restart.ready >= sent[200]:
-        raise RuntimeError(f"{missing}the new process was not ready before the phone answered")
+        raise LabError(Observation.PROOF_MISSING, f"{missing}the new process was not ready before the phone answered")
 
     arrived = [method for method in ("ACK", "BYE") if received_requests(callee_trace, token, method)]
     through = (*ANSWER, "INVITE") in restart.second and not any(
@@ -450,14 +462,15 @@ def process_state(stat):
 def check_still_paused(before, after):
     """A server that ran again could pass on an old INVITE late."""
     if after != before:
-        raise RuntimeError(f"the paused Application Server did not stay paused: {before} became {after}")
+        raise LabError(Observation.PROOF_MISSING,
+                       f"the paused Application Server did not stay paused: {before} became {after}")
 
 
 def wait_until(condition, problem, clock, sleep, limit):
     start = clock()
     while not condition():
         if clock() - start >= limit:
-            raise RuntimeError(f"{problem} within {limit:g} s")
+            raise LabError(Observation.PROOF_MISSING, f"{problem} within {limit:g} s")
         sleep(0.05)
 
 
@@ -492,10 +505,10 @@ def check_captured(datagrams, token, source, destination):
     if any(is_of_call(d.text, token) for d in invites):
         return
     if not invites:
-        raise RuntimeError(f"the capture holds no INVITE from {source} to {destination}")
+        raise LabError(Observation.SERVER_NOT_ASKED, f"the capture holds no INVITE from {source} to {destination}")
     if any(d.cut and not any(name in ("call-id", "i") for name, _ in headers(d.text)) for d in invites):
-        raise RuntimeError("the first fragment of a captured INVITE does not hold its Call-ID")
-    raise RuntimeError("the capture holds only an INVITE of another call")
+        raise LabError(Observation.PROOF_MISSING, "the first fragment of a captured INVITE does not hold its Call-ID")
+    raise LabError(Observation.SERVER_NOT_ASKED, "the capture holds only an INVITE of another call")
 
 
 def listener_inodes(table, table6, host, port):
@@ -523,7 +536,7 @@ def socket_inodes(links):
 
 def check_port_free(listening, where):
     if listening:
-        raise RuntimeError(f"{where} is needed for the callee, but another process listens there")
+        raise LabError(Observation.PHONE_NOT_READY, f"{where} is needed for the callee, but another process listens there")
 
 
 def wait_for_listener(listening, own, status, where, clock, sleep, limit=5.0):
@@ -537,11 +550,12 @@ def wait_for_listener(listening, own, status, where, clock, sleep, limit=5.0):
         if found & own():
             return
         if (ended := status()) is not None:
-            raise RuntimeError(f"the callee (SIPp) ended with status {ended} before it listened on {where}")
+            raise LabError(Observation.PHONE_NOT_READY,
+                           f"the callee (SIPp) ended with status {ended} before it listened on {where}")
         if found:
-            raise RuntimeError(f"another process listens on {where}, not the callee")
+            raise LabError(Observation.PHONE_NOT_READY, f"another process listens on {where}, not the callee")
         if clock() - start >= limit:
-            raise RuntimeError(f"the callee (SIPp) did not listen on {where} within {limit:.0f} s")
+            raise LabError(Observation.PHONE_NOT_READY, f"the callee (SIPp) did not listen on {where} within {limit:.0f} s")
         sleep(0.05)
 
 

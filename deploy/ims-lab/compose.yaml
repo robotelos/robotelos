@@ -121,7 +121,10 @@ services:
     init: true
     cap_add: [NET_RAW] # the capture opens a packet socket
     dns: "${IMS_LAB_PREFIX:-172.22.0}.15"
-    environment: *lab-env
+    environment:
+      <<: *lab-env
+      # The commit of the working tree, for the result file. Only passed on: the lab also runs without it.
+      ROBOTELOS_COMMIT:
     depends_on:
       pyhss:
         condition: service_healthy
