@@ -76,13 +76,20 @@ func TestProfilesAllowOnlyStandaloneAndOperator(t *testing.T) {
 }
 
 // A deviation makes a restricted verdict tolerate a failure. It comes only
-// together with the test that has shown the failure, and no such test exists yet.
-func TestNoDeviationIsListed(t *testing.T) {
+// together with the test that has shown the failure: TestProduct in ims/compat.
+func TestExactlyTheseDeviationsAreListed(t *testing.T) {
 	catalog, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Deviations) != 0 {
-		t.Errorf("deviations = %+v", catalog.Deviations)
+	const issue = "robotelos/robotelos#620"
+	want := []telephony.Deviation{
+		{Case: "sip-cc-pr-mp-rq-v-002", Clause: "5.3.3.1.1.1", Issue: issue, Observation: "483-at-core"},
+		{Case: "sip-cc-pr-mp-rq-v-005", Clause: "5.3.3.1.1.1", Issue: issue, Observation: "own-route-only-500-at-core"},
+		{Case: "sip-cc-pr-mp-rq-v-006", Clause: "5.3.3.1.1.1", Issue: issue, Observation: "500-at-core"},
+		{Case: "sip-cc-pr-mp-rs-v-001", Clause: "5.3.3.1.2.1", Issue: issue, Observation: "forwarded-to-core"},
+	}
+	if !slices.Equal(catalog.Deviations, want) {
+		t.Errorf("deviations:\ngot  %+v\nwant %+v", catalog.Deviations, want)
 	}
 }

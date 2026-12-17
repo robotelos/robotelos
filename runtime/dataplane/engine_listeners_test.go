@@ -218,7 +218,7 @@ func get(t *testing.T, url string) int {
 
 func TestTheEngineHealthListenerIsOptionalAndClosesWithoutLeftovers(t *testing.T) {
 	before := runtime.NumGoroutine()
-	addr, stop, err := startEngineHealth("", healthyEngine())
+	addr, stop, err := startEngineHealth("", healthyEngine(), time.Second)
 	if err != nil || addr != "" {
 		t.Fatalf("no address = %q, %v; want no listener", addr, err)
 	}
@@ -227,7 +227,7 @@ func TestTheEngineHealthListenerIsOptionalAndClosesWithoutLeftovers(t *testing.T
 		t.Errorf("goroutines without an address: %d, were %d", n, before)
 	}
 
-	addr, stop, err = startEngineHealth("127.0.0.1:0", healthyEngine())
+	addr, stop, err = startEngineHealth("127.0.0.1:0", healthyEngine(), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func takenAddr(t *testing.T) string {
 }
 
 func TestAHealthAddressInUseIsAnError(t *testing.T) {
-	if _, _, err := startEngineHealth(takenAddr(t), healthyEngine()); err == nil || !strings.Contains(err.Error(), "health") {
+	if _, _, err := startEngineHealth(takenAddr(t), healthyEngine(), time.Second); err == nil || !strings.Contains(err.Error(), "health") {
 		t.Errorf("got %v, want the health listener to fail on the taken port", err)
 	}
 }

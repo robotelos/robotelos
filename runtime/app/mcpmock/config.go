@@ -14,8 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/robotelos/robotelos/internal/netaddr"
 	mock "github.com/robotelos/robotelos/runtime/internal/mcpmock"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
 
 // The settings, all from the environment. There is no configuration file and no setting that carries a secret: the

@@ -18,6 +18,7 @@ The reader of a spec is strict. It rejects unknown fields and any data after the
 | `goal` | yes | One line: what the user wants to have happened. |
 | `persona` | by convention (not validated) | Who the user is: a `name`, and optionally `traits` and other descriptive fields. |
 | `persona_ref` | no | A path into a `personas/` folder beside the spec file, such as `personas/hesitant.json`. It replaces `persona` as a whole. See [Personas](/docs/test/personas/). |
+| `call` | no | A phone call of two people that the assistant joins. See [A call of two people](#a-call-of-two-people). |
 | `start` | yes | The first thing the user does. |
 | `branches` | no | Follow-ups that fire once when their condition holds. |
 | `success_criteria` | yes | At least one check. |
@@ -85,6 +86,29 @@ Without `end`, the run goes to its limits, as before.
 ### A user block
 
 `user` replaces `branches`: a spec has one or the other. Its `mode` is `model` or `reactive`, but only `model` runs today: a spec with a reactive user is read and then refused as unrunnable. It holds a `goal`, `facts` (each with an `id` and a `value`; a reactive user also needs `say` wordings) and `approvals` (`about`, `answer`, optionally `say`). `max_turns` is at most 40. A spec with a `user` block needs `--inspect-url`, and mode `model` needs `--user-model`. See [Run against a real agent](/docs/test/real-agent/).
+
+### A call of two people
+
+With a `call` block the user of the spec is on the phone with a second person. They talk, both hear a notice, and the assistant joins. Then the conversation of the spec runs. At the end the assistant is sent away, and the two people finish their call.
+
+```json
+"call": {
+  "other": {"name": "Bob", "tts_voice": "am_michael"},
+  "before": [
+    {"by": "other", "say": "Shall we bring in the assistant?"},
+    {"by": "user", "say": "Yes, that is fine with me."}
+  ],
+  "notice": "The assistant is joining this call.",
+  "after": [{"by": "other", "say": "Great, see you at dinner."}]
+}
+```
+
+- `other.name` and `notice` are required. `by` is `user` or `other`.
+- `before` has at most 10 lines and `after` at most 4. The time for `before` and the notice counts in `max_seconds`.
+- A spec with this block has no `hangup` or `rejoin` step.
+- The block needs `--channel voice` and a voice caller that can play two people. Another caller gives a technical error. Over text only the conversation runs, and the report says so.
+
+Use names whose spelling can be heard. A recognizer cannot know whether a spoken "café" has an accent.
 
 ## Step 1: Write the spec
 
@@ -201,13 +225,13 @@ The catalog is a manifest of scenarios. Each entry has an `id`, a `mechanism`, a
 PowerShell:
 
 ```powershell
-.\robotelos.exe test run --catalog runtime/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
+.\robotelos.exe test run --catalog runtime/internal/evalkit/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
 ```
 
 bash:
 
 ```bash
-./robotelos test run --catalog runtime/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
+./robotelos test run --catalog runtime/internal/evalkit/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
 ```
 
 Give `--catalog` and `--tier` together, and do not combine them with a folder. `smoke` is the quick set and `full` is everything built. `--catalog-root` changes the folder the paths are relative to (default `runtime/internal`). The tier's specs include goal-agent scenarios such as `work-reminder-en`, so run it against the goal agent as in [Run against a real agent](/docs/test/real-agent/), not the mock.

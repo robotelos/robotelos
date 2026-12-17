@@ -18,7 +18,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
+	"github.com/robotelos/robotelos/internal/netaddr"
 )
 
 // intakeClient writes a credential value to the credential intake of the accounts server (internal/controlplane/secretintake):

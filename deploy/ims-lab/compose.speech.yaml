@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The spoken call of two people, in addition to compose.yaml: docker compose -f compose.yaml -f compose.speech.yaml.
+# Both phones call a room on Asterisk over the IMS core and the Application Server. The README says how to run a call.
+
+# The values of compose.yaml. An anchor does not reach from one file into the other.
+x-health: &health
+  interval: 3s
+  timeout: 5s
+  retries: 60
+  start_period: 30s
+
+# These services share the network of the runner, whose address the phones and the room registered. A container that
+# shares a network loses it when the owner restarts, so Compose restarts these too.
+x-runner: &runner
+  condition: service_healthy
+  restart: true
+
+services:
+  # Registers the phones and the room when it starts, and is healthy only after that.
+  runner:
+    command: ["ims-lab-runner", "speech"]
+    environment:
+      # In the container and not in a volume: a new container has to prepare again, a restarted one must not.
+      IMS_LAB_READY_FILE: /run/ims-lab/ready
+    depends_on:
+      pcscf:
+        condition: service_healthy
+    # The phones reach the agent and the speech server on this machine, and the scenario runner on it reaches the phones.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:${ROBOTELOS_PHONE_PORT:-8095}:8095"]
+    volumes:
+      - speech:/speech
+
+  ims-as:
+    image: "${COMPOSE_PROJECT_NAME}-runner:local"
+    network_mode: service:runner
+    command: ["sh", "-c", "set -a; . /speech/ims-as.env; exec robotelos-ims-as"]
+    depends_on:
+      runner: *runner
+    volumes:
+      - speech:/speech:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8091/readyz"]
+
+  asterisk:
+    image: "${COMPOSE_PROJECT_NAME}-asterisk:local"
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: asterisk
+    network_mode: service:runner
+    depends_on:
+      runner: *runner
+    volumes:
+      - speech:/speech:ro
+    healthcheck:
+      <<: *health
+      # It asks three times, and one of them may take 4 s.
+      timeout: 10s
+      test: ["CMD", "ims-lab-asterisk", "ready"]
+
+  phone-caller:
+    image: "${COMPOSE_PROJECT_NAME}-phone-caller:local"
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: phone-caller
+      additional_contexts:
+        repo: ../..
+    network_mode: service:runner
+    command: ["sh", "-c", "set -a; . /speech/phone.env; exec phone-caller"]
+    environment:
+      # Only passed on, so that "down" and "logs" work without it. Without it the program ends with status 2.
+      ROBOTELOS_PHONE_TOKEN:
+      ROBOTELOS_PHONE_LISTEN: 0.0.0.0:8095
+      ROBOTELOS_PHONE_SPEACHES_URL: "${ROBOTELOS_PHONE_SPEACHES_URL:-http://host.docker.internal:8000/v1}"
+      ROBOTELOS_PHONE_ALLOWED_URL: "${ROBOTELOS_PHONE_ALLOWED_URL:-ws://host.docker.internal:8787/v1/ws}"
+    depends_on:
+      runner: *runner
+      ims-as:
+        condition: service_healthy
+      asterisk:
+        condition: service_healthy
+    # It hangs up and writes the recordings first, and gives itself 90 s for that.
+    stop_grace_period: 100s
+    volumes:
+      - speech:/speech:ro
+      - "${IMS_LAB_RESULTS:-./results}:/results"
+    healthcheck:
+      <<: *health
+      # Everything it needs is healthy when it starts. Over the address of the runner the check also fails, and soon, when
+      # only the runner was restarted and this container still has the network of the old one.
+      retries: 3
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://${IMS_LAB_PREFIX:-172.22.0}.22:8095/healthz"]
+
+volumes:
+  speech:

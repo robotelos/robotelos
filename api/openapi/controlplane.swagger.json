@@ -6852,7 +6852,8 @@
         "spec": {
           "$ref": "#/definitions/v1PersonaSpec"
         }
-      }
+      },
+      "description": "A persona name shaped like an id (8-4-4-4-12 hex digits, any case) is refused on create and update, because a\nreference of that shape is read as an id. The rule sits on the requests, not on PersonaSpec, so that evaluation\npersona files and resumed jobs that carry a PersonaSpec are not affected."
     },
     "PersonasUpdatePersonaBody": {
       "type": "object",
@@ -9449,7 +9450,7 @@
         },
         "scope": {
           "type": "string",
-          "description": "team or personal. Empty creates a team persona and preserves scope on update."
+          "description": "team or personal. Empty creates a team persona and preserves scope on update. The scope is fixed when the persona\nis created: an update that names another scope is refused, with force too; delete and create it again to move it."
         },
         "language": {
           "type": "string",

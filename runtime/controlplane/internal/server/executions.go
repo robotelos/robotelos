@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"time"
 
@@ -19,15 +20,22 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/domain/executions"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
 	"github.com/robotelos/robotelos/runtime/internal/platform/config"
-	"github.com/robotelos/robotelos/runtime/internal/platform/httpserver"
 )
 
-// runExecutions serves the Runtime gRPC command and query API and the liveness endpoint until ctx
-// ends. Without a database it serves liveness only.
-func runExecutions(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+// runExecutions serves the Runtime gRPC command and query API and the liveness endpoint until ctx ends. Without a
+// database it serves liveness only. Whatever path it returns by, one bounded stop sequence stops what it started: the
+// liveness HTTP server (bounds.ExecutionsHTTP), the gRPC server (bounds.ExecutionsGRPC), then the store and the
+// listeners under bounds.Close (roleStop).
+func runExecutions(ctx context.Context, cfg config.Config, bounds ShutdownBounds, logger *slog.Logger) (err error) {
+	stop := newRoleStop(logger, bounds.Close)
+	defer func() { err = errors.Join(err, stop.run()) }()
+	serveErrors := make(chan error, 2)
 	if cfg.DatabaseURL == "" {
 		logger.Info("database is not configured; serving liveness only")
-		return httpserver.New("control-plane", cfg.HTTPAddress, logger).Run(ctx)
+		if err := serveExecutionsLiveness(ctx, cfg.HTTPAddress, bounds.ExecutionsHTTP, stop, serveErrors, logger); err != nil {
+			return err
+		}
+		return awaitExecutions(ctx, serveErrors)
 	}
 	dsn, err := pgdsn.DSNFromEnv(os.Getenv, cfg.DatabaseURL)
 	if err != nil {
@@ -37,9 +45,11 @@ func runExecutions(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 	if err != nil {
 		return err
 	}
-	// The store closes without a deadline: this role does not take bounds.Close, although roleBound counts that bound
-	// for it. The budget is therefore an allowance this role does not enforce for its close (issue #216).
-	defer func() { _ = store.Close() }()
+	stop.closeStep("runtime store", func() {
+		if err := store.Close(); err != nil {
+			logger.Warn("the runtime store did not close cleanly", "error", err)
+		}
+	})
 	service, err := executions.New(store, nil, "local-development", logger)
 	if err != nil {
 		return err
@@ -48,38 +58,53 @@ func runExecutions(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 	if err != nil {
 		return fmt.Errorf("listen for the Runtime gRPC API: %w", err)
 	}
+	stop.listener("executions gRPC listener", listener)
 	grpcServer := grpc.NewServer()
 	runtimev1.RegisterRuntimeServer(grpcServer, service)
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	serveErrors := make(chan error, 2)
-	go func() { serveErrors <- httpserver.New("control-plane", cfg.HTTPAddress, logger).Run(runCtx) }()
+	stop.grpc("executions gRPC", grpcServer, bounds.ExecutionsGRPC)
+	if err := serveExecutionsLiveness(ctx, cfg.HTTPAddress, bounds.ExecutionsHTTP, stop, serveErrors, logger); err != nil {
+		return err
+	}
 	go func() {
 		logger.Info("Runtime gRPC API listening", "address", cfg.RuntimeGRPCAddress)
 		if err := grpcServer.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-			serveErrors <- err
+			serveErrors <- fmt.Errorf("serve the Runtime gRPC API: %w", err)
 		}
 	}()
-	select {
-	case <-ctx.Done():
-	case err := <-serveErrors:
-		if err != nil {
-			cancel()
-			grpcServer.GracefulStop()
-			return err
-		}
-	}
-	cancel()
-	stopped := make(chan struct{})
-	go func() { grpcServer.GracefulStop(); close(stopped) }()
-	select {
-	case <-stopped:
-	case <-time.After(executionsGRPCBound):
-		grpcServer.Stop()
-	}
-	return nil
+	return awaitExecutions(ctx, serveErrors)
 }
 
-// executionsGRPCBound is how long the executions role drains its gRPC server before it stops it hard. The shutdown
-// budget counts it (ShutdownBounds.roleBound).
-const executionsGRPCBound = 10 * time.Second
+// awaitExecutions returns nil when ctx ends and the first server error otherwise; the deferred stop sequence then stops
+// the servers within their bounds.
+func awaitExecutions(ctx context.Context, serveErrors <-chan error) error {
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-serveErrors:
+		return err
+	}
+}
+
+// serveExecutionsLiveness opens the liveness listener, registers it and its server with the stop sequence, and serves
+// /healthz until the sequence shuts the server down. An error of Serve other than the shutdown goes to serveErrors.
+func serveExecutionsLiveness(ctx context.Context, address string, bound time.Duration, stop *roleStop, serveErrors chan<- error, logger *slog.Logger) error {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+	if err != nil {
+		return fmt.Errorf("listen for the executions liveness endpoint: %w", err)
+	}
+	stop.listener("executions HTTP listener", listener)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	stop.httpServer("executions HTTP", server, bound)
+	go func() {
+		logger.Info("executions liveness listening", "address", listener.Addr().String())
+		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			serveErrors <- fmt.Errorf("serve the executions liveness endpoint: %w", err)
+		}
+	}()
+	return nil
+}

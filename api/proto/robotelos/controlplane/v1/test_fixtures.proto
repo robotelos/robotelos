@@ -70,7 +70,8 @@ message PersonaSpeech {
 message PersonaSpec {
   string name = 1 [(buf.validate.field).string = { min_len: 1, max_len: 120 }];
   string description = 2 [(buf.validate.field).string.max_len = 2000];
-  // team or personal. Empty creates a team persona and preserves scope on update.
+  // team or personal. Empty creates a team persona and preserves scope on update. The scope is fixed when the persona
+  // is created: an update that names another scope is refused, with force too; delete and create it again to move it.
   string scope = 3 [(buf.validate.field).string = { in: ["", "team", "personal"] }];
   // Empty creates an English persona and preserves the language on update.
   string language = 4 [(buf.validate.field).string = { in: ["", "English", "German"] }];
@@ -144,9 +145,16 @@ message ListPersonasRequest {
 }
 message ListPersonasResponse { repeated Persona personas = 1; string next_page_token = 2; int32 total_size = 3; }
 message GetPersonaRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; string persona_id = 2 [(buf.validate.field).string.min_len = 1]; }
-message CreatePersonaRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; PersonaSpec spec = 2 [(buf.validate.field).required = true]; }
+// A persona name shaped like an id (8-4-4-4-12 hex digits, any case) is refused on create and update, because a
+// reference of that shape is read as an id. The rule sits on the requests, not on PersonaSpec, so that evaluation
+// persona files and resumed jobs that carry a PersonaSpec are not affected.
+message CreatePersonaRequest {
+  option (buf.validate.message).cel = { id: "name.not_uuid", message: "must not look like an id (8-4-4-4-12 hex digits)", expression: "!has(this.spec) || !this.spec.name.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')" };
+  string account_id = 1 [(buf.validate.field).string.min_len = 1]; PersonaSpec spec = 2 [(buf.validate.field).required = true];
+}
 message UpdatePersonaRequest {
   option (buf.validate.message).cel = { id: "version.expected_or_forced", message: "expected_version must be at least 1 unless force is set", expression: "this.force || (has(this.expected_version) && this.expected_version >= 1)" };
+  option (buf.validate.message).cel = { id: "name.not_uuid", message: "must not look like an id (8-4-4-4-12 hex digits)", expression: "!has(this.spec) || !this.spec.name.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')" };
   string account_id = 1 [(buf.validate.field).string.min_len = 1]; string persona_id = 2 [(buf.validate.field).string.min_len = 1]; PersonaSpec spec = 3 [(buf.validate.field).required = true]; optional int32 expected_version = 4 [(buf.validate.field).int32.gte = 1]; bool force = 5;
 }
 message DuplicatePersonaRequest { string account_id = 1 [(buf.validate.field).string.min_len = 1]; string persona_id = 2 [(buf.validate.field).string.min_len = 1]; }

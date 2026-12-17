@@ -88,6 +88,7 @@ release-scripts-test:
 	bash scripts/release-sbom_test.sh
 	bash scripts/release-smoke_test.sh
 	bash scripts/release-promote_test.sh
+	bash scripts/release-charts_test.sh
 	bash scripts/snapshot-publish_test.sh
 	bash scripts/snapshot-charts_test.sh
 	bash scripts/chart-registry-check_test.sh
@@ -162,7 +163,7 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/internal/mcpconn ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
+	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/internal/mcpconn ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
@@ -241,7 +242,7 @@ test-faults:
 		-run 'Chaos|Crash|Concurrent|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/dataplane/conversations/postgres
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
 		-run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/scenarios
-	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) ./runtime/dataplane/participationstore
+	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) ./runtime/dataplane/participationstore ./runtime/participation
 
 # The services of the web slices under the race detector, with their integration tests on PostgreSQL: the concurrent
 # updates, creates, copies and deletes, and the one-time links. Needs Docker or Podman.
@@ -262,7 +263,7 @@ test-race-control:
 # function of the root module is listed here, with its tag, and that no entry names a missing function.
 #   make test-fuzz-short    every target for FUZZTIME each (default 10s; about 10 minutes in all)
 #   make test-fuzz-long     every target for FUZZTIME_LONG each (default 5m; about 3 hours in all)
-#   make test-fuzz-control  the targets of runtime/internal; make fuzz: the targets of the protocol
+#   make test-fuzz-control  the Control API targets (runtime/controlplane and the selector); make fuzz: the protocol
 # A failure leaves its input under <pkg>/testdata/fuzz/<Name>/ of the package: commit it with the fix.
 # A target with a build tag needs what the tag needs: the tag integration starts PostgreSQL through
 # Testcontainers (Docker or Podman). FUZZ_SKIP_TAGS lists tags whose targets are skipped, with a printed note,
@@ -337,7 +338,7 @@ test-fuzz-long:
 # The Control API targets (28): the selector target and the integration-tagged cp/e2e target are in it, so without Docker run
 # `make test-fuzz-control FUZZ_SKIP_TAGS=integration`.
 test-fuzz-control:
-	$(call fuzz-run,$(filter .:runtime/internal/%,$(FUZZ_TARGETS)),$(FUZZTIME))
+	$(call fuzz-run,$(filter .:runtime/controlplane/% .:runtime/internal/selector:%,$(FUZZ_TARGETS)),$(FUZZTIME))
 # The fuzz targets of the protocol, FUZZTIME each.
 fuzz:
 	$(call fuzz-run,$(filter .:protocol%,$(FUZZ_TARGETS)),$(FUZZTIME))

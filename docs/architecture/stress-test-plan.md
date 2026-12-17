@@ -842,7 +842,7 @@ Load on a platform that calls language models needs three layers, and each answe
 | Layer | The model is | Answers | Costs | Today |
 |---|---|---|---|---|
 | a | absent: `protocol/mockagent` | The capacity of the platform itself: delivery, store, gateway, Control API | nothing | Every load test and `robotelos-load` scenario |
-| b | a **fake model server** with set latency, token counts, errors and rate limits | The agent path under load: how many turns hold when a call takes two seconds, what a throttled or failing provider does to the queue, calls and tokens per turn at scale | nothing | Missing. `runtime/internal/models/modelstest` answers at once, states fixed token counts and needs a `*testing.T` |
+| b | a **fake model server** with set latency, token counts, errors and rate limits | The agent path under load: how many turns hold when a call takes two seconds, what a throttled or failing provider does to the queue, calls and tokens per turn at scale | nothing | Missing. `internal/modelstest` (at `runtime/internal/models/modelstest` when this was written) answers at once, states fixed token counts and needs a `*testing.T` |
 | c | real, in a small periodic run | Real latency, tokens and cost per turn, and a provider that drifts | money, so few runs | `robotelos-eval` and `models/live_planner_test.go` measure the quality of answers, not load |
 
 Load never runs against a real model: it costs, it hits the provider's limits, and it is not repeatable. And one common aim needs

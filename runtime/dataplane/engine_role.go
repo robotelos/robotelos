@@ -14,11 +14,13 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the pgx driver
 
+	"github.com/robotelos/robotelos/internal/netaddr"
 	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol"
@@ -38,7 +40,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/mcpegress"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
 	"github.com/robotelos/robotelos/usagestore"
 )
@@ -118,9 +119,11 @@ type EngineConfig struct {
 	DiagAddr, HTTPAddr string
 	// PassLimit is how long a pass of the work loop may run before the engine reports itself unhealthy.
 	PassLimit time.Duration
-	// ShutdownProgress bounds the wait for the progress lines at shutdown and ShutdownClose all closes after it; zero selects
-	// the defaults. GracePeriod is the pod's termination grace period the bounds were checked against.
-	ShutdownProgress, ShutdownClose, GracePeriod time.Duration
+	// The shutdown bounds (engine_shutdown.go): ShutdownRun the in-flight pass after the stop signal, ShutdownRelease its
+	// claim release, ShutdownHealth the health listener, ShutdownProgress the progress lines, ShutdownClose all closes after
+	// them, ShutdownTelemetry the command's telemetry flush; zero selects the defaults. GracePeriod is the pod's termination
+	// grace period the bounds were checked against.
+	ShutdownRun, ShutdownRelease, ShutdownHealth, ShutdownProgress, ShutdownClose, ShutdownTelemetry, GracePeriod time.Duration
 	// MCPEgress lists the MCP servers the engine may call; the zero value refuses every URL. Nothing consumes it yet: the
 	// engine dials no MCP server, and the client that will check every request against it is wired in a later step
 	// (robotelos/robotelos#470). Read at start, so that a bad setting stops the role.
@@ -263,14 +266,29 @@ func loadEngineMCPEgress(getenv func(string) string, cfg *EngineConfig, problems
 	return problems
 }
 
+// engineDiagStart starts the profiler of the engine role. It is a variable so that a test can give it a close that hangs.
+var engineDiagStart = startEngineDiag
+
 // runEngine is the engine role: it opens its databases and models, builds the engine with the
 // goal path and the domain capabilities, and runs it until ctx ends.
 func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error {
-	stopDiag, err := startEngineDiag(cfg.DiagAddr, logger)
+	stopDiag, err := engineDiagStart(cfg.DiagAddr, logger)
 	if err != nil {
 		return err
 	}
-	defer stopDiag()
+	stopDiag = sync.OnceFunc(stopDiag)
+	// The profiler closes inside the close bound: with the services on the normal path, here on a failed start. A pass
+	// left behind at shutdown leaves it open too. Once the bounded stop owns the close (handedToStop), this defer does not
+	// close it again: a close the stop left behind is not waited for a second time under a fresh bound.
+	leftBehind, handedToStop := false, false
+	defer func() {
+		if leftBehind || handedToStop {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), nonZero(cfg.ShutdownClose, defaultEngineShutdownClose))
+		defer cancel()
+		_ = shutdown.Close(ctx, logger, "profiler listener", stopDiag)
+	}()
 	engineDB, err := openPool(ctx, cfg.DatabaseURL, 8)
 	if err != nil {
 		return fmt.Errorf("engine database: %w", err)
@@ -329,13 +347,15 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		closePools()
 		return err
 	}
+	services = append([]shutdown.Step{{Name: "profiler listener", Run: stopDiag}}, services...)
 	stop := newEngineStop(cfg, built.StopProgress, services, pools)
+	handedToStop = true // every return below runs stop.run, or leaves everything open for a hung pass
 	health := &engineHealth{
 		pass: built.Engine, limit: cfg.PassLimit, engineDB: engineDB, appDB: appDB,
 		schema: func(ctx context.Context) error { return checkSchema(ctx, appDB) }, log: logger,
 		stopping: ctx.Done(),
 	}
-	healthAddr, stopHealth, err := startEngineHealth(cfg.HTTPAddr, health)
+	healthAddr, stopHealth, err := startEngineHealth(cfg.HTTPAddr, health, nonZero(cfg.ShutdownHealth, defaultEngineShutdownHealth))
 	if err != nil {
 		return errors.Join(err, stop.run(logger))
 	}
@@ -343,9 +363,17 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		logger.Info("engine health listening", "address", healthAddr)
 	}
 	logger.Info("engine started", "owner", cfg.Owner, "zone", cfg.Zone, "capabilities", built.Capabilities)
-	err = built.Run(ctx)
+	done := make(chan error, 1)
+	go func() { done <- built.Run(ctx) }()
+	runBound := nonZero(cfg.ShutdownRun, defaultEngineShutdownRun) + nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease)
+	hung, err := waitRun(ctx, done, runBound, logger)
 	health.stopped.Store(true)
 	stopHealth()
+	if hung {
+		// The pass may still use the databases, the bus, the store and the providers: none of them is closed.
+		leftBehind = true
+		return fmt.Errorf("engine shutdown: the engine run did not end within %s", runBound)
+	}
 	closeErr := stop.run(logger)
 	if err != nil && ctx.Err() == nil {
 		return errors.Join(fmt.Errorf("engine: %w", err), closeErr)
@@ -379,12 +407,12 @@ var _ taskplanner.Policy = allowAll{}
 
 // checkSchema refuses to run on a database that is older than the code needs.
 func checkSchema(ctx context.Context, db *sql.DB) error {
-	var version sql.NullString
-	if err := db.QueryRowContext(ctx, `SELECT max(version) FROM robotelos_schema_migrations`).Scan(&version); err != nil {
+	var recorded bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_schema_migrations WHERE version = $1)`, gateway.RequiredSchemaVersion).Scan(&recorded); err != nil {
 		return fmt.Errorf("the database has no migration record (%w): run the migration command first (cmd/robotelos-migrate)", err)
 	}
-	if !version.Valid || version.String < gateway.RequiredSchemaVersion {
-		return fmt.Errorf("the database schema is at version %q but the engine needs %s: run the migration command first", version.String, gateway.RequiredSchemaVersion)
+	if !recorded {
+		return fmt.Errorf("the database has not recorded the engine migration %s that the engine needs: run the migration command first", gateway.RequiredSchemaVersion)
 	}
 	return nil
 }
@@ -426,6 +454,7 @@ func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logg
 		Providers: providers,
 		Presence:  postgres.NewPresence(engineDB), Bus: bus, Origin: "engine:" + cfg.Owner,
 		Logger: logger, InputTTL: cfg.InputTTL,
+		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
 	})
 	if err != nil {
 		_ = bus.Close()

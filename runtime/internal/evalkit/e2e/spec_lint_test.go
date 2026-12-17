@@ -55,6 +55,7 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 		"runtime/internal/evalkit/e2e/testdata/live-invalid-input": 1,
 		"runtime/internal/evalkit/e2e/testdata/long-plans":         4,
 		"runtime/internal/evalkit/e2e/testdata/model-user":         1,
+		"runtime/internal/evalkit/e2e/testdata/phone":              1,
 		"runtime/internal/scenarios/testdata/specs":                1,
 		"voice/scripts/chain-specs":                                1,
 		"voice/scripts/chain-specs-voice":                          1,
@@ -62,6 +63,8 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 		"voice/scripts/chain-specs-bargein": 1,
 		// an answer given before the question was heard, and its control; both run with ROBOTELOS_VOICE_BARGE_IN=off and must pass.
 		"voice/scripts/chain-specs-unheard": 2,
+		// a spoken yes over the approval or guessed-value question of the real goal agent (repeat-approval, repeat-guess).
+		"voice/scripts/chain-specs-approval-repeat": 2,
 	}
 	flagged := map[string]bool{}
 	files := 0

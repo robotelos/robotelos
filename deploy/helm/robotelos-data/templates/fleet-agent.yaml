@@ -45,7 +45,8 @@ spec:
         - name: create-database
           image: {{ .Values.images.postgres }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [sh, -c, 'until pg_isready -h robotelos-conversation-db -p 5432 -U robotelos; do sleep 1; done; psql -X -v ON_ERROR_STOP=1 -h robotelos-conversation-db -U robotelos -d robotelos -f /sql/database.sql']
+          # The server's maintenance database: the data database may not exist yet when the gateway is off.
+          command: [sh, -c, 'until pg_isready -h robotelos-conversation-db -p 5432 -U robotelos -d postgres; do sleep 1; done; psql -X -v ON_ERROR_STOP=1 -h robotelos-conversation-db -U robotelos -d postgres -f /sql/database.sql']
           env:
             - name: PGPASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-password}}
@@ -57,6 +58,8 @@ spec:
           env:
             - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.releaseStore.databaseSecret }}, key: owner-url}}
+            # The data chain alone, in every install: in the shared data database the gateway applies the engine chain
+            # beside it, and applied engine versions are left alone (db/README.md).
             - {name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/data"}
         # The logins of the fleet agent (robotelos_release_writer: only what row level security lets it), of its revoker
         # (robotelos_secret_revoker) and of the credential service when they are on, after the migration that creates those

@@ -18,7 +18,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
-	"github.com/robotelos/robotelos/runtime/internal/catalog"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/catalog"
 )
 
 func startTarget(t *testing.T) string {

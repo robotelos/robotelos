@@ -31,7 +31,7 @@ func uuidShapedNames(t *testing.T) (refused, accepted []string) {
 	return cases.Refused, cases.Accepted
 }
 
-// withName is every request of issues #230 and #478 that names a resource, with the given name or slug.
+// withName is every request of issues #230, #478 and #675 that names a resource, with the given name or slug.
 func withName(name string) map[string]proto.Message {
 	prompt, skill, model, server := validPrompt(), validSkill(), validModel(), validMcpServer()
 	prompt.Name, skill.Name, model.Name, server.Name = name, name, name, name
@@ -45,6 +45,8 @@ func withName(name string) map[string]proto.Message {
 		"create fleet":                 &controlplanev1.CreateFleetRequest{Name: name, FleetClass: "nonprod"},
 		"create platform team account": &controlplanev1.CreatePlatformTeamAccountRequest{Name: "Team", Slug: name},
 		"put runtime pool":             &controlplanev1.PutRuntimePoolRequest{FleetId: "f", Name: name},
+		"create persona":               &controlplanev1.CreatePersonaRequest{AccountId: "a", Spec: &controlplanev1.PersonaSpec{Name: name}},
+		"update persona":               &controlplanev1.UpdatePersonaRequest{AccountId: "a", PersonaId: "p", Spec: &controlplanev1.PersonaSpec{Name: name}, Force: true},
 	}
 }
 
@@ -86,4 +88,15 @@ func brokeNotUUID(err error) bool {
 		}
 	}
 	return false
+}
+
+// The persona rule sits on the create and update requests only (#675): a PersonaSpec on its own, as an evaluation
+// persona file or a resumed job carries it, keeps a name shaped like an id.
+func TestAPersonaSpecAloneKeepsANameShapedLikeAnId(t *testing.T) {
+	refused, _ := uuidShapedNames(t)
+	for _, name := range refused {
+		if err := validate(t, &controlplanev1.PersonaSpec{Name: name}); err != nil {
+			t.Errorf("persona spec named %q: %v, want valid", name, err)
+		}
+	}
 }

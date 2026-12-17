@@ -70,6 +70,8 @@ override:
     threshold: 94
   - path: ^runtime/dataplane/participationstore$
     threshold: 100
+  - path: ^runtime/participation$
+    threshold: 98
 
 exclude:
   paths:

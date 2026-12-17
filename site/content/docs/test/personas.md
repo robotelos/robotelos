@@ -111,7 +111,7 @@ Set `$job` first to a directory that does not hold a job yet. See [Repeat, resum
 
 ### One persona from your account
 
-`--persona account:NAME` plays every spec with the persona of that exact name in your account. You do not save it to a file first. Create it once with `robotelos persona create` (see [below](#personas-and-mock-users-in-your-account)), then:
+`--persona account:NAME` plays every spec with the persona of that exact name in your account. You do not save it to a file first. Create it once with `robotelos apply -f` and a Persona file (see [below](#personas-and-mock-users-in-your-account)), then:
 
 ```bash
 ./robotelos test run runtime/internal/evalkit/e2e/testdata/model-user \
@@ -123,7 +123,7 @@ Set `$job` first to a directory that does not hold a job yet. See [Repeat, resum
 ```
 
 - The account is `--account ID`, else your active account (`robotelos account use`). With neither, the command exits with 2.
-- The name must match exactly, including case. If two personas of that name are visible to you (a team one and a personal one), the command refuses and exits with 2. Nothing is guessed.
+- The name must match exactly, including case. A persona name is unique in the account, team and personal alike, so the name means one persona. Nothing is guessed.
 - A list can mix sources: `--persona account:hesitant,account:eager,as-written` (it needs `--job-dir`). A persona file whose name starts with `account:` is written `./account:x`. `robotelos-e2e` does not accept `account:` entries.
 - The persona is read once, before the target is contacted. The job keeps a copy of it, so `robotelos test resume` plays the same persona and does not need a login, even if someone edits the stored persona later. `test diff` treats an edited persona as a different persona and prints the version each side played.
 - A login problem (no login, expired session, untrusted certificate) is exit 2. A network error or timeout is exit 4. A cancel is exit 5.
@@ -172,27 +172,35 @@ The final line counts `spec and persona pairs` in place of specs.
 
 ## Personas and mock users in your account
 
-The control plane stores personas and mock users in an account, so a team can share them. You manage them with the CLI. The account ID is the first argument:
+The control plane stores personas and mock users in an account, so a team can share them. You manage them with the CLI.
+
+A stored persona is a resource like a prompt: you write a Persona file, `apply` creates or updates it by its name, `get` prints it, and `delete` removes it by name. The file format is in [Resources](/docs/reference/cli/resources/); it is not the persona JSON above.
 
 ```bash
-./robotelos persona list ACCOUNT_ID
-./robotelos persona create ACCOUNT_ID --spec-file persona.json
-./robotelos persona show ACCOUNT_ID PERSONA_ID
+./robotelos apply -f hesitant-caller.yaml
+./robotelos get personas --tone Polite
+./robotelos get persona hesitant-caller -o yaml > hesitant-caller.yaml
+./robotelos delete persona hesitant-caller --yes
+./robotelos persona duplicate ACCOUNT_ID PERSONA_ID
+```
+
+- Applying a file that changes nothing creates no new version. `apply` prints the id the name resolved to and the version.
+- The scope of a stored persona is fixed. A file that states another scope is refused and nothing is written; a file without `metadata.scope` keeps the stored one. To move a persona, delete it and apply the file again. The web UI shows the scope read-only when you edit a persona, and the API and MCP refuse an update that names another scope.
+- `get personas` takes `--query`, `--tone`, `--knowledge-level`, `--emotional-state`, `--behavior-modifier`, `--scope` and the paging flags `--page-size`, `--page-token` and `--all`.
+- `persona create`, `update`, `delete`, `list` and `show` were removed; each answers with a pointer to `apply -f`, `delete persona` or `get`.
+
+Mock users keep their commands. The account ID is the first argument:
+
+```bash
 ./robotelos mock-user list ACCOUNT_ID
 ./robotelos mock-user create ACCOUNT_ID --spec-file mock-user.json
 ```
 
-Both commands also take `update`, `duplicate` and `delete`:
-
-```text
-persona update ACCOUNT_ID PERSONA_ID --spec-file persona.json [--expected-version N|--force]
-persona duplicate ACCOUNT_ID PERSONA_ID
-persona delete ACCOUNT_ID PERSONA_ID --yes [--expected-version N|--force]
-```
-
-`mock-user` has the same three with `MOCK_USER_ID` and `mock-user.json`. `delete` without `--yes` is refused. `list` takes `--query` and `--scope team|personal`, and `persona list` also `--tone`, `--knowledge-level`, `--emotional-state` and `--behavior-modifier`. Every command takes `-o text|json`.
+`mock-user` also takes `update`, `duplicate` and `delete` with `MOCK_USER_ID` and `mock-user.json`. `delete` without `--yes` is refused. `list` takes `--query` and `--scope team|personal`. Every command takes `-o text|json`.
 
 - A stored persona has the same fields as a persona file, plus a scope (`team` or `personal`) and a version.
+- A persona name is unique in the account, team and personal alike. A create or rename that takes a name already in use is refused with `a persona with that name or identity already exists`, also when the other persona is a personal one of another member that you cannot see. The message does not say whose it is. `duplicate` picks the next free name (`NAME-copy`, `NAME-copy-2`, ...). A name shaped like an ID (8-4-4-4-12 hex digits) is refused.
+- Only its owner can see, change or rename a personal persona.
 - A mock user is a synthetic identity: a `name`, a `user_id`, an `actor_kind` (`account_member` or `customer`), a scope and an optional linked sign-in user ID. It says who a test acts as. It is not a persona and it does not say how anyone speaks.
 - `robotelos test run` reads stored personas with `--persona account:NAME`, as described above. It does not read mock users.
 

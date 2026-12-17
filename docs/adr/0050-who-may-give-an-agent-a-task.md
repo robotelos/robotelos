@@ -3,7 +3,7 @@
 - **Status:** Proposed, 2026-12-14, revised 2026-12-15. Decisions 1 to 7 were made by the owner in conversation (labelled "owner-decided"); the ADR as a whole is not accepted. They are the default rules of a policy decision model ("Decision model"), not a fixed personal and team structure; that model is proposed, not owner-decided. The owner approved publishing the two product modes (Workplace and Publisher) in this public repository; that the modes exclude each other per account, and that Workplace maps to decisions 1 to 7, are proposed, not decided. Being Proposed, this ADR amends no accepted ADR (see "Relations and conflicts").
 - **Implemented:** in part. Decisions 3 and 7 are built for the engine (issue robotelos/robotelos#410): `requireStarter` refuses every caller of a run without a starter, and a question or obligation that names no responder is answered, put aside and shown by nobody (`engine/starter.go`, `engine/waits.go`, `engine/obligation.go`). The other decisions are documentation only (issue robotelos/robotelos#389). The ADR stays Proposed.
 - **Date:** 2026-12-14, revised 2026-12-15
-- **Scope:** Which principal may give a deployed agent a task (start a run), who may talk to it without tasking it, who may see and act on a run once it exists, and the decision model these rules are defaults of. Not what a run may do once started (effective rights: [ADR 0035](0035-fine-grained-authorization.md), Proposed), not party access in detail ([ADR 0036](0036-customer-access-to-agents.md)), not agent-to-agent calls (open question), not the choice of a policy engine (left open, see "Engine choice stays open").
+- **Scope:** Which principal may give a deployed agent a task (start a run), who may talk to it without tasking it, who may see and act on a run once it exists, and the decision model these rules are defaults of. Not what a run may do once started (effective rights: [ADR 0035](0035-fine-grained-authorization.md), Proposed), not party access in detail ([ADR 0036](0036-party-access-to-agents.md)), not agent-to-agent calls (open question), not the choice of a policy engine (left open, see "Engine choice stays open").
 - **Depends on:** [ADR 0023](0023-agent-visibility-addressing-and-tenant-isolation.md), [ADR 0029](0029-delegated-identity-for-engine-calls-to-the-control-api.md).
 - **Evidence:** the code on `main` at b1468afc, read on 2026-12-15, nothing run. Every code claim below is "read, not run".
 
@@ -69,7 +69,7 @@ Decisions 1 to 7 are the default rules of a policy decision model. The model is 
 - *Account mode* (Workplace or Publisher, see "Product modes"): does not exist in the data plane today. Transport not built.
 - *Agent kind* (personal or team; in the Publisher mode an end-customer agent): does not exist in the data plane today. Only `allowed_subject` is synced (see "Current state" and "Consequences"). Transport not built.
 - *Run starter:* the `Origin.Subject` stored in the run's request.
-- *Grants:* data, not code: principal, scope, expiry and consent id. They are the native rows of [ADR 0035](0035-fine-grained-authorization.md) decision 4, not a second grant store. A grant that shares one resource with another user is the "per-resource sharing between users" trigger of ADR 0035 decision 8 and re-opens "no OpenFGA" ([ADR 0036](0036-customer-access-to-agents.md) decision 11). Not built.
+- *Grants:* data, not code: principal, scope, expiry and consent id. They are the native rows of [ADR 0035](0035-fine-grained-authorization.md) decision 4, not a second grant store. A grant that shares one resource with another user is the "per-resource sharing between users" trigger of ADR 0035 decision 8 and re-opens "no OpenFGA" ([ADR 0036](0036-party-access-to-agents.md) decision 11). Not built.
 
 **Output:** allow or deny, with a reason. Every decision writes an audit record (where is open, open question 11). An unknown or missing input gives deny.
 
@@ -82,7 +82,7 @@ Decisions 1 to 7 are the default rules of a policy decision model. The model is 
 The owner approved publishing these two modes here. That they exclude each other per account, and that Workplace maps to decisions 1 to 7, are proposed, not decided.
 
 - **Workplace:** employee agents. The account member is the end user. Proposed mapping: decisions 1 to 7 as written (personal and team agents).
-- **Publisher:** end-customer agents. The end user is a Party ([ADR 0036](0036-customer-access-to-agents.md) decision 1), not an account login. The Publisher rules below are proposals, **not confirmed by the owner**:
+- **Publisher:** end-customer agents. The end user is a Party ([ADR 0036](0036-party-access-to-agents.md) decision 1), not an account login. The Publisher rules below are proposals, **not confirmed by the owner**:
   - A party gives tasks only in its own conversation and for its own matters.
   - A party sees its own tasks.
   - Publisher staff (account members) see no transcripts and no run state of a party without the party's consent, recorded as a grant with a consent id (see "Decision model").
@@ -93,7 +93,7 @@ These rules are written for Robotelos; no behaviour of the earlier version is as
 
 **Open conflicts.**
 
-- [ADR 0036](0036-customer-access-to-agents.md) decision 6 (Accepted as direction): "Members see operational data by default", and "A Member who takes over a conversation is a visible participant." The Publisher proposal that staff see no run state without consent conflicts with the first; taking over a party's chat is not covered by the proposal.
+- [ADR 0036](0036-party-access-to-agents.md) decision 6 (Accepted as direction): "Members see operational data by default", and "A Member who takes over a conversation is a visible participant." The Publisher proposal that staff see no run state without consent conflicts with the first; taking over a party's chat is not covered by the proposal.
 - [ADR 0034](0034-provided-agents.md) line 24 uses "publisher account" for something else: the account that publishes a provided agent to other accounts. The Publisher mode here is unrelated; the term needs a decision before either is built.
 
 ## Engine choice stays open

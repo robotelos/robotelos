@@ -24,6 +24,9 @@ import (
 type fakeRows struct {
 	user          string
 	super, bypass bool
+	// noDataVersion is a ledger without RequiredDataSchemaVersion; ledgerErr is a ledger the login cannot read.
+	noDataVersion bool
+	ledgerErr     error
 	// missing names the items of dataSchema the fake database lacks.
 	missing map[string]bool
 	err     error
@@ -34,6 +37,11 @@ func (f fakeRows) queryRow(_ context.Context, query string, dest ...any) error {
 		return f.err
 	}
 	switch {
+	case strings.Contains(query, "robotelos_schema_migrations"):
+		if f.ledgerErr != nil {
+			return f.ledgerErr
+		}
+		*dest[0].(*bool) = !f.noDataVersion
 	case strings.Contains(query, "pg_roles"):
 		*dest[0].(*string), *dest[1].(*bool), *dest[2].(*bool) = f.user, f.super, f.bypass
 	case strings.Contains(query, "to_regclass"):
@@ -284,5 +292,27 @@ func TestReleaseResolverRefusesMissingModels(t *testing.T) {
 	defer pool.Close()
 	if f, err := releaseResolver(Config{Environment: "dev"}, pool, nil, memstore.New(), quiet()); err == nil || f != nil {
 		t.Fatalf("a resolver without models must be refused: %v %v", f != nil, err)
+	}
+}
+
+// The data database must have recorded the newest data migration. A database that holds the engine chain alone, or a
+// data chain that is not complete, is refused and the refusal names the version.
+func TestCheckDataVersionNamesTheMissingDataVersion(t *testing.T) {
+	if err := checkDataVersion(t.Context(), fakeRows{}); err != nil {
+		t.Fatalf("a recorded data version: %v", err)
+	}
+	err := checkDataVersion(t.Context(), fakeRows{noDataVersion: true})
+	if err == nil || !strings.Contains(err.Error(), RequiredDataSchemaVersion) || !strings.Contains(err.Error(), "up data") {
+		t.Fatalf("a missing data version must be refused by name: %v", err)
+	}
+}
+
+// A ledger the login cannot read is a refusal, never a skipped check. On a database with the data chain alone the
+// gateway's login has no right on the ledger: only the engine chain grants it to robotelos_app.
+func TestCheckDataVersionRefusesALedgerItCannotRead(t *testing.T) {
+	denied := errors.New("permission denied for table robotelos_schema_migrations")
+	err := checkDataVersion(t.Context(), fakeRows{ledgerErr: denied})
+	if err == nil || !errors.Is(err, denied) || !strings.Contains(err.Error(), "engine chain") || !strings.Contains(err.Error(), RequiredDataSchemaVersion) {
+		t.Fatalf("an unreadable ledger must be refused, naming the version and the engine chain: %v", err)
 	}
 }

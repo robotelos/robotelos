@@ -123,6 +123,8 @@ type Gateway struct {
 
 	mu       sync.Mutex
 	sessions map[string]*running
+	// stopping is set by Close: from then on no session starts and the gateway is not ready.
+	stopping bool
 }
 
 type running struct {
@@ -201,6 +203,9 @@ func newUsageKey() string {
 	return "voice/" + hex.EncodeToString(b[:])
 }
 
+// ErrStopping is returned for a session asked for after Close began: a stopping gateway starts no session.
+var ErrStopping = errors.New("gateway: the gateway is stopping")
+
 func newID() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
@@ -215,6 +220,9 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 	}
 	if req.RobotelosURL != "" && (g.cfg.AllowRobotelosURL == nil || !g.cfg.AllowRobotelosURL(req.RobotelosURL)) {
 		return StartResponse{}, ErrForbiddenURL
+	}
+	if g.Stopping() { // cheap early refusal; startSession checks again together with the insert
+		return StartResponse{}, ErrStopping
 	}
 	id := newID()
 	usageKey := newUsageKey()
@@ -234,9 +242,15 @@ func (g *Gateway) Start(ctx context.Context, req StartRequest) (StartResponse, e
 		return StartResponse{}, err
 	}
 	tr := g.cfg.NewTransport(room)
-	sctx := g.startSession(context.Background(), id, room, false, PreparedSession{
+	sctx, err := g.startSession(context.Background(), id, room, false, PreparedSession{
 		Conversation: conv, Closer: closer, Transport: tr, Language: req.Language,
 	}, &segments{g: g, key: usageKey, req: req})
+	if err != nil {
+		// Close began while the conversation was opened: nothing runs, so what this start opened is released here.
+		_ = tr.Close()
+		_ = closer.Close()
+		return StartResponse{}, err
+	}
 	if lp, ok := tr.(voice.LaneProvider); ok && g.cfg.DialUpstream != nil {
 		// Only the identity minted for this person has a room data lane.
 		go g.serveLane(sctx, lp, identity, req, g.cfg.Log.With("session", id))
@@ -265,8 +279,13 @@ func (g *Gateway) StartNative(ctx context.Context, session PreparedSession) (str
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("gateway: start native session: %w", err)
 	}
+	if g.Stopping() {
+		return "", ErrStopping
+	}
 	id := newID()
-	g.startSession(ctx, id, "", true, session, nil)
+	if _, err := g.startSession(ctx, id, "", true, session, nil); err != nil {
+		return "", err // the caller still owns the transport and the closer
+	}
 	return id, nil
 }
 
@@ -274,7 +293,9 @@ func (g *Gateway) StartNative(ctx context.Context, session PreparedSession) (str
 // the log, because its audience is a shared call and not a single customer.
 // usage records the voice minutes of the call as it runs; nil records nothing
 // (a native session names no account).
-func (g *Gateway) startSession(ctx context.Context, id, room string, native bool, session PreparedSession, usage *segments) context.Context {
+// A stopping gateway refuses it with ErrStopping and runs nothing; the caller
+// keeps the transport and the closer then.
+func (g *Gateway) startSession(ctx context.Context, id, room string, native bool, session PreparedSession, usage *segments) (context.Context, error) {
 	sctx, cancel := context.WithCancel(ctx)
 	timeline := voice.NewTimeline(time.Now)
 	r := &running{room: room, cancel: cancel, done: make(chan struct{}), timeline: timeline}
@@ -289,7 +310,13 @@ func (g *Gateway) startSession(ctx context.Context, id, room string, native bool
 		STTOptions: stt, TTSOptions: tts, Quiet: g.cfg.Quiet, Grace: g.cfg.Grace, JoinTimeout: g.cfg.JoinTimeout, Log: g.cfg.Log.With("session", id), Timeline: timeline,
 		BargeIn: g.cfg.BargeIn, SuppressTranscriptLogs: native,
 	}
+	// The check and the insert are one step, so that no session starts after Close took its list.
 	g.mu.Lock()
+	if g.stopping {
+		g.mu.Unlock()
+		cancel()
+		return nil, ErrStopping
+	}
 	g.sessions[id] = r
 	g.mu.Unlock()
 	go func() {
@@ -317,7 +344,7 @@ func (g *Gateway) startSession(ctx context.Context, id, room string, native bool
 		delete(g.sessions, id)
 		g.mu.Unlock()
 	}()
-	return sctx
+	return sctx, nil
 }
 
 // serveLane bridges the customer's lane to the server for as long as the session lives. A customer
@@ -397,6 +424,13 @@ func (g *Gateway) Timings(id string) ([]voice.Stages, bool) {
 	return stages, true
 }
 
+// Stopping reports whether Close began; a stopping gateway starts no session and is not ready.
+func (g *Gateway) Stopping() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.stopping
+}
+
 // Active is how many sessions run.
 func (g *Gateway) Active() int {
 	g.mu.Lock()
@@ -405,9 +439,11 @@ func (g *Gateway) Active() int {
 }
 
 // Close stops every session: it tells all of them to end at once and waits for them within one stop timeout in all. A session that is
-// ending sends the heard markers of the messages it cut, within 2 s (voice.Session.Run), so the waits must not add up.
+// ending sends the heard markers of the messages it cut, within 2 s (voice.Session.Run), so the waits must not add up. From the start of
+// Close the gateway refuses new sessions with ErrStopping and is not ready; a closed gateway is not started again.
 func (g *Gateway) Close() {
 	g.mu.Lock()
+	g.stopping = true
 	all := make([]*running, 0, len(g.sessions))
 	for _, r := range g.sessions {
 		all = append(all, r)
@@ -435,11 +471,19 @@ func userToken(cfg Config, room, identity, name string) (string, error) {
 	return tok, nil
 }
 
-// Handler is the HTTP API: POST /v1/sessions, DELETE /v1/sessions/{id}, GET /v1/sessions/{id}/timings, GET /healthz.
+// Handler is the HTTP API: POST /v1/sessions, DELETE /v1/sessions/{id}, GET /v1/sessions/{id}/timings, GET /healthz, GET /readyz.
+// /readyz answers 503 once the gateway is stopping; /healthz stays 200 while the process lives.
 func (g *Gateway) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "sessions": g.Active()})
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if g.Stopping() {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "stopping"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 	mux.HandleFunc("POST /v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var req StartRequest
@@ -455,6 +499,8 @@ func (g *Gateway) Handler() http.Handler {
 			switch {
 			case errors.Is(err, ErrForbiddenURL):
 				status = http.StatusForbidden
+			case errors.Is(err, ErrStopping):
+				status = http.StatusServiceUnavailable
 			case strings.Contains(err.Error(), "required"):
 				status = http.StatusBadRequest
 			}
@@ -478,14 +524,14 @@ func (g *Gateway) Handler() http.Handler {
 	return g.authorized(mux)
 }
 
-// authorized requires the bearer token on every route except the health check.
+// authorized requires the bearer token on every route except the health and readiness checks.
 func (g *Gateway) authorized(next http.Handler) http.Handler {
 	if g.cfg.APIToken == "" {
 		return next
 	}
 	want := []byte("Bearer " + g.cfg.APIToken)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthz" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
+		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}

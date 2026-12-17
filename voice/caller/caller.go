@@ -73,6 +73,8 @@ type StartRequest struct {
 	Voice string `json:"voice,omitempty"`
 	// Record asks for the call to be recorded at the simulated caller. It needs Caller.RecordingAllowed, else Start returns ErrRecordingNotAllowed.
 	Record bool `json:"record,omitempty"`
+	// Call makes it a call of two people that the assistant joins (see SharedCall). It needs a SharedCallGateway.
+	Call *SharedCall `json:"call,omitempty"`
 }
 
 // ErrHungUp is returned by Say on a call that has ended.
@@ -145,10 +147,11 @@ type Call struct {
 	person  Person
 	req     StartRequest
 
-	say      sync.Mutex // one utterance at a time
-	mu       sync.Mutex
-	hungUp   bool
-	hangupMu sync.Once
+	say       sync.Mutex // one utterance at a time
+	dismissed bool       // guarded by say
+	mu        sync.Mutex
+	hungUp    bool
+	hangupMu  sync.Once
 
 	joined   time.Time     // the zero of the timeline
 	ended    chan struct{} // closed on hang-up
@@ -174,10 +177,12 @@ func (c *Caller) Start(ctx context.Context, r StartRequest) (*Call, error) {
 	if r.Record && !c.RecordingAllowed {
 		return nil, ErrRecordingNotAllowed
 	}
-	s, err := c.Gateway.Start(ctx, gateway.StartRequest{
-		ConversationID: r.ConversationID, RobotelosToken: r.RobotelosToken, Language: r.Language,
-		RobotelosURL: r.RobotelosURL, RobotelosTransport: r.RobotelosTransport,
-	})
+	if r.Call != nil {
+		if err := r.Call.validate(); err != nil {
+			return nil, err
+		}
+	}
+	s, err := c.startSession(ctx, r)
 	if err != nil {
 		return nil, fmt.Errorf("caller: start a voice session: %w", err)
 	}

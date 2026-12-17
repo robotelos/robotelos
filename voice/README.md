@@ -17,7 +17,7 @@ For [epic #449](https://github.com/robotelos/robotelos/issues/449), the in-proce
 | `voice/inference` | LiveKit Inference as `STT` and `TTS` (streaming WebSocket), and `inferencetest`, a fake of the gateway | none |
 | `voice/speaches` | Speaches (local, OpenAI compatible endpoints) as `STT` and `TTS`; STT cuts utterances by loudness | none |
 | `voice/provider` | chooses the speech provider from `ROBOTELOS_VOICE_PROVIDER` | none |
-| `voice/gateway` | the control API: `POST /v1/sessions`, `DELETE /v1/sessions/{id}`, `GET /healthz` | none |
+| `voice/gateway` | the control API: `POST /v1/sessions`, `DELETE /v1/sessions/{id}`, `GET /healthz`, `GET /readyz`. When the gateway stops (SIGINT or SIGTERM), `/readyz` answers 503 and new sessions get 503. The running sessions are told to end and waited for within one stop timeout, then the server shuts down. With no sessions this happens at once. `/healthz` stays 200. Neither check needs the API token | none |
 | `voice/agent` | the worker side of LiveKit's agent dispatch: registers under an agent name, takes job offers, runs assigned jobs (`agenttest` is a fake of the server's `/agent` endpoint) | none |
 | `voice/caller` | a simulated person on a call for the end to end suite: asks the gateway for a session, joins the room, speaks (speech synthesis), measures the answer; HTTP API and the command `voice-caller` | none (the room is behind `Person`) |
 | `voice/livekit` | the `Transport` on LiveKit (`server-sdk-go`): audio in and out as PCM, captions on the data channel | libopus, libsoxr (cgo) |

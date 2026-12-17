@@ -34,8 +34,8 @@ const ReportCapability = "conversation.post"
 
 const maxModelAttempts = 3
 
-// releaseTimeout bounds giving a claim back.
-const releaseTimeout = 5 * time.Second
+// DefaultReleaseTimeout bounds giving a claim back when Config.ReleaseTimeout is zero.
+const DefaultReleaseTimeout = 5 * time.Second
 
 // MaxReportAttempts is how often a message of the system (a report, a status line) is tried before it is given up. A model that cannot write it
 // after this many tries will not on the next one; trying for ever kept the model busy and starved every other run.
@@ -80,6 +80,12 @@ func New(cfg Config) (*Engine, error) {
 	}
 	if cfg.AbandonPoll <= 0 {
 		cfg.AbandonPoll = 500 * time.Millisecond
+	}
+	if cfg.ReleaseTimeout <= 0 {
+		cfg.ReleaseTimeout = DefaultReleaseTimeout
+	}
+	if cfg.AnswerGrace <= 0 {
+		cfg.AnswerGrace = DefaultAnswerGrace
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -340,9 +346,9 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 // pass failed, the run is woken again: a fact is never lost. With again, a pause above zero wakes the run
 // after it, on the database clock, instead of after retryDelay; only ABANDON claims it earlier while a model
 // call is UNKNOWN (see RunOnce).
-// It also runs when ctx has ended, within releaseTimeout.
+// It also runs when ctx has ended, within Config.ReleaseTimeout.
 func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq int64, again bool, pause time.Duration) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cfg.ReleaseTimeout)
 	defer cancel()
 	delay := pause.Seconds()
 	if again && pause <= 0 {

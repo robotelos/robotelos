@@ -63,6 +63,10 @@ const (
 	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
 	// no fixed sentence (Fallback): the question is written by a model, or not asked again.
 	KindApprovalAskedAgain = "approval.asked_again"
+	// KindApprovalRepeated asks the whole approval question again because the person asked to hear it again (robotelos/robotelos#522):
+	// data {"objective", "what", "details"}, as asked. Like KindApprovalAskedAgain it has no fixed sentence and is declared with
+	// AssertAsksApprovalAgain.
+	KindApprovalRepeated = "approval.repeated"
 	// KindSpokenYesGaveUp says that the person's spoken yes approved nothing, after the question was asked again as often as allowed
 	// (robotelos/robotelos#522). It carries no data: nothing of the approval and no words.
 	KindSpokenYesGaveUp = "approval.spoken_yes_gave_up"
@@ -205,7 +209,7 @@ var needs = map[string][]string{
 	AssertWorkLimit:       {KindWorkLimit},
 	AssertWhichWork:       {KindWhichWork},
 	// A spoken yes that did not follow a question heard in full (robotelos/robotelos#522).
-	AssertAsksApprovalAgain: {KindApprovalAskedAgain},
+	AssertAsksApprovalAgain: {KindApprovalAskedAgain, KindApprovalRepeated},
 	AssertSpokenYesGaveUp:   {KindSpokenYesGaveUp},
 	// A spoken guess that was not taken after its question was asked again as often as allowed (robotelos/robotelos#522, part 3b).
 	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},
@@ -398,6 +402,10 @@ type Input struct {
 	// Require lists assertion kinds the message must make: a message without one of them is rejected and written again with the
 	// reason, and if it still lacks one, Compose fails. Each must be supported by the facts.
 	Require []string
+	// Confirm lists refs of guessed values the message should state and quote (Message.Confirms). A message that misses one is written
+	// again with the refs it lacks; when every attempt misses one, the last such message is returned without an error, and the caller
+	// judges by Message.QuotedRefs which guesses it states.
+	Confirm []string
 }
 
 // Request is everything the model sees. Render turns it into text for a provider.
@@ -494,6 +502,7 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	req := Request{Prompt: prompt, History: bounded, Facts: in.Facts}
 
 	var last error
+	var best *Message // a message that makes every required assertion but does not quote every ref of in.Confirm
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return Message{}, err
@@ -516,9 +525,30 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 			continue
 		}
 		msg.Prompt, msg.Attempts = prompt.Ref(), attempt
+		if lacks := unquoted(msg, in.Confirm); len(lacks) > 0 {
+			best = &msg
+			req.Feedback = fmt.Sprintf("confirms lacks the refs %s: say each of those guessed values in the text, and add for each "+
+				`{"ref": its ref, "quote": the exact passage of your text that says the value}`, strings.Join(lacks, ", "))
+			continue
+		}
 		return msg, nil
 	}
+	if best != nil {
+		return *best, nil
+	}
 	return Message{}, last
+}
+
+// unquoted are the refs of want the message does not quote.
+func unquoted(msg Message, want []string) []string {
+	var out []string
+	quoted := msg.QuotedRefs()
+	for _, ref := range want {
+		if !slices.Contains(quoted, ref) {
+			out = append(out, ref)
+		}
+	}
+	return out
 }
 
 // missing rejects a message that does not make every required assertion: what the person must be told is not left to the model.

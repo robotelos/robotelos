@@ -23,8 +23,8 @@ func TestShutdownSettingsDefaultsAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ShutdownClose != 10*time.Second || cfg.GracePeriod != 60*time.Second {
-		t.Fatalf("close %v grace %v, want the defaults 10s and 60s", cfg.ShutdownClose, cfg.GracePeriod)
+	if cfg.ShutdownTimeout != 30*time.Second || cfg.ShutdownServer != 5*time.Second || cfg.ShutdownClose != 5*time.Second || cfg.ShutdownTelemetry != 5*time.Second || cfg.GracePeriod != 60*time.Second {
+		t.Fatalf("drain %v server %v close %v telemetry %v grace %v, want the defaults 30s 5s 5s 5s 60s", cfg.ShutdownTimeout, cfg.ShutdownServer, cfg.ShutdownClose, cfg.ShutdownTelemetry, cfg.GracePeriod)
 	}
 	m := valid()
 	m["ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT"] = "3s"
@@ -37,8 +37,18 @@ func TestShutdownSettingsDefaultsAndBounds(t *testing.T) {
 		"close below the minimum": {"ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT", "50ms", "ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT"},
 		"close not a duration":    {"ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT", "ten", "ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT"},
 		"grace not a number":      {"ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS", "1m", "ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"},
-		// 36s + 10s + 5s + 10s = 61s > 60s.
-		"drain above the budget": {"ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT", "36s", "grace period"},
+		// 31s + 5s + 5s + 5s + 15s = 61s > 60s.
+		"drain above the budget":   {"ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT", "31s", "1m1s"},
+		"server above the budget":  {"ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT", "6s", "ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT"},
+		"server zero":              {"ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT", "0s", "ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT"},
+		"close negative":           {"ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT", "-1s", "ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT"},
+		"drain zero":               {"ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT", "0s", "ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT"},
+		"drain bare zero":          {"ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT", "0", "ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT"},
+		"drain 1ms":                {"ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT", "1ms", "ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT"},
+		"drain 50ms":               {"ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT", "50ms", "ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT"},
+		"drain 99ms":               {"ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT", "99ms", "ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT"},
+		"telemetry zero":           {EnvTelemetryFlush, "0s", EnvTelemetryFlush},
+		"grace below the defaults": {"ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS", "59", "1m0s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := valid()
@@ -50,13 +60,12 @@ func TestShutdownSettingsDefaultsAndBounds(t *testing.T) {
 	}
 }
 
-// A drain of 0 means the 30s default in Run, so the budget counts 30s for it too: at a grace of 54s it does not fit.
-func TestTheBudgetCountsTheEffectiveDrain(t *testing.T) {
+// The defaults fit a grace period of 60s exactly.
+func TestTheDefaultsFitSixtySecondsExactly(t *testing.T) {
 	m := valid()
-	m["ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT"] = "0s"
-	m["ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"] = "54"
-	if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "grace period") {
-		t.Fatalf("LoadConfig = %v, want the budget refused for the 30s effective drain", err)
+	m["ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"] = "60"
+	if _, err := LoadConfig(env(m)); err != nil {
+		t.Fatalf("LoadConfig = %v, want the defaults to fit 60s", err)
 	}
 	if got := effectiveDrain(0); got != 30*time.Second {
 		t.Fatalf("effectiveDrain(0) = %v, want 30s", got)
@@ -75,11 +84,11 @@ func TestCloseRunsTheGroupsInOrder(t *testing.T) {
 			mu.Unlock()
 		}}
 	}
-	s := gatewayStop{close: 2 * time.Second, phases: []closePhase{
-		{until: 2, steps: []shutdown.Step{step("diag"), step("listener")}},
-		{until: 2, steps: []shutdown.Step{step("server")}},
-		{until: 3, steps: []shutdown.Step{step("bus"), step("store")}},
-		{until: 4, steps: []shutdown.Step{step("notifier"), step("pools")}},
+	s := gatewayStop{phases: []closePhase{
+		{until: time.Second, steps: []shutdown.Step{step("diag"), step("listener")}},
+		{until: time.Second, steps: []shutdown.Step{step("server")}},
+		{until: 1500 * time.Millisecond, steps: []shutdown.Step{step("bus"), step("store")}},
+		{until: 2 * time.Second, steps: []shutdown.Step{step("notifier"), step("pools")}},
 	}}
 	if err := s.run(slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
@@ -114,10 +123,10 @@ func TestCloseAbandonsAHungStepAndGoesOn(t *testing.T) {
 	var later sync.WaitGroup
 	later.Add(2)
 	var logs bytes.Buffer
-	s := gatewayStop{close: 400 * time.Millisecond, phases: []closePhase{
-		{until: 2, steps: []shutdown.Step{{Name: "listener", Run: func() { <-release }}}},
-		{until: 3, steps: []shutdown.Step{{Name: "store", Run: later.Done}}},
-		{until: 4, steps: []shutdown.Step{{Name: "pools", Run: later.Done}}},
+	s := gatewayStop{phases: []closePhase{
+		{until: 200 * time.Millisecond, steps: []shutdown.Step{{Name: "listener", Run: func() { <-release }}}},
+		{until: 300 * time.Millisecond, steps: []shutdown.Step{{Name: "store", Run: later.Done}}},
+		{until: 400 * time.Millisecond, steps: []shutdown.Step{{Name: "pools", Run: later.Done}}},
 	}}
 	start := time.Now()
 	err := s.run(slog.New(slog.NewTextHandler(&logs, nil)))
@@ -139,7 +148,7 @@ func TestAHungListenerCloseLeavesTheServerCloseItsOwnTime(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	serverDone := make(chan struct{})
-	s := gatewayStop{close: 800 * time.Millisecond, phases: closePhases(
+	s := gatewayStop{phases: closePhases(800*time.Millisecond, 800*time.Millisecond,
 		[]shutdown.Step{{Name: "protocol listeners", Run: func() { <-release }}},
 		[]shutdown.Step{{Name: "protocol server", Run: func() { time.Sleep(50 * time.Millisecond); close(serverDone) }}},
 		nil, nil,
@@ -211,5 +220,101 @@ func TestCloseStopsTheUsageGateBeforeTheUsagePoolInTheLastPhase(t *testing.T) {
 	}
 	if !poolClosed() {
 		t.Error("Close left the usage pool open")
+	}
+}
+
+// The listeners and the protocol server close within the server bound from the start of the stop; the bus, store,
+// notifier and pools within the close bound counted from the end of the server phases.
+func TestClosePhasesSplitTheServerAndTheCloseBound(t *testing.T) {
+	one := []shutdown.Step{{Name: "x", Run: func() {}}}
+	got := closePhases(4*time.Second, 6*time.Second, one, one, one, one)
+	want := []struct {
+		until   time.Duration
+		restart bool
+	}{{2 * time.Second, false}, {4 * time.Second, false}, {3 * time.Second, true}, {6 * time.Second, false}}
+	if len(got) != len(want) {
+		t.Fatalf("%d phases, want %d", len(got), len(want))
+	}
+	for i, p := range got {
+		if p.until != want[i].until || p.restart != want[i].restart {
+			t.Errorf("phase %d ends at %s (restart %v), want %s (restart %v)", i, p.until, p.restart, want[i].until, want[i].restart)
+		}
+	}
+}
+
+// After a fast server close, a pool close that hangs is abandoned within the close bound, not within server plus close.
+func TestAStuckPoolIsAbandonedWithinTheCloseBoundAfterAFastServerClose(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	const server, closing = 3 * time.Second, 300 * time.Millisecond
+	s := gatewayStop{phases: closePhases(server, closing,
+		nil,
+		[]shutdown.Step{{Name: "protocol server", Run: func() {}}},
+		nil,
+		[]shutdown.Step{{Name: "data database pool", Run: func() { <-release }}},
+	)}
+	start := time.Now()
+	err := s.run(slog.New(slog.DiscardHandler))
+	if elapsed := time.Since(start); elapsed >= server {
+		t.Fatalf("the stop took %v, want about the close bound of %v, not the server bound plus it", elapsed, closing)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "data database pool") {
+		t.Fatalf("run = %v, want a deadline error naming the pool", err)
+	}
+}
+
+// With no server phases at all, the close bound is still counted from where they would have ended.
+func TestAStuckPoolIsAbandonedWithinTheCloseBoundWithoutServerSteps(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	const server, closing = 3 * time.Second, 300 * time.Millisecond
+	s := gatewayStop{phases: closePhases(server, closing, nil, nil, nil,
+		[]shutdown.Step{{Name: "data database pool", Run: func() { <-release }}})}
+	start := time.Now()
+	err := s.run(slog.New(slog.DiscardHandler))
+	if elapsed := time.Since(start); elapsed >= server {
+		t.Fatalf("the stop took %v, want about the close bound of %v", elapsed, closing)
+	}
+	if err == nil || !strings.Contains(err.Error(), "data database pool") {
+		t.Fatalf("run = %v, want the pool named", err)
+	}
+}
+
+// A protocol server close that hangs for its whole bound still leaves the bus, store, notifier and pools the whole
+// close bound: a pool close that needs most of it is waited for and not reported as cut.
+func TestAServerHungForItsBoundStillLeavesThePoolsTheWholeCloseBound(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	const server, closing = 200 * time.Millisecond, 1200 * time.Millisecond
+	poolDone := make(chan struct{})
+	s := gatewayStop{phases: closePhases(server, closing,
+		nil,
+		[]shutdown.Step{{Name: "protocol server", Run: func() { <-release }}},
+		[]shutdown.Step{{Name: "conversation store", Run: func() { time.Sleep(400 * time.Millisecond) }}},
+		// Starts after the store, about 600ms after the stop began; needs 500ms more of the 1200ms close bound.
+		[]shutdown.Step{{Name: "data database pool", Run: func() { time.Sleep(500 * time.Millisecond); close(poolDone) }}},
+	)}
+	err := s.run(slog.New(slog.DiscardHandler))
+	select {
+	case <-poolDone:
+	default:
+		t.Fatal("the stop returned before the pool close ended")
+	}
+	if err == nil || !strings.Contains(err.Error(), "protocol server") || strings.Contains(err.Error(), "data database pool") || strings.Contains(err.Error(), "conversation store") {
+		t.Fatalf("run = %v, want only the protocol server named as cut", err)
+	}
+}
+
+func TestTheTelemetryFlushSetting(t *testing.T) {
+	if d, err := TelemetryFlush(env(map[string]string{})); err != nil || d != 5*time.Second {
+		t.Errorf("unset = %s, %v; want 5s", d, err)
+	}
+	if d, err := TelemetryFlush(env(map[string]string{EnvTelemetryFlush: "3s"})); err != nil || d != 3*time.Second {
+		t.Errorf("3s = %s, %v", d, err)
+	}
+	for _, bad := range []string{"0s", "-1s", "soon", "50ms"} {
+		if d, err := TelemetryFlush(env(map[string]string{EnvTelemetryFlush: bad})); err == nil || !strings.Contains(err.Error(), EnvTelemetryFlush) || d != 5*time.Second {
+			t.Errorf("%q = %s, %v; want the default and an error naming the setting", bad, d, err)
+		}
 	}
 }

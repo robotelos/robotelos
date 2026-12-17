@@ -20,8 +20,9 @@ var testKey = Key{Account: "account-one", Call: "call-0000000000-one", Generatio
 
 func testRequest(id string) Request {
 	return Request{
-		ID: id, Principal: "principal-secret", Agent: "agent", Audience: "audience", Grant: "grant-secret", ConsentRevision: 3,
-		Permission: time.Minute, Provider: "asterisk", Resource: "rbt-test-" + id,
+		ID: id, Principal: "principal-secret", Other: "other-secret", Agent: "agent", Audience: "audience", Grant: "grant-secret",
+		ConsentRevision: 3,
+		Permission:      time.Minute, Provider: "asterisk", Resource: "rbt-test-" + id,
 	}
 }
 
@@ -103,6 +104,7 @@ func TestAValueThatTheTablesWouldRefuseIsInvalid(t *testing.T) {
 	for name, change := range map[string]func(*Request){
 		"no ID":              func(r *Request) { r.ID = "" },
 		"no principal":       func(r *Request) { r.Principal = "" },
+		"no other person":    func(r *Request) { r.Other = "" },
 		"no agent":           func(r *Request) { r.Agent = "" },
 		"no audience":        func(r *Request) { r.Audience = "" },
 		"no grant":           func(r *Request) { r.Grant = "" },
@@ -132,6 +134,7 @@ func TestTheDigestCoversWhatWasPermittedAndWhereEachFieldEnds(t *testing.T) {
 		"call":       func(_ *Request, k *Key) { k.Call += "x" },
 		"generation": func(_ *Request, k *Key) { k.Generation++ },
 		"principal":  func(r *Request, _ *Key) { r.Principal += "x" },
+		"other":      func(r *Request, _ *Key) { r.Other += "x" },
 		"agent":      func(r *Request, _ *Key) { r.Agent += "x" },
 		"audience":   func(r *Request, _ *Key) { r.Audience += "x" },
 		"grant":      func(r *Request, _ *Key) { r.Grant += "x" },
@@ -157,7 +160,8 @@ func TestTheDigestCoversWhatWasPermittedAndWhereEachFieldEnds(t *testing.T) {
 	}
 	// The same characters in the same order; only the end of a field moves.
 	for _, pair := range [][2]Request{
-		{{Principal: "ab", Agent: "c"}, {Principal: "a", Agent: "bc"}},
+		{{Principal: "ab", Other: "c"}, {Principal: "a", Other: "bc"}},
+		{{Other: "ab", Agent: "c"}, {Other: "a", Agent: "bc"}},
 		{{Agent: "ab", Audience: "c"}, {Agent: "a", Audience: "bc"}},
 		{{Audience: "ab", Grant: "c"}, {Audience: "a", Grant: "bc"}},
 		{{Grant: "a1", ConsentRevision: 2}, {Grant: "a", ConsentRevision: 12}},

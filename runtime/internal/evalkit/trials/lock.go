@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/robotelos/robotelos/runtime/internal/filelock"
+	"github.com/robotelos/robotelos/internal/filelock"
 )
 
 // ErrLocked is returned when another runner holds the job directory.

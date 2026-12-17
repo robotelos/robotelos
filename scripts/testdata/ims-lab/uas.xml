@@ -16,4 +16,6 @@ Content-Length: 0
     ]]>
   </send>
   <recv request="ACK" timeout="12000"/>
+  <!-- A second call at once ends this one with an error. -->
+  <pause milliseconds="1000"/>
 </scenario>

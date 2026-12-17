@@ -111,7 +111,8 @@ type PersonaSpec struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	// team or personal. Empty creates a team persona and preserves scope on update.
+	// team or personal. Empty creates a team persona and preserves scope on update. The scope is fixed when the persona
+	// is created: an update that names another scope is refused, with force too; delete and create it again to move it.
 	Scope string `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
 	// Empty creates an English persona and preserves the language on update.
 	Language string `protobuf:"bytes,4,opt,name=language,proto3" json:"language,omitempty"`
@@ -852,6 +853,9 @@ func (x *GetPersonaRequest) GetPersonaId() string {
 	return ""
 }
 
+// A persona name shaped like an id (8-4-4-4-12 hex digits, any case) is refused on create and update, because a
+// reference of that shape is read as an id. The rule sits on the requests, not on PersonaSpec, so that evaluation
+// persona files and resumed jobs that carry a PersonaSpec are not affected.
 type CreatePersonaRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
@@ -1641,11 +1645,12 @@ const file_robotelos_controlplane_v1_test_fixtures_proto_rawDesc = "" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\x12&\n" +
 	"\n" +
-	"persona_id\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tpersonaId\"\x82\x01\n" +
+	"persona_id\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tpersonaId\"\xca\x02\n" +
 	"\x14CreatePersonaRequest\x12&\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\x12B\n" +
-	"\x04spec\x18\x02 \x01(\v2&.robotelos.controlplane.v1.PersonaSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\"\xb7\x03\n" +
+	"\x04spec\x18\x02 \x01(\v2&.robotelos.controlplane.v1.PersonaSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec:\xc5\x01\xbaH\xc1\x01\x1a\xbe\x01\n" +
+	"\rname.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a{!has(this.spec) || !this.spec.name.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')\"\xf8\x04\n" +
 	"\x14UpdatePersonaRequest\x12&\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\x12&\n" +
@@ -1653,8 +1658,9 @@ const file_robotelos_controlplane_v1_test_fixtures_proto_rawDesc = "" +
 	"persona_id\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tpersonaId\x12B\n" +
 	"\x04spec\x18\x03 \x01(\v2&.robotelos.controlplane.v1.PersonaSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\x127\n" +
 	"\x10expected_version\x18\x04 \x01(\x05B\a\xbaH\x04\x1a\x02(\x01H\x00R\x0fexpectedVersion\x88\x01\x01\x12\x14\n" +
-	"\x05force\x18\x05 \x01(\bR\x05force:\xa6\x01\xbaH\xa2\x01\x1a\x9f\x01\n" +
-	"\x1aversion.expected_or_forced\x127expected_version must be at least 1 unless force is set\x1aHthis.force || (has(this.expected_version) && this.expected_version >= 1)B\x13\n" +
+	"\x05force\x18\x05 \x01(\bR\x05force:\xe7\x02\xbaH\xe3\x02\x1a\x9f\x01\n" +
+	"\x1aversion.expected_or_forced\x127expected_version must be at least 1 unless force is set\x1aHthis.force || (has(this.expected_version) && this.expected_version >= 1)\x1a\xbe\x01\n" +
+	"\rname.not_uuid\x120must not look like an id (8-4-4-4-12 hex digits)\x1a{!has(this.spec) || !this.spec.name.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')B\x13\n" +
 	"\x11_expected_version\"i\n" +
 	"\x17DuplicatePersonaRequest\x12&\n" +
 	"\n" +

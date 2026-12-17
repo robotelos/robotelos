@@ -19,9 +19,9 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/client/apiclient"
+	"github.com/robotelos/robotelos/internal/netaddr"
 	"github.com/robotelos/robotelos/runtime/internal/cliauth"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
 
 // commandTimeout bounds one whole API command, including sign-in refresh.

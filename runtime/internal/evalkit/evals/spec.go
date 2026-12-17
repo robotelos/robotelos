@@ -40,6 +40,8 @@ const (
 	// IntentSuspend asks the work that is going on to wait; IntentResume asks the work that waits to go on.
 	IntentSuspend = "suspend"
 	IntentResume  = "resume"
+	// IntentRepeat asks to hear the open question again (robotelos/robotelos#522).
+	IntentRepeat = "repeat"
 )
 
 // Modifier kinds: behaviours that make a user less cooperative (the research on
@@ -129,6 +131,8 @@ type Spec struct {
 	End string `json:"end,omitempty"`
 	// User makes the conversation after Start the work of a simulated user instead of the branches.
 	User *UserBlock `json:"user,omitempty"`
+	// Call makes the scenario a phone call between two people that the assistant joins.
+	Call *SharedCall `json:"call,omitempty"`
 	// Invariants are declared so that a spec naming one is refused with a reason: none is built.
 	Invariants []map[string]any `json:"invariants,omitempty"`
 }
@@ -497,7 +501,7 @@ func Decode(raw []byte) (Spec, error) {
 
 var answerSources = map[string]bool{"command": true, "ui": true, "voice": true, "text": true}
 
-var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true}
+var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true, IntentRepeat: true}
 
 // Validate checks the spec against the format.
 func (s Spec) Validate() error {
@@ -732,6 +736,9 @@ func (s Spec) Validate() error {
 		return err
 	}
 	if err := s.validateEnd(); err != nil {
+		return err
+	}
+	if err := s.validateCall(); err != nil {
 		return err
 	}
 	seenDrafts := make(map[string]bool, len(s.ExpectedAgentDrafts))

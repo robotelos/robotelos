@@ -81,39 +81,46 @@ func getResource(k *resourceKind, name, scope string) reader {
 		if err != nil {
 			return err
 		}
-		switch format {
-		case "name":
-			for _, it := range items {
-				if _, err := fmt.Fprintf(stdout, "%s/%s\n", k.noun, it.name); err != nil {
-					return err
-				}
-			}
-			return nil
-		case "yaml":
-			return writeResourceDocs(ctx, stdout, items)
-		case "json":
-			if name != "" {
-				return emit(stdout, format, items[0].message, nil)
-			}
-			messages := make([]proto.Message, len(items))
-			for i, it := range items {
-				messages[i] = it.message
-			}
-			return emitList(stdout, format, messages, nil)
-		}
-		if name != "" {
-			it := items[0]
-			if _, err := fmt.Fprintf(stdout, "%s/%s\n%s\n", k.noun, it.name, strings.Join(it.fields, "\n")); err != nil {
+		return writeResources(ctx, k, stdout, format, items, name != "", nil)
+	}
+}
+
+// writeResources prints what get read: one resource when one is set, else a list, whose text table is followed by footer
+// when it is not nil.
+func writeResources(ctx context.Context, k *resourceKind, stdout io.Writer, format string, items []resourceItem, one bool, footer func(io.Writer) error) error {
+	switch format {
+	case "name":
+		for _, it := range items {
+			if _, err := fmt.Fprintf(stdout, "%s/%s\n", k.noun, it.name); err != nil {
 				return err
 			}
-			return nil
 		}
-		return table(stdout, k.header, func(t *tabwriter.Writer) {
-			for _, it := range items {
-				_, _ = fmt.Fprintln(t, it.row)
-			}
-		})
+		return nil
+	case "yaml":
+		return writeResourceDocs(ctx, stdout, items)
+	case "json":
+		if one {
+			return emit(stdout, format, items[0].message, nil)
+		}
+		messages := make([]proto.Message, len(items))
+		for i, it := range items {
+			messages[i] = it.message
+		}
+		return emitList(stdout, format, messages, nil)
 	}
+	if one {
+		it := items[0]
+		_, err := fmt.Fprintf(stdout, "%s/%s\n%s\n", k.noun, it.name, strings.Join(it.fields, "\n"))
+		return err
+	}
+	if err := table(stdout, k.header, func(t *tabwriter.Writer) {
+		for _, it := range items {
+			_, _ = fmt.Fprintln(t, it.row)
+		}
+	}); err != nil || footer == nil {
+		return err
+	}
+	return footer(stdout)
 }
 
 // read returns the one resource of the name, or every resource of the kind. A list is read in full only when the

@@ -20,8 +20,8 @@
 // process could clean up. One exception was agreed: taking the assistant out
 // never waits for the record. An assistant counts as gone only when the settle
 // time of the last command has passed and the provider does not show it then.
-// No process uses this package yet, and the only Record is in memory: it
-// survives nothing.
+// Only the lab caller of the IMS core (voice/cmd/phone-caller) uses this package so
+// far. The Record of this package is in memory and survives nothing; the one on PostgreSQL is in runtime/participation.
 package participation
 
 import (
@@ -92,12 +92,12 @@ var installationID = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 // Session serializes in-process admission for one call. It starts with consent
 // denied. Terminal receipts remain available for the lifetime of the call.
 type Session struct {
-	ctx          context.Context
-	scope        Scope
-	record       Record
-	installation string
-	lease        time.Duration
-	maxReceipts  int
+	ctx         context.Context
+	scope       Scope
+	record      Record
+	prefix      string // of each resource name
+	lease       time.Duration
+	maxReceipts int
 	// log records provider resource IDs whose state needs follow-up. The
 	// controller slice will inject its logger; until then New uses slog.Default.
 	log *slog.Logger
@@ -116,14 +116,15 @@ type Session struct {
 // resource: 1 to 32 characters a-z and 0-9. maxReceipts bounds process memory
 // with an explicit refusal when the budget is exhausted.
 func New(ctx context.Context, scope Scope, record Record, installation string, lease time.Duration, maxReceipts int) (*Session, error) {
-	if ctx == nil || record == nil || !installationID.MatchString(installation) ||
+	prefix, err := ResourcePrefix(installation)
+	if err != nil || ctx == nil || record == nil ||
 		scope.Call == "" || scope.Agent == "" || scope.Audience == "" ||
 		!validSubject(scope.Owner) || !validSubject(scope.Other) ||
 		scope.Owner == scope.Other || lease <= 0 || maxReceipts <= 0 {
 		return nil, ErrDenied
 	}
 	return &Session{
-		ctx: ctx, scope: scope, record: record, installation: installation, lease: lease, maxReceipts: maxReceipts,
+		ctx: ctx, scope: scope, record: record, prefix: prefix, lease: lease, maxReceipts: maxReceipts,
 		log: slog.Default(), receipts: make(map[string]*Activation),
 	}, nil
 }
@@ -244,16 +245,25 @@ func (s *Session) reserve(subject Subject, req Request) (activation *Activation,
 		return nil, false, ErrBusy
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, s.lease)
-	a := &Activation{session: s, request: req, resourceID: newResourceID(s.installation), ctx: ctx, cancel: cancel, state: Reserved, busy: true}
+	a := &Activation{session: s, request: req, resourceID: newResourceID(s.prefix), ctx: ctx, cancel: cancel, state: Reserved, busy: true}
 	s.current, s.receipts[req.ID] = a, a
 	return a, true, nil
 }
 
+// ResourcePrefix returns what the name of each provider resource of an installation begins with. Only such a resource may
+// be removed. The ID of an installation is 1 to 32 characters a-z and 0-9, anything else is an [ErrDenied].
+func ResourcePrefix(installation string) (string, error) {
+	if !installationID.MatchString(installation) {
+		return "", fmt.Errorf("%w: the ID of an installation has 1 to 32 characters a-z and 0-9", ErrDenied)
+	}
+	return "rbt-" + installation + "-", nil
+}
+
 // newResourceID returns a provider resource name that no caller can choose.
-func newResourceID(installation string) string {
+func newResourceID(prefix string) string {
 	var b [16]byte
 	_, _ = rand.Read(b[:]) // crypto/rand.Read never returns an error since Go 1.24.
-	return "rbt-" + installation + "-" + hex.EncodeToString(b[:])
+	return prefix + hex.EncodeToString(b[:])
 }
 
 // Activation is a stable receipt and media lifetime scoped to one request.

@@ -24,6 +24,9 @@ type Outcome struct {
 	// Suspend and Resume are the person asking the work to wait, and to go on. The caller binds them to the work that is open,
 	// or paused; a turn that says both says neither.
 	Suspend, Resume bool
+	// Repeat is the person asking to hear the open question again (robotelos/robotelos#522). The caller asks it again from what it stored.
+	// A yes in the same turn approves nothing: the person asked to hear what they would agree to.
+	Repeat bool
 	// Objective is the interpreter's wording of the request, kept for the log. The
 	// planner is given the user's own words, never this: a second intent string that
 	// can disagree with the turn is not accepted.
@@ -58,7 +61,15 @@ func Decide(in Interpretation) Outcome {
 			out.Suspend = true
 		case ActResumeWork:
 			out.Resume = true
+		case ActRepeatQuestion:
+			out.Repeat = true
 		}
+	}
+	if out.Cancel || out.Reject {
+		out.Repeat = false // a stop or a no closes the question: there is nothing to repeat
+	}
+	if out.Repeat {
+		out.Approve = false // a yes beside "say that again" is not a yes to a question heard
 	}
 	if out.Cancel {
 		out.Answer = false                     // the open question goes with the work

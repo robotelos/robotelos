@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/modelstest"
 	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
-	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 )
 
 // runSpecs starts the data plane of the goal path, drives the shipped end-to-end specs against it

@@ -104,11 +104,12 @@ func newRootCommand(getenv func(string) string, d deps) *cobra.Command {
 	}
 	addTestCommands(root, getenv, explicit, d)
 	describeGroups(root)
-	removedCommands(commandPath(root, "prompt"), "prompt", "Prompt", "prompt")
-	removedCommands(commandPath(root, "model"), "model", "Model", "model")
-	removedCommands(commandPath(root, "skill"), "skill", "Skill", "skill")
-	removedCommands(commandPath(root, "mcp-server"), "MCP server", "McpServer", "mcp-server")
-	removedCommands(commandPath(root, "agent"), "agent", "Agent", "agent")
+	removedCommands(commandPath(root, "prompt"), "prompt", "Prompt", "prompt", false)
+	removedCommands(commandPath(root, "model"), "model", "Model", "model", false)
+	removedCommands(commandPath(root, "skill"), "skill", "Skill", "skill", false)
+	removedCommands(commandPath(root, "mcp-server"), "MCP server", "McpServer", "mcp-server", false)
+	removedCommands(commandPath(root, "agent"), "agent", "Agent", "agent", false)
+	removedCommands(commandPath(root, "persona"), "persona", "Persona", "persona", true)
 	return root
 }
 

@@ -27,6 +27,8 @@ tooling:
     reason: Build tooling for the coverage gate.
   - path: scripts/covermerge
     reason: Build tooling that merges the coverage profiles of the CI shards.
+  - path: voice/cmd/phone-caller
+    reason: Lab caller of the spoken end to end call over the IMS core.
   - path: voice/cmd/voice-caller
     reason: Voice test caller tool.
   - path: voice/cmd/voice-fakeinference

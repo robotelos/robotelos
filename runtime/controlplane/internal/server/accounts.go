@@ -160,10 +160,16 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 	}
 	// The in-process gRPC server behind the REST gateway serves until this ends, not until ctx ends, so the Control API
 	// keeps answering through the drain pause. A close step ends it: it runs after the HTTP Shutdown on every return
-	// path, and the stop itself runs in a goroutine of the gateway.
+	// path, and awaits the gateway's bounded stop of that server, whose bound is shorter than the close bound.
 	serving, stopServing := context.WithCancel(context.WithoutCancel(ctx))
-	stop.closeStep("Control API in-process gRPC", stopServing)
-	handler, err := auth.Handler(ctx, auth.Config{
+	var servingStopped <-chan struct{}
+	stop.closeStep("Control API in-process gRPC", func() {
+		stopServing()
+		if servingStopped != nil {
+			<-servingStopped
+		}
+	})
+	handler, servingStopped, err := auth.Handler(ctx, auth.Config{
 		Issuer: cfg.issuer, ClientID: cfg.clientID, ClientSecret: cfg.clientSecret,
 		RedirectURL: cfg.redirectURL, CookieSecure: cfg.cookieSecure,
 		ProtocolJWTSecret: cfg.protocolJWTSecret, ProtocolSigner: cfg.conversationSigner(), ProtocolJWTIssuer: cfg.protocolJWTIssuer,
@@ -171,6 +177,8 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 		Extensions: []auth.Extension{extension},
 		Bearer:     bearer,
 		Serving:    serving,
+		// Strictly shorter than the close bound the close step above awaits it under.
+		ServingStopBound: controlAPIStopBound(bounds.Close),
 	}, pool, accountService, logger)
 	if err != nil {
 		return fmt.Errorf("configure browser authentication: %w", err)
@@ -221,6 +229,13 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 	case err := <-errorsCh:
 		return servedErr(err)
 	}
+}
+
+// controlAPIStopBound is the stop bound of the in-process Control API gRPC server: the close bound less a tenth of it,
+// at most 1 s, so the close step that awaits the stop, with the closes of the hop after it, ends within the close bound.
+// The close bound is at least minShutdownBound, so the result is never 0 or negative.
+func controlAPIStopBound(closeBound time.Duration) time.Duration {
+	return closeBound - min(closeBound/10, time.Second)
 }
 
 // drainPause waits delay before the HTTP Shutdown, or less if the server ends on its own first; that result is returned.

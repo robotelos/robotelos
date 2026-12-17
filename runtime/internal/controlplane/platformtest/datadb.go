@@ -59,6 +59,19 @@ func NewDataDB(tb testing.TB) *DataDB { return NewDataDBIn(tb, DataMigrationsDir
 // NewDataDBIn is NewDataDB with another data chain: migrationsDir is the path of its directory.
 func NewDataDBIn(tb testing.TB, migrationsDir string) *DataDB {
 	tb.Helper()
+	return newDataDB(tb, migrationsDir)
+}
+
+// NewSharedDataDB is the data database of a Helm install (robotelos_data): the engine chain and the data chain in one
+// database. The gateway and the engine need the engine chain beside the data chain: the gateway reads the version of
+// the data chain from the ledger with the right that the engine chain grants.
+func NewSharedDataDB(tb testing.TB) *DataDB {
+	tb.Helper()
+	return newDataDB(tb, repo.Path(tb, "db", "migrations"), DataMigrationsDir(tb))
+}
+
+func newDataDB(tb testing.TB, migrationsDirs ...string) *DataDB {
+	tb.Helper()
 	base := pgtest.BaseURL(tb)
 	name := "data_" + pgtestRandom(tb)
 	root, err := sql.Open("pgx", base)
@@ -83,7 +96,7 @@ func NewDataDBIn(tb testing.TB, migrationsDir string) *DataDB {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	db := pgtest.OpenDB(tb, admin, 2)
-	migrations, err := migrate.LoadDir(migrationsDir)
+	migrations, err := migrate.LoadDirs(migrationsDirs...)
 	if err != nil {
 		tb.Fatal(err)
 	}
