@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,12 +46,16 @@ func openResults(directory, commit, programSHA256, image string) (*results, erro
 	if !fullCommit.MatchString(commit) {
 		return nil, errors.New("ROBOTELOS_COMMIT is not a full commit of 40 hexadecimal digits: use $(git rev-parse HEAD)")
 	}
+	file := filepath.Join(directory, resultFile)
+	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%s exists already, and it belongs to another run", file)
+	}
 	core, coreErr := os.ReadFile(filepath.Join(image, "core-commit"))
 	sources, sourcesErr := os.ReadFile(filepath.Join(image, "sources-sha256"))
 	if err := errors.Join(coreErr, sourcesErr); err != nil {
 		return nil, fmt.Errorf("the image of the runner does not say what it was built from, build it again: %w", err)
 	}
-	r.file = filepath.Join(directory, resultFile)
+	r.file = file
 	r.run = telephony.NewRun(catalogVersion, telephony.IMSLab, telephony.RunInfo{
 		Commit: commit, ProgramSHA256: "sha256:" + programSHA256, Driver: "ims-lab-isc", Fixture: "ims-lab-sipp-scenarios",
 	})

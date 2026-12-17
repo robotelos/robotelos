@@ -139,7 +139,7 @@ Every run creates a new directory `deploy/ims-lab/results/<time>-<mode>` and rea
 | File | Content |
 | --- | --- |
 | `proof.log` | The output of the proof |
-| `register-*-messages.log`, `<case>-caller-messages.log`, `<case>-callee-messages.log` | The SIP messages of every phone. SIPp writes `*-errors.log` beside them only when something unexpected happens, for example a repeated answer |
+| `register-*-messages.log`, `<case>-caller-messages.log`, `<case>-callee-messages.log` | The SIP messages of every phone. SIPp writes `*-errors.log` beside them only when something unexpected happens, for example a repeated answer. The mode `go` also keeps what SIPp writes to stderr, in `*-stderr.log` |
 | `<case>-counters.txt` | The counters of the Application Server before and after the call |
 | `as-stopped*-capture.txt`, `as-paused-*-capture.txt` | The datagrams that reached the address of the stopped or paused Application Server |
 | `robotelos-ims-as.log` | The log of the Application Server |

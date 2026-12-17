@@ -4,6 +4,7 @@
 package lab
 
 import (
+	"bytes"
 	"errors"
 	"maps"
 	"os"
@@ -263,5 +264,19 @@ func TestAnImageThatDoesNotKnowItsSourcesIsRefused(t *testing.T) {
 	_, err := openResults(t.TempDir(), testCommit, "", t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "build it again") {
 		t.Errorf("error = %v", err)
+	}
+}
+
+func TestAnExistingResultFileIsRefused(t *testing.T) {
+	r := newResults(t)
+	before, err := os.ReadFile(r.file)
+	noError(t, err)
+	if _, err := openResults(filepath.Dir(r.file), testCommit, strings.Repeat("e", 64), t.TempDir()); err == nil || !strings.Contains(err.Error(), "exists already") {
+		t.Errorf("error = %v", err)
+	}
+	after, err := os.ReadFile(r.file)
+	noError(t, err)
+	if !bytes.Equal(before, after) {
+		t.Errorf("the file became\n%s", after)
 	}
 }

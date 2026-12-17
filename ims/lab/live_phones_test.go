@@ -39,7 +39,8 @@ type phone struct {
 	trace string // the file with its messages
 }
 
-// startPhone starts SIPp. name is the start of the names of its files in the directory of the run.
+// startPhone starts SIPp. name is the start of the names of its files in the directory of the run. Its screen shows only
+// statistics and is not kept.
 func (l *liveLab) startPhone(ctx context.Context, name, scenarioFile string, port int, more ...string) (*phone, error) {
 	trace := l.file(name + "-messages.log")
 	arguments := append([]string{
@@ -47,7 +48,14 @@ func (l *liveLab) startPhone(ctx context.Context, name, scenarioFile string, por
 		"-nostdin", "-timeout", "45", "-timeout_error",
 		"-trace_msg", "-message_file", trace, "-trace_err", "-error_file", l.file(name + "-errors.log"),
 	}, more...)
-	started, err := startProcess("SIPp", exec.CommandContext(ctx, "sipp", arguments...))
+	stderr, err := os.Create(l.file(name + "-stderr.log"))
+	if err != nil {
+		return nil, fmt.Errorf("create the log of SIPp: %w", err)
+	}
+	defer func() { _ = stderr.Close() }() // SIPp has its own handle
+	cmd := exec.CommandContext(ctx, "sipp", arguments...)
+	cmd.Stderr = stderr
+	started, err := startProcess("SIPp", cmd)
 	if err != nil {
 		return nil, err
 	}
@@ -62,20 +70,20 @@ func (p *phone) messages() []message {
 	return readTrace(string(trace))
 }
 
-// call places one call between two subscribers and returns what the phones and the server saw. The directory of the run
+// dial places one call between two subscribers and returns what the phones and the server saw. The directory of the run
 // keeps the counters, also those of a call that failed.
-func (c caseRun) call(caller, callee string, phones scenario) (call, error) {
+func (c caseRun) dial(caller, callee string, phones scenario) (call, error) {
 	before, err := settledCounters(c.ctx, readCounters)
 	if err != nil {
 		return call{}, err
 	}
-	placed, failure := lab.placeCall(c.ctx, c.id, lab.subscribers[caller], lab.subscribers[callee], phones)
+	placed, failure := live.placeCall(c.ctx, c.id, live.subscribers[caller], live.subscribers[callee], phones)
 	after, err := settledCounters(c.ctx, readCounters)
 	if err != nil {
 		err = fmt.Errorf("after the call with the %v: %w", placed, err)
 	}
 	placed.before, placed.after = before, after
-	evidence := os.WriteFile(lab.file(c.id+"-counters.txt"), []byte(describeCounters(before, after)), 0o644)
+	evidence := os.WriteFile(live.file(c.id+"-counters.txt"), []byte(describeCounters(before, after)), 0o644)
 	return placed, errors.Join(err, failure, evidence)
 }
 

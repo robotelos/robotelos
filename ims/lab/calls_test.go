@@ -21,29 +21,29 @@ func placeBusyCalls(g *runningGroup) {
 	g.withServer(func() {
 		// The caller has a filter rule for calls by it, so the core asks our server.
 		g.run("call-busy-originating", func(c caseRun) error {
-			call, err := c.call("originating", "bypass", busy)
+			placed, err := c.dial("originating", "bypass", busy)
 			if err != nil {
 				return err
 			}
-			return firstProblem(call.rangOnce(), call.passedServer(1), call.serverPassedInvite(originating))
+			return firstProblem(placed.passedServer(1), placed.rangOnce(), placed.serverPassedInvite(originating))
 		})
 
 		// The callee has a filter rule for calls to it, so the core asks our server.
 		g.run("call-busy-terminating", func(c caseRun) error {
-			call, err := c.call("bypass", "terminating", busy)
+			placed, err := c.dial("bypass", "terminating", busy)
 			if err != nil {
 				return err
 			}
-			return firstProblem(call.rangOnce(), call.passedServer(1), call.serverPassedInvite(terminating))
+			return firstProblem(placed.passedServer(1), placed.rangOnce(), placed.serverPassedInvite(terminating))
 		})
 
 		// The caller has a rule only for calls to it, and the callee has none. So the core must not ask our server.
 		g.run("call-busy-no-rule", func(c caseRun) error {
-			call, err := c.call("terminating", "bypass", busy)
+			placed, err := c.dial("terminating", "bypass", busy)
 			if err != nil {
 				return err
 			}
-			return firstProblem(call.rangOnce(), call.passedServer(0), call.serverWasNotAsked())
+			return firstProblem(placed.passedServer(0), placed.rangOnce(), placed.serverWasNotAsked())
 		})
 	})
 }
@@ -69,15 +69,18 @@ func placeRingingCalls(g *runningGroup) {
 
 		// Until the final answer our server is on the way of the call. So it passes on the CANCEL and the ACK of the 487 too.
 		g.run("call-cancelled-while-ringing", func(c caseRun) error {
-			call, err := c.call("originating", "bypass", callerCancels)
+			placed, err := c.dial("originating", "bypass", callerCancels)
 			if err != nil {
 				return err
 			}
-			return firstProblem(call.rangOnce(), call.passedServer(1), call.stoppedRinging(), call.serverCountedOnly(
-				passedInvite(originating), passedAnswer,
-				counter{"forwarded_request", "unknown", "CANCEL"}, counter{"forwarded_response", "unknown", "CANCEL"},
-				counter{"forwarded_request", "unknown", "ACK"},
-			))
+			return firstProblem(
+				placed.serverCountedOnly(
+					passedInvite(originating), passedAnswer,
+					counter{"forwarded_request", "unknown", "CANCEL"}, counter{"forwarded_response", "unknown", "CANCEL"},
+					counter{"forwarded_request", "unknown", "ACK"},
+				),
+				placed.rangOnce(), placed.passedServer(1), placed.stoppedRinging(),
+			)
 		})
 	})
 }
@@ -91,7 +94,7 @@ type answeredCall struct {
 
 // place checks that our server takes part in the setup only. The ACK and the BYE go around it.
 func (a answeredCall) place(c caseRun) error {
-	call, err := c.call(a.caller, a.callee, a.phones)
+	placed, err := c.dial(a.caller, a.callee, a.phones)
 	if err != nil {
 		return err
 	}
@@ -99,10 +102,10 @@ func (a answeredCall) place(c caseRun) error {
 	for _, side := range a.asked {
 		counted = append(counted, passedInvite(side))
 	}
-	hungUpOn := call.callee
+	hungUpOn := placed.callee
 	if a.phones == calleeHangsUp {
-		hungUpOn = call.caller
+		hungUpOn = placed.caller
 	}
-	return firstProblem(call.rangOnce(), call.passedServer(len(a.asked)), call.serverCountedOnly(counted...),
-		call.wentAroundServer("ACK", call.callee), call.wentAroundServer("BYE", hungUpOn))
+	return firstProblem(placed.serverCountedOnly(counted...), placed.rangOnce(), placed.passedServer(len(a.asked)),
+		placed.wentAroundServer("ACK", placed.callee), placed.wentAroundServer("BYE", hungUpOn))
 }

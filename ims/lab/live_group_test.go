@@ -27,7 +27,7 @@ type caseRun struct {
 func runGroup(t *testing.T, g group, body func(*runningGroup)) {
 	t.Helper()
 	t.Run(g.name, func(t *testing.T) {
-		if err := lab.results.begin(g); err != nil {
+		if err := live.results.begin(g); err != nil {
 			t.Fatal(err)
 		}
 		running := &runningGroup{t: t}
@@ -35,7 +35,7 @@ func runGroup(t *testing.T, g group, body func(*runningGroup)) {
 		if !slices.Equal(running.asked, g.cases) {
 			t.Fatalf("this group must ask for its cases in the order of the layout\n%q\nand not\n%q", g.cases, running.asked)
 		}
-		complete, err := lab.results.end()
+		complete, err := live.results.end()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func (g *runningGroup) run(id string, place func(caseRun) error) {
 	g.asked = append(g.asked, id)
 	g.t.Run(id, func(t *testing.T) {
 		failure := place(caseRun{ctx: t.Context(), id: id})
-		if err := lab.results.caseEnded(id, failure); err != nil {
+		if err := live.results.caseEnded(id, failure); err != nil {
 			t.Error(err)
 		}
 		if failure != nil {
@@ -60,7 +60,8 @@ func (g *runningGroup) run(id string, place func(caseRun) error) {
 	})
 }
 
-// firstProblem returns the first error of these checks of one call.
+// firstProblem returns the first error of these checks of one call. One fault can fail several checks, so their order decides
+// which observation the result file gets. It is the order of the Python proof.
 func firstProblem(checks ...error) error {
 	for _, err := range checks {
 		if err != nil {
@@ -74,7 +75,7 @@ func firstProblem(checks ...error) error {
 func (g *runningGroup) control(name string, check func() error) {
 	g.t.Helper()
 	failure := check()
-	if err := lab.results.controlEnded(name, failure); err != nil {
+	if err := live.results.controlEnded(name, failure); err != nil {
 		g.t.Error(err)
 	}
 	if failure != nil {
@@ -85,7 +86,7 @@ func (g *runningGroup) control(name string, check func() error) {
 // withServer runs the Application Server during body. That it ends without an error is a control of the group.
 func (g *runningGroup) withServer(body func()) {
 	g.t.Helper()
-	server, err := lab.startServer(g.t.Context())
+	server, err := live.startServer(g.t.Context())
 	if err != nil {
 		g.t.Fatal(err)
 	}

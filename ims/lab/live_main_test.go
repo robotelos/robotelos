@@ -17,8 +17,8 @@ import (
 	"testing"
 )
 
-// lab is the prepared lab: its subscribers are registered. All calls use it.
-var lab *liveLab
+// live is the prepared lab: its subscribers are registered. All calls use it.
+var live *liveLab
 
 // liveLab knows the addresses of the lab, its subscribers and the directory of this run.
 type liveLab struct {
@@ -42,20 +42,20 @@ func TestMain(m *testing.M) {
 
 func runTests(m *testing.M) error {
 	var err error
-	if lab, err = openLab(); err != nil {
+	if live, err = openLab(); err != nil {
 		return err
 	}
-	fmt.Println(lab.results.describe())
-	if err := lab.prepare(context.Background()); err != nil {
+	fmt.Println(live.results.describe())
+	if err := live.prepare(context.Background()); err != nil {
 		return fmt.Errorf("prepare the lab: %w", err)
 	}
 	if status := m.Run(); status != 0 {
-		return errors.New("see the messages above, and the files in " + lab.directory)
+		return errors.New("see the messages above, and the files in " + live.directory)
 	}
-	if len(lab.results.seen) == 0 {
+	if len(live.results.seen) == 0 {
 		return errors.New("no call was placed, so nothing is proved: is the name after -run right?")
 	}
-	fmt.Println(lab.results.describe())
+	fmt.Println(live.results.describe())
 	return nil
 }
 
