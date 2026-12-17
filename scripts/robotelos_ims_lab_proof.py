@@ -86,7 +86,8 @@ def describe_counters(before, after):
     if after is None:
         return "The counters after the call could not be read.\n" + "".join(
             f"{' '.join(key)}: {before[key]} -> ?\n" for key in sorted(before))
-    return "".join(f"{' '.join(key)}: {before.get(key, 0)} -> {after.get(key, 0)}\n" for key in sorted(before | after))
+    lines = [f"{' '.join(key)}: {before.get(key, 0)} -> {after.get(key, 0)}\n" for key in sorted(before | after)]
+    return "".join(lines) or "The server counted nothing.\n"
 
 
 def parse_counters(text):
