@@ -1,0 +1,170 @@
+//go:build imslab && linux
+
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package lab
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"time"
+)
+
+// The scenario files of SIPp say what each phone does. They are in scripts/testdata/ims-lab.
+const scenarios = "/opt/robotelos-tests/testdata/ims-lab"
+
+// scenario names the files of the two phones of a call.
+type scenario struct{ caller, callee string }
+
+var (
+	busy          = scenario{"uac.xml", "uas.xml"}
+	callerHangsUp = scenario{"uac-answered-ends.xml", "uas-answered-waits.xml"}
+	calleeHangsUp = scenario{"uac-answered-waits.xml", "uas-answered-ends.xml"}
+	callerCancels = scenario{"uac-cancel.xml", "uas-cancel.xml"}
+)
+
+// phone is one running SIPp. It plays one scenario once.
+type phone struct {
+	*process
+	trace string // the file with its messages
+}
+
+// startPhone starts SIPp. name is the start of the names of its files in the directory of the run.
+func (l *liveLab) startPhone(ctx context.Context, name, scenarioFile string, port int, more ...string) (*phone, error) {
+	trace := l.file(name + "-messages.log")
+	arguments := append([]string{
+		"-sf", scenarioFile, "-i", l.runnerIP, "-p", strconv.Itoa(port), "-m", "1",
+		"-nostdin", "-timeout", "45", "-timeout_error",
+		"-trace_msg", "-message_file", trace, "-trace_err", "-error_file", l.file(name + "-errors.log"),
+	}, more...)
+	started, err := startProcess("SIPp", exec.CommandContext(ctx, "sipp", arguments...))
+	if err != nil {
+		return nil, err
+	}
+	return &phone{started, trace}, nil
+}
+
+func (p *phone) messages() []message {
+	trace, err := os.ReadFile(p.trace)
+	if err != nil {
+		return nil // SIPp writes the file with its first message
+	}
+	return readTrace(string(trace))
+}
+
+// call places one call between two subscribers and returns what the phones and the server saw. The directory of the run
+// keeps the counters, also those of a call that failed.
+func (c caseRun) call(caller, callee string, phones scenario) (call, error) {
+	before, err := settledCounters(c.ctx, readCounters)
+	if err != nil {
+		return call{}, err
+	}
+	placed, failure := lab.placeCall(c.ctx, c.id, lab.subscribers[caller], lab.subscribers[callee], phones)
+	after, err := settledCounters(c.ctx, readCounters)
+	if err != nil {
+		err = fmt.Errorf("after the call with the %v: %w", placed, err)
+	}
+	placed.before, placed.after = before, after
+	evidence := os.WriteFile(lab.file(c.id+"-counters.txt"), []byte(describeCounters(before, after)), 0o644)
+	return placed, errors.Join(err, failure, evidence)
+}
+
+// placeCall lets the two phones play their scenarios and reads their traces afterwards.
+func (l *liveLab) placeCall(ctx context.Context, name string, from, to subscriber, phones scenario) (call, error) {
+	callee, err := l.startCallee(ctx, name+"-callee", from, to, phones.callee)
+	if err != nil {
+		return call{}, err
+	}
+	defer callee.kill()
+	token := newToken()
+	caller, err := l.startPhone(ctx, name+"-caller", filepath.Join(scenarios, phones.caller), from.port,
+		append(l.people(from, to), "-cid_str", token+"-%u@%s", "-key", "service_route", from.route, l.pcscf())...)
+	if err != nil {
+		return call{}, err
+	}
+	defer caller.kill()
+	failure := bothEnd(caller, callee)
+	caller.endNow()
+	callee.endNow()
+
+	placed := call{token: token, caller: caller.messages(), callee: callee.messages()}
+	if failure != nil {
+		return placed, placed.notCompleted(failure)
+	}
+	return placed, nil
+}
+
+// startCallee returns when the phone of the callee listens. The P-CSCF sends large requests over TCP, so it uses TCP (t1).
+func (l *liveLab) startCallee(ctx context.Context, name string, from, to subscriber, scenarioFile string) (*phone, error) {
+	address, err := netip.ParseAddrPort(net.JoinHostPort(l.runnerIP, strconv.Itoa(to.port)))
+	if err != nil {
+		return nil, fmt.Errorf("address of the callee: %w", err)
+	}
+	if len(listeners(address)) > 0 {
+		return nil, problem(phoneNotReady, "the callee needs %s, but another process listens there", address)
+	}
+	callee, err := l.startPhone(ctx, name, filepath.Join(scenarios, scenarioFile), to.port, append(l.people(from, to), "-t", "t1")...)
+	if err != nil {
+		return nil, err
+	}
+	listening := func() []string { return listeners(address) }
+	if err := waitForListener(address.String(), listening, callee.sockets, callee.exited); err != nil {
+		callee.kill()
+		return nil, err
+	}
+	return callee, nil
+}
+
+// people names the two subscribers for the scenario files.
+func (l *liveLab) people(from, to subscriber) []string {
+	return []string{"-key", "from_impu", from.imsi + "@" + l.domain, "-key", "to_impu", to.imsi + "@" + l.domain}
+}
+
+// pcscf is the address of the core for the phones.
+func (l *liveLab) pcscf() string { return net.JoinHostPort(l.pcscfIP, "5060") }
+
+// bothEnd waits until both phones have played their scenario. SIPp ends with an error when another message comes.
+func bothEnd(caller, callee *phone) error {
+	if err := caller.wait(50 * time.Second); err != nil {
+		return fmt.Errorf("at the caller %w", err)
+	}
+	if err := callee.wait(10 * time.Second); err != nil {
+		return fmt.Errorf("at the callee %w", err)
+	}
+	return nil
+}
+
+func newToken() string {
+	token := make([]byte, 8)
+	_, _ = rand.Read(token) // it never fails
+	return hex.EncodeToString(token)
+}
+
+// listeners returns the sockets of any process that listen on the address.
+func listeners(address netip.AddrPort) []string {
+	table, _ := os.ReadFile("/proc/net/tcp")
+	table6, _ := os.ReadFile("/proc/net/tcp6")
+	return listenerInodes(string(table)+string(table6), address)
+}
+
+// sockets returns the sockets of this process.
+func (p *process) sockets() []string {
+	files, _ := filepath.Glob(fmt.Sprintf("/proc/%d/fd/*", p.cmd.Process.Pid))
+	var links []string
+	for _, file := range files {
+		if link, err := os.Readlink(file); err == nil { // it can be closed meanwhile
+			links = append(links, link)
+		}
+	}
+	return socketInodes(links)
+}
