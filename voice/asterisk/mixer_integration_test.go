@@ -24,6 +24,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/robotelos/robotelos/voice/mediatest"
+	"github.com/robotelos/robotelos/voice/rtp"
 )
 
 // TestExternalMediaMixer runs the common media cases with synthetic RTP
@@ -31,14 +32,46 @@ import (
 // already bridged when the assistant attaches. SIP signaling and consent are
 // covered by later tests.
 func TestExternalMediaMixer(t *testing.T) {
+	runMediaCases(t, "Asterisk, the assistant is a raw RTP probe", startProbe)
+}
+
+// TestExternalMediaMixerWithNativeTransport runs the same cases with the RTP
+// transport of the product as the assistant. The humans stay raw probes.
+func TestExternalMediaMixerWithNativeTransport(t *testing.T) {
+	runMediaCases(t, "Asterisk, the assistant is voice/rtp", startNative)
+}
+
+// startFunc starts a party on the socket that the mixer sends to.
+type startFunc func(t *testing.T, ctx context.Context, conn *net.UDPConn, peer netip.AddrPort, hz int, ssrc uint32) *mediatest.Endpoint
+
+func startProbe(_ *testing.T, ctx context.Context, conn *net.UDPConn, peer netip.AddrPort, hz int, ssrc uint32) *mediatest.Endpoint {
+	return mediatest.Start(ctx, conn, peer, hz, ssrc, conn)
+}
+
+// startNative needs no SSRC: the transport chooses its own.
+func startNative(t *testing.T, ctx context.Context, conn *net.UDPConn, peer netip.AddrPort, hz int, _ uint32) *mediatest.Endpoint {
+	t.Helper()
+	transport, err := rtp.New(conn, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = transport.Close() })
+	if err := transport.Join(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return mediatest.StartTransport(ctx, transport, hz)
+}
+
+func runMediaCases(t *testing.T, name string, assistant startFunc) {
+	t.Helper()
 	mediatest.Run(t, mediatest.Backend{
-		Name: "Asterisk", Version: labVersion(t), Digest: os.Getenv("ROBOTELOS_TEST_ASTERISK_DIGEST"),
+		Name: name, Version: labVersion(t), Digest: os.Getenv("ROBOTELOS_TEST_ASTERISK_DIGEST"),
 		Call: func(t *testing.T) mediatest.Call {
 			t.Helper()
 			lab := startMixerLab(t)
 			a := addMarker(t, lab.ctx, lab.client, lab.bridge, "a-"+lab.suffix, lab.host, mediatest.ToneA, 1)
 			b := addMarker(t, lab.ctx, lab.client, lab.bridge, "b-"+lab.suffix, lab.host, mediatest.ToneB, 2)
-			return &mixerCall{Client: lab.client, t: t, lab: lab, a: a, b: b, assistants: map[string]markerEndpoint{}}
+			return &mixerCall{Client: lab.client, t: t, lab: lab, a: a, b: b, start: assistant, assistants: map[string]markerEndpoint{}}
 		},
 	})
 }
@@ -50,6 +83,7 @@ type mixerCall struct {
 	t          *testing.T
 	lab        mixerLab
 	a, b       markerEndpoint
+	start      startFunc // of the assistant
 	assistants map[string]markerEndpoint
 }
 
@@ -60,7 +94,7 @@ func (c *mixerCall) Humans() (a, b *mediatest.Endpoint) { return c.a.Endpoint, c
 func (c *mixerCall) Attach(ctx context.Context, id string, tone int) (*mediatest.Endpoint, error) {
 	assistant, again := c.assistants[id]
 	if !again {
-		assistant = addMarker(c.t, ctx, c.lab.client, c.lab.bridge, id, c.lab.host, tone, 3)
+		assistant = addParty(c.t, ctx, c.lab.client, c.lab.bridge, id, c.lab.host, tone, 3, c.start)
 		c.assistants[id] = assistant
 		return assistant.Endpoint, nil
 	}
@@ -253,6 +287,11 @@ func (m markerEndpoint) hears(t *testing.T, present, absent []int) {
 
 func addMarker(t *testing.T, ctx context.Context, client *Client, bridge, id string, host netip.Addr, hz int, ssrc uint32) markerEndpoint {
 	t.Helper()
+	return addParty(t, ctx, client, bridge, id, host, hz, ssrc, startProbe)
+}
+
+func addParty(t *testing.T, ctx context.Context, client *Client, bridge, id string, host netip.Addr, hz int, ssrc uint32, start startFunc) markerEndpoint {
+	t.Helper()
 	conn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -276,7 +315,7 @@ func addMarker(t *testing.T, ctx context.Context, client *Client, bridge, id str
 	if err := client.Attach(ctx, bridge, id); err != nil {
 		t.Fatal(err)
 	}
-	endpoint := mediatest.Start(ctx, conn, peer, hz, ssrc, conn)
+	endpoint := start(t, ctx, conn, peer, hz, ssrc)
 	t.Cleanup(endpoint.Stop)
 	return markerEndpoint{Endpoint: endpoint, destination: destination}
 }
