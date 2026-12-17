@@ -8,6 +8,10 @@
 // sufficient: audio also needs an activation of the owner's own epoch that is active and wanted in the list that the last
 // [Store.Claim] or [Store.Renew] returned.
 //
+// AudioAllowed does not remember. After an [ErrLost] a claim under the same name can succeed while the lease in the database still
+// runs, and then the same activation may have audio again. Audio that was closed stays closed only because the gate keeps it closed,
+// or because the owner closes the activation.
+//
 // Not built: the record of a command to the media server before it is sent, and of its result (Begin, Finish, Activate, StartLook,
 // End). So this package reserves and closes an activation, and ends it only when no create or attach was ever begun. No process uses
 // it yet.
@@ -44,7 +48,8 @@ var (
 	ErrOldStore = errors.New("the call belongs to another store epoch")
 	// ErrSettling: it is too early. The error is a [SettlingError], which holds the time to wait.
 	ErrSettling = errors.New("not settled")
-	// ErrRefused: a rule of the tables does not allow the change.
+	// ErrRefused: a rule of the tables does not allow the change. The lease or the store epoch can also have changed while the
+	// operation ran: the caller renews or claims again.
 	ErrRefused = errors.New("refused by a rule of the tables")
 )
 

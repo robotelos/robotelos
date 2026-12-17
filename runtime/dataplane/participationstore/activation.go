@@ -191,7 +191,8 @@ func update(ctx context.Context, tx *sql.Tx, key Key, id, set string) (Activatio
 // same ID with another content, and a resource name that was used before, are an ErrConflict.
 //
 // A new activation needs the owner with a running lease, and that no other one of the call is open in any generation. After a restore
-// of the database it also needs that no lease and no command of the older life can still run ([SettlingError]).
+// of the database it also needs that no lease and no command of the older life can still run ([SettlingError]). When the lease ends
+// while Reserve runs, the rules of the tables refuse it ([ErrRefused]) and nothing is stored.
 func (s *Store) Reserve(ctx context.Context, own Ownership, r Request) (a Activation, fresh bool, err error) {
 	if err := own.Key.check(); err != nil {
 		return Activation{}, false, err
@@ -201,7 +202,6 @@ func (s *Store) Reserve(ctx context.Context, own Ownership, r Request) (a Activa
 	}
 	digest := r.digest(own.Key)
 	err = s.inCall(ctx, own.Key, ErrLost, func(tx *sql.Tx, c call) error {
-		fresh = false // also when this runs again
 		var err error
 		a, err = find(ctx, tx, own.Key, r.ID)
 		if err == nil && a.digest != digest {
@@ -214,7 +214,7 @@ func (s *Store) Reserve(ctx context.Context, own Ownership, r Request) (a Activa
 			return err
 		}
 		a, err = insert(ctx, tx, own, r, digest)
-		fresh = true
+		fresh = err == nil
 		return err
 	})
 	if err != nil {
