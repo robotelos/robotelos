@@ -272,7 +272,7 @@ Runs without a break, on Windows with Docker Desktop, fake speech services, unco
 
 ## 11. The `call` block (2026-12-17, robotelos/robotelos#652)
 
-State: built in the spec format, the runner and a caller service for the IMS lab (`voice/cmd/phone-caller`). [`compose.speech.yaml`](../../deploy/ims-lab/README.md#spoken-call) of the IMS lab starts Asterisk, the Application Server and the phones; the lab README has the commands and says what such a run shows and what not. The live runs below used an older start script that is not in the repository. They have not been repeated with the Compose file yet. CI starts the services but makes no call.
+State: built in the spec format, the runner and a caller service for the IMS lab (`voice/cmd/phone-caller`). [`compose.speech.yaml`](../../deploy/ims-lab/README.md#spoken-call) of the IMS lab starts Asterisk, the Application Server and the phones; the lab README has the commands and says what such a run shows and what not. The first 14 live runs below used an older start script that is not in the repository; the last three used the Compose file. CI starts the services but makes no call.
 
 ```json
 "call": {
@@ -295,7 +295,7 @@ State: built in the spec format, the runner and a caller service for the IMS lab
 - Spec: `runtime/internal/evalkit/e2e/testdata/phone/phone-reserve-table-en.json`.
 
 Live runs by hand on 2026-12-17: one Windows machine, the local IMS core and the AS, Whisper small and Kokoro in Speaches on the
-CPU, the agent with `qwen3:8b` on Ollama. 14 runs, 11 passed:
+CPU, the agent with `qwen3:8b` on Ollama. 17 runs, 14 passed:
 
 | Runs | Passed | Cause of the failures |
 | --- | --- | --- |
@@ -303,11 +303,12 @@ CPU, the agent with `qwen3:8b` on Ollama. 14 runs, 11 passed:
 | 3 | 2 | Asterisk refused a new media leg that was not ready yet (422). `asterisk.Client.Attach` repeats the request since then |
 | 5 | 4 | Test suites ran on the same machine. The speech server needed 67 s for a sentence of 6 s, and the session ended at the limit of the client, 60 s |
 | 5 | 5 | |
+| 3, with the Compose file | 3 | |
 
-- In the last five runs the word error rate of the recognizer was 0. The recordings of both phones were recognized again: each
+- In the last eight runs the word error rate of the recognizer was 0. The recordings of both phones were recognized again: each
   phone heard every line of the other person and of the assistant, and after the dismissal only the other person.
-- The time from the end of the person's speech to the first audio of the answer was 7.3 s at the median and 20.4 s at most. Other
-  work ran on the machine, so this is no statement about the product.
+- In the series of five, the time from the end of the person's speech to the first audio of the answer was 7.3 s at the median and
+  20.4 s at most. Other work ran on the machine, so this is no statement about the product.
 - A run does not show media through the core, a conference service of an operator, or consent that is recognized from words: the
   audio goes directly between the phones and Asterisk, and the lab program sets the consent.
 - Open: a session whose recognition ended leaves a silent assistant in the call. Nobody in the call is told.
