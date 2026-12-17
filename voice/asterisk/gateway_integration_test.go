@@ -66,12 +66,12 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 		Other: participation.Subject{Tenant: "lab-guests", Principal: "par_other"},
 		Agent: "mock", Audience: "shared-lab",
 	}
-	controller, err := participation.New(lab.ctx, scope, time.Minute, 4)
+	controller, err := participation.New(lab.ctx, scope, labRecord(t), "lab", time.Minute, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assistant := "gateway-" + lab.suffix
-	request := participation.Request{ID: assistant, Scope: scope}
+	request := participation.Request{ID: assistant, Scope: scope, Grant: "grant"}
 	if _, _, err := controller.Reserve(scope.Owner, request); !errors.Is(err, participation.ErrDenied) {
 		t.Fatalf("unconsented activation was admitted: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	notice := addMarker(t, lab.ctx, lab.client, lab.bridge, noticeID, lab.host, 1250, 4)
 	observe(evidence, func() { a.hears(t, []int{550, 1250}, []int{350, 850}) }, telephony.NoticeToA)
 	observe(evidence, func() { b.hears(t, []int{350, 1250}, []int{550, 850}) }, telephony.NoticeToB)
-	notice.cancel()
+	notice.Stop()
 	if err := lab.client.Remove(lab.ctx, noticeID); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 		prefix = "create-rollback-"
 	}
 	id := prefix + lab.suffix
-	activation, fresh, err := controller.Reserve(scope.Owner, participation.Request{ID: id, Scope: scope, ConsentRevision: revision})
+	activation, fresh, err := controller.Reserve(scope.Owner, participation.Request{ID: id, Scope: scope, Grant: "grant", ConsentRevision: revision})
 	if err != nil || !fresh {
 		t.Fatalf("reserve rollback fixture: fresh=%t err=%v", fresh, err)
 	}
@@ -251,7 +251,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 	notice := addMarker(t, lab.ctx, lab.client, lab.bridge, noticeID, lab.host, 1250, 5)
 	a.hears(t, []int{550, 1250}, []int{350, 850})
 	b.hears(t, []int{350, 1250}, []int{550, 850})
-	notice.cancel()
+	notice.Stop()
 	if err := lab.client.Remove(lab.ctx, noticeID); err != nil {
 		t.Fatal(err)
 	}

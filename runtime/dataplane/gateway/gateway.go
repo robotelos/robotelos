@@ -43,8 +43,9 @@ type Gateway struct {
 	notifier *postgres.Listener
 	listener *serve.Listener
 	diag     *diag.Listener
-	// shutdownClose is the one deadline of all closes after the drain (ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT).
-	shutdownClose time.Duration
+	// shutdownServer bounds the close of the listeners and the protocol server after the drain
+	// (ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT); shutdownClose the closes after it (ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT).
+	shutdownServer, shutdownClose time.Duration
 }
 
 // Start connects to the database, checks that it is safe to run on, and starts
@@ -71,7 +72,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		_ = appDB.Close()
 		return nil, fmt.Errorf("worker database: %w", err)
 	}
-	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB, shutdownClose: cfg.ShutdownClose}
+	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB, shutdownServer: cfg.ShutdownServer, shutdownClose: cfg.ShutdownClose}
 	if cfg.DataDatabaseURL != "" {
 		// Fails closed, like the application database: a gateway told to serve released agents that cannot
 		// reach their data does not start.
@@ -217,13 +218,16 @@ func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
 		if err := checkDataSchema(ctx, q); err != nil {
 			return err
 		}
+		if err := checkDataVersion(ctx, q); err != nil {
+			return err
+		}
 	}
-	var version sql.NullString
-	if err := g.appDB.QueryRowContext(ctx, `SELECT max(version) FROM robotelos_schema_migrations`).Scan(&version); err != nil {
+	var recorded bool
+	if err := g.appDB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_schema_migrations WHERE version = $1)`, RequiredSchemaVersion).Scan(&recorded); err != nil {
 		return fmt.Errorf("the database has no migration record (%w): run the migration command first (cmd/robotelos-migrate)", err)
 	}
-	if !version.Valid || version.String < RequiredSchemaVersion {
-		return fmt.Errorf("the database schema is at version %q but the gateway needs %s: run the migration command first (cmd/robotelos-migrate)", version.String, RequiredSchemaVersion)
+	if !recorded {
+		return fmt.Errorf("the database has not recorded the engine migration %s that the gateway needs: run the migration command first (cmd/robotelos-migrate)", RequiredSchemaVersion)
 	}
 	return nil
 }
@@ -238,7 +242,8 @@ func (g *Gateway) closePools() {
 
 // Close stops the listeners, lets running agent turns stop (their leases expire
 // and another process continues them), and closes the database, in three ordered
-// groups under the one deadline of ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT (see
+// groups: the first under ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT, the others
+// under ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT counted from its end (see
 // stop). A close that does not end in time is logged by name, left behind and
 // returned as an error. Parts that were never built are skipped.
 func (g *Gateway) Close() error {

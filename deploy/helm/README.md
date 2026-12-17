@@ -256,9 +256,24 @@ refuses it with `engine.envFrom` or `gateway.externalConfig`. The gateway then r
 `svc_gateway` (already a member of `robotelos_app`; no new login) through the key `data-url` of the Secret
 `robotelos-conversation-db` (`ROBOTELOS_GATEWAY_DATA_URL`; the chart renders no URL and no Secret), and an init container waits
 for the newest data migration before the gateway starts.
-`ROBOTELOS_PLAYGROUND_AGENTS` changes the list when the UI image is built. The gateway's
-database carries both migration sets, because the gateway requires the newest of each; the control plane's tables in
-it stay empty.
+`ROBOTELOS_PLAYGROUND_AGENTS` changes the list when the UI image is built.
+
+**One data database (robotelos/robotelos#677).** The gateway, the engine and the fleet agent share the database
+`robotelos_data` of `robotelos-conversation-db`; there is no separate conversation database any more. It holds the engine
+chain and the data chain: the gateway's init container applies `/migrations/app:/migrations/data`, the fleet agent's
+`/migrations/data` (it leaves the engine rows alone). The control chain is not in it: it shares five versions with the data
+chain, and `robotelos-migrate` refuses to mix the two. Every URL of the Secret `robotelos-conversation-db` (`owner-url`,
+`app-url`, `worker-url`, `engine-url`, `data-url`) and of `robotelos-release-db` names `robotelos_data`, so
+`ROBOTELOS_GATEWAY_DATA_URL` and the gateway's main URL name the same database. The gateway refuses to start when its data
+URL names a database with the data chain alone: it reads the version of the data chain from the ledger with the right
+that only the engine chain grants. No login gained a right.
+
+**An existing install is recreated, not migrated.** A database migrated in the old layout (engine and control chains in
+`robotelos`, the data chain alone in `robotelos_data`) is not converted. Run `scripts/k8s-install.sh up` again, which
+writes the Secrets with the new URLs and the charts with the new migration lists; then, because the development PostgreSQL
+has no volume, delete its pod (`kubectl -n robotelos-data delete pod robotelos-conversation-db-0`) and restart the fleet
+agent (`rollout restart deploy/robotelos-fleet-agent`), the gateway (a StatefulSet with peer routing, else a Deployment)
+and the engine if it runs. No installation holds data to keep (owner's assumption). Not yet checked on a live install.
 
 ### The engine
 
@@ -289,6 +304,39 @@ startup and liveness probes); `GET /readyz` fails when a database does not answe
 probe). Neither asks the model, so a Ready engine does not show that the model server answers. The engine exports no
 telemetry in this installation; it is profiled with `profiling.enabled`.
 
+#### The engine's MCP egress
+
+`engine.mcp.enabled` (off by default, development only) gives the engine its list of MCP servers and restricts the
+egress of its pod (robotelos/robotelos#470). No MCP client of the engine uses the list yet: the engine reads it at start
+and refuses a bad entry, and a later step makes every request of the client pass it. Nothing listed means no MCP server
+is called, not even a public one.
+
+- `engine.mcp.targets` (required): origins such as `https://mcp.example.com` or `https://mcp.example.com:8443`, without
+  a path (`ROBOTELOS_ENGINE_MCP_TARGETS`). `engine.mcp.allowHTTP` admits `http://` targets, `engine.mcp.allowRanges` the
+  private addresses and CIDR ranges a connection may reach (`ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP`,
+  `ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW`).
+- `engine.mcp.networkPolicy.databaseEgress`, `modelEgress` and `serverEgress` (each required) are NetworkPolicy egress
+  rules (`to` and `ports`) for the conversation database (the engine and its init container), the model server and the
+  MCP servers; `extraEgress` takes anything else and is required with `profiling.enabled` (Pyroscope). `dnsEgress` is the
+  cluster DNS, by default UDP and TCP 53 to `kube-system`; with NodeLocal DNSCache, which answers on a link-local address of
+  the node, replace it.
+- The chart renders the NetworkPolicy `robotelos-engine-egress`: the engine's pod sends to DNS and these rules alone. It
+  accepts only known forms and refuses the rest: every rule needs `to` and `ports`, every port entry a `port` and no
+  `endPort`. A `to` entry is an `ipBlock` alone, or a `namespaceSelector` and/or `podSelector` of which each one present
+  restricts by itself: non-empty `matchLabels`, or a `matchExpressions` entry with operator `In` and values (`{}`, null,
+  `Exists`, `DoesNotExist` and `NotIn` alone are refused, also beside a restrictive selector). An `ipBlock` cidr is a
+  plain IPv4 range of /8 to /32 without leading zeros, or an IPv6 range of /16 to /128 that is global unicast (`2xxx`,
+  `3xxx`; not 6to4 `2002::/16` or Teredo `2001:0::/32`) or unique local (`fcxx`, `fdxx`), with four hex digits in the
+  first group and no embedded IPv4 address. Mapped, NAT64 (`64:ff9b::`), link-local and unspecified ranges are refused,
+  since they reach other addresses than they show. A NAT64 prefix that the operator's own network chose inside these
+  ranges cannot be detected by the chart; the rules must not contain one.
+
+The chart refuses `engine.mcp.enabled` unless `gateway.environment` is `dev`, and with `gateway.externalConfig` (the chart
+cannot tell the environment then) or `engine.envFrom`: settings given through `engine.envFrom` come with no NetworkPolicy
+from the chart. The engine itself has no environment setting, so development only rests on the chart. A NetworkPolicy
+filters addresses, not names; the names are checked by the engine once its MCP client uses the list. It takes effect only
+where the cluster's network plugin enforces NetworkPolicy; that is not verified on kind.
+
 ## Releases and canary rollouts
 
 A fleet agent that activates releases in a directory cannot serve a candidate, so a canary there is `Degraded`. With
@@ -297,7 +345,8 @@ A fleet agent that activates releases in a directory cannot serve a candidate, s
 prod cluster has no gateway; it gets the same PostgreSQL with a password of its own (`devDatabase.ownerSecret`).
 
 Three init containers of the agent prepare it each time its pod starts: create `robotelos_data` if it is missing, apply the
-data chain (`/migrations/data`, alone: it shares version numbers with the control plane's chain), then create or update
+data chain (`/migrations/data`: never the control chain, which shares version numbers with it; in the shared database the
+gateway applies the engine chain beside it), then create or update
 `robotelos_release_writer_login`, a member of `robotelos_release_writer` that is no superuser and does not bypass row level
 security. The chart renders no secret: create `releaseStore.databaseSecret` (`robotelos-release-db`) first, with the keys
 listed in `values.yaml`.
@@ -465,8 +514,9 @@ Limits (issue robotelos/robotelos#181; one run on kind, not accepted by a review
 Limits:
 
 - **The split is reported, not served.** The gateway does not read releases yet, so no conversation reaches a candidate.
-- `robotelos_data` is a database of its own, which deviates from decision 3 of
-  [ADR 0023](../../docs/adr/0023-agent-visibility-addressing-and-tenant-isolation.md); see the note in
+- The deviation from decision 3 of
+  [ADR 0023](../../docs/adr/0023-agent-visibility-addressing-and-tenant-isolation.md) (a database of its own for releases) is
+  closed: the gateway reads releases from `robotelos_data`, its own database; see the note of 2026-12-17 in
   [ADR 0013](../../docs/adr/0013-separate-control-plane-and-data-plane-databases.md).
 - The database has no volume, and **the fleet agent does not restore it by itself**: after a restart of
   `robotelos-conversation-db`, restart the agent and, in nonprod, the gateway
@@ -582,19 +632,25 @@ TLS through.
   start when the longest role, the telemetry flush and a fixed 10 s margin exceed the grace period. Default budget:
   accounts `readinessDelay` + 10 + 8 + 5 = 26 s, fleets 10 + 10 + 5 = 25 s, telemetry 5 s, margin 10 s: 41 of 45 s.
   `scripts/helm-check.sh` computes it from the rendered env vars.
-- The data plane chart passes the engine's shutdown bounds (`shutdown.progressTimeout` and `shutdown.closeTimeout`,
-  `10s` each, as `ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT` and `ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT`) and
+- The data plane chart passes the engine's shutdown bounds (`shutdown.runTimeout` 10s, `releaseTimeout` 5s,
+  `healthTimeout` 5s, `progressTimeout` 20s, `closeTimeout` 5s as `ROBOTELOS_ENGINE_SHUTDOWN_*_TIMEOUT`), the data-plane
+  telemetry flush `telemetry.shutdownTimeout` 5s (`ROBOTELOS_DATAPLANE_SHUTDOWN_TELEMETRY_TIMEOUT`) and
   `terminationGracePeriodSeconds` to the engine in both modes (its own env and `engine.envFrom`; the chart's env wins over
-  the same name in the referenced Secret or ConfigMap). The engine refuses to start when run exit 10 s + health 5 s +
-  both bounds + profiler 5 s + telemetry 5 s + a fixed 10 s margin exceed the grace period: 55 of 60 s by default.
+  the same name in the referenced Secret or ConfigMap). The engine refuses to start when the five bounds +
+  telemetry + a fixed 10 s margin exceed the grace period: exactly 60 of 60 s by default. An answer that arrived is
+  recorded for half the run bound after the signal; a pass that outlives run + release is left running, logged as
+  `engine run`, and the engine exits 1 without closing its pools (the bounded wait is tested; the role's wiring of it is
+  read, not tested).
   `scripts/helm-check.sh` computes it from both rendered engine Deployments. The engine's `/readyz` answers 503 as soon
   as it is asked to stop; it has no drain pause, because nothing sends it requests.
 - The data plane chart always passes `terminationGracePeriodSeconds` to the gateway (Deployment and, with
-  `gateway.replicas` above 1, StatefulSet; also with `gateway.externalConfig`). `gateway.shutdown.drainTimeout` and
-  `gateway.shutdown.closeTimeout` are empty by default and then not rendered, so a value from `gateway.envFrom` applies,
-  else the code defaults (drain 30 s, close 10 s); when set they become `ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT` and
-  `ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT` and win over `envFrom`. The gateway refuses to start when drain + close +
-  telemetry 5 s + a 10 s margin exceed the grace period: 55 of 60 s by default, so a drain above 35 s needs a larger
+  `gateway.replicas` above 1, StatefulSet; also with `gateway.externalConfig`). `gateway.shutdown.drainTimeout`,
+  `serverTimeout` and `closeTimeout` are empty by default and then not rendered, so a value from `gateway.envFrom` applies,
+  else the code defaults (drain 30 s, server 5 s, close 5 s); when set they become `ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT`,
+  `..._SERVER_TIMEOUT` and `..._CLOSE_TIMEOUT` and win over `envFrom`. A set bound must be at least 100 ms: `0` is
+  refused at start (exit 2), it does not select the default. `telemetry.shutdownTimeout` is rendered unless
+  `gateway.externalConfig`. The gateway refuses to start when drain + server + close + telemetry + a fixed 15 s margin
+  exceed the grace period: exactly 60 of 60 s by default, so a drain above 30 s needs a larger
   grace period (breaking for a drain set that high). `scripts/helm-check.sh` computes it from the rendered gateway.
 - `shutdown.readinessDelay` (`ROBOTELOS_SHUTDOWN_READINESS_DELAY`, default `3s`, `0` turns it off) is a drain pause of
   the accounts role: from SIGTERM it answers `/readyz` with 503 and keeps serving for that long, then its HTTP Shutdown

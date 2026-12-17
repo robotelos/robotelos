@@ -64,8 +64,14 @@ override:
     threshold: 98
   - path: ^runtime/internal/intakegrant$
     threshold: 96
+  - path: ^runtime/internal/mcpegress$
+    threshold: 100
   - path: ^runtime/controlplane/internal/intakegrants$
     threshold: 94
+  - path: ^runtime/dataplane/participationstore$
+    threshold: 100
+  - path: ^runtime/participation$
+    threshold: 98
 
 exclude:
   paths:

@@ -170,6 +170,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [protocol-slice-multimodal.md](architecture/protocol-slice-multimodal.md) | TARGET | Ephemeral progress, presence and option obligations (P1 to P4 built) |
 | [realtime-delivery-design.md](architecture/realtime-delivery-design.md) | TARGET | Feed per conversation, sharded wake-ups, guards (F1 to F4 built) |
 | [sdk-strategy.md](architecture/sdk-strategy.md) | TARGET | The protocol SDKs and their API rules |
+| [design-gateway-end-user-identity.md](architecture/design-gateway-end-user-identity.md) | TARGET; accepted by the owner 2026-12-16; built: none | Behind a gateway the verified end user is the principal everywhere; a gateway call without a verified identity token is refused; path checks, client binding, refresh, limits, cut-over (issue #521) |
+| [design-gateway-token-exchange.md](architecture/design-gateway-token-exchange.md) | TARGET; accepted by the owner 2026-12-17; built: none | End-user identity tokens issued by the control plane through token exchange (RFC 8693) against identity providers that tenants configure; `private_key_jwt` client authentication; party identities; multi-tenancy hardening (per-account limits, offboarding and erasure, signing key); replaces O8 of the accepted gateway design (issue #521) |
 | [slice-3-plan.md](architecture/slice-3-plan.md) | HISTORICAL (record) | Executed plan of the durable conversation service |
 
 ### 3.5 Control plane, releases, web (`architecture/`)
@@ -209,7 +211,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
 | [ims-assistant-implementation-plan.md](architecture/ims-assistant-implementation-plan.md) | PROPOSED | Native SIP lab, IMS profile, multi-core evidence and operational verification for the personal assistant |
 | [ims-signaling-reuse-study.md](architecture/ims-signaling-reuse-study.md) | PROPOSED | Pinned Go signaling candidates, IMS profile, ownership and interoperability proof |
-| [design-durable-participation.md](architecture/design-durable-participation.md) | PROPOSED | The assistant's part in a call survives a crash: one owner, intent stored first, two leases, and when a resource counts as gone |
+| [design-durable-participation.md](architecture/design-durable-participation.md) | TARGET (tables, Go store and the command for a new epoch built, unused) | The assistant's part in a call survives a crash: one owner, intent stored first, two leases, and when a resource counts as gone |
 | [design-ims-application-server.md](architecture/design-ims-application-server.md) | PROPOSED | The IMS Application Server as a command of the product: pass call setups on, trust to the core, failure behavior and tests (issue #542) |
 | [design-ims-test-and-load.md](architecture/design-ims-test-and-load.md) | PROPOSED | End-to-end and load tests for the IMS Application Server: lab cases with a graded result file, SIP scenarios in `robotelos-load`, decisions T1 to T5 |
 | [design-ims-as-compatibility-kit.md](architecture/design-ims-as-compatibility-kit.md) | TARGET | The compatibility kit for the IMS Application Server: standards, test profiles, verdicts, gates and the contract for connecting the assistant |

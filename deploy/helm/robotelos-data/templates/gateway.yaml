@@ -56,14 +56,16 @@ spec:
         - name: wait-for-database
           image: {{ .Values.images.postgres }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [sh, -c, "until pg_isready -h robotelos-conversation-db -p 5432 -U robotelos; do sleep 1; done"]
+          command: [sh, -c, "until pg_isready -h robotelos-conversation-db -p 5432 -U robotelos -d robotelos_data; do sleep 1; done"]
         - name: migrate
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
             - name: ROBOTELOS_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: owner-url}}
-            - {name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"}
+            # The data database holds the engine chain and the data chain (ADR 0013); the control chain shares versions with
+            # the data chain and stays in the control database.
+            - {name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/data"}
         # The gateway's logins, after the migration that creates their groups. Neither bypasses row level security: the
         # worker claims across accounts through the policies of robotelos_worker (db/README.md). robotelos-migrate roles reads
         # the owner's URL and each password from its environment, never from an argument.
@@ -99,8 +101,9 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
         {{- if $ra }}
-        # The gateway reads the data database as svc_gateway, which the init container above created. The fleet agent creates
-        # and migrates that database: wait for the newest migration, the column of 20261119180000_serving_allowed_subject.sql.
+        # The gateway reads the data database as svc_gateway, which the init container above created. It is the database
+        # that the migrate container above migrated (robotelos_data, engine and data chains), and the fleet agent migrates
+        # its data chain too: wait for the column of 20261119180000_serving_allowed_subject.sql.
         # The URL stays in the environment; after 5 minutes the container fails and the kubelet starts it again.
         - name: wait-for-data-database
           image: {{ include "robotelos.image" (dict "root" . "c" .Values.image.migrate) }}
@@ -157,7 +160,7 @@ spec:
             - {name: ROBOTELOS_SSE_PEER_DOMAIN, value: {{ printf "robotelos-gateway-peers.%s.svc.%s" .Release.Namespace .Values.gateway.clusterDomain | quote }}}
             {{- end }}
             - {name: ROBOTELOS_GATEWAY_GRPC_ADDR, value: {{ ternary ":8788" "off" .Values.gateway.grpcEnabled | quote }}}
-            # The gateway checks at start that drain + close + telemetry 5 s + margin 10 s fit the grace period (issue #216).
+            # The gateway checks at start that drain + server + close + telemetry + a fixed 15 s margin fit the grace period (issue #216).
             - {name: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS, value: {{ required "terminationGracePeriodSeconds must be set" .Values.terminationGracePeriodSeconds | quote }}}
             {{- $gatewayShutdown := .Values.gateway.shutdown | default dict }}
             {{- with $gatewayShutdown.drainTimeout }}
@@ -165,6 +168,15 @@ spec:
             {{- end }}
             {{- with $gatewayShutdown.closeTimeout }}
             - {name: ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $gatewayShutdown.serverTimeout }}
+            - {name: ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT, value: {{ . | quote }}}
+            {{- end }}
+            {{- /* The one telemetry flush setting of the data plane; not rendered with externalConfig, so gateway.envFrom applies. */}}
+            {{- if not .Values.gateway.externalConfig }}
+            {{- with .Values.telemetry.shutdownTimeout }}
+            - {name: ROBOTELOS_DATAPLANE_SHUTDOWN_TELEMETRY_TIMEOUT, value: {{ . | quote }}}
+            {{- end }}
             {{- end }}
             {{- $processQueueBytesRaw := .Values.gateway.processQueueBytes }}
             {{- $processQueueBytes := "" }}

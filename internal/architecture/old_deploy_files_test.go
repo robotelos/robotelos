@@ -49,7 +49,6 @@ var retiredReferences = []string{
 // The list is exact; add nothing to it to make a check pass.
 var historicalRecords = []string{
 	"docs/adr/",
-	"docs/archive/",
 	"docs/architecture/release-and-publishing-plan.md",
 }
 

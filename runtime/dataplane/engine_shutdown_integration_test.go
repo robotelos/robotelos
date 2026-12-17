@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 	"github.com/robotelos/robotelos/runtime/internal/testkit"
 )
@@ -141,6 +142,25 @@ func TestAStoppedEngineClosesItsPools(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the engine role did not stop")
+	}
+	requirePoolsClosed(t, sd.Admin, tag)
+}
+
+// The data database also holds the data chain, so a later version can be the newest recorded one. The engine still
+// refuses a database that has not recorded the engine migration it needs, and names it.
+func TestAnEngineRefusesADatabaseWithoutItsEngineVersionEvenBehindALaterVersion(t *testing.T) {
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	admin := pgtest.OpenDB(t, sd.Admin, 1)
+	if _, err := admin.Exec(`DELETE FROM robotelos_schema_migrations WHERE version = $1`, gateway.RequiredSchemaVersion); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Exec(`INSERT INTO robotelos_schema_migrations (version, name, checksum) VALUES ('20991231000000', '20991231000000_later_data.sql', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	cfg, tag := taggedEngineConfig(t, sd.Engine, sd.App, nil)
+	err := runEngineFor(t, cfg)
+	if err == nil || !strings.Contains(err.Error(), gateway.RequiredSchemaVersion) {
+		t.Fatalf("got %v, want the missing engine migration %s named", err, gateway.RequiredSchemaVersion)
 	}
 	requirePoolsClosed(t, sd.Admin, tag)
 }

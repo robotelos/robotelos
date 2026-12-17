@@ -82,26 +82,54 @@ func runWait(ctx context.Context, env Env, memberOf, relations, columns []string
 	if _, err := pgx.ParseConfig(url); err != nil {
 		return clikit.Usagef("ROBOTELOS_DATABASE_URL is not a valid PostgreSQL connection string")
 	}
-	return redact(url, waitUntil(ctx, url, checks, wait, time.Second))
+	try := func(ctx context.Context) error { return checkOnce(ctx, url, checks) }
+	return redact(url, waitUntil(ctx, try, wait, time.Second))
 }
 
+// conditionError is a condition that an attempt evaluated and found unmet (err nil) or could not evaluate (err, such
+// as pg_has_role on a group that does not exist yet). A failed connection is not one: it says nothing about the
+// conditions.
+type conditionError struct {
+	what string
+	err  error
+}
+
+func (e *conditionError) Error() string {
+	if e.err == nil {
+		return e.what + ": not yet"
+	}
+	return e.what + ": " + e.err.Error()
+}
+
+func (e *conditionError) Unwrap() error { return e.err }
+
 // waitUntil evaluates every check until all hold. A failed connection, a failed query (pg_has_role on a group that
-// does not exist yet) and an unmet condition are all retried, until the deadline; then the last reason is returned.
-func waitUntil(ctx context.Context, url string, checks []waitCheck, wait, interval time.Duration) error {
+// does not exist yet) and an unmet condition are all retried, until the deadline; then the last condition that did
+// not hold is returned with the last error, so that a final failed connection does not hide which condition was unmet.
+func waitUntil(ctx context.Context, try func(context.Context) error, wait, interval time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, wait+waitAttemptTimeout)
 	defer cancel()
 	deadline := time.Now().Add(wait)
+	var cond *conditionError
 	for {
-		err := checkOnce(ctx, url, checks)
+		err := try(ctx)
 		if err == nil {
 			return nil
 		}
+		var c *conditionError
+		if errors.As(err, &c) {
+			cond = c
+		}
+		reason := err
+		if cond != nil && c == nil {
+			reason = fmt.Errorf("%w; last attempt: %w", cond, err)
+		}
 		if !time.Now().Before(deadline) {
-			return fmt.Errorf("the database did not meet the wait conditions within %s: %w", wait, err)
+			return fmt.Errorf("the database did not meet the wait conditions within %s: %w", wait, reason)
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the database did not meet the wait conditions: %w (last: %w)", ctx.Err(), err)
+			return fmt.Errorf("the database did not meet the wait conditions: %w (last: %w)", ctx.Err(), reason)
 		case <-time.After(min(interval, time.Until(deadline)+time.Millisecond)):
 		}
 	}
@@ -118,10 +146,10 @@ func checkOnce(ctx context.Context, url string, checks []waitCheck) error {
 	for _, c := range checks {
 		var ok bool
 		if err := d.db.QueryRowContext(ctx, c.query, c.args...).Scan(&ok); err != nil {
-			return fmt.Errorf("%s: %w", c.what, err)
+			return &conditionError{what: c.what, err: err}
 		}
 		if !ok {
-			return fmt.Errorf("%s: not yet", c.what)
+			return &conditionError{what: c.what}
 		}
 	}
 	return nil

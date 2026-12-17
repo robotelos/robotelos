@@ -8,7 +8,7 @@
 
 Keep initial stateless AS and independent real-time voice path. robotelos/robotelos#532 provides per-call controller ownership and authenticated idempotent admission; robotelos/robotelos#533 persists intent/receipts, ownership epoch and expiry, desired/observed/unknown provider effects before allocation and reconciles on restart; robotelos/robotelos#534 separately renews ownership and authorization, closes media on conservative expiry or revocation; robotelos/robotelos#601 deduplicates/reconciles trusted call generation and lifecycle events. Use one logical owner per tenant/call/generation, PostgreSQL atomic claims/uniqueness and existing durability patterns, no new lock service or per-packet DB writes. A durable fence does not fence an external command unless provider control enforces it or generation-scoped isolation/settlement is proven. Takeover may clean up but cannot admit new media before prior uncertain effects/access settle. Safe detachment then fresh authorized reattachment initially; no live RTP/STT migration requirement. robotelos/robotelos#622 reuses common TCK for concurrent replicas, crash before/after provider success, delayed effects, DB/network partition, stale owners, event replay and lease expiry; robotelos/robotelos#614 separately proves stateless signalling failover and controller recovery. Keep existing Gate A/B delivery and robotelos/robotelos#606 and robotelos/robotelos#615 fault envelopes. Agree lease durations, renewal margins and deadlines per profile; proposed timing targets unchanged. No new issue or duplicate runner.
 
-The [design for durable participation](design-durable-participation.md) names the tables, the rule for an unclear result at the media server, the lab values to be agreed, and the slices P1 to P5.
+The [design for durable participation](design-durable-participation.md) names the tables, the rule for an unclear result at the media server, the lab values agreed on 2026-12-16, and the slices P1 to P5. The tables (P1a), the store (P1b), the record in memory of `voice/participation` (P2a) and the record on PostgreSQL of `runtime/participation` (P2b-1) are built. No process uses them yet.
 
 ## RTPengine qualification refinement — 2026-12-16
 
@@ -86,14 +86,33 @@ Use a disposable Ubuntu 24.04 VM, WSL2 distribution with systemd, or an Ubuntu G
 RUNNER_TEMP="$(mktemp -d)" bash scripts/test-asterisk-mixer-lab.sh
 ```
 
-For the first IMS core, [the bootstrap script](../../scripts/test-ims-core-bootstrap.sh) uses a pinned [Docker Open5GS checkout](https://github.com/herlesupreeth/docker_open5gs/tree/da68435950ae1a761e5d812aace5b6281b855da2). Start only DNS, MySQL, PyHSS and the Kamailio I-CSCF/S-CSCF. A disposable Docker host keeps the synthetic IMS subnet away from other deployments. Use Docker Compose v2 with support for `!reset` overrides. The script pins the `ubuntu:jammy` base image by its multi-arch index digest and PyHSS by commit, and fails when a patch no longer matches the pinned upstream files. Packages installed with `apt-get` and `pip3` still float, so the script prints the built image IDs.
+For the first IMS core, [the Compose lab](../../deploy/ims-lab/README.md) is the one definition, locally and in CI. Kamailio is the core, PyHSS holds the subscribers, the keys and the filter rules, MySQL and DNS support them. The mobile packet core is not started. Every image is pinned by digest or source commit; packages from `apt` and `pip` still float.
 
 ```bash
-bash scripts/test-ims-core-bootstrap.sh config
-bash scripts/test-ims-core-bootstrap.sh boot
+docker compose -f deploy/ims-lab/compose.yaml build
+docker compose -f deploy/ims-lab/compose.yaml up -d --no-build --pull never --wait --wait-timeout 300
 ```
 
-The [bootstrap workflow](../../.github/workflows/ims-core-bootstrap.yml) runs the boot check when its files change and supports manual dispatch. The check verifies the Compose model and the S-CSCF control socket. The iFC and SIP fixtures still need to provision two synthetic subscribers through PyHSS, configure the Robotelos AS URI, and capture an originating and a terminating INVITE from S-CSCF to AS and back to the same service chain. Extend the lab with a P-CSCF and test user agents when verifying registration, then exercise the media and policy scenarios separately. The bootstrap check proves neither registration nor ISC.
+The [IMS core workflow](../../.github/workflows/ims-core-lab.yml) builds the images once and runs the whole proof: the profiles over Cx, the registration of three subscribers through the P-CSCF, the calls through the Application Server in both directions, a call without a rule, and the calls while the server is stopped or answers 500. It calls Compose directly. The phones, the Application Server and the packet capture run in the service `runner`; every run keeps its evidence in a directory of its own, and a failed run uploads it.
+
+### Plan for the Compose lab (2026-12-17)
+
+The owner decided on 2026-12-17: Kamailio and PyHSS in Compose are the reference lab; OpenSIPS waits; Asterisk and RTPengine are replaceable; none of these parts becomes a product dependency. The steps:
+
+| Step | Issue | Content | Waits for |
+| --- | --- | --- | --- |
+| 1 | robotelos/robotelos#541 | **Built.** The lab builds and passes the old proof. The check for the callee only looks and never takes the port. One workflow, one build of the images | – |
+| 2 | robotelos/robotelos#541 | **Built.** A service `runner` apart from PyHSS: it holds the SIP phones, the product under test and the packet capture, and talks to PyHSS over the network. Compose builds the Application Server. Every run keeps its SIP traces, logs and capture in a directory of its own. The old script is gone | step 1 |
+| 3 | robotelos/robotelos#652 | **Built.** An additional Compose file for the [spoken call](../../deploy/ims-lab/README.md#spoken-call): Asterisk as the room, two phones with audio, the Application Server as a service of its own. Three spoken runs with a real agent passed on 2026-12-17, by hand | step 2 |
+| 4 | robotelos/robotelos#539, then robotelos/robotelos#540 and robotelos/robotelos#603 | Answered calls with ACK, CANCEL and BYE, the failing server in both directions, a second service in the chain | step 2 |
+| 5 | robotelos/robotelos#587, robotelos/robotelos#545, robotelos/robotelos#623 | The lab writes the result file, and `robotelos-e2e telephony` grades it | step 4 |
+| 6 | robotelos/robotelos#619, robotelos/robotelos#622 | The shared audio cases with RTPengine | step 2 |
+
+Work that needs no IMS core goes on beside it: the SIP cases against the finished server (robotelos/robotelos#621), and the participation with two controller processes (robotelos/robotelos#533, then robotelos/robotelos#532 and robotelos/robotelos#534). The call in which Alice and Bob each bring their own assistant from one shared definition needs the contract of robotelos/robotelos#642, which the owner approves first, and then robotelos/robotelos#521, robotelos/robotelos#643 and robotelos/robotelos#647.
+
+Testcontainers for Go stays for single containers. Its Compose module (v0.45.0) could drive the same file, but it adds the libraries of Docker Compose, Buildx and BuildKit to our module. A Go test that needs the lab calls `docker compose`, so there is no second definition.
+
+This lab is a restricted profile: UDP and TCP without encryption, synthetic subscribers, one core with two changes to its configuration. It says nothing about an operator's network.
 
 [OpenSIPS IMS Community Edition](https://github.com/OpenSIPS/opensips-ims-ce/tree/e1208db04e9cd4a875f2fb5529b7b56663682dce) is not a second-core candidate at that commit. Its S-CSCF routes the `SERVICE` and `APPLICATION` dialplans to a `TODO` and answers 503, so it cannot establish ISC to an application server. Reconsider it only after a release implements the application-server route, and then first verify real iFC invocation and service-chain return on its S-CSCF. Sharing PyHSS and test tooling is compatible with testing distinct S-CSCF implementations. Keep the two cores in separate CI jobs and pass their report artifacts to the same two-core verifier. The reports must use the same test fixture and the same Robotelos AS and voice image digests.
 

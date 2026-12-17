@@ -10,7 +10,7 @@ import (
 	"testing/fstest"
 
 	"github.com/robotelos/robotelos/internal/repo"
-	"github.com/robotelos/robotelos/runtime/internal/catalog"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/catalog"
 )
 
 // all50 is a manifest that is valid except for what a test changes: S1 to S50, all pending.

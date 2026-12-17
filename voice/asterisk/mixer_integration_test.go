@@ -8,11 +8,9 @@ package asterisk
 import (
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	prng "math/rand/v2"
 	"net"
 	"net/http"
@@ -24,16 +22,140 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/robotelos/robotelos/voice"
+	"github.com/robotelos/robotelos/voice/mediatest"
+	"github.com/robotelos/robotelos/voice/rtp"
 )
 
-// TestExternalMediaMixer uses three synthetic RTP endpoints on an isolated
-// Asterisk instance. The two human stand-ins are already bridged when the
-// assistant attaches. SIP signaling and consent are covered by later tests.
+// TestExternalMediaMixer runs the common media cases with synthetic RTP
+// endpoints on an isolated Asterisk instance. The two human stand-ins are
+// already bridged when the assistant attaches. SIP signaling and consent are
+// covered by later tests.
 func TestExternalMediaMixer(t *testing.T) {
-	lab := startMixerLab(t)
-	a := addMarker(t, lab.ctx, lab.client, lab.bridge, "a-"+lab.suffix, lab.host, 350, 1)
-	b := addMarker(t, lab.ctx, lab.client, lab.bridge, "b-"+lab.suffix, lab.host, 550, 2)
-	lab.checkAssistant(t, a, b)
+	runMediaCases(t, "Asterisk, the assistant is a raw RTP probe", startProbe)
+}
+
+// TestExternalMediaMixerWithNativeTransport runs the same cases with the RTP
+// transport of the product as the assistant. The humans stay raw probes.
+func TestExternalMediaMixerWithNativeTransport(t *testing.T) {
+	runMediaCases(t, "Asterisk, the assistant is voice/rtp", startNative)
+}
+
+// startFunc starts a party on the socket that the mixer sends to.
+type startFunc func(t *testing.T, ctx context.Context, conn *net.UDPConn, peer netip.AddrPort, hz int, ssrc uint32) *mediatest.Endpoint
+
+func startProbe(_ *testing.T, ctx context.Context, conn *net.UDPConn, peer netip.AddrPort, hz int, ssrc uint32) *mediatest.Endpoint {
+	return mediatest.Start(ctx, conn, peer, hz, ssrc, conn)
+}
+
+// startNative needs no SSRC: the transport chooses its own.
+func startNative(t *testing.T, ctx context.Context, conn *net.UDPConn, peer netip.AddrPort, hz int, _ uint32) *mediatest.Endpoint {
+	t.Helper()
+	transport, err := rtp.New(conn, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = transport.Close() })
+	if err := transport.Join(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return mediatest.StartTransport(ctx, transport, hz)
+}
+
+func runMediaCases(t *testing.T, name string, assistant startFunc) {
+	t.Helper()
+	mediatest.Run(t, mediatest.Backend{
+		Name: name, Version: labVersion(t), Digest: os.Getenv("ROBOTELOS_TEST_ASTERISK_DIGEST"),
+		Call: func(t *testing.T) mediatest.Call {
+			t.Helper()
+			lab := startMixerLab(t)
+			a, b := lab.addHumans(t)
+			return &mixerCall{Client: lab.client, t: t, lab: lab, a: a, b: b, start: assistant, assistants: map[string]markerEndpoint{}}
+		},
+	})
+}
+
+// TestParticipationOnExternalMediaMixer runs the common cases of consent and
+// revocation. The assistant is on the RTP transport of the product.
+func TestParticipationOnExternalMediaMixer(t *testing.T) {
+	mediatest.RunParticipation(t, mediatest.ParticipationBackend{
+		Name: "Asterisk, participation with voice/rtp", Version: labVersion(t), Digest: os.Getenv("ROBOTELOS_TEST_ASTERISK_DIGEST"),
+		Call: func(t *testing.T) mediatest.ParticipationCall {
+			t.Helper()
+			lab := startMixerLab(t)
+			a, b := lab.addHumans(t)
+			return mediatest.ParticipationCall{
+				A: a.Endpoint, B: b.Endpoint, Bridge: lab.bridge,
+				Provider: &labProvider{Client: lab.client, t: t, host: lab.host, conns: map[string]*net.UDPConn{}},
+			}
+		},
+	})
+}
+
+// labProvider is the lab as a provider of the participation cases. The client
+// attaches, removes and observes the assistant channel.
+type labProvider struct {
+	*Client
+	t     *testing.T
+	host  netip.Addr
+	conns map[string]*net.UDPConn // by resource ID
+}
+
+// Create binds the socket first, because the mixer needs its address. The test
+// closes it, also when nobody asks for the transport.
+func (p *labProvider) Create(ctx context.Context, id string) error {
+	conn, destination, err := openLeg(p.t, p.Client, id, p.host)
+	if err != nil {
+		return err
+	}
+	p.conns[id] = conn
+	return p.Client.Create(ctx, id, destination)
+}
+
+// Transport needs Create before it.
+func (p *labProvider) Transport(ctx context.Context, id string) (voice.Transport, error) {
+	peer, err := p.Peer(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	transport, err := rtp.New(p.conns[id], peer)
+	if err != nil {
+		return nil, err
+	}
+	p.t.Cleanup(func() { _ = transport.Close() })
+	err = transport.Join(ctx)
+	return transport, err
+}
+
+// mixerCall is the lab's bridge as a call of the common media cases. The
+// client removes and observes the assistant channel.
+type mixerCall struct {
+	*Client
+	t          *testing.T
+	lab        mixerLab
+	a, b       markerEndpoint
+	start      startFunc // of the assistant
+	assistants map[string]markerEndpoint
+}
+
+func (c *mixerCall) Humans() (a, b *mediatest.Endpoint) { return c.a.Endpoint, c.b.Endpoint }
+
+// Attach repeats both requests for a channel that is already there, as a
+// caller does that lost the replies.
+func (c *mixerCall) Attach(ctx context.Context, id string, tone int) (*mediatest.Endpoint, error) {
+	assistant, again := c.assistants[id]
+	if !again {
+		assistant = addParty(c.t, ctx, c.lab.client, c.lab.bridge, id, c.lab.host, tone, 3, c.start)
+		c.assistants[id] = assistant
+		return assistant.Endpoint, nil
+	}
+	if err := c.Create(ctx, id, assistant.destination); err != nil {
+		if exists, lookupErr := c.Exists(ctx, id); lookupErr != nil || !exists {
+			return nil, fmt.Errorf("repeat create, exists=%t: %w", exists, errors.Join(err, lookupErr))
+		}
+	}
+	return assistant.Endpoint, c.Client.Attach(ctx, c.lab.bridge, id)
 }
 
 func TestSIPCallMixer(t *testing.T) {
@@ -61,7 +183,9 @@ type mixerLab struct {
 	channels                  <-chan string
 }
 
-func startMixerLab(t *testing.T) mixerLab {
+// labClient returns a client of its own Stasis application on the lab, and the
+// address for RTP. It opens nothing there.
+func labClient(t *testing.T) (client *Client, host netip.Addr, extension string) {
 	t.Helper()
 	endpoint := os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI")
 	if endpoint == "" {
@@ -71,14 +195,20 @@ func startMixerLab(t *testing.T) mixerLab {
 	if err != nil || !host.Is4() || host.IsUnspecified() {
 		t.Fatal("ROBOTELOS_TEST_ASTERISK_RTP_HOST must name a reachable IPv4 address")
 	}
-	suffix := rand.Text()
-	extension := fmt.Sprintf("7%010d", prng.Uint32())
-	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
-	t.Cleanup(cancel)
-	client, err := New(endpoint, os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI_USER"), os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD"), "lab-"+extension)
+	extension = fmt.Sprintf("7%010d", prng.Uint32())
+	client, err = New(endpoint, os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI_USER"), os.Getenv("ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD"), "lab-"+extension)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return client, host, extension
+}
+
+func startMixerLab(t *testing.T) mixerLab {
+	t.Helper()
+	client, host, extension := labClient(t)
+	suffix := rand.Text()
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	t.Cleanup(cancel)
 	channels := startStasis(t, ctx, client)
 
 	bridge := "bridge-" + suffix
@@ -99,6 +229,25 @@ func startMixerLab(t *testing.T) mixerLab {
 	return mixerLab{ctx: ctx, client: client, bridge: bridge, suffix: suffix, extension: extension, host: host, channels: channels}
 }
 
+func labVersion(t *testing.T) string {
+	t.Helper()
+	client, _, _ := labClient(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var info struct{ System struct{ Version string } }
+	if _, err := client.call(ctx, http.MethodGet, []string{"asterisk", "info"}, url.Values{"only": {"system"}}, &info); err != nil {
+		t.Fatal(err)
+	}
+	return info.System.Version
+}
+
+func (l mixerLab) addHumans(t *testing.T) (a, b markerEndpoint) {
+	t.Helper()
+	a = addMarker(t, l.ctx, l.client, l.bridge, "a-"+l.suffix, l.host, mediatest.ToneA, 1)
+	b = addMarker(t, l.ctx, l.client, l.bridge, "b-"+l.suffix, l.host, mediatest.ToneB, 2)
+	return a, b
+}
+
 func (l mixerLab) attachHuman(t *testing.T) {
 	t.Helper()
 	select {
@@ -113,65 +262,34 @@ func (l mixerLab) attachHuman(t *testing.T) {
 
 func (l mixerLab) checkAssistant(t *testing.T, a, b markerEndpoint) {
 	t.Helper()
-	drain(t, a.UDPConn, b.UDPConn)
+	drain(t, a, b)
 	a.hears(t, []int{550}, []int{350, 850})
 	b.hears(t, []int{350}, []int{550, 850})
 	assistantID := "assistant-" + l.suffix
 	assistant := addMarker(t, l.ctx, l.client, l.bridge, assistantID, l.host, 850, 3)
-	drain(t, assistant.UDPConn, a.UDPConn, b.UDPConn)
+	drain(t, assistant, a, b)
 	assistant.hears(t, []int{350, 550}, []int{850})
 	a.hears(t, []int{550, 850}, []int{350})
 	b.hears(t, []int{350, 850}, []int{550})
 
-	assistant.cancel()
+	assistant.Stop()
 	if err := l.client.Remove(l.ctx, assistantID); err != nil {
 		t.Fatal(err)
 	}
 	waitChannelGone(t, l.ctx, l.client, assistantID)
-	drain(t, a.UDPConn, b.UDPConn)
+	drain(t, a, b)
 	a.hears(t, []int{550}, []int{350, 850})
 	b.hears(t, []int{350}, []int{550, 850})
 }
 
-// drain discards audio queued before a bridge change, so the next phase
-// check reads only what the mixer sends after it. The window also lets the
-// mixer settle, and runs concurrently for every endpoint.
-func drain(t *testing.T, conns ...*net.UDPConn) {
+func drain(t *testing.T, endpoints ...markerEndpoint) {
 	t.Helper()
-	drainFor(t, 300*time.Millisecond, conns...)
-}
-
-// hearsDrain is the drain every hears call runs first. It is short because
-// hears runs many times per lab context. It is safe only because every source
-// that hears looks for keeps sending while it is checked.
-const hearsDrain = 150 * time.Millisecond
-
-func drainFor(t *testing.T, window time.Duration, conns ...*net.UDPConn) {
-	t.Helper()
-	errs := make(chan error, len(conns))
-	for _, conn := range conns {
-		go func() {
-			if err := conn.SetReadDeadline(time.Now().Add(window)); err != nil {
-				errs <- fmt.Errorf("drain: set read deadline: %w", err)
-				return
-			}
-			var packet [1500]byte
-			for {
-				if _, err := conn.Read(packet[:]); err != nil {
-					if ne := net.Error(nil); errors.As(err, &ne) && ne.Timeout() {
-						errs <- nil
-					} else {
-						errs <- fmt.Errorf("drain: %w", err)
-					}
-					return
-				}
-			}
-		}()
+	parties := make([]*mediatest.Endpoint, len(endpoints))
+	for i, e := range endpoints {
+		parties[i] = e.Endpoint
 	}
-	for range conns {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
-		}
+	if err := mediatest.Drain(parties...); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -214,18 +332,32 @@ func startStasis(t *testing.T, ctx context.Context, c *Client) <-chan string {
 }
 
 type markerEndpoint struct {
-	*net.UDPConn
-	cancel context.CancelFunc
+	*mediatest.Endpoint
+	// destination is where the mixer sends audio of an external media channel.
+	destination netip.AddrPort
+}
+
+func (m markerEndpoint) hears(t *testing.T, present, absent []int) {
+	t.Helper()
+	if err := m.Hears(present, absent); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func addMarker(t *testing.T, ctx context.Context, client *Client, bridge, id string, host netip.Addr, hz int, ssrc uint32) markerEndpoint {
 	t.Helper()
-	conn, err := net.ListenUDP("udp4", nil)
+	return addParty(t, ctx, client, bridge, id, host, hz, ssrc, startProbe)
+}
+
+// openLeg binds the socket of one leg. The end of the test closes it and removes
+// the channel.
+func openLeg(t *testing.T, client *Client, id string, host netip.Addr) (conn *net.UDPConn, destination netip.AddrPort, err error) {
+	t.Helper()
+	conn, err = net.ListenUDP("udp4", nil)
 	if err != nil {
-		t.Fatal(err)
+		return nil, destination, fmt.Errorf("bind the RTP socket: %w", err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	destination := netip.AddrPortFrom(host, uint16(conn.LocalAddr().(*net.UDPAddr).Port))
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
@@ -233,6 +365,15 @@ func addMarker(t *testing.T, ctx context.Context, client *Client, bridge, id str
 			t.Errorf("remove lab channel %s: %v", id, err)
 		}
 	})
+	return conn, netip.AddrPortFrom(host, uint16(conn.LocalAddr().(*net.UDPAddr).Port)), nil
+}
+
+func addParty(t *testing.T, ctx context.Context, client *Client, bridge, id string, host netip.Addr, hz int, ssrc uint32, start startFunc) markerEndpoint {
+	t.Helper()
+	conn, destination, err := openLeg(t, client, id, host)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := client.Create(ctx, id, destination); err != nil {
 		t.Fatal(err)
 	}
@@ -243,91 +384,9 @@ func addMarker(t *testing.T, ctx context.Context, client *Client, bridge, id str
 	if err := client.Attach(ctx, bridge, id); err != nil {
 		t.Fatal(err)
 	}
-	stream, cancel := context.WithCancel(ctx)
-	t.Cleanup(cancel)
-	go sendMarker(stream, conn, peer, hz, ssrc)
-	return markerEndpoint{UDPConn: conn, cancel: cancel}
-}
-
-func sendMarker(ctx context.Context, c *net.UDPConn, peer netip.AddrPort, hz int, ssrc uint32) {
-	var packet [12 + 160]byte
-	packet[0] = 0x80 // RTP version 2, static PCMU payload type
-	binary.BigEndian.PutUint32(packet[8:], ssrc)
-	for i := 0; i < 160; i++ {
-		packet[12+i] = 0xcc
-		if math.Sin(2*math.Pi*float64(hz*i)/8000) < 0 {
-			packet[12+i] = 0x4c
-		}
-	}
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-	for seq := uint32(0); ; seq++ {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			binary.BigEndian.PutUint16(packet[2:], uint16(seq))
-			binary.BigEndian.PutUint32(packet[4:], seq*160)
-			if _, err := c.WriteToUDPAddrPort(packet[:], peer); err != nil {
-				return
-			}
-		}
-	}
-}
-
-// hears drains first, so packets queued before the last bridge change never
-// count as evidence for the current phase.
-func (m markerEndpoint) hears(t *testing.T, present, absent []int) {
-	t.Helper()
-	drainFor(t, hearsDrain, m.UDPConn)
-	if err := m.SetReadDeadline(time.Now().Add(4 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	matches := 0
-	var packet [1500]byte
-	for matches < 3 {
-		n, err := m.Read(packet[:])
-		if err != nil {
-			t.Fatal(fmt.Errorf("expected tones %v without %v: %w", present, absent, err))
-		}
-		if n != 172 || packet[0] != 0x80 || packet[1]&0x7f != 0 {
-			continue
-		}
-		if tonesMatch(packet[12:n], present, absent) {
-			matches++
-		} else {
-			matches = 0
-		}
-	}
-}
-
-func tonesMatch(pcmu []byte, present, absent []int) bool {
-	for _, hz := range present {
-		if level(pcmu, hz) < 200 {
-			return false
-		}
-	}
-	for _, hz := range absent {
-		if level(pcmu, hz) >= 150 {
-			return false
-		}
-	}
-	return true
-}
-
-func level(pcmu []byte, hz int) float64 {
-	var real, imag float64
-	for i, value := range pcmu {
-		value = ^value
-		sample := ((int(value&15)<<3)+132)<<((value>>4)&7) - 132
-		if value&0x80 != 0 {
-			sample = -sample
-		}
-		sin, cos := math.Sincos(2 * math.Pi * float64(hz*i) / 8000)
-		real += float64(sample) * cos
-		imag += float64(sample) * sin
-	}
-	return math.Hypot(real, imag) / float64(len(pcmu))
+	endpoint := start(t, ctx, conn, peer, hz, ssrc)
+	t.Cleanup(endpoint.Stop)
+	return markerEndpoint{Endpoint: endpoint, destination: destination}
 }
 
 func waitChannelGone(t *testing.T, ctx context.Context, client *Client, id string) {

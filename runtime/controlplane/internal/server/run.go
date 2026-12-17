@@ -131,7 +131,7 @@ func buildRoles(names []string, getenv func(string) string, bounds ShutdownBound
 			if err != nil {
 				return nil, err
 			}
-			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runExecutions(ctx, cfg, logger) }})
+			rs = append(rs, roles.Role{Name: name, Run: func(ctx context.Context) error { return runExecutions(ctx, cfg, bounds, logger) }})
 		}
 	}
 	return rs, nil

@@ -103,6 +103,12 @@ components:
       - runtime/dataplane
       - cmd/robotelos-data-plane
     mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke]
+  # The record of the assistant in a call (voice) on PostgreSQL (the store of the data plane). Neither side imports the other, and the
+  # controller of robotelos/robotelos#532 will import this one.
+  - name: rt-participation
+    paths:
+      - runtime/participation
+    mayImport: [rt-dataplane, voice]
   - name: rt-domain
     paths:
       - runtime/internal/domain
@@ -113,6 +119,7 @@ components:
       - runtime/internal/fleetsecrets
       - runtime/internal/fleetsecrets/keyprovidertest
       - runtime/internal/intakegrant
+      - runtime/internal/mcpegress
       - runtime/internal/selector
       - runtime/internal/migrate
       - runtime/internal/obs
@@ -126,7 +133,6 @@ components:
       - runtime/internal/devstack
       - runtime/internal/cliauth
       - runtime/internal/cliconfig
-      - runtime/internal/catalog
       - runtime/internal/controlagents
       - runtime/internal/capabilities/sandbox
       - cmd/robotelos
@@ -213,12 +219,6 @@ exceptions:
     to: internal/version
     reason: cmd/voice-gateway/main.go refuses arguments and answers --version and --help through version.ServerMain (issue 337)
     since: "2026-12-11"
-  # e2ecli imports catalog and catalog imports evals, so rt-cli and rt-evalkit depend on each other. There is no Go import
-  # cycle. catalog stays in rt-cli for now; resolve this in a later step of the repository structure plan.
-  - from: rt-evalkit
-    to: runtime/internal/catalog
-    reason: runtime/internal/evalkit/e2ecli imports catalog, which imports evals; catalog stays in rt-cli until a later step
-    since: "2026-12-04"
   - from: rt-tools
     to: internal/pgdsn
     reason: runtime/cmd/retention/main.go adds the process lock bound (ROBOTELOS_DB_LOCK_TIMEOUT) to its database URL

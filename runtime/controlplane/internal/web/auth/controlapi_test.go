@@ -128,7 +128,7 @@ func TestSessionAuthFuncUsesSecureCookieName(t *testing.T) {
 func TestGeneratedGatewayUsesGRPCAuthAndAllowsPublicInvitationPreview(t *testing.T) {
 	sessions := scs.New()
 	ctx := t.Context()
-	handler, err := newControlGateway(ctx, ctx, sessions, false, gatewayTestAccountsServer{}, nil)
+	handler, _, err := newControlGateway(ctx, ctx, 0, sessions, false, gatewayTestAccountsServer{}, nil)
 	if err != nil {
 		t.Fatalf("create Control API gateway: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestGeneratedGatewayUsesGRPCAuthAndAllowsPublicInvitationPreview(t *testing
 	if err != nil {
 		t.Fatalf("commit session: %v", err)
 	}
-	authenticatedHandler, err := newControlGateway(ctx, ctx, authenticatedSessions, false, gatewayTestAccountsServer{}, nil)
+	authenticatedHandler, _, err := newControlGateway(ctx, ctx, 0, authenticatedSessions, false, gatewayTestAccountsServer{}, nil)
 	if err != nil {
 		t.Fatalf("create authenticated Control API gateway: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestGeneratedGatewayServesTheCurrentUserOnlyToASignedInSession(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := newControlGateway(t.Context(), t.Context(), sessions, false, gatewayTestAccountsServer{}, nil)
+	handler, _, err := newControlGateway(t.Context(), t.Context(), 0, sessions, false, gatewayTestAccountsServer{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestGatewayServesUntilTheServingContextEnds(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	serving, stopServing := context.WithCancel(t.Context())
 	defer stopServing()
-	handler, err := newControlGateway(ctx, serving, scs.New(), false, gatewayTestAccountsServer{}, nil)
+	handler, _, err := newControlGateway(ctx, serving, 0, scs.New(), false, gatewayTestAccountsServer{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,5 +290,87 @@ func TestGatewayServesUntilTheServingContextEnds(t *testing.T) {
 			t.Fatal("the gRPC server behind the gateway still answers after the serving context ended")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// gatewayHeldAccountsServer holds GetCurrentUser open until its call is cut, as a slow call would hold a drain.
+type gatewayHeldAccountsServer struct {
+	gatewayTestAccountsServer
+	entered chan struct{}
+}
+
+func (s gatewayHeldAccountsServer) GetCurrentUser(ctx context.Context, _ *controlplanev1.GetCurrentUserRequest) (*controlplanev1.CurrentUser, error) {
+	close(s.entered)
+	<-ctx.Done()
+	return nil, status.Error(codes.Unavailable, "cut")
+}
+
+// The in-process gRPC server behind the gateway stops within its bound when the serving context ends, even while a call
+// is held open, and the returned channel says when it has stopped, so a role can await it under its close bound.
+func TestGatewayStopsItsGRPCServerWithinTheBoundWithAHeldCall(t *testing.T) {
+	sessions := scs.New()
+	sessionCtx, err := sessions.Load(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.Put(sessionCtx, userIDKey, "user-1")
+	token, _, err := sessions.Commit(sessionCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serving, stopServing := context.WithCancel(t.Context())
+	defer stopServing()
+	held := gatewayHeldAccountsServer{entered: make(chan struct{})}
+	handler, stopped, err := newControlGateway(t.Context(), serving, 300*time.Millisecond, sessions, false, held, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/me", http.NoBody)
+		request.AddCookie(&http.Cookie{Name: "robotelos_session", Value: token})
+		handler.ServeHTTP(httptest.NewRecorder(), request)
+	}()
+	select {
+	case <-held.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the held call did not reach the gRPC server")
+	}
+	select {
+	case <-stopped:
+		t.Fatal("the gRPC server reported a stop before the serving context ended")
+	default:
+	}
+	started := time.Now()
+	stopServing()
+	select {
+	case <-stopped:
+		if took := time.Since(started); took > 2*time.Second {
+			t.Fatalf("the gRPC server stopped after %s, want about its 300ms bound", took)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the gRPC server behind the gateway did not stop with a held call")
+	}
+	select {
+	case <-answered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the held request was not answered after the stop")
+	}
+}
+
+// A bound of zero takes the default, which is not a hard stop at once; a negative bound is refused.
+func TestGatewayStopBoundDefaultsAndRefusesANegativeOne(t *testing.T) {
+	if got, err := servingStopBound(0); err != nil || got != DefaultServingStopBound || got < time.Second {
+		t.Fatalf("servingStopBound(0) = %s, %v; want the default %s", got, err, DefaultServingStopBound)
+	}
+	if got, err := servingStopBound(2 * time.Second); err != nil || got != 2*time.Second {
+		t.Fatalf("servingStopBound(2s) = %s, %v", got, err)
+	}
+	if _, err := servingStopBound(-time.Second); err == nil {
+		t.Fatal("a negative stop bound was accepted")
+	}
+	if _, _, err := newControlGateway(t.Context(), t.Context(), -time.Second, scs.New(), false, gatewayTestAccountsServer{}, nil); err == nil {
+		t.Fatal("the gateway accepted a negative stop bound")
 	}
 }

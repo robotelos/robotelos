@@ -154,14 +154,29 @@ func (c *Client) Peer(ctx context.Context, id string) (netip.AddrPort, error) {
 	return peer, nil
 }
 
+// attachReady is how long a new channel may take to enter the application.
+const attachReady = time.Second
+
 // Attach adds the pre-created channel to the existing bridge. The caller must
 // have authorized this exact call and completed any required announcement.
+//
+// Asterisk answers a create before the channel has entered the application. Until then it refuses the channel with 422 and bridges
+// nothing, so Attach repeats the request after this answer only, for at most attachReady.
 func (c *Client) Attach(ctx context.Context, bridge, id string) error {
 	if !validID.MatchString(bridge) || !validID.MatchString(id) {
 		return errors.New("asterisk: invalid bridge or channel ID")
 	}
-	_, err := c.call(ctx, http.MethodPost, []string{"bridges", bridge, "addChannel"}, url.Values{"channel": {id}}, nil)
-	return err
+	for end := time.Now().Add(attachReady); ; {
+		code, err := c.call(ctx, http.MethodPost, []string{"bridges", bridge, "addChannel"}, url.Values{"channel": {id}}, nil)
+		if code != http.StatusUnprocessableEntity || time.Now().After(end) {
+			return err
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		}
+	}
 }
 
 // Attached reports whether the reserved channel belongs to the given bridge.

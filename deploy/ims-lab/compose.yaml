@@ -1,0 +1,190 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: robotelos-ims-lab
+
+# Keep upstream build source pinned. The same image supplies all three CSCFs.
+x-build: &build
+  context: .
+  dockerfile: Dockerfile
+  additional_contexts:
+    upstream: &upstream https://github.com/herlesupreeth/docker_open5gs.git#da68435950ae1a761e5d812aace5b6281b855da2
+
+# Only synthetic subscriber data. No host ports, Docker socket or privileged
+# containers. Another project name (-p) and another IMS_LAB_PREFIX give a second,
+# isolated lab. Images carry the project name, so no lab runs the images of another.
+x-lab-env: &lab-env
+  MCC: "001"
+  MNC: "01"
+  DNS_IP: "${IMS_LAB_PREFIX:-172.22.0}.15"
+  RTPENGINE_IP: "${IMS_LAB_PREFIX:-172.22.0}.16"
+  MYSQL_IP: "${IMS_LAB_PREFIX:-172.22.0}.17"
+  PYHSS_IP: "${IMS_LAB_PREFIX:-172.22.0}.18"
+  PYHSS_BIND_PORT: "3875"
+  ICSCF_IP: "${IMS_LAB_PREFIX:-172.22.0}.19"
+  ICSCF_BIND_PORT: "3869"
+  SCSCF_IP: "${IMS_LAB_PREFIX:-172.22.0}.20"
+  SCSCF_BIND_PORT: "3870"
+  PCSCF_IP: "${IMS_LAB_PREFIX:-172.22.0}.21"
+  PCSCF_BIND_PORT: "3871"
+  RUNNER_IP: "${IMS_LAB_PREFIX:-172.22.0}.22"
+  # Unused access-core and DNS template variables are kept for the pinned
+  # upstream configuration. No corresponding mobile-core services run.
+  PCRF_IP: "${IMS_LAB_PREFIX:-172.22.0}.4"
+  PCRF_BIND_PORT: "3873"
+  UPF_IP: "${IMS_LAB_PREFIX:-172.22.0}.8"
+  ENTITLEMENT_SERVER_IP: "${IMS_LAB_PREFIX:-172.22.0}.30"
+  SMSC_IP: "${IMS_LAB_PREFIX:-172.22.0}.33"
+  SCP_IP: "${IMS_LAB_PREFIX:-172.22.0}.35"
+  OSMOEPDG_IP: "${IMS_LAB_PREFIX:-172.22.0}.41"
+  IBCF_IP: "${IMS_LAB_PREFIX:-172.22.0}.140"
+  DOCKER_HOST_IP: "${IMS_LAB_PREFIX:-172.22.0}.1"
+  UE_IPV4_IMS: "192.168.101.0/24"
+  UE_IPV4_INTERNET: "192.168.100.0/24"
+
+x-health: &health
+  interval: 3s
+  timeout: 5s
+  retries: 60
+  start_period: 30s
+
+x-cscf: &cscf
+  image: "${COMPOSE_PROJECT_NAME}-kamailio:local"
+  dns: "${IMS_LAB_PREFIX:-172.22.0}.15"
+  healthcheck:
+    <<: *health
+    test: ["CMD", "check-cscf"]
+
+services:
+  dns:
+    image: "${COMPOSE_PROJECT_NAME}-dns:local"
+    build:
+      <<: *build
+      target: dns
+    environment: *lab-env
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "dig +short @127.0.0.1 scscf.ims.mnc001.mcc001.3gppnetwork.org A | grep -Fx \"$$SCSCF_IP\""]
+    networks:
+      default:
+        ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.15"
+
+  mysql:
+    image: "${COMPOSE_PROJECT_NAME}-mysql:local"
+    build:
+      <<: *build
+      target: mysql
+    environment: *lab-env
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      <<: *health
+      # The upstream script first runs a temporary server, kills it and then becomes mysqld_safe. Only the server after that
+      # stays: PyHSS fails when it starts in between.
+      test: ["CMD-SHELL", "grep -qx mysqld_safe /proc/1/comm && mysqladmin ping --silent"]
+    networks:
+      default:
+        ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.17"
+
+  pyhss:
+    image: "${COMPOSE_PROJECT_NAME}-pyhss:local"
+    build:
+      <<: *build
+      target: pyhss
+    dns: "${IMS_LAB_PREFIX:-172.22.0}.15"
+    environment: *lab-env
+    depends_on:
+      dns:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    volumes:
+      # The filter rules that the runner writes.
+      - ifc:/pyhss/ifc:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ims_subscriber/list', timeout=3).close()"]
+    networks:
+      default:
+        ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.18"
+
+  # The SIP phones, the Application Server under test and the packet capture.
+  runner:
+    image: "${COMPOSE_PROJECT_NAME}-runner:local"
+    build:
+      <<: *build
+      target: runner
+      additional_contexts:
+        upstream: *upstream
+        repo: ../..
+    init: true
+    cap_add: [NET_RAW] # the capture opens a packet socket
+    dns: "${IMS_LAB_PREFIX:-172.22.0}.15"
+    environment: *lab-env
+    depends_on:
+      pyhss:
+        condition: service_healthy
+    volumes:
+      - ../../scripts:/opt/robotelos-tests:ro
+      - ifc:/pyhss/ifc
+      - "${IMS_LAB_RESULTS:-./results}:/results"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "ims-lab-runner", "ready"]
+    networks:
+      default:
+        ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.22"
+        # The core finds the Application Server under this name, also while it is stopped.
+        aliases: [robotelos-ims-as]
+
+  scscf:
+    <<: *cscf
+    build:
+      <<: *build
+      target: kamailio
+    environment:
+      <<: *lab-env
+      COMPONENT_NAME: scscf
+    depends_on:
+      pyhss:
+        condition: service_healthy
+    networks:
+      default:
+        ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.20"
+
+  icscf:
+    <<: *cscf
+    environment:
+      <<: *lab-env
+      COMPONENT_NAME: icscf
+    depends_on:
+      pyhss:
+        condition: service_healthy
+    networks:
+      default:
+        ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.19"
+
+  pcscf:
+    <<: *cscf
+    environment:
+      <<: *lab-env
+      COMPONENT_NAME: pcscf
+      DEPLOY_MODE: 4G
+    depends_on:
+      icscf:
+        condition: service_healthy
+      scscf:
+        condition: service_healthy
+    networks:
+      default:
+        ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.21"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${IMS_LAB_PREFIX:-172.22.0}.0/24"
+
+volumes:
+  dbdata:
+  ifc:

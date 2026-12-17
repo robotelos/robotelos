@@ -30,10 +30,15 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 )
 
-// RequiredSchemaVersion is the newest migration the gateway needs. It refuses to
-// start on an older schema and says to run the migration command. A test keeps
-// it equal to the newest file in db/migrations and db/control/migrations.
-const RequiredSchemaVersion = "20261214120000"
+// RequiredSchemaVersion is the newest engine migration the gateway and the engine need. They refuse to start on a
+// database that has not recorded it and say to run the migration command. A test keeps it equal to the newest file in
+// db/migrations. The check asks whether the ledger holds this version, not whether the newest recorded version is at
+// least this one: the data database also holds the data chain, whose versions say nothing about the engine chain.
+const RequiredSchemaVersion = "20261216200418"
+
+// RequiredDataSchemaVersion is the newest data migration the gateway's data pool needs. A test keeps it equal to the
+// newest file in db/data/migrations.
+const RequiredDataSchemaVersion = "20261215090000"
 
 // Config configures the gateway. LoadConfig reads it at startup.
 type Config struct {
@@ -45,7 +50,10 @@ type Config struct {
 	WorkerDatabaseURL string
 	// DataDatabaseURL is optional. It connects to robotelos_data as a login that is a member of robotelos_app;
 	// with it the gateway also answers for released agents (an agent id that is a control-plane UUID). It is a
-	// secret: it is never logged and never part of an error. It needs Environment and the goal agent.
+	// secret: it is never logged and never part of an error. It needs Environment and the goal agent. In the charts it
+	// names the same database as DatabaseURL: robotelos_data holds the engine chain and the data chain (ADR 0013). A
+	// database with the data chain alone is refused at start: the check of RequiredDataSchemaVersion reads the ledger
+	// with the right that only the engine chain grants.
 	DataDatabaseURL string
 
 	HTTPAddr string // HTTP with SSE, WebSocket, /healthz and /readyz
@@ -99,9 +107,15 @@ type Config struct {
 	// ShutdownTimeout is how long a stop signal waits for requests in flight before
 	// the listeners are closed. Default 30 s.
 	ShutdownTimeout time.Duration
-	// ShutdownClose is the one deadline of all closes after the drain. Default 10 s, at least 100 ms.
+	// ShutdownServer bounds the close of the listeners and the protocol server (its wait group of turn workers) after
+	// the drain. Default 5 s, at least 100 ms.
+	ShutdownServer time.Duration
+	// ShutdownClose is the one deadline of the closes after the server: the bus, the store, the notifier and the pools.
+	// Default 5 s, at least 100 ms.
 	ShutdownClose time.Duration
-	// GracePeriod is the pod's terminationGracePeriodSeconds; drain, close, telemetry flush and a margin must fit it.
+	// ShutdownTelemetry is the command's telemetry flush (EnvTelemetryFlush); it counts in the budget.
+	ShutdownTelemetry time.Duration
+	// GracePeriod is the pod's terminationGracePeriodSeconds; drain, server, close, telemetry flush and a margin must fit it.
 	GracePeriod time.Duration
 	// PublicURL and PublicGRPCAddr are how clients reach this gateway from outside
 	// (behind a proxy); they fill the discovery document. Both optional.

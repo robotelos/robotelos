@@ -9,16 +9,22 @@ images:
 # Names of Secrets that hold registry credentials, rendered as imagePullSecrets on every pod.
 imagePullSecrets: []
 
-# Seconds Kubernetes waits after SIGTERM before SIGKILL, on the long-lived Robotelos pods of this chart. It must exceed the
-# largest shutdown bound of a role plus the 5 s telemetry flush (docs/architecture/lock-and-shutdown-audit.md, "Shutdown budget").
+# Seconds Kubernetes waits after SIGTERM before SIGKILL, on the long-lived Robotelos pods of this chart. Each role checks at
+# start that its shutdown bounds, the telemetry flush and its fixed margin fit it (docs/architecture/lock-and-shutdown-audit.md, "Shutdown budget").
 terminationGracePeriodSeconds: 60
 
 # Shutdown bounds of the engine (issue #216), Go durations of at least 100ms. The engine checks at start that its whole stop
-# fits terminationGracePeriodSeconds: run exit 10 s + health 5 s + progressTimeout + closeTimeout + profiler 5 s + telemetry
-# 5 s + a fixed 10 s margin; the defaults need 55 of 60 s. Write them as <n>s or <n>ms, the form scripts/helm-check.sh reads.
+# fits terminationGracePeriodSeconds: runTimeout + releaseTimeout + healthTimeout + progressTimeout + closeTimeout +
+# telemetry.shutdownTimeout + a fixed 10 s margin; the defaults need exactly 60 of 60 s, so raising one bound needs a longer
+# grace period. Write them as <n>s or <n>ms, the form scripts/helm-check.sh reads.
 shutdown:
-  progressTimeout: 10s  # ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT: wait for live progress lines, then cancel them
-  closeTimeout: 10s     # ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT: one deadline for the bus, store, providers and pools
+  runTimeout: 10s       # ROBOTELOS_ENGINE_SHUTDOWN_RUN_TIMEOUT: the in-flight pass after SIGTERM; an answer that arrived is
+                        # still recorded for half of it (5 s). When the pass outlives run + release, the engine exits 1
+                        # and leaves its pools open (the wait is tested; the role's wiring of it is read, not tested).
+  releaseTimeout: 5s    # ROBOTELOS_ENGINE_SHUTDOWN_RELEASE_TIMEOUT: giving the claim of that pass back
+  healthTimeout: 5s     # ROBOTELOS_ENGINE_SHUTDOWN_HEALTH_TIMEOUT: Shutdown of the health listener
+  progressTimeout: 20s  # ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT: wait for live progress lines, then cancel them
+  closeTimeout: 5s      # ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT: one deadline for the profiler, bus, store, providers and pools
 
 # The images this chart owns. The release images have a fixed entrypoint, so the role of the data plane is chosen by
 # ROBOTELOS_DATAPLANE_ROLES, not by a command. One helper (robotelos.image) builds every reference:
@@ -182,11 +188,15 @@ gateway:
   releasedAgents:
     environment: ""
   # Shutdown bounds of the gateway (issue #216), Go durations written as <n>s or <n>ms (the form scripts/helm-check.sh
-  # reads). Empty: not rendered, so a value from envFrom applies, else the code defaults (drain 30s, close 10s). The
-  # gateway refuses to start unless drain + close + telemetry 5 s + a 10 s margin fit terminationGracePeriodSeconds.
+  # reads). Empty: not rendered, so a value from envFrom applies, else the code defaults (drain 30s, server 5s, close 5s).
+  # The gateway refuses to start unless drain + server + close + telemetry.shutdownTimeout + a fixed 15 s margin fit
+  # terminationGracePeriodSeconds; the defaults need exactly 60 of 60 s.
   shutdown:
-    drainTimeout: ""  # ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT: wait for requests in flight after readiness turns off
-    closeTimeout: ""  # ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT: one deadline for listeners, server, bus, store, notifier, pools
+    drainTimeout: ""  # ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT: wait for requests in flight after readiness turns off.
+                      # Every bound here is at least 100ms when set; 0 is refused, it does not select the default
+    serverTimeout: "" # ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT: profiler and protocol listeners (first half), then the
+                      # protocol server, its turn-worker wait group and the presence
+    closeTimeout: ""  # ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT: bus and store (first half), then notifier and pools
 
 # The engine, for development: with it the gateway serves the goal agent instead of the mock agent, and both use the
 # models below on an Ollama server. Needs gateway.enabled.
@@ -207,10 +217,53 @@ engine:
   # How long one pass of the work loop may run before /healthz fails (ROBOTELOS_ENGINE_PASS_LIMIT, a Go duration such as
   # 45m). Empty: the binary's default.
   passLimit: ""
+  # The engine's MCP calls (robotelos/robotelos#470), DEVELOPMENT ONLY: the chart refuses enabled unless gateway.environment is
+  # dev, and refuses it with engine.envFrom and with gateway.externalConfig. Off, nothing below is rendered. Nothing listed in
+  # targets means no MCP server is called, not even a public one. The engine reads the settings at start and refuses a bad
+  # entry; no MCP client uses them yet (deploy/helm/README.md, "The engine's MCP egress").
+  mcp:
+    enabled: false
+    # The origins the engine may call, https://host or https://host:port, without a path (ROBOTELOS_ENGINE_MCP_TARGETS).
+    # Required with enabled.
+    targets: []
+    # The private addresses, CIDR ranges and the word localhost a connection to a target may reach
+    # (ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW). Empty: public addresses only.
+    allowRanges: []
+    # Plain http:// targets (ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP).
+    allowHTTP: false
+    # With enabled the engine's pod gets the NetworkPolicy robotelos-engine-egress: it may send to DNS and to the rules below
+    # alone. Each rule is a NetworkPolicy egress rule (to and ports). The chart accepts only known forms and refuses the rest:
+    # every rule needs to and ports, every port entry a port and no endPort. A to entry is an ipBlock alone, or a
+    # namespaceSelector and/or podSelector of which each one present restricts by itself (non-empty matchLabels, or a
+    # matchExpressions entry with operator In and values; {}, null, Exists, DoesNotExist and NotIn alone are refused). An
+    # ipBlock cidr is a plain IPv4 range of /8 to /32 (no leading zeros), or an IPv6 range of /16 to /128 that is global
+    # unicast (2xxx or 3xxx, not 6to4 2002::/16 or Teredo 2001:0::/32) or unique local (fcxx, fdxx), with four hex digits in
+    # the first group and no embedded IPv4 address; list several narrower ranges instead of a wide one. Mapped, NAT64
+    # (64:ff9b::), link-local and unspecified ranges are refused. A NAT64 prefix your own network chose (one inside 2000::/3
+    # or fc00::/7) cannot be detected by the chart: do not list one here.
+    networkPolicy:
+      # The cluster DNS. NodeLocal DNSCache answers on a link-local address of the node instead: replace this rule then.
+      dnsEgress:
+        to:
+          - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+        ports:
+          - {port: 53, protocol: UDP}
+          - {port: 53, protocol: TCP}
+      # The conversation database (the engine and its init container). Required with enabled.
+      databaseEgress: []
+      # The model server, engine.models.ollamaURL. Required with enabled.
+      modelEgress: []
+      # The MCP servers of targets, by address: a NetworkPolicy filters addresses, not names. Required with enabled.
+      serverEgress: []
+      # Anything else the pod sends to. Required with profiling.enabled: the sidecar sends to Pyroscope.
+      extraEgress: []
 
 # Where the processes export their OpenTelemetry traces, metrics and logs (OTLP over HTTP), and how often they send
 # metrics, in milliseconds. Empty: nothing is exported. Only the control plane and the gateway use this.
 telemetry:
+  # ROBOTELOS_DATAPLANE_SHUTDOWN_TELEMETRY_TIMEOUT: the one telemetry flush bound of the data-plane process; it bounds the
+  # flush and counts in the shutdown budgets of the engine and the gateway (the gateway gets it unless externalConfig).
+  shutdownTimeout: 5s
   endpoint: ""
   metricExportInterval: ""
 

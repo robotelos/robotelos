@@ -147,6 +147,10 @@ What exists on `main` (read at `418aca1`):
 - Moving `latest` after the smoke test means a failed smoke test leaves a draft release and versioned images that nobody is pointed to. They are deleted by hand or superseded by the next tag.
 - The CLI archive alone no longer runs a local stack: `dev up` needs the server archive next to it.
 
+## Amendment 2026-12-17: release charts (issue 659)
+
+Each release publishes `robotelos-control` and `robotelos-data` to `oci://ghcr.io/robotelos/charts` at the release version. The job `release` packages each chart once (`scripts/release-charts.sh package`, after the tag), attests the `.tgz` by subject path and attaches it to the draft (not in `checksums.txt`); the preflight refuses an existing chart version. The job `smoke` verifies the provenance of the attached charts and renders them. The charts are pushed after the smoke test, in the job `promote`, which checks each `.tgz` against the sha256 of the job `release` and its provenance, pushes exactly that file, signs and verifies it by digest, and only then publishes the draft. This differs from the issue, which put the signature check in the smoke test. UNVERIFIED until the first real run.
+
 ## Not verified
 
 1. (Resolved 2026-12-03, R8.1.) `dockers_v2` builds linux/amd64 and linux/arm64 images from prebuilt binaries on a Linux runner without QEMU: in the CI log of job 144107525976 `docker buildx inspect --bootstrap` lists no linux/arm64 platform, and the arm64 images were built and their architecture inspected. Copy-only Dockerfiles need no emulation. The arm64 images were inspected, not run.

@@ -41,14 +41,14 @@ func TestPCMUCodewords(t *testing.T) {
 		{0x80, 32124},
 		{0x00, -32124},
 	} {
-		if got := decode(tc.wire); got != tc.pcm {
+		if got := DecodePCMU(tc.wire); got != tc.pcm {
 			t.Errorf("decode(%#x)=%d, want %d", tc.wire, got, tc.pcm)
 		}
-		if got := encode(tc.pcm); got != tc.wire {
+		if got := EncodePCMU(tc.pcm); got != tc.wire {
 			t.Errorf("encode(%d)=%#x, want %#x", tc.pcm, got, tc.wire)
 		}
 	}
-	if encode(-32768) != 0x00 || encode(32767) != 0x80 {
+	if EncodePCMU(-32768) != 0x00 || EncodePCMU(32767) != 0x80 {
 		t.Fatal("outlying magnitudes must clip")
 	}
 }

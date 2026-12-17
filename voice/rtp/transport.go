@@ -120,7 +120,7 @@ func (t *Transport) Play(pcm []int16) error {
 	for i := range dst {
 		j := i * 3
 		// Average three 24 kHz samples for each sample of the 8 kHz lab leg.
-		dst[i] = encode(int16((int(pcm[j]) + int(pcm[j+1]) + int(pcm[j+2])) / 3))
+		dst[i] = EncodePCMU(int16((int(pcm[j]) + int(pcm[j+1]) + int(pcm[j+2])) / 3))
 	}
 	t.count++
 	return nil
@@ -308,7 +308,7 @@ func (t *Transport) receive() {
 		pcm := make([]int16, (gap+1)*audioFrame)
 		offset := gap * audioFrame
 		for i, value := range p.Payload {
-			sample := decode(value)
+			sample := DecodePCMU(value)
 			pcm[offset+i*2], pcm[offset+i*2+1] = sample, sample
 		}
 		handler(pcm)

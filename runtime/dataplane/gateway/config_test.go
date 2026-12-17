@@ -212,14 +212,12 @@ func TestLoadTokens(t *testing.T) {
 	}
 }
 
-// RequiredSchemaVersion must be the newest migration, or the gateway would start
-// on a schema that lacks something it uses.
-func TestRequiredSchemaVersionIsTheNewestMigration(t *testing.T) {
-	engine, err := filepath.Glob(repo.Path(t, "db", "migrations", "*.sql"))
-	control, err2 := filepath.Glob(repo.Path(t, "db", "control", "migrations", "*.sql"))
-	files := append(engine, control...)
-	if err != nil || err2 != nil || len(engine) == 0 || len(control) == 0 {
-		t.Fatalf("migrations: %v %v %v %v", files, err, err2, len(control))
+// newestVersion is the version of the newest file in the chain directory under db.
+func newestVersion(t *testing.T, chain ...string) string {
+	t.Helper()
+	files, err := filepath.Glob(repo.Path(t, append(append([]string{"db"}, chain...), "*.sql")...))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("migrations of %v: %v %v", chain, files, err)
 	}
 	re := regexp.MustCompile(`^(\d{14})_`)
 	var versions []string
@@ -229,8 +227,23 @@ func TestRequiredSchemaVersionIsTheNewestMigration(t *testing.T) {
 		}
 	}
 	sort.Strings(versions)
-	if got := versions[len(versions)-1]; got != RequiredSchemaVersion {
-		t.Fatalf("RequiredSchemaVersion is %s but the newest migration is %s: update gateway.RequiredSchemaVersion", RequiredSchemaVersion, got)
+	return versions[len(versions)-1]
+}
+
+// RequiredSchemaVersion must be the newest migration of the engine chain, or the gateway would start on a schema that
+// lacks something it uses. Its database is the data database, which holds the engine chain and the data chain and no
+// control chain; the newest control migration says nothing about it.
+func TestRequiredSchemaVersionIsTheNewestEngineMigration(t *testing.T) {
+	if got := newestVersion(t, "migrations"); got != RequiredSchemaVersion {
+		t.Fatalf("RequiredSchemaVersion is %s but the newest engine migration is %s: update gateway.RequiredSchemaVersion", RequiredSchemaVersion, got)
+	}
+}
+
+// RequiredDataSchemaVersion must be the newest migration of the data chain: the gateway's data pool refuses a database
+// that has not recorded it.
+func TestRequiredDataSchemaVersionIsTheNewestDataMigration(t *testing.T) {
+	if got := newestVersion(t, "data", "migrations"); got != RequiredDataSchemaVersion {
+		t.Fatalf("RequiredDataSchemaVersion is %s but the newest data migration is %s: update gateway.RequiredDataSchemaVersion", RequiredDataSchemaVersion, got)
 	}
 }
 
