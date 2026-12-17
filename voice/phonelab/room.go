@@ -144,7 +144,7 @@ func (r *ariRoom) Create(ctx context.Context, id string) error {
 	r.mu.Lock()
 	r.legs[id] = conn
 	r.mu.Unlock()
-	if err := r.Client.Create(ctx, id, netip.AddrPortFrom(r.cfg.RTPHost, localAddress(conn).Port())); err != nil {
+	if err := r.Client.Create(ctx, id, netip.AddrPortFrom(r.cfg.RTPHost, conn.LocalAddr().(*net.UDPAddr).AddrPort().Port())); err != nil {
 		return fmt.Errorf("phonelab: create a leg: %w", err)
 	}
 	return nil

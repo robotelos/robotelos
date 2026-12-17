@@ -48,6 +48,15 @@ docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test isc
 | `access` | `cx`, and a registration through the P-CSCF, which supplies the visited network. SIPp answers the AKA challenge, and the fixture checks the serving S-CSCF that PyHSS recorded |
 | `isc` | `cx`, six registrations through the P-CSCF and the calls through the Application Server: refused as busy, answered, cancelled, and calls in both directions while the server is stopped, is paused or answers 500, and calls that a second service gets after ours. Two more results, marked `OPEN`, are only recorded. It takes about two minutes. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
 
+The mode `go` places the same calls as Go tests. They are in [`ims/lab`](../../ims/lab/calls_test.go) and will replace the proof `isc` ([#718](https://github.com/robotelos/robotelos/issues/718)). So far they have the calls that end as busy, the answered calls and the cancelled call. A complete run stops at its first failure. To run one case alone, give its name:
+
+```sh
+docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test go
+docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test go my-run -run 'TestCalls/busy/call-busy-originating$'
+```
+
+The result file of one case alone has no case, because a case passes only together with its group. After a change of a test, build and start the runner again, as after a change of the server.
+
 Always use `exec`, not `run`: the address and the name of the Application Server belong to the one container of the service.
 
 A proof needs a fresh lab. It stops before it writes anything to PyHSS when there are subscribers already. Reset the lab, and then start it again:
@@ -130,11 +139,12 @@ Every run creates a new directory `deploy/ims-lab/results/<time>-<mode>` and rea
 | File | Content |
 | --- | --- |
 | `proof.log` | The output of the proof |
-| `register-*-messages.log`, `<case>-caller-messages.log`, `<case>-callee-messages.log` | The SIP messages of every phone. SIPp writes `*-errors.log` beside them only when something unexpected happens, for example a repeated answer |
+| `register-*-messages.log`, `<case>-caller-messages.log`, `<case>-callee-messages.log` | The SIP messages of every phone. SIPp writes `*-errors.log` beside them only when something unexpected happens, for example a repeated answer. The mode `go` also keeps what SIPp writes to stderr, in `*-stderr.log` |
 | `<case>-counters.txt` | The counters of the Application Server before and after the call |
 | `as-stopped*-capture.txt`, `as-paused-*-capture.txt` | The datagrams that reached the address of the stopped or paused Application Server |
 | `robotelos-ims-as.log` | The log of the Application Server |
-| `telephony-run.json` | Only of the mode `isc`: the result of every case, for the [grader](#grade-a-run) |
+| `cx.log` | Only of the mode `go`: the output of the check over Cx |
+| `telephony-run.json` | Only of the modes `isc` and `go`: the result of every case, for the [grader](#grade-a-run) |
 | `recordings/` | Only of a lab for spoken calls: the recordings of its calls |
 
 When the proof fails in CI, the workflow keeps this directory and the container logs for 7 days.

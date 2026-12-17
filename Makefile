@@ -357,6 +357,7 @@ test-substrate-e2e:
 vet:
 	$(GO) vet ./...
 	$(GO) vet -tags devtools ./...
+	GOOS=linux CGO_ENABLED=0 $(GO) vet -tags imslab ./ims/lab
 
 # golangci-lint runs the standard linters (which include the vet analyzers) plus
 # the settings in .golangci.yml. Install it as described in the repository docs.
