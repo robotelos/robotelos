@@ -35,7 +35,7 @@ The command checks Docker, the configuration folder and the ports Robotelos uses
 ./robotelos dev up
 ```
 
-This starts a PostgreSQL database in Docker, applies the database setup, and starts the gateway with a built-in mock agent. Leave this terminal open. The gateway is listening on:
+This starts a PostgreSQL database in Docker, applies the database setup, and starts the gateway with a built-in mock agent. It also starts sign-in: the control plane with its own database and a Keycloak container with one user, `dev`. Its password is in `~/.robotelos/dev/credentials/dev-user-password`; the command prints that path, never the password, and the command to sign in from the CLI. The `dev` user administers the platform. Keycloak is made again at each start, so sign in again after a restart. If you only want to chat, add `--no-control-plane`. Leave this terminal open. The gateway is listening on:
 
 - `127.0.0.1:8787` for HTTP and WebSocket
 - `127.0.0.1:8788` for gRPC
@@ -68,7 +68,7 @@ The agent asks for your approval before it runs the command.
 
 ## Step 5: Stop, and clean up
 
-Press Ctrl-C in the first terminal to stop the gateway. The database keeps running, so the next `dev up` is quick. To stop the database too:
+Press Ctrl-C in the first terminal to stop the gateway and the control plane. The database keeps running, so the next `dev up` is quick. To stop the database too:
 
 ```bash
 ./robotelos dev down
