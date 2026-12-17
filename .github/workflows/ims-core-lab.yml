@@ -13,6 +13,7 @@ on:
       - 'internal/version/**'
       # The phones of the spoken call. They also use other packages of voice/ and protocol/, which do not start this lab.
       - 'voice/phonelab/**'
+      - 'voice/softphone/**'
       - 'voice/cmd/phone-caller/**'
       - 'go.mod'
       - 'go.sum'

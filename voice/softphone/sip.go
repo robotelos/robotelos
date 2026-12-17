@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package phonelab
+package softphone
 
 import (
 	"errors"
@@ -143,14 +143,14 @@ func sdpPeer(sdp string) (peer netip.AddrPort, events int, err error) {
 		}
 	}
 	if port == 0 || (!ip.IsGlobalUnicast() && !ip.IsLoopback()) {
-		return netip.AddrPort{}, -1, errors.New("phonelab: the SIP answer has no PCMU audio address")
+		return netip.AddrPort{}, -1, errors.New("softphone: the SIP answer has no PCMU audio address")
 	}
 	return netip.AddrPortFrom(ip, uint16(port)), events, nil
 }
 
 // sdpOffer offers PCMU and telephone-event (RFC 4733) for the keys 0-9, *, # and A-D.
 func sdpOffer(media netip.AddrPort) string {
-	return fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 %s\r\ns=Robotelos phone lab\r\nc=IN IP4 %s\r\nt=0 0\r\nm=audio %d RTP/AVP 0 %d\r\n"+
+	return fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 %s\r\ns=Robotelos softphone\r\nc=IN IP4 %s\r\nt=0 0\r\nm=audio %d RTP/AVP 0 %d\r\n"+
 		"a=rtpmap:0 PCMU/8000\r\na=rtpmap:%d telephone-event/8000\r\na=fmtp:%d 0-16\r\na=ptime:20\r\na=sendrecv\r\n",
 		media.Addr(), media.Addr(), media.Port(), offeredEvents, offeredEvents, offeredEvents)
 }

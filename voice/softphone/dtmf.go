@@ -26,7 +26,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-package phonelab
+package softphone
 
 import "encoding/binary"
 
@@ -82,5 +82,5 @@ type keyPress struct {
 func (k *keyPress) next() (payload []byte, first, last bool) {
 	k.sent++
 	held := min(k.sent, keyUpdates)
-	return encodeDTMF(k.code, k.sent > keyUpdates, uint16(held*frameSamples)), k.sent == 1, k.sent == keyUpdates+endRepeats
+	return encodeDTMF(k.code, k.sent > keyUpdates, uint16(held*FrameSamples)), k.sent == 1, k.sent == keyUpdates+endRepeats
 }
