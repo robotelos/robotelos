@@ -30,14 +30,14 @@ func TestTheGatewayRefusesADatabaseWithoutItsEngineVersionEvenBehindALaterVersio
 	}
 }
 
-// A data database with the engine chain alone has not recorded the data migration: the gateway refuses it by name.
+// A data database with the engine chain alone lacks the data tables: the gateway refuses it before it reads the ledger.
 func TestTheGatewayRefusesADataDatabaseWithTheEngineChainAlone(t *testing.T) {
 	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	engineOnly := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	cfg := config(t, sd)
 	cfg.Agent, cfg.Environment, cfg.DataDatabaseURL = AgentGoal, "dev", engineOnly.App
 	_, err := Start(ctx(t), cfg, logger())
-	if err == nil || !strings.Contains(err.Error(), RequiredDataSchemaVersion) && !strings.Contains(err.Error(), "lacks") {
+	if err == nil || !strings.Contains(err.Error(), "lacks") {
 		t.Fatalf("got %v, want the engine-only data database refused", err)
 	}
 }
@@ -51,5 +51,21 @@ func TestTheGatewayRefusesADataDatabaseWithTheDataChainAlone(t *testing.T) {
 	_, err := Start(ctx(t), cfg, logger())
 	if err == nil || !strings.Contains(err.Error(), RequiredDataSchemaVersion) || !strings.Contains(err.Error(), "cannot be read") {
 		t.Fatalf("got %v, want the unreadable ledger refused, naming %s", err, RequiredDataSchemaVersion)
+	}
+}
+
+// A shared data database whose ledger lacks the newest data migration has the data tables but has not recorded the
+// version the gateway needs: the gateway refuses it by name.
+func TestTheGatewayRefusesASharedDataDatabaseWithoutItsDataVersion(t *testing.T) {
+	data := platformtest.NewSharedDataDB(t)
+	if _, err := data.Admin.Exec(ctx(t), `DELETE FROM robotelos_schema_migrations WHERE version = $1`, RequiredDataSchemaVersion); err != nil {
+		t.Fatal(err)
+	}
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	cfg := config(t, sd)
+	cfg.Agent, cfg.Environment, cfg.DataDatabaseURL = AgentGoal, "dev", data.AppURL
+	_, err := Start(ctx(t), cfg, logger())
+	if err == nil || !strings.Contains(err.Error(), "has not recorded") || !strings.Contains(err.Error(), RequiredDataSchemaVersion) {
+		t.Fatalf("got %v, want the missing data migration %s refused", err, RequiredDataSchemaVersion)
 	}
 }
