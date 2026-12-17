@@ -107,12 +107,13 @@ the pair. A conversation pinned to a release must later call exactly the connect
   for an agent and environment, the release writer refuses such an item (decision 6), so the pointer stays on the last
   item with a revision; the agent is frozen there until a build with revisions runs again. A mark is never removed,
   not by a downgrade and not by the writer.
-- For #470 (wiring MCP in production): `rt-dataplane` may not import `runtime/internal/mcpconn` (it lives in
-  `rt-testsupport`, `internal/architecture/components.yaml`), so wiring the lookup needs the package moved or an
-  architecture decision, not an exception added in passing. A lookup refusal (`ErrRevisionRefused`, `ErrNotFound`,
-  `ErrIncompleteKey`) reaches the engine as a provider error: the Operation becomes `UNKNOWN` and the run stops
-  (`engine.go`), it is not settled for the model. Secrets (`authType` other than `none`, a `secretRef`) are refused by
-  the lookup until #470 resolves them.
+- For #470 (wiring MCP in production), resolved by moving the packages, not by an exception: the transport library is
+  `runtime/internal/mcpclient` (`rt-shared`, used by both planes), the lookup and runner are `runtime/dataplane/mcpconn`
+  and ReAct's provider is `runtime/dataplane/mcptools` (both `rt-dataplane`, under the data-plane Depguard rule;
+  `internal/architecture/components.yaml`). A lookup refusal (`ErrRevisionRefused`, `ErrNotFound`,
+  `ErrIncompleteKey`) happens before anything is sent: the runner classifies it as not sent (`mcpconn.ErrNotSent`), so
+  the call is settled for the model and never `UNKNOWN`. Secrets (`authType` other than `none`, a `secretRef`) are
+  refused by the lookup until #333 and #443 resolve them.
 
 ## Not decided here
 

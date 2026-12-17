@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 // countingConnections counts the lookups and answers with one connection.

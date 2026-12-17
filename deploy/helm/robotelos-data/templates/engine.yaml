@@ -73,6 +73,8 @@ spec:
             {{- with .Values.engine.mcp }}{{ if .enabled }}
             # The MCP servers the engine may call; templates/networkpolicy.yaml checks the settings and restricts the pod's egress.
             - {name: ROBOTELOS_ENGINE_MCP_TARGETS, value: {{ join "," .targets | quote }}}
+            # The environment the engine serves: the release checker and the connection lookup are asked for it (dev only).
+            - {name: ROBOTELOS_ENGINE_ENVIRONMENT, value: {{ $.Values.gateway.environment | quote }}}
             {{- with .allowRanges }}
             - {name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW, value: {{ join "," . | quote }}}
             {{- end }}

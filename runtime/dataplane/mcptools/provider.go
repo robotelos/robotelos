@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/mcpconn"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/mcpconn"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 

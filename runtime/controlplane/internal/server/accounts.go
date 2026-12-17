@@ -46,12 +46,12 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/skills"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/web/auth"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
