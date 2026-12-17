@@ -27,7 +27,8 @@ import (
 // are two such places: more than 20 ms between the write deadline and the write
 // (the frame is dropped, but its sequence number is used), and about 20 ms inside
 // the ticker of Go (two packets get one timestamp). Both were forced by hand,
-// neither was seen in a normal run.
+// neither was seen in a normal run. The second one could also break the rule on the
+// marker; this is only read from the code.
 const (
 	tick       = 20 * time.Millisecond
 	tickClock  = 160 // RTP clock units of one tick at 8000 Hz
@@ -185,15 +186,17 @@ func (p *probe) read(limit time.Duration) (sent, bool) {
 			p.t.Fatalf("packet %d has a marker but follows the packet before without a pause", p.count)
 		}
 		p.passed += time.Duration(out.step/tickClock) * tick
-		if p.passed > p.at {
-			p.t.Fatalf("at packet %d the timestamps passed %s in %s of real time", p.count, p.passed, p.at)
+		// The first packet belongs to a tick at least 20 ms after the start.
+		if p.passed+tick > p.at {
+			p.t.Fatalf("at packet %d the timestamps passed %s, but it came only %s after the start", p.count, p.passed, p.at)
 		}
 		// Without a marker the sender handled two ticks one after the other. The
 		// ticker of Go gives the second one the first time of its 20 ms pattern
 		// after the first one was taken. This is at most 20 ms after the packet
 		// before arrived. The first packet belongs to a tick at least 20 ms after
 		// the start, so the timestamps did not pass more than the time of the
-		// packet before. A sender that was stopped keeps this rule too.
+		// packet before. A sender that was stopped keeps this rule too, except for a
+		// stop inside the ticker.
 		if !out.marker && p.passed > before {
 			p.t.Fatalf("packet %d follows a pause without a marker: the timestamps passed %s, the packet before came at %s", p.count, p.passed, before)
 		}
