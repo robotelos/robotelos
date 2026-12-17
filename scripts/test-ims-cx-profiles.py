@@ -399,7 +399,10 @@ def stop_as(server):
         raise LabError(Observation.SERVER_FAILED,
                        f"the Application Server ended on its own with status {server.returncode}")
     server.terminate()
-    status = server.wait(timeout=10)
+    try:
+        status = server.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        raise LabError(Observation.SERVER_FAILED, "the Application Server still ran 10 s after SIGTERM") from None
     if status != 0:
         raise LabError(Observation.SERVER_FAILED, f"the Application Server ended with status {status} after SIGTERM")
 

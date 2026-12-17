@@ -166,7 +166,7 @@ Apart from that exception, a failed or open case counts against the verdict even
 
 ### Evidence (robotelos/robotelos#545, robotelos/robotelos#546, robotelos/robotelos#587)
 
-The evidence of the lab still uses version 1. Version 2 (robotelos/robotelos#630) is a type of its own with the case IDs and their outcome, the versions of the catalog and of the fixtures and drivers, the environment, the commit and the digests of the tested programs. The digest checks of pull request 487 are reused. A run in the IMS lab also names the core, its full commit and the digest of the lab sources (`ims_run`). Version 1 files stay readable, but cannot earn a verdict for a profile of this kit. Evidence never contains SIP text, audio or secrets.
+The SIP lab still writes version 1, and the IMS lab writes version 2. Version 2 (robotelos/robotelos#630) is a type of its own with the case IDs and their outcome, the versions of the catalog and of the fixtures and drivers, the environment, the commit and the digests of the tested programs. The digest checks of pull request 487 are reused. A run in the IMS lab also names the core, its full commit and the digest of the lab sources (`ims_run`). Version 1 files stay readable, but cannot earn a verdict for a profile of this kit. Evidence never contains SIP text, audio or secrets.
 
 ## 6. Where the tests run
 

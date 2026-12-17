@@ -206,7 +206,7 @@ No new dependency, and no change to the rule that only `ims/isc` imports sipgo. 
 | 1 | The lab runs the product instead of the relay; AS answers 500 (#542, second pull request) | the AS on `main` |
 | 2 | The grade respects the profile (#545) | nothing |
 | 3 | The lab writes the result file (built), the runner grades it (built) and the workflow uses the verdict (not built); takes over the reusable part of pull request 487 (robotelos/robotelos#587) | 1, 2 |
-| 4 | Answered calls, both subscribers, CANCEL, 5xx (#539). The other failure cases (#540). A second service in the chain (#603). Built before step 3, so their results are only in the output of the proof | 3 |
+| 4 | Answered calls, both subscribers, CANCEL, 5xx (#539). The other failure cases (#540). A second service in the chain (#603). Built before step 3, which then added them to the result file | 3 |
 | 5 | L1 with the correctness check in CI (robotelos/robotelos#588) | the AS on `main` |
 | 6 | L2 and L3 (robotelos/robotelos#589) | 5 |
 | 7 | L4 and L5 (robotelos/robotelos#590) | 5 |
