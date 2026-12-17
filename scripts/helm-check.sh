@@ -634,7 +634,7 @@ for want in 'name: robotelos-gateway' 'secretKeyRef: \{name: robotelos-conversat
 done
 has "${both}" "/migrations/control" && fail "the data plane chart migrates the control chain: it shares versions with the data chain"
 has "${both}" "name: POSTGRES_DB, value: robotelos_data" || fail "the development PostgreSQL does not create robotelos_data, the one data database"
-has "${both}" "-U robotelos -d postgres -f /sql/database.sql" || fail "the fleet agent bootstraps the data database through another database than postgres"
+has "${both}" "psql -X -v ON_ERROR_STOP=1 -h robotelos-conversation-db -U robotelos -d postgres -f /sql/database.sql" || fail "the fleet agent bootstraps the data database through another database than postgres"
 pass "the gateway and the release store share robotelos_data, with the engine chain and the data chain and no control chain"
 off="$(helm template robotelos-data "${data}" "${data_args[@]}" -s templates/fleet-agent.yaml)"
 has "${off}" 'name: ROBOTELOS_FLEET_RELEASE_DIR, value: /var/lib/robotelos/releases' || fail "without releaseStore.dev the fleet agent has no release directory"
