@@ -28,7 +28,8 @@
 #      check refuses, because an anonymous "not found" is not trustworthy for a private package. UNVERIFIED: what GHCR
 #      answers for a package that does not exist yet (first release 0.1.0). NAME_UNKNOWN and "denied" are treated as
 #      "cannot tell" and fail, which can block the very first release; MAINTAINERS.md says how to verify it once with
-#      an authenticated call and what to do.
+#      an authenticated call and what to do. The same check, with the same rule, covers the two Helm charts
+#      ghcr.io/robotelos/charts/robotelos-{control,data}:<version> (issue 659): a chart version is never overwritten.
 #   7. no GitHub release, published or DRAFT, exists for v<version>: gh api --paginate repos/$GITHUB_REPOSITORY/releases.
 #      Drafts are listed only to a token with push access, so the workflow sets RELEASE_TOKEN_CAN_WRITE=true in the job
 #      where contents: write is granted; without it the check refuses. An empty list with the flag means none. Any gh
@@ -43,6 +44,9 @@ set -uo pipefail
 BUILDVERSION="${BUILDVERSION:-go run ./scripts/buildversion}"
 IMAGE_REGISTRY="ghcr.io/robotelos"
 IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
+# The Helm charts of a release (issue 659); the chart version equals the release version (ADR 0037 decision 18).
+CHART_REGISTRY="ghcr.io/robotelos/charts"
+CHARTS="robotelos-control robotelos-data"
 
 fail() {
   echo "release-preflight: FAIL: $*" >&2
@@ -51,25 +55,11 @@ fail() {
 
 semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'
 
-# image_absent REF: 0 only when the registry clearly says that the manifest does not exist. Sets image_output.
-image_absent() {
-  local ref="$1" status line seen=0
-  image_output="$(docker buildx imagetools inspect "$ref" 2>&1)"
-  status=$?
-  [ "$status" -ne 0 ] || return 1 # found
-  while IFS= read -r line; do
-    line="${line%$'\r'}"
-    [ -n "${line//[[:space:]]/}" ] || continue
-    case "$line" in
-      *"$ref: not found" | *"manifest unknown"* | *"MANIFEST_UNKNOWN"* | *"404 Not Found"*) seen=1 ;;
-      *) return 2 ;; # a line that is not a clear "not found": authorization, network, anything else
-    esac
-  done <<<"$image_output"
-  [ "$seen" -eq 1 ] || return 2
-  return 0
-}
+# image_absent REF (0 absent, 1 found, 2 cannot tell; sets image_output).
+# shellcheck source=scripts/release-registry-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/release-registry-lib.sh"
 
-# check_images VERSION: check 6 for all seven images.
+# check_images VERSION: check 6 for all seven images and the two Helm charts (issue 659).
 check_images() {
   local version="$1" img ref rc
   [ "${GHCR_AUTHENTICATED:-}" = "true" ] || fail "GHCR_AUTHENTICATED is not 'true': the image check needs a logged-in docker (the workflow logs in to GHCR before the preflight and then sets it); an anonymous 'not found' is not trusted"
@@ -81,6 +71,16 @@ check_images() {
       0) echo "release-preflight: ok: $ref does not exist" ;;
       1) fail "the image $ref already exists" ;;
       *) fail "cannot tell whether the image $ref exists (only a clear 'not found' counts as absent): $image_output" ;;
+    esac
+  done
+  for img in $CHARTS; do
+    ref="$CHART_REGISTRY/$img:$version"
+    image_absent "$ref"
+    rc=$?
+    case "$rc" in
+      0) echo "release-preflight: ok: the chart $ref does not exist" ;;
+      1) fail "the chart $ref already exists: a published chart version is never overwritten" ;;
+      *) fail "cannot tell whether the chart $ref exists (only a clear 'not found' counts as absent): $image_output" ;;
     esac
   done
 }

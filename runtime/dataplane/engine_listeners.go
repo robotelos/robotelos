@@ -109,7 +109,7 @@ func (h *engineHealth) unready(ctx context.Context) string {
 
 // startEngineHealth serves the probes on addr and returns the address it listens on; an empty address starts nothing. The returned
 // function closes the listener and returns when its goroutine has ended. The address need not be loopback: the kubelet probes it.
-func startEngineHealth(addr string, h *engineHealth) (string, func(), error) {
+func startEngineHealth(addr string, h *engineHealth, bound time.Duration) (string, func(), error) {
 	if addr == "" {
 		return "", func() {}, nil
 	}
@@ -129,7 +129,7 @@ func startEngineHealth(addr string, h *engineHealth) (string, func(), error) {
 		}
 	}()
 	return ln.Addr().String(), func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
 			h.log.Warn("the health listener did not close cleanly", "error", err)

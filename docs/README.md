@@ -171,6 +171,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [realtime-delivery-design.md](architecture/realtime-delivery-design.md) | TARGET | Feed per conversation, sharded wake-ups, guards (F1 to F4 built) |
 | [sdk-strategy.md](architecture/sdk-strategy.md) | TARGET | The protocol SDKs and their API rules |
 | [design-gateway-end-user-identity.md](architecture/design-gateway-end-user-identity.md) | TARGET; accepted by the owner 2026-12-16; built: none | Behind a gateway the verified end user is the principal everywhere; a gateway call without a verified identity token is refused; path checks, client binding, refresh, limits, cut-over (issue #521) |
+| [design-gateway-token-exchange.md](architecture/design-gateway-token-exchange.md) | TARGET; accepted by the owner 2026-12-17; built: none | End-user identity tokens issued by the control plane through token exchange (RFC 8693) against identity providers that tenants configure; `private_key_jwt` client authentication; party identities; multi-tenancy hardening (per-account limits, offboarding and erasure, signing key); replaces O8 of the accepted gateway design (issue #521) |
 | [slice-3-plan.md](architecture/slice-3-plan.md) | HISTORICAL (record) | Executed plan of the durable conversation service |
 
 ### 3.5 Control plane, releases, web (`architecture/`)

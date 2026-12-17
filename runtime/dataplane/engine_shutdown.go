@@ -12,33 +12,40 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
 )
 
-// The shutdown settings of the engine role (issue #216). The two bounds are Go durations of at least 100ms and may be set
-// in the engine's configuration file; the grace period is the pod's terminationGracePeriodSeconds, which the chart sets.
+// The shutdown settings of the engine role (issue #216). Every bound is a Go duration of at least 100ms. The engine's own
+// bounds below may be set in the engine's configuration file; the grace period is the pod's terminationGracePeriodSeconds,
+// which the chart sets. The telemetry flush is the one data-plane setting gateway.EnvTelemetryFlush; set it in the
+// environment only, because the command's flush reads it from the environment (runtime/dataplane/app), not from a file.
 const (
+	// envEngineShutdownRun bounds the in-flight pass after the stop signal, answer recording included. An answer that
+	// arrived is still recorded for half of it after the signal (engine.Config.AnswerGrace).
+	envEngineShutdownRun = "ROBOTELOS_ENGINE_SHUTDOWN_RUN_TIMEOUT"
+	// envEngineShutdownRelease bounds giving the claim back at the end of that pass (engine.Config.ReleaseTimeout).
+	envEngineShutdownRelease = "ROBOTELOS_ENGINE_SHUTDOWN_RELEASE_TIMEOUT"
+	// envEngineShutdownHealth bounds the Shutdown of the health listener.
+	envEngineShutdownHealth = "ROBOTELOS_ENGINE_SHUTDOWN_HEALTH_TIMEOUT"
 	// envEngineShutdownProgress bounds the wait for the progress lines in flight; then they are cancelled.
 	envEngineShutdownProgress = "ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT"
-	// envEngineShutdownClose is the one deadline of all closes: the bus, the store and the providers, then the pools.
+	// envEngineShutdownClose is the one deadline of all closes: the profiler, the bus, the store and the providers, then
+	// the pools.
 	envEngineShutdownClose = "ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT"
 	// envTerminationGrace is the pod's terminationGracePeriodSeconds in whole seconds; the budget is checked against it.
 	envTerminationGrace = "ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS"
 )
 
 const (
-	defaultEngineShutdownProgress = 10 * time.Second
-	defaultEngineShutdownClose    = 10 * time.Second
+	defaultEngineShutdownRun      = 10 * time.Second
+	defaultEngineShutdownRelease  = 5 * time.Second
+	defaultEngineShutdownHealth   = 5 * time.Second
+	defaultEngineShutdownProgress = 20 * time.Second
+	defaultEngineShutdownClose    = 5 * time.Second
 	defaultEngineGracePeriod      = 60 * time.Second
 	minEngineShutdownBound        = 100 * time.Millisecond
-
-	// The fixed steps of the stop, which are constants of their packages and not settings. The run's exit is the engine's
-	// shutdownGrace plus its releaseTimeout (5s each), the health listener's Shutdown, the profiler's close and the
-	// telemetry flush of the command 5s each; the margin is the reserve before SIGKILL.
-	engineRunExitBound   = 10 * time.Second
-	engineHealthBound    = 5 * time.Second
-	engineDiagBound      = 5 * time.Second
-	engineTelemetryBound = 5 * time.Second
+	// engineShutdownMargin is the fixed reserve before SIGKILL; it is not a setting.
 	engineShutdownMargin = 10 * time.Second
 )
 
@@ -61,8 +68,16 @@ func loadEngineShutdown(getenv func(string) string, cfg *EngineConfig, problems 
 		}
 		return def
 	}
+	cfg.ShutdownRun = bound(envEngineShutdownRun, defaultEngineShutdownRun)
+	cfg.ShutdownRelease = bound(envEngineShutdownRelease, defaultEngineShutdownRelease)
+	cfg.ShutdownHealth = bound(envEngineShutdownHealth, defaultEngineShutdownHealth)
 	cfg.ShutdownProgress = bound(envEngineShutdownProgress, defaultEngineShutdownProgress)
 	cfg.ShutdownClose = bound(envEngineShutdownClose, defaultEngineShutdownClose)
+	telemetry, err := gateway.TelemetryFlush(getenv)
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+	cfg.ShutdownTelemetry = telemetry
 	cfg.GracePeriod = defaultEngineGracePeriod
 	graceOK := true
 	if raw := strings.TrimSpace(getenv(envTerminationGrace)); raw != "" {
@@ -77,12 +92,44 @@ func loadEngineShutdown(getenv func(string) string, cfg *EngineConfig, problems 
 	if !graceOK {
 		return problems
 	}
-	need := engineRunExitBound + engineHealthBound + cfg.ShutdownProgress + cfg.ShutdownClose + engineDiagBound + engineTelemetryBound + engineShutdownMargin
+	need := cfg.ShutdownRun + cfg.ShutdownRelease + cfg.ShutdownHealth + cfg.ShutdownProgress + cfg.ShutdownClose + cfg.ShutdownTelemetry + engineShutdownMargin
 	if need > cfg.GracePeriod {
-		problems = append(problems, fmt.Sprintf("the shutdown bounds need %s (run exit %s, health %s, progress %s, close %s, profiler %s, telemetry %s, margin %s), more than the grace period of %s (%s); lower the bounds or raise the grace period",
-			need, engineRunExitBound, engineHealthBound, cfg.ShutdownProgress, cfg.ShutdownClose, engineDiagBound, engineTelemetryBound, engineShutdownMargin, cfg.GracePeriod, envTerminationGrace))
+		problems = append(problems, fmt.Sprintf("the shutdown bounds need %s (%s %s, %s %s, %s %s, %s %s, %s %s, %s %s, margin %s), more than the grace period of %s (%s); lower the bounds or raise the grace period",
+			need, envEngineShutdownRun, cfg.ShutdownRun, envEngineShutdownRelease, cfg.ShutdownRelease, envEngineShutdownHealth, cfg.ShutdownHealth,
+			envEngineShutdownProgress, cfg.ShutdownProgress, envEngineShutdownClose, cfg.ShutdownClose, gateway.EnvTelemetryFlush, cfg.ShutdownTelemetry,
+			engineShutdownMargin, cfg.GracePeriod, envTerminationGrace))
 	}
 	return problems
+}
+
+// answerGrace is how long an answer that arrived may still be recorded after the stop signal: half the run bound, so the
+// claim release and the end of the pass fit the rest of it.
+func answerGrace(run time.Duration) time.Duration {
+	if run <= 0 {
+		run = defaultEngineShutdownRun
+	}
+	return run / 2
+}
+
+// waitRun waits for the work loop's result on done. While ctx has not ended it waits without a bound; once it has, it waits
+// at most bound more. hung reports that the bound expired: the pass still runs, it is logged by name, and the caller must
+// not close what the pass may still use.
+func waitRun(ctx context.Context, done <-chan error, bound time.Duration, logger *slog.Logger) (hung bool, err error) {
+	select {
+	case err := <-done:
+		return false, err
+	case <-ctx.Done():
+	}
+	timer := time.NewTimer(bound)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return false, err
+	case <-timer.C:
+		logger.Error("a shutdown step did not end within its bound; the databases, bus, store and providers are left open for it and the process exits",
+			"step", "engine run", "bound", bound.String())
+		return true, nil
+	}
 }
 
 // engineStop is the close sequence of the engine role after its work loop has ended. It is a value so that a test can
@@ -127,4 +174,12 @@ func (s engineStop) run(logger *slog.Logger) error {
 	defer cancelPools()
 	errPools := shutdown.CloseAll(poolsCtx, logger, s.pools...)
 	return errors.Join(errServices, errPools)
+}
+
+// nonZero is d, or def when d is not above zero: a configuration built without LoadEngineConfig gets the defaults.
+func nonZero(d, def time.Duration) time.Duration {
+	if d <= 0 {
+		return def
+	}
+	return d
 }

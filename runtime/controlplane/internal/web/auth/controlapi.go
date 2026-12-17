@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/alexedwards/scs/v2"
 	grpcauth "github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
@@ -26,6 +27,7 @@ import (
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
 )
 
 // Extension adds services to the Control API behind the same authentication: the gRPC services
@@ -40,13 +42,35 @@ type Extension struct {
 	RegisterRoutes func(mux *http.ServeMux, authenticate func(*http.Request) (apiidentity.Principal, error))
 }
 
+// DefaultServingStopBound is the stop bound of the in-process Control API gRPC server when Config.ServingStopBound is 0.
+const DefaultServingStopBound = 4 * time.Second
+
+// servingStopBound validates the stop bound of the in-process gRPC server: 0 takes the default rather than a hard stop
+// at once, a negative bound is refused.
+func servingStopBound(bound time.Duration) (time.Duration, error) {
+	switch {
+	case bound < 0:
+		return 0, fmt.Errorf("the Control API gRPC stop bound %s is negative", bound)
+	case bound == 0:
+		return DefaultServingStopBound, nil
+	default:
+		return bound, nil
+	}
+}
+
 // newControlGateway keeps the REST adapter on the same gRPC service and
 // interceptors used by native clients. bufconn gives the web deployment a
 // private in-process gRPC hop without opening a second listener. ctx is the build context; serving ends that gRPC
-// server, so a role can keep it up past its stop signal while it drains (Config.Serving).
-func newControlGateway(ctx, serving context.Context, sessions *scs.SessionManager, secureCookie bool, server controlplanev1.AccountsServer, logger *slog.Logger, extensions ...Extension) (http.Handler, error) {
+// server, so a role can keep it up past its stop signal while it drains (Config.Serving). Once serving ends, the server
+// is stopped within stopBound (shutdown.StopGRPC; 0 means DefaultServingStopBound), and the returned channel is closed
+// when that stop has returned and the hop is closed.
+func newControlGateway(ctx, serving context.Context, stopBound time.Duration, sessions *scs.SessionManager, secureCookie bool, server controlplanev1.AccountsServer, logger *slog.Logger, extensions ...Extension) (http.Handler, <-chan struct{}, error) {
 	if sessions == nil || server == nil {
-		return nil, errors.New("session manager and Control API server are required")
+		return nil, nil, errors.New("session manager and Control API server are required")
+	}
+	stopBound, err := servingStopBound(stopBound)
+	if err != nil {
+		return nil, nil, err
 	}
 	if logger == nil {
 		logger = slog.Default()
@@ -71,7 +95,7 @@ func newControlGateway(ctx, serving context.Context, sessions *scs.SessionManage
 	if err != nil {
 		grpcServer.Stop()
 		_ = listener.Close()
-		return nil, fmt.Errorf("connect Control API gateway to gRPC server: %w", err)
+		return nil, nil, fmt.Errorf("connect Control API gateway to gRPC server: %w", err)
 	}
 	gateway := runtime.NewServeMux(append(apiserver.GatewayOptions(), runtime.WithMetadata(func(_ context.Context, request *http.Request) metadata.MD {
 		return metadata.Pairs("cookie", request.Header.Get("Cookie"))
@@ -80,7 +104,7 @@ func newControlGateway(ctx, serving context.Context, sessions *scs.SessionManage
 		_ = conn.Close()
 		grpcServer.Stop()
 		_ = listener.Close()
-		return nil, fmt.Errorf("register Control API gateway: %w", err)
+		return nil, nil, fmt.Errorf("register Control API gateway: %w", err)
 	}
 	for _, e := range extensions {
 		if e.RegisterHandlers == nil {
@@ -90,12 +114,15 @@ func newControlGateway(ctx, serving context.Context, sessions *scs.SessionManage
 			_ = conn.Close()
 			grpcServer.Stop()
 			_ = listener.Close()
-			return nil, fmt.Errorf("register Control API extension gateway: %w", err)
+			return nil, nil, fmt.Errorf("register Control API extension gateway: %w", err)
 		}
 	}
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-serving.Done()
-		grpcServer.GracefulStop()
+		// Bounded: a call held open must not keep the stop, and the role that awaits it, past the bound.
+		shutdown.StopGRPC(stopBound, logger, "Control API in-process gRPC", grpcServer)
 		_ = conn.Close()
 		_ = listener.Close()
 		select {
@@ -106,7 +133,7 @@ func newControlGateway(ctx, serving context.Context, sessions *scs.SessionManage
 		default:
 		}
 	}()
-	return gateway, nil
+	return gateway, stopped, nil
 }
 
 func sessionAuthFunc(sessions *scs.SessionManager, secureCookie bool) grpcauth.AuthFunc {

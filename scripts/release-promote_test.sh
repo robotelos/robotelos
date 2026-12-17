@@ -53,7 +53,14 @@ if [ -n "${FAKE_DOCKER_FAIL_ON:-}" ] && [[ "$*" == *"$FAKE_DOCKER_FAIL_ON"* ]]; 
 fi
 exit 0
 FAKE
-chmod +x "$fakebin/gh" "$fakebin/docker"
+# The fake of scripts/release-charts.sh (tested on its own by release-charts_test.sh).
+cat >"$fakebin/charts" <<'FAKE'
+#!/usr/bin/env bash
+echo "charts $*" >>"$FAKE_LOG"
+[ "${FAKE_CHARTS_FAIL:-}" != 1 ] || { echo "release-charts: FAIL: push" >&2; exit 1; }
+exit 0
+FAKE
+chmod +x "$fakebin/gh" "$fakebin/docker" "$fakebin/charts"
 
 repo="$work/repo"
 new_repo "$repo"
@@ -80,7 +87,7 @@ release() {
 
 run() {
   : >"$FAKE_LOG"
-  out="$(cd "$repo" && PATH="$fakebin:$PATH" BUILDVERSION="$BUILDVERSION" GH_TOKEN=x RELEASE_TOKEN_CAN_WRITE="${GUARD-true}" IMAGE_DIGESTS="${DIGESTS-$good_digests}" bash "$script" "$@" 2>&1)"
+  out="$(cd "$repo" && PATH="$fakebin:$PATH" BUILDVERSION="$BUILDVERSION" RELEASE_CHARTS="$fakebin/charts" GH_TOKEN=x RELEASE_TOKEN_CAN_WRITE="${GUARD-true}" IMAGE_DIGESTS="${DIGESTS-$good_digests}" bash "$script" "$@" 2>&1)"
   code=$?
 }
 count() { grep -c -- "$1" "$FAKE_LOG"; }
@@ -103,6 +110,13 @@ for img in $images; do
   done
 done
 [ "$(count ':1.2.3 ')" = 0 ] && [ "$(count ':1.2.3$')" = 0 ] && pass "stable draft: the exact version tag is never touched" || bad "touched the exact tag: $(cat "$FAKE_LOG")"
+charts_line="$(grep -n '^charts publish robotelos/robotelos 1.2.3$' "$FAKE_LOG" | cut -d: -f1)"
+[ -n "$charts_line" ] && [ "$charts_line" -lt "$edit_line" ] && pass "stable draft: the charts are pushed, signed and verified before the draft is published" || bad "order: $(cat "$FAKE_LOG")"
+
+# --- The chart step fails: nothing is published, no tag moves; the re-run publishes ---
+FAKE_CHARTS_FAIL=1 run robotelos/robotelos 1.2.3 "$commit"
+check "chart step fails: fails" 1 "$code" "$out" "release-charts: FAIL"
+[ "$(writes)" = 0 ] && pass "chart step fails: no publish and no retag" || bad "calls: $(cat "$FAKE_LOG")"
 
 # --- A pre-release suffix: published with latest=false, never any retag ---
 release v1.3.0-rc.1 true true
@@ -116,11 +130,15 @@ release v1.2.3 false false
 run robotelos/robotelos 1.2.3 "$commit"
 check "published stable: re-run succeeds" 0 "$code" "$out" "already published"
 [ "$(count '^gh release edit')" = 0 ] && pass "published stable: no publish call" || bad "calls: $(cat "$FAKE_LOG")"
+[ "$(count '^charts verify robotelos/robotelos 1.2.3$')" = 1 ] && [ "$(count '^charts publish')" = 0 ] && pass "published stable: the chart step only verifies" || bad "calls: $(cat "$FAKE_LOG")"
 [ "$(count '^docker buildx imagetools create')" = 14 ] && pass "published stable: retags again" || bad "calls: $(cat "$FAKE_LOG")"
 release v1.3.0-rc.1 false true
 run robotelos/robotelos 1.3.0-rc.1 "$commit"
 check "published rc: re-run succeeds" 0 "$code" "$out"
 [ "$(writes)" = 0 ] && pass "published rc: no write call" || bad "calls: $(cat "$FAKE_LOG")"
+[ "$(count '^charts verify robotelos/robotelos 1.3.0-rc.1$')" = 1 ] && pass "published rc: the chart step only verifies" || bad "calls: $(cat "$FAKE_LOG")"
+FAKE_CHARTS_FAIL=1 run robotelos/robotelos 1.3.0-rc.1 "$commit"
+check "published rc: a failing chart verification fails the re-run" 1 "$code" "$out" "release-charts: FAIL"
 
 # --- Not the newest version ---
 gitq -C "$repo" tag v2.0.0

@@ -13,11 +13,13 @@ set -uo pipefail
 
 # The files whose change can change a release build: the GoReleaser configuration, the release Dockerfiles, the Make
 # and script files of the release, every main package GoReleaser builds (see .goreleaser.yaml), the version package,
-# the module files, the license, the migration chains that the migrate image copies, and the workflows ci.yml and release.yml.
+# the module files, the license, the migration chains that the migrate image copies, the Helm charts and their scripts
+# (deploy/helm, snapshot-charts.sh, release-charts.sh), and the workflows ci.yml and release.yml.
 is_gate_file() {
   case "$1" in
     .goreleaser.yaml | Makefile | go.mod | go.sum | LICENSE | .github/workflows/ci.yml | .github/workflows/release.yml) return 0 ;;
     deploy/release/* | scripts/buildversion/* | scripts/release-*) return 0 ;;
+    deploy/helm/* | scripts/snapshot-charts.sh) return 0 ;; # the release charts (issue 659; release-charts.sh is a release-*)
     cmd/* | runtime/cmd/* | protocol/cmd/* | internal/version/*) return 0 ;;
     db/migrations/* | db/control/migrations/* | db/data/migrations/*) return 0 ;;
   esac

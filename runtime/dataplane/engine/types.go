@@ -194,6 +194,11 @@ type Config struct {
 	ModelTimeout time.Duration
 	// AbandonPoll is how often a person's stop is looked for while a call is in flight; zero selects 500 ms.
 	AbandonPoll time.Duration
+	// ReleaseTimeout bounds giving a claim back, also after ctx ended; zero selects DefaultReleaseTimeout.
+	ReleaseTimeout time.Duration
+	// AnswerGrace is how long an answer that arrived may still take to be recorded after ctx ended; zero selects
+	// DefaultAnswerGrace.
+	AnswerGrace time.Duration
 	Model       Model
 	Catalog     taskplanner.Catalog // what a plan may call
 	Policy      taskplanner.Policy

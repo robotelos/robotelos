@@ -152,10 +152,12 @@ func TestGoreleaserBuildsTheReleasedMockAndTheChatTool(t *testing.T) {
 // refersToMockToolingMain reports whether a GoReleaser main or dir value points at runtime/cmd/mcpmock,
 // as "./runtime/cmd/mcpmock", "runtime/cmd/mcpmock/" or "./runtime/cmd/mcpmock/main.go".
 func refersToMockToolingMain(value string) bool {
-	const tooling = "runtime/cmd/mcpmock"
 	v := strings.Trim(strings.TrimPrefix(filepath.ToSlash(value), "./"), "/")
-	return v == tooling || strings.HasPrefix(v, tooling+"/")
+	return v == mockToolingMain || strings.HasPrefix(v, mockToolingMain+"/")
 }
+
+// mockToolingMain is the tooling main of the mock MCP server; stale_paths_test.go requires that it exists.
+const mockToolingMain = "runtime/cmd/mcpmock"
 
 func TestRefersToMockToolingMain(t *testing.T) {
 	for value, want := range map[string]bool{

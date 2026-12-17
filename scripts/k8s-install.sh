@@ -130,17 +130,18 @@ create_grafana_secret() { # kube context
   kubectl --context "$1" create namespace "${obs_ns}" --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
   apply_secret "$1" "${obs_ns}" robotelos-grafana-admin admin-password "${password}"
 }
-# The passwords of the gateway's database, made once and kept in .k8s-install.
+# The passwords of the data database robotelos_data (engine and data chains, ADR 0013), which the gateway, the engine
+# and the fleet agent share; made once and kept in .k8s-install.
 create_conversation_db_secret() { # kube context
   local owner app worker engine_pw host=robotelos-conversation-db
   owner="$(credential conversation-db-owner)"; app="$(credential conversation-db-app)"; worker="$(credential conversation-db-worker)"
   engine_pw="$(credential conversation-db-engine)"
   apply_secret "$1" "${data_ns}" robotelos-conversation-db \
-    owner-password "${owner}" owner-url "postgres://robotelos:${owner}@${host}:5432/robotelos?sslmode=disable" \
-    app-password "${app}" app-url "postgres://svc_gateway:${app}@${host}:5432/robotelos?sslmode=disable" \
+    owner-password "${owner}" owner-url "postgres://robotelos:${owner}@${host}:5432/robotelos_data?sslmode=disable" \
+    app-password "${app}" app-url "postgres://svc_gateway:${app}@${host}:5432/robotelos_data?sslmode=disable" \
     data-url "postgres://svc_gateway:${app}@${host}:5432/robotelos_data?sslmode=disable" \
-    worker-password "${worker}" worker-url "postgres://svc_gateway_worker:${worker}@${host}:5432/robotelos?sslmode=disable" \
-    engine-password "${engine_pw}" engine-url "postgres://svc_engine_role:${engine_pw}@${host}:5432/robotelos?sslmode=disable"
+    worker-password "${worker}" worker-url "postgres://svc_gateway_worker:${worker}@${host}:5432/robotelos_data?sslmode=disable" \
+    engine-password "${engine_pw}" engine-url "postgres://svc_engine_role:${engine_pw}@${host}:5432/robotelos_data?sslmode=disable"
 }
 # The fleet agent's data database (releaseStore.dev), on the same development PostgreSQL as the gateway's: in the nonprod
 # cluster the owner is therefore the gateway database's; the prod cluster has passwords of its own. The revoker login
@@ -768,7 +769,7 @@ verify)
   if [ -n "${engine}" ]; then
     say "engine"
     kubectl --context "${ctx_nonprod}" -n "${data_ns}" rollout status deploy/robotelos-engine --timeout=120s >/dev/null || fail "the engine is not ready"
-    ok="$(kubectl --context "${ctx_nonprod}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_engine', 'member') FROM pg_roles WHERE rolname = 'svc_engine_role'")"
+    ok="$(kubectl --context "${ctx_nonprod}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_engine', 'member') FROM pg_roles WHERE rolname = 'svc_engine_role'")"
     [ "${ok}" = t ] || fail "the engine's login svc_engine_role is missing, is no member of robotelos_engine, is superuser or bypasses row level security"
     pass "the engine is ready, and its login is a member of robotelos_engine that is no superuser and does not bypass row level security"
   fi

@@ -5,7 +5,9 @@ package dataplane
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/compose"
+	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
 )
 
@@ -24,8 +27,8 @@ func TestTheEngineShutdownBoundsHaveTheApprovedDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ShutdownProgress != 10*time.Second || cfg.ShutdownClose != 10*time.Second || cfg.GracePeriod != 60*time.Second {
-		t.Errorf("bounds = progress %s close %s grace %s, want 10s 10s 60s", cfg.ShutdownProgress, cfg.ShutdownClose, cfg.GracePeriod)
+	if cfg.ShutdownRun != 10*time.Second || cfg.ShutdownRelease != 5*time.Second || cfg.ShutdownHealth != 5*time.Second || cfg.ShutdownProgress != 20*time.Second || cfg.ShutdownClose != 5*time.Second || cfg.ShutdownTelemetry != 5*time.Second || cfg.GracePeriod != 60*time.Second {
+		t.Errorf("bounds = run %s release %s health %s progress %s close %s telemetry %s grace %s, want 10s 5s 5s 20s 5s 5s 60s", cfg.ShutdownRun, cfg.ShutdownRelease, cfg.ShutdownHealth, cfg.ShutdownProgress, cfg.ShutdownClose, cfg.ShutdownTelemetry, cfg.GracePeriod)
 	}
 }
 
@@ -62,8 +65,12 @@ func TestBadEngineShutdownBoundsAreConfigurationErrors(t *testing.T) {
 		"progress below the minimum": {envEngineShutdownProgress, "50ms", envEngineShutdownProgress},
 		"close not a duration":       {envEngineShutdownClose, "soon", envEngineShutdownClose},
 		"grace not a number":         {envTerminationGrace, "1m", envTerminationGrace},
-		"grace too short for budget": {envTerminationGrace, "54", "55s"},
-		"bounds too long for grace":  {envEngineShutdownClose, "16s", "1m1s"},
+		"grace too short for budget": {envTerminationGrace, "59", "1m0s"},
+		"run zero":                   {envEngineShutdownRun, "0s", envEngineShutdownRun},
+		"release negative":           {envEngineShutdownRelease, "-1s", envEngineShutdownRelease},
+		"health zero":                {envEngineShutdownHealth, "0", envEngineShutdownHealth},
+		"telemetry zero":             {gateway.EnvTelemetryFlush, "0s", gateway.EnvTelemetryFlush},
+		"bounds too long for grace":  {envEngineShutdownClose, "6s", "1m1s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := engineEnv()
@@ -78,9 +85,9 @@ func TestBadEngineShutdownBoundsAreConfigurationErrors(t *testing.T) {
 		})
 	}
 	e := engineEnv()
-	e[envTerminationGrace] = "55"
+	e[envTerminationGrace] = "60"
 	if _, err := LoadEngineConfig(env(e)); err != nil {
-		t.Errorf("the defaults fit a grace period of 55s exactly: %v", err)
+		t.Errorf("the defaults fit a grace period of 60s exactly: %v", err)
 	}
 }
 
@@ -183,7 +190,7 @@ func TestAHangingCloseIsAbandonedByNameAndThePoolsStillClose(t *testing.T) {
 
 func TestZeroEngineShutdownBoundsMeanTheDefaults(t *testing.T) {
 	s := newEngineStop(EngineConfig{}, nil, nil, nil)
-	if s.progress != defaultEngineShutdownProgress || s.close != defaultEngineShutdownClose {
+	if s.progress != defaultEngineShutdownProgress || s.close != defaultEngineShutdownClose || defaultEngineShutdownProgress != 20*time.Second || defaultEngineShutdownClose != 5*time.Second {
 		t.Errorf("zero bounds = %s %s, want the defaults", s.progress, s.close)
 	}
 }
@@ -196,4 +203,53 @@ func closeAssembled(built *compose.Built, services []shutdown.Step) func() {
 			s.Run()
 		}
 	}
+}
+
+// A pass that does not end after the stop signal is waited for up to the run and release bounds, then left behind by
+// name; the stop returns although the pass still runs.
+func TestAHungPassMakesTheStopReturnAtTheBound(t *testing.T) {
+	var buf strings.Builder
+	logger := slog.New(slog.NewTextHandler(&lockedWriter{w: &buf}, nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	hung, _ := waitRun(ctx, make(chan error), 150*time.Millisecond, logger)
+	if !hung {
+		t.Fatal("waitRun did not report the hung pass")
+	}
+	if d := time.Since(start); d < 150*time.Millisecond || d > 2*time.Second {
+		t.Errorf("the stop returned after %s, want the bound of 150ms", d)
+	}
+	if !strings.Contains(buf.String(), "engine run") {
+		t.Errorf("log %q does not name the step that did not end", buf.String())
+	}
+}
+
+// An engine that is not stopping is never bounded, and a run error still comes through.
+func TestARunThatIsNotStoppingIsNotBounded(t *testing.T) {
+	done := make(chan error, 1)
+	failure := errors.New("boom")
+	go func() { time.Sleep(300 * time.Millisecond); done <- failure }()
+	hung, err := waitRun(context.Background(), done, 50*time.Millisecond, quiet())
+	if hung || !errors.Is(err, failure) {
+		t.Errorf("waitRun = %v, hung %v; want the run's error and no bound", err, hung)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done <- nil
+	if hung, err := waitRun(ctx, done, time.Second, quiet()); err != nil || hung {
+		t.Errorf("a pass that ends in time = %v, hung %v", err, hung)
+	}
+}
+
+// lockedWriter lets a log be written from the stop and read by the test.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
