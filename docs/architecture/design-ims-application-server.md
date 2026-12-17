@@ -36,7 +36,7 @@ Read in ETSI TS 124 229 V19.7.0 (2026-08), the published form of 3GPP TS 24.229,
 
 ### What is tested today
 
-Only these points are tested on an IMS core, with the product command `robotelos-ims-as`. The lab runs one open-source core (Kamailio) and one AS. The first five rows are calls that end with "busy" ([run 49827365092](https://github.com/robotelos/robotelos/actions/runs/49827365092), 2026-12-16). The calls below them ring; they ran on a development machine on 2026-12-17 (robotelos/robotelos#539). The last four rows are the cases of a failing AS, from the same machine and day (robotelos/robotelos#540).
+Only these points are tested on an IMS core, with the product command `robotelos-ims-as`. The lab runs one open-source core (Kamailio) and one AS. The first five rows are calls that end with "busy" ([run 49827365092](https://github.com/robotelos/robotelos/actions/runs/49827365092), 2026-12-16). The calls below them ring; they ran on a development machine on 2026-12-17 (robotelos/robotelos#539). The next four rows are the cases of a failing AS, from the same machine and day (robotelos/robotelos#540). The last two rows are calls with a second service, also from there (robotelos/robotelos#603).
 
 | Tested | Result | How it was seen |
 | --- | --- | --- |
@@ -53,6 +53,8 @@ Only these points are tested on an IMS core, with the product command `robotelos
 | A call to our subscriber with the AS process stopped | passed, with our patch. The core waited 5 seconds. | The core's setup for this call was seen on the network, and the called phone was reached. |
 | Calls by and to our subscriber while the AS process is paused and its port stays open | passed, with our patch. The core waited 5 seconds. | The same. The process was still paused at the end, and then it was killed. |
 | The AS is killed and started again while the phone rings | open | The call was connected: the new process was ready before the phone answered, and it passed the 200 on. The called phone received the ACK and the BYE. |
+| Calls by and to our subscriber with a second service after the AS in the filter rules | passed | The call setup at the called phone has the marker of the second service once, and one `Via` of each. The `Via` of the second service is the newer one. The second service is a Kamailio with a configuration of the lab, not the service of an operator. |
+| A call by a subscriber whose only rule for it names the second service | passed | Its marker and its `Via` are there, no `Via` of the AS, and no request counted. |
 
 With a deliberate fault the lab fails: once it expected the wrong direction, once the server was not stopped ([run 49830612474](https://github.com/robotelos/robotelos/actions/runs/49830612474)). Before the product existed, a test relay passed the first four cases ([run 49546154296](https://github.com/robotelos/robotelos/actions/runs/49546154296) and three earlier runs).
 
