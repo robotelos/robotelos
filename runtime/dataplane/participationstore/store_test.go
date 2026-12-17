@@ -22,7 +22,7 @@ func testRequest(id string) Request {
 	return Request{
 		ID: id, Principal: "principal-secret", Other: "other-secret", Agent: "agent", Audience: "audience", Grant: "grant-secret",
 		ConsentRevision: 3,
-		Permission:      time.Minute, Provider: "asterisk", Resource: "rbt-test-" + id,
+		Permission:      2 * time.Minute, Provider: "asterisk", Resource: "rbt-test-" + id,
 	}
 }
 
@@ -83,13 +83,14 @@ func TestAValueThatTheTablesWouldRefuseIsInvalid(t *testing.T) {
 		_, _, reserveErr := s.Reserve(ctx, bad, testRequest("a"))
 		_, receiptErr := s.Receipt(ctx, bad.Key, "a")
 		_, dismissErr := s.Dismiss(ctx, bad.Key, "a")
+		_, permissionErr := s.RenewPermission(ctx, bad, "a", 2*time.Minute)
 		_, beginErr := s.Begin(ctx, bad, "a", Create)
 		_, lookErr := s.StartLook(ctx, bad, "a")
 		for op, err := range map[string]error{
 			"claim": claimErr, "renew": renewErr, "reserve": reserveErr, "receipt": receiptErr, "dismiss": dismissErr,
 			"release": s.Release(ctx, bad), "close": s.Close(ctx, bad, "a"), "end unused": s.EndUnused(ctx, bad, "a"),
 			"begin": beginErr, "finish": s.Finish(ctx, bad, "a", Create, Present), "activate": s.Activate(ctx, bad, "a"),
-			"look": lookErr, "end": s.End(ctx, bad, Look{id: "a"}),
+			"renew the permission": permissionErr, "look": lookErr, "end": s.End(ctx, bad, Look{id: "a"}),
 		} {
 			if !errors.Is(err, ErrInvalid) {
 				t.Errorf("%s, %s: %v, want ErrInvalid", name, op, err)
@@ -99,6 +100,11 @@ func TestAValueThatTheTablesWouldRefuseIsInvalid(t *testing.T) {
 	for _, owner := range []string{"", strings.Repeat("o", 129), "a\x00b", "a\xff"} {
 		if _, _, err := s.Claim(ctx, testKey, owner); !errors.Is(err, ErrInvalid) {
 			t.Errorf("owner %q: %v, want ErrInvalid", owner, err)
+		}
+	}
+	for _, permission := range []time.Duration{-1, 0, testTiming.Margin, time.Hour + 1} {
+		if _, err := s.RenewPermission(ctx, own, "a", permission); !errors.Is(err, ErrInvalid) {
+			t.Errorf("renew with a permission of %v: %v, want ErrInvalid", permission, err)
 		}
 	}
 	for name, change := range map[string]func(*Request){
@@ -114,6 +120,8 @@ func TestAValueThatTheTablesWouldRefuseIsInvalid(t *testing.T) {
 		"only the prefix":    func(r *Request) { r.Resource = "rbt-" },
 		"no permission":      func(r *Request) { r.Permission = 0 },
 		"endless permission": func(r *Request) { r.Permission = time.Hour + 1 },
+		// The owner stops a margin earlier, so nothing would be left.
+		"permission of one margin": func(r *Request) { r.Permission = testTiming.Margin },
 	} {
 		r := testRequest("a")
 		change(&r)
