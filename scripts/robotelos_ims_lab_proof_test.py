@@ -3,6 +3,7 @@
 
 """Tests of the parts of the IMS lab that need no Docker: python3 scripts/robotelos_ims_lab_proof_test.py"""
 
+from datetime import datetime, timedelta
 from pathlib import Path
 import struct
 import tempfile
@@ -37,9 +38,9 @@ def final(status, method="INVITE", token=TOKEN):
     return "\r\n".join([f"SIP/2.0 {status} Text", CORE_VIA, f"Call-ID: {token}-1@172.22.0.18", f"CSeq: 1 {method}", "", ""])
 
 
-def traced(message, action="received"):
+def traced(message, action="received", at="2026-12-16 15:00:00.000000"):
     # The form in which SIPp v3.8.0 writes a message trace (trace_sent and its counterpart in src/socket.cpp).
-    return (f"{'-' * 47} 2026-12-16 15:00:00.000000\nTCP message {action} [{len(message)}] bytes:\n\n{message}\n")
+    return (f"{'-' * 47} {at}\nTCP message {action} [{len(message)}] bytes:\n\n{message}\n")
 
 
 def packet(payload, source="172.22.0.20", destination="172.22.0.22", port=PORT, offset=0, more=False, protocol=17):
@@ -214,9 +215,16 @@ class Verdicts(unittest.TestCase):
             proof.check_not_asked({key: 1}, {key: 1})
 
     def test_the_500_case(self):
-        proof.check_refused({}, {REFUSED: 1, OWN_ACK: 1})
+        proof.check_refused({}, {REFUSED: 1, OWN_ACK: 1}, "originating")
         proof.check_refused({}, {REFUSED: 2, ("dropped_own_ack", "unknown", "ACK"): 1, ANSWER: 1,
-                                 ("dropped_via", "unknown", "INVITE"): 1})
+                                 ("dropped_via", "unknown", "INVITE"): 1}, "originating")
+
+    def test_the_500_case_of_a_call_to_the_subscriber(self):
+        refused = ("answered_500", "terminating", "INVITE")
+        proof.check_refused({}, {refused: 1, OWN_ACK: 1}, "terminating")
+        for after in ({REFUSED: 1, OWN_ACK: 1}, {refused: 1, TERM: 1, OWN_ACK: 1}):
+            with self.subTest(after), self.assertRaisesRegex(RuntimeError, "call setups were counted as"):
+                proof.check_refused({}, after, "terminating")
 
     def test_the_500_case_fails(self):
         for name, after in {
@@ -226,13 +234,13 @@ class Verdicts(unittest.TestCase):
             "another method": {("answered_500", "originating", "BYE"): 1, OWN_ACK: 1},
         }.items():
             with self.subTest(name), self.assertRaisesRegex(RuntimeError, "call setups were counted as"):
-                proof.check_refused({}, after)
+                proof.check_refused({}, after, "originating")
 
     def test_the_500_case_needs_the_confirmation_of_the_core(self):
         for after in ({REFUSED: 1}, {REFUSED: 1, ("dropped_own_ack", "originating", "INVITE"): 1},
                       {REFUSED: 1, ("dropped_route", "originating", "ACK"): 1}):
             with self.subTest(after), self.assertRaisesRegex(RuntimeError, "dropped_own_ack"):
-                proof.check_refused({}, {**after, ANSWER: 1})
+                proof.check_refused({}, {**after, ANSWER: 1}, "originating")
 
     def test_a_counter_that_falls_fails(self):
         for after in ({ORIG: 1}, {}):
@@ -356,6 +364,135 @@ class Direct(unittest.TestCase):
         for trace in ("", traced(request("ACK")), traced(request("BYE"), "sent"), traced(request("BYE", token="other"))):
             with self.subTest(trace), self.assertRaisesRegex(RuntimeError, "no BYE of this call"):
                 proof.check_direct(trace, TOKEN, "BYE", HOST, PORT)
+
+
+class FailedCall(unittest.TestCase):
+    def test_a_phone_that_was_not_reached_is_named_with_the_call(self):
+        for name, trace in {"nothing": "", "another call": traced(invite(token="other"))}.items():
+            with self.subTest(name):
+                error = proof.failed_call("as-stopped", TOKEN, traced(final(408)), trace, "SIPp failed")
+                self.assertIsInstance(error, proof.PhoneNotReached)
+                self.assertEqual((error.token, error.status), (TOKEN, 408))
+                self.assertEqual(str(error), f"the call as-stopped (Call-ID {TOKEN}-1) did not reach the phone: "
+                                             "SIPp failed, and the caller received 408")
+
+    def test_a_call_that_failed_later_is_another_error(self):
+        error = proof.failed_call("as-stopped", TOKEN, "", traced(invite()), "SIPp failed")
+        self.assertNotIsInstance(error, proof.PhoneNotReached)
+        self.assertEqual(str(error), f"the call as-stopped (Call-ID {TOKEN}-1) reached the phone, but SIPp failed, "
+                                     "and the caller received no final answer")
+
+
+    def test_only_the_status_of_the_rule_ends_the_control(self):
+        proof.check_ended_by_rule(proof.failed_call("ending", TOKEN, traced(final(555)), "", "SIPp failed"))
+        for name, trace in {"not registered": traced(final(404)), "no answer": ""}.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "not because of the rule"):
+                proof.check_ended_by_rule(proof.failed_call("ending", TOKEN, trace, "", "SIPp failed"))
+
+
+class Paused(unittest.TestCase):
+    # /proc/<pid>/stat: the name may hold spaces and brackets. Field 3 is the state, field 22 the start time.
+    STAT = "77 (robotelos (as) x) {} 1 77 77 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 9 0 {} 1 2 3"
+
+    def test_the_state_is_read(self):
+        self.assertEqual(proof.process_state(self.STAT.format("T", 4711)), ("T", "4711"))
+
+    def test_a_server_that_stayed_paused(self):
+        paused = proof.process_state(self.STAT.format("T", 4711))
+        proof.check_still_paused(paused, paused)
+
+    def test_a_resumed_or_another_process_fails(self):
+        paused = proof.process_state(self.STAT.format("T", 4711))
+        for name, (state, start) in {"resumed": ("S", 4711), "running": ("R", 4711), "ended": ("Z", 4711),
+                                     "another": ("T", 4712)}.items():
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, "did not stay paused"):
+                proof.check_still_paused(paused, proof.process_state(self.STAT.format(state, start)))
+
+    def test_waiting_ends_with_the_condition_or_the_limit(self):
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        proof.wait_until(lambda: now[0] >= 2, "the state did not come", lambda: now[0], sleep, 5)
+        self.assertLess(now[0], 2.2)
+        with self.assertRaisesRegex(RuntimeError, "the state did not come within 5 s"):
+            proof.wait_until(lambda: False, "the state did not come", lambda: now[0], sleep, 5)
+
+
+class Restarted(unittest.TestCase):
+    START = datetime(2026, 12, 16, 15, 0, 0)
+    FIRST = {ORIG: 1, ANSWER: 2}
+
+    def at(self, seconds):
+        return (self.START + timedelta(seconds=seconds)).isoformat(sep="T")
+
+    def traces(self, answer=8.0):
+        caller = traced(final(100), at=self.at(0.1)) + traced(final(180), at=self.at(0.3)) + traced(
+            final(200), at=self.at(answer + 0.1))
+        callee = (traced(invite(vias=(AS_VIA,)), at=self.at(0.2)) + traced(final(180), "sent", self.at(0.2))
+                  + traced(final(200), "sent", self.at(answer)) + traced(request("ACK"), at=self.at(answer + 0.2))
+                  + traced(request("BYE"), at=self.at(answer + 0.7)))
+        return caller, callee
+
+    def describe(self, traces=None, **changes):
+        values = {"first_pid": 70, "second_pid": 80, "first": self.FIRST, "second": {ANSWER: 1},
+                  "killed": self.START + timedelta(seconds=2), "ready": self.START + timedelta(seconds=2.5)} | changes
+        return proof.describe_restart(proof.Restart(**values), *(traces or self.traces()), TOKEN)
+
+    def test_ringing_means_that_both_phones_saw_the_180(self):
+        caller, callee = self.traces()
+        self.assertTrue(proof.is_ringing(caller, callee, TOKEN))
+        self.assertFalse(proof.is_ringing("", callee, TOKEN))
+        self.assertFalse(proof.is_ringing(caller, traced(invite()), TOKEN))
+        self.assertFalse(proof.is_ringing(caller, traced(final(180)), TOKEN))  # the callee must have sent it
+        self.assertFalse(proof.is_ringing(caller, callee, "other"))
+
+    def test_a_connected_call_is_told(self):
+        self.assertEqual(self.describe(), (
+            "the call was connected through the new process, the caller received 200, and the callee received ACK and BYE. "
+            "The new process was ready 0.5 s after the kill and 5.5 s before the phone answered. It counted: "
+            "forwarded_response unknown INVITE"))
+
+    def test_a_call_that_is_not_connected_is_told_and_not_judged(self):
+        caller, callee = self.traces()
+        caller = caller.replace("SIP/2.0 200", "SIP/2.0 408")
+        callee = callee.split("-" * 47 + " " + self.at(8.2))[0]
+        text = self.describe((caller, callee), second={})
+        self.assertIn("the call was not connected, the caller received 408, and the callee received neither ACK nor BYE", text)
+        self.assertIn("It counted: nothing", text)
+
+    def test_a_caller_without_a_final_answer_is_told(self):
+        _, callee = self.traces()
+        self.assertIn("the caller received no final answer", self.describe(("", callee)))
+
+    def test_connected_past_the_new_process_is_not_called_through_it(self):
+        for second in ({}, {ANSWER: 1, ORIG: 1}):
+            with self.subTest(second):
+                self.assertIn("the call was connected, but not only by the answer through the new process",
+                              self.describe(second=second))
+
+    def test_a_first_process_that_did_not_pass_the_call_is_no_evidence(self):
+        for first in ({}, {ORIG: 1}, {ANSWER: 1}, {TERM: 1, ANSWER: 1}):
+            with self.subTest(first), self.assertRaisesRegex(RuntimeError, "proof is missing: the first process"):
+                self.describe(first=first)
+
+    def test_a_kill_before_the_180_is_no_evidence(self):
+        with self.assertRaisesRegex(RuntimeError, "proof is missing: .*did not ring before the kill"):
+            self.describe(killed=self.START + timedelta(seconds=0.1))
+
+    def test_the_same_process_is_no_evidence(self):
+        with self.assertRaisesRegex(RuntimeError, "proof is missing: .*same process"):
+            self.describe(second_pid=70)
+
+    def test_a_new_process_that_was_late_is_no_evidence(self):
+        with self.assertRaisesRegex(RuntimeError, "proof is missing: .*not ready before the phone answered"):
+            self.describe(ready=self.START + timedelta(seconds=8.1))
+
+    def test_a_phone_that_did_not_answer_is_no_evidence(self):
+        caller, callee = self.traces()
+        with self.assertRaisesRegex(RuntimeError, "proof is missing: the phone sent no 200"):
+            self.describe((caller, callee.replace("SIP/2.0 200", "SIP/2.0 486")))
 
 
 class Open(unittest.TestCase):

@@ -21,6 +21,8 @@ The callee sends a busy response (486) and receives an ACK. In every case the ca
 | The AS is stopped | The INVITE has no `Via` entry of the AS. A packet capture in the container `runner` shows the INVITE that the S-CSCF sent to the address of the AS. The capture needs `CAP_NET_RAW`, which the Compose file grants. |
 | The AS answers 500, because it runs under a wrong name | The INVITE has no `Via` entry of the AS. `/metrics` counts the 500 and the ACK of the core for it, and no forwarded call setup. |
 
+In every case the phone is called only once. The lab sees a second call until one second after the first one ended.
+
 ## Calls that ring
 
 These cases run after the ones above, with an AS of their own. SIPp waits a limited time for every expected message and fails when one is missing or another one comes. Only the open case has messages that may be missing.
@@ -35,12 +37,28 @@ These cases run after the ones above, with an AS of their own. SIPp waits a limi
 
 When the AS counted no INVITE, an answered or cancelled call fails with "the proof is missing". The numbers do not decide, only which counters rose, because a repeat over UDP raises a counter too.
 
-The proof has 17 results that must pass and one that is open. The line of the open one starts with `OPEN`. It says how many INVITEs the callee received, which of them came through the AS, the status that the caller received, and what the AS counted. In the runs of 2026-12-17 the callee received two INVITEs, the second one without the AS, and the caller received 500: the configuration of the S-CSCF takes a 5xx that comes back through the AS for a failure of the AS. By 3GPP TS 24.229 (5.4.3.2) it may do that only while the AS has not sent the call back. So this is a fault of the lab core and says nothing about another core. The lab does not correct it. The case fails only when it is no evidence: no INVITE came through the AS, the AS ended, or the caller received no 408, 500, 502, 503 or 504.
+The whole proof has 24 results that must pass and two that are open. The lines of the open ones start with `OPEN`. The one of this case says how many INVITEs the callee received, which of them came through the AS, the status that the caller received, and what the AS counted. In the runs of 2026-12-17 the callee received two INVITEs, the second one without the AS, and the caller received 500: the configuration of the S-CSCF takes a 5xx that comes back through the AS for a failure of the AS. By 3GPP TS 24.229 (5.4.3.2) it may do that only while the AS has not sent the call back. So this is a fault of the lab core and says nothing about another core. The lab does not correct it. The case fails only when it is no evidence: no INVITE came through the AS, the AS ended, or the caller received no 408, 500, 502, 503 or 504.
 
 The phones offer and accept PCMU audio but send none. The cases do not yet carry the catalog numbers of robotelos/robotelos#620, and the lab does not compare the headers before and after the AS. Both come with the result file (robotelos/robotelos#587, robotelos/robotelos#623).
 
+## The Application Server fails
+
+A call must reach the phone also when our server does not work. The table above has the first two cases, a stopped AS and an AS that answers 500, for a call *by* the subscriber. These cases run last and add the rest. The calls end as busy.
+
+| Case | Proof |
+| --- | --- |
+| The AS answers 500 to a call to the subscriber | As above, but the 500 counts for the direction terminating. |
+| The AS is stopped, call to the subscriber | As above: the capture shows the INVITE of this call. |
+| The AS is paused, call by the subscriber and call to the subscriber | The process gets SIGSTOP, so its port stays open and nobody answers. To the core, an overloaded AS looks like this. The capture shows the INVITE of this call. A paused AS counts nothing, so there is no other proof. At the end it must still be the same process in the state "stopped". Then it is killed. It never runs again, because it would pass on the old INVITE late. |
+| Control: the AS is stopped, and the filter rule of the person called says that the call ends (DefaultHandling 1) | The check of the cases above must fail here, and its error must name the call. The caller must receive 555, the answer of this core for such a rule. So this shows that the check notices a phone that was not reached. The capture shows that the core asked the AS. |
+| The AS is killed and started again while the phone rings | **Open:** recorded, neither passed nor failed. |
+
+When a call fails, the error names the case and the start of its Call-ID, and says whether the phone was reached and what the caller received.
+
+In the open case the phone rings for 8 seconds. After the 180 has reached the caller, the lab kills the AS with SIGKILL and starts a new one. The line says whether the call was connected, what the caller received, and what the new process counted. In all three runs of 2026-12-17 the call was connected through the new process: the caller received 200, and the callee received ACK and BYE. The new process was ready 0.1 s after the kill, and it passed the 200 on without ever having seen the INVITE. This says nothing about an AS that is away when the phone answers, or that comes back under another address. The case fails only when it is no evidence: the first process did not pass the INVITE on, the phone did not ring before the kill, the phone never answered, or the new process was not ready before the answer.
+
 ## Rules
 
-The rules are in [robotelos_ims_lab_proof.py](../../robotelos_ims_lab_proof.py). The lab arms the pinned S-CSCF’s originating failure route before sending the ISC request, and begins a fresh branch to the callee after the iFC permits continuation.
+The rules are in [robotelos_ims_lab_proof.py](../../robotelos_ims_lab_proof.py). The pinned configuration of the S-CSCF does not continue a call by itself when the AS fails. The [lab README](../../../deploy/ims-lab/README.md#what-the-lab-changes-in-the-core) says what the lab changes there.
 
 Qualification of the Robotelos AS, conference control, decoded media, the second IMS core and operator acceptance is tracked in [Epic #449](https://github.com/robotelos/robotelos/issues/449).
