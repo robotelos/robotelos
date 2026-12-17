@@ -280,3 +280,10 @@ func TestAnExistingResultFileIsRefused(t *testing.T) {
 		t.Errorf("the file became\n%s", after)
 	}
 }
+
+func TestAFailedLookForAnEarlierResultFileIsNamed(t *testing.T) {
+	_, err := openResults("no\x00directory", testCommit, "", "")
+	if err == nil || !strings.Contains(err.Error(), "look for an earlier result file") || strings.Contains(err.Error(), "exists already") {
+		t.Errorf("error = %v", err)
+	}
+}

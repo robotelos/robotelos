@@ -47,8 +47,10 @@ func openResults(directory, commit, programSHA256, image string) (*results, erro
 		return nil, errors.New("ROBOTELOS_COMMIT is not a full commit of 40 hexadecimal digits: use $(git rev-parse HEAD)")
 	}
 	file := filepath.Join(directory, resultFile)
-	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(file); err == nil {
 		return nil, fmt.Errorf("%s exists already, and it belongs to another run", file)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("look for an earlier result file: %w", err)
 	}
 	core, coreErr := os.ReadFile(filepath.Join(image, "core-commit"))
 	sources, sourcesErr := os.ReadFile(filepath.Join(image, "sources-sha256"))
