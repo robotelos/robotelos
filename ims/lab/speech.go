@@ -152,7 +152,7 @@ var (
 	directoryName = regexp.MustCompile(`^/[^\x00-\x1f\x7f]+$`)
 	settingLine   = regexp.MustCompile(`^[A-Z][A-Z0-9_]*=[^\x00-\x1f\x7f]*$`)
 	imsiDigits    = regexp.MustCompile(`^\d{15}$`)
-	routeEntry    = regexp.MustCompile(`^<sip:[^\x00-\x1f\x7f"\\]+>$`)
+	routeEntry    = regexp.MustCompile(`^<sip:[^\x00-\x20\x7f-\x{10ffff}"\\]+>$`) // printable ASCII without a space, a quote and a backslash
 	passwordHex   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 

@@ -31,7 +31,7 @@
 # Derived from docker_open5gs at da68435950ae1a761e5d812aace5b6281b855da2.
 # BuildKit named context 'upstream' is pinned in compose.yaml; 'repo' is this repository. Runtime never fetches or patches source.
 
-# The commit of the core. The checkout and the result file of a proof both take it from here.
+# The commit of the core. The checkout and the result file of a run both take it from here.
 ARG KAMAILIO_COMMIT=9874599e41fa69cc3807676a7995a135a350a9ba
 
 FROM ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS dns
@@ -155,7 +155,7 @@ COPY --from=repo internal/version internal/version
 COPY --from=repo cmd/robotelos-ims-as cmd/robotelos-ims-as
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -o /out/robotelos-ims-as ./cmd/robotelos-ims-as
-# The tests that place calls in this lab (ims-lab-test go), and the program that prepares the spoken call (ims-lab-test speech).
+# The tests that place calls in this lab (ims-lab-test isc), and the program that prepares the spoken call (ims-lab-test speech).
 COPY --from=repo protocol/protocoltest/telephony protocol/protocoltest/telephony
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go test -mod=readonly -trimpath -c -tags imslab -o /out/ims-lab-calls ./ims/lab \

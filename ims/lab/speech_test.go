@@ -157,6 +157,7 @@ func TestAWrongValueOfTheSpokenCallIsRefused(t *testing.T) {
 		"a line after the route":   {func(c *spokenCall) { c.other.route += "\r\nX: y" }, "the route of other"},
 		"a route without brackets": {func(c *spokenCall) { c.other.route = "sip:orig@scscf" }, "the route of other"},
 		"a quote in the route":     {func(c *spokenCall) { c.other.route = `<sip:a", "x": "b>` }, "the route of other"},
+		"a letter outside ASCII":   {func(c *spokenCall) { c.other.route = "<sip:m\u00fcller@scscf>" }, "the route of other"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := testSpokenCall()

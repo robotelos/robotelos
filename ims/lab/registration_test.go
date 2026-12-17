@@ -10,7 +10,7 @@ import "testing"
 // Every call uses phones that registered through the P-CSCF. This is one more phone, and it registers at the I-CSCF. It is
 // a new subscriber, so the subscriber database learns the S-CSCF from this registration.
 func TestRegistrationThroughTheICSCF(t *testing.T) {
-	live.used = true
+	live.usedBy(t.Name())
 	phone := newSubscriber(profile{name: "through-icscf"}, live.plmn, len(live.profiles))
 	if _, err := live.addSubscriber(t.Context(), phone); err != nil {
 		t.Fatal(err)
