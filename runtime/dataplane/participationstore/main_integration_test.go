@@ -85,7 +85,7 @@ func (w *world) endLease(key Key) {
 	         WHERE account_id = $1 AND call_id = $2 AND generation = $3`, key.Account, key.Call, key.Generation)
 }
 
-// change writes one step of the legal path of an activation, for what this package does not write yet.
+// change writes one step of the legal path of an activation, with the times and states that a test needs.
 func (w *world) change(id, set string) {
 	w.t.Helper()
 	w.exec(`UPDATE robotelos_participations SET `+set+`

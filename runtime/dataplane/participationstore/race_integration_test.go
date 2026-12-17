@@ -148,6 +148,159 @@ func TestRaceNewStoreEpochBesideReserve(t *testing.T) {
 	})
 }
 
+func (w *world) beginning(own Ownership) func() error {
+	return func() error {
+		_, err := w.store.Begin(w.ctx, own, "one", Create)
+		return err
+	}
+}
+
+func (w *world) dismissing() func() error {
+	return func() error {
+		_, err := w.store.Dismiss(w.ctx, testKey, "one")
+		return err
+	}
+}
+
+// nothingBegan checks that the activation one knows no command, not even one that has ended.
+func (w *world) nothingBegan() {
+	w.t.Helper()
+	if a := w.receipt("one"); a.Operation != "" || a.Observed != None || !a.SettleAfter.IsZero() {
+		w.t.Fatalf("a create began: %+v", a)
+	}
+}
+
+func TestRaceTakeoverBesideBegin(t *testing.T) {
+	t.Run("begin first", func(t *testing.T) {
+		w, own := reserved(t)
+		var next Ownership
+		begin, takeover := w.beside(w.beginning(own), w.claiming("b", &next))
+		w.want("begin", begin, nil)
+		w.want("takeover while the lease runs", takeover, ErrOwned)
+		w.endLease(testKey)
+		_, open := w.claim(testKey, "b")
+		if len(open) != 1 || open[0].State != StateClosing || open[0].Observed != Unknown || open[0].SettleAfter.IsZero() {
+			t.Fatalf("the new owner does not see that a create may come in: %+v", open)
+		}
+	})
+	t.Run("takeover first", func(t *testing.T) {
+		w, own := reserved(t)
+		w.endLease(testKey)
+		var next Ownership
+		takeover, begin := w.beside(w.claiming("b", &next), w.beginning(own))
+		w.want("takeover", takeover, nil)
+		w.want("begin of the old owner", begin, ErrLost)
+		w.nothingBegan()
+	})
+}
+
+func TestRaceReleaseBesideBegin(t *testing.T) {
+	t.Run("begin first", func(t *testing.T) {
+		w, own := reserved(t)
+		begin, release := w.beside(w.beginning(own), w.releasing(own))
+		w.want("begin", begin, nil)
+		w.want("release", release, ErrBusy)
+	})
+	t.Run("release first", func(t *testing.T) {
+		w, own := reserved(t)
+		release, begin := w.beside(w.releasing(own), w.beginning(own))
+		w.want("release of a call with a reservation", release, ErrBusy)
+		w.want("begin", begin, nil)
+	})
+	t.Run("release first, with nothing open", func(t *testing.T) {
+		w, own := reserved(t)
+		if err := w.store.EndUnused(w.ctx, own, "one"); err != nil {
+			t.Fatal(err)
+		}
+		release, begin := w.beside(w.releasing(own), w.beginning(own))
+		w.want("release", release, nil)
+		w.want("begin", begin, ErrLost)
+		w.nothingBegan()
+	})
+}
+
+func TestRaceNewStoreEpochBesideBegin(t *testing.T) {
+	t.Run("after the check", func(t *testing.T) {
+		w, own := reserved(t)
+		gate := w.begin()
+		gate.exec(`LOCK TABLE robotelos_participations IN ACCESS EXCLUSIVE MODE`)
+		begin := w.start(w.beginning(own))
+		w.waitsFor("begin behind the gate", gate.pid)
+		w.rotate()
+		gate.commit()
+		if err := <-begin; !errors.Is(err, ErrOldStore) && !errors.Is(err, ErrRefused) {
+			t.Fatalf("begin: %v, want ErrOldStore or ErrRefused", err)
+		}
+		w.nothingBegan()
+	})
+	t.Run("while the begin waits for the call", func(t *testing.T) {
+		w, own := reserved(t)
+		holder := w.begin()
+		holder.exec(`SELECT 1 FROM robotelos_participation_calls FOR UPDATE`)
+		begin := w.start(w.beginning(own))
+		w.waitsFor("begin behind the lock on the call", holder.pid)
+		w.rotate()
+		holder.commit()
+		w.want("begin", <-begin, ErrOldStore)
+		w.nothingBegan()
+	})
+	t.Run("begin first", func(t *testing.T) {
+		w, own := reserved(t)
+		rotation := w.begin()
+		rotation.exec(`UPDATE robotelos_participation_store SET epoch = gen_random_uuid(), rotated_at = clock_timestamp()`)
+		w.begins(own, Create) // does not wait for the rotation
+		rotation.commit()
+		w.finishes(own, Create, Present)
+		w.want("activate", w.store.Activate(w.ctx, own, "one"), ErrOldStore)
+	})
+}
+
+func TestRaceDismissBesideBegin(t *testing.T) {
+	t.Run("begin first", func(t *testing.T) {
+		w, own := reserved(t)
+		begin, dismiss := w.beside(w.beginning(own), w.dismissing())
+		w.want("begin", begin, nil)
+		w.want("dismiss", dismiss, nil)
+		w.finishes(own, Create, Present)
+		_, err := w.store.Begin(w.ctx, own, "one", Attach)
+		w.want("attach after the dismissal", err, ErrRefused)
+	})
+	t.Run("dismiss first", func(t *testing.T) {
+		w, own := reserved(t)
+		dismiss, begin := w.beside(w.dismissing(), w.beginning(own))
+		w.want("dismiss", dismiss, nil)
+		w.want("begin", begin, ErrRefused)
+		w.nothingBegan()
+	})
+}
+
+func TestRaceDismissBesideActivate(t *testing.T) {
+	ready := func(t *testing.T) (*world, func() error) {
+		t.Helper()
+		w, own := reserved(t)
+		w.creates(own, Present)
+		return w, func() error { return w.store.Activate(w.ctx, own, "one") }
+	}
+	t.Run("activate first", func(t *testing.T) {
+		w, activating := ready(t)
+		activate, dismiss := w.beside(activating, w.dismissing())
+		w.want("activate", activate, nil)
+		w.want("dismiss", dismiss, nil)
+		if a := w.receipt("one"); a.State != StateActive || a.Wanted != Absent {
+			t.Fatalf("the owner does not see the wish: %+v", a)
+		}
+	})
+	t.Run("dismiss first", func(t *testing.T) {
+		w, activating := ready(t)
+		dismiss, activate := w.beside(w.dismissing(), activating)
+		w.want("dismiss", dismiss, nil)
+		w.want("activate", activate, ErrRefused)
+		if a := w.receipt("one"); a.State != StateReserved {
+			t.Fatalf("active after the dismissal: %+v", a)
+		}
+	})
+}
+
 func TestRaceTwoClaims(t *testing.T) {
 	for name, epoch := range map[string]int64{"of a new call": 1, "of a call with an ended lease": 2} {
 		t.Run(name, func(t *testing.T) {
@@ -277,8 +430,9 @@ type lostAnswer struct {
 // The caller gets an error and repeats the operation, which finds what was stored.
 func TestALostAnswerToTheCommit(t *testing.T) {
 	prepareNothing := func(*world, Ownership) {}
-	reserved := func(w *world, own Ownership) { w.reserve(own, "one") }
+	reserve := func(w *world, own Ownership) { w.reserve(own, "one") }
 	succeeds := func(Ownership, Activation, bool) bool { return true }
+	var look Look
 	for name, c := range map[string]lostAnswer{
 		"claim": {
 			prepareNothing,
@@ -320,7 +474,7 @@ func TestALostAnswerToTheCommit(t *testing.T) {
 			func(_ Ownership, a Activation, fresh bool) bool { return !fresh && a.State == StateReserved },
 		},
 		"dismiss": {
-			reserved,
+			reserve,
 			func(w *world, s *Store, own Ownership) (Ownership, Activation, bool, error) {
 				a, err := s.Dismiss(w.ctx, own.Key, "one")
 				return Ownership{}, a, false, err
@@ -329,7 +483,7 @@ func TestALostAnswerToTheCommit(t *testing.T) {
 			func(_ Ownership, a Activation, _ bool) bool { return a.Wanted == Absent },
 		},
 		"close": {
-			reserved,
+			reserve,
 			func(w *world, s *Store, own Ownership) (Ownership, Activation, bool, error) {
 				return Ownership{}, Activation{}, false, s.Close(w.ctx, own, "one")
 			},
@@ -337,11 +491,57 @@ func TestALostAnswerToTheCommit(t *testing.T) {
 			succeeds,
 		},
 		"end": {
-			reserved,
+			reserve,
 			func(w *world, s *Store, own Ownership) (Ownership, Activation, bool, error) {
 				return Ownership{}, Activation{}, false, s.EndUnused(w.ctx, own, "one")
 			},
 			`SELECT state = 'ended' FROM robotelos_participations`,
+			succeeds,
+		},
+		"finish": {
+			func(w *world, own Ownership) {
+				w.reserve(own, "one")
+				w.begins(own, Create)
+			},
+			func(w *world, s *Store, own Ownership) (Ownership, Activation, bool, error) {
+				return Ownership{}, Activation{}, false, s.Finish(w.ctx, own, "one", Create, NothingCreated)
+			},
+			`SELECT operation = '' AND observed = 'none' FROM robotelos_participations`,
+			succeeds,
+		},
+		"activate": {
+			func(w *world, own Ownership) {
+				w.reserve(own, "one")
+				w.creates(own, Present)
+			},
+			func(w *world, s *Store, own Ownership) (Ownership, Activation, bool, error) {
+				return Ownership{}, Activation{}, false, s.Activate(w.ctx, own, "one")
+			},
+			`SELECT state = 'active' FROM robotelos_participations`,
+			succeeds,
+		},
+		"start a look": {
+			func(w *world, own Ownership) {
+				w.reserve(own, "one")
+				w.closes(own)
+			},
+			func(w *world, s *Store, own Ownership) (Ownership, Activation, bool, error) {
+				_, err := s.StartLook(w.ctx, own, "one")
+				return Ownership{}, Activation{}, false, err
+			},
+			`SELECT state = 'closing' FROM robotelos_participations`, // it writes nothing
+			succeeds,
+		},
+		"end after a look": {
+			func(w *world, own Ownership) {
+				w.reserve(own, "one")
+				w.closes(own)
+				look = w.looks(own)
+			},
+			func(w *world, s *Store, own Ownership) (Ownership, Activation, bool, error) {
+				return Ownership{}, Activation{}, false, s.End(w.ctx, own, look)
+			},
+			`SELECT state = 'ended' AND observed = 'absent' FROM robotelos_participations`,
 			succeeds,
 		},
 	} {
@@ -355,11 +555,25 @@ func (c lostAnswer) test(t *testing.T) {
 	own, _ := w.claim(testKey, "a")
 	c.prepare(w, own)
 
+	s := w.loseAnswer(func(s *Store) error {
+		_, _, _, err := c.run(w, s, own)
+		return err
+	}, c.stored)
+	again, a, fresh, err := c.run(w, s, own)
+	if err != nil || !c.check(again, a, fresh) {
+		t.Fatalf("repeat: %+v, %+v, fresh %v, %v", again, a, fresh, err)
+	}
+}
+
+// loseAnswer lets run commit a transaction through a proxy that cuts the connection before the answer. stored is a condition that is
+// true as soon as the commit has arrived. After that the connections of the store work again.
+func (w *world) loseAnswer(run func(*Store) error, stored string) *Store {
+	w.t.Helper()
 	u, err := url.Parse(w.url)
 	if err != nil {
-		t.Fatal(err)
+		w.t.Fatal(err)
 	}
-	px := proxy.New(t, u.Host)
+	px := proxy.New(w.t, u.Host)
 	u.Host = px.Addr()
 	s := w.open(u.String())
 	_, err = s.Receipt(w.ctx, testKey, "none")
@@ -367,22 +581,38 @@ func (c lostAnswer) test(t *testing.T) {
 
 	// With the byte that ends the command: "begin isolation level read committed" must not match.
 	px.CutAfterClientBytes("commit\x00", 200*time.Millisecond)
-	if _, _, _, err := c.run(w, s, own); err == nil {
-		t.Fatal("the answer was lost, and the operation reports success")
+	if err := run(s); err == nil {
+		w.t.Fatal("the answer was lost, and the operation reports success")
 	}
 	if px.Triggered() != 1 {
-		t.Fatal("the commit was never sent")
+		w.t.Fatal("the commit was never sent")
 	}
-	wait.Eventually(t, "the commit in the database", time.Minute, func() bool {
-		var stored bool
-		if err := w.admin.QueryRowContext(w.ctx, c.stored).Scan(&stored); err != nil {
-			t.Fatal(err)
+	wait.Eventually(w.t, "the commit in the database", time.Minute, func() bool {
+		var done bool
+		if err := w.admin.QueryRowContext(w.ctx, stored).Scan(&done); err != nil {
+			w.t.Fatal(err)
 		}
-		return stored
+		return done
 	})
-	wait.Eventually(t, "the end of the fault", time.Minute, func() bool { return !px.Active() })
-	again, a, fresh, err := c.run(w, s, own)
-	if err != nil || !c.check(again, a, fresh) {
-		t.Fatalf("repeat: %+v, %+v, fresh %v, %v", again, a, fresh, err)
-	}
+	wait.Eventually(w.t, "the end of the fault", time.Minute, func() bool { return !px.Active() })
+	return s
+}
+
+// Nobody knows whether a begin without an answer was stored. So nothing is sent, and no create begins again until it is settled.
+func TestALostAnswerToTheCommitOfBegin(t *testing.T) {
+	w, own := reserved(t)
+	s := w.loseAnswer(func(s *Store) error {
+		cmd, err := s.Begin(w.ctx, own, "one", Create)
+		if cmd != (Command{}) {
+			t.Fatalf("a command without an answer: %+v", cmd)
+		}
+		return err
+	}, `SELECT operation = 'create' AND observed = 'unknown' FROM robotelos_participations`)
+	_, err := s.Begin(w.ctx, own, "one", Create)
+	w.want("begin again", err, ErrUnclear)
+	w.finishes(own, Create, NothingCreated) // nothing was sent
+	_, err = s.Begin(w.ctx, own, "one", Create)
+	w.want("begin before the settle time", err, ErrSettling)
+	w.settle()
+	w.begins(own, Create)
 }
