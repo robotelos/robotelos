@@ -93,10 +93,13 @@ func (w *world) Attach(ctx context.Context, _, id string) error {
 }
 
 func (w *world) Remove(ctx context.Context, id string) error {
+	if err := w.do(ctx, "remove "+legName(id)); err != nil {
+		return err // the leg is still there
+	}
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	delete(w.legs, id)
-	w.mu.Unlock()
-	return w.do(ctx, "remove "+legName(id))
+	return nil
 }
 
 func (w *world) Exists(_ context.Context, id string) (bool, error) {

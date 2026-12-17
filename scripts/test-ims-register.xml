@@ -13,7 +13,7 @@ To: <sip:[field0]@[field1]>
 Call-ID: [call_id]
 CSeq: 1 REGISTER
 Contact: <sip:[field0]@[local_ip]:[local_port]>
-Expires: [lab_expires][lab_visited_header]
+Expires: 300[lab_visited_header]
 Authorization: Digest username="[field0]@[field1]",realm="[field1]",uri="sip:[field1]",nonce="",response="",algorithm=AKAv1-MD5
 Content-Length: 0
 
@@ -36,7 +36,7 @@ To: <sip:[field0]@[field1]>
 Call-ID: [call_id]
 CSeq: 2 REGISTER
 Contact: <sip:[field0]@[local_ip]:[local_port]>
-Expires: [lab_expires][lab_visited_header]
+Expires: 300[lab_visited_header]
 [field2]
 Content-Length: 0
 

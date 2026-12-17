@@ -37,12 +37,6 @@ PROFILES = (
     ("terminating", SessionCase.TERMINATING_REGISTERED),
     ("bypass", None),
 )
-# A spoken call: two people who call the same room. The core asks the Application Server about the calls of both.
-SPEECH_PROFILES = (
-    ("user", SessionCase.ORIGINATING),
-    ("other", SessionCase.ORIGINATING),
-    ("room", None),
-)
 
 
 def profile_xml(domain: str, imsi: str, number: str, case: SessionCase | None) -> bytes:
@@ -178,8 +172,7 @@ def check_profile(root: ET._Element, domain: str, imsi: str, number: str, case: 
         raise RuntimeError("Cx returned different trigger criteria or service handling")
 
 
-def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool, port: int = 5092,
-                        expires: int = 300):
+def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool, port: int = 5092):
     # Public Milenage test set 1. These values belong to the disposable lab.
     key = "465b5ce8b199b49faa5f0a2ee238a6bc"
     operator = "cdc202d5123e20f62b6d676ac72cb318"
@@ -206,7 +199,6 @@ def verify_registration(domain: str, imsi: str, number: str, through_pcscf: bool
     result = subprocess.run([
         "/tmp/robotelos-sipp", destination, "-sf", "/tmp/robotelos-register.xml",
         "-key", "lab_visited_header", visited_header,
-        "-key", "lab_expires", str(expires),
         "-inf", str(data), "-i", os.environ["PYHSS_IP"], "-p", str(port),
         "-trace_msg", "-message_file", str(messages),
         "-m", "1", "-nostdin", "-timeout", "45", "-timeout_error",
@@ -374,22 +366,6 @@ def verify_isc(domain, subscribers):
         raise
 
 
-def prepare_speech(domain, subscribers):
-    """Registers both phones and the room, and writes what the phones and the Application Server need."""
-    lab_ip = os.environ["PYHSS_IP"]
-    phones = {"proxy": f"{os.environ['PCSCF_IP']}:5060"}
-    for port, (name, _, imsi, number) in enumerate(subscribers, start=5092):
-        route = verify_registration(domain, imsi, number, True, port, expires=3600)
-        if name == "room":
-            phones["room"] = f"sip:{imsi}@{domain}"
-        else:
-            phones[name] = {"identity": f"sip:{imsi}@{domain}", "address": f"{lab_ip}:{port}", "route": route}
-    Path("/tmp/robotelos-phones.json").write_text(json.dumps(phones), encoding="utf-8")
-    settings = proof.as_settings(AS_URI, lab_ip, os.environ["SCSCF_IP"], domain)
-    Path("/tmp/robotelos-ims-as.env").write_text(
-        "".join(f"{name}={value}\n" for name, value in settings.items()), encoding="utf-8")
-
-
 def verify_isc_calls(domain, registered, lab_ip, scscf_ip, log):
     as_host, as_port = proof.as_address(AS_URI)
 
@@ -460,8 +436,7 @@ def main():
     schema = ET.XMLSchema(file=sys.argv[1])
     wait_for_api()
     subscribers = []
-    profiles = SPEECH_PROFILES if sys.argv[2:] == ["speech"] else PROFILES
-    for index, (name, case) in enumerate(profiles, start=1):
+    for index, (name, case) in enumerate(PROFILES, start=1):
         imsi = mcc + mnc + str(index).zfill(15 - len(mcc) - len(mnc))
         number = f"555010{index}"
         template = f"robotelos-{name}.xml"
@@ -489,8 +464,6 @@ def main():
 
     if sys.argv[2:] == ["isc"]:
         verify_isc(domain, subscribers)
-    elif sys.argv[2:] == ["speech"]:
-        prepare_speech(domain, subscribers)
     elif sys.argv[2:] in (["register"], ["access"]):
         _, _, imsi, number = subscribers[0]
         verify_registration(domain, imsi, number, through_pcscf=sys.argv[2] == "access")

@@ -48,17 +48,18 @@ const stasisApp = "robotelos-lab"
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	err := run(log)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, os.Getenv, log)
+	stop()
 	if err != nil {
 		log.Error("phone-caller failed", "error", err)
 	}
 	os.Exit(envconfig.ExitStatus(err))
 }
 
-func run(log *slog.Logger) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	srv, hangUp, err := configure(ctx, os.Getenv, log)
+// run serves until ctx ends.
+func run(ctx context.Context, getenv func(string) string, log *slog.Logger) error {
+	srv, hangUp, err := configure(ctx, getenv, log)
 	if err != nil {
 		return err
 	}

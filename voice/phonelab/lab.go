@@ -85,6 +85,7 @@ type Lab struct {
 	gap, settle, quiet, quietLimit, noticeLimit time.Duration
 	commands                                    participation.Timing
 	callLimit                                   time.Duration // after which a call that nobody ended is ended
+	removeLimit                                 time.Duration // for taking the assistant out
 
 	mu      sync.Mutex
 	current *sharedCall
@@ -105,7 +106,6 @@ const (
 	// assistantLease bounds how long the assistant may stay in one call.
 	assistantLease = 15 * time.Minute
 	arriveLimit    = 10 * time.Second // of a person who was answered, in the room
-	removeLimit    = 30 * time.Second
 	endLimit       = 60 * time.Second // of the whole clean-up
 	// loud is the level above which a sample counts as sound, as for the simulated person on LiveKit. noticeFrames of it are 200 ms.
 	loud         = 1500
@@ -125,7 +125,7 @@ func NewLab(ctx context.Context, cfg Config) *Lab {
 		cfg: cfg, ctx: ctx, gap: 400 * time.Millisecond, settle: 500 * time.Millisecond,
 		quiet: 1500 * time.Millisecond, quietLimit: 30 * time.Second, noticeLimit: 2 * time.Second,
 		commands:  participation.Timing{Command: 2 * time.Second, Settle: 100 * time.Millisecond},
-		callLimit: assistantLease,
+		callLimit: assistantLease, removeLimit: 30 * time.Second,
 	}
 }
 
@@ -508,7 +508,7 @@ func play(ctx context.Context, transport voice.Transport, pcm []int16) error {
 
 // letAssistantIn makes the leg of the assistant, opens the conversation as the user and starts the voice session in the room.
 func (c *sharedCall) letAssistantIn() error {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), removeLimit)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), c.lab.removeLimit)
 	defer cancel()
 	if err := c.activation.AllocateResource(cleanup, c.room, c.room.Create); err != nil {
 		return fmt.Errorf("phonelab: the leg of the assistant: %w", err)
@@ -552,7 +552,7 @@ func (c *sharedCall) takeAssistantOut() error {
 	if c.activation == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), removeLimit)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), c.lab.removeLimit)
 	defer cancel()
 	_, err := c.consents.Consent(c.scope.Other, false)
 	if session != "" {

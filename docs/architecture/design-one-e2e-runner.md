@@ -272,7 +272,7 @@ Runs without a break, on Windows with Docker Desktop, fake speech services, unco
 
 ## 11. The `call` block (2026-12-17, robotelos/robotelos#652)
 
-State: built in the spec format, the runner and a caller service for the IMS lab (`voice/cmd/phone-caller`). [The lab](../../scripts/testdata/ims-lab/README.md#run-a-spoken-call) says how to repeat it and what it does not show. CI does not run it.
+State: built in the spec format, the runner and a caller service for the IMS lab (`voice/cmd/phone-caller`). The live runs below used a start script for Asterisk and the phones that is not in the repository. It comes with the Compose lab of the IMS core (robotelos/robotelos#541), as an additional Compose file. Until then nobody can repeat the runs from the repository alone. CI does not run them.
 
 ```json
 "call": {

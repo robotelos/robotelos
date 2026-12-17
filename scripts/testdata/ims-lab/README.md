@@ -39,39 +39,4 @@ The caller uses the Service-Route returned by registration. The registered calle
 
 The rules are in [robotelos_ims_lab_proof.py](../../robotelos_ims_lab_proof.py). The lab arms the pinned S-CSCF’s originating failure route before sending the ISC request, and begins a fresh branch to the callee after the iFC permits continuation. The test checks signaling through the INVITE transaction (486 Busy); no established dialog yet.
 
-## Run a spoken call
-
-The mode `speech` adds an Asterisk as the room of the call, and two simulated phones (`voice/cmd/phone-caller`). Both phones call the room through the P-CSCF, the S-CSCF and the AS. The lab then stays up until you stop it with Ctrl-C, and the scenario runner drives it. You need two more services on this machine: a speech server with the API of OpenAI (such as Speaches) on port 8000, and a Robotelos agent on port 8787.
-
-Choose a token for the phones, for example with `openssl rand -hex 16`, and set it as `ROBOTELOS_PHONE_TOKEN` and `ROBOTELOS_E2E_CALLER_TOKEN`. Then start the lab:
-
-```sh
-CGO_ENABLED=0 go build -o "$build_dir/phone-caller" ./voice/cmd/phone-caller
-ROBOTELOS_IMS_AS_BINARY="$build_dir/robotelos-ims-as" ROBOTELOS_PHONE_CALLER_BINARY="$build_dir/phone-caller" \
-  bash scripts/test-ims-core-bootstrap.sh speech
-```
-
-When it prints `Spoken calls ready`, run the specs in another shell, with the token of the agent in `ROBOTELOS_E2E_TOKEN`:
-
-```sh
-go run ./runtime/cmd/robotelos-e2e --url ws://127.0.0.1:8787/v1/ws --transport ws --agent concierge --profile live \
-  --specs runtime/internal/evalkit/e2e/testdata/phone --language en --listen 25s \
-  --channel voice --caller-url http://127.0.0.1:8095 --voice-robotelos-url ws://host.docker.internal:8787/v1/ws \
-  --effects-url http://127.0.0.1:8793 --inspect-url http://127.0.0.1:8787
-```
-
-When you stop the lab, it copies the recordings and the logs to a new directory below `ROBOTELOS_PHONE_RESULTS` (default: `/tmp`) and prints its name. While it runs, they are in the PyHSS container in `/tmp/robotelos-recordings`. Each call has its own directory. `call.wav` is the whole call, `alice.wav` and `bob.wav` have what each phone sent (left) and heard (right), and `call.json` has the steps with their times. `call.json` is written last.
-
-The addresses can be changed with `ROBOTELOS_PHONE_SPEACHES_URL`, `ROBOTELOS_PHONE_ALLOWED_URL` and `ROBOTELOS_PHONE_PORT`. The registrations last for one hour, so start the lab again after that.
-
-What such a run shows, and what it does not:
-
-- The signaling of both calls passes the core and the AS. The audio goes directly between the phones and Asterisk, not through a media function of the core.
-- The room is an Asterisk that SIPp registered as a subscriber. It is not a conference service of an operator.
-- The lab program sets the consent of both people. Nothing recognizes it from their words.
-- The caller service checks by sound level that both phones heard the notice, not by its words.
-- `call.wav` is put together from the packets of the phones by their time of arrival.
-
-CI does not run this mode: it needs real speech models and a real agent.
-
 Qualification of the Robotelos AS, conference control, decoded media, the second IMS core and operator acceptance is tracked in [Epic #449](https://github.com/robotelos/robotelos/issues/449).
