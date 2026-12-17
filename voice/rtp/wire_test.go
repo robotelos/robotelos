@@ -19,9 +19,15 @@ import (
 // These tests read and write the bytes of RFC 3550 and G.711 by hand. The other
 // tests of this package use Pion on both sides, so an error there could hide.
 //
-// No bound needs a fast machine. A late reader or a late sender can only make a
-// packet later, and every bound says that something is not too early or not too
-// many. What must happen at some time has the limit below.
+// No bound needs a fast reader. A late reader sees a packet later, and every bound
+// says that something is not too early or not too many. What must happen at some
+// time has the limit below.
+//
+// A stop of the machine at one exact place can make a right transport fail. There
+// are two such places: more than 20 ms between the write deadline and the write
+// (the frame is dropped, but its sequence number is used), and about 20 ms inside
+// the ticker of Go (two packets get one timestamp). Both were forced by hand,
+// neither was seen in a normal run.
 const (
 	tick       = 20 * time.Millisecond
 	tickClock  = 160 // RTP clock units of one tick at 8000 Hz
@@ -85,6 +91,7 @@ type probe struct {
 
 	count  int           // packets read
 	at     time.Duration // time of the last read since start
+	least  time.Duration // smallest at - passed of all packets read
 	ssrc   uint32
 	seq    uint16
 	stamp  uint32
@@ -138,6 +145,7 @@ func (p *probe) read(limit time.Duration) (sent, bool) {
 	if err != nil {
 		p.t.Fatal(err)
 	}
+	before := p.at
 	p.at = time.Since(p.start)
 	p.count++
 	b := buf[:n]
@@ -180,6 +188,18 @@ func (p *probe) read(limit time.Duration) (sent, bool) {
 		if p.passed > p.at {
 			p.t.Fatalf("at packet %d the timestamps passed %s in %s of real time", p.count, p.passed, p.at)
 		}
+		// Without a marker the sender handled two ticks one after the other. The
+		// ticker of Go gives the second one the first time of its 20 ms pattern
+		// after the first one was taken. This is at most 20 ms after the packet
+		// before arrived. The first packet belongs to a tick at least 20 ms after
+		// the start, so the timestamps did not pass more than the time of the
+		// packet before. A sender that was stopped keeps this rule too.
+		if !out.marker && p.passed > before {
+			p.t.Fatalf("packet %d follows a pause without a marker: the timestamps passed %s, the packet before came at %s", p.count, p.passed, before)
+		}
+	}
+	if late := p.at - p.passed; p.count == 1 || late < p.least {
+		p.least = late
 	}
 	p.ssrc, p.seq, p.stamp = ssrc, seq, stamp
 	return out, true
@@ -194,10 +214,9 @@ func (p *probe) next() sent {
 	return out
 }
 
-// most is the largest number of packets that can be on the wire now: one for each
-// tick since the start, and one that was on its way.
-func (p *probe) most() int {
-	return int(time.Since(p.start)/tick) + 1
+// ticks is the largest number of ticks that the transport can have had until now.
+func (p *probe) ticks() int {
+	return int(time.Since(p.start) / tick)
 }
 
 func TestWireSpeechAndPause(t *testing.T) {
@@ -231,25 +250,40 @@ func TestWireSpeechAndPause(t *testing.T) {
 		expect()
 	}
 
-	// Pause. Nothing is sent, then the next packet has a marker and its timestamp
-	// contains the pause. A sender that the machine stopped for the whole pause
-	// did not see it, so the test makes another pause.
-	paused := time.Now()
-	for {
-		if out, ok := p.read(10 * tick); ok {
+	// Pauses. Nothing is sent, then the next packet has a marker and its timestamp
+	// contains the pause. This is compared with the first tick and not with the
+	// packet before, so ticks that are missing after each pause add up. The smallest
+	// at - passed is the nearest value to the time of the first tick: each one is
+	// this time and the delay of its packet.
+	//
+	// A pause does not end at a tick. A right sender that the machine stopped may
+	// still take a tick from before the first Play, or may not see the pause at
+	// all. The test then makes another pause.
+	pauses := 0
+	for good, began := 0, time.Now(); good < 3; {
+		if out, ok := p.read(5*tick + tick/2); ok {
 			t.Fatalf("packet %d was sent in a pause: %+v", p.count, out)
 		}
-		pause := time.Since(p.start) - p.at
-		p.play(levels[played%len(levels)])
-		played++
-		out := expect()
-		if out.marker && time.Duration(out.step/tickClock)*tick >= pause {
-			return
+		firstTick := p.least
+		resumed := time.Since(p.start)
+		for range 4 {
+			p.play(levels[played%len(levels)])
+			played++
 		}
-		if time.Since(paused) > giveUp {
-			t.Fatalf("after a pause of %s: %+v, want a marker and a timestamp step of the same time", pause, out)
+		out := expect()
+		pauses++
+		if out.marker && p.passed >= resumed-firstTick {
+			good++
+		} else if time.Since(began) > giveUp {
+			t.Fatalf("after %d pauses only %d are good: %+v, the timestamps passed %s, want a marker and at least %s",
+				pauses, good, out, p.passed, resumed-firstTick)
+		}
+		// The other frames show a burst: read finds timestamps before their time.
+		for range 3 {
+			expect()
 		}
 	}
+	t.Logf("%d pauses for 3 good ones", pauses)
 }
 
 func TestWireInterrupt(t *testing.T) {
@@ -259,7 +293,9 @@ func TestWireInterrupt(t *testing.T) {
 	}
 	p.next()
 	p.tr.Interrupt()
-	most := p.most()
+	// Interrupt takes the lock that the sender holds while it sends, so no packet is
+	// on its way now.
+	most := p.ticks()
 	// The next frame shows where the old audio ends.
 	p.play(levelB)
 	for p.next().level != levelB {
@@ -278,7 +314,8 @@ func TestWireClose(t *testing.T) {
 	if err := p.tr.Close(); err != nil {
 		t.Fatal(err)
 	}
-	most := p.most()
+	// Close does not wait for the sender, so one more packet can be on its way.
+	most := p.ticks() + 1
 	// Longer than the time of a full queue.
 	for end := time.Now().Add(2 * queueLimit * tick); time.Now().Before(end); {
 		if _, ok := p.read(time.Until(end)); ok && p.count > most {
@@ -366,6 +403,7 @@ func TestWireRefusesPackets(t *testing.T) {
 		{name: "after foreign source", raw: datagram(0x80, 0x00, 101, 1160, nil, payload(levelB)), level: levelB},
 		{name: "PCMA", raw: datagram(0x80, 0x08, 102, 1320, nil, payload(levelC))},
 		{name: "after PCMA", raw: datagram(0x80, 0x00, 102, 1320, nil, payload(levelA)), level: levelA},
+		{name: "161 bytes of audio", raw: datagram(0x80, 0x00, 103, 1480, nil, append(payload(levelC), levelC))},
 		{name: "late", raw: datagram(0x80, 0x00, 101, 1160, nil, payload(levelC))},
 		{name: "after late", raw: datagram(0x80, 0x00, 103, 1480, nil, payload(levelB)), level: levelB},
 		{name: "repeated", raw: datagram(0x80, 0x00, 103, 1480, nil, payload(levelC))},

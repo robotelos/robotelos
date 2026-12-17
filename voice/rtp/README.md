@@ -6,8 +6,8 @@ This profile is for isolated labs. The call controller handles participant autho
 
 `wire_test.go` reads and writes the bytes on UDP loopback without Pion, so an error in the packet library cannot hide on both sides. It covers only the RTP data packets of this fixed PCMU profile:
 
-- Outbound: each packet has 172 bytes, version 2, payload type 0, no padding, extension or CSRC, one SSRC, and the next sequence number. The marker is on the first packet and on the first one after a pause. The timestamp counts 160 for each 20 ms tick and goes on during a pause. No packet comes before its tick. Interrupt and Close stop the queued audio.
-- Inbound: a CSRC list, a header extension and padding are taken off, and the packet is played when 160 bytes of audio remain. A packet with another length of audio, from another address or with another payload type is dropped, and so is a late or repeated one. Sequence number and timestamp may wrap.
+- Outbound: each packet has 172 bytes, version 2, payload type 0, no padding, extension or CSRC, one SSRC, and the next sequence number. The marker is on the first packet and on the first one after a pause. The timestamp counts 160 for each 20 ms tick and goes on during a pause, also after several pauses. No packet comes before its tick, also not after a pause. Interrupt and Close stop the queued audio.
+- Inbound: a CSRC list, a header extension and padding are taken off, and the packet is played when 160 bytes of audio remain. A packet with less or more than 160 bytes of audio, from another address or with another payload type is dropped, and so is a late or repeated one. Sequence number and timestamp may wrap.
 
 The test has no upper bound for jitter or delay, because that depends on the machine.
 
