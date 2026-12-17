@@ -20,8 +20,8 @@
 // process could clean up. One exception was agreed: taking the assistant out
 // never waits for the record. An assistant counts as gone only when the settle
 // time of the last command has passed and the provider does not show it then.
-// No process uses this package yet. The Record of this package is in memory and
-// survives nothing; the one on PostgreSQL is in runtime/participation.
+// Only the lab caller of the IMS core (voice/cmd/phone-caller) uses this package so
+// far. The Record of this package is in memory and survives nothing; the one on PostgreSQL is in runtime/participation.
 package participation
 
 import (

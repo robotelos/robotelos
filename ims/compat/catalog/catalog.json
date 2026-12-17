@@ -771,5 +771,11 @@
     {"purpose": "SIP_CC_PR_TR_SE_TI_009", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/3.2"},
     {"purpose": "SIP_QC_PR_V_009", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.4"},
     {"purpose": "SIP_QC_PR_V_010", "reason": "pics", "source": "ts-102-027-2", "pics": "A.77/1.4"}
+  ],
+  "deviations": [
+    {"case": "sip-cc-pr-mp-rq-v-002", "clause": "5.3.3.1.1.1", "issue": "robotelos/robotelos#620", "observation": "483-at-core"},
+    {"case": "sip-cc-pr-mp-rq-v-005", "clause": "5.3.3.1.1.1", "issue": "robotelos/robotelos#620", "observation": "own-route-only-500-at-core"},
+    {"case": "sip-cc-pr-mp-rq-v-006", "clause": "5.3.3.1.1.1", "issue": "robotelos/robotelos#620", "observation": "500-at-core"},
+    {"case": "sip-cc-pr-mp-rs-v-001", "clause": "5.3.3.1.2.1", "issue": "robotelos/robotelos#620", "observation": "forwarded-to-core"}
   ]
 }

@@ -113,3 +113,9 @@ SPDX-License-Identifier = "Apache-2.0"
 path = ["sdk/control-api-ts/src/generated/**", "sdk/control-api-ts/LICENSE"]
 SPDX-FileCopyrightText = "2026 Robotelos contributors"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Test lab build recipe and patch are derived from pinned docker_open5gs (BSD-2-Clause).
+[[annotations]]
+path = ["deploy/ims-lab/Dockerfile", "deploy/ims-lab/kamailio-lab.patch"]
+SPDX-FileCopyrightText = ["2020-2025 Supreeth Herle", "2026 Robotelos contributors"]
+SPDX-License-Identifier = "BSD-2-Clause"

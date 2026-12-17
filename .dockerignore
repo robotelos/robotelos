@@ -9,3 +9,4 @@
 **/playwright-report
 bin
 dist
+deploy/ims-lab/results
