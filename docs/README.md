@@ -208,6 +208,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | Document | Class | Role |
 |---|---|---|
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
+| [carrier-multimedia-communication-strategy.md](architecture/carrier-multimedia-communication-strategy.md) | PROPOSED | Carrier multimedia access, numberless WebRTC, external conferencing and human handover strategy |
 | [ims-assistant-implementation-plan.md](architecture/ims-assistant-implementation-plan.md) | PROPOSED | Native SIP lab, IMS profile, multi-core evidence and operational verification for the personal assistant |
 | [ims-signaling-reuse-study.md](architecture/ims-signaling-reuse-study.md) | PROPOSED | Pinned Go signaling candidates, IMS profile, ownership and interoperability proof |
 | [design-durable-participation.md](architecture/design-durable-participation.md) | TARGET (tables, Go store and the command for a new epoch built, unused) | The assistant's part in a call survives a crash: one owner, intent stored first, two leases, and when a resource counts as gone |
