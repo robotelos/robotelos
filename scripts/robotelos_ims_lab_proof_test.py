@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 import robotelos_ims_lab_proof as proof
+from robotelos_ims_lab_result import LabError
 
 TOKEN = "5f1d9c0a7b3e4d21"
 HOST = "robotelos-ims-as"
@@ -649,6 +650,57 @@ class Capture(unittest.TestCase):
     def test_the_capture_can_be_kept_as_text(self):
         text = proof.datagram_text(proof.read_udp(packet(b"INVITE sip:x SIP/2.0\r\n", more=True), PORT))
         self.assertEqual(text, "172.22.0.20 -> 172.22.0.22 (first fragment)\nINVITE sip:x SIP/2.0\r\n\n")
+
+
+class Observations(unittest.TestCase):
+    """The result file names what went wrong by the code of the error, so each check needs the right one."""
+
+    def test_each_check_gives_its_code(self):
+        here, other = (HOST, PORT), ("robotelos-ims-downstream", 5091)
+        through = traced(invite(vias=(AS_VIA, CORE_VIA)))
+        past = traced(invite())
+        started = datetime(2026, 12, 16, 15)
+        clock = iter(range(100)).__next__
+        datagram = proof.Datagram("core", "server", False, invite(token="other"))
+        for expected, check, *arguments in (
+            ("phone-not-reached", proof.check_callee, "", TOKEN, (HOST,), PORT, True),
+            ("wrong-path", proof.check_callee, past, TOKEN, (HOST,), PORT, True),
+            ("phone-not-reached", proof.check_rings_once, "", TOKEN, *here, 1),
+            ("phone-rang-again", proof.check_rings_once, through + through, TOKEN, *here, 1),
+            ("wrong-path", proof.check_rings_once, past, TOKEN, *here, 1),
+            ("phone-not-reached", proof.check_chain, "", TOKEN, here, other, True),
+            ("next-service-not-reached", proof.check_chain, through, TOKEN, here, other, True),
+            ("wrong-counters", proof.check_passed, {}, {}, "originating"),
+            ("wrong-counters", proof.check_passed, {}, {ORIG: 1}, "originating"),
+            ("wrong-counters", proof.check_not_asked, {}, {("dropped_malformed", "unknown", "unknown"): 1}),
+            ("wrong-counters", proof.check_refused, {}, {REFUSED: 1}, "originating"),
+            ("wrong-counters", proof.risen, {ORIG: 1}, {}),
+            ("proof-missing", proof.check_setup_only, {}, {}, {"originating"}),
+            ("wrong-counters", proof.check_setup_only, {}, {ORIG: 1}, {"originating"}),
+            ("wrong-counters", proof.check_setup_only, {}, {ORIG: 1, TERM: 1, ANSWER: 1}, {"originating"}),
+            ("proof-missing", proof.check_direct, "", TOKEN, "BYE", *here),
+            ("wrong-path", proof.check_direct, traced(request("BYE", vias=(AS_VIA,))), TOKEN, "BYE", *here),
+            ("phone-rings-on", proof.check_stopped_ringing, "", TOKEN),
+            ("proof-missing", proof.describe_server_error, past, "", TOKEN, *here),
+            ("call-not-completed", proof.describe_server_error, through, "", TOKEN, *here),
+            ("proof-missing", proof.describe_restart, proof.Restart(1, 2, {}, {}, started, started), "", "", TOKEN),
+            ("proof-missing", proof.check_still_paused, proof.ProcessState("T", "1"), proof.ProcessState("S", "1")),
+            ("proof-missing", proof.wait_until, lambda: False, "nothing rang", clock, lambda _: None, 3),
+            ("proof-missing", proof.settled, lambda: {}, clock, lambda _: None, 50, 3),
+            ("server-not-asked", proof.check_captured, [], TOKEN, "core", "server"),
+            ("server-not-asked", proof.check_captured, [datagram], TOKEN, "core", "server"),
+            ("phone-not-ready", proof.check_port_free, {"1"}, "the port"),
+            ("phone-not-ready", proof.wait_for_listener, set, set, lambda: 1, "the port", clock, lambda _: None),
+        ):
+            with self.subTest(expected, check=check.__name__), self.assertRaises(LabError) as caught:
+                check(*arguments)
+            self.assertEqual(caught.exception.observation.value, expected)
+
+    def test_a_call_that_failed_says_whether_it_reached_the_phone(self):
+        for expected, trace in (("phone-not-reached", ""), ("call-not-completed", traced(invite()))):
+            with self.subTest(expected):
+                error = proof.failed_call("as-stopped", TOKEN, "", trace, "SIPp failed")
+                self.assertEqual(error.observation.value, expected)
 
 
 class Evidence(unittest.TestCase):

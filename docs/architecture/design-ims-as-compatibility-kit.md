@@ -128,7 +128,8 @@ The first three are built and tested before Gate B. The others stay visible and 
 | `ai-assistant-participation` | join, speak, leave; approved work goes on after the call (FR-112 to FR-116) | robotelos/robotelos#622, robotelos/robotelos#537 |
 | `ai-security-and-consent` | who may add the assistant, consent, shared and private audience (QR-032) | robotelos/robotelos#622 |
 | `ai-failure-isolation` | a fault of the assistant does not end the human call (QR-030, QR-034) | robotelos/robotelos#622, robotelos/robotelos#606 |
-| `ims-interoperability` | real filter rules, ISC and audio path on a qualified core (QR-033) | robotelos/robotelos#539, robotelos/robotelos#540, robotelos/robotelos#603, robotelos/robotelos#610 |
+| `ims-ordinary-calls` | ordinary calls over a real core with our AS on the way, and also when it fails. Only in the environment `ims-lab`. The [test design](design-ims-test-and-load.md#43-cases-of-ims-ordinary-calls) has the cases | robotelos/robotelos#587 |
+| `ims-interoperability` | builds on `ims-ordinary-calls`: real filter rules, ISC and audio path on a qualified core (QR-033) | robotelos/robotelos#539, robotelos/robotelos#540, robotelos/robotelos#603, robotelos/robotelos#610 |
 
 Optional, and graded only if declared: separate audio streams per speaker, selective injection (only one person hears the assistant), IMS conference, B2BUA, SIPREC, LiveKit and WebRTC.
 
@@ -148,22 +149,24 @@ The catalog is data in the repository with its own version number. Each case has
 - when it applies, and the reason if it does not;
 - what is asserted, and who observes it.
 
+The version number rises when an existing case changes its meaning or goes away. A new case or a new profile alone keeps the number: no older result says less because of it, and in an older file the new cases are missing, so it cannot pass a profile that requires them.
+
 ### Verdicts
 
 | Outcome of a case | Meaning | In a gate |
 | --- | --- | --- |
 | pass | observed as required | counts |
 | fail | observed differently | never passes. Only exception: exactly a listed deviation in a restricted verdict (section 4) |
-| open | ran, but the result cannot be explained yet | never passes |
+| open | ran, but the result cannot be explained yet, or there is no rule for it yet | never passes and never fails: the verdict is incomplete |
 | missing | no evidence | never passes if mandatory |
 | blocked | could not run, with the reason | never passes if mandatory |
 | not applicable | the catalog says why | left out |
 
-Apart from that exception, a failed or open case counts against the verdict even if it is only recommended. Two different results for one case count as failed. The test cannot declare a case as not applicable. Only the catalog can. A case whose source nobody has read yet (`unverified`) keeps the profile from passing.
+Apart from that exception, a failed or open case counts against the verdict even if it is only recommended: a failed one makes it `failed`, an open one `incomplete`. If both occur, it is `failed`. Two different results for one case count as failed if one of them is a failure. Otherwise the worse one stays. An incomplete verdict lists its reasons in `incomplete_because`: `open`, `blocked`, `missing` and `unverified`. The test cannot declare a case as not applicable. Only the catalog can. A case whose source nobody has read yet (`unverified`) keeps the profile from passing.
 
 ### Evidence (robotelos/robotelos#545, robotelos/robotelos#546, robotelos/robotelos#587)
 
-The evidence of the lab still uses version 1. Version 2 (robotelos/robotelos#630) is a type of its own with the case IDs and their outcome, the versions of the catalog and of the fixtures and drivers, the environment, the commit and the digests of the tested programs. The digest checks of pull request 487 are reused. Version 1 files stay readable, but cannot earn a verdict for a profile of this kit. Evidence never contains SIP text, audio or secrets.
+The SIP lab still writes version 1, and the IMS lab writes version 2. Version 2 (robotelos/robotelos#630) is a type of its own with the case IDs and their outcome, the versions of the catalog and of the fixtures and drivers, the environment, the commit and the digests of the tested programs. The digest checks of pull request 487 are reused. A run in the IMS lab also names the core, its full commit and the digest of the lab sources (`ims_run`). Version 1 files stay readable, but cannot earn a verdict for a profile of this kit. Evidence never contains SIP text, audio or secrets.
 
 ## 6. Where the tests run
 

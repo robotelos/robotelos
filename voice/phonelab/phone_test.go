@@ -36,6 +36,7 @@ type behavior struct {
 	inviteStatus string // the final answer to the INVITE; empty: none
 	lateAnswer   bool   // answers the INVITE only after a CANCEL
 	byeLost      int    // so many BYE get no answer
+	events       string // the payload type of telephone-event in the answer; empty: none
 }
 
 // The route set and the Contact of an answer that the lab core gave on 2026-12-17.
@@ -125,7 +126,15 @@ func (p *sipPeer) answer(m message, status string) {
 	body := ""
 	if m.method == "INVITE" && strings.HasPrefix(status, "200") {
 		port := p.media.LocalAddr().(*net.UDPAddr).Port
-		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\na=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port)
+		p.mu.Lock()
+		events := p.behavior.events
+		p.mu.Unlock()
+		formats, eventLines := "0", ""
+		if events != "" {
+			formats += " " + events
+			eventLines = fmt.Sprintf("a=rtpmap:%s telephone-event/8000\r\na=fmtp:%s 0-16\r\n", events, events)
+		}
+		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\na=rtpmap:0 PCMU/8000\r\n%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, eventLines)
 		for _, route := range recorded {
 			fmt.Fprintf(&b, "Record-Route: %s\r\n", route)
 		}
@@ -212,7 +221,7 @@ func TestAPhoneCallsThroughTheProxyAndKeepsTheRouteOfTheAnswer(t *testing.T) {
 		invite.get("P-Preferred-Identity") != "<sip:alice@ims.example>" || !strings.HasPrefix(invite.get("Contact"), "<sip:lab@127.0.0.1:") {
 		t.Errorf("INVITE %s %v", invite.uri, invite.headers)
 	}
-	if !strings.Contains(invite.body, "RTP/AVP 0\r\n") || invite.get("Content-Length") != strconv.Itoa(len(invite.body)) {
+	if !strings.Contains(invite.body, "RTP/AVP 0 101\r\n") || !strings.Contains(invite.body, "a=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\n") || invite.get("Content-Length") != strconv.Itoa(len(invite.body)) {
 		t.Errorf("offer %q, Content-Length %s", invite.body, invite.get("Content-Length"))
 	}
 	checkDialog := func(m message, cseq string) {

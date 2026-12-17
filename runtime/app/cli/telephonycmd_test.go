@@ -38,6 +38,9 @@ func TestRobotelosTelephonyGradesAProfileWithItsOwnExitCodes(t *testing.T) {
 		{"failed case", func() {
 			evidence.Cases["isc-no-fork"] = telephony.Result{Outcome: telephony.Fail, Observation: "sent-twice"}
 		}, 1, `"fail":["isc-no-fork"]`},
+		{"open case", func() {
+			evidence.Cases["isc-no-fork"] = telephony.Result{Outcome: telephony.Open, Reason: "no rule yet"}
+		}, 3, `"incomplete_because":["open"]`},
 		{"unknown case", func() { evidence.Cases["isc-none"] = telephony.Result{Outcome: telephony.Pass} }, 2, `unknown case "isc-none"`},
 	} {
 		tc.change()
