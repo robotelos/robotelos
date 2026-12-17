@@ -456,7 +456,8 @@ VERIFIED (`platform.proto:145-189, 727-854`, `resources.go:565-580, 944-1046`).
 | Environments and their promotion policy | `robotelos get environments`, kind `Environment` |
 | Who changed what; what the fleets reported | `robotelos get audit [AGENT]`, `robotelos get fleet-events [AGENT]`, `robotelos get fleets` |
 | Ask before trying | `robotelos can-i [PERMISSION]` |
-| Rename, copy, delete an agent | `robotelos agent update|duplicate|delete <account-id> <agent> ...` |
+| Rename, copy an agent | `robotelos agent update|duplicate <account-id> <agent> ...` |
+| Delete an agent | `robotelos delete agent NAME [--yes]` |
 
 Output formats are `text` and `json` (`-o`). TARGET (section 5.5): `-o yaml` that re-applies (a no-op as section 5.5 defines it), `diff`, `delete KIND NAME` and `init KIND`. The decisions about rollouts and promotions are in ADR 0018; shared runtime pools in ADR 0014; fleet sync in ADR 0015.
 

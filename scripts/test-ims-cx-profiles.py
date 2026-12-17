@@ -3,9 +3,8 @@
 
 """Provision synthetic iFCs and read them back over Cx in the pinned PyHSS lab."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from enum import IntEnum
-import errno
 import json
 import os
 import re
@@ -236,13 +235,16 @@ def run_isc_call(lab_ip, domain, caller, callee):
     for trace in CALL_TRACES:
         trace.unlink(missing_ok=True)
     uac_errors, uac_messages, uas_errors, uas_messages = map(str, CALL_TRACES)
+    where = f"{lab_ip}:{callee_port}"
+    proof.check_port_free(tcp_listeners(lab_ip, callee_port), where)
     # The pinned P-CSCF retries large SIP requests over TCP after adding its Via and routes.
     with subprocess.Popen(common + [
         "-p", str(callee_port), "-t", "t1", "-sf", "/tmp/robotelos-isc-uas.xml",
         "-error_file", uas_errors, "-message_file", uas_messages,
     ]) as uas:
         try:
-            wait_for_tcp_listener(lab_ip, callee_port, uas)
+            proof.wait_for_listener(lambda: tcp_listeners(lab_ip, callee_port), lambda: own_sockets(uas), uas.poll,
+                                    where, time.monotonic, time.sleep)
             subprocess.run(common + [
                 target, "-p", str(caller_port), "-sf", "/tmp/robotelos-isc-uac.xml",
                 "-error_file", uac_errors, "-message_file", uac_messages,
@@ -402,18 +404,20 @@ def verify_isc_calls(domain, registered, lab_ip, scscf_ip, log):
         print("DefaultHandling verified: the Application Server answered 500, and the callee was reached", flush=True)
 
 
-def wait_for_tcp_listener(host, port, process):
-    deadline = time.monotonic() + 5
-    while process.poll() is None and time.monotonic() < deadline:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            try:
-                probe.bind((host, port))
-            except OSError as error:
-                if error.errno == errno.EADDRINUSE:
-                    return
-                raise
-        time.sleep(0.05)
-    raise RuntimeError("SIPp callee did not open its TCP listener")
+def tcp_listeners(host, port):
+    return proof.listener_inodes(Path("/proc/net/tcp").read_text(encoding="ascii"),
+                                 Path("/proc/net/tcp6").read_text(encoding="ascii"), host, port)
+
+
+def own_sockets(process):
+    links = []
+    try:
+        for descriptor in Path(f"/proc/{process.pid}/fd").iterdir():
+            with suppress(FileNotFoundError):  # closed meanwhile
+                links.append(os.readlink(descriptor))
+    except FileNotFoundError:  # the process has ended
+        pass
+    return proof.socket_inodes(links)
 
 
 class QuietLog:

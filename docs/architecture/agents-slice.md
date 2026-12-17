@@ -81,7 +81,7 @@ and the draft, version and release paths as before. Rules are declared on the me
 
 MCP tools (`AuthoringToolForMethod`, parity-tested): `list_agents`, `get_agent`, `get_agent_draft`, `create_agent`, `update_agent_draft`, `create_agent_release`, `list_agent_releases`, `get_agent_release`, `update_agent`, `duplicate_agent`, `delete_agent`.
 No tool takes a credential (an agent has none; its servers' credentials are set through the binding's intake). CLI: `robotelos apply -f agent.yaml` (create or update the draft and the record) and `robotelos get agent|agents|draft|versions|version` stay the kubectl style ways in; the three
-new RPCs have commands of their own, `robotelos agent update|duplicate|delete`. The agent file names its servers: `spec.servers: [{server: <name or id>, version: <id, optional>, tools: [names]}]`; the CLI resolves a name to an id. The old `spec.tools` list of tool versions is refused.
+new RPCs have commands of their own, `robotelos agent update|duplicate`; an agent is deleted with `robotelos delete agent NAME`. The agent file names its servers: `spec.servers: [{server: <name or id>, version: <id, optional>, tools: [names]}]`; the CLI resolves a name to an id. The old `spec.tools` list of tool versions is refused.
 The parity map of the CLI (`platformCommandForMethod`) maps `CreateAgent`/`UpdateAgentDraft` to `apply Agent`, `GetAgent` to `get agent`, `ListAgents` to `get agents`, … : one kind may serve several RPCs, and the test accepts a way that is a kind `apply` writes or `get` reads, like the test of the lifecycle services.
 TARGET (2026-11-26, not built): more resources get `apply` kinds; see [authoring contract, section 5.5](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md).
 
@@ -129,5 +129,5 @@ each with a unit test of the request it sends; the mapping to what the pages hol
   version the draft pins and takes the current one for a new server. A pinned tool that the current catalog no longer has stays selected.
 - **Versions and compare.** A version has a number, a status and the digest of its release; its content is the release artifact, which is what Evaluate > Compare reads (settings, the
   content of the prompt, the skills and the tools with their servers). The artifact names a skill by its version id only.
-- **Delete** reads the agent and names its version, as `robotelos agent delete` does; **duplicate** and the personal copy open the copy, which has a draft and no version.
+- **Delete** reads the agent and names its version, as `robotelos delete agent` does; **duplicate** and the personal copy open the copy, which has a draft and no version.
 

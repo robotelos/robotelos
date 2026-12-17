@@ -16,7 +16,7 @@ import (
 )
 
 // The commands of an agent beyond `apply Agent` (its draft), `apply AgentRelease` and `get`: its record (name, description,
-// category), a copy, and removal. They go through the same Control API as the pages and the MCP tools.
+// category) and a copy; `robotelos delete agent NAME` removes one. They go through the same Control API as the pages and the MCP tools.
 
 func agentDetail(w io.Writer, a *controlplanev1.Agent) error {
 	_, err := fmt.Fprintf(w, "%s  %s  scope: %s  visibility: %s  category: %s  version: %d  current release: %s\n",
@@ -112,50 +112,6 @@ func buildAgentDuplicate(cmd *cobra.Command) argumentBuilder[platformInvocation]
 				return err
 			}
 			return emit(stdout, format, copied, func(w io.Writer) error { return agentDetail(w, copied.GetAgent()) })
-		}, nil
-	}
-}
-
-func buildAgentDelete(cmd *cobra.Command) argumentBuilder[platformInvocation] {
-	var yes bool
-	var lock lockFlags
-	output := commandOutput(cmd, "agent delete <account-id> <agent> --yes [--expected-version N | --force]", 2)
-	{
-		f := cmd.Flags()
-		f.BoolVar(&yes, "yes", false, "confirm that the agent with its draft and releases is deleted for good")
-		lock.register(f)
-	}
-	return func(positional []string) (platformInvocation, error) {
-		if _, err := output(); err != nil {
-			return nil, err
-		}
-		if !yes {
-			return nil, errors.New("deleting an agent cannot be undone; repeat the command with --yes")
-		}
-		if err := lock.validate(); err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context, c platformClients, stdout io.Writer) error {
-			id, err := agentOf(ctx, c, positional[0], positional[1])
-			if err != nil {
-				return err
-			}
-			req := &controlplanev1.DeleteAgentRequest{AccountId: positional[0], AgentId: id, Force: lock.force}
-			if v := lock.named(); v != nil {
-				req.ExpectedVersion = v
-			} else if !lock.force {
-				stored, err := c.Agents.GetAgent(ctx, &controlplanev1.GetAgentRequest{AccountId: positional[0], AgentId: id})
-				if err != nil {
-					return err
-				}
-				version := stored.GetVersion()
-				req.ExpectedVersion = &version
-			}
-			if _, err := c.Agents.DeleteAgent(ctx, req); err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(stdout, "deleted agent %s\n", positional[1])
-			return err
 		}, nil
 	}
 }

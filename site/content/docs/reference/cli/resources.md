@@ -13,7 +13,7 @@ Desired state has one way in (`apply`) and one way out (`get`). All commands acc
 |---|---|
 | `robotelos apply -f FILE` | Creates or updates every resource in the file (several may be separated by `---`). Applying the same file twice changes nothing. |
 | `robotelos get KIND [NAME]` | Reads one resource or a list. For agents, prompts, models, skills and MCP servers, `-o yaml` writes a file that `apply -f` reads back unchanged, and `-o name` prints one `kind/name` per line. |
-| `robotelos delete KIND NAME [--yes] [--ignore-not-found] [--scope S]` | Deletes a prompt, model, skill or MCP server by its exact name. See [Deleting a resource](#deleting-a-resource). |
+| `robotelos delete KIND NAME [--yes] [--ignore-not-found] [--scope S]` | Deletes a prompt, model, skill, MCP server or agent by its exact name. See [Deleting a resource](#deleting-a-resource). |
 | `robotelos approve promotion ID [--comment T]`, `reject promotion ID [--comment T]` | Records a decision on a promotion. |
 | `robotelos cancel promotion ID` | Withdraws a promotion. |
 | `robotelos advance rollout AGENT/ENV [--generation N]` | Takes a canary's next step now, whether or not its pause has run, or makes the candidate the stable version when it is on its last step. See [Release a version gradually](/docs/operate/release-gradually/). |
@@ -62,13 +62,13 @@ Each kind has one name, singular for one thing and plural for a list. The compil
 
 ## Deleting a resource
 
-`robotelos delete KIND NAME` deletes a prompt, a model, a skill or an MCP server (`KIND` is `prompt`, `model`, `skill` or `mcp-server`). It finds the resource by its exact name. It reads the stored version first and sends it with the request, so a resource that changed in between is refused and nothing is deleted.
+`robotelos delete KIND NAME` deletes a prompt, a model, a skill, an MCP server or an agent (`KIND` is `prompt`, `model`, `skill`, `mcp-server` or `agent`). It finds the resource by its exact name; a name shaped like an id is still a name. An agent goes with its draft and its releases, and `delete agent` takes no `--scope`, since agent names are unique in an account. It reads the stored version first and sends it with the request, so a resource that changed in between is refused and nothing is deleted.
 
 A deletion cannot be undone. Without `--yes` the command asks `delete KIND/NAME? This cannot be undone. [y/N]` on standard error and reads the answer from standard input, from a terminal or from a pipe. Only `y` or `yes` deletes. Any other answer deletes nothing. An empty answer or the end of the input also deletes nothing, and the command fails, so a script with a closed input does not look successful. `--yes` skips the question. Add `--ignore-not-found` to make a name that does not exist exit 0 with nothing deleted.
 
-A prompt, model, skill or MCP server that is still in use is refused by the server, and the command shows the reason. Archive a model or an MCP server instead if you only want it out of use.
+A prompt, model, skill or MCP server that is still in use is refused by the server, and the command shows the reason. An agent is refused while a rollout, a deployment or a promotion of it, or a sub-agent link of another agent, still uses one of its releases; remove that first. Archive a model or an MCP server instead if you only want it out of use.
 
-The old `prompt create`, `update` and `delete`, `model create`, `update` and `delete`, `skill create`, `update` and `delete`, and `mcp-server create` and `delete` commands were removed and answer "unknown command" with a pointer to `apply -f` or `delete`. `mcp-server update` and `mcp-server binding …` stay, because `apply` never changes how an existing connection is reached.
+The old `prompt create`, `update` and `delete`, `model create`, `update` and `delete`, `skill create`, `update` and `delete`, `mcp-server create` and `delete`, and `agent delete` commands were removed and answer "unknown command" with a pointer to `apply -f` or `delete`. `mcp-server update` and `mcp-server binding …` stay, because `apply` never changes how an existing connection is reached.
 
 The old `deploy`, `promote`, `deployment …`, `eval record`, `env …`, `agent …` and `promotion …` commands were removed: each did something an `apply` or `get` now does. The REST and gRPC API are unchanged.
 

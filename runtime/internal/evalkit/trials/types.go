@@ -220,6 +220,8 @@ type Trajectory struct {
 	DurationMS int64            `json:"duration_ms"`
 	// Persona is the persona the run was played with; nil when none.
 	Persona *e2e.PersonaRef `json:"persona,omitempty"`
+	// CallNotRun says that the call part of the spec was left out, over text.
+	CallNotRun bool `json:"call_not_run,omitempty"`
 }
 
 // Scores is scores.json: what was made of it.
@@ -244,7 +246,7 @@ func (r *Refusal) Error() string { return r.Msg }
 func refuse(msg string, a ...any) error { return &Refusal{Msg: fmt.Sprintf(msg, a...)} }
 
 func splitRun(r e2e.RunResult) (Trajectory, Scores) {
-	return Trajectory{Transcript: r.Transcript, Voice: r.Voice, ReplyMS: r.ReplyMS, DurationMS: r.DurationMS, Persona: r.Persona},
+	return Trajectory{Transcript: r.Transcript, Voice: r.Voice, ReplyMS: r.ReplyMS, DurationMS: r.DurationMS, Persona: r.Persona, CallNotRun: r.CallNotRun},
 		Scores{Verdict: r.Verdict, Pass: r.Pass, Error: r.Error, Findings: r.Findings, Skipped: r.Skipped, NotApplicable: r.NotApplicable, Attribution: r.Attribution, Judge: r.Judge}
 }
 
@@ -252,6 +254,6 @@ func joinRun(t Trajectory, s Scores) e2e.RunResult {
 	return e2e.RunResult{
 		Verdict: s.Verdict, Pass: s.Pass, Error: s.Error, Findings: s.Findings, Skipped: s.Skipped, NotApplicable: s.NotApplicable,
 		Transcript: t.Transcript, Voice: t.Voice, Attribution: s.Attribution, DurationMS: t.DurationMS, ReplyMS: t.ReplyMS, Persona: t.Persona,
-		Judge: s.Judge,
+		Judge: s.Judge, CallNotRun: t.CallNotRun,
 	}
 }

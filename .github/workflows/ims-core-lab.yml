@@ -6,6 +6,7 @@ name: IMS core lab
 on:
   pull_request:
     paths:
+      - 'deploy/ims-lab/**'
       - 'ims/**'
       - 'cmd/robotelos-ims-as/**'
       - 'internal/version/**'

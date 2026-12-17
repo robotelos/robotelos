@@ -3,11 +3,12 @@
 
 """What the IMS lab accepts as proof that a call passed the Application Server, or did not.
 
-It needs neither Docker nor PyHSS, so its tests run anywhere. The lab copies it into the PyHSS container next to its
-services. The long name keeps it apart from the modules of PyHSS.
+It needs neither Docker nor PyHSS, so its tests run anywhere. The lab mounts it into the PyHSS container. The long
+name keeps it apart from the modules of PyHSS.
 """
 
 import re
+import socket
 import struct
 from typing import NamedTuple
 
@@ -175,3 +176,50 @@ def check_captured(datagrams, token, source):
     if any(d.cut and not any(name in ("call-id", "i") for name, _ in headers(d.text)) for d in invites):
         raise RuntimeError("the first fragment of a captured INVITE does not hold its Call-ID")
     raise RuntimeError("the capture holds only an INVITE of another call")
+
+
+def listener_inodes(table, table6, host, port):
+    """Returns the inodes of the sockets that listen where a bind to host and port would meet them.
+
+    table and table6 are /proc/net/tcp and /proc/net/tcp6. Their addresses are 32-bit words in the order of the machine.
+    """
+    wanted = {socket.inet_aton(host), bytes(4), bytes(16), bytes(10) + b"\xff\xff" + socket.inet_aton(host)}
+    inodes = set()
+    for line in (*table.splitlines(), *table6.splitlines()):
+        fields = line.split()
+        if len(fields) < 10 or fields[3] != "0A":  # TCP_LISTEN
+            continue
+        address, local_port = fields[1].split(":")
+        words = (int(address[at:at + 8], 16) for at in range(0, len(address), 8))
+        if int(local_port, 16) == port and b"".join(struct.pack("=I", word) for word in words) in wanted:
+            inodes.add(fields[9])
+    return inodes
+
+
+def socket_inodes(links):
+    """Returns the inodes of the sockets among the targets of /proc/<pid>/fd."""
+    return {match[1] for link in links if (match := re.fullmatch(r"socket:\[([0-9]+)\]", link))}
+
+
+def check_port_free(listening, where):
+    if listening:
+        raise RuntimeError(f"{where} is needed for the callee, but another process listens there")
+
+
+def wait_for_listener(listening, own, status, where, clock, sleep, limit=5.0):
+    """Returns when the callee itself listens. It only looks: it neither binds the port nor connects to it.
+
+    listening returns the inodes of the listeners, own those of the callee's sockets, and status its exit status or None.
+    """
+    start = clock()
+    while True:
+        found = listening()
+        if found & own():
+            return
+        if (ended := status()) is not None:
+            raise RuntimeError(f"the callee (SIPp) ended with status {ended} before it listened on {where}")
+        if found:
+            raise RuntimeError(f"another process listens on {where}, not the callee")
+        if clock() - start >= limit:
+            raise RuntimeError(f"the callee (SIPp) did not listen on {where} within {limit:.0f} s")
+        sleep(0.05)

@@ -1,0 +1,146 @@
+# SPDX-FileCopyrightText: 2020-2025 Supreeth Herle
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: BSD-2-Clause
+
+# BSD 2-Clause License
+
+# Copyright (c) 2020-2025, Supreeth Herle
+# All rights reserved.
+
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+
+# 1. Redistributions of source code must retain the above copyright notice, this
+#    list of conditions and the following disclaimer.
+
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Derived from docker_open5gs at da68435950ae1a761e5d812aace5b6281b855da2.
+# BuildKit named context 'upstream' is pinned in compose.yaml. Runtime never fetches or patches source.
+
+FROM ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS dns
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install updates and dependencies
+RUN apt-get update && \
+	apt-get -y install tcpdump ntp ntpdate iproute2 net-tools \
+					iputils-ping bind9 dnsutils
+
+COPY --from=upstream /dns/ /mnt/dns/
+CMD ["/mnt/dns/dns_init.sh"]
+
+FROM ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS mysql
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install updates and dependencies
+RUN apt-get update && \
+    apt-get -y install mysql-server ca-certificates
+
+COPY --from=upstream /mysql/mysql_init.sh /mysql_init.sh
+RUN chmod 755 /mysql_init.sh
+
+RUN /etc/init.d/mysql stop
+
+CMD ["/mysql_init.sh"]
+
+FROM ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS kamailio
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install updates and dependencies
+RUN apt-get update && \
+	apt-get -y install mysql-server tcpdump screen tmux ntp ntpdate git-core dkms \
+					gcc flex bison libmysqlclient-dev make libssl-dev libcurl4-openssl-dev \
+					libxml2-dev libpcre2-dev bash-completion g++ autoconf libmnl-dev \
+					libsctp-dev libradcli-dev libradcli4 libjson-c-dev pkg-config iproute2 net-tools \
+					iputils-ping libgcrypt20-dev libjansson-dev libevent-dev libnghttp2-dev uuid-dev
+
+# Fetch Kamailio code
+RUN mkdir -p /usr/local/src/ && cd /usr/local/src/ && \
+	git clone https://github.com/kamailio/kamailio && \
+	cd kamailio && git checkout 9874599e41fa69cc3807676a7995a135a350a9ba
+
+# Build and Install Kamailio
+RUN cd /usr/local/src/kamailio && make cfg
+COPY --from=upstream /ims_base/modules.lst /usr/local/src/kamailio/src/modules.lst
+RUN cd /usr/local/src/kamailio && \
+	make -j`nproc` Q=0 all | tee make_all.txt && \
+	make install | tee make_install.txt && \
+	ldconfig
+
+COPY --from=upstream /ims_base/kamailio_init.sh /
+COPY --from=upstream /icscf/ /mnt/icscf/
+COPY --from=upstream /scscf/ /mnt/scscf/
+COPY --from=upstream /pcscf/ /mnt/pcscf/
+RUN apt-get update && apt-get install -y --no-install-recommends patch \
+    && rm -rf /var/lib/apt/lists/*
+COPY kamailio-lab.patch /tmp/kamailio-lab.patch
+RUN patch --batch --forward --fuzz=0 -d /mnt -p1 < /tmp/kamailio-lab.patch \
+    && rm /tmp/kamailio-lab.patch
+COPY --chmod=755 check-cscf.sh /usr/local/bin/check-cscf
+CMD ["/kamailio_init.sh"]
+
+FROM ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS pyhss
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install updates and dependencies
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        python3-pip \
+        python3-dev \
+        python3-setuptools \
+        python3-wheel \
+        git \
+        pkg-config \
+        libsystemd-dev \
+        libmysqlclient-dev \
+        libsctp-dev \
+        gcc \
+        mysql-server \
+        lsb-release \
+        curl \
+        gpg
+
+
+# packages.redis.io refuses its key file since 2026-12-16. PyHSS needs BLMPOP, so Redis 7: Ubuntu 22.04 has 6. The program
+# comes from the official image of Redis 7.2, the last version with the BSD license.
+COPY --from=redis@sha256:8ee762cfc4d740ebe5f1371b108487a129cf5fd68b40156d183fc17f0ae512dc /usr/local/bin/redis-server /usr/local/bin/redis-cli /usr/local/bin/
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends libssl3 && redis-server --version
+
+# Get pyhss code and install
+RUN git clone https://github.com/nickvsnetworking/pyhss && \
+    cd pyhss && git checkout --detach 71a91f6d9e6b910a74750e266edb7642ca8f9971 && test "$(git rev-parse HEAD)" = "71a91f6d9e6b910a74750e266edb7642ca8f9971"
+RUN cd pyhss && pip3 install -r requirements.txt
+
+RUN mkdir -p /pyhss/log/
+
+WORKDIR /pyhss
+
+COPY --from=upstream /pyhss/ /mnt/pyhss/
+COPY --from=upstream /scscf/CxDataType_Rel7.xsd /opt/ims-lab/CxDataType_Rel7.xsd
+RUN apt-get update && apt-get install -y --no-install-recommends python3-lxml \
+    && rm -rf /var/lib/apt/lists/*
+# Pinned upstream static Linux x86-64 SIPp binary; same as the previous runner.
+RUN test "$(uname -m)" = x86_64 \
+    && curl --fail --silent --show-error --location --retry 3 https://github.com/SIPp/sipp/releases/download/v3.8.0/sipp -o /tmp/robotelos-sipp \
+    && printf '%s  %s\n' e4093db1f461b36404e0355a2d72618fd7423419d1fe7e8d5299f0a728629a1d /tmp/robotelos-sipp | sha256sum --check \
+    && chmod 755 /tmp/robotelos-sipp
+COPY --chmod=755 run-tests.sh /usr/local/bin/ims-lab-test
+CMD ["/mnt/pyhss/pyhss_init.sh"]

@@ -26,11 +26,15 @@ import (
 //	POST   /v1/calls           {conversation_id, robotelos_token, robotelos_url, robotelos_transport, language} -> 201 {id}
 //	POST   /v1/calls/{id}/say  {text or noise_ms, language, listen_ms, talk_over_ms}                   -> 200 {speech_ms, first_audio_ms, agent_audio_ms, quiet_after_onset_ms}
 //	POST   /v1/calls/{id}/mark {after_ms}                                                              -> 200 {at_ms}
+//	POST   /v1/calls/{id}/dismiss                                                                      -> 204
 //	GET    /v1/calls/{id}/timeline?settle_ms=N                                                         -> 200 {settled, agent, sounds, markers}
 //	GET    /v1/calls/{id}/recording                                                                    -> 200 {tracks, truncated, duration_ms, agent, error}
 //	GET    /v1/calls/{id}/recording/{name}                                                             -> 200 person.wav, agent.wav, mix.wav or timeline.json
 //	DELETE /v1/calls/{id}                                                                              -> 204
 //	GET    /healthz
+//
+// A start request with "call" is a call of two people (see SharedCall). It is answered when the assistant has joined them. dismiss sends
+// the assistant away and is answered when the last lines of the people have been said; it is a 409 for any other call and the second time.
 //
 // say takes exactly one of text and noise_ms (1 to 10000), a noise without words of that length (see Noise). timeline waits until
 // settle_ms (0 to 15000, default 0) have passed since the last agent audio and own sound (see Call.Timeline).
@@ -66,7 +70,11 @@ func (c *Caller) Handler(token string) http.Handler {
 				writeJSON(w, http.StatusForbidden, errorJSON(err))
 				return
 			}
-			writeJSON(w, http.StatusBadGateway, errorJSON(err))
+			status := http.StatusBadGateway
+			if errors.Is(err, ErrInvalidCall) {
+				status = http.StatusBadRequest
+			}
+			writeJSON(w, status, errorJSON(err))
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]string{"id": call.ID})
@@ -119,6 +127,7 @@ func (c *Caller) Handler(token string) http.Handler {
 		}
 	})
 	mux.HandleFunc("POST /v1/calls/{id}/mark", c.handleMark)
+	mux.HandleFunc("POST /v1/calls/{id}/dismiss", c.handleDismiss)
 	mux.HandleFunc("GET /v1/calls/{id}/timeline", c.handleTimeline)
 	mux.HandleFunc("GET /v1/calls/{id}/recording", c.handleRecording)
 	mux.HandleFunc("GET /v1/calls/{id}/recording/{name}", c.handleRecordingFile)

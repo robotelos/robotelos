@@ -15,6 +15,13 @@
 // resource ID for each new activation, and every provider call uses it. The
 // caller-chosen activation ID only identifies the intent and its receipt, so a
 // caller cannot point creation or cleanup at a provider resource it does not own.
+//
+// The session writes each step to a [Record] before it acts, so that another
+// process could clean up. One exception was agreed: taking the assistant out
+// never waits for the record. An assistant counts as gone only when the settle
+// time of the last command has passed and the provider does not show it then.
+// No process uses this package yet. The Record of this package is in memory and
+// survives nothing; the one on PostgreSQL is in runtime/participation.
 package participation
 
 import (
@@ -22,9 +29,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
+	"regexp"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 var (
@@ -57,8 +67,10 @@ type Scope struct {
 // Request is the immutable intent. ConsentRevision is the version that the
 // caller saw when requesting activation.
 type Request struct {
-	ID              string
-	Scope           Scope
+	ID    string
+	Scope Scope
+	// Grant names the grant that permits the request: 1 to 255 characters that say nothing here. It is in no error and no log.
+	Grant           string
 	ConsentRevision uint64
 }
 
@@ -71,17 +83,27 @@ const (
 	Ended    State = "ended"
 )
 
+// requestLimit bounds one request to the record or to the provider.
+const requestLimit = 5 * time.Second
+
+// installationID has no dash, so that the names of one installation never begin like those of another.
+var installationID = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
+
 // Session serializes in-process admission for one call. It starts with consent
 // denied. Terminal receipts remain available for the lifetime of the call.
 type Session struct {
 	ctx         context.Context
 	scope       Scope
+	record      Record
+	prefix      string // of each resource name
 	lease       time.Duration
 	maxReceipts int
 	// log records provider resource IDs whose state needs follow-up. The
 	// controller slice will inject its logger; until then New uses slog.Default.
 	log *slog.Logger
 
+	// mu is taken for each audio frame. Nothing waits while it is held, and of the
+	// record only AudioAllowed is asked.
 	mu                             sync.Mutex
 	ownerConsented, otherConsented bool
 	revision                       uint64
@@ -89,15 +111,22 @@ type Session struct {
 	receipts                       map[string]*Activation
 }
 
-// New binds a synthetic or provisioned scope at call establishment. maxReceipts
-// bounds process memory with an explicit refusal when the budget is exhausted.
-func New(ctx context.Context, scope Scope, lease time.Duration, maxReceipts int) (*Session, error) {
-	if ctx == nil || scope.Call == "" || scope.Agent == "" || scope.Audience == "" ||
+// New binds a synthetic or provisioned scope at call establishment. The record
+// is the one of this call. installation is part of the name of each provider
+// resource: 1 to 32 characters a-z and 0-9. maxReceipts bounds process memory
+// with an explicit refusal when the budget is exhausted.
+func New(ctx context.Context, scope Scope, record Record, installation string, lease time.Duration, maxReceipts int) (*Session, error) {
+	prefix, err := ResourcePrefix(installation)
+	if err != nil || ctx == nil || record == nil ||
+		scope.Call == "" || scope.Agent == "" || scope.Audience == "" ||
 		!validSubject(scope.Owner) || !validSubject(scope.Other) ||
 		scope.Owner == scope.Other || lease <= 0 || maxReceipts <= 0 {
 		return nil, ErrDenied
 	}
-	return &Session{ctx: ctx, scope: scope, lease: lease, maxReceipts: maxReceipts, log: slog.Default(), receipts: make(map[string]*Activation)}, nil
+	return &Session{
+		ctx: ctx, scope: scope, record: record, prefix: prefix, lease: lease, maxReceipts: maxReceipts,
+		log: slog.Default(), receipts: make(map[string]*Activation),
+	}, nil
 }
 
 func validSubject(subject Subject) bool {
@@ -149,13 +178,58 @@ func (s *Session) ReplaceOther(previous, next Subject, expectedRevision uint64) 
 	return s.revision, nil
 }
 
-// Reserve checks the provisioned binding and both participants' consent. Only
-// a newly reserved activation may allocate the provider resource. Exact retry
-// returns the original receipt even after revocation or confirmed cleanup.
+// Reserve checks the provisioned binding and both participants' consent, and
+// stores the request. Only a newly reserved activation may allocate the provider
+// resource. Exact retry returns the original receipt even after revocation or
+// confirmed cleanup, and also while the first request is still being stored.
+//
+// When storing fails, the activation ends, and a retry asks the record again. An
+// activation that the record knows from before is not fresh and never opens. Until
+// it has ended it takes the place in the call, and the caller has to Remove it.
 func (s *Session) Reserve(subject Subject, req Request) (activation *Activation, fresh bool, err error) {
+	a, fresh, err := s.reserve(subject, req)
+	if !fresh {
+		return a, false, err
+	}
+	var stored Stored
+	err = limited(a.ctx, func(ctx context.Context) (err error) {
+		stored, err = s.record.Reserve(ctx, Entry{
+			ID: req.ID, ResourceID: a.resourceID, Scope: req.Scope, Grant: req.Grant,
+			ConsentRevision: req.ConsentRevision, Permission: s.lease,
+		})
+		return err
+	})
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if subject != s.scope.Owner || req.Scope.Owner != subject || req.Scope.Call != s.scope.Call || req.ID == "" || len(req.ID) > 128 {
+	a.busy, a.stored = false, true
+	if err != nil {
+		a.end()
+		delete(s.receipts, req.ID)
+		return nil, false, fmt.Errorf("participation: store the request: %w", err)
+	}
+	if !stored.Fresh {
+		a.cancel()
+		a.resourceID, a.atProvider = stored.ResourceID, true
+		if stored.State == Ended {
+			a.end()
+		}
+	}
+	return a, stored.Fresh, nil
+}
+
+// limited runs one request to the record or to the provider.
+func limited(ctx context.Context, request func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, requestLimit)
+	defer cancel()
+	return request(ctx)
+}
+
+// reserve takes the place in the call. A fresh activation is busy until the record has answered.
+func (s *Session) reserve(subject Subject, req Request) (activation *Activation, fresh bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if subject != s.scope.Owner || req.Scope.Owner != subject || req.Scope.Call != s.scope.Call || req.ID == "" || len(req.ID) > 128 ||
+		req.Grant == "" || utf8.RuneCountInString(req.Grant) > 255 || !utf8.ValidString(req.Grant) {
 		return nil, false, ErrDenied
 	}
 	if previous := s.receipts[req.ID]; previous != nil {
@@ -171,40 +245,54 @@ func (s *Session) Reserve(subject Subject, req Request) (activation *Activation,
 		return nil, false, ErrBusy
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, s.lease)
-	a := &Activation{session: s, request: req, resourceID: newResourceID(), ctx: ctx, cancel: cancel, state: Reserved}
+	a := &Activation{session: s, request: req, resourceID: newResourceID(s.prefix), ctx: ctx, cancel: cancel, state: Reserved, busy: true}
 	s.current, s.receipts[req.ID] = a, a
 	return a, true, nil
 }
 
+// ResourcePrefix returns what the name of each provider resource of an installation begins with. Only such a resource may
+// be removed. The ID of an installation is 1 to 32 characters a-z and 0-9, anything else is an [ErrDenied].
+func ResourcePrefix(installation string) (string, error) {
+	if !installationID.MatchString(installation) {
+		return "", fmt.Errorf("%w: the ID of an installation has 1 to 32 characters a-z and 0-9", ErrDenied)
+	}
+	return "rbt-" + installation + "-", nil
+}
+
 // newResourceID returns a provider resource name that no caller can choose.
-func newResourceID() string {
+func newResourceID(prefix string) string {
 	var b [16]byte
 	_, _ = rand.Read(b[:]) // crypto/rand.Read never returns an error since Go 1.24.
-	return "rbt-" + hex.EncodeToString(b[:])
+	return prefix + hex.EncodeToString(b[:])
 }
 
 // Activation is a stable receipt and media lifetime scoped to one request.
 type Activation struct {
-	session    *Session
-	request    Request
-	resourceID string
-	ctx        context.Context
-	cancel     context.CancelFunc
+	session *Session
+	request Request
+	ctx     context.Context
+	cancel  context.CancelFunc
 	// The remaining fields are guarded by session.mu.
-	announced           bool
-	allocating          bool
-	allocated           bool
-	allocationUncertain bool
-	notCreated          bool // the provider proved the create left no resource
-	attaching           bool
-	removing            bool
-	state               State
+	resourceID string
+	stored     bool // the record has answered, so the name is final
+	announced  bool
+	busy       bool // one of Reserve, AllocateResource, AttachMedia and Remove is at work
+	atProvider bool // a create was sent that did not prove that it left nothing
+	state      State
 }
 
 // ResourceID names the provider resource of this activation. The server
 // generates it at Reserve, and an exact retry returns the same ID. Use it for
-// every provider call: create, attach, remove and existence checks.
-func (a *Activation) ResourceID() string { return a.resourceID }
+// every provider call: create, attach, remove and existence checks. It is empty
+// while the request is still being stored.
+func (a *Activation) ResourceID() string {
+	a.session.mu.Lock()
+	defer a.session.mu.Unlock()
+	if !a.stored {
+		return ""
+	}
+	return a.resourceID
+}
 
 func (a *Activation) State() State {
 	s := a.session
@@ -234,51 +322,45 @@ func (a *Activation) canOpen() bool {
 	return s.current == a && a.state == Reserved && a.ctx.Err() == nil && a.request.ConsentRevision == s.revision
 }
 
-// OpenMedia is called by the trusted controller after announcement and provider
-// readiness. Its context expires on lease loss, consent change or human hang-up.
-// The underlying transport and provider still own teardown acknowledgment.
-func (a *Activation) OpenMedia() (context.Context, error) {
-	s := a.session
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if a.allocating || a.attaching {
-		return nil, ErrBusy
+// mayStep says whether the assistant may come one step closer. It requires the session lock.
+func (a *Activation) mayStep() error {
+	switch {
+	case a.busy:
+		return ErrBusy
+	case !a.canOpen():
+		return ErrStale
+	case !a.announced:
+		return ErrDenied
 	}
-	return a.openMediaLocked()
+	return nil
 }
 
-func (a *Activation) openMediaLocked() (context.Context, error) {
-	if !a.canOpen() {
-		return nil, ErrStale
-	}
-	if !a.announced {
-		return nil, ErrDenied
+// openMedia opens the gate for the audio. Only AttachMedia calls it, after the
+// record has stored the activation. It requires the session lock.
+func (a *Activation) openMedia() (context.Context, error) {
+	if err := a.mayStep(); err != nil {
+		return nil, err
 	}
 	a.state = Active
 	return a.ctx, nil
 }
 
 // Lifetime bounds provider preparation and cleanup handoff. Media may open only
-// after OpenMedia returns successfully.
+// after AttachMedia returns successfully.
 func (a *Activation) Lifetime() context.Context { return a.ctx }
 
-// Stop closes the media lifetime. The reservation remains until confirmRemoved.
+// Stop closes the media lifetime. The reservation remains until Remove has succeeded.
 func (a *Activation) Stop() {
 	a.session.mu.Lock()
 	defer a.session.mu.Unlock()
 	a.cancel()
 }
 
-// confirmRemoved releases the reservation only after the provider confirms that
-// the assistant resource is absent. Repeated and stale confirmations are safe.
-func (a *Activation) confirmRemoved() {
-	s := a.session
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.current != a {
-		return
-	}
+// end releases the reservation. It requires the session lock.
+func (a *Activation) end() {
 	a.cancel()
 	a.state = Ended
-	s.current = nil
+	if a.session.current == a {
+		a.session.current = nil
+	}
 }
