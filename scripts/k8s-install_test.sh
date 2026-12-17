@@ -291,6 +291,18 @@ in_order() {
 # The script itself never traces commands.
 if grep -nE '^[^#]*set -[a-wyz]*x|^[^#]*set -o xtrace' "${script}"; then bad "k8s-install.sh turns on command tracing"; else pass "k8s-install.sh never turns on command tracing"; fi
 
+# The UI image gets the three build arguments ui/Dockerfile requires (issue #660); the revision is the one of the source
+# the image is built from. Static: building the image needs Docker and kind.
+ui_build="$(grep -E '^[^#]*docker build .*ui/Dockerfile' "${script}")"
+missing=""
+for a in 'VERSION=${tag}' 'REVISION=${ui_revision}' 'CREATED=${ui_created}'; do
+  grep -qF -- "--build-arg \"${a}\"" <<<"${ui_build}" || missing="${missing} ${a}"
+done
+grep -qE '^[^#]*ui_revision="\$\(git -C "\$\{ui_source\}" rev-parse HEAD\)"' "${script}" || missing="${missing} ui_revision-from-ui_source"
+grep -qE '^[^#]*ui_created="\$\(date -u \+%Y-%m-%dT%H:%M:%SZ\)"' "${script}" || missing="${missing} ui_created"
+[ -z "${missing}" ] && pass "the UI image is built with VERSION, REVISION (of ui_source) and CREATED" \
+  || bad "the UI image build lacks:${missing}"
+
 # 1. The run that works.
 d="$(new_case ok)"; run "${d}" -- revoke-check
 [ "$(code_of "${d}")" = 0 ] && pass "revoke-check passes against a working installation" || { bad "revoke-check failed: $(cat "${d}/out")"; }

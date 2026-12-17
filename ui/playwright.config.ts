@@ -100,6 +100,8 @@ export default defineConfig({
             ROBOTELOS_PROTOCOL_FLEET_ID: process.env.ROBOTELOS_E2E_PROTOCOL_FLEET_ID ?? "00000000-0000-4000-8000-00000000e2e0",
             ROBOTELOS_WEB_API_URL: process.env.ROBOTELOS_WEB_API_URL ?? `http://127.0.0.1:${stubApiPort}`,
             NEXT_PUBLIC_ENABLE_PERSONAL_ACCOUNT_DELETION: "true",
+            // The version the page shows (lib/version.ts); e2e/shell/version.stub.spec.ts expects exactly this value.
+            NEXT_PUBLIC_ROBOTELOS_VERSION: "0.0.0-e2e.660",
             NEXT_PUBLIC_OIDC_ISSUER: process.env.NEXT_PUBLIC_OIDC_ISSUER ?? "http://127.0.0.1:8082/realms/robotelos",
           },
         },

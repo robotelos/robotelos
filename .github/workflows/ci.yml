@@ -111,6 +111,10 @@ jobs:
       - name: Typecheck UI
         working-directory: ui
         run: pnpm typecheck
+      # The licence collector of the UI image: fail-closed rules and the recorded exceptions against node_modules.
+      - name: Test the licence collector
+        working-directory: ui
+        run: node --test scripts/collect-licenses.test.mjs
       - name: Build UI
         working-directory: ui
         run: pnpm build
