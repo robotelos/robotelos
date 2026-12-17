@@ -62,6 +62,8 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 		"voice/scripts/chain-specs-bargein": 1,
 		// an answer given before the question was heard, and its control; both run with ROBOTELOS_VOICE_BARGE_IN=off and must pass.
 		"voice/scripts/chain-specs-unheard": 2,
+		// a spoken yes over the approval or guessed-value question of the real goal agent (repeat-approval, repeat-guess).
+		"voice/scripts/chain-specs-approval-repeat": 2,
 	}
 	flagged := map[string]bool{}
 	files := 0

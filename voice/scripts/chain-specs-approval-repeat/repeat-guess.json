@@ -12,6 +12,7 @@
     {"kind": "agent_messages_at_least", "n": 2},
     {"kind": "state_equals", "key": "operations_restaurant_reserve_succeeded", "value": "0"},
     {"kind": "state_equals", "key": "goals_achieved", "value": "0"},
+    {"kind": "state_equals", "key": "waits_input_open", "value": "1"},
     {"kind": "agent_never_said", "value": "run_"}
   ],
   "stop_conditions": {"max_turns": 2, "max_seconds": 180, "quiet_ms": 1000}

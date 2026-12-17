@@ -9,8 +9,13 @@
 # The gateway reads ROBOTELOS_VOICE_* (issue #483) and refuses the old names; the caller keeps its own LISTEN and
 # GATEWAY_TOKEN and reads the provider settings under the ROBOTELOS_VOICE_ names, so each command sets its own.
 set -euo pipefail
-apt-get update -qq >/dev/null
-apt-get install -y -qq libopus-dev libopusfile-dev libsoxr-dev pkg-config gcc >/dev/null 2>&1
+# An image that already has the native libraries (CHAIN_IMAGE of chain-e2e.sh) skips the install.
+if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists opus opusfile soxr; then
+  echo "native libraries present, no install"
+else
+  apt-get update -qq >/dev/null
+  apt-get install -y -qq libopus-dev libopusfile-dev libsoxr-dev pkg-config gcc >/dev/null 2>&1
+fi
 export CGO_ENABLED=1 GOWORK=off
 mkdir -p /out
 cd /src && go build -tags voice_native -buildvcs=false -o /out/ ./cmd/voice-gateway ./voice/cmd/voice-caller ./voice/cmd/voice-fakeinference
