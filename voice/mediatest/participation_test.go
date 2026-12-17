@@ -129,6 +129,28 @@ type playFrom struct {
 
 func (p playFrom) Play(pcm []int16) error { return p.play.Play(pcm) }
 
+// latePlay goes on for 200 ms after the guard refused the first frame of an activation that had been active.
+type latePlay struct {
+	voice.Transport
+	raw        voice.Transport
+	activation *participation.Activation
+	until      time.Time
+}
+
+func (p *latePlay) Play(pcm []int16) error {
+	err := p.Transport.Play(pcm)
+	if err == nil || p.activation.State() != participation.Closing {
+		return err
+	}
+	if p.until.IsZero() {
+		p.until = time.Now().Add(200 * time.Millisecond)
+	}
+	if time.Now().After(p.until) {
+		return err
+	}
+	return p.raw.Play(pcm)
+}
+
 // TestAWrongProviderOrProductFailsTheStatedCases is the proof that the participation cases listen: each row fails exactly
 // the stated cases, each case is failed by some row, and no failure is an error of the test itself.
 func TestAWrongProviderOrProductFailsTheStatedCases(t *testing.T) {
@@ -201,6 +223,23 @@ func TestAWrongProviderOrProductFailsTheStatedCases(t *testing.T) {
 			wrong: override(func(s mixState, _, to int) bool {
 				return to == legX && s.attachedFor > 4500*time.Millisecond && s.attachedFor <= 5500*time.Millisecond
 			}, 0),
+			fails: []string{revokedOwner, revokedOther},
+		},
+		{
+			// The guard is closed by then. Only the part around the guard sees that the silence came from the backend.
+			name: "the people stop hearing the assistant 5 s after the attach",
+			wrong: override(func(s mixState, from, to int) bool {
+				return from == legX && to != legX && s.attachedFor > 5*time.Second
+			}, 0),
+			fails: []string{revokedOwner, revokedOther},
+		},
+		{
+			// The people hear it in the first half second, which is not judged. Only the count of the frames sees it.
+			name: "Play ends 200 ms late",
+			with: product{guard: func(a *participation.Activation, raw voice.Transport) voice.Transport {
+				guarded := a.GuardAudio(raw)
+				return playFrom{Transport: guarded, play: &latePlay{Transport: guarded, raw: raw, activation: a}}
+			}},
 			fails: []string{revokedOwner, revokedOther},
 		},
 		{

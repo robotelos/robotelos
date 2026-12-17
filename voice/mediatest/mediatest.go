@@ -37,6 +37,9 @@
 //   - an assistant that goes on for up to 0.5 s of audio after a consent was taken back, at the people. At the assistant no
 //     frame may come
 //   - a short repetition of the people's audio between two windows, up to 25 frames over the whole case
+//   - a guard that opens again more than about 4 s after the revocation, and a removed assistant that comes back after about
+//     3.5 s
+//   - a consent that is taken back between the request and the attach
 //   - a resource that stays after an unclear answer, the same request twice, and a new consent after a revocation
 //   - what a store keeps after a crash: the record of the session is in memory
 //
