@@ -33,10 +33,7 @@ const transportQueue = 256
 // Only PCM comes out of the transport. So the sequence numbers that the log shows for this endpoint are its own count, and
 // nobody sees the sequence and the SSRC that the transport received.
 func StartTransport(ctx context.Context, t AudioTransport, hz int) *Endpoint {
-	c := &transportConn{
-		transport: t, queue: make(chan [headerBytes + samples]byte, transportQueue),
-		failed: make(chan struct{}), changed: make(chan struct{}),
-	}
+	c := newTransportConn(t)
 	t.SetAudioHandler(c.receive)
 	return Start(ctx, c, netip.AddrPort{}, hz, 0, c)
 }
@@ -52,6 +49,13 @@ type transportConn struct {
 	seq      uint32
 	deadline time.Time
 	changed  chan struct{} // closed when the deadline changes
+}
+
+func newTransportConn(t AudioTransport) *transportConn {
+	return &transportConn{
+		transport: t, queue: make(chan [headerBytes + samples]byte, transportQueue),
+		failed: make(chan struct{}), changed: make(chan struct{}),
+	}
 }
 
 // WriteToUDPAddrPort plays the audio of one packet. The transport knows where to send it.
