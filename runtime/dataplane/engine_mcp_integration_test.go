@@ -6,11 +6,16 @@
 package dataplane
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -33,6 +38,8 @@ type mcpWiring struct {
 	url      string
 	requests atomic.Int64
 	calls    func(tool string) int
+	// intercept, when set, sees every request first and answers it when it returns true.
+	intercept atomic.Pointer[func(http.ResponseWriter, *http.Request) bool]
 }
 
 func newMCPWiring(t *testing.T) *mcpWiring {
@@ -42,6 +49,9 @@ func newMCPWiring(t *testing.T) *mcpWiring {
 	w.calls = calls
 	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		w.requests.Add(1)
+		if f := w.intercept.Load(); f != nil && (*f)(rw, req) {
+			return
+		}
 		handler.ServeHTTP(rw, req)
 	}))
 	t.Cleanup(server.Close)
@@ -132,6 +142,79 @@ func TestTheEngineMCPWiringCallsTheServerOfAnActiveRelease(t *testing.T) {
 	var result steps.ToolOutput
 	if err := json.Unmarshal(out, &result); err != nil || result.IsError {
 		t.Fatalf("the output %s is not a result of the tool (%v)", out, err)
+	}
+}
+
+// A stop during a tools/call that the server does not answer ends the call within the engine's run bound
+// (ShutdownRun+ShutdownRelease): the session close waits at most a second. The outcome is unknown, not "not sent", so
+// the engine leaves the operation DISPATCHING for reconciliation, and the call is not sent a second time.
+func TestAStopDuringAnMCPCallEndsWithinTheBoundAndDoesNotSendAgain(t *testing.T) {
+	w := newMCPWiring(t)
+	it := w.serve(t, uuid.NewString())
+	var toolCalls atomic.Int64
+	arrived, release := make(chan struct{}, 1), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	hang := func(_ http.ResponseWriter, req *http.Request) bool {
+		body, _ := io.ReadAll(req.Body)
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		if !bytes.Contains(body, []byte(`"tools/call"`)) {
+			return false
+		}
+		toolCalls.Add(1)
+		select {
+		case arrived <- struct{}{}:
+		default:
+		}
+		select { // the server never answers the call
+		case <-req.Context().Done():
+		case <-release:
+		}
+		return true
+	}
+	w.intercept.Store(&hang)
+	noApproval := false
+	input, err := json.Marshal(steps.ToolInput{
+		Tool:    steps.ToolPin{Kind: steps.ToolKindMCP, ServerID: "srv-1", ServerVersionID: "sv-1", Server: "srv-1", Name: "echo"},
+		AgentID: it.AgentID, ReleaseDigest: it.Digest, EffectiveRevision: it.EffectiveRevision,
+		Arguments: json.RawMessage(`{"message":"hello"}`), CallID: "call-1", NeedsApproval: &noApproval,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := w.mcp.provider.Invoke(ctx, engine.Call{
+			RunID: uuid.NewString(), AccountID: it.AccountID, OpKey: "op-1", Capability: steps.ToolKindMCP,
+			Input: input, IdempotencyKey: uuid.NewString(),
+		})
+		ended <- err
+	}()
+	select {
+	case <-arrived:
+	case err := <-ended:
+		t.Fatalf("the call ended before it reached the server: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the tools/call did not reach the server")
+	}
+	stopped := time.Now()
+	stop()
+	bound := defaultEngineShutdownRun + defaultEngineShutdownRelease
+	select {
+	case err := <-ended:
+		if d := time.Since(stopped); d > 2*time.Second {
+			t.Errorf("the call ended %s after the stop, want at most the session close of a second (bound %s)", d, bound)
+		}
+		if err == nil || errors.Is(err, engine.ErrNotSent) {
+			t.Errorf("the call of a sent tools/call returned %v, want an unknown outcome, not success or not sent", err)
+		}
+	case <-time.After(bound):
+		t.Fatalf("the call did not end within the run bound %s", bound)
+	}
+	time.Sleep(1500 * time.Millisecond) // a retry of the client would arrive here
+	if got := toolCalls.Load(); got != 1 {
+		t.Errorf("the server got %d tools/call, want 1", got)
 	}
 }
 
