@@ -27,7 +27,6 @@ type simulation struct {
 	random     *rand.Rand
 	calm       bool            // no new faults
 	present    map[string]bool // the resources of the media server
-	attached   map[string]bool
 	started    []string        // activations, in the order of their requests
 	closed     map[string]bool // activations that were stopped, or lost a consent, at a moment that has passed
 	violations []string
@@ -106,14 +105,9 @@ type simulatedRefusal struct{ error }
 
 func (simulatedRefusal) NotCreated() bool { return true }
 
-func (s *simulation) Attach(ctx context.Context, _, id string) error {
-	return s.request(ctx, "attach", func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.present[id] {
-			s.attached[id] = true
-		}
-	})
+// Attach has no effect that is judged: a resource that exists counts as an assistant.
+func (s *simulation) Attach(ctx context.Context, _, _ string) error {
+	return s.request(ctx, "attach", func() {})
 }
 
 func (s *simulation) Remove(ctx context.Context, id string) error {
@@ -121,7 +115,6 @@ func (s *simulation) Remove(ctx context.Context, id string) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		delete(s.present, id)
-		delete(s.attached, id)
 	})
 }
 
@@ -283,12 +276,12 @@ func (s *simulation) disturb(session *Session, scope Scope, stop <-chan struct{}
 }
 
 // simulate runs one call with three controllers. late is the time after which the media server really is settled; the
-// record believes testTiming.
+// record believes testTiming. The goroutines share the random source, so a seed does not repeat a call exactly.
 func simulate(t *testing.T, seed uint64, late time.Duration) *simulation {
 	t.Helper()
 	s := &simulation{
 		t: t, late: late, random: rand.New(rand.NewPCG(seed, 1)), record: &spyRecord{Memory: newMemory(t), journal: &journal{}},
-		present: map[string]bool{}, attached: map[string]bool{}, closed: map[string]bool{}, seen: map[string]int{},
+		present: map[string]bool{}, closed: map[string]bool{}, seen: map[string]int{},
 	}
 	s.record.before, s.record.after = s.fault, s.fault
 	scope := binding()

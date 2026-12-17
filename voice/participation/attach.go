@@ -22,8 +22,8 @@ type BridgeAttachment interface {
 //
 // When a step of the attach fails, the activation is over: a failed attach can
 // have taken effect, so AttachMedia removes the resource, as Remove does.
-// cleanupCtx bounds that and must remain available when the activation's lease is
-// revoked. When the activation was already over or busy, or nothing was announced,
+// cleanupCtx bounds that. It needs a deadline, and it must remain available when
+// the activation's lease is revoked. When the activation was already over or busy, or nothing was announced,
 // AttachMedia does nothing, and the caller still has to Remove the resource.
 func (a *Activation) AttachMedia(cleanupCtx context.Context, bridge string, provider BridgeAttachment) (context.Context, error) {
 	s := a.session

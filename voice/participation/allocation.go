@@ -26,7 +26,8 @@ func definitelyNotCreated(err error) bool {
 // look for it.
 //
 // When a step of the create fails, the activation is over, and AllocateResource
-// removes what the create may have left, as Remove does. cleanupCtx bounds that.
+// removes what the create may have left, as Remove does. cleanupCtx bounds that and
+// needs a deadline.
 // When the activation was already over or busy, or nothing was announced,
 // AllocateResource does nothing.
 func (a *Activation) AllocateResource(cleanupCtx context.Context, inventory ResourceInventory, create func(context.Context, string) error) error {
