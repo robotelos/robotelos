@@ -41,10 +41,15 @@ func viaOf(hosts, port string) *regexp.Regexp {
 	return regexp.MustCompile(`(?i)^SIP/2\.0/UDP[ \t]+(` + hosts + `):` + port + `[ \t]*(;.*)?$`)
 }
 
-// String names the call and tells what both phones received.
+// String names the call and tells what both phones received of it.
 func (c call) String() string {
 	return fmt.Sprintf("Call-ID %s-1, the caller received %s, the callee received %s",
-		c.token, receivedNames(c.caller), receivedNames(c.callee))
+		c.token, receivedNames(c.own(c.caller)), receivedNames(c.own(c.callee)))
+}
+
+// own returns the messages of this call. A phone can still receive late repeats of an earlier one.
+func (c call) own(phone []message) []message {
+	return slices.DeleteFunc(slices.Clone(phone), func(m message) bool { return !m.belongsTo(c.token) })
 }
 
 func receivedNames(phone []message) string {

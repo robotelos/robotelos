@@ -28,7 +28,6 @@ from lxml import etree as ET
 
 import robotelos_ims_lab_proof as proof
 import robotelos_ims_lab_result as lab_result
-import robotelos_ims_lab_speech as speech
 from robotelos_ims_lab_result import LabError, Observation
 
 
@@ -71,12 +70,6 @@ PROFILES = (
     # It has a rule for our server too, so the core decides not to ask it about a call by this subscriber.
     ("downstream-only", (
         Rule(SessionCase.ORIGINATING, server=DOWNSTREAM_URI), Rule(SessionCase.TERMINATING_REGISTERED, priority=1))),
-)
-# Two people who call the same room. The core asks the Application Server about the calls of both.
-SPEECH_PROFILES = (
-    ("user", (Rule(SessionCase.ORIGINATING),)),
-    ("other", (Rule(SessionCase.ORIGINATING),)),
-    ("room", ()),
 )
 
 # Answered calls: caller, callee, who hangs up, and the sides for which the core asks the Application Server.
@@ -524,20 +517,6 @@ def verify_isc(run, domain, subscribers, result):
             verify_chain(run, domain, registered, log, unchained, result)
 
 
-def prepare_speech(run, domain, subscribers):
-    """Registers both phones and the room, and writes what the services of the spoken call read."""
-    registered = {}
-    for port, (name, _, imsi, number) in enumerate(subscribers, start=5092):
-        # Nobody registers again, so it asks for an hour. The core grants 3240 s.
-        registered[name] = (imsi, port, verify_registration(run, domain, name, imsi, number, True, port, expires=3600))
-    speech.SpokenCall(
-        domain=domain, runner_ip=RUNNER_IP, pcscf_ip=os.environ["PCSCF_IP"], run=str(run), registered=registered,
-        as_settings=proof.as_settings(AS_URI, RUNNER_IP, os.environ["SCSCF_IP"], domain),
-        password=secrets.token_hex(32),
-    ).write(Path(speech.DIRECTORY))
-    print("The spoken call is prepared: both phones and the room are registered", flush=True)
-
-
 def verify_call(run, case, domain, registered, caller, callee, through, wrong_host=None):
     """Runs one call and checks its way to the callee."""
     call = run_isc_call(run, case, domain, registered[caller], registered[callee])
@@ -779,7 +758,7 @@ def main():
     wait_for_api()
     proof.check_fresh(api("/ims_subscriber/list"))
     subscribers = []
-    for index, (name, rules) in enumerate(SPEECH_PROFILES if mode == "speech" else PROFILES, start=1):
+    for index, (name, rules) in enumerate(PROFILES, start=1):
         imsi = mcc + mnc + str(index).zfill(15 - len(mcc) - len(mnc))
         number = f"555010{index}"
         template = f"ifc/{name}.xml"  # PyHSS reads the same volume below its own directory
@@ -806,8 +785,6 @@ def main():
     if mode == "isc":
         verify_isc(run, domain, subscribers, result)
         print(result.describe(), flush=True)
-    elif mode == "speech":
-        prepare_speech(run, domain, subscribers)
     elif mode in ("register", "access"):
         name, _, imsi, number = subscribers[0]
         verify_registration(run, domain, name, imsi, number, through_pcscf=mode == "access")

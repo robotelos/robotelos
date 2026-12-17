@@ -20,7 +20,7 @@ func placeFailingServerCalls(g *runningGroup) {
 	g.run("call-as-paused-originating", byCaller.paused)
 	g.run("call-as-paused-terminating", toCallee.paused)
 
-	if g.everyCaseRan() {
+	if g.everyCasePassed() {
 		g.control(ruleEndsCall, func() (string, error) { return callEndsByRule(g.caseRun("control-rule-ends-call")) })
 	}
 }

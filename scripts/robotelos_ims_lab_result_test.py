@@ -329,8 +329,9 @@ class Proof(Files):
     def test_a_full_run_writes_the_fixture_file_that_the_go_test_grades(self):
         lab = self.verify()
         self.assertGreater(len(lab.steps), 100)
-        self.assertEqual((self.run_directory / "telephony-run.json").read_bytes(),
-                         FIXTURE_FILE.read_bytes().replace(b"\r\n", b"\n"))
+        # A Go test writes the fixture, and it sorts the cases.
+        self.assertEqual(json.loads((self.run_directory / "telephony-run.json").read_text(encoding="utf-8")),
+                         json.loads(FIXTURE_FILE.read_text(encoding="utf-8")))
         self.assertEqual([file.name for file in self.run_directory.glob("telephony-run*")], ["telephony-run.json"])
 
     def test_an_error_at_any_step_never_looks_like_a_full_run(self):
