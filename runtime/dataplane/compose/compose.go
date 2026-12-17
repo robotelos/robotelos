@@ -109,6 +109,9 @@ type EngineConfig struct {
 	Hooks           engine.Hooks
 	// Agents admits a run to the release of its agent (see engine.Config.Agents); nil leaves the planner to act without one.
 	Agents engine.AgentAdmitter
+	// Releases and Environment are engine.Config.Releases and Environment: without a checker no ReAct tool call is sent.
+	Releases    engine.ReleaseChecker
+	Environment string
 	// Now is the clock and Zone the time zone in which people are asked and answered about
 	// times; the engine freezes both into every planning call.
 	Now    func() time.Time
@@ -182,6 +185,7 @@ func Engine(c EngineConfig) (*Built, error) {
 	e, err := engine.New(engine.Config{
 		DB: c.DB, Owner: c.Owner, Lease: c.Lease, Poll: c.Poll, AbandonPoll: c.AbandonPoll, ReleaseTimeout: c.ReleaseTimeout, AnswerGrace: c.AnswerGrace, Model: c.Models.Planner, Catalog: c.Catalog,
 		Policy: c.Policy, Providers: providers, Hooks: c.Hooks, Agents: c.Agents, StepModel: c.StepModel, Progress: c.Progress, Logger: c.Logger, Now: c.Now, Zone: c.Zone, Telemetry: c.Telemetry, ApprovalTTL: c.ApprovalTTL, InputTTL: c.InputTTL,
+		Releases: c.Releases, Environment: c.Environment,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("compose: build the engine: %w", err)

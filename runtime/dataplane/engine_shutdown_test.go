@@ -280,3 +280,35 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	defer l.mu.Unlock()
 	return l.w.Write(p)
 }
+
+// The pool of the MCP calls closes with the pools after a clean stop. When a service hangs, a tool call may still hold
+// a connection of it, and closing a pgx pool waits for its connections: the pool is left open, the process exit ends it.
+func TestThePoolOfTheMCPCallsIsLeftOpenWhenAServiceHangs(t *testing.T) {
+	r := &recorder{}
+	clean := engineStop{
+		progress: time.Second, close: time.Second,
+		services: []shutdown.Step{r.step("providers")}, pools: []shutdown.Step{r.step("engine database")},
+		servicePools: []shutdown.Step{r.step("mcp pool")},
+	}
+	if err := clean.run(quiet()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.got(); !strings.Contains(got, "mcp pool") {
+		t.Errorf("after a clean stop the MCP pool was not closed: %s", got)
+	}
+
+	hung := &recorder{}
+	hang := make(chan struct{})
+	t.Cleanup(func() { close(hang) })
+	s := engineStop{
+		progress: time.Second, close: 400 * time.Millisecond,
+		services: []shutdown.Step{{Name: "providers", Run: func() { <-hang }}}, pools: []shutdown.Step{hung.step("engine database")},
+		servicePools: []shutdown.Step{hung.step("mcp pool")},
+	}
+	if err := s.run(quiet()); err == nil {
+		t.Error("a hung service is no error")
+	}
+	if got := hung.got(); strings.Contains(got, "mcp pool") || !strings.Contains(got, "engine database") {
+		t.Errorf("closes after a hung service = %s, want the engine database and not the MCP pool", got)
+	}
+}

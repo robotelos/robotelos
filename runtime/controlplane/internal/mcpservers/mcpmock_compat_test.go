@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/app/mcpmock"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 // Obviously fake credentials.

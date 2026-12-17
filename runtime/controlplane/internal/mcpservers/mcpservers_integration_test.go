@@ -24,8 +24,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/credentialseal"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/mcpservers"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretstore"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }

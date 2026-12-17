@@ -9,8 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 // ErrNotFound means there is no connection for the key. Nothing was sent.
@@ -71,6 +72,10 @@ func (s Static) Connection(_ context.Context, key Key) (Connection, error) {
 	return c, nil
 }
 
+// LookupLimit bounds the lookup of a connection. It runs before the limit of the call itself, so it has its own bound:
+// the release check (at most 7.5s), this, the call (60s) and the close (1s) stay inside the 75s lease floor.
+const LookupLimit = 3 * time.Second
+
 // Runner performs one call of a tool.
 type Runner struct {
 	connections Connections
@@ -89,7 +94,9 @@ func (r *Runner) CallTool(ctx context.Context, key Key, tool string, arguments m
 	if err := key.validate(); err != nil {
 		return mcpclient.CallResult{}, mcpclient.NotSent(err)
 	}
-	connection, err := r.connections.Connection(ctx, key)
+	lctx, cancel := context.WithTimeout(ctx, LookupLimit)
+	connection, err := r.connections.Connection(lctx, key)
+	cancel()
 	if err != nil {
 		return mcpclient.CallResult{}, mcpclient.NotSent(fmt.Errorf("mcpconn: find the connection of server %q: %w", key.ServerID, err))
 	}

@@ -910,7 +910,7 @@ pass "with profiling.enabled the engine serves pprof on loopback only, to the sa
 # rendered. Switched on, the operator lists the targets and the egress of the database, the model server and the MCP
 # servers; the chart restricts the engine's egress to those rules and DNS, and refuses a rule that would open everything.
 for rendered in "${d}" "${gw}" "${eng}" "${prof}"; do
-  has "${rendered}" 'ROBOTELOS_ENGINE_MCP_|robotelos-engine-egress|policyTypes: \[Egress\]' && fail "without engine.mcp.enabled the data plane renders a part of the MCP egress"
+  has "${rendered}" 'ROBOTELOS_ENGINE_MCP_|ROBOTELOS_ENGINE_ENVIRONMENT|robotelos-engine-egress|policyTypes: \[Egress\]' && fail "without engine.mcp.enabled the data plane renders a part of the MCP egress"
 done
 mcp_args=("${eng_args[@]}" --set engine.mcp.enabled=true --set 'engine.mcp.targets={https://mcp.example.com,http://mcp.internal:8080}'
   --set engine.mcp.allowHTTP=true --set 'engine.mcp.allowRanges={10.20.0.0/16}'
@@ -920,7 +920,8 @@ mcp_args=("${eng_args[@]}" --set engine.mcp.enabled=true --set 'engine.mcp.targe
 mcp="$(helm template robotelos-data "${data}" "${mcp_args[@]}")"
 mcp_eng="$(helm template robotelos-data "${data}" "${mcp_args[@]}" -s templates/engine.yaml)"
 for want in 'name: ROBOTELOS_ENGINE_MCP_TARGETS, value: "https://mcp\.example\.com,http://mcp\.internal:8080"' \
-  'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW, value: "10\.20\.0\.0/16"' 'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP, value: "true"'; do
+  'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW, value: "10\.20\.0\.0/16"' 'name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP, value: "true"' \
+  'name: ROBOTELOS_ENGINE_ENVIRONMENT, value: "dev"'; do
   has "${mcp_eng}" "${want}" || fail "with engine.mcp.enabled the engine lacks ${want}"
 done
 policy="$(awk 'BEGIN{RS="---"} /\n  name: robotelos-engine-egress\n/' <<<"${mcp}")"

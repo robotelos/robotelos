@@ -115,7 +115,7 @@ OI15 (where R-DYN lives) needs no answer any more: ADR 0023, decisions 1 and 2, 
   - 2b, ReAct's provider and its telemetry (`ri/mcptools`, `obs.KeyToolKind`):
     - [x] red (first failing test) `TestProviderCallsTheToolAndReturnsItsText`
     - [x] red telemetry `TestAToolCallLeavesASpanWithoutItsArguments` (span `execute_tool`, no leak)
-    - [x] green; `Lookup` reports not found; coverage 80 % or more; `go test ./runtime/internal/mcpconn/ ./runtime/internal/mcptools/ ./internal/architecture/ -count=1`. Moved to task 15: "registered under key `mcp`" and "not entered in the capability catalog".
+    - [x] green; `Lookup` reports not found; coverage 80 % or more; `go test ./runtime/dataplane/mcpconn/ ./runtime/dataplane/mcptools/ ./internal/architecture/ -count=1`. Moved to task 15: "registered under key `mcp`" and "not entered in the capability catalog".
     - [x] boundaries, gate, headers, review, commit (1a488457; gate evidence in the commit message)
     NOTE (2026-12-02): "registered under key `mcp`" is deferred to the compose-registration task (task 15), which will have a named test that `Providers[steps.ToolKindMCP]` is a `*mcptools.Provider`.
     NOTE (2026-12-02): the boundaries: `TestMCPToolsImportsOnlyWhatItMay` (exact module imports; `ri/mcptools` and `ri/reactagent` are banned from the goal path in `TestGoalPathDoesNotImportStepsOrReact`), and `TestAToolCallLeavesASpanWithoutItsArguments` asserts no unbounded metric attribute. Gate, headers, review and commit are done (1a488457).

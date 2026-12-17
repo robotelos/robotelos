@@ -227,7 +227,8 @@ engine:
   # The engine's MCP calls (robotelos/robotelos#470), DEVELOPMENT ONLY: the chart refuses enabled unless gateway.environment is
   # dev, and refuses it with engine.envFrom and with gateway.externalConfig. Off, nothing below is rendered. Nothing listed in
   # targets means no MCP server is called, not even a public one. The engine reads the settings at start and refuses a bad
-  # entry; no MCP client uses them yet (deploy/helm/README.md, "The engine's MCP egress").
+  # entry; with enabled it calls the targets through its MCP client and gets ROBOTELOS_ENGINE_ENVIRONMENT from gateway.environment
+  # (deploy/helm/README.md, "The engine's MCP egress").
   mcp:
     enabled: false
     # The origins the engine may call, https://host or https://host:port, without a path (ROBOTELOS_ENGINE_MCP_TARGETS).

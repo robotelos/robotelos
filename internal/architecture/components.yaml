@@ -144,6 +144,7 @@ components:
       - runtime/internal/fleetsecrets
       - runtime/internal/fleetsecrets/keyprovidertest
       - runtime/internal/intakegrant
+      - runtime/internal/mcpclient
       - runtime/internal/mcpegress
       - runtime/internal/selector
       - runtime/internal/migrate
@@ -189,8 +190,6 @@ components:
       - runtime/internal/pgtest
       - runtime/internal/testkit
       - runtime/internal/scenarios
-      - runtime/internal/mcptools
-      - runtime/internal/mcpconn
       - runtime/internal/dashboards
       - runtime/internal/controlplane/platformtest
       - runtime/controlplane/platformtest/stack
