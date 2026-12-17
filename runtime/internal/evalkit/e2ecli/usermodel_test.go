@@ -16,10 +16,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robotelos/robotelos/internal/modelstest"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/simuser"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/trials"
-	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 )
 
 const userAddress = "http://127.0.0.1:11999"

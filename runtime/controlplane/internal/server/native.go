@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	"github.com/robotelos/robotelos/internal/netaddr"
 	"github.com/robotelos/robotelos/runtime/controlplane/accounts"
 	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
@@ -27,7 +28,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/conversationaccess"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
 
 // nativeConfig configures the native gRPC listener used by the CLI and MCP

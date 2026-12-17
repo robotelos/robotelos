@@ -94,7 +94,7 @@ func TestStepsAndReactImportOnlyWhatTheyMay(t *testing.T) {
 func TestMCPConnImportsNeitherStrategy(t *testing.T) {
 	banned := []string{
 		dataplanePath + "react", internalPath + "mcptools", dataplanePath + "steps",
-		dataplanePath + "capabilities", internalPath + "capabilities/sandbox", dataplanePath + "planning/taskplanner", dataplanePath + "engine", dataplanePath + "goalagent",
+		dataplanePath + "capabilities", dataplanePath + "capabilities/sandbox", dataplanePath + "planning/taskplanner", dataplanePath + "engine", dataplanePath + "goalagent",
 	}
 	for file, imports := range importsBelow(t, "internal/mcpconn") {
 		for _, p := range imports {
@@ -137,7 +137,7 @@ func TestMCPToolsImportsOnlyWhatItMay(t *testing.T) {
 
 // The goal path does not see ReAct (ADR 0020, verification).
 func TestGoalPathDoesNotImportStepsOrReact(t *testing.T) {
-	for _, dir := range []string{"dataplane/planning/taskplanner", "dataplane/capabilities", "internal/capabilities/sandbox"} {
+	for _, dir := range []string{"dataplane/planning/taskplanner", "dataplane/capabilities"} {
 		for file, imports := range importsBelow(t, dir) {
 			for _, p := range imports {
 				for _, banned := range []string{dataplanePath + "steps", dataplanePath + "react", internalPath + "mcptools"} {
