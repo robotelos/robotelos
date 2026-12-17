@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -216,3 +217,33 @@ func (r Rules) AllowHTTP() bool { return r.allowHTTP }
 // Ranges is the checked list of private addresses and ranges a connection may reach, for the dial-time address
 // policy of the MCP client (mcpclient.ParsePolicy); empty means public addresses only.
 func (r Rules) Ranges() string { return r.ranges }
+
+// SameOrigin reports whether a and b have the same origin: scheme, host and port, normalised as the targets are (lower
+// case, the default port filled in). A URL that is not one the engine could call has no origin and matches nothing.
+func SameOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	oa, err := origin(a, true)
+	if err != nil {
+		return false
+	}
+	ob, err := origin(b, true)
+	return err == nil && oa == ob
+}
+
+// Gate judges one outgoing request of a call to server (the URL a release names): its origin must be a listed target
+// and the origin of server. It has the shape of mcpclient.RequestGate, which runs it on every request before anything is
+// written, so a message address an SSE server names on another origin, listed or not, is refused.
+func (r Rules) Gate(server *url.URL, request *http.Request) error {
+	if request == nil {
+		return fmt.Errorf("%w: no request", ErrRefused)
+	}
+	if err := r.Check(request.URL); err != nil {
+		return err
+	}
+	if !SameOrigin(server, request.URL) {
+		return fmt.Errorf("%w: the request does not go to the origin of the server", ErrRefused)
+	}
+	return nil
+}

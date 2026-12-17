@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -41,6 +42,8 @@ var (
 	ErrResponseTooLarge = errors.New("the answer of the server is too large")
 	// ErrTooManyTools means the server offers more tools than the limit.
 	ErrTooManyTools = errors.New("the server offers too many tools")
+	// ErrRequestRefused means the request gate of the client refused an outgoing request; nothing of it was written.
+	ErrRequestRefused = errors.New("the request to the MCP server is not allowed")
 	// ErrNotSent means a call of a tool failed before its tools/call request was sent: the target was refused or
 	// the session could not be opened (open sends only initialize). It is decided by position, never by the kind
 	// of the error; it is matched in addition to the error's own class.
@@ -109,15 +112,29 @@ type CallResult struct {
 	IsError    bool
 }
 
+// RequestGate judges one outgoing HTTP request against the URL of the server it belongs to, before anything of it is
+// written. It sees every request of an operation: the ones to the server URL, the message address an SSE server names,
+// and any other. An error refuses the request.
+type RequestGate func(server *url.URL, request *http.Request) error
+
 // Client calls MCP servers under a Policy and Limits.
 type Client struct {
 	policy Policy
 	limits Limits
+	gate   RequestGate
 }
 
 // New constructs the client.
 func New(policy Policy, limits Limits) *Client {
 	return &Client{policy: policy, limits: limits}
+}
+
+// WithRequestGate returns a copy of the client that runs gate on every outgoing request. Without one (the control
+// plane) only the Policy applies.
+func (c *Client) WithRequestGate(gate RequestGate) *Client {
+	out := *c
+	out.gate = gate
+	return &out
 }
 
 // session is one connection, closed after one operation.
@@ -133,11 +150,17 @@ type flow struct {
 	remaining atomic.Int64
 	exceeded  atomic.Bool
 	status    atomic.Int64
+	// refused records a request the gate refused: the SDK does not always pass the error of a request on (an SSE POST).
+	refused atomic.Bool
 }
 
 func (c *Client) open(ctx context.Context, target Target, limit time.Duration) (context.Context, *session, error) {
 	if err := c.policy.CheckURL(target.URL); err != nil {
 		return nil, nil, err
+	}
+	server, err := url.Parse(target.URL)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: it cannot be read", ErrInvalidURL)
 	}
 	f := &flow{}
 	f.remaining.Store(c.limits.MaxBytes)
@@ -160,7 +183,7 @@ func (c *Client) open(ctx context.Context, target Target, limit time.Duration) (
 		ForceAttemptHTTP2:      true,
 	}
 	httpClient := &http.Client{
-		Transport:     &guarded{next: transport, headers: target.Headers, flow: f},
+		Transport:     &guarded{next: transport, headers: target.Headers, flow: f, gate: c.gate, server: server},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	var mcpTransport mcp.Transport
@@ -229,6 +252,8 @@ func (s *session) classify(parent, op context.Context, err error) error {
 		return parent.Err()
 	case errors.Is(err, ErrBlockedAddress):
 		return fmt.Errorf("%w: %s", ErrBlockedAddress, s.redact(err.Error()))
+	case errors.Is(err, ErrRequestRefused) || s.flow.refused.Load():
+		return fmt.Errorf("%w: %s", ErrRequestRefused, s.redact(err.Error()))
 	case s.flow.exceeded.Load():
 		return ErrResponseTooLarge
 	case op.Err() != nil || errors.Is(err, context.DeadlineExceeded):
@@ -310,9 +335,21 @@ type guarded struct {
 	next    http.RoundTripper
 	headers map[string]string
 	flow    *flow
+	gate    RequestGate // nil: no gate
+	server  *url.URL
 }
 
 func (g *guarded) RoundTrip(r *http.Request) (*http.Response, error) {
+	if g.gate != nil {
+		// Judged before the headers are added and before anything is written.
+		if err := g.gate(g.server, r); err != nil {
+			g.flow.refused.Store(true)
+			if r.Body != nil {
+				_ = r.Body.Close()
+			}
+			return nil, fmt.Errorf("%w: %w", ErrRequestRefused, err)
+		}
+	}
 	r = r.Clone(r.Context())
 	for k, v := range g.headers {
 		r.Header.Set(k, v)
