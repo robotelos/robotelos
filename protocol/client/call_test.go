@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -84,5 +85,94 @@ func TestEndOfTheConnectionWithoutAnswerIsErrClosed(t *testing.T) {
 	conn.client = New(conn)
 	if err := initialize(conn.client); !errors.Is(err, ErrClosed) {
 		t.Fatalf("got %v, want ErrClosed", err)
+	}
+}
+
+func TestDecodeResponse(t *testing.T) {
+	t.Parallel()
+	type result struct {
+		N int `json:"n"`
+	}
+	tests := []struct {
+		name  string
+		resp  protocol.Response
+		out   any
+		check func(t *testing.T, err error, out any)
+	}{
+		{
+			name: "not ok without an error is an internal protocol error",
+			resp: protocol.Response{OK: false},
+			out:  &result{},
+			check: func(t *testing.T, err error, _ any) {
+				t.Helper()
+				var perr *protocol.Error
+				if !errors.As(err, &perr) || perr.Code != protocol.CodeInternal {
+					t.Fatalf("err = %v, want *protocol.Error with CodeInternal", err)
+				}
+			},
+		},
+		{
+			name: "not ok with an error gives that error",
+			resp: protocol.Response{OK: false, Error: &protocol.Error{Code: protocol.CodeLimitExceeded, Message: "full"}},
+			out:  &result{},
+			check: func(t *testing.T, err error, _ any) {
+				t.Helper()
+				var perr *protocol.Error
+				if !errors.As(err, &perr) || perr.Code != protocol.CodeLimitExceeded || perr.Message != "full" {
+					t.Fatalf("err = %v, want the response's error", err)
+				}
+			},
+		},
+		{
+			name: "a result of the wrong type names the operation and wraps the JSON error",
+			resp: protocol.Response{OK: true, Result: json.RawMessage(`{"n":"x"}`)},
+			out:  &result{},
+			check: func(t *testing.T, err error, _ any) {
+				t.Helper()
+				if err == nil || !strings.Contains(err.Error(), "the-op") {
+					t.Fatalf("err = %v, want text naming the operation", err)
+				}
+				var ute *json.UnmarshalTypeError
+				if !errors.As(err, &ute) {
+					t.Fatalf("err = %v, want it to wrap *json.UnmarshalTypeError", err)
+				}
+				var perr *protocol.Error
+				if errors.As(err, &perr) {
+					t.Fatalf("err = %v, must not be a *protocol.Error", err)
+				}
+			},
+		},
+		{
+			name: "ok decodes into out",
+			resp: protocol.Response{OK: true, Result: json.RawMessage(`{"n":7}`)},
+			out:  &result{},
+			check: func(t *testing.T, err error, out any) {
+				t.Helper()
+				if err != nil {
+					t.Fatalf("err = %v", err)
+				}
+				if got := out.(*result).N; got != 7 {
+					t.Fatalf("N = %d, want 7", got)
+				}
+			},
+		},
+		{
+			name: "nil out ignores the result",
+			resp: protocol.Response{OK: true, Result: json.RawMessage(`not json`)},
+			out:  nil,
+			check: func(t *testing.T, err error, _ any) {
+				t.Helper()
+				if err != nil {
+					t.Fatalf("err = %v, want nil", err)
+				}
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := decodeResponse("the-op", tc.resp, tc.out)
+			tc.check(t, err, tc.out)
+		})
 	}
 }
