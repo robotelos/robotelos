@@ -9,6 +9,7 @@ package callusage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -40,17 +41,30 @@ func newRecorder(s store, attempts int, wait time.Duration) *Recorder {
 }
 
 // RecordCall implements gateway.CallRecorder. The write outlives a context the end of the session cancels: the call was made and is owed.
+// Two things still end it: the deadline the caller set, and a cancellation whose cause is gateway.ErrUsageBound, with which the gateway's
+// shutdown cuts the writes that still run before it closes the pool.
 func (r *Recorder) RecordCall(ctx context.Context, c gateway.FinishedCall) error {
 	row := usagestore.Row{
 		SourceKey: c.SourceKey, AccountID: c.AccountID, OccurredAt: c.OccurredAt, AgentID: c.AgentID, MemberID: c.MemberID,
 		Provider: usagestore.ProviderVoice, Model: usagestore.ModelVoice, TrafficClass: usagestore.TrafficLive, Status: usagestore.StatusOK,
 		Environment: environmentOf(c.Environment), VoiceSeconds: c.Seconds,
 	}
-	// A cancelled context does not stop the write, but the deadline the caller set holds: the attempts all fit inside it.
-	base := context.WithoutCancel(ctx)
+	if bounded(ctx) {
+		return fmt.Errorf("record the voice call %q: %w", c.SourceKey, gateway.ErrUsageBound)
+	}
+	detached, cut := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer cut(nil)
+	stop := context.AfterFunc(ctx, func() {
+		if bounded(ctx) {
+			cut(gateway.ErrUsageBound)
+		}
+	})
+	defer stop()
+	// The deadline the caller set holds: the attempts all fit inside it.
+	base := detached
 	if dl, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
-		base, cancel = context.WithDeadline(base, dl)
+		base, cancel = context.WithDeadline(detached, dl)
 		defer cancel()
 	}
 	var err error
@@ -61,14 +75,26 @@ func (r *Recorder) RecordCall(ctx context.Context, c gateway.FinishedCall) error
 		if err == nil {
 			return nil
 		}
-		if i < r.attempts-1 {
-			if base.Err() != nil {
-				break
-			}
-			time.Sleep(r.wait)
+		if i == r.attempts-1 || base.Err() != nil {
+			break
+		}
+		select {
+		case <-base.Done():
+		case <-time.After(r.wait):
+		}
+		if base.Err() != nil {
+			break
 		}
 	}
+	if cause := context.Cause(base); cause != nil && errors.Is(cause, gateway.ErrUsageBound) {
+		return fmt.Errorf("record the voice call %q: %w: %w", c.SourceKey, cause, err)
+	}
 	return fmt.Errorf("record the voice call %q: %w", c.SourceKey, err)
+}
+
+// bounded reports whether the gateway's shutdown cut ctx; any other cancellation, the end of the session, is not one.
+func bounded(ctx context.Context) bool {
+	return ctx.Err() != nil && errors.Is(context.Cause(ctx), gateway.ErrUsageBound)
 }
 
 // environmentOf maps the environment a process states to the one a row may name.

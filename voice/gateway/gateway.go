@@ -125,10 +125,22 @@ type Gateway struct {
 	sessions map[string]*running
 	// stopping is set by Close: from then on no session starts and the gateway is not ready.
 	stopping bool
+
+	// usage is the context every usage write derives from. It is not the context of a session, so the end of a call does not cut the
+	// write that records it; Close cancels it with ErrUsageBound shortly before its deadline, so that no write outlives the shutdown.
+	usage     context.Context
+	stopUsage context.CancelCauseFunc
 }
 
+// ErrUsageBound is the cause with which Close cuts the usage writes that still run shortly before its deadline. A CallRecorder that
+// detaches its write from the cancellation of the session must still stop on this cause: the usage pool is closed after Close.
+var ErrUsageBound = errors.New("gateway: the shutdown cut the usage write")
+
 type running struct {
-	room     string
+	room string
+	// usageKey is the key of the call in the usage outbox, empty for a session that records no usage. It is set before the session
+	// runs and never changed, so Close may read it while the session ends.
+	usageKey string
 	timeline *voice.Timeline
 	cancel   context.CancelFunc
 	done     chan struct{}
@@ -143,7 +155,8 @@ func New(cfg Config) *Gateway {
 	if cfg.PublicLiveKitURL == "" {
 		cfg.PublicLiveKitURL = cfg.LiveKitURL
 	}
-	return &Gateway{cfg: cfg, sessions: map[string]*running{}}
+	usage, stopUsage := context.WithCancelCause(context.Background())
+	return &Gateway{cfg: cfg, sessions: map[string]*running{}, usage: usage, stopUsage: stopUsage}
 }
 
 // StartRequest asks for a session.
@@ -299,6 +312,9 @@ func (g *Gateway) startSession(ctx context.Context, id, room string, native bool
 	sctx, cancel := context.WithCancel(ctx)
 	timeline := voice.NewTimeline(time.Now)
 	r := &running{room: room, cancel: cancel, done: make(chan struct{}), timeline: timeline}
+	if usage != nil {
+		r.usageKey = usage.key
+	}
 	stt := g.cfg.STTOptions
 	tts := g.cfg.TTSOptions
 	if session.Language != "" {
@@ -405,9 +421,14 @@ func (g *Gateway) awaitEnd(r *running, deadline time.Time, timeout time.Duration
 	select {
 	case <-r.done:
 	case <-timer.C:
-		g.cfg.Log.Warn("voice session did not end in time; it is left to wind down", "room", r.room, "timeout", timeout.String())
+		// The key names the call in the usage outbox, so that the seconds of a session that ends after the shutdown can be found.
+		g.cfg.Log.Warn("voice session did not end in time; it is left to wind down", "room", r.room, "source_key", r.usageKey, "timeout", timeout.String())
 	}
 }
+
+// usageMargin is the time Close keeps between the cut of the usage writes and its own deadline: the session still closes its done channel
+// after its last write, and the caller closes the usage pool after Close.
+func usageMargin(timeout time.Duration) time.Duration { return timeout / 10 }
 
 // Timings are the stages of the turns of a running session (see voice.Timeline); ok is false for a session that does not run.
 func (g *Gateway) Timings(id string) ([]voice.Stages, bool) {
@@ -454,6 +475,12 @@ func (g *Gateway) Close() {
 	}
 	timeout := g.stopTimeout()
 	deadline := time.Now().Add(timeout)
+	// Every usage write, also one the ticker began before Close, ends before the deadline, so none runs on the pool closed after Close.
+	cut := time.AfterFunc(timeout-usageMargin(timeout), func() { g.stopUsage(ErrUsageBound) })
+	defer func() {
+		cut.Stop()
+		g.stopUsage(ErrUsageBound) // a session that ends later writes nothing: it logs what it could not record
+	}()
 	for _, r := range all {
 		g.awaitEnd(r, deadline, timeout)
 	}
@@ -591,34 +618,50 @@ func (s *segments) tick(sess *voice.Session, stop <-chan struct{}) {
 }
 
 // flush records the seconds of the call that are not recorded yet. A call nobody joined, a request without an account and a gateway
-// without a recorder record nothing. The write must outlive the session's context, so it has its own.
+// without a recorder record nothing. The write must outlive the session's context, so it derives from the gateway's usage context, which
+// only Close cuts.
 func (s *segments) flush(length time.Duration) {
 	g := s.g
 	if g.cfg.CallRecorder == nil || s.req.AccountID == "" {
 		return
 	}
-	if s.pending != nil && !s.write(*s.pending) {
-		return
+	var total int64
+	if length > 0 {
+		total = int64((length + time.Second - 1) / time.Second)
 	}
-	total := int64((length + time.Second - 1) / time.Second)
-	seconds := total - s.recorded
-	if length <= 0 || seconds <= 0 {
+	// unrecorded is every second of the call that no stored row holds: the pending segment and what was cut after it.
+	unrecorded := total - s.recorded
+	if s.pending != nil {
+		unrecorded = max(unrecorded, s.pending.Seconds)
+		if !s.write(*s.pending, unrecorded) {
+			return
+		}
+		unrecorded = total - s.recorded
+	}
+	if unrecorded <= 0 {
 		return
 	}
 	c := FinishedCall{
 		SourceKey: fmt.Sprintf("%s/%d", s.key, s.n), AccountID: s.req.AccountID, MemberID: s.req.MemberID, AgentID: s.req.AgentID,
-		Environment: g.cfg.Environment, OccurredAt: time.Now().UTC(), Seconds: seconds,
+		Environment: g.cfg.Environment, OccurredAt: time.Now().UTC(), Seconds: unrecorded,
 	}
 	s.pending = &c
-	s.write(c)
+	s.write(c, unrecorded)
 }
 
-// write sends one segment and, when it is stored, moves on to the next.
-func (s *segments) write(c FinishedCall) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+// write sends one segment and, when it is stored, moves on to the next. A failure logs all the seconds of the call that are not recorded,
+// so that a call whose last write fails can be booked by hand. A write that was cut, by its own timeout or by the shutdown, may have
+// landed: its outcome is unknown, and a retry with the same key would store it once.
+func (s *segments) write(c FinishedCall, unrecorded int64) bool {
+	ctx, cancel := context.WithTimeout(s.g.usage, 10*time.Second)
 	defer cancel()
 	if err := s.g.cfg.CallRecorder.RecordCall(ctx, c); err != nil {
-		s.g.cfg.Log.Error("usage of a voice call was not recorded", "source_key", c.SourceKey, "account", c.AccountID, "seconds", c.Seconds, "error", err)
+		outcome := "failed"
+		if ctx.Err() != nil {
+			outcome = "unknown"
+		}
+		s.g.cfg.Log.Error("usage of a voice call was not recorded", "account", c.AccountID, "source_key", c.SourceKey, "seconds", c.Seconds,
+			"unrecorded_seconds", unrecorded, "outcome", outcome, "error", err)
 		return false
 	}
 	s.recorded += c.Seconds

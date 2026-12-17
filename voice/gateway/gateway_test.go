@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -461,6 +462,11 @@ func startRecordedCall(t *testing.T, rec gateway.CallRecorder, req gateway.Start
 
 func startRecordedCallEvery(t *testing.T, rec gateway.CallRecorder, req gateway.StartRequest, stay, every time.Duration) {
 	t.Helper()
+	startRecordedCallLogged(t, rec, req, stay, every, nil)
+}
+
+func startRecordedCallLogged(t *testing.T, rec gateway.CallRecorder, req gateway.StartRequest, stay, every time.Duration, log *slog.Logger) {
+	t.Helper()
 	env := protocoltest.Start(t)
 	person := protocoltest.NewPrincipal("par_alice", "acct_1")
 	conv, err := env.Connect(person).Start(env.Context(), "mock", "Call")
@@ -472,7 +478,7 @@ func startRecordedCallEvery(t *testing.T, rec gateway.CallRecorder, req gateway.
 	theCall := &peopleCall{call: &call{done: make(chan struct{})}, people: make(chan int, 4)}
 	g := gateway.New(gateway.Config{
 		LiveKitURL: "ws://livekit:7880", APIKey: "devkey", APISecret: "secret", STT: inf, TTS: inf,
-		Grace: 100 * time.Millisecond, JoinTimeout: 300 * time.Millisecond, CallRecorder: rec, Environment: "prod", SegmentEvery: every,
+		Grace: 100 * time.Millisecond, JoinTimeout: 300 * time.Millisecond, CallRecorder: rec, Environment: "prod", SegmentEvery: every, Log: log,
 		NewTransport: func(string) voice.Transport { return theCall },
 		OpenConversation: func(_ context.Context, r gateway.StartRequest) (voice.Conversation, io.Closer, error) {
 			c, err := env.Connect(person).Open(env.Context(), r.ConversationID)
