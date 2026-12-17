@@ -169,7 +169,7 @@ func TestInstallAskingConciergeForAReminderCompletesAnEngineRun(t *testing.T) {
 		strings.ReplaceAll(created.ConversationID, "'", "''") + "'"
 	for {
 		state := installKubectl(t, installControlContext, "-n", installDataNS, "exec", "robotelos-conversation-db-0", "--",
-			"psql", "-X", "-At", "-U", "robotelos", "robotelos", "-c", query)
+			"psql", "-X", "-At", "-U", "robotelos", "robotelos_data", "-c", query)
 		// One line per run of the conversation: every one is checked.
 		completed := false
 		for line := range strings.Lines(state) {

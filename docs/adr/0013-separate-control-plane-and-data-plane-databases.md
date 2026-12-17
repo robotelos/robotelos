@@ -155,3 +155,17 @@ chains share migration version numbers, so they cannot be applied to one databas
 History note (2026-11-26, TARGET, not built): [ADR 0031](0031-version-retention-and-purge.md) narrows "keep history and audit" of the control database: unused old versions may be purged, leaving a tombstone. It needs a record of last use, which spans both databases; no query or foreign key crosses them, and unknown usage counts as used.
 
 History note (2026-12-15, TARGET, not built): a second exception to "keep history and audit" of the control database. A `REVOKED` rollout may be deleted with its revisions, observations and connections; an audit record and an outbox event stay as the trace ([design-delete-rollout.md](../architecture/design-delete-rollout.md), [ADR 0018](0018-agent-rollouts-and-promotions-as-desired-state-resources.md), section of 2026-12-15). Only control-database rows are deleted. What the fleet and the data-plane pointer do afterwards is checked on a live kind install before the build.
+
+Note (2026-12-17, robotelos/robotelos#677, owner's decision): the two notes of 2026-11-29 are superseded. On the kind
+installation the data plane has **one** data database, `robotelos_data`, with the engine chain (`db/migrations`: the
+conversations and the engine) and the data chain (`db/data/migrations`) in one ledger. The gateway, the engine and the
+fleet agent all connect to it; the separate conversation database (`robotelos` in the data chart) is gone. The control
+chain is not in it: it shares five versions with the data chain (`20261118190000` to `20261118230000`), and
+`robotelos-migrate` refuses any command that would bring the two into one ledger and names those versions; the engine
+chain shares no version with either (`db/README.md`, "Three chains"). The gateway's check of its database asks whether
+the newest engine migration is recorded, and its data pool asks the same for the newest data migration. No right
+changed: each role holds on each table what it held where that table's chain was alone (an integration test of
+`runtime/app/migratecmd` compares them). What stays open: the conversation and engine tables are still their own chain,
+not part of the data chain, and the local Compose stack and the judged stack keep the engine with the control chain in one
+database, because they serve no released agents. A database migrated in the old layout is recreated, not migrated (no
+installation holds data to keep, owner's assumption).

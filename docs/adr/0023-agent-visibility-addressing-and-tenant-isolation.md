@@ -59,3 +59,10 @@ One addressing rule is built: `fleet.Item.AllowedSubject` travels to `serving_re
 2. Whether a pinned sub-agent must itself be deployed in the environment, and how a sub-agent call is authorized (report B, deficiency A12). Decide before sub-agent calls are built.
 3. ~~How a personal agent's visibility is set.~~ Answered by the owner (O3-fix): see decision 8.
 4. Display-name addressing of platform resources inside a plan (owner decision O11) is a planner prototype and not part of this ADR.
+
+Note (2026-12-17, robotelos/robotelos#677): the deviation from decision 3 that ADR 0013 recorded on 2026-11-29 (the gateway
+read releases from a database of their own, beside its conversation database) is closed on the kind installation. The
+gateway, the engine and the fleet agent share one data database, `robotelos_data`, with the engine chain and the data
+chain, so the release store is in the database the gateway's application roles already connect to. The gateway keeps its
+second setting (`ROBOTELOS_GATEWAY_DATA_URL` in the chart, `DataDatabaseURL` in the code); it now names the same database.
+A data database with the data chain alone is refused at start (`runtime/dataplane/gateway/datapool.go`, `checkDataVersion`).

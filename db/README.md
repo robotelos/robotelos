@@ -24,7 +24,7 @@ A second, smaller exception was made on 2026-12-02: comments in two control-plan
 
 Every `CREATE ROLE` sits in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation` block, because roles are cluster-wide and two chains create `robotelos_app` and `robotelos_engine`. `runtime/internal/migraterace` runs both chains at once twenty times and forces the collision once (`make test-integration`).
 
-Three chains, three sets of pgTAP tests (ADR 0013). Each applies to a database of its own, or all to one when an installation keeps them together (the default of `robotelos-migrate up` is the engine's and the control plane's chains, in version order; `--dir` or `ROBOTELOS_MIGRATIONS_DIR` names one directory or a path list).
+Three chains, three sets of pgTAP tests (ADR 0013). A database holds the engine chain with the control chain (one installation with one database; the default of `robotelos-migrate up`), the engine chain with the data chain (the data database, see below), or one chain alone; the control chain and the data chain never share one. `ROBOTELOS_MIGRATIONS_DIR` names one directory or a path list instead of the embedded chains.
 
 | Chain | Directory | Tests | Holds |
 |---|---|---|---|
@@ -122,8 +122,28 @@ clears a stamp left unchanged), `effective_revision` on `conversation_releases`,
 (insert only, the first usable revision per agent and environment, set by a trigger on `serving_releases`; only the writer
 has a right on it). Apply it before the binaries that use it. pgTAP: `tests/data/effective-revisions.test.sql`.
 
-The conversation and engine tables stay in the engine chain; a data database applies the engine chain and this one. `robotelos-migrate up data` applies it to the data database; the gateway's
-schema check still knows the main chain only. The Test SDK creates a real second database for it (`platformtest.NewDataDB`).
+**One data database, two chains (robotelos/robotelos#677, 2026-12-17).** The conversation and engine tables stay in the
+engine chain; the data database (`robotelos_data` in the charts) applies the engine chain and this one, in one ledger. The
+gateway, the engine and the fleet agent share it. Apply them by name, in either order: `robotelos-migrate up engine` and
+`robotelos-migrate up data` (or `ROBOTELOS_MIGRATIONS_DIR=/migrations/app:/migrations/data`, as the gateway's init
+container does; the fleet agent's applies `/migrations/data` alone and leaves the engine rows alone). The engine chain shares
+no version with the data chain or the control chain.
+
+**The control chain and the data chain never share a database.** They share five versions (`20261118190000`,
+`20261118200000`, `20261118210000`, `20261118220000`, `20261118230000`), and the ledger is keyed by version. With the
+embedded chains, `up`, `status` and `repair` refuse any selection that would bring both into one ledger, before they change
+anything, and the refusal names these versions. A ledger row belongs to the chain whose file has its version **and** its
+checksum, so a data row is never taken for a control row. `up` without a chain (engine and control) is refused on a data
+database; `up data` is refused on an engine and control database. With `ROBOTELOS_MIGRATIONS_DIR` only the checksum
+protects the ledger: a shared version with another file's checksum is refused as a changed file.
+
+The gateway's check asks whether its versions are **recorded**, not whether the newest recorded version is high enough: the
+newest engine migration on its database (`RequiredSchemaVersion`) and, on its data pool, the newest data migration
+(`RequiredDataSchemaVersion`); tests pin both to the newest file of their chain. The data pool reads the ledger with the
+`SELECT` that the engine chain grants to `robotelos_app`; the data chain grants none, so a database with the data chain alone
+is refused at start, by name, and no right was added for it. Each role holds on each table of the shared database exactly
+what it holds where that table's chain is alone (`runtime/app/migratecmd/union_rights_integration_test.go`). The Test SDK
+creates the shared database with `platformtest.NewSharedDataDB` and a data-only one with `platformtest.NewDataDB`.
 
 ## Roles and tenants
 

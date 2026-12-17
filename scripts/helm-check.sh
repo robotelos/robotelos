@@ -315,7 +315,7 @@ ${uid_problems}"
 pass "every container of the migrate image that must run as non-root names a numeric user"
 for want in 'name: robotelos-gateway' 'name: robotelos-conversation-db' 'name: ROBOTELOS_DATAPLANE_ROLES, value: gateway' \
   'name: ROBOTELOS_GATEWAY_AGENT, value: "mock"' 'name: ROBOTELOS_GATEWAY_JWT_JWKS_URL' 'name: ROBOTELOS_GATEWAY_JWT_ISSUER, value: robotelos-control' \
-  'name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: robotelos-gateway' 'name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: "dev"' "name: ROBOTELOS_GATEWAY_FLEET_ID, value: \"${gw_fleet}\"" 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' \
+  'name: ROBOTELOS_GATEWAY_JWT_AUDIENCE, value: robotelos-gateway' 'name: ROBOTELOS_GATEWAY_ENVIRONMENT, value: "dev"' "name: ROBOTELOS_GATEWAY_FLEET_ID, value: \"${gw_fleet}\"" 'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/data"' \
   'kubernetes.io/metadata.name: robotelos-control' 'app: robotelos-ui'; do
   has "${gw}" "${want}" || fail "the gateway is incomplete: no ${want}"
 done
@@ -629,10 +629,13 @@ pass "with intakeNamespace the control plane admits port 8090 from the intake's 
 both="$(helm template robotelos-data "${data}" "${gw_args[@]}" --set releaseStore.dev=true)"
 [ "$(grep -cE '^kind: StatefulSet' <<<"${both}")" = 1 ] || fail "gateway and release store do not share one development PostgreSQL"
 for want in 'name: robotelos-gateway' 'secretKeyRef: \{name: robotelos-conversation-db, key: owner-password\}' \
-  'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/control"' 'name: ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE'; do
+  'name: ROBOTELOS_MIGRATIONS_DIR, value: "/migrations/app:/migrations/data"' 'name: ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE'; do
   has "${both}" "${want}" || fail "gateway and release store together: no ${want}"
 done
-pass "the gateway and the release store share the development PostgreSQL, the gateway's database unchanged"
+has "${both}" "/migrations/control" && fail "the data plane chart migrates the control chain: it shares versions with the data chain"
+has "${both}" "name: POSTGRES_DB, value: robotelos_data" || fail "the development PostgreSQL does not create robotelos_data, the one data database"
+has "${both}" "-U robotelos -d postgres -f /sql/database.sql" || fail "the fleet agent bootstraps the data database through another database than postgres"
+pass "the gateway and the release store share robotelos_data, with the engine chain and the data chain and no control chain"
 off="$(helm template robotelos-data "${data}" "${data_args[@]}" -s templates/fleet-agent.yaml)"
 has "${off}" 'name: ROBOTELOS_FLEET_RELEASE_DIR, value: /var/lib/robotelos/releases' || fail "without releaseStore.dev the fleet agent has no release directory"
 for not in ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE initContainers release-db; do
