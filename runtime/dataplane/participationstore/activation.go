@@ -38,8 +38,10 @@ const (
 // Request asks for one assistant in a call.
 type Request struct {
 	// ID names the request. The same request under the same ID gets the same answer.
-	ID              string
-	Principal       string
+	ID        string
+	Principal string
+	// Other is the other person of the call. It is only in the digest, in no column: the same ID with another one is an [ErrConflict].
+	Other           string
 	Agent           string
 	Audience        string
 	Grant           string
@@ -86,6 +88,7 @@ func (r Request) check() error {
 	}{
 		{"the activation ID", r.ID, 128},
 		{"the principal", r.Principal, 255},
+		{"the other person", r.Other, 600},
 		{"the agent", r.Agent, 255},
 		{"the audience", r.Audience, 255},
 		{"the grant", r.Grant, 255},
@@ -112,7 +115,7 @@ func (r Request) digest(key Key) string {
 	var b []byte
 	for _, field := range []string{
 		key.Account, key.Call, strconv.FormatInt(key.Generation, 10),
-		r.Principal, r.Agent, r.Audience, r.Grant, strconv.FormatInt(r.ConsentRevision, 10),
+		r.Principal, r.Other, r.Agent, r.Audience, r.Grant, strconv.FormatInt(r.ConsentRevision, 10),
 	} {
 		b = binary.BigEndian.AppendUint64(b, uint64(len(field)))
 		b = append(b, field...)
