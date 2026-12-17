@@ -1,12 +1,21 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
+# What never enters a build context from the repository root: the history, local agent settings, local environment and
+# secret files, and output built on the host (dependencies are installed and built inside the image).
 .git
+**/.git
 .claude
+.codex
 .k8s-install
+**/.env*
+**/*.pem
+**/*.key
+**/.auth
 **/node_modules
 **/.next
 **/test-results
 **/playwright-report
+**/coverage
 bin
 dist
 deploy/ims-lab/results
