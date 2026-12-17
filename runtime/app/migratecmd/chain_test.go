@@ -92,3 +92,80 @@ func TestAnUnknownChainNameIsRefused(t *testing.T) {
 		t.Fatalf("unknown chain: err = %v", err)
 	}
 }
+
+// recordedLedger is what a ledger holds after the named embedded chains were applied: each file's version and checksum.
+func recordedLedger(t *testing.T, chains ...string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, c := range chains {
+		ms, err := resolveChain(db.Migrations, c, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			out[m.Version] = m.Checksum
+		}
+	}
+	return out
+}
+
+// sharedVersions are the versions that both the control chain and the data chain use.
+var sharedVersions = []string{"20261118190000", "20261118200000", "20261118210000", "20261118220000", "20261118230000"}
+
+func TestTheEngineChainSharesALedgerWithTheDataChainButControlNeverDoes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cases := []struct {
+		ledger []string // the chains applied before
+		chain  string   // the chain of the command; "" is engine with control
+		ok     bool
+	}{
+		// The shared data database: engine and data.
+		{[]string{"engine", "data"}, "engine", true},
+		{[]string{"engine", "data"}, "data", true},
+		{[]string{"engine", "data"}, "", false},
+		{[]string{"engine", "data"}, "control", false},
+		// Data first, then the engine chain, and the reverse.
+		{[]string{"data"}, "engine", true},
+		{[]string{"engine"}, "data", true},
+		// One installation with one database: engine and control.
+		{[]string{"engine", "control"}, "", true},
+		{[]string{"engine", "control"}, "engine", true},
+		{[]string{"engine", "control"}, "data", false},
+		{[]string{"data"}, "", false},
+		{[]string{"data"}, "control", false},
+		{[]string{"control"}, "data", false},
+	}
+	for _, c := range cases {
+		own, err := resolveChain(db.Migrations, c.chain, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		report := migrate.Compare(own, recordedLedger(t, c.ledger...))
+		err = refuseMixedLedger(db.Migrations, true, c.chain, report)
+		if c.ok {
+			if err != nil {
+				t.Errorf("ledger %v, chain %q: refused: %v", c.ledger, c.chain, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("ledger %v, chain %q: accepted; control and data must never share a ledger", c.ledger, c.chain)
+			continue
+		}
+		for _, v := range sharedVersions {
+			if !strings.Contains(err.Error(), v) {
+				t.Errorf("ledger %v, chain %q: the refusal does not name the colliding version %s: %v", c.ledger, c.chain, v, err)
+			}
+		}
+	}
+}
+
+func TestAChangedFileNamesTheCommandsOfEachKindOfDatabase(t *testing.T) {
+	own, _ := resolveChain(db.Migrations, "engine", "")
+	ledger := recordedLedger(t, "engine")
+	ledger[own[0].Version] = "edited"
+	err := refuseMixedLedger(db.Migrations, false, "", migrate.Compare(own, ledger))
+	if err == nil || !strings.Contains(err.Error(), `"up engine" and "up data"`) {
+		t.Fatalf("changed file: err = %v; want the hint for the shared data database", err)
+	}
+}

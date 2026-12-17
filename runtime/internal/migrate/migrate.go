@@ -238,12 +238,18 @@ type Report struct {
 	Entries []Entry
 	// Orphans are recorded versions that have no file in the directory.
 	Orphans []string
+	// Recorded is every recorded version with its checksum, also those of other chains. Two chains can use the same
+	// version number, so only the checksum tells which file a recorded version is.
+	Recorded map[string]string
 }
 
 // Compare classifies each file against the applied checksums. It is pure, so
 // the rules can be tested without a database.
 func Compare(migrations []Migration, applied map[string]string) Report {
-	var r Report
+	r := Report{Recorded: make(map[string]string, len(applied))}
+	for v, sum := range applied {
+		r.Recorded[v] = sum
+	}
 	known := map[string]bool{}
 	for _, m := range migrations {
 		known[m.Version] = true

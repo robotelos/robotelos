@@ -32,7 +32,9 @@ const rootLong = `robotelos-migrate applies the SQL migrations to PostgreSQL.
 
 CHAIN is engine, control or data; all three are embedded in the binary, so the command works from any
 directory. Without a CHAIN, up, status and repair use the engine chain and the control chain together (one
-database). The data chain shares version numbers with the control chain, so it has a database of its own.
+database). The data chain shares version numbers with the control chain, so the two never share a database: the
+data database holds the engine chain and the data chain, and takes "up engine" and "up data" (any order). A command
+that would bring the control chain and the data chain into one ledger is refused and names the shared versions.
 With no subcommand the command is "up", and it takes the flags of up.
 
 roles waits until PostgreSQL accepts connections, then creates each LOGIN role (NOLOGIN groups come from the
@@ -64,7 +66,8 @@ standard output), 2 for a usage or configuration mistake (one line on standard e
 
 // chainEnvironment is the part of the help of up, status and repair that names the chains and their variables.
 const chainEnvironment = `CHAIN is engine, control or data, embedded in the binary. Without a CHAIN the command uses the engine chain and
-the control chain together (one database); the data chain has a database of its own.
+the control chain together (one database). The data database holds the engine chain and the data chain: use "engine"
+and "data" there. The control chain and the data chain share versions and never share a database.
 
 Environment:
   ROBOTELOS_DATABASE_URL     PostgreSQL connection string (read from the environment only)
