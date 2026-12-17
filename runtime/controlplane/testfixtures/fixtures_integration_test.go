@@ -424,7 +424,8 @@ func actions(events []audit.Event) []string {
 	return got
 }
 
-func TestFixtureNamesAreUniqueWithinScope(t *testing.T) {
+// A persona name is unique in its account, team and personal alike (#675); mock users keep their own rules.
+func TestFixtureNamesAreUniquePerAccount(t *testing.T) {
 	f := newFixture(t)
 	p := personaSpec("same name")
 	if _, err := f.svc.CreatePersona(f.env.Ctx(), f.developer, p); err != nil {
@@ -436,8 +437,8 @@ func TestFixtureNamesAreUniqueWithinScope(t *testing.T) {
 	private := p
 	private.Scope = "personal"
 	private.Name = "same name"
-	if _, err := f.svc.CreatePersona(f.env.Ctx(), f.developer, private); err != nil {
-		t.Fatalf("same name in personal scope: %v", err)
+	if _, err := f.svc.CreatePersona(f.env.Ctx(), f.developer, private); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("same name in personal scope = %v, want conflict", err)
 	}
 	if _, err := f.svc.CreateMockUser(f.env.Ctx(), f.developer, mockUserSpec("name one", "identity one")); err != nil {
 		t.Fatal(err)
@@ -495,5 +496,166 @@ func TestPersonaListUsesStableCursorPages(t *testing.T) {
 	}
 	if _, err := page.Begin(codec, testfixtures.PersonaPageSpec, page.Request{Resource: "personas", Account: f.otherOwner.AccountID, Principal: f.otherOwner.UserID, PageSize: 2, PageToken: first.NextPageToken}); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("token reused by another account = %v, want invalid argument", err)
+	}
+}
+
+// personaNamed counts the personas named name in the account, read as the account owner and as member, so that
+// personal rows of either are counted.
+func personaNamed(t *testing.T, f *fixture, name string, readers ...core.Actor) int {
+	t.Helper()
+	ids := map[string]bool{}
+	for _, r := range append([]core.Actor{f.owner}, readers...) {
+		got, err := f.svc.ListPersonas(f.env.Ctx(), r, testfixtures.PersonaListParams{Query: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range got.Personas {
+			if p.Name == name {
+				ids[p.ID] = true
+			}
+		}
+	}
+	return len(ids)
+}
+
+// #675 acceptance 2: a personal persona cannot take the name of a team persona, and no row is written.
+func TestAPersonalPersonaCannotTakeATeamName(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	if _, err := f.svc.CreatePersona(ctx, f.owner, personaSpec("caller")); err != nil {
+		t.Fatal(err)
+	}
+	private := personaSpec("caller")
+	private.Scope = "personal"
+	if _, err := f.svc.CreatePersona(ctx, f.developer, private); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("personal persona with a team name = %v, want conflict", err)
+	}
+	if n := personaNamed(t, f, "caller", f.developer); n != 1 {
+		t.Fatalf("%d personas named caller, want 1", n)
+	}
+}
+
+// #675 acceptance 3: another member's personal name is refused with the same text as a team clash, naming neither the
+// owner nor the scope.
+func TestAnotherMembersPersonalNameIsRefusedWithTheSameText(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	x := core.Actor{UserID: f.account.NewMember("developer").ID, AccountID: f.account.ID}
+	private := personaSpec("notes")
+	private.Scope = "personal"
+	if _, err := f.svc.CreatePersona(ctx, x, private); err != nil {
+		t.Fatal(err)
+	}
+	_, hidden := f.svc.CreatePersona(ctx, f.developer, personaSpec("notes"))
+	if !errors.Is(hidden, core.ErrConflict) {
+		t.Fatalf("team persona with another member's personal name = %v, want conflict", hidden)
+	}
+	if _, err := f.svc.CreatePersona(ctx, f.developer, personaSpec("team-notes")); err != nil {
+		t.Fatal(err)
+	}
+	_, team := f.svc.CreatePersona(ctx, f.developer, personaSpec("team-notes"))
+	if team == nil || hidden.Error() != team.Error() {
+		t.Fatalf("the refusal must read as a team clash does: %v vs %v", hidden, team)
+	}
+	for _, leak := range []string{x.UserID, "personal", "team"} {
+		if strings.Contains(hidden.Error(), leak) {
+			t.Errorf("the refusal names %q: %v", leak, hidden)
+		}
+	}
+	if n := personaNamed(t, f, "notes", x); n != 1 {
+		t.Fatalf("%d personas named notes, want 1", n)
+	}
+}
+
+// #675 acceptance 4: another account may use the name.
+func TestAnotherAccountMayUseAPersonaName(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	if _, err := f.svc.CreatePersona(ctx, f.owner, personaSpec("caller")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreatePersona(ctx, f.otherOwner, personaSpec("caller")); err != nil {
+		t.Fatalf("another account's caller: %v", err)
+	}
+}
+
+// #675 acceptance 5: a rename onto a taken name is refused and the persona keeps its name.
+func TestARenameOntoATakenPersonaNameIsRefused(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	if _, err := f.svc.CreatePersona(ctx, f.developer, personaSpec("alpha")); err != nil {
+		t.Fatal(err)
+	}
+	beta, err := f.svc.CreatePersona(ctx, f.developer, personaSpec("beta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.UpdatePersona(ctx, f.developer, beta.ID, personaSpec("alpha"), testfixtures.ExpectVersion(1)); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("rename onto alpha = %v, want conflict", err)
+	}
+	if got, err := f.svc.GetPersona(ctx, f.developer, beta.ID); err != nil || got.Name != "beta" || got.Version != 1 {
+		t.Fatalf("beta after the refused rename: %+v, %v", got, err)
+	}
+}
+
+// #675 acceptance 6: a scope change keeps the name and raises the version by one.
+func TestAScopeChangeKeepsThePersonaName(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	private := personaSpec("caller")
+	private.Scope = "personal"
+	p, err := f.svc.CreatePersona(ctx, f.developer, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	team := personaSpec("caller")
+	team.Scope = "team"
+	got, err := f.svc.UpdatePersona(ctx, f.developer, p.ID, team, testfixtures.ExpectVersion(1))
+	if err != nil || got.Name != "caller" || got.Scope != "team" || got.Version != 2 {
+		t.Fatalf("scope change: %+v, %v", got, err)
+	}
+}
+
+// #675 acceptance 7: a duplicate skips a name held by another member's personal persona, which the caller cannot see.
+func TestADuplicatePersonaSkipsAHiddenTakenName(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	orig, err := f.svc.CreatePersona(ctx, f.owner, personaSpec("caller"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := core.Actor{UserID: f.account.NewMember("developer").ID, AccountID: f.account.ID}
+	hidden := personaSpec("caller-copy")
+	hidden.Scope = "personal"
+	if _, err := f.svc.CreatePersona(ctx, x, hidden); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := f.svc.DuplicatePersona(ctx, f.developer, orig.ID)
+	if err != nil || copied.Name != "caller-copy-2" {
+		t.Fatalf("duplicate: %+v, %v; want caller-copy-2", copied, err)
+	}
+}
+
+// #675 acceptance 9: a name shaped like an id is refused on create and rename, and no row is written; a name that only
+// comes near it is stored.
+func TestAPersonaNameShapedLikeAnIdIsRefused(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.env.Ctx()
+	const id = "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b"
+	if _, err := f.svc.CreatePersona(ctx, f.developer, personaSpec(id)); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("create named like an id = %v, want invalid", err)
+	}
+	if n := personaNamed(t, f, id); n != 0 {
+		t.Fatalf("%d personas named like an id were written", n)
+	}
+	p, err := f.svc.CreatePersona(ctx, f.developer, personaSpec("a1b2c3"))
+	if err != nil {
+		t.Fatalf("create a1b2c3: %v", err)
+	}
+	if _, err := f.svc.UpdatePersona(ctx, f.developer, p.ID, personaSpec(strings.ToUpper(id)), testfixtures.ExpectVersion(1)); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("rename to an id = %v, want invalid", err)
+	}
+	if got, err := f.svc.GetPersona(ctx, f.developer, p.ID); err != nil || got.Name != "a1b2c3" {
+		t.Fatalf("after the refused rename: %+v, %v", got, err)
 	}
 }

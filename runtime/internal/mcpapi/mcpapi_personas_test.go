@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 )
@@ -27,6 +29,9 @@ func (f *fakePersonas) CreatePersona(_ context.Context, r *controlplanev1.Create
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.spec = r.GetSpec()
+	if r.GetSpec().GetName() == "taken" {
+		return nil, status.Error(codes.Aborted, "a persona with that name or identity already exists")
+	}
 	return &controlplanev1.Persona{Id: "p1", Name: r.GetSpec().GetName(), Traits: r.GetSpec().GetTraits(), Speech: r.GetSpec().GetSpeech(), Version: 1}, nil
 }
 
@@ -65,5 +70,26 @@ func TestPersonaToolsCarryTraitsAndSpeechAndNeedOnlyAName(t *testing.T) {
 
 	if _, spec := call(map[string]any{"account_id": "a1", "name": "bare"}); spec.GetTone() != "" || spec.GetSpeech() != nil || len(spec.GetTraits()) != 0 {
 		t.Fatalf("a name only spec = %v", spec)
+	}
+}
+
+// The service's conflict for a taken persona name (#675) reaches the caller of create_persona as a tool error with its
+// code and text. The service is a fake here; the conflict itself is tested in runtime/controlplane/testfixtures.
+func TestCreatePersonaShowsTheNameConflict(t *testing.T) {
+	h := newHarness(t)
+	session := h.connect(t, h.token(nil))
+	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      AuthoringToolForMethod["Personas/CreatePersona"],
+		Arguments: map[string]any{"account_id": "a1", "name": "taken"},
+	})
+	if err != nil {
+		t.Fatalf("create persona: %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("a taken name must be a tool error")
+	}
+	text, ok := result.Content[0].(*mcp.TextContent)
+	if !ok || !strings.Contains(text.Text, "Aborted") || !strings.Contains(text.Text, "a persona with that name or identity already exists") {
+		t.Fatalf("refusal = %+v, want Aborted with the conflict text", result.Content[0])
 	}
 }

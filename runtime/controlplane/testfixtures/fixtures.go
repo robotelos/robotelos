@@ -539,6 +539,9 @@ func validatePersona(p PersonaSpec) error {
 	if strings.TrimSpace(p.Name) == "" || utf8.RuneCountInString(p.Name) > 120 {
 		return core.Errorf(core.ErrInvalid, "persona name must contain 1 to 120 characters")
 	}
+	if err := core.CheckNameIsNoID(p.Name); err != nil {
+		return err
+	}
 	if utf8.RuneCountInString(p.Description) > 2000 || utf8.RuneCountInString(p.TTSVoice) > 200 || utf8.RuneCountInString(p.SpokenLanguage) > 64 {
 		return core.Errorf(core.ErrInvalid, "persona description or voice metadata is too long")
 	}
