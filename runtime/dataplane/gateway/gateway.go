@@ -43,8 +43,9 @@ type Gateway struct {
 	notifier *postgres.Listener
 	listener *serve.Listener
 	diag     *diag.Listener
-	// shutdownClose is the one deadline of all closes after the drain (ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT).
-	shutdownClose time.Duration
+	// shutdownServer bounds the close of the listeners and the protocol server after the drain
+	// (ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT); shutdownClose the closes after it (ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT).
+	shutdownServer, shutdownClose time.Duration
 }
 
 // Start connects to the database, checks that it is safe to run on, and starts
@@ -71,7 +72,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		_ = appDB.Close()
 		return nil, fmt.Errorf("worker database: %w", err)
 	}
-	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB, shutdownClose: cfg.ShutdownClose}
+	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB, shutdownServer: cfg.ShutdownServer, shutdownClose: cfg.ShutdownClose}
 	if cfg.DataDatabaseURL != "" {
 		// Fails closed, like the application database: a gateway told to serve released agents that cannot
 		// reach their data does not start.
