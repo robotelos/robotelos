@@ -9,6 +9,7 @@ readonly revision=da68435950ae1a761e5d812aace5b6281b855da2
 # Multi-arch OCI index digest of ubuntu:jammy, read on 2026-12-14 as the
 # Docker-Content-Digest of registry-1.docker.io/v2/library/ubuntu/manifests/jammy.
 readonly ubuntu_jammy=ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+readonly redis_image=redis@sha256:8ee762cfc4d740ebe5f1371b108487a129cf5fd68b40156d183fc17f0ae512dc
 # PyHSS tag 1.0.2 (a lightweight tag) resolved to this commit on 2026-12-14.
 readonly pyhss_commit=71a91f6d9e6b910a74750e266edb7642ca8f9971
 # Base images and source revisions are pinned. Packages installed with apt-get
@@ -90,13 +91,17 @@ replace_once "$source_dir/pyhss/Dockerfile" \
   '    cd pyhss && git checkout tags/1.0.2' \
   "    cd pyhss && git checkout --detach $pyhss_commit && test \"\$(git rev-parse HEAD)\" = $pyhss_commit"
 
-# packages.redis.io refuses the key file since 2026-12-16. Ubuntu's own Redis is enough for the lab.
+# packages.redis.io refuses its key file since 2026-12-16. PyHSS needs BLMPOP, so Redis 7: Ubuntu 22.04 has 6. The program
+# comes from the official image of Redis 7.2, the last version with the BSD license.
 replace_once "$source_dir/pyhss/Dockerfile" \
   'RUN curl -fsSL https://packages.redis.io/gpg | gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg && \' \
-  'RUN true && \'
+  "COPY --from=$redis_image /usr/local/bin/redis-server /usr/local/bin/redis-cli /usr/local/bin/"
 replace_once "$source_dir/pyhss/Dockerfile" \
   '    echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | tee /etc/apt/sources.list.d/redis.list && \' \
-  '    : && \'
+  'RUN : && \'
+replace_once "$source_dir/pyhss/Dockerfile" \
+  '    apt-get install -y --no-install-recommends redis' \
+  '    apt-get install -y --no-install-recommends libssl3 && redis-server --version'
 
 cat >"$override" <<EOF
 services:
