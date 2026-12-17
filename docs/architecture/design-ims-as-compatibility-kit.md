@@ -149,7 +149,7 @@ The catalog is data in the repository with its own version number. Each case has
 - when it applies, and the reason if it does not;
 - what is asserted, and who observes it.
 
-The version number rises when an existing case changes its meaning or goes away. A new case or a new profile alone keeps the number: no older result says less because of it, and in an older file the new cases are missing, so it cannot pass a profile that has them.
+The version number rises when an existing case changes its meaning or goes away. A new case or a new profile alone keeps the number: no older result says less because of it, and in an older file the new cases are missing, so it cannot pass a profile that requires them.
 
 ### Verdicts
 

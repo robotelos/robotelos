@@ -660,31 +660,31 @@
     },
     {
       "id": "call-as-stopped-originating", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "ts-24-229", "clause": "5.4.3.2", "observer": "both-phones",
-      "asserts": "The core sends the stopped Application Server an INVITE by a subscriber, which still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
+      "asserts": "The core sends the stopped Application Server an INVITE by a subscriber whose rule lets the call continue, and it still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
     },
     {
       "id": "call-as-refusing-originating", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "ts-24-229", "clause": "5.4.3.2", "observer": "both-phones",
-      "asserts": "The Application Server answers 500 to an INVITE by a subscriber, which still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
+      "asserts": "The Application Server answers 500 to an INVITE by a subscriber whose rule lets the call continue, and it still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
     },
     {
       "id": "call-answered-originating-caller-hangs-up", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "rfc-3261", "clause": "16.6 item 4", "observer": "both-phones",
-      "asserts": "The caller hangs up an answered call by a subscriber: the callee receives one INVITE, the Application Server passes on only the INVITE and its answers, and the ACK and the BYE arrive without its Via entry."
+      "asserts": "The caller hangs up an answered call by a subscriber: the callee receives one INVITE, the Application Server passes on only the INVITE and its answers, and the ACK and the BYE arrive without its Via entry, as our decision D2 wants."
     },
     {
       "id": "call-answered-originating-callee-hangs-up", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "rfc-3261", "clause": "16.6 item 4", "observer": "both-phones",
-      "asserts": "The callee hangs up an answered call by a subscriber: the callee receives one INVITE, the Application Server passes on only the INVITE and its answers, and the ACK and the BYE arrive without its Via entry."
+      "asserts": "The callee hangs up an answered call by a subscriber: the callee receives one INVITE, the Application Server passes on only the INVITE and its answers, and the ACK and the BYE arrive without its Via entry, as our decision D2 wants."
     },
     {
       "id": "call-answered-terminating-caller-hangs-up", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "rfc-3261", "clause": "16.6 item 4", "observer": "both-phones",
-      "asserts": "The caller hangs up an answered call to a subscriber: the callee receives one INVITE, the Application Server passes on only the INVITE and its answers, and the ACK and the BYE arrive without its Via entry."
+      "asserts": "The caller hangs up an answered call to a subscriber: the callee receives one INVITE, the Application Server passes on only the INVITE and its answers, and the ACK and the BYE arrive without its Via entry, as our decision D2 wants."
     },
     {
       "id": "call-answered-terminating-callee-hangs-up", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "rfc-3261", "clause": "16.6 item 4", "observer": "both-phones",
-      "asserts": "The callee hangs up an answered call to a subscriber: the callee receives one INVITE, the Application Server passes on only the INVITE and its answers, and the ACK and the BYE arrive without its Via entry."
+      "asserts": "The callee hangs up an answered call to a subscriber: the callee receives one INVITE, the Application Server passes on only the INVITE and its answers, and the ACK and the BYE arrive without its Via entry, as our decision D2 wants."
     },
     {
       "id": "call-answered-both-subscribers-caller-hangs-up", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "rfc-3261", "clause": "16.6 item 4", "observer": "both-phones",
-      "asserts": "The caller hangs up an answered call between two subscribers: the callee receives one INVITE, which the Application Server passed on once for each side, and the ACK and the BYE arrive without its Via entry."
+      "asserts": "The caller hangs up an answered call between two subscribers: the callee receives one INVITE, which the Application Server passed on once for each side, and the ACK and the BYE arrive without its Via entry, as our decision D2 wants."
     },
     {
       "id": "call-cancelled-while-ringing", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "rfc-3261", "clause": "16.11", "observer": "both-phones",
@@ -692,19 +692,19 @@
     },
     {
       "id": "call-as-refusing-terminating", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "ts-24-229", "clause": "5.4.3.3", "observer": "both-phones",
-      "asserts": "The Application Server answers 500 to an INVITE to a subscriber, which still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
+      "asserts": "The Application Server answers 500 to an INVITE to a subscriber whose rule lets the call continue, and it still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
     },
     {
       "id": "call-as-stopped-terminating", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "ts-24-229", "clause": "5.4.3.3", "observer": "both-phones",
-      "asserts": "The core sends the stopped Application Server an INVITE to a subscriber, which still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
+      "asserts": "The core sends the stopped Application Server an INVITE to a subscriber whose rule lets the call continue, and it still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
     },
     {
       "id": "call-as-paused-originating", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "ts-24-229", "clause": "5.4.3.2", "observer": "both-phones",
-      "asserts": "The core sends the paused Application Server an INVITE by a subscriber, which still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
+      "asserts": "The core sends the paused Application Server an INVITE by a subscriber whose rule lets the call continue, and it still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
     },
     {
       "id": "call-as-paused-terminating", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "ts-24-229", "clause": "5.4.3.3", "observer": "both-phones",
-      "asserts": "The core sends the paused Application Server an INVITE to a subscriber, which still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
+      "asserts": "The core sends the paused Application Server an INVITE to a subscriber whose rule lets the call continue, and it still reaches the callee once and without the server's Via entry, and the caller receives the 486 of the callee."
     },
     {
       "id": "call-next-service-originating", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "ts-24-229", "clause": "5.4.3.2 item 5", "observer": "both-phones",
@@ -720,11 +720,11 @@
     },
     {
       "id": "call-callee-answers-503", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "ts-24-229", "clause": "5.4.3.2", "observer": "both-phones",
-      "asserts": "Recorded, without a rule yet: how many INVITEs a callee that answers 503 receives, which of them came through the Application Server, and which final status the caller receives."
+      "asserts": "Recorded, not judged yet: how many INVITEs a callee that answers 503 receives, which of them came through the Application Server, and which final status the caller receives."
     },
     {
       "id": "call-as-restarted-while-ringing", "profile": "ims-ordinary-calls", "level": "mandatory", "source": "rfc-3261", "clause": "16.11", "observer": "both-phones",
-      "asserts": "Recorded, without a rule yet: whether a call is connected when the Application Server is killed and started again while the phone rings, and which final status the caller receives."
+      "asserts": "Recorded, not judged yet: whether a call is connected when the Application Server is killed and started again while the phone rings, and which final status the caller receives."
     }
   ],
   "excluded": [
