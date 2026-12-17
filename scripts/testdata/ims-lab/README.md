@@ -60,7 +60,7 @@ go run ./runtime/cmd/robotelos-e2e --url ws://127.0.0.1:8787/v1/ws --transport w
   --effects-url http://127.0.0.1:8793 --inspect-url http://127.0.0.1:8787
 ```
 
-When you stop the lab, it copies the recordings and the logs to `ROBOTELOS_PHONE_RESULTS` (default: a new directory below `/tmp`) and prints the directory. While it runs, they are in the PyHSS container in `/tmp/robotelos-recordings`. Each call has its own directory. `call.wav` is the whole call, `alice.wav` and `bob.wav` have what each phone sent (left) and heard (right), and `call.json` has the steps with their times. `call.json` is written last.
+When you stop the lab, it copies the recordings and the logs to a new directory below `ROBOTELOS_PHONE_RESULTS` (default: `/tmp`) and prints its name. While it runs, they are in the PyHSS container in `/tmp/robotelos-recordings`. Each call has its own directory. `call.wav` is the whole call, `alice.wav` and `bob.wav` have what each phone sent (left) and heard (right), and `call.json` has the steps with their times. `call.json` is written last.
 
 The addresses can be changed with `ROBOTELOS_PHONE_SPEACHES_URL`, `ROBOTELOS_PHONE_ALLOWED_URL` and `ROBOTELOS_PHONE_PORT`. The registrations last for one hour, so start the lab again after that.
 

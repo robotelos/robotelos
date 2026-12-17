@@ -63,7 +63,7 @@ trap cleanup EXIT
 
 # stop_speech lets the phones hang up and write their files, and keeps these and the logs outside of the containers.
 stop_speech() {
-  local attempt keep="${ROBOTELOS_PHONE_RESULTS:-${TMPDIR:-/tmp}/$project}"
+  local attempt keep="${ROBOTELOS_PHONE_RESULTS:-${TMPDIR:-/tmp}}/$project"
   "${compose[@]}" exec -T pyhss pkill -TERM -f '^/tmp/robotelos-phone-caller' || true
   for attempt in {1..90}; do
     "${compose[@]}" exec -T pyhss pgrep -f '^/tmp/robotelos-phone-caller' >/dev/null || break

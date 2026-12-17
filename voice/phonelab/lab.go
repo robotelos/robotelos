@@ -152,7 +152,8 @@ type sharedCall struct {
 	consents      *participation.Session
 	scope         participation.Scope
 	activation    *participation.Activation
-	conversation  io.Closer // until the assistant's session owns it
+	conversation  io.Closer   // until the assistant's session owns it
+	limit         *time.Timer // ends a call that nobody ends
 
 	mu          sync.Mutex
 	steps       []step
@@ -225,7 +226,7 @@ func (l *Lab) StartShared(ctx context.Context, r caller.StartRequest) (gateway.S
 		return gateway.StartResponse{}, errors.Join(err, c.finish(err))
 	}
 	// The caller can have died. Its call must not keep the line and the phones for ever.
-	time.AfterFunc(l.callLimit, func() {
+	c.limit = time.AfterFunc(l.callLimit, func() {
 		if l.find(c.id) == c {
 			c.log.Warn("phone lab: nobody ended the call in time")
 			_ = l.Stop(l.ctx, c.id)
@@ -673,6 +674,9 @@ func (l *Lab) Timings(_ context.Context, id string) ([]voice.Stages, error) {
 func (c *sharedCall) finish(cause error) error {
 	c.over = true
 	c.cancel()
+	if c.limit != nil {
+		c.limit.Stop()
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), endLimit)
 	defer cancel()
 	errs := []error{c.takeAssistantOut()}

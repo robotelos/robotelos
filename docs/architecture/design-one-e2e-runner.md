@@ -301,7 +301,7 @@ CPU, the agent with `qwen3:8b` on Ollama. 14 runs, 11 passed:
 | --- | --- | --- |
 | 1 | 0 | The recognizer wrote "River Cafe" for "River Café". The spec books "Blue Garden" since then |
 | 3 | 2 | Asterisk refused a new media leg that was not ready yet (422). `asterisk.Client.Attach` repeats the request since then |
-| 5 | 4 | Recognition took 43 s for a sentence of 6 s, because test suites ran on the same machine, and the session ended |
+| 5 | 4 | Test suites ran on the same machine. The speech server needed 67 s for a sentence of 6 s, and the session ended at the limit of the client, 60 s |
 | 5 | 5 | |
 
 - In the last five runs the word error rate of the recognizer was 0. The recordings of both phones were recognized again: each
