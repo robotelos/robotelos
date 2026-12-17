@@ -1,10 +1,10 @@
 # IMS signaling lab
 
-The workflow starts a disposable Kamailio and PyHSS network at the revision pinned in the bootstrap runner. It exercises synthetic subscribers only. PyHSS provisioning and SIP sockets remain on the Compose network.
+The workflow starts the disposable [Compose-first Kamailio and PyHSS lab](../../../deploy/ims-lab/README.md). Upstream source and build inputs are pinned in its Compose and Dockerfile; the compatibility wrapper selects the test mode. It exercises synthetic subscribers only. PyHSS provisioning and SIP sockets remain on the Compose network.
 
 ## Run the registration checks
 
-Use Linux x86-64 with Docker Compose, Bash, Git, curl and sha256sum. The runner downloads the pinned upstream SIPp release and verifies its SHA-256 digest.
+Use Linux x86-64 with Docker Compose, Bash, Git, curl and sha256sum. The lab image downloads the pinned upstream SIPp release at build time and verifies its SHA-256 digest. Use the Compose README to keep the environment running for debugging. The wrapper below still runs and cleans up a fresh lab per invocation.
 
 ```sh
 bash scripts/test-ims-core-bootstrap.sh config

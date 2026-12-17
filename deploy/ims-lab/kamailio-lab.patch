@@ -1,0 +1,63 @@
+--- a/pcscf/pcscf.cfg
++++ b/pcscf/pcscf.cfg
+@@ -132,12 +132,12 @@ alias=pcscf.IMS_DOMAIN
+ ##!define WITH_DEBUG_TRACE
+ #!define WITH_NAT
+ ##!define WITH_NATPING
+-#!define FORCE_RTPRELAY
++##!define FORCE_RTPRELAY
+ ##!define WITH_TLS
+ ##!define WITH_XMLRPC
+ ##!define WITH_IPBLOCK
+ ##!define WITH_ANTIFLOOD
+-#!define WITH_RX
++##!define WITH_RX
+ ##!define WITH_N5
+ #!define WITH_TCP
+ ##!define WITH_RTPIPV4
+@@ -146,7 +146,7 @@ alias=pcscf.IMS_DOMAIN
+ ##!define WITH_REGINFO
+ ##!define WITH_RTPPING
+ ##!define WITH_WEBSOCKET
+-#!define WITH_IPSEC
++##!define WITH_IPSEC
+ #!define WITH_IMS_HDR_CACHE
+ #!define WITH_PING_UDP
+ #!define WITH_PING_TCP
+--- a/scscf/kamailio_scscf.cfg
++++ b/scscf/kamailio_scscf.cfg
+@@ -883,11 +883,12 @@ route[orig]
+ 	t_newtran();
+ 
+ 	# check if dialog saved as fwded to AS
++	t_on_failure("isc_orig_failure");
+ 	if (isc_match_filter("orig", "location")) {
+-		t_on_failure("isc_orig_failure");
+ 		xlog("Orig - msg was fwded to AS\n");
+ 		exit;
+ 	}
++	t_on_failure("0");
+ 
+ 	if (!isc_from_as("orig")) {
+ 		remove_hf("P-Asserted-Identity");
+@@ -1012,6 +1013,10 @@ failure_route[isc_orig_failure]
+ 			exit;
+ 		}
+ 
++		if ($rc != -1 || t_is_canceled()) {
++			exit;
++		}
++
+ 		if (isc_from_as("origfail")) {
+ 			remove_hf("P-Asserted-Identity");
+ 			append_hf("P-Asserted-Identity: <sip:$fU@$fd>\r\n");
+@@ -1019,6 +1024,9 @@ failure_route[isc_orig_failure]
+ 
+ 		t_on_reply("orig_reply");
+ 
++		t_on_failure("0");
++		resetdsturi();
++		append_branch();
+ 		t_relay();
+ 	}
+ }
