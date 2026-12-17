@@ -12,25 +12,19 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 )
 
 // live is the prepared lab: its subscribers are registered. All calls use it.
-var live *liveLab
+var live *labUnderTest
 
-// liveLab knows the addresses of the lab, its subscribers and the directory of this run.
-type liveLab struct {
-	directory                           string
-	domain                              string
-	runnerIP, pyhssIP, pcscfIP, scscfIP string
-	subscribers                         map[string]subscriber
-	calls                               map[string]call // the calls of this run by their case
-	results                             *results
+// labUnderTest is the lab with what the tests of this run have found.
+type labUnderTest struct {
+	*liveLab
+	calls   map[string]call // the calls of this run by their case
+	results *results
+	used    bool // a test used the lab
 }
-
-func (l *liveLab) file(name string) string { return filepath.Join(l.directory, name) }
 
 // TestMain prepares the lab once for all calls. That uses the lab up, so every run needs a fresh one.
 func TestMain(m *testing.M) {
@@ -43,7 +37,7 @@ func TestMain(m *testing.M) {
 
 func runTests(m *testing.M) error {
 	var err error
-	if live, err = openLab(); err != nil {
+	if live, err = openLabUnderTest(); err != nil {
 		return err
 	}
 	fmt.Println(live.results.describe())
@@ -53,28 +47,18 @@ func runTests(m *testing.M) error {
 	if status := m.Run(); status != 0 {
 		return errors.New("see the messages above, and the files in " + live.directory)
 	}
-	if len(live.results.seen) == 0 {
-		return errors.New("no call was placed, so nothing is proved: is the name after -run right?")
+	if !live.used {
+		return errors.New("no test used the lab, so nothing is proved: is the name after -run right?")
 	}
 	fmt.Println(live.results.describe())
 	return nil
 }
 
-// openLab reads the settings of the container, and starts the result file before anything can fail.
-func openLab() (*liveLab, error) {
-	l := &liveLab{subscribers: make(map[string]subscriber), calls: make(map[string]call)}
-	var mcc, mnc string
-	for name, value := range map[string]*string{
-		"IMS_LAB_RUN": &l.directory, "RUNNER_IP": &l.runnerIP, "PYHSS_IP": &l.pyhssIP, "PCSCF_IP": &l.pcscfIP,
-		"SCSCF_IP": &l.scscfIP, "MCC": &mcc, "MNC": &mnc,
-	} {
-		if *value = os.Getenv(name); *value == "" {
-			return nil, errors.New(name + " is not set: these tests run in the lab, with 'ims-lab-test go' (deploy/ims-lab/README.md)")
-		}
-	}
-	l.domain = "ims.mnc" + strings.Repeat("0", max(0, 3-len(mnc))) + mnc + ".mcc" + mcc + ".3gppnetwork.org"
-	for i, p := range profiles {
-		l.subscribers[p.name] = newSubscriber(p, mcc+mnc, i)
+// openLabUnderTest starts the result file before anything can fail.
+func openLabUnderTest() (*labUnderTest, error) {
+	l, err := openLab(profiles)
+	if err != nil {
+		return nil, err
 	}
 	program, err := os.ReadFile(serverProgram)
 	if err != nil {
@@ -82,6 +66,6 @@ func openLab() (*liveLab, error) {
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(program))
 	fmt.Println("Application Server under test: SHA-256", digest)
-	l.results, err = openResults(l.directory, os.Getenv("ROBOTELOS_COMMIT"), digest, "/opt/ims-lab")
-	return l, err
+	results, err := openResults(l.directory, os.Getenv("ROBOTELOS_COMMIT"), digest, "/opt/ims-lab")
+	return &labUnderTest{liveLab: l, calls: make(map[string]call), results: results}, err
 }

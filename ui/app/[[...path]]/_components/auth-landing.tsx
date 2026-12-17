@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useState, type FormEvent } from "react";
+import { robotelosVersion } from "~/lib/version";
 import { RobotelosLogo } from "./robotelos-logo";
 import { WorkspacePageHeader, WorkspaceShell } from "./workspace-shell";
 
@@ -185,7 +186,10 @@ export function AuthLanding() {
           <button className="authButton" onClick={() => window.location.reload()}>Try again <span>↻</span></button>
         </>}
       </section>
-      <footer>Identity is managed by your configured OIDC provider. Robotelos stores your account and Project access.</footer>
+      <footer>
+        Identity is managed by your configured OIDC provider. Robotelos stores your account and Project access.{" "}
+        <span data-test="robotelos-version">Version {robotelosVersion}</span>
+      </footer>
     </main>
   );
 }

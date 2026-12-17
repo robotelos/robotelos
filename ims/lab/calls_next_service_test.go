@@ -31,7 +31,7 @@ func placeNextServiceCalls(g *runningGroup) {
 			return firstProblem(placed.passedServer(0), placed.rangOnce(), placed.serverWasNotAsked(), placed.nextServiceGotCall(false))
 		})
 	})
-	if g.everyCaseRan() {
+	if g.everyCasePassed() {
 		g.control(nextServiceCheckFails, checkFailsForOtherCalls)
 	}
 }

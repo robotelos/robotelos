@@ -69,9 +69,9 @@ components:
   - name: ims
     paths: [ims, cmd/robotelos-ims-as]
     mayImport: [internal]
-  # The tests that place calls over the IMS core of deploy/ims-lab. It is apart from ims, because it writes the result file
-  # of protocol/protocoltest/telephony. It must not import the server, because it tests the built program. That also holds
-  # for its test files (ims_lab_import_test.go).
+  # The tests that place calls over the IMS core of deploy/ims-lab, and the program that prepares its spoken call. It is
+  # apart from ims, because it writes the result file of protocol/protocoltest/telephony. It must not import the server,
+  # because it tests the built program. That also holds for its test files (ims_lab_import_test.go).
   - name: ims-lab
     paths: [ims/lab]
     mayImport: [protocol]

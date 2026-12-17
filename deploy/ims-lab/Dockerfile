@@ -155,10 +155,11 @@ COPY --from=repo internal/version internal/version
 COPY --from=repo cmd/robotelos-ims-as cmd/robotelos-ims-as
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -o /out/robotelos-ims-as ./cmd/robotelos-ims-as
-# The tests that place calls in this lab (ims-lab-test go).
+# The tests that place calls in this lab (ims-lab-test go), and the program that prepares the spoken call (ims-lab-test speech).
 COPY --from=repo protocol/protocoltest/telephony protocol/protocoltest/telephony
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go test -mod=readonly -trimpath -c -tags imslab -o /out/ims-lab-calls ./ims/lab
+    go test -mod=readonly -trimpath -c -tags imslab -o /out/ims-lab-calls ./ims/lab \
+    && go build -mod=readonly -trimpath -tags imslab -o /out/ims-lab-prepare ./ims/lab/cmd/ims-lab-prepare
 
 # The SIP phones, the product under test and the packet capture. It starts from the PyHSS image only to use the pinned
 # Diameter codec; no PyHSS service runs here.
@@ -174,7 +175,7 @@ RUN test "$(uname -m)" = x86_64 \
 # Only the layers from here on change with our code.
 COPY --chmod=755 runner.sh /usr/local/bin/ims-lab-runner
 COPY --chmod=755 run-tests.sh /usr/local/bin/ims-lab-test
-COPY --from=ims-as /out/robotelos-ims-as /out/ims-lab-calls /usr/local/bin/
+COPY --from=ims-as /out/robotelos-ims-as /out/ims-lab-calls /out/ims-lab-prepare /usr/local/bin/
 # What the result file says about the lab: the commit of the core, and one digest of this directory without its README.
 ARG KAMAILIO_COMMIT
 RUN --mount=type=bind,from=repo,source=deploy/ims-lab,target=/lab \

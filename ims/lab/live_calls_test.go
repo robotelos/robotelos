@@ -7,15 +7,11 @@ package lab
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -35,46 +31,6 @@ var (
 	answers503    = scenario{"uac-5xx.xml", "uas-5xx.xml"}
 	answersLate   = scenario{"uac-late-answer.xml", "uas-late-answer.xml"}
 )
-
-// phone is one running SIPp. It plays one scenario once.
-type phone struct {
-	*process
-	trace string // the file with its messages
-}
-
-// startPhone starts SIPp. name is the start of the names of its files in the directory of the run. Its screen shows only
-// statistics and is not kept.
-func (l *liveLab) startPhone(ctx context.Context, name, scenarioFile string, port int, more ...string) (*phone, error) {
-	trace := l.file(name + "-messages.log")
-	arguments := append([]string{
-		"-sf", scenarioFile, "-i", l.runnerIP, "-p", strconv.Itoa(port), "-m", "1",
-		"-nostdin", "-timeout", "45", "-timeout_error",
-		"-trace_msg", "-message_file", trace, "-trace_err", "-error_file", l.file(name + "-errors.log"),
-	}, more...)
-	stderr, err := os.Create(l.file(name + "-stderr.log"))
-	if err != nil {
-		return nil, fmt.Errorf("create the log of SIPp: %w", err)
-	}
-	defer func() { _ = stderr.Close() }() // SIPp has its own handle
-	cmd := exec.CommandContext(ctx, "sipp", arguments...)
-	cmd.Stderr = stderr
-	started, err := startProcess("SIPp", cmd)
-	if err != nil {
-		return nil, err
-	}
-	return &phone{started, trace}, nil
-}
-
-func (p *phone) messages() ([]message, error) {
-	trace, err := os.ReadFile(p.trace)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil // SIPp writes the file with its first message
-	}
-	if err != nil {
-		return nil, fmt.Errorf("open the trace of SIPp: %w", err)
-	}
-	return readTrace(string(trace))
-}
 
 // dial places one call between two subscribers and returns what the phones and the server saw. The directory of the run
 // keeps the counters, also those of a call that failed.
@@ -123,7 +79,7 @@ func (l *liveLab) startCall(ctx context.Context, name string, from, to subscribe
 	if err != nil {
 		return nil, err
 	}
-	token := newToken()
+	token := randomHex(8)
 	caller, err := l.startPhone(ctx, name+"-caller", filepath.Join(scenarios, phones.caller), from.port,
 		append(l.people(from, to), "-cid_str", token+"-%u@%s", "-key", "service_route", from.route, l.pcscf())...)
 	if err != nil {
@@ -179,9 +135,6 @@ func (l *liveLab) people(from, to subscriber) []string {
 	return []string{"-key", "from_impu", from.imsi + "@" + l.domain, "-key", "to_impu", to.imsi + "@" + l.domain}
 }
 
-// pcscf is the address of the core for the phones.
-func (l *liveLab) pcscf() string { return net.JoinHostPort(l.pcscfIP, "5060") }
-
 // bothEnd waits until both phones have played their scenario. SIPp ends with an error when another message comes.
 func bothEnd(caller, callee *phone) error {
 	if err := caller.wait(50 * time.Second); err != nil {
@@ -191,12 +144,6 @@ func bothEnd(caller, callee *phone) error {
 		return fmt.Errorf("at the callee %w", err)
 	}
 	return nil
-}
-
-func newToken() string {
-	token := make([]byte, 8)
-	_, _ = rand.Read(token) // it never fails
-	return hex.EncodeToString(token)
 }
 
 // listeners returns the sockets of any process that listen on the address.

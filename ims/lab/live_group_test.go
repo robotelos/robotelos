@@ -51,6 +51,7 @@ func (g *runningGroup) run(id string, place func(caseRun) error) {
 	g.t.Helper()
 	g.asked = append(g.asked, id)
 	g.t.Run(id, func(t *testing.T) {
+		live.used = true
 		failure := place(caseRun{ctx: t.Context(), id: id, log: t.Logf})
 		if err := live.results.caseEnded(id, failure); err != nil {
 			t.Error(err)
@@ -92,8 +93,8 @@ func (g *runningGroup) caseRun(id string) caseRun {
 	return caseRun{ctx: g.t.Context(), id: id, log: g.t.Logf}
 }
 
-// everyCaseRan is asked before a control that needs the calls of the group, or that places one of its own.
-func (g *runningGroup) everyCaseRan() bool { return live.results.everyCaseRan() }
+// everyCasePassed is asked before a control that needs the calls of the group, or that places one of its own.
+func (g *runningGroup) everyCasePassed() bool { return live.results.everyCasePassed() }
 
 // withServer runs the Application Server during body. That it ends without an error is a control of the group.
 func (g *runningGroup) withServer(body func()) {

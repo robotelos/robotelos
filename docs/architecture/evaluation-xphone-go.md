@@ -5,11 +5,13 @@ SPDX-License-Identifier: Apache-2.0
 
 # Evaluation: xphone-go as headless SIP/IMS test endpoints (spike)
 
-> Status: PROPOSED | 2026-12-17 | Time-boxed spike of [#687](https://github.com/robotelos/robotelos/issues/687) under [#449](https://github.com/robotelos/robotelos/issues/449). Test-only: nothing here is a product dependency, and root `go.mod`/`go.sum` are unchanged. Results below are from local runs on 2026-12-17 (Windows host, Docker Desktop, Linux containers). No CI job exists for it. Recommendation: **reject for IMS; for ordinary SIP, adoption is blocked by the open license of `gotranspile/g722` and by two defects seen in the run. The owner decides.**
+> Status: PROPOSED | 2026-12-17 | Time-boxed spike of [#687](https://github.com/robotelos/robotelos/issues/687) under [#449](https://github.com/robotelos/robotelos/issues/449). Test-only: nothing here is a product dependency, and root `go.mod`/`go.sum` are unchanged. Results below are from local runs on 2026-12-17 (Windows host, Docker Desktop, Linux containers). No CI job exists for it. The spike code was removed after the spike; it is kept in commit `1006b3a579fd2f5dc8c9dfd91276102be4cac1b5`. Recommendation: **reject for IMS; for ordinary SIP, adoption is blocked by the open license of `gotranspile/g722` and by two defects seen in the run. The owner decides.**
 
 Candidate: [github.com/x-phone/xphone-go](https://github.com/x-phone/xphone-go) `v0.7.0`, commit `5373a181a5ae51fbb9385d670a756a38e679cdba` (MIT, beta). [ADR 0051](../adr/0051-sipgo-as-the-sip-library.md) stays as it is: sipgo v1.7.5 is the product SIP library. xphone is built on sipgo, so it is **not** an independent check of our sipgo use. The independent SIPp and raw-wire oracle of [#621](https://github.com/robotelos/robotelos/issues/621) stays required.
 
 ## How to run it
+
+The spike code (`scripts/test-xphone-spike.sh` and `scripts/testdata/xphone-spike/`) was removed from the tree after the spike. It lives in commit `1006b3a579fd2f5dc8c9dfd91276102be4cac1b5` and can be run by checking out that commit; it is untested on later `main`. The commands below are what was run at that commit.
 
 ```sh
 bash scripts/test-xphone-spike.sh audit   # module diff, go-licenses, govulncheck, static binary
@@ -17,7 +19,7 @@ bash scripts/test-xphone-spike.sh lab     # private Asterisk + two xphone phones
 bash scripts/test-xphone-spike.sh ims     # Kamailio/PyHSS lab, project rt687, prefix 172.24.10
 ```
 
-The default command (`all`) runs `audit` and `lab`. Outputs go to `XPHONE_SPIKE_OUT`, or to a new temporary directory outside the repository. The Go sources are in `scripts/testdata/xphone-spike/` behind the build tag `xphone_spike`. They build only with the temporary module file that the script writes (`go get -modfile`). The phones run as one static `CGO_ENABLED=0` linux/amd64 test binary in their own container. The private Asterisk is `asterisk=1:20.6.0~dfsg+~cs6.13.40431414-2build5` on `ubuntu:24.04@sha256:168a88cc…` (the same apt pin as `.github/workflows/asterisk-mixer-lab.yml`). It runs on its own Docker network `xphone687` (172.29.87.0/24) with endpoints `alice` and `bob` (`rewrite_contact`, `force_rport`, `rtp_symmetric`, ulaw only, RFC 4733). Asterisk's PJSIP logger writes every SIP message, and `tcpdump -i any` in the phone container records the wire.
+The default command (`all`) runs `audit` and `lab`. Outputs go to `XPHONE_SPIKE_OUT`, or to a new temporary directory outside the repository. The Go sources were in `scripts/testdata/xphone-spike/` behind the build tag `xphone_spike`. They built only with the temporary module file that the script writes (`go get -modfile`). The phones run as one static `CGO_ENABLED=0` linux/amd64 test binary in their own container. The private Asterisk is `asterisk=1:20.6.0~dfsg+~cs6.13.40431414-2build5` on `ubuntu:24.04@sha256:168a88cc…` (the same apt pin as `.github/workflows/asterisk-mixer-lab.yml`). It runs on its own Docker network `xphone687` (172.29.87.0/24) with endpoints `alice` and `bob` (`rewrite_contact`, `force_rport`, `rtp_symmetric`, ulaw only, RFC 4733). Asterisk's PJSIP logger writes every SIP message, and `tcpdump -i any` in the phone container records the wire.
 
 Evidence of the runs quoted here (not committed): `%TEMP%/xphone-spike-687/run4` (audit + Asterisk lab, final), `run1` (first lab run, DTMF finding), `run6-ims` (IMS), `ims/rt687-a-baseline` (SIPp baseline). Each holds `lab.pcap`, `asterisk-sip.log`, `sip-alice.jsonl`/`sip-bob.jsonl` (xphone's observer, credentials redacted by xphone), `manifest.json`, `licenses.csv`, `license-check.txt`, `govulncheck.txt` and `modules.diff`.
 
@@ -51,7 +53,7 @@ Legend: **run** = proven by a run of this spike; **source** = read from the sour
 | Path handling by the core | run (SIPp baseline only) | `Path: <sip:term@pcscf…;lr>` in the SIPp registration of the baseline |
 | Originating and terminating iFC, bypass | run (SIPp baseline only); xphone: not run | The `isc` proof passed (below). xphone never reached a registered state in the core, so no iFC was invoked through it |
 | IMS headers (P-Access-Network-Info, P-Preferred-Identity, Security-Client, …) | source: not supported as a feature | Only free headers on `Dial` (`WithHeader`); nothing on REGISTER |
-| Focused CI | not run | No CI job: adding one is a decision of the owner because the license check fails. [`ims-signaling-spike.yml`](../../.github/workflows/ims-signaling-spike.yml) is the precedent for a path-filtered, non-gating job; `scripts/test-xphone-spike.sh` is written so such a job can call it |
+| Focused CI | not run | No CI job: adding one is a decision of the owner because the license check fails. [`ims-signaling-spike.yml`](../../.github/workflows/ims-signaling-spike.yml) is the precedent for a path-filtered, non-gating job; `scripts/test-xphone-spike.sh` (removed, see commit `1006b3a`) was written so such a job could call it |
 | Existing SIPp XML and independent wire tests still run | run | IMS `isc` baseline passed in project rt687 (below); the spike changes no lab file |
 
 ## IMS lab (Kamailio + PyHSS, PR 684/691)
@@ -92,15 +94,15 @@ There is no hook. xphone answers every 401/407 with `client.DoDigestAuth` and a 
 - `go build ./...`, `go test ./internal/architecture/...`, `go vet -tags xphone_spike` on the spike package and the SPDX license-header check: passed, as reported by the session that ran them. Their output is not kept in the evidence folder.
 - `scripts/dependency-licenses.ps1` with `GOROOT` set to the pinned toolchain: all dependency licenses of `./...` are on the allowed list (`deplic2.txt`). Without `GOROOT` it failed because go-licenses saw the standard library as packages without module info (`deplic.txt`).
 - Root `go.mod` and `go.sum`: unchanged.
-- AGENTS.md ("Commands") requires the local full gate only for changes to shared code, generated code, the Makefile or the gate itself. This change touches none of them. CI runs the full gate, but there is no CI result yet because there is no pull request. The spike sources are behind the build tag `xphone_spike` under `testdata/`, so the gate does not build or test them anyway.
+- AGENTS.md ("Commands") requires the local full gate only for changes to shared code, generated code, the Makefile or the gate itself. This change touches none of them. CI runs the full gate, but there is no CI result yet because there is no pull request. The spike sources were behind the build tag `xphone_spike` under `testdata/`, so the gate did not build or test them anyway; they have since been removed from the tree.
 
 ## Comparison with voice/phonelab
 
-`voice/phonelab` drives two phones with SIP written by hand on `net.UDPConn`, without sipgo (`sip.go`, `phone.go`), and media over pion/rtp and `voice/rtp`, behind the `Telephone` interface of `lab.go`; it has the room, the assistant, recordings and the e2e runner. xphone would add decoded PCM, pacing, a jitter buffer, DTMF and call states, but it duplicates the SIP layer we already own (ours hand-written, xphone's on sipgo), and its defects above (CANCEL on the callee side, Contact without port, DTMF offer) need workarounds.
+`voice/softphone` holds our SIP written by hand on `net.UDPConn`, without sipgo (`sip.go`, `phone.go`), and media over pion/rtp and `voice/rtp`. `voice/phonelab` is an adapter on top of it that drives two phones behind the `Telephone` interface of `lab.go`; it has the room, the assistant, recordings and the e2e runner. xphone would add decoded PCM, pacing, a jitter buffer, DTMF and call states, but it duplicates the SIP layer we already own (ours hand-written, xphone's on sipgo), and its defects above (CANCEL on the callee side, Contact without port, DTMF offer) need workarounds.
 
 ## Integration proposal (text only, nothing built)
 
-If the owner accepts the license and the defects are fixed upstream: one test-only adapter that implements `phonelab.Telephone` (`voice/phonelab/lab.go`: `CallID`, `Dial`, `Speak`, `Hangup`) with xphone, built only under a tag and a separate module file, with the marker and capture checks of this spike moved next to `voice/mediatest`. The concierge scenario of #640/#647/#648 (join and dismiss through public APIs) was not built.
+If the owner accepts the license and the defects are fixed upstream: one test-only adapter that implements `phonelab.Telephone` (`voice/phonelab/lab.go`: `CallID`, `Dial`, `Speak`, `Hangup`) with xphone, built only under a tag and a separate module file, with the marker and capture checks of this spike taken from commit `1006b3a` and placed next to `voice/mediatest`. The concierge scenario of #640/#647/#648 (join and dismiss through public APIs) was not built.
 
 ## Limitations and follow-up tasks
 
@@ -110,8 +112,8 @@ If the owner accepts the license and the defects are fixed upstream: one test-on
 4. Upstream issue: `WithCodecs` drops telephone-event from the offer, against xphone's own doc comment (`options.go:142-145`).
 5. Upstream issue: with an outbound proxy, custom `Route` headers go before the proxy's Route (`sipua.go:318-333`), and `WithHeader` allows one value per name. The comma-joined Route header failure came from our harness, not from xphone. The outbound-proxy-only variant was not tried.
 6. Upstream request: an authentication callback (challenge in, Authorization out) so an AKA adapter becomes possible without a fork.
-7. If kept: a path-filtered non-gating CI job modeled on `ims-signaling-spike.yml`, decided by the owner.
+7. If adopted: restore the spike code from commit `1006b3a` and add a path-filtered non-gating CI job modeled on `ims-signaling-spike.yml`, decided by the owner.
 
 ## Recommendation
 
-**Reject for IMS** (no AKA hook, no fixed port, no REGISTER headers). **For ordinary SIP: do not adopt now.** The run shows working registration, calls, PCMU, two-way audio, DTMF (with a workaround), busy, BYE from both sides, concurrency and clean teardown against Asterisk, but the callee side of CANCEL and timeout fails (an xphone defect; the wire and sipgo were correct) and the license check fails on g722. "Adopt for ordinary SIP only" becomes possible only after the owner's explicit license decision and the CANCEL fix in xphone. Until then the existing phonelab (hand-written SIP, no sipgo) and SIPp stay.
+**Reject for IMS** (no AKA hook, no fixed port, no REGISTER headers). **For ordinary SIP: do not adopt now.** The run shows working registration, calls, PCMU, two-way audio, DTMF (with a workaround), busy, BYE from both sides, concurrency and clean teardown against Asterisk, but the callee side of CANCEL and timeout fails (an xphone defect; the wire and sipgo were correct) and the license check fails on g722. "Adopt for ordinary SIP only" becomes possible only after the owner's explicit license decision and the CANCEL fix in xphone. Until then the existing phonelab with the hand-written SIP of `voice/softphone` (no sipgo) and SIPp stay.

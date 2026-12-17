@@ -48,7 +48,7 @@ docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test isc
 | `access` | `cx`, and a registration through the P-CSCF, which supplies the visited network. SIPp answers the AKA challenge, and the fixture checks the serving S-CSCF that PyHSS recorded |
 | `isc` | `cx`, six registrations through the P-CSCF and the calls through the Application Server: refused as busy, answered, cancelled, and calls in both directions while the server is stopped, is paused or answers 500, and calls that a second service gets after ours. Two more results, marked `OPEN`, are only recorded. It takes about two minutes. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
 
-The mode `go` places the same calls as Go tests. They are in [`ims/lab`](../../ims/lab/calls_test.go) and will replace the proof `isc` ([#718](https://github.com/robotelos/robotelos/issues/718)). They have the same 20 cases, and both write the same result file. A complete run stops at its first failure. To run one case alone, give its name:
+The mode `go` places the same calls as Go tests. They are in [`ims/lab`](../../ims/lab/calls_test.go) and will replace the proof `isc` ([#718](https://github.com/robotelos/robotelos/issues/718)). They have the same 20 cases, and both write the same result file. At the end of a complete run one more phone registers through the I-CSCF, as in the mode `register`. A complete run stops at its first failure. To run one case alone, give its name:
 
 ```sh
 docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test go
