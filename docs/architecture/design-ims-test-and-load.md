@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: end-to-end and load tests for the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Of this design, the cases of robotelos/robotelos#542 and robotelos/robotelos#539 in [section 4.3](#43-cases) run in the lab (2026-12-17); the rest is not built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Of this design, the cases of robotelos/robotelos#542, robotelos/robotelos#539, robotelos/robotelos#540 and robotelos/robotelos#603 in [section 4.3](#43-cases) run in the lab (2026-12-17); the rest is not built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
 The [compatibility kit](design-ims-as-compatibility-kit.md) owns the list of cases, the profiles and the evidence format. This document describes the cases on the real core and the load tests.
 
@@ -100,11 +100,13 @@ The phone sees the `Via` entry in this lab (tested on 2026-12-16).
 | Both are subscribers | The phone gets one call. The AS passed it on once in each direction. | #539 |
 | The caller hangs up while the phone rings | Passed on. The phone stops ringing. The caller gets 487. | #539 |
 | The phone answers 5xx | **Open:** how often the phone is called. Recorded on 2026-12-17 with 503: twice, the second time without the AS, and the caller got 500. By 3GPP TS 24.229 (5.4.3.2) the core should not ask again, because the AS had sent the call back. | #539 |
-| AS restarted while the phone rings | **Open:** whether the call is still connected. | #540 |
+| AS restarted while the phone rings | **Open:** whether the call is still connected. Recorded on 2026-12-17: yes, when the new process is ready at the same address before the phone answers. It passed the 200 on, and the caller got it. | #540 |
+| A second service after the AS in the filter rules, call by and call to a subscriber | Reaches the phone once. Passed on as for the AS alone. The second service got the call once, and after the AS. | #603 |
+| A rule for the second service only | Reaches the phone through the second service. The AS was not asked. | #603 |
 
-**Open cases.** For two cases it is not known how the core behaves. The lab records the result, and then the owner sets the rule. A pull request can pass with an open case. A Gate B grade with an open case is incomplete.
+**Open cases.** For two cases there is no rule yet. The lab records what the core does, and then the owner sets the rule. A pull request can pass with an open case. A Gate B grade with an open case is incomplete.
 
-The cases with a failed AS are not open: the filter rules in the lab say that the call continues, and decision D5 expects the same. If the core does not do it for a call to a subscriber, the test fails and shows a real gap.
+The cases with a failed AS are not open: the filter rules in the lab say that the call continues, and decision D5 expects the same. The pinned configuration of the lab core did not do it for a call to a subscriber: the phone never rang, and the caller got 500 (2026-12-17). The lab now [changes that configuration](../../deploy/ims-lab/README.md#what-the-lab-changes-in-the-core), as it did before for a call by a subscriber, and the cases pass. Another core needs its own test.
 
 ### 4.4 Changes to the result format
 
@@ -198,7 +200,7 @@ No new dependency, and no change to the rule that only `ims/isc` imports sipgo. 
 | 1 | The lab runs the product instead of the relay; AS answers 500 (#542, second pull request) | the AS on `main` |
 | 2 | The grade respects the profile (#545) | nothing |
 | 3 | The lab writes the result file and the runner grades it; takes over the reusable part of pull request 487 (robotelos/robotelos#587) | 1, 2 |
-| 4 | Answered calls, both subscribers, CANCEL, 5xx (#539). The failure cases that are still missing (#540) | 3 |
+| 4 | Answered calls, both subscribers, CANCEL, 5xx (#539). The other failure cases (#540). A second service in the chain (#603). Built before step 3, so their results are only in the output of the proof | 3 |
 | 5 | L1 with the correctness check in CI (robotelos/robotelos#588) | the AS on `main` |
 | 6 | L2 and L3 (robotelos/robotelos#589) | 5 |
 | 7 | L4 and L5 (robotelos/robotelos#590) | 5 |
@@ -224,4 +226,4 @@ Still to do:
 
 - **A green lab on one core says nothing about another core.** The verdict names the core and its version.
 - **The lab is slow.** It builds the core for each run. The issue robotelos/robotelos#541 covers part of this.
-- **UNKNOWN:** how the pinned core treats a call to a subscriber when the AS fails, and whether the load tool can send faster than the AS can read on one machine. If it cannot, the result is a lower bound, and the record must say so.
+- **UNKNOWN:** whether the load tool can send faster than the AS can read on one machine. If it cannot, the result is a lower bound, and the record must say so.

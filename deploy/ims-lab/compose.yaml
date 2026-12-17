@@ -28,6 +28,7 @@ x-lab-env: &lab-env
   PCSCF_IP: "${IMS_LAB_PREFIX:-172.22.0}.21"
   PCSCF_BIND_PORT: "3871"
   RUNNER_IP: "${IMS_LAB_PREFIX:-172.22.0}.22"
+  DOWNSTREAM_IP: "${IMS_LAB_PREFIX:-172.22.0}.23"
   # Unused access-core and DNS template variables are kept for the pinned
   # upstream configuration. No corresponding mobile-core services run.
   PCRF_IP: "${IMS_LAB_PREFIX:-172.22.0}.4"
@@ -178,6 +179,25 @@ services:
     networks:
       default:
         ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.21"
+
+  # A second service, after the Application Server under test in the filter rules of some subscribers.
+  downstream:
+    <<: *cscf
+    command: ["kamailio", "-f", "/etc/kamailio/downstream.cfg", "-DD", "-E", "-e"]
+    environment: *lab-env
+    depends_on:
+      dns:
+        condition: service_healthy
+    volumes:
+      - ./downstream.cfg:/etc/kamailio/downstream.cfg:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD", "kamcmd", "core.version"]
+    networks:
+      default:
+        ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.23"
+        # The core finds it under this name, which is also in its configuration.
+        aliases: [robotelos-ims-downstream]
 
 networks:
   default:
