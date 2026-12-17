@@ -175,6 +175,16 @@ func TestUnusedPICSItemMayHaveAnUnverifiedSource(t *testing.T) {
 	}
 }
 
+func TestThePhonesOfACallAreObservers(t *testing.T) {
+	for _, observer := range []Observer{"calling-phone", "called-phone", "both-phones"} {
+		catalog := testCatalog()
+		catalog.Cases[0].Observer = observer
+		if _, err := ReadCatalog(strings.NewReader(encode(t, catalog))); err != nil {
+			t.Errorf("%s: %v", observer, err)
+		}
+	}
+}
+
 func TestReadCatalogIsStrict(t *testing.T) {
 	valid := encode(t, testCatalog())
 	for _, test := range []struct{ name, raw, want string }{

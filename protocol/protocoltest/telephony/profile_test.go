@@ -51,7 +51,12 @@ func TestGradeProfile(t *testing.T) {
 		}
 	}
 	in := func(environment Environment) change {
-		return func(_ *testing.T, r *Run, _ *Catalog) { r.Environment = environment }
+		return func(_ *testing.T, r *Run, _ *Catalog) {
+			r.Environment = environment
+			if environment == IMSLab {
+				r.IMSRun = labRun().IMSRun
+			}
+		}
 	}
 	unverified := func(index int) change {
 		return func(_ *testing.T, _ *Run, c *Catalog) { c.Cases[index].Source = "new-doc" }
@@ -81,17 +86,18 @@ func TestGradeProfile(t *testing.T) {
 		{"pass and known fail", []change{set("reject", pass, known)}, "failed pass=forward,hints,options fail=reject"},
 		{"known fail and open", []change{set("reject", known, open)}, "failed pass=forward,hints,options fail=reject"},
 		{"known fail recorded twice", []change{set("reject", known, known)}, "pass pass=forward,hints,options fail=reject blockers=reject"},
-		{"case with deviation is open", []change{set("reject", open)}, "failed pass=forward,hints,options open=reject"},
+		{"case with deviation is open", []change{set("reject", open)}, "incomplete pass=forward,hints,options open=reject"},
 		{"case with deviation is blocked", []change{set("reject", blocked)}, "incomplete pass=forward,hints,options blocked=reject"},
 		{"case with deviation is missing", []change{set("reject")}, "incomplete pass=forward,hints,options missing=reject"},
 		{"mandatory fail without deviation", []change{set("forward", known)}, "failed pass=hints,options fail=forward,reject blockers=reject"},
-		{"mandatory open", []change{set("forward", open)}, "failed pass=hints,options fail=reject open=forward blockers=reject"},
+		{"mandatory open", []change{set("forward", open)}, "incomplete pass=hints,options fail=reject open=forward blockers=reject"},
 		{"mandatory blocked", []change{set("forward", blocked)}, "incomplete pass=hints,options fail=reject blocked=forward blockers=reject"},
 		{"mandatory missing", []change{set("forward")}, "incomplete pass=hints,options fail=reject missing=forward blockers=reject"},
 		{"recommended fail", []change{set("options", other)}, "failed pass=forward,hints fail=options,reject blockers=reject"},
 		{"optional fail", []change{set("hints", other)}, "failed pass=forward,options fail=hints,reject blockers=reject"},
-		{"recommended open", []change{set("options", open)}, "failed pass=forward,hints fail=reject open=options blockers=reject"},
-		{"optional open", []change{set("hints", open)}, "failed pass=forward,options fail=reject open=hints blockers=reject"},
+		{"recommended open", []change{set("options", open)}, "incomplete pass=forward,hints fail=reject open=options blockers=reject"},
+		{"optional open", []change{set("hints", open)}, "incomplete pass=forward,options fail=reject open=hints blockers=reject"},
+		{"known fail in one case, open in another", []change{set("reject", other), set("forward", open)}, "failed pass=hints,options fail=reject open=forward"},
 		{"recommended blocked, optional missing", []change{set("options", blocked), set("hints")}, "pass pass=forward fail=reject blocked=options missing=hints blockers=reject"},
 		{"unverified mandatory pass", []change{unverified(0)}, "incomplete pass=forward,hints,options fail=reject unverified=forward blockers=reject"},
 		{"unverified mandatory missing", []change{unverified(0), set("forward")}, "incomplete pass=hints,options fail=reject missing=forward unverified=forward blockers=reject"},
@@ -120,8 +126,61 @@ func TestGradeProfile(t *testing.T) {
 			if got.Passed() != strings.HasPrefix(test.want, "pass ") {
 				t.Errorf("passed = %t with status %q", got.Passed(), got.Status())
 			}
+			if (len(got.IncompleteBecause) > 0) != (got.Status() == StatusIncomplete) {
+				t.Errorf("incomplete because %q with status %q", got.IncompleteBecause, got.Status())
+			}
 			if got.Restricted != (run.Environment != Operator) {
 				t.Errorf("restricted = %t in %q", got.Restricted, run.Environment)
+			}
+		})
+	}
+}
+
+func TestVerdictSaysWhyItIsIncomplete(t *testing.T) {
+	open := Result{Outcome: Open, Reason: "not explained"}
+	blocked := Result{Outcome: Blocked, Reason: "no host"}
+	fail := Result{Outcome: Fail, Observation: "no-answer"}
+	for _, test := range []struct {
+		name    string
+		results map[string]Result // without an outcome the case is missing
+		source  string            // of the case "forward"
+		status  Status
+		want    string
+	}{
+		{"nothing is wrong", nil, "read-doc", StatusPass, ""},
+		{"open", map[string]Result{"forward": open}, "read-doc", StatusIncomplete, "open"},
+		{"recommended case open", map[string]Result{"options": open}, "read-doc", StatusIncomplete, "open"},
+		{"blocked", map[string]Result{"forward": blocked}, "read-doc", StatusIncomplete, "blocked"},
+		{"missing", map[string]Result{"forward": {}}, "read-doc", StatusIncomplete, "missing"},
+		{"unverified", nil, "new-doc", StatusIncomplete, "unverified"},
+		{"open and missing", map[string]Result{"forward": {}, "reject": open}, "read-doc", StatusIncomplete, "open,missing"},
+		{"open, optional case missing", map[string]Result{"forward": open, "hints": {}}, "read-doc", StatusIncomplete, "open"},
+		{"two open", map[string]Result{"forward": open, "reject": open}, "read-doc", StatusIncomplete, "open"},
+		{"all", map[string]Result{"forward": {}, "reject": blocked, "hints": open}, "new-doc", StatusIncomplete, "open,blocked,missing,unverified"},
+		{"open and failed", map[string]Result{"forward": open, "reject": fail}, "read-doc", StatusFailed, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			run, catalog := testRun(), testCatalog()
+			catalog.Cases[0].Source = test.source
+			for id, result := range test.results {
+				run.Cases[id] = result
+				if result.Outcome == "" {
+					delete(run.Cases, id)
+				}
+			}
+			got, err := GradeProfile(run, catalog, "proxy")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reasons []string
+			for _, reason := range got.IncompleteBecause {
+				reasons = append(reasons, string(reason))
+			}
+			if got.Status() != test.status || strings.Join(reasons, ",") != test.want {
+				t.Errorf("status %q because %q, want %q because %q", got.Status(), reasons, test.status, test.want)
+			}
+			if listed := strings.Contains(encode(t, got), `"incomplete_because":["`); listed != (test.want != "") {
+				t.Errorf("JSON = %s", encode(t, got))
 			}
 		})
 	}
@@ -168,9 +227,21 @@ func TestVerdictReportsTheDeviationAndTheDeclaredValues(t *testing.T) {
 	}
 }
 
+func TestVerdictDeclaresTheIMSRun(t *testing.T) {
+	got, err := GradeProfile(labRun(), testCatalog(), "proxy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"fixture":"fixture-1","ims_run":{"core":"core-1","core_commit":"` + strings.Repeat("c", 40) +
+		`","lab_sources_sha256":"sha256:` + strings.Repeat("d", 64) + `"}},`
+	if raw := encode(t, got); !strings.Contains(raw, want) {
+		t.Errorf("JSON = %s, want %s in it", raw, want)
+	}
+}
+
 func TestVerdictWritesItsStatusInJSON(t *testing.T) {
 	failed, incomplete := testRun(), testRun()
-	failed.Cases["forward"] = Result{Outcome: Open, Reason: "not explained"}
+	failed.Cases["forward"] = Result{Outcome: Fail, Observation: "no-answer"}
 	delete(incomplete.Cases, "forward")
 	for want, run := range map[string]Run{
 		`"status":"pass","passed":true`:        testRun(),

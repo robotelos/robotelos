@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: end-to-end and load tests for the IMS Application Server
 
-> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Of this design, the cases of robotelos/robotelos#542, robotelos/robotelos#539, robotelos/robotelos#540 and robotelos/robotelos#603 in [section 4.3](#43-cases) run in the lab (2026-12-17); the rest is not built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
+> Status: PROPOSED (2026-12-16, robotelos/robotelos#449). Of this design, the cases of robotelos/robotelos#542, robotelos/robotelos#539, robotelos/robotelos#540 and robotelos/robotelos#603 in [section 4.3](#43-cases) run in the lab (2026-12-17). The grader knows the profile `ims-ordinary-calls` and the block `ims_run` (robotelos/robotelos#587), but the lab does not write a result file yet. The rest is not built. The owner took the five decisions in section 3 on 2026-12-16. Facts about the code were read from `main` at 5833a840. Items marked UNKNOWN were not verified.
 
 The [compatibility kit](design-ims-as-compatibility-kit.md) owns the list of cases, the profiles and the evidence format. This document describes the cases on the real core and the load tests.
 
@@ -61,15 +61,15 @@ Robert Winkler accepted the five recommendations T1 to T5 together on 2026-12-16
 1. The workflow builds `cmd/robotelos-ims-as` and starts the lab.
 2. The lab driver runs the cases. For each case it looks at three places: what the caller saw, what the person called saw, and how the counters of the AS changed (`/metrics`).
 3. It writes one JSON file, also when a case failed. A case that did not run is missing, not passed.
-4. `robotelos-e2e telephony FILE --require-ims-calls` grades the file. Its exit status decides the workflow.
+4. `robotelos-e2e telephony --profile ims-ordinary-calls FILE` grades the file. The verdict decides the workflow.
 
 The file holds check names, counts and versions. It holds no phone numbers, SIP addresses, Call-IDs or messages.
 
-### 4.2 A new criterion: ordinary calls through the AS
+### 4.2 A new profile: ordinary calls through the AS
 
-The criterion in pull request 487 needs the assistant, audio and consent. No run can meet it before #532. So there are two criteria:
+The criterion in pull request 487 needs the assistant, audio and consent. No run can meet it before #532. So there are two. The new one is a profile of the [compatibility kit](design-ims-as-compatibility-kit.md#4-profiles):
 
-| Criterion | Says | When possible |
+| Name | Says | When possible |
 | --- | --- | --- |
 | `ims-ordinary-calls` (new) | Calls of subscribers work with our AS on the path, and also when it fails | After #542, #539 and #540 |
 | `ims-participation-qualification` (from pull request 487) | The assistant joins and leaves a call on this core | After #532 and the mixer |
@@ -86,32 +86,38 @@ The criterion in pull request 487 needs the assistant, audio and consent. No run
 
 The phone sees the `Via` entry in this lab (tested on 2026-12-16).
 
-| Case | Must be true | Issue |
-| --- | --- | --- |
-| Call by a subscriber | Reaches the phone. Passed on as originating. | #542 |
-| Call to a subscriber | Reaches the phone. Passed on as terminating. | #542 |
-| No rule matches | Reaches the phone. Not passed on, and the AS was not asked. | #542 |
-| AS answers 500, call by a subscriber | Reaches the phone. `answered_500` goes up. Not passed on. | #542 |
-| AS stopped, call by a subscriber | Reaches the phone. The AS was asked. | #542 |
-| AS runs but does not react, call by a subscriber | Reaches the phone. The AS was asked. The test pauses the process, so its port stays open, and then kills it. It never resumes it, because the AS would then pass on the old INVITE late. To the core, an overloaded AS looks like this. | #540 |
-| The last three, for a call to a subscriber | The same. | #540 |
-| Answered, then the caller hangs up | Passed on as expected for the caller's rule. Both sides see 200, ACK and BYE. ACK and BYE do **not** reach the AS (decision D2), and no `dropped_*` counter goes up. | #539 |
-| Answered, then the person called hangs up | The same. | #539 |
-| Both are subscribers | The phone gets one call. The AS passed it on once in each direction. | #539 |
-| The caller hangs up while the phone rings | Passed on. The phone stops ringing. The caller gets 487. | #539 |
-| The phone answers 5xx | **Open:** how often the phone is called. Recorded on 2026-12-17 with 503: twice, the second time without the AS, and the caller got 500. By 3GPP TS 24.229 (5.4.3.2) the core should not ask again, because the AS had sent the call back. | #539 |
-| AS restarted while the phone rings | **Open:** whether the call is still connected. Recorded on 2026-12-17: yes, when the new process is ready at the same address before the phone answers. It passed the 200 on, and the caller got it. | #540 |
-| A second service after the AS in the filter rules, call by and call to a subscriber | Reaches the phone once. Passed on as for the AS alone. The second service got the call once, and after the AS. | #603 |
-| A rule for the second service only | Reaches the phone through the second service. The AS was not asked. | #603 |
+| Case | ID in the catalog | Must be true | Issue |
+| --- | --- | --- | --- |
+| Call by a subscriber | `call-busy-originating` | Reaches the phone. Passed on as originating. | #542 |
+| Call to a subscriber | `call-busy-terminating` | Reaches the phone. Passed on as terminating. | #542 |
+| No rule matches | `call-busy-no-rule` | Reaches the phone. Not passed on, and the AS was not asked. | #542 |
+| AS answers 500, call by a subscriber | `call-as-refusing-originating` | Reaches the phone. `answered_500` goes up. Not passed on. | #542 |
+| AS stopped, call by a subscriber | `call-as-stopped-originating` | Reaches the phone. The AS was asked. | #542 |
+| AS runs but does not react, call by a subscriber | `call-as-paused-originating` | Reaches the phone. The AS was asked. The test pauses the process, so its port stays open, and then kills it. It never resumes it, because the AS would then pass on the old INVITE late. To the core, an overloaded AS looks like this. | #540 |
+| The last three, for a call to a subscriber | `call-as-refusing-terminating`, `call-as-stopped-terminating`, `call-as-paused-terminating` | The same. | #540 |
+| Answered, then the caller hangs up | `call-answered-originating-caller-hangs-up`, `call-answered-terminating-caller-hangs-up` | Passed on as expected for the caller's rule. Both sides see 200, ACK and BYE. ACK and BYE do **not** reach the AS (decision D2), and no `dropped_*` counter goes up. | #539 |
+| Answered, then the person called hangs up | `call-answered-originating-callee-hangs-up`, `call-answered-terminating-callee-hangs-up` | The same. | #539 |
+| Both are subscribers | `call-answered-both-subscribers-caller-hangs-up` | The phone gets one call. The AS passed it on once in each direction. | #539 |
+| The caller hangs up while the phone rings | `call-cancelled-while-ringing` | Passed on. The phone stops ringing. The caller gets 487. | #539 |
+| The phone answers 5xx | `call-callee-answers-503` | **Open:** how often the phone is called. Recorded on 2026-12-17 with 503: twice, the second time without the AS, and the caller got 500. By 3GPP TS 24.229 (5.4.3.2) the core should not ask again, because the AS had sent the call back. | #539 |
+| AS restarted while the phone rings | `call-as-restarted-while-ringing` | **Open:** whether the call is still connected. Recorded on 2026-12-17: yes, when the new process is ready at the same address before the phone answers. It passed the 200 on, and the caller got it. | #540 |
+| A second service after the AS in the filter rules, call by and call to a subscriber | `call-next-service-originating`, `call-next-service-terminating` | Reaches the phone once. Passed on as for the AS alone. The second service got the call once, and after the AS. | #603 |
+| A rule for the second service only | `call-next-service-only` | Reaches the phone through the second service. The AS was not asked. | #603 |
 
-**Open cases.** For two cases there is no rule yet. The lab records what the core does, and then the owner sets the rule. A pull request can pass with an open case. A Gate B grade with an open case is incomplete.
+**Sources.** These are 20 cases, one for each call of the lab except its control: 18 that the lab judges and two open ones. The catalog names one clause for each. Filter rules, their order, and what the core does when the AS fails: 3GPP TS 24.229, 5.4.3.2 for a call by a subscriber and 5.4.3.3 for a call to one. Answered calls: RFC 3261, 16.6 item 4. It says that a proxy stays on the way of a call only with a `Record-Route` entry. That our AS adds none is our own decision (D2) and no duty from a standard. The cancelled call and the restarted AS: RFC 3261, 16.11, the stateless proxy. It says that such a proxy passes on a CANCEL like any other request, and an answer by its `Via` entry. No clause says what must become of a call when an AS restarts.
+
+**Open cases.** For two cases there is no rule yet. The lab records what the core does, and then the owner sets the rule. A pull request can pass with an open case. The grade of a file with an open case is `incomplete`, never `pass` and never `failed`. If another case failed, the grade is `failed`. The verdict says in `incomplete_because` why it is incomplete, so a workflow can allow `open` alone.
 
 The cases with a failed AS are not open: the filter rules in the lab say that the call continues, and decision D5 expects the same. The pinned configuration of the lab core did not do it for a call to a subscriber: the phone never rang, and the caller got 500 (2026-12-17). The lab now [changes that configuration](../../deploy/ims-lab/README.md#what-the-lab-changes-in-the-core), as it did before for a call by a subscriber, and the cases pass. Another core needs its own test.
 
 ### 4.4 Changes to the result format
 
-- A state "open" next to passed and failed, with a short value such as the number of calls at the phone.
-- A block `ims_run` from pull request 487: name and version of the core and digests. It holds the digest of the AS binary, because there is no container image yet.
+- A state `open` next to `pass` and `fail`, with a short reason.
+- A block `ims_run`, after an idea from pull request 487. It is required for the environment `ims-lab`, optional for `operator` and refused elsewhere. The verdict repeats it under `declared`. It has three fields, all required:
+  - `core`: the name of the core;
+  - `core_commit`: the full commit of the core, 40 digits. A tag, a version or `latest` is refused;
+  - `lab_sources_sha256`: the digest of the sources that the lab was built from.
+- The digest of the AS program stays in `run.program_sha256`.
 - The version goes to 2. Version 1 files are still read for the SIP lab.
 - A file with the profile `sip-lab` can never pass an IMS criterion, and the other way round (#545).
 
@@ -199,7 +205,7 @@ No new dependency, and no change to the rule that only `ims/isc` imports sipgo. 
 | --- | --- | --- |
 | 1 | The lab runs the product instead of the relay; AS answers 500 (#542, second pull request) | the AS on `main` |
 | 2 | The grade respects the profile (#545) | nothing |
-| 3 | The lab writes the result file and the runner grades it; takes over the reusable part of pull request 487 (robotelos/robotelos#587) | 1, 2 |
+| 3 | The lab writes the result file (not built) and the runner grades it (built); takes over the reusable part of pull request 487 (robotelos/robotelos#587) | 1, 2 |
 | 4 | Answered calls, both subscribers, CANCEL, 5xx (#539). The other failure cases (#540). A second service in the chain (#603). Built before step 3, so their results are only in the output of the proof | 3 |
 | 5 | L1 with the correctness check in CI (robotelos/robotelos#588) | the AS on `main` |
 | 6 | L2 and L3 (robotelos/robotelos#589) | 5 |
