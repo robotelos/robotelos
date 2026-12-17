@@ -25,11 +25,12 @@ type ResourceInventory interface {
 // activation for which no command was begun ends at once and asks the provider
 // nothing. It touches only ResourceID, never the caller-chosen activation ID.
 //
-// ctx bounds all of it. It is owned by the caller, so a revoked media lease
-// cannot prevent the cleanup. ErrCleanupUnconfirmed means that the reservation
-// stays and that a later Remove goes on. ErrBusy means that another method is at
-// work. It has been canceled; AllocateResource and AttachMedia then remove the
-// resource themselves.
+// ctx bounds all of it and needs a deadline: while the provider takes no
+// removal, Remove repeats it. ctx is owned by the caller, so a revoked media
+// lease cannot prevent the cleanup. ErrCleanupUnconfirmed means that the
+// reservation stays and that a later Remove goes on. ErrBusy means that another
+// method is at work. It has been canceled. AllocateResource and AttachMedia then
+// remove the resource themselves; after Reserve the caller calls Remove again.
 func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) error {
 	s := a.session
 	s.mu.Lock()
@@ -56,44 +57,51 @@ func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) er
 	return err
 }
 
-// remove returns nil when the resource is proven gone. ask says whether the provider may have it.
+// remove returns nil when the resource is proven gone. ask says whether the provider may have it. It goes on until the
+// provider has taken a removal, whatever the record answers: the assistant may still be in the call.
 func (a *Activation) remove(ctx context.Context, inventory ResourceInventory, ask bool) error {
-	record, id := a.session.record, a.request.ID
-	remove := func(ctx context.Context) error { return inventory.Remove(ctx, a.resourceID) }
+	remove := func() error {
+		return limited(ctx, func(ctx context.Context) error { return inventory.Remove(ctx, a.resourceID) })
+	}
 	var removeErr error
 	if ask {
-		removeErr = limited(ctx, remove)
+		removeErr = remove()
 	}
-	if err := limited(ctx, func(ctx context.Context) error { return record.Close(ctx, id) }); err != nil {
-		return cleanupUnknown(removeErr, err)
-	}
-	for pause := 100 * time.Millisecond; ; {
-		err := a.confirmGone(ctx, inventory)
+	closed := false
+	for pause := 100 * time.Millisecond; ; pause = min(2*pause, time.Second) {
+		err := a.proveGone(ctx, inventory, &closed)
 		if err == nil {
 			return nil
 		}
-		var wait time.Duration
-		if settling, ok := errors.AsType[*SettlingError](err); ok {
+		settling, early := errors.AsType[*SettlingError](err)
+		present := errors.Is(err, ErrPresent)
+		if !early && !present && removeErr == nil {
+			return cleanupUnknown(nil, err)
+		}
+		if present || removeErr != nil {
+			removeErr = remove()
+		}
+		wait := pause
+		if early && removeErr == nil {
 			wait = max(settling.Wait, time.Millisecond) // a wait of zero must not become a busy loop
-			// After a failed request the assistant may still be in the call.
-			if removeErr != nil {
-				removeErr = limited(ctx, remove)
-			}
-			if removeErr != nil {
-				wait, pause = min(wait, pause), min(2*pause, time.Second)
-			}
-		} else if errors.Is(err, ErrPresent) {
-			removeErr = limited(ctx, remove)
-			wait, pause = pause, min(2*pause, time.Second)
-		} else {
-			return cleanupUnknown(removeErr, err)
 		}
 		select {
 		case <-ctx.Done():
-			return cleanupUnknown(removeErr, ctx.Err())
+			return cleanupUnknown(removeErr, errors.Join(ctx.Err(), err))
 		case <-time.After(wait):
 		}
 	}
+}
+
+// proveGone writes once that the assistant has to go, and then asks for the proof.
+func (a *Activation) proveGone(ctx context.Context, inventory ResourceInventory, closed *bool) error {
+	if !*closed {
+		if err := limited(ctx, func(ctx context.Context) error { return a.session.record.Close(ctx, a.request.ID) }); err != nil {
+			return err
+		}
+		*closed = true
+	}
+	return a.confirmGone(ctx, inventory)
 }
 
 // confirmGone has the time for the record and for the provider.

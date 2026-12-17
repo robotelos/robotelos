@@ -6,6 +6,7 @@ package participation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -854,4 +855,52 @@ func TestAFailedRemovalIsRepeatedAtOnce(t *testing.T) {
 			t.Errorf("the end came after %s", took)
 		}
 	})
+}
+
+// TestARemovalIsRepeatedBesideARecordThatIsDown: the provider loses the first request and the record fails at the same time.
+func TestARemovalIsRepeatedBesideARecordThatIsDown(t *testing.T) {
+	down := errors.New("down")
+	for _, at := range []string{"close", "confirm"} {
+		for _, hangs := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s hangs=%t", at, hangs), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					r := newRecorded(t)
+					a := r.open()
+					start := time.Now()
+					r.provider.onRemove = func(context.Context) error {
+						if time.Since(start) < 2*time.Second {
+							return down
+						}
+						return nil
+					}
+					r.record.before = func(ctx context.Context, step string) error {
+						if step != at {
+							return nil
+						}
+						if hangs {
+							<-ctx.Done()
+						}
+						return down
+					}
+					ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+					defer cancel()
+					if err := a.Remove(ctx, r.provider); !errors.Is(err, ErrCleanupUnconfirmed) || !errors.Is(err, down) {
+						t.Fatal(err)
+					}
+					if after := r.provider.removedAt.Sub(start); after > 2*time.Second+2*requestLimit {
+						t.Errorf("removed only after %s", after)
+					}
+					if ctx.Err() != nil {
+						t.Error("the removal went on after the provider had taken it")
+					}
+					r.stillHeld(a)
+					r.record.before = nil
+					if err := a.Remove(t.Context(), r.provider); err != nil {
+						t.Fatal(err)
+					}
+					r.gone(a)
+				})
+			})
+		}
+	}
 }

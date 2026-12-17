@@ -196,6 +196,7 @@ func storedOnce(v *visit) {
 		"agent":            func(e *participation.Entry) { e.Scope.Agent += "x" },
 		"audience":         func(e *participation.Entry) { e.Scope.Audience += "x" },
 		"principal":        func(e *participation.Entry) { e.Scope.Owner.Principal += "x" },
+		"other person":     func(e *participation.Entry) { e.Scope.Other.Principal += "x" },
 	} {
 		other := v.entry
 		change(&other)

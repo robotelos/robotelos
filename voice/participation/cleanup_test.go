@@ -51,7 +51,9 @@ func testCleanupUsesProviderEvidenceAfterLostRemoveReply(t *testing.T) {
 	allocated(t, a)
 	time.Sleep(settled)
 	inventory := &fakeInventory{err: errors.New("provider unreachable")}
-	if err := a.Remove(t.Context(), inventory); !errors.Is(err, ErrCleanupUnconfirmed) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if err := a.Remove(ctx, inventory); !errors.Is(err, ErrCleanupUnconfirmed) {
 		t.Fatalf("want unknown cleanup, got %v", err)
 	}
 	next := req

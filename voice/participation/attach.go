@@ -18,9 +18,13 @@ type BridgeAttachment interface {
 
 // AttachMedia attaches the allocated resource after its announcement and opens
 // the audio. The returned context ends on lease loss, consent change or human
-// hang-up. After any error the activation is over: a failed attach can have
-// taken effect, so AttachMedia removes the resource, as Remove does. cleanupCtx
-// bounds that and must remain available when the activation's lease is revoked.
+// hang-up.
+//
+// When a step of the attach fails, the activation is over: a failed attach can
+// have taken effect, so AttachMedia removes the resource, as Remove does.
+// cleanupCtx bounds that and must remain available when the activation's lease is
+// revoked. When the activation was already over or busy, or nothing was announced,
+// AttachMedia does nothing, and the caller still has to Remove the resource.
 func (a *Activation) AttachMedia(cleanupCtx context.Context, bridge string, provider BridgeAttachment) (context.Context, error) {
 	s := a.session
 	s.mu.Lock()

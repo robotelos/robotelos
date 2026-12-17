@@ -25,8 +25,10 @@ func definitelyNotCreated(err error) bool {
 // to create the resource: the record knows of no other one, so Remove would not
 // look for it.
 //
-// After any error the activation is over, and AllocateResource removes what the
-// create may have left, as Remove does. cleanupCtx bounds that.
+// When a step of the create fails, the activation is over, and AllocateResource
+// removes what the create may have left, as Remove does. cleanupCtx bounds that.
+// When the activation was already over or busy, or nothing was announced,
+// AllocateResource does nothing.
 func (a *Activation) AllocateResource(cleanupCtx context.Context, inventory ResourceInventory, create func(context.Context, string) error) error {
 	s := a.session
 	s.mu.Lock()
