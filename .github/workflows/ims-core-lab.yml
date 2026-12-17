@@ -21,6 +21,8 @@ on:
       - 'scripts/test-ims-cx-profiles.py'
       - 'scripts/robotelos_ims_lab_proof.py'
       - 'scripts/robotelos_ims_lab_proof_test.py'
+      - 'scripts/robotelos_ims_lab_result.py'
+      - 'scripts/robotelos_ims_lab_result_test.py'
       - 'scripts/robotelos_ims_lab_speech.py'
       - 'scripts/robotelos_ims_lab_speech_test.py'
       - 'scripts/test-ims-register.xml'
@@ -34,7 +36,7 @@ jobs:
     name: Application Server and live core
     runs-on: ubuntu-24.04
     # More than the sum of the limits below, so that the last two steps always run.
-    timeout-minutes: 45
+    timeout-minutes: 50
     env:
       COMPOSE_FILE: deploy/ims-lab/compose.yaml
       WITH_SPEECH: deploy/ims-lab/compose.yaml:deploy/ims-lab/compose.speech.yaml
@@ -47,7 +49,10 @@ jobs:
       - name: Test the proof rules of the lab
         run: |
           python3 scripts/robotelos_ims_lab_proof_test.py
+          python3 scripts/robotelos_ims_lab_result_test.py
           python3 scripts/robotelos_ims_lab_speech_test.py
+          # On a pull request this is the merge commit, which is what the images are built from.
+          echo "ROBOTELOS_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Build the images
         timeout-minutes: 16
         run: |
@@ -61,6 +66,32 @@ jobs:
       - name: Verify the iFC and ISC signaling matrix on the pinned core
         timeout-minutes: 5
         run: docker compose exec -T runner ims-lab-test isc "$RUN_NAME"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          go-version-file: go.mod
+      # Also after a failed proof, whose file names the failed case. robotelos-e2e ends with 1 for a failed and for an
+      # incomplete grade, so the verdict decides. The two open cases are the only reason that may keep it from a pass.
+      - name: Grade the result file
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          verdict="$RUNNER_TEMP/ims-lab-verdict.json"
+          go run ./runtime/cmd/robotelos-e2e telephony --profile ims-ordinary-calls \
+            "deploy/ims-lab/results/$RUN_NAME/telephony-run.json" > "$verdict" || true
+          jq . "$verdict"
+          jq --exit-status --arg commit "$ROBOTELOS_COMMIT" '
+            .declared.commit == $commit and .status == "incomplete" and .incomplete_because == ["open"]
+            and .open == ["call-as-restarted-while-ringing", "call-callee-answers-503"]' "$verdict"
+      - name: Keep the result file and its grade
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ims-ordinary-calls-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            deploy/ims-lab/results/${{ github.run_id }}-${{ github.run_attempt }}/telephony-run.json
+            ${{ runner.temp }}/ims-lab-verdict.json
+          if-no-files-found: error
       # The steps of the spoken call show that its services start and that the phones want the token. Nobody calls: a call
       # needs speech models and an agent.
       - name: Build the images of the spoken call

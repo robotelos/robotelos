@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -130,6 +131,17 @@ func compatibilityRun(t *testing.T) telephony.Run {
 	return run
 }
 
+// labRun is the same run as compatibilityRun, made in the IMS lab. No lab has produced it.
+func labRun(t *testing.T) telephony.Run {
+	t.Helper()
+	run := compatibilityRun(t)
+	run.Environment = telephony.IMSLab
+	run.IMSRun = &telephony.IMSRun{
+		Core: "core-1", CoreCommit: strings.Repeat("c", 40), LabSourcesSHA256: "sha256:" + strings.Repeat("d", 64),
+	}
+	return run
+}
+
 func writeEvidence(t *testing.T, raw string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "evidence.json")
@@ -212,14 +224,80 @@ func TestTelephonyProfileVerdictDecidesTheExitCode(t *testing.T) {
 	}
 }
 
+func TestTelephonyGradesOrdinaryCalls(t *testing.T) {
+	const answered, restarted = "call-answered-originating-caller-hangs-up", "call-as-restarted-while-ringing"
+	set := func(id string, result telephony.Result) func(telephony.Run) {
+		return func(r telephony.Run) { r.Cases[id] = result }
+	}
+	missing := func(r telephony.Run) { delete(r.Cases, answered) }
+	failed := set(answered, telephony.Result{Outcome: telephony.Fail, Observation: "phone-not-reached"})
+	blocked := set(answered, telephony.Result{Outcome: telephony.Blocked, Reason: "no capture"})
+	open := set(restarted, telephony.Result{Outcome: telephony.Open, Reason: "no rule yet"})
+	pass := func(c ExitCodes) int { return c.Pass }
+	incomplete := func(c ExitCodes) int { return c.Incomplete }
+	for _, tc := range []struct {
+		name    string
+		changes []func(telephony.Run)
+		code    func(ExitCodes) int
+		status  string
+		because []any
+	}{
+		{"every call passes", nil, pass, "pass", nil},
+		{"one missing", []func(telephony.Run){missing}, incomplete, "incomplete", []any{"missing"}},
+		{"one blocked", []func(telephony.Run){blocked}, incomplete, "incomplete", []any{"blocked"}},
+		{"one open", []func(telephony.Run){open}, incomplete, "incomplete", []any{"open"}},
+		{"open and missing", []func(telephony.Run){open, missing}, incomplete, "incomplete", []any{"open", "missing"}},
+		{"one failed", []func(telephony.Run){failed}, func(c ExitCodes) int { return c.Failed }, "failed", nil},
+		{"open and failed", []func(telephony.Run){open, failed}, func(c ExitCodes) int { return c.Failed }, "failed", nil},
+	} {
+		for name, codes := range telephonyCodes {
+			t.Run(tc.name+", "+name, func(t *testing.T) {
+				run := labRun(t)
+				for _, change := range tc.changes {
+					change(run)
+				}
+				var out bytes.Buffer
+				code, stderr := telephonyCommand(t, codes, &out, "--profile", "ims-ordinary-calls", writeRun(t, run))
+				if code != tc.code(codes) || stderr != "" {
+					t.Fatalf("exit %d, want %d, stderr %q", code, tc.code(codes), stderr)
+				}
+				var verdict struct {
+					Status     string `json:"status"`
+					Restricted bool   `json:"restricted"`
+					Because    []any  `json:"incomplete_because"`
+					Declared   struct {
+						IMSRun map[string]string `json:"ims_run"`
+					} `json:"declared"`
+				}
+				if err := json.Unmarshal(out.Bytes(), &verdict); err != nil {
+					t.Fatalf("stdout is not one JSON value: %v\n%s", err, &out)
+				}
+				if verdict.Status != tc.status || !verdict.Restricted || !slices.Equal(verdict.Because, tc.because) {
+					t.Errorf("verdict = %s", &out)
+				}
+				want := map[string]string{
+					"core": "core-1", "core_commit": strings.Repeat("c", 40), "lab_sources_sha256": "sha256:" + strings.Repeat("d", 64),
+				}
+				if !maps.Equal(verdict.Declared.IMSRun, want) {
+					t.Errorf("declared ims_run = %v, want %v", verdict.Declared.IMSRun, want)
+				}
+			})
+		}
+	}
+}
+
 func TestTelephonyProfileUsageErrorsPrintNoVerdict(t *testing.T) {
-	const profile = "ims-isc-as-proxy"
+	const profile, calls = "ims-isc-as-proxy", "ims-ordinary-calls"
 	complete := writeRun(t, compatibilityRun(t))
 	version1 := writeEvidence(t, `{"version":1,"profile":"sip-lab","checks":{}}`)
 	unknown := compatibilityRun(t)
 	unknown.Cases["isc-none"] = telephony.Result{Outcome: telephony.Pass}
-	lab := compatibilityRun(t)
-	lab.Environment = telephony.IMSLab
+	lab := writeRun(t, labRun(t))
+	labWith := func(change func(*telephony.Run)) string {
+		run := labRun(t)
+		change(&run)
+		return writeRun(t, run)
+	}
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -233,7 +311,13 @@ func TestTelephonyProfileUsageErrorsPrintNoVerdict(t *testing.T) {
 		{"admission and profile", []string{"--require-admission", "--profile", profile, complete}, []string{"--require-admission", "--profile"}},
 		{"admission and empty profile", []string{"--require-admission", "--profile=", version1}, []string{"--require-admission", "--profile"}},
 		{"unknown case", []string{"--profile", profile, writeRun(t, unknown)}, []string{`unknown case "isc-none"`}},
-		{"environment", []string{"--profile", profile, writeRun(t, lab)}, []string{`does not allow the environment "ims-lab"`}},
+		{"lab file for the ISC profile", []string{"--profile", profile, lab}, []string{`does not allow the environment "ims-lab"`}},
+		{"lab file for the SIP profile", []string{"--profile", "sip-stateless-proxy", lab}, []string{`does not allow the environment "ims-lab"`}},
+		{"standalone file for ordinary calls", []string{"--profile", calls, complete}, []string{`does not allow the environment "standalone"`}},
+		{"no ims_run", []string{"--profile", calls, labWith(func(r *telephony.Run) { r.IMSRun = nil })}, []string{"needs ims_run"}},
+		{"core is latest", []string{"--profile", calls, labWith(func(r *telephony.Run) { r.IMSRun.CoreCommit = "latest" })}, []string{`core_commit "latest"`}},
+		{"short commit of the core", []string{"--profile", calls, labWith(func(r *telephony.Run) { r.IMSRun.CoreCommit = "ccccccc" })}, []string{`core_commit "ccccccc"`}},
+		{"ims_run of a standalone run", []string{"--profile", calls, labWith(func(r *telephony.Run) { r.Environment = telephony.Standalone })}, []string{"must not have ims_run"}},
 		{"no file name", []string{"--profile", profile}, []string{"usage:", "--profile"}},
 		{"unreadable file", []string{"--profile", profile, filepath.Join(t.TempDir(), "none.json")}, []string{"none.json"}},
 	} {

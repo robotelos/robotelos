@@ -31,6 +31,9 @@
 # Derived from docker_open5gs at da68435950ae1a761e5d812aace5b6281b855da2.
 # BuildKit named context 'upstream' is pinned in compose.yaml; 'repo' is this repository. Runtime never fetches or patches source.
 
+# The commit of the core. The checkout and the result file of a proof both take it from here.
+ARG KAMAILIO_COMMIT=9874599e41fa69cc3807676a7995a135a350a9ba
+
 FROM ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS dns
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -71,9 +74,10 @@ RUN apt-get update && \
 					iputils-ping libgcrypt20-dev libjansson-dev libevent-dev libnghttp2-dev uuid-dev
 
 # Fetch Kamailio code
+ARG KAMAILIO_COMMIT
 RUN mkdir -p /usr/local/src/ && cd /usr/local/src/ && \
 	git clone https://github.com/kamailio/kamailio && \
-	cd kamailio && git checkout 9874599e41fa69cc3807676a7995a135a350a9ba
+	cd kamailio && git checkout --detach "$KAMAILIO_COMMIT" && test "$(git rev-parse HEAD)" = "$KAMAILIO_COMMIT"
 
 # Build and Install Kamailio
 RUN cd /usr/local/src/kamailio && make cfg
@@ -167,6 +171,13 @@ RUN test "$(uname -m)" = x86_64 \
 COPY --chmod=755 runner.sh /usr/local/bin/ims-lab-runner
 COPY --chmod=755 run-tests.sh /usr/local/bin/ims-lab-test
 COPY --from=ims-as /out/robotelos-ims-as /usr/local/bin/robotelos-ims-as
+# What the result file says about the lab: the commit of the core, and one digest of this directory without its README.
+ARG KAMAILIO_COMMIT
+RUN --mount=type=bind,from=repo,source=deploy/ims-lab,target=/lab \
+    cd /lab && test -f compose.yaml && test -f Dockerfile \
+    && printf '%s\n' "$KAMAILIO_COMMIT" > /opt/ims-lab/core-commit \
+    && find . -path ./results -prune -o -type f ! -name README.md -print0 | LC_ALL=C sort -z | xargs -0 sha256sum \
+        | sha256sum | cut -d ' ' -f 1 > /opt/ims-lab/sources-sha256
 CMD ["ims-lab-runner", "start"]
 
 # The spoken call (compose.speech.yaml). Nothing above needs the stages from here on, so the lab without it does not build them.

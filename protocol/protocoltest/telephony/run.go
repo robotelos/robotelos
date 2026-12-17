@@ -61,14 +61,24 @@ type RunInfo struct {
 	Fixture       string `json:"fixture"`
 }
 
+// IMSRun names the phone core of an IMS lab and the sources that the lab was built from.
+type IMSRun struct {
+	Core string `json:"core"`
+	// CoreCommit is a full commit, because a tag or "latest" can name another core tomorrow.
+	CoreCommit       string `json:"core_commit"`
+	LabSourcesSHA256 string `json:"lab_sources_sha256"`
+}
+
 // Run is version 2 of the test evidence. It holds the results of one run against
 // one version of the catalog.
 type Run struct {
-	Version     int               `json:"version"`
-	Catalog     int               `json:"catalog"`
-	Environment Environment       `json:"environment"`
-	Info        RunInfo           `json:"run"`
-	Cases       map[string]Result `json:"cases"`
+	Version     int         `json:"version"`
+	Catalog     int         `json:"catalog"`
+	Environment Environment `json:"environment"`
+	Info        RunInfo     `json:"run"`
+	// IMSRun is required in the IMS lab, optional at an operator and refused elsewhere.
+	IMSRun *IMSRun           `json:"ims_run,omitempty"`
+	Cases  map[string]Result `json:"cases"`
 }
 
 // NewRun returns a run without results.
@@ -153,10 +163,34 @@ func (r Run) check() error {
 	case r.Cases == nil:
 		return errors.New("cases are missing")
 	}
+	if err := r.checkIMSRun(); err != nil {
+		return err
+	}
 	for _, id := range slices.Sorted(maps.Keys(r.Cases)) {
 		if err := checkResult(id, r.Cases[id]); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (r Run) checkIMSRun() error {
+	ims := r.IMSRun
+	if ims == nil {
+		if r.Environment == IMSLab {
+			return fmt.Errorf("environment %q needs ims_run", r.Environment)
+		}
+		return nil
+	}
+	switch {
+	case r.Environment != IMSLab && r.Environment != Operator:
+		return fmt.Errorf("environment %q must not have ims_run", r.Environment)
+	case !idPattern.MatchString(ims.Core):
+		return fmt.Errorf("invalid ims_run core %q", ims.Core)
+	case !commitPattern.MatchString(ims.CoreCommit):
+		return fmt.Errorf("invalid ims_run core_commit %q", ims.CoreCommit)
+	case !digestPattern.MatchString(ims.LabSourcesSHA256):
+		return fmt.Errorf("invalid ims_run lab_sources_sha256 %q", ims.LabSourcesSHA256)
 	}
 	return nil
 }
