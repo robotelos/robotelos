@@ -36,7 +36,14 @@ type PhoneConfig struct {
 	Line  Line
 	// Sent and Heard get each frame of 20 ms (8 kHz) that the phone sent or received. Neither is called after Hangup.
 	Sent, Heard func(at time.Time, pcm []int16)
-	Log         *slog.Logger
+	// Pressed gets each key that the far end pressed (RFC 4733 telephone-event), once per press. Keys are never given to Heard. It is
+	// not called after Hangup.
+	Pressed func(at time.Time, digit string)
+	// MediaTimeout ends the call when no RTP packet of the far end was accepted for so long, counted from the answer. Duplicate and
+	// late packets do not count. The phone then sends BYE itself, and Hangup returns an error that wraps ErrMediaInactive. Zero:
+	// never.
+	MediaTimeout time.Duration
+	Log          *slog.Logger
 }
 
 // Phone is one SIP phone over UDP with PCMU audio. It makes one call.
@@ -59,7 +66,21 @@ type Phone struct {
 	speaking sync.Mutex // one speech at a time
 	queue    [][]byte
 	spoken   chan struct{} // closed when the queue has been sent
+	events   int           // the payload type of telephone-event in the answer; -1: none or not answered
+	keying   sync.Mutex    // one SendDTMF at a time
+	keys     []byte        // the event codes still to send
+	keyed    chan struct{} // closed when the last of keys has been sent
+
+	alive       chan struct{}           // gets a signal for each accepted packet of the far end
+	watched     chan struct{}           // closed when the media watchdog has ended; nil without one
+	stopWatch   context.CancelCauseFunc // cancels the BYE of the watchdog
+	inactive    error                   // why the watchdog ended the call; set only when the watchdog ended it
+	inactiveBye error                   // how its BYE failed
 }
+
+// ErrMediaInactive is wrapped by the error of Hangup when the phone ended the call because the far end sent no media for
+// PhoneConfig.MediaTimeout.
+var ErrMediaInactive = errors.New("phonelab: no media from the far end")
 
 // dialog is what the 200 of the far end fixes for every later request.
 type dialog struct {
@@ -75,7 +96,7 @@ func NewPhone(cfg PhoneConfig) *Phone {
 	id := rand.Text()
 	return &Phone{
 		cfg: cfg, callID: id + "@robotelos-phone-lab", fromTag: rand.Text(), inviteBranch: "z9hG4bK" + rand.Text(),
-		responses: make(chan message, 32), over: make(chan struct{}),
+		responses: make(chan message, 32), over: make(chan struct{}), events: -1, alive: make(chan struct{}, 1),
 		repeat: 500 * time.Millisecond, inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second,
 	}
 }
@@ -97,12 +118,23 @@ func (p *Phone) Dial(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	peer, err := sdpPeer(answer.body)
+	if limit := p.cfg.MediaTimeout; limit > 0 {
+		watched := make(chan struct{})
+		watchCtx, stop := context.WithCancelCause(context.Background()) // outlives Dial; Hangup cancels it
+		p.mu.Lock()
+		p.watched, p.stopWatch = watched, stop
+		p.mu.Unlock()
+		go p.watch(watchCtx, limit, watched) // not in p.running: it may hang up, and Hangup waits for p.running
+	}
+	peer, events, err := sdpPeer(answer.body)
 	if err != nil {
 		return err
 	}
-	p.running.Go(func() { p.receiveAudio(peer) })
-	p.running.Go(func() { p.sendAudio(peer) })
+	p.mu.Lock()
+	p.events = events
+	p.mu.Unlock()
+	p.running.Go(func() { p.receiveAudio(peer, events) })
+	p.running.Go(func() { p.sendAudio(peer, events) })
 	return nil
 }
 
@@ -286,6 +318,11 @@ func (p *Phone) answer(m message, from netip.AddrPort) {
 func (p *Phone) end() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.endLocked()
+}
+
+// endLocked is end for a caller that holds p.mu.
+func (p *Phone) endLocked() bool {
 	if p.isOver {
 		return false
 	}
@@ -294,7 +331,9 @@ func (p *Phone) end() bool {
 	return true
 }
 
-// Hangup ends the call, when there is one, and releases the sockets. Again it returns the same result.
+// Hangup ends the call, when there is one, and releases the sockets. Again it returns the same result. When the phone had already
+// ended the call for PhoneConfig.MediaTimeout, the error wraps ErrMediaInactive, joined with the failure of that BYE if it failed; when
+// ctx ends while that BYE is still repeated, it gives up with the cause of ctx.
 func (p *Phone) Hangup(ctx context.Context) error {
 	p.mu.Lock()
 	if p.hungUp {
@@ -302,12 +341,25 @@ func (p *Phone) Hangup(ctx context.Context) error {
 		return p.hangErr
 	}
 	p.hungUp = true
-	d := p.dialog
+	d, watched, stopWatch := p.dialog, p.watched, p.stopWatch
 	p.mu.Unlock()
 	var err error
 	if p.end() && d != nil {
 		err = p.bye(ctx, d)
 	}
+	if watched != nil {
+		select {
+		case <-watched:
+		case <-ctx.Done(): // the BYE of the watchdog gives up with ctx
+		}
+		stopWatch(context.Cause(ctx))
+		<-watched // its BYE needs the sockets, and inactiveBye is final only now
+	}
+	p.mu.Lock()
+	if p.inactive != nil {
+		err = errors.Join(p.inactive, p.inactiveBye, err)
+	}
+	p.mu.Unlock()
 	for _, conn := range []*net.UDPConn{p.signaling, p.media} {
 		if conn != nil {
 			_ = conn.Close()
@@ -318,6 +370,42 @@ func (p *Phone) Hangup(ctx context.Context) error {
 	p.hangErr = err
 	p.mu.Unlock()
 	return err
+}
+
+// watch ends the call when no packet of the far end was accepted for limit. It claims the end and stores why under one lock, so that
+// Hangup, which waits for done, reports ErrMediaInactive only when the watchdog itself ended the call. Its BYE ends with ctx.
+func (p *Phone) watch(ctx context.Context, limit time.Duration, done chan<- struct{}) {
+	defer close(done)
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	for {
+		select {
+		case <-p.over:
+			return
+		case <-p.alive:
+			timer.Reset(limit)
+			continue
+		case <-timer.C:
+		}
+		p.mu.Lock()
+		claimed := p.endLocked()
+		if claimed {
+			p.inactive = fmt.Errorf("%w for %v", ErrMediaInactive, limit)
+		}
+		d := p.dialog
+		p.mu.Unlock()
+		if !claimed {
+			return // ended meanwhile for another reason
+		}
+		p.cfg.Log.Error("phone: no media from the far end, hanging up", "call_id", p.callID, "limit", limit)
+		if d != nil {
+			err := p.bye(ctx, d) // bounded by byeLimit and by the ctx of Hangup
+			p.mu.Lock()
+			p.inactiveBye = err
+			p.mu.Unlock()
+		}
+		return
+	}
 }
 
 // bye repeats the BYE until it is answered.
@@ -344,7 +432,7 @@ func (p *Phone) bye(ctx context.Context, d *dialog) error {
 				return errors.New("phonelab: the hang-up was not answered")
 			case <-ctx.Done():
 				p.cfg.Log.Error("phone: no answer to BYE", "call_id", p.callID)
-				return fmt.Errorf("phonelab: hanging up: %w", ctx.Err())
+				return fmt.Errorf("phonelab: hanging up: %w", context.Cause(ctx))
 			}
 		}
 	}

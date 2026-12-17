@@ -52,7 +52,7 @@ func TestAnAnswerWithoutAnAudioAddressIsRefused(t *testing.T) {
 		"another codec": "c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 8\r\n",
 		"any address":   "c=IN IP4 0.0.0.0\r\nm=audio 4000 RTP/AVP 0\r\n",
 	} {
-		if peer, err := sdpPeer(sdp); err == nil {
+		if peer, _, err := sdpPeer(sdp); err == nil {
 			t.Errorf("%s: audio goes to %v", name, peer)
 		}
 	}
