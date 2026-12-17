@@ -10,8 +10,8 @@
 // was not told about is removed by the Call itself: one of an earlier owner, or one whose answer was lost.
 //
 // What this package does not do: no process uses it yet. It finds no call of a process that stopped, does not look who
-// else is in the call before an attach, and gives no operator a way to write an activation off (slice P3). Nobody
-// calls [Call.RenewPermission] yet, so a permission still lasts as long as its request said (slice P4b).
+// else is in the call before an attach, and gives no operator a way to write an activation off (slice P3). The
+// permission is renewed by [participation.Keep] and not by the loop here.
 //
 // Two ways in which a call stays blocked are seen only by the caller, and P3 has to report them: an open activation of
 // another generation of the call is an ErrBusy of Reserve, and an assistant that the session cannot remove is an error of
