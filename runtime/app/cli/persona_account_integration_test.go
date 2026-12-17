@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,15 +168,20 @@ func TestTestRunReadsPersonasOfTheAccount(t *testing.T) {
 		}
 	})
 
-	t.Run("a team and a personal persona of one name are ambiguous", func(t *testing.T) {
-		create(dev, testfixtures.PersonaSpec{Name: "hesitant", Tone: "Direct", Scope: "personal"})
-		code, out, _ := run("account:hesitant")
-		if code != 2 || !strings.Contains(out, "ambiguous") || !strings.Contains(out, "personal") {
-			t.Errorf("exit %d:\n%s", code, out)
+	// A persona name is unique in the account, team and personal alike (#675): a personal persona cannot take the name
+	// of a team persona, so account:NAME means the one persona for every member.
+	t.Run("a personal persona cannot take a team name, so a name means one persona", func(t *testing.T) {
+		if _, err := h.s.TestFixtures.CreatePersona(ctx, dev, testfixtures.PersonaSpec{Name: "hesitant", Tone: "Direct", Scope: "personal"}); !errors.Is(err, core.ErrConflict) {
+			t.Fatalf("personal persona named like a team one = %v, want conflict", err)
 		}
-		// Another member does not see the personal one: for them the name is unique.
-		if code, out, _ := runAs(h.asUserCLI(maint.UserID), "account:hesitant"); code != 0 {
-			t.Errorf("exit %d:\n%s", code, out)
+		for _, who := range []string{dev.UserID, maint.UserID} {
+			code, out, job := runAs(h.asUserCLI(who), "account:hesitant")
+			if code != 0 {
+				t.Fatalf("exit %d:\n%s", code, out)
+			}
+			if j, _ := trials.ReadJob(job); j.Personas["a"].Name != "hesitant" || strings.Contains(string(j.Personas["a"].Snapshot), "Direct") {
+				t.Errorf("%s: %+v", who, j.Personas["a"])
+			}
 		}
 	})
 

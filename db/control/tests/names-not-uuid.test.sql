@@ -12,7 +12,7 @@
 
 BEGIN;
 
-SELECT plan(30);
+SELECT plan(33);
 
 INSERT INTO robotelos_users (user_id, email) VALUES ('00000000-0000-0000-0000-0000000230a1', 'o@uuid-names.test');
 INSERT INTO accounts (id, primary_owner_user_id, name, slug) VALUES
@@ -20,7 +20,7 @@ INSERT INTO accounts (id, primary_owner_user_id, name, slug) VALUES
 
 SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conname = c AND convalidated), c || ' exists and is validated')
   FROM unnest(ARRAY['agents_name_not_uuid', 'prompts_name_not_uuid', 'skills_name_not_uuid', 'ai_models_name_not_uuid',
-                    'mcp_servers_name_not_uuid', 'fleets_name_not_uuid', 'accounts_slug_not_uuid']) AS c;
+                    'mcp_servers_name_not_uuid', 'fleets_name_not_uuid', 'accounts_slug_not_uuid', 'personas_name_not_uuid']) AS c;
 
 SELECT throws_ok($$INSERT INTO agents (account_id, name) VALUES ('00000000-0000-0000-0000-0000000230b1', '3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b')$$,
   '23514', NULL, 'an agent named like an id is refused');
@@ -50,6 +50,11 @@ SELECT throws_like($$INSERT INTO mcp_servers (account_id, name) VALUES ('0000000
   '%mcp_servers_name_not_uuid%', 'an MCP server named like an id is refused');
 SELECT lives_ok($$INSERT INTO mcp_servers (account_id, name) VALUES ('00000000-0000-0000-0000-0000000230b1', 'x3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b')$$,
   'an MCP server name with a prefix before the id shape is stored');
+
+SELECT throws_like($$INSERT INTO personas (account_id, name) VALUES ('00000000-0000-0000-0000-0000000230b1', '3F2A9C1E-7B4D-4E8A-9F10-2C5D6E7F8A9B')$$,
+  '%personas_name_not_uuid%', 'a persona named like an id is refused');
+SELECT lives_ok($$INSERT INTO personas (account_id, name) VALUES ('00000000-0000-0000-0000-0000000230b1', 'a1b2c3')$$,
+  'a persona with an ordinary name is stored');
 
 SELECT throws_like($$INSERT INTO fleets (name, fleet_class) VALUES ('3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b', 'nonprod')$$,
   '%fleets_name_not_uuid%', 'a fleet named like an id is refused');
