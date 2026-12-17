@@ -168,3 +168,40 @@ func TestTheNarratorPromptTellsAGuessNotTakenByVoice(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 26 or later", p.Version)
 	}
 }
+
+// A step that an earlier request did already with the same details is asked about again (robotelos#56): the narrator is told to say so
+// only for that question and for a no to it, and the prompt version moved with it.
+func TestTheNarratorPromptTellsARepeatQuestion(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"repeat" is true`, `"already_done"`, "once more"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 27 {
+		t.Errorf("the narrator prompt version is %q, want 27 or later", p.Version)
+	}
+}
+
+// A repeat question asked again after an unheard spoken yes (robotelos#56 with robotelos/robotelos#522) still says that the step was done
+// before: the asked-again rule names "repeat" and lets the narrator say so, and the prompt version moved with it.
+func TestTheNarratorPromptKeepsTheRepeatWhenItAsksAgain(t *testing.T) {
+	p := Narrator()
+	var rule string
+	for line := range strings.SplitSeq(p.Text, "\n") {
+		if strings.Contains(line, "An approval.asked_again fact") {
+			rule = line
+		}
+	}
+	if rule == "" {
+		t.Fatal("the narrator prompt has no rule for approval.asked_again")
+	}
+	for _, words := range []string{`"repeat"`, "already done before"} {
+		if !strings.Contains(rule, words) {
+			t.Errorf("the asked-again rule does not say %q: %s", words, rule)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 27 {
+		t.Errorf("the narrator prompt version is %q, want 27 or later", p.Version)
+	}
+}

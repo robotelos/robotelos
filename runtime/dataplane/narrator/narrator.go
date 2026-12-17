@@ -342,6 +342,11 @@ func Fallback(f Fact) (text string, ok bool) {
 	if f.Kind != KindApprovalRequested {
 		return "", false
 	}
+	if repeat, _ := f.Data["repeat"].(bool); repeat {
+		// A question whether to do again what was done earlier (robotelos#56): fixed words could not say what was done, and must never
+		// claim that it was. Without a model the person is not asked, and nothing is done.
+		return "", false
+	}
 	what, _ := f.Data["what"].(string)
 	if what == "" {
 		what = "the next step"

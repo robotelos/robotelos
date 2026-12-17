@@ -107,11 +107,13 @@ func withoutPin(payload string) json.RawMessage {
 	}
 	_, pin := data[pinnedBookingKey]
 	_, set := data[pinnedRowsKey]
-	if !pin && !set {
+	_, repeat := data[repeatKey]
+	if !pin && !set && !repeat {
 		return json.RawMessage(payload)
 	}
 	delete(data, pinnedBookingKey)
 	delete(data, pinnedRowsKey)
+	delete(data, repeatKey)
 	return mustJSON(data)
 }
 
@@ -215,6 +217,8 @@ type approvalRow struct {
 	ExpiresAt                                    time.Time
 	// Asked is how many approvals the run has had for this node; this row is the newest of them.
 	Asked int
+	// Repeat says that the row is a repeat question (repeat.go): its payload carries the repeat pin. It is never an ordinary approval.
+	Repeat bool
 }
 
 // resolutionPlanChanged is what a question says that was closed because a change of the work took its step away.
@@ -254,7 +258,7 @@ func (a approvalRow) state() string {
 func (e *Engine) loadApprovals(ctx context.Context, st *runState) error {
 	st.Approvals = map[string]approvalRow{}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT wait_id, node_key, status, resolution, fingerprint, expires_at
+		SELECT wait_id, node_key, status, resolution, fingerprint, expires_at, (payload::jsonb ? 'repeat_of')
 		  FROM robotelos_engine_waits WHERE run_id = $1 AND kind = 'APPROVAL' ORDER BY created_at, wait_id`, st.ID)
 	if err != nil {
 		return fmt.Errorf("engine: load approvals of %s: %w", st.ID, err)
@@ -263,7 +267,7 @@ func (e *Engine) loadApprovals(ctx context.Context, st *runState) error {
 	byID, asked := map[string]approvalRow{}, map[string]int{}
 	for rows.Next() {
 		var a approvalRow
-		if err := rows.Scan(&a.ID, &a.NodeKey, &a.Status, &a.Resolution, &a.Fingerprint, &a.ExpiresAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.NodeKey, &a.Status, &a.Resolution, &a.Fingerprint, &a.ExpiresAt, &a.Repeat); err != nil {
 			return fmt.Errorf("engine: scan approval: %w", err)
 		}
 		byID[a.ID] = a
@@ -465,7 +469,8 @@ func approvalOutcomes(st *runState, tree behavior.Tree, out map[string]behavior.
 			continue
 		}
 		a, ok := st.Approvals[key]
-		if !ok || absentApproval(st, a) {
+		// A repeat question is not the yes of an Approval: the node is asked in a row of its own.
+		if !ok || a.Repeat || absentApproval(st, a) {
 			continue
 		}
 		switch a.state() {

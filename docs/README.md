@@ -228,7 +228,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-time-nobody-said.md](architecture/design-time-nobody-said.md) | DRAFT (issues 36 and 42); the answer side (issue 42) IMPLEMENTED | A time is taken without asking only if the person's words show it |
 | [design-htn-and-behavior-tree.md](architecture/design-htn-and-behavior-tree.md) | DRAFT (issue 49; section 4 step one IMPLEMENTED, step two not built) | What exists of hierarchical planning and the behavior tree, and the smallest next slice |
 | [design-long-plans.md](architecture/design-long-plans.md) | DRAFT (issues 37 and 48) | Measurement of plans of four steps and more before the step limit is raised |
-| [design-superseding-capabilities.md](architecture/design-superseding-capabilities.md) | DRAFT (issue 56) | A capability that supersedes another releases the idempotency key of an identical later step; nothing built |
+| [design-superseding-capabilities.md](architecture/design-superseding-capabilities.md) | AGREED, built (issues 258 and 56) | A capability that supersedes another releases the idempotency key of an identical later step (built, issue 258); a repeat of a done step under another step key asks the person first (section 9, slice 1 built, robotelos#56) |
 | [design-cancel-with-approval.md](architecture/design-cancel-with-approval.md) | DRAFT (issue 300) | Offering a cancel to the agent with the person's yes: approval text, booking check, rollover lineage, open gaps; nothing built |
 
 ### 3.7 Testing, measurement, observability, security (`architecture/`)

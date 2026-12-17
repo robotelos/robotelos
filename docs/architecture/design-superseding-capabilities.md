@@ -1,10 +1,10 @@
 # Design: a capability that supersedes another, and the idempotency key
 
-> Status: AGREED (owner decision 2026-12-07: a release by a declared superseding capability) - 2026-12-07 - Built for issue 258. The file:line references below were read at `5081f57` on main. Follow-up of issue 56 (double booking, first slice built in PR 85).
+> Status: AGREED (owner decision 2026-12-07: a release by a declared superseding capability) - 2026-12-15 - Built for issue 258. Section 9 (a repeat under another step key asks the person, robotelos#56 slice 1) built: `runtime/dataplane/engine/repeat.go`, tests `repeat_integration_test.go` and `runtime/internal/scenarios/repeat_create_test.go`. The file:line references below were read at `5081f57` on main. Follow-up of issue 56 (double booking, first slice built in PR 85).
 
 ## 1. Why
 
-Since PR 85 the engine sends the provider one idempotency key for the same step with the same input in one conversation (`idemKeyFor`, `runtime/dataplane/engine/engine.go:761`): `conversation/op_key/<12 hex of the input digest>`. This stops a double booking when a person asks for the same thing twice.
+Since PR 85 the engine sends the provider one idempotency key for the same step with the same input in one conversation (`idemKeyFor`, `runtime/dataplane/engine/engine.go:761`): `conversation/op_key/<12 hex of the input digest>`. A retry or resume of the same step is therefore one booking. When a person asks for the same thing again in a new run, the engine asks them first whether they want it again, whatever step key the planner wrote (section 9); only a yes sends it, under a key of its own.
 
 It has a side effect. A person books a table, cancels it, and books exactly the same table again. The third step has the same step identity and the same input as the first, so it has the same key. The provider sees a key it already knows and answers with the first booking. The second booking does not happen.
 
@@ -50,7 +50,7 @@ The new key adds the number of releases to the old one: `conversation/op_key/<12
 Each is written first and seen red.
 
 - Book X, cancel X, book X again: the provider records two reserve effects and one cancel.
-- Book X, book X again with no cancel between: one reserve effect (the behaviour of PR 85, unchanged).
+- Book X, book X again with no cancel between: one reserve effect at the key level (`createOp`, the behaviour of PR 85). Through the engine the second request is asked about first (section 9): a no keeps one reserve effect, a yes makes a second one under a new key.
 - A cancel of another booking does not release the key.
 - A cancel whose outcome is `UNKNOWN` does not release the key.
 - A retry of the second booking after the release sends the same new key, so the provider records one effect.
@@ -90,3 +90,17 @@ Up to five goals of one conversation are open at once (`MaxOpenGoals`), so runs 
 - Two runs of one conversation that overlap: a cancel dispatched after a rebooking was sent can leave the rebooking on the old key. It needs a re-check at dispatch time (`markDispatching`, `engine.go:864`). Not built.
 - A rebooking that was already sent before the cancel was decided still returns the old booking, which the cancel then cancels, and the person is told "booked". A re-check at `markDispatching` covers only a cancel that commits between the rebooking's insert and its dispatch. A full fix needs the re-check under the same lock (re-key only `AUTHORIZED` steps with attempt 0, otherwise stop) and either open goals that touch a supersede pair running one after another, or a check after a successful cancel that marks a sibling rebooking on the old key `UNKNOWN`. This gates any `Supersedes` declaration in the product catalog. Today `restaurant.cancel` is offered only in the test registry.
 - A refused (`FAILED`) cancel holds back every identical rebooking, and resuming meets the same block. No tool lets a person clear it. A cancel that is only `AUTHORIZED` in an overlapping run also pauses the rebooking as uncertain.
+
+## 9. A repeat under another step key (robotelos#56, slice 1, built 2026-12-15)
+
+The key above holds only while the planner writes the same step key. A wish said again can be planned with another step key, the same capability and the same input; its key then differs and the provider would book twice.
+
+Rule (`createRepeatableOp`, `runtime/dataplane/engine/repeat.go`): in the decision that would write the Operation of a planned ACTION step, under the supersede lock of the lineage, the engine reads the steps of other runs of the same lineage and account, started by the same person (`Origin.Subject` of the run's request), with the same capability and requested digest.
+
+- One of them SUCCEEDED and was not released by a done superseding step: the Operation is not written. The person is asked, in one decision, whether they want it again: a wait of kind APPROVAL on `await:<step>` with the step's `ApprovalFingerprint` and a repeat pin in its payload (`repeat_of`: the digest and the earlier steps; `OpenApprovals` takes it out), and the question as a report whose `approval.requested` fact has `repeat: true` (narrator rules 13 and 20, `narrator@27`). The narrator's fixed sentence refuses a repeat question. After a spoken yes to a question that was not heard in full, the question is asked again and says again that it was already done. A run without a starter has nobody who can answer the question: nothing is sent, and it stays open until it expires.
+- Yes: the Operation is written with `/<wait id>` at the end of its key, after a released `/n` (`op.KeySuffix`), so every yes is a new booking, also with an equal step key. Only a yes of a row with the repeat pin, for the fingerprint and the input digest of the step now, counts; an ordinary Approval yes never does.
+- No: the step fails (not refused, so a set of alternatives does not go on), the run stops DECLINED and ends CANCELLED; the report carries `already_done: true` when the earlier step is still SUCCEEDED and not released (narrator rule 12).
+- An earlier same step AUTHORIZED, DISPATCHING, UNKNOWN or CANCELLED after it was sent: the run stops uncertain (`errRepeatUncertain`), no question, nothing written. An earlier booking with an open, unknown, failed or sent-and-cancelled cancel: the rule of section 7.1 (`errSupersedeUnknown`).
+- Not asked: queries, a capability that needs approval, a step with Approval or Confirm, an earlier FAILED step, a booking whose cancel SUCCEEDED (the key is released as in section 3), repeats in the same run, another account, another lineage, another starter. A retry, a crash resume, an UNKNOWN reconcile and a step kept by a replan find their Operation or their question and ask nothing again.
+
+Gaps left for slice 2: a no that drops the step and goes on with the rest of the plan; the `react` strategy; capabilities and steps that wait for a yes anyway; asking after an UNKNOWN earlier step (deliberately not done: the run stops uncertain); a question when no model can write it (the report fails and the run pauses `report_failed`); the starter check uses the stored request, so a run without a subject only matches runs without one.

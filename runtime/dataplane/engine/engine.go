@@ -166,6 +166,9 @@ type op struct {
 	// OutcomeCode is the evidence of how the Operation ended (issue #46): codeNotApplied,
 	// codeResultUnreadable, or empty.
 	OutcomeCode string
+	// KeySuffix is put at the end of the idempotency key, after a released key (releasedKey): the id of the repeat question the person said yes
+	// to (createRepeatableOp), so that a step done again on purpose is a new call for the provider. Empty for every other Operation.
+	KeySuffix string
 }
 
 // The closed set of outcome codes of an Operation (migration 20261210120000).
@@ -556,7 +559,12 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 				return done, rerr
 			}
 		} else {
-			err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+			// A planned action that an earlier run of the conversation did with the same input is not sent again without asking (repeat.go).
+			def, _ := e.cfg.Catalog.Lookup(in.Capability)
+			err = e.createRepeatableOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input}, def, in.StepKey)
+		}
+		if errors.Is(err, errRepeatUncertain) {
+			return e.stopHeld(ctx, st, key, err, key+" is held back: the same step of another run has an outcome that is not known")
 		}
 		if errors.Is(err, errSupersedeUnknown) {
 			// The same path as any outcome that is not known: the run stops and the person is told; the step is not sent under the old key.
@@ -597,6 +605,16 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		// Steps left out after a refusal (robotelos/robotelos#49) are added by stopWith, as for every stop.
 		var extra map[string]any
+		if why == stopDeclined {
+			// A no to doing again what an earlier run did: the person is told that it was done already, when the ledger still says so.
+			done, err := e.repeatDeclined(ctx, st)
+			if err != nil {
+				return false, err
+			}
+			if done {
+				extra = map[string]any{alreadyDoneKey: true}
+			}
+		}
 		if why == stopRefused && e.ownCancelRefused(st) {
 			// The run's own cancel was refused with evidence: the person is told that it was not carried out (design-cancel-with-approval.md, 3.8).
 			extra = map[string]any{cancelRefusedKey: true}
@@ -630,6 +648,7 @@ func nextDecision(st *runState) (behavior.Decision, error) {
 			}
 		}
 	}
+	repeatOutcomes(st, tree, outcomes) // a repeat question held open or answered no (repeat.go)
 	approvalOutcomes(st, tree, outcomes)
 	return behavior.Next(tree, outcomes)
 }
@@ -883,13 +902,17 @@ func (e *Engine) createOp(ctx context.Context, st *runState, o op) error {
 }
 
 // idemKeyFor is the key the provider is sent for an Operation. A step of a capability (opKeyFor, "c/...") names what it does and
-// nothing of its run, so in one conversation the same step with the same input is one Operation for the provider: when the person asks
-// for the same thing again in a new run, the provider sees the key it already knows and does not book twice. The digest of the input
+// nothing of its run, so in one conversation the same step with the same input is one Operation for the provider: a retry, a resume or a
+// step a revision kept is sent under the key the provider already knows. A new run that would do again what an earlier run did with the
+// same input, under any step key, is not sent on its own: the person is asked first, and a yes gets a key of its own (createRepeatableOp). The digest of the input
 // that is sent is part of the key, because a step may take a value from an earlier step that is another in a later run: a changed
 // input is another booking. Any other Operation (a model call, the report) belongs to its run.
 //
 // The conversation part is the lineage root (runState.Lineage), so the segments of a rollover share it; without a rollover the root is the
 // conversation id, and the key is the one it always was.
+//
+// insertOp may add to it: "/<n>" when a superseding step released the key (releasedKey), then "/<wait id>" when the person said yes to doing
+// the step again although an earlier run of the conversation did it (createRepeatableOp, robotelos#56).
 func idemKeyFor(st *runState, opKey, digest string) string {
 	if st.Conversation != "" && strings.HasPrefix(opKey, "c/") {
 		hex12 := strings.TrimPrefix(digest, "sha256:")
@@ -918,6 +941,7 @@ func (e *Engine) insertOp(ctx context.Context, tx *sql.Tx, st *runState, o op) e
 		}
 		o.IdemKey += released
 	}
+	o.IdemKey += o.KeySuffix
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_engine_operations (run_id, op_key, account_id, kind, capability, input, requested_digest, idempotency_key, state)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'AUTHORIZED')
