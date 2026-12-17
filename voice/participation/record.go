@@ -58,6 +58,12 @@ type Record interface {
 	// and ConsentRevision are; ResourceID and Permission may differ, and the stored ones stay. Another activation that has
 	// not ended is ErrBusy, another request with the same ID ErrConflict.
 	Reserve(ctx context.Context, e Entry) (Stored, error)
+	// RenewPermission gives the activation a permission of this length from now on, and returns the end that counts then, on
+	// the local clock. A longer permission stays. Only one that still runs is renewed, of an activation that has to come in or
+	// takes part: one that has ended, or whose audio was refused once, never comes back. ErrRefused is final for the
+	// activation. After another error the old end counts, and the caller may ask again until then. The [Session] does not call
+	// it yet (issue #534, slice P4b), so its assistant leaves after the fixed time given to [New].
+	RenewPermission(ctx context.Context, id string, permission time.Duration) (end time.Time, err error)
 	// Begin stores that a command is on its way. Every error means: send nothing. After an unclear command none begins.
 	Begin(ctx context.Context, id string, op Operation) (Permit, error)
 	// Finish stores the outcome of the command that Begin stored.
@@ -94,6 +100,8 @@ type Stored struct {
 	Fresh      bool
 	ResourceID string
 	State      State
+	// PermissionUntil is on the local clock: no audio is allowed from then on. Only a fresh request has it.
+	PermissionUntil time.Time
 }
 
 // Permit allows one command to be sent once. The sender asks Expired directly before it sends.

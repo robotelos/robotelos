@@ -72,7 +72,8 @@ func (e *SettlingError) Unwrap() error { return ErrSettling }
 
 // Timing holds the times of the store. There are no defaults: the process that opens the store sets them.
 type Timing struct {
-	// Lease is how long a claim or a renewal holds. The owner stops Margin earlier.
+	// Lease is how long a claim or a renewal of the call holds. The owner stops Margin earlier. The same margin ends a permission,
+	// whose length comes with each request.
 	Lease, Margin time.Duration
 	// Command is the time to send one command to the media server. Settle is the time after which a late one has shown itself.
 	Command, Settle time.Duration

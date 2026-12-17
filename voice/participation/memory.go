@@ -63,7 +63,7 @@ func (m *Memory) Reserve(ctx context.Context, e Entry) (Stored, error) {
 	}
 	m.open = &memoryEntry{Entry: e, state: Reserved, permissionUntil: time.Now().Add(e.Permission), observed: NothingCreated}
 	m.entries[e.ID] = m.open
-	return Stored{Fresh: true, ResourceID: e.ResourceID, State: Reserved}, nil
+	return Stored{Fresh: true, ResourceID: e.ResourceID, State: Reserved, PermissionUntil: m.open.permissionUntil}, nil
 }
 
 // with runs change with one stored activation.
@@ -82,6 +82,28 @@ func (m *Memory) with(ctx context.Context, id string, change func(*memoryEntry) 
 
 func ended(ctx context.Context) error {
 	return fmt.Errorf("participation: the record was not asked in time: %w", ctx.Err())
+}
+
+// RenewPermission implements [Record].
+func (m *Memory) RenewPermission(ctx context.Context, id string, permission time.Duration) (end time.Time, err error) {
+	err = m.with(ctx, id, func(e *memoryEntry) error {
+		now := time.Now()
+		if !e.allowed(now) {
+			return fmt.Errorf("%w: the permission has ended, or the activation is %s", ErrRefused, e.state)
+		}
+		if longer := now.Add(permission); longer.After(e.permissionUntil) {
+			e.permissionUntil = longer
+		}
+		end = e.permissionUntil
+		return nil
+	})
+	return end, err
+}
+
+// allowed answers whether the permission holds. The first no is for good.
+func (e *memoryEntry) allowed(now time.Time) bool {
+	e.silenced = e.silenced || e.state == Closing || e.state == Ended || expired(e.permissionUntil, now)
+	return !e.silenced
 }
 
 // mayComeIn checks what Begin and Activate both need.
@@ -219,10 +241,5 @@ func (m *Memory) end(e *memoryEntry) {
 func (m *Memory) AudioAllowed(now time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	e := m.open
-	if e == nil {
-		return false
-	}
-	e.silenced = e.silenced || e.state == Closing || expired(e.permissionUntil, now)
-	return !e.silenced
+	return m.open != nil && m.open.allowed(now)
 }
