@@ -5,7 +5,7 @@ The controller creates a fixed `ulaw` RTP channel independently of the already e
 1. Reserve a stable, unique channel ID in the calling controller before `Create`. On an unclear result use `Exists` to investigate that ID. Do not retry allocation with a different ID.
 2. Use `Peer` to obtain the Asterisk RTP address. Prepare the native media leg and validate admission and announcement via the caller's policy.
 3. Call `Attach` on the existing human bridge. Use `Attached` for ambiguous membership outcomes.
-4. Close the local media gate before calling `Remove`. Reconcile unclear deletion with `Exists`. The client only deletes the provided assistant channel and leaves human bridge ownership with the lab.
+4. Close the local media gate before calling `Remove`. Reconcile unclear deletion with `Exists`. A late create can still follow an early "no", so `voice/participation` counts the channel as gone only after the settle time of the last command. The labs use 2 s for a command and 100 ms to settle, only to stay short: nobody has shown that Asterisk is settled then. The client only deletes the provided assistant channel and leaves human bridge ownership with the lab.
 
 `go test ./voice/asterisk` verifies the control request and error contract against an HTTP fixture. Exercise the same sequence against a provisioned Asterisk lab and verify two-way decoded RTP and continuing human audio for [Epic #449](https://github.com/robotelos/robotelos/issues/449).
 

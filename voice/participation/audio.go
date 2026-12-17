@@ -5,12 +5,13 @@ package participation
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/robotelos/robotelos/voice"
 )
 
 // GuardAudio gates a native audio adapter at the voice boundary. Use the
-// OpenMedia context as the session owner so cancellation also reaches the
+// AttachMedia context as the session owner so cancellation also reaches the
 // transport and discards queued playout. Packets already sent are out of scope.
 func (a *Activation) GuardAudio(transport voice.Transport) voice.Transport {
 	return &guardedAudio{Transport: transport, activation: a}
@@ -46,11 +47,17 @@ func (g *guardedAudio) Play(samples []int16) error {
 // Native audio is not a caption or UI delivery channel.
 func (*guardedAudio) SendCaption(voice.Caption) error { return nil }
 
+// withAudio lets one frame pass. The first frame that the record does not allow
+// closes the audio for good.
 func (a *Activation) withAudio(use func() error) error {
 	s := a.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.current != a || a.state != Active || a.ctx.Err() != nil {
+		return ErrStale
+	}
+	if !s.record.AudioAllowed(time.Now()) {
+		a.cancel()
 		return ErrStale
 	}
 	return use()

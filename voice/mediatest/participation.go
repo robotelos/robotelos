@@ -105,9 +105,20 @@ type peopleOnly struct {
 
 func (p peopleOnly) Humans() (a, b *Endpoint) { return p.A, p.B }
 
+// labTiming keeps the cases short. It is no proven value of any media server, and it is not the agreed one for the lab of the
+// design, which is 5 s and 5 s (docs/architecture/design-durable-participation.md, section 6).
+var labTiming = participation.Timing{Command: 2 * time.Second, Settle: 100 * time.Millisecond}
+
+// removeLimit is for the time of a command, the settle time and the requests of a removal.
+const removeLimit = 8 * time.Second
+
 func runParticipation(ctx context.Context, call ParticipationCall, p product, c participationCase, logf func(string, ...any)) error {
 	return runCase(ctx, peopleOnly{ParticipationCall: call}, testCase{c.name, func(r *room) error {
-		session, err := participation.New(r.ctx, scope, 2*caseLimit, 1)
+		record, err := participation.NewMemory(labTiming)
+		if err != nil {
+			return fmt.Errorf("open the record: %w", err)
+		}
+		session, err := participation.New(r.ctx, scope, record, "mediatest", 2*caseLimit, 1)
 		if err != nil {
 			return fmt.Errorf("open the session: %w", err)
 		}
@@ -236,7 +247,9 @@ func (x *switchedTransport) Play(pcm []int16) error {
 // open asks for the assistant, creates its resource and starts its endpoint, guarded. It does not attach. The cases give
 // nobody an announcement, so the confirmation says nothing about one.
 func (v *visit) open(revision uint64) error {
-	activation, _, err := v.admission.Reserve(scope.Owner, participation.Request{ID: "activation", Scope: scope, ConsentRevision: revision})
+	activation, _, err := v.admission.Reserve(scope.Owner, participation.Request{
+		ID: "activation", Scope: scope, Grant: "grant", ConsentRevision: revision,
+	})
 	if err != nil {
 		return fmt.Errorf("ask for the assistant: %w", err)
 	}
@@ -474,7 +487,9 @@ func (v *visit) leave(whole watches) error {
 		}
 	}
 	started := time.Now()
-	err := v.activation.Remove(v.ctx, v.provider)
+	ctx, cancel := context.WithTimeout(v.ctx, removeLimit)
+	defer cancel()
+	err := v.activation.Remove(ctx, v.provider)
 	if errors.Is(err, context.DeadlineExceeded) && v.ctx.Err() == nil {
 		return failf("the resource is still there after %v: %w", time.Since(started).Round(time.Millisecond), err)
 	}
