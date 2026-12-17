@@ -11,7 +11,8 @@ x-build: &build
     upstream: https://github.com/herlesupreeth/docker_open5gs.git#da68435950ae1a761e5d812aace5b6281b855da2
 
 # Only synthetic subscriber data. No host ports, Docker socket or privileged
-# containers. Prefix can be changed to run another isolated lab concurrently.
+# containers. Another project name (-p) and another IMS_LAB_PREFIX give a second,
+# isolated lab. Images carry the project name, so no lab runs the images of another.
 x-lab-env: &lab-env
   MCC: "001"
   MNC: "01"
@@ -47,7 +48,7 @@ x-health: &health
   start_period: 30s
 
 x-cscf: &cscf
-  image: "${IMS_LAB_IMAGE_PREFIX:-robotelos-ims-lab}-kamailio:local"
+  image: "${COMPOSE_PROJECT_NAME}-kamailio:local"
   dns: "${IMS_LAB_PREFIX:-172.22.0}.15"
   healthcheck:
     <<: *health
@@ -55,7 +56,7 @@ x-cscf: &cscf
 
 services:
   dns:
-    image: "${IMS_LAB_IMAGE_PREFIX:-robotelos-ims-lab}-dns:local"
+    image: "${COMPOSE_PROJECT_NAME}-dns:local"
     build:
       <<: *build
       target: dns
@@ -68,7 +69,7 @@ services:
         ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.15"
 
   mysql:
-    image: "${IMS_LAB_IMAGE_PREFIX:-robotelos-ims-lab}-mysql:local"
+    image: "${COMPOSE_PROJECT_NAME}-mysql:local"
     build:
       <<: *build
       target: mysql
@@ -83,7 +84,7 @@ services:
         ipv4_address: "${IMS_LAB_PREFIX:-172.22.0}.17"
 
   pyhss:
-    image: "${IMS_LAB_IMAGE_PREFIX:-robotelos-ims-lab}-pyhss:local"
+    image: "${COMPOSE_PROJECT_NAME}-pyhss:local"
     build:
       <<: *build
       target: pyhss

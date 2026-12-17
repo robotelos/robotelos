@@ -14,7 +14,7 @@ docker compose -f deploy/ims-lab/compose.yaml ps
 docker compose -f deploy/ims-lab/compose.yaml logs -f scscf
 ```
 
-Builds happen only at image build time. Compose owns the service definitions, private network, health checks and volumes. No ports are published; upstream database passwords are synthetic and must never be used outside this lab. Do not connect real subscribers. If another lab uses the default subnet, set `IMS_LAB_PREFIX` to a free three-octet private IPv4 prefix and use a distinct Compose project (`-p`). Do not change the prefix during a running project. The upstream P-CSCF initialization may report denied IPsec/packet routing setup commands in this restricted profile; those facilities are deliberately disabled. Readiness is checked with the actual CSCF RPC and open Cx peer.
+Builds happen only at image build time. Compose owns the service definitions, private network, health checks and volumes. No ports are published; upstream database passwords are synthetic and must never be used outside this lab. Do not connect real subscribers. If another lab uses the default subnet, set `IMS_LAB_PREFIX` to a free three-octet private IPv4 prefix and use a distinct Compose project (`-p`) in every command, `build` included. The images carry the project name, so one lab never runs the images of another. Do not change the prefix during a running project. The upstream P-CSCF initialization may report denied IPsec/packet routing setup commands in this restricted profile; those facilities are deliberately disabled. Readiness is checked with the actual CSCF RPC and open Cx peer.
 
 ## Run existing proof scenarios
 

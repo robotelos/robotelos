@@ -32,7 +32,7 @@ cleanup() {
   if (( result != 0 )); then
     "${compose[@]}" logs --tail 180 "${services[@]}" >&2 || true
   fi
-  "${compose[@]}" down --volumes || result=1
+  "${compose[@]}" down --volumes --rmi all || result=1
   exit "$result"
 }
 trap cleanup EXIT

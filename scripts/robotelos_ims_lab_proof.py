@@ -3,8 +3,8 @@
 
 """What the IMS lab accepts as proof that a call passed the Application Server, or did not.
 
-It needs neither Docker nor PyHSS, so its tests run anywhere. The lab copies it into the PyHSS container next to its
-services. The long name keeps it apart from the modules of PyHSS.
+It needs neither Docker nor PyHSS, so its tests run anywhere. The lab mounts it into the PyHSS container. The long
+name keeps it apart from the modules of PyHSS.
 """
 
 import re
@@ -216,10 +216,10 @@ def wait_for_listener(listening, own, status, where, clock, sleep, limit=5.0):
         found = listening()
         if found & own():
             return
-        if found:
-            raise RuntimeError(f"another process listens on {where}, not the callee")
         if (ended := status()) is not None:
             raise RuntimeError(f"the callee (SIPp) ended with status {ended} before it listened on {where}")
+        if found:
+            raise RuntimeError(f"another process listens on {where}, not the callee")
         if clock() - start >= limit:
             raise RuntimeError(f"the callee (SIPp) did not listen on {where} within {limit:.0f} s")
         sleep(0.05)

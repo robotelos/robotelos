@@ -328,6 +328,8 @@ class Listener(unittest.TestCase):
     def test_a_callee_that_ended_is_reported(self):
         with self.assertRaisesRegex(RuntimeError, "callee.*ended with status 255 before it listened on 172.22.0.18:5099"):
             self.wait([], status=255)
+        with self.assertRaisesRegex(RuntimeError, "ended with status 255"):
+            self.wait([{"99"}], status=255)
 
     def test_a_port_in_use_is_refused_before_the_callee_starts(self):
         proof.check_port_free(set(), "172.22.0.18:5099")
