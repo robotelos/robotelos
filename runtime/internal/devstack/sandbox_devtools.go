@@ -12,8 +12,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/capabilities/sandbox"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
+	"github.com/robotelos/robotelos/internal/netaddr"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/sandbox"
 )
 
 // requireSandboxBuild accepts every agent: this build carries the sandbox.

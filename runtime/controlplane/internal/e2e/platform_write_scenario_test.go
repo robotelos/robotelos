@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/modelstest"
 	"github.com/robotelos/robotelos/runtime/controlplane/agents"
-	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 )
 
 // The conversation in which the assistant changes something on the platform: the person asks, the planner plans a write of the catalog

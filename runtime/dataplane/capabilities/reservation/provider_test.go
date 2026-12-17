@@ -16,8 +16,8 @@ import (
 
 	"github.com/robotelos/robotelos/faultkit/providerstub"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/sandbox"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/internal/capabilities/sandbox"
 )
 
 func TestRemoteReservationDispatchAndLookupUseSameProviderReceipt(t *testing.T) {

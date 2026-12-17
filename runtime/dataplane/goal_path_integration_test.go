@@ -20,10 +20,10 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/faultkit/providerstub"
+	"github.com/robotelos/robotelos/internal/modelstest"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/client/dial"
-	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 

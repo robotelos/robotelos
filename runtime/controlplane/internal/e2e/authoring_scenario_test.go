@@ -35,6 +35,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/internal/modelstest"
 	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
@@ -48,7 +49,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
-	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 

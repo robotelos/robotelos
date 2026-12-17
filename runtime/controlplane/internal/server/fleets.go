@@ -20,11 +20,11 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	"github.com/robotelos/robotelos/internal/netaddr"
 	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/reconcile"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
 
 // reconcilerConfig is the configuration of the reconciler role. It connects as robotelos_control.

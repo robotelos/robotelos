@@ -40,7 +40,7 @@ Two statements of the earlier version of this document were wrong and are withdr
 | Platform capabilities | 21 reads and 7 fenced writes of the Control API as capabilities, and `agent.create_draft`, offered when the engine has a Control API address and a delegation key; they act for the person of the run | `runtime/dataplane/capabilities/platform`, `runtime/dataplane/capabilities/agentauthoring`; ledger rows E15 to E17 |
 | Native provider | Reminders in the engine's database | `runtime/dataplane/capabilities/reminders.go` |
 | Remote HTTP provider with receipts | Honours the idempotency key and answers a lookup; used for the restaurant and taxi capabilities | `runtime/dataplane/capabilities/reservation` |
-| Development sandbox world | A local restaurant and taxi service whose bookings can be read back as effects; for development and tests only | `runtime/internal/capabilities/sandbox` |
+| Development sandbox world | A local restaurant and taxi service whose bookings can be read back as effects; for development and tests only | `runtime/dataplane/capabilities/sandbox` |
 | Policy | The seam `taskplanner.Policy`; the engine role uses a policy that allows every account every capability | `engine_role.go` (`allowAll`) |
 
 ### 2.3 Control Plane

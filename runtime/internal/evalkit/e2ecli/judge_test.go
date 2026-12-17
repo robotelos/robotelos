@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/modelstest"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/judge"
-	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 )
 
 const judgeAddress = "http://127.0.0.1:11998"

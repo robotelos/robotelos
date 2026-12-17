@@ -87,6 +87,15 @@ components:
   - name: clikit
     paths: [internal/clikit]
     mayImport: []
+  # Checks of network addresses (robotelos/robotelos#690, step 4). A leaf, so that the CLI, both planes and the MCP server
+  # import it without the rest of internal/ or of the shared runtime packages.
+  - name: netaddr
+    paths: [internal/netaddr]
+    mayImport: []
+  # An advisory lock on a file, used by the local stack and the evaluation kit (robotelos/robotelos#690, step 4).
+  - name: filelock
+    paths: [internal/filelock]
+    mayImport: []
   - name: fleet-agent-main
     paths: [cmd/robotelos-fleet-agent]
     mayImport: [operator]
@@ -97,18 +106,24 @@ components:
     paths:
       - runtime/controlplane
       - cmd/robotelos-control-plane
-    mayImport: [api, clikit, fleet, internal, otelsetup, protocol, rt-domain, rt-shared]
+    mayImport: [api, clikit, fleet, internal, netaddr, otelsetup, protocol, rt-domain, rt-shared]
   - name: rt-dataplane
     paths:
       - runtime/dataplane
       - cmd/robotelos-data-plane
-    mayImport: [api, fleet, internal, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke]
+    mayImport: [api, fleet, internal, netaddr, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke]
   # The record of the assistant in a call (voice) on PostgreSQL (the store of the data plane). Neither side imports the other, and the
   # controller of robotelos/robotelos#532 will import this one.
   - name: rt-participation
     paths:
       - runtime/participation
     mayImport: [rt-dataplane, voice]
+  # The development sandbox of restaurant and taxi providers (robotelos/robotelos#690, step 4). It lies below the data
+  # plane's capabilities, but only the local stack of the CLI (runtime/internal/devstack) links it.
+  - name: sandbox
+    paths:
+      - runtime/dataplane/capabilities/sandbox
+    mayImport: [faultkit, rt-dataplane]
   - name: rt-domain
     paths:
       - runtime/internal/domain
@@ -134,23 +149,18 @@ components:
       - runtime/internal/cliauth
       - runtime/internal/cliconfig
       - runtime/internal/controlagents
-      - runtime/internal/capabilities/sandbox
       - cmd/robotelos
-    mayImport: [api, client, faultkit, otelsetup, protocol, rt-dataplane, rt-evalkit, rt-filelock, rt-shared]
+    mayImport: [api, client, filelock, netaddr, otelsetup, protocol, rt-evalkit, sandbox]
   - name: rt-evalkit
     paths:
       - runtime/internal/evalkit
-    mayImport: [api, ims-catalog, protocol, rt-dataplane, rt-filelock]
-  - name: rt-filelock
-    paths:
-      - runtime/internal/filelock
-    mayImport: []
+    mayImport: [api, filelock, ims-catalog, protocol, rt-dataplane]
   - name: rt-mcp
     paths:
       - runtime/internal/mcpapi
       - runtime/app/mcpserver
       - cmd/robotelos-mcp-server
-    mayImport: [api, client, internal]
+    mayImport: [api, client, internal, netaddr]
   - name: rt-tools
     paths:
       - runtime/cmd/mcpmock
@@ -163,7 +173,7 @@ components:
       - runtime/internal/retention
       - runtime/cmd/robotelos-eval
       - runtime/cmd/robotelos-e2e
-    mayImport: [clikit, db, rt-dataplane, rt-evalkit, rt-shared]
+    mayImport: [clikit, db, netaddr, rt-dataplane, rt-evalkit, rt-shared]
   - name: rt-testsupport
     paths:
       - runtime/internal/pgtest
@@ -175,16 +185,10 @@ components:
       - runtime/internal/controlplane/platformtest
       - runtime/controlplane/platformtest/stack
       - runtime/internal/obs/obstest
-      - runtime/internal/models/modelstest
+      - internal/modelstest
       - runtime/internal/evalkit/reportstore/reportstoretest
     mayImport: [api, internal, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared, rt-tools]
 exceptions:
-  # The MCP server is a management client: Depguard bans persistence for it (.golangci.yml, management-clients)
-  # and release_test.go checks it. It needs only the address helper of the shared platform package.
-  - from: rt-mcp
-    to: runtime/internal/platform/netaddr
-    reason: runtime/app/mcpserver/config.go parses listen addresses; the rest of rt-shared (persistence, migrate) stays forbidden for management clients
-    since: "2026-12-04"
   # internal/version holds the build stamp (release plan R1, ADR 0037 decision 14). Every binary's --version reads it; it has no
   # dependency of its own, so these entry points and the CLI may import exactly this package of internal/.
   - from: fleet-agent-main

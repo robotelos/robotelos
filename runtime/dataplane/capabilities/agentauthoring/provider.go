@@ -26,9 +26,9 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/internal/netaddr"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
 
 // Capability is the id of the capability this provider runs.

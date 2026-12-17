@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
+	"github.com/robotelos/robotelos/internal/modelstest"
 )
 
 func chat(t *testing.T, url, system, user string) string {

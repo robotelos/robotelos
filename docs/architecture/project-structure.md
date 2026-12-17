@@ -39,6 +39,8 @@ The conversation protocol has its own version number, negotiated in `initialize`
 | `internal/architecture/` | Tests that enforce the dependency direction (section 3) and what a release binary may link. |
 | `internal/serviceconfig/`, `internal/platform/` | Shared service configuration loading and stateless OIDC verification. |
 | `internal/testpki/` | Throw-away certificates for tests. |
+| `internal/netaddr/`, `internal/filelock/` | Leaf packages without imports of this module: address checks for the CLI, both planes and the MCP server; an advisory file lock for the local stack and `evalkit/trials`. |
+| `internal/modelstest/` | A fake model server for tests. |
 | `ui/` | The Robotelos web UI (Next.js, ADR 0012). Everything needed to build it lives here. |
 | `apps/console/` | Desktop console for trying the protocol by hand. |
 | `site/` | Public documentation site (Hugo). |
@@ -103,7 +105,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | `interaction` | Decides what a user's turn is before any work is planned. |
 | `narrator` | Writes the agent's messages; the model writes the words, code decides what they may claim. |
 | `goalagent` | Connects the conversation protocol to the engine (protocol agent and outcome reporter). |
-| `models` | Language models through Genkit Go (ADR 0009); `models/modelstest` is a fake model server. |
+| `models` | Language models through Genkit Go (ADR 0009); the fake model server for tests is `internal/modelstest`. |
 | `prompts`, `prompts/files` | The prompts the runtime sends to models, as versioned files. |
 | `compose` | Builds the conversation path (protocol agent and engine) from its dependencies; production and tests call the same constructors. |
 
@@ -153,7 +155,7 @@ tokens for CLI and MCP), `cliauth`, `cliconfig`, `promptcontract`, `entityname`.
 | `devstack` | A complete local instance for testing (`robotelos dev up`). |
 | `mcpmock`, `pgtest`, `pgtap`, `migrate` | MCP mock server; PostgreSQL for integration tests; the pgTAP runner; the migration runner. |
 | `obs`, `obs/obstest` | Shared OpenTelemetry attribute names and the bounded-attribute checks (ADR 0006). |
-| `platform/config`, `platform/httpserver`, `platform/netaddr`, `platform/roles` | Process configuration, HTTP server with graceful shutdown, address checks, the role runner (ADR 0011). |
+| `platform/config`, `platform/httpserver`, `platform/roles` | Process configuration, HTTP server with graceful shutdown, the role runner (ADR 0011). |
 
 ## 5. `protocol/`
 
