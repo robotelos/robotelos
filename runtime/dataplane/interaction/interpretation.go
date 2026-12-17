@@ -66,6 +66,9 @@ const (
 	// the work that waits to go on. They carry no words: the work is the one that is open (or paused) in the conversation.
 	ActSuspendWork = "SUSPEND_WORK"
 	ActResumeWork  = "RESUME_WORK"
+	// ActRepeatQuestion is the person asking to hear the open question again ("can you repeat that?", robotelos/robotelos#522). It carries
+	// no words: the question is the one that is open in the conversation, which the caller finds and asks again from what it stored.
+	ActRepeatQuestion = "REPEAT_QUESTION"
 )
 
 // Bounds on what a model can make the runtime handle.
@@ -248,7 +251,7 @@ func (in Interpretation) Validate() error {
 		return bad("more than %d acts", MaxActs)
 	}
 	seen := map[string]struct{}{}
-	work, answers, cancels, decisions, amends, suspends, resumes := 0, 0, 0, 0, 0, 0, 0
+	work, answers, cancels, decisions, amends, suspends, resumes, repeats := 0, 0, 0, 0, 0, 0, 0, 0
 	for i, a := range in.Acts {
 		if a.Key == "" {
 			return bad("act %d has no key", i)
@@ -297,6 +300,11 @@ func (in Interpretation) Validate() error {
 			if a.Question != "" || a.Objective != "" {
 				return bad("act %q carries a field its kind does not use", a.Key)
 			}
+		case ActRepeatQuestion:
+			if a.Question != "" || a.Objective != "" || len(a.Values) > 0 {
+				return bad("act %q carries a field its kind does not use", a.Key)
+			}
+			repeats++
 		case ActQuestion:
 			if a.Question == "" || len(a.Question) > MaxQuestionLen || a.Objective != "" {
 				return bad("question act %q", a.Key)
@@ -348,6 +356,12 @@ func (in Interpretation) Validate() error {
 	}
 	if work == 1 && in.Disposition != Respond {
 		return bad("a request for work needs disposition RESPOND: the user is owed an answer")
+	}
+	if repeats > 1 {
+		return bad("more than one request to repeat in one turn")
+	}
+	if repeats == 1 && in.Disposition != Respond {
+		return bad("a request to repeat needs disposition RESPOND: the person is owed the question")
 	}
 	return nil
 }

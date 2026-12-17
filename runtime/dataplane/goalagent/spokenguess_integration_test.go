@@ -292,22 +292,107 @@ func TestAWithheldCorrectionHoldsBackTheWholeAnswer(t *testing.T) {
 	}
 }
 
-// The reply must ask the withheld guess again and say it: one that does not fails the turn, and nothing is recorded for the guess.
+// The reply must ask the withheld guess again: one that does not ask fails the turn, and nothing is recorded for the guess.
 func TestAReplyThatDoesNotAskTheWithheldGuessFailsTheTurn(t *testing.T) {
-	for name, m := range map[string]narrator.Model{
-		"asks without saying the guess": newGuessModel(false),
-		"does not ask":                  askingModel{asks: false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w, _, _ := newGuessWorld(t, "")
-			_, err := guessTurnAgent(w, scenarios.NewScriptedInterpreter().On("yes, Anna", yesAnna), m).Reply(t.Context(), w.say(t, message(t, "yes, Anna", protocol.ModalityVoice)))
-			if err == nil {
-				t.Fatal("the turn did not fail")
-			}
-			if kept := w.keptOn(t, w.waitID); kept["time"] != "" || w.decisions(t, "ANSWER") != 0 {
-				t.Errorf("the guess was taken: %v", kept)
-			}
-		})
+	w, _, _ := newGuessWorld(t, "")
+	_, err := guessTurnAgent(w, scenarios.NewScriptedInterpreter().On("yes, Anna", yesAnna), askingModel{asks: false}).Reply(t.Context(), w.say(t, message(t, "yes, Anna", protocol.ModalityVoice)))
+	if err == nil {
+		t.Fatal("the turn did not fail")
+	}
+	if kept := w.keptOn(t, w.waitID); kept["time"] != "" || w.decisions(t, "ANSWER") != 0 {
+		t.Errorf("the guess was taken: %v", kept)
+	}
+}
+
+// unstatedReask is the agent message posted, related to no message, for a reply to the answer that asks again but does not state the
+// withheld guess, or the zero event.
+func (w *spokenWorld) unstatedReask(t *testing.T, answer protocol.Event) protocol.Event {
+	t.Helper()
+	id := guessReaskEventID(answer.EventID)
+	for _, e := range w.agentMessages(t) {
+		if e.EventID == id {
+			return e
+		}
+	}
+	return protocol.Event{}
+}
+
+// A reply that asks the withheld guess again but does not state it, also when written again, is not an ordinary reply: it is posted as
+// the agent's own message, marked with no guess it does not state, and the turn is silent. A marker of the earlier question that comes
+// after the first answer (late) does not make the guess heard: the posted message is the latest question of the guess, and was not heard
+// for it.
+func TestAnUnstatedReplyIsPostedAndALateMarkerDoesNotTakeTheGuess(t *testing.T) {
+	w, key, q := newGuessWorld(t, "")
+	interp := scenarios.NewScriptedInterpreter().On("yes", scenarios.InterpretValues("time", "18:30"))
+	first := w.say(t, message(t, "yes", protocol.ModalityVoice))
+	out, err := guessTurnAgent(w, interp, newGuessModel(false)).Reply(t.Context(), first)
+	if err != nil {
+		t.Fatalf("Reply: %v", err)
+	}
+	if !out.Silent {
+		t.Errorf("an unstated reply was given as an ordinary reply: %+v", out)
+	}
+	reask := w.unstatedReask(t, first[0])
+	if reask.EventID == "" || len(reask.Relations) != 0 {
+		t.Fatalf("the unstated reply was not posted as the agent's own message: %+v", reask)
+	}
+	var mc protocol.MessageContent
+	if err := json.Unmarshal(reask.Content, &mc); err != nil || slices.Contains(mc.AsksConfirmation, key) {
+		t.Fatalf("the unstated reply lists the guess it does not state: %+v %v", mc, err)
+	}
+	w.heard(t, q, whole(guessQuestionText)) // late: after the first answer
+	w.heard(t, reask.EventID, whole(textOf(t, reask)))
+	if _, err := guessTurnAgent(w, interp, newGuessModel(true)).Reply(t.Context(), w.say(t, message(t, "yes", protocol.ModalityVoice))); err != nil {
+		t.Fatal(err)
+	}
+	if kept := w.keptOn(t, w.waitID)["time"]; kept != "" {
+		t.Errorf("a late marker of the earlier question took the guess: %q", kept)
+	}
+}
+
+// Unstated replies count toward the replies after which a spoken guess is given up on: the third spoken yes is given up.
+func TestThreeUnstatedRepliesEndInAGiveUp(t *testing.T) {
+	w, _, _ := newGuessWorld(t, "")
+	m := newGuessModel(false)
+	a := guessTurnAgent(w, scenarios.NewScriptedInterpreter().On("yes", scenarios.InterpretValues("time", "18:30")), m)
+	for i := range 3 {
+		msg := w.say(t, message(t, "yes", protocol.ModalityVoice))
+		out, err := a.Reply(t.Context(), msg)
+		if err != nil {
+			t.Fatalf("Reply %d: %v", i, err)
+		}
+		if gaveUp := len(m.last(narrator.KindGuessSpokenGaveUp)) == 1; gaveUp != (i == 2) {
+			t.Fatalf("turn %d: gave up %v", i, gaveUp)
+		}
+		if posted := w.unstatedReask(t, msg[0]).EventID != ""; posted != (i < 2) || out.Silent != (i < 2) {
+			t.Fatalf("turn %d: posted %v, silent %v", i, posted, out.Silent)
+		}
+		if !out.Silent {
+			w.reply(t, msg[0], out)
+		}
+	}
+	if kept := w.keptOn(t, w.waitID)["time"]; kept != "" {
+		t.Errorf("the guess was taken: %q", kept)
+	}
+}
+
+// A turn processed again finds the unstated reply it posted and posts nothing more: the narrator is not asked again.
+func TestAReprocessedUnstatedReplyIsPostedOnce(t *testing.T) {
+	w, _, _ := newGuessWorld(t, "")
+	m := newGuessModel(false)
+	a := guessTurnAgent(w, scenarios.NewScriptedInterpreter().On("yes", scenarios.InterpretValues("time", "18:30")), m)
+	turn := w.say(t, message(t, "yes", protocol.ModalityVoice))
+	if _, err := a.Reply(t.Context(), turn); err != nil {
+		t.Fatal(err)
+	}
+	asked := len(*m.facts)
+	before := len(w.agentMessages(t))
+	out, err := a.Reply(t.Context(), turn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Silent || len(w.agentMessages(t)) != before || len(*m.facts) != asked {
+		t.Errorf("the turn processed again: %+v, %d messages (want %d), %d narrator calls (want %d)", out, len(w.agentMessages(t)), before, len(*m.facts), asked)
 	}
 }
 
