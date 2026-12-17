@@ -54,7 +54,7 @@ const (
 )
 
 // Observer says where the result of a case can be seen. The product forwards
-// messages between two peers.
+// messages between two peers. In a call over a phone core the two phones see it.
 type Observer string
 
 const (
@@ -66,11 +66,17 @@ const (
 	ObserverAddressedPeer Observer = "addressed-peer"
 	// ObserverBoth means that the case needs both peers.
 	ObserverBoth Observer = "both"
+	// ObserverBothPhones means the phone that calls and the one that is called. The proof can also need the counters of the
+	// product or a capture.
+	ObserverBothPhones Observer = "both-phones"
 	// ObserverProductLog means that only the log of the product shows it.
 	ObserverProductLog Observer = "product-log"
 )
 
-var observers = []Observer{ObserverSender, ObserverNextHop, ObserverAddressedPeer, ObserverBoth, ObserverProductLog}
+var observers = []Observer{
+	ObserverSender, ObserverNextHop, ObserverAddressedPeer, ObserverBoth,
+	ObserverBothPhones, ObserverProductLog,
+}
 
 // ExclusionReason says why an ETSI test purpose has no case.
 type ExclusionReason string

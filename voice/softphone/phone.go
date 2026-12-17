@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package softphone is a SIP phone in pure Go. It places outgoing calls over UDP, one at a time, and talks PCMU at 8 kHz.
+//
+// The phone does not register. The address it binds and the Service-Route it uses come from a registration made elsewhere, for
+// example by SIPp in the IMS lab. A call goes like this:
+//
+//	phone, err := softphone.New(softphone.Config{Bind: contact, Proxy: pcscf, Identity: "sip:alice@ims.example", Route: route})
+//	call, err := phone.Dial(ctx, "sip:room@ims.example") // returns once the far end has answered
+//	err = call.Write(frame)                               // live audio: one 20 ms frame, never waits
+//	err = call.Play(ctx, utterance)                       // or a whole utterance: returns when it was sent
+//	err = call.SendDTMF(ctx, "12#")
+//	err = call.Hangup(ctx)
+//
+// What the far end sends arrives at the [Listener]. However a call ends, it tears itself down (sockets and goroutines), then
+// [Call.Done] is closed and [Call.Err] says why.
+//
+// While a call lasts, the phone sends one RTP packet every 20 ms. Each time it takes the first of: the next packet of a key press
+// (SendDTMF), the next frame of Play, the next frame given to Write, or silence.
+//
+// The phone trusts little. It takes SIP only from the IP of the proxy and audio only from the address in the answer of the far end.
+// Targets, the identity and the routes are refused when they hold characters that could add SIP headers.
+package softphone
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// The audio of a call: PCMU at 8 kHz, in frames of 20 ms.
+const (
+	SampleRate    = 8000 // samples per second
+	FrameSamples  = SampleRate / 50
+	FrameDuration = 20 * time.Millisecond
+)
+
+var (
+	// ErrBusy is returned by Dial while the phone is in a call.
+	ErrBusy = errors.New("softphone: the phone is in a call")
+	// ErrHungUp is why a call ended that this side ended with End or Hangup.
+	ErrHungUp = errors.New("softphone: hung up")
+	// ErrRemoteHangup is why a call ended that the far end ended with BYE.
+	ErrRemoteHangup = errors.New("softphone: the far end hung up")
+	// ErrMediaInactive is wrapped by the reason of a call that the phone ended because the far end sent no audio for
+	// Config.MediaTimeout.
+	ErrMediaInactive = errors.New("softphone: no media from the far end")
+	// ErrEnded is returned by Write, Play and SendDTMF once the call has ended.
+	ErrEnded = errors.New("softphone: the call has ended")
+	// ErrBufferFull is returned by Write when the frames written before have not been sent yet.
+	ErrBufferFull = errors.New("softphone: the send buffer is full")
+	// ErrNoTelephoneEvent is returned by SendDTMF when the answer of the far end has no telephone-event (RFC 4733).
+	ErrNoTelephoneEvent = errors.New("softphone: the far end accepts no telephone-event")
+)
+
+// RefusedError is returned by Dial when the far end refused the call with a final answer of 300 or above.
+type RefusedError struct {
+	Status int    // for example 486
+	Reason string // the reason phrase as sent, for example "Busy Here"
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("softphone: the call was refused: %d %s", e.Status, e.Reason)
+}
+
+// DialError is returned by Dial when a call that had a Call-ID failed. Its text is the one of Err.
+type DialError struct {
+	CallID string // the SIP Call-ID of the call that failed
+	Err    error  // why it failed, for example a *RefusedError or the error of ctx
+}
+
+func (e *DialError) Error() string { return e.Err.Error() }
+
+func (e *DialError) Unwrap() error { return e.Err }
+
+// Listener gets what happens in a call. The phone calls it from its own goroutines: Ringing and Answered from the one of Dial, Audio
+// and Digit from the one that receives, Sent from the one that sends. Ended comes last, once per Dial that started, after every other
+// callback of that call has returned; a Dial that failed ends without Answered.
+//
+// Each method must return quickly, since it holds up the audio of the call. It may call End and Write of a Call that Dial has
+// returned. It must not call Hangup, Play or SendDTMF, which wait for the call. The Call exists only once Dial has returned it: a
+// call that still rings is cancelled with the ctx of Dial, not with End.
+type Listener interface {
+	Ringing()                         // the far end rings (180)
+	Answered()                        // the far end answered; Dial is about to return the call
+	Audio(at time.Time, pcm []int16)  // one frame of 20 ms from the far end
+	Sent(at time.Time, pcm []int16)   // one frame of 20 ms that went out, silence included, key presses not
+	Digit(at time.Time, digit string) // the far end pressed a key (0-9, *, #, A-D); once per press, never given to Audio
+	Ended(err error)                  // the call is over and torn down; err is what Call.Err reports
+}
+
+// NopListener does nothing. Embed it to implement only some of Listener.
+type NopListener struct{}
+
+func (NopListener) Ringing()                 {}
+func (NopListener) Answered()                {}
+func (NopListener) Audio(time.Time, []int16) {}
+func (NopListener) Sent(time.Time, []int16)  {}
+func (NopListener) Digit(time.Time, string)  {}
+func (NopListener) Ended(error)              {}
+
+// Config is what a phone needs to call.
+type Config struct {
+	// Bind is the local SIP address, the contact that was registered. IPv4 only. The audio binds a free port on the same IP.
+	Bind netip.AddrPort
+	// Proxy is the outbound proxy, the P-CSCF in IMS. Every SIP request goes there, and SIP is taken only from its IP.
+	Proxy netip.AddrPort
+	// Identity is the SIP URI of the caller, sent in From and P-Preferred-Identity.
+	Identity string
+	// Route is the Service-Route of the registration, its entries in order and each as received, for example
+	// "<sip:orig@pcscf.ims.example;lr>". The INVITE carries it as its Route. It is handed in, never discovered.
+	Route []string
+	// MediaTimeout ends a call when no RTP packet of the far end was accepted for so long, counted from the answer. Repeated and
+	// late packets do not count. Zero: never.
+	MediaTimeout time.Duration
+	Log          *slog.Logger // nil: nothing is logged
+	Listener     Listener     // nil: NopListener
+}
+
+// Phone places calls with one Config, one call at a time and any number in a row. It holds no socket between calls.
+type Phone struct {
+	cfg  Config
+	busy atomic.Bool // true from the start of a Dial until its call has ended
+
+	repeat, inviteLimit, byeLimit time.Duration // the SIP timers; tests shorten them
+}
+
+// New checks cfg and returns a phone that has not dialed.
+func New(cfg Config) (*Phone, error) {
+	cfg.Bind = netip.AddrPortFrom(cfg.Bind.Addr().Unmap(), cfg.Bind.Port())
+	switch {
+	case !cfg.Bind.Addr().Is4():
+		return nil, fmt.Errorf("softphone: Bind %v is not an IPv4 address", cfg.Bind)
+	case !cfg.Proxy.Addr().IsValid() || cfg.Proxy.Port() == 0:
+		return nil, fmt.Errorf("softphone: Proxy %v is not an address with a port", cfg.Proxy)
+	case cfg.MediaTimeout < 0:
+		return nil, fmt.Errorf("softphone: MediaTimeout %v is negative", cfg.MediaTimeout)
+	}
+	if err := checkURI("Identity", cfg.Identity); err != nil {
+		return nil, err
+	}
+	for i, route := range cfg.Route {
+		if route == "" || strings.ContainsFunc(route, isControl) {
+			return nil, fmt.Errorf("softphone: Route[%d] %q is empty or holds a control character", i, route)
+		}
+	}
+	cfg.Route = append([]string(nil), cfg.Route...)
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	if cfg.Listener == nil {
+		cfg.Listener = NopListener{}
+	}
+	return &Phone{cfg: cfg, repeat: 500 * time.Millisecond, inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second}, nil
+}
+
+// Dial calls target, a SIP URI such as "sip:room@ims.example", and returns the call once the far end has answered and audio flows.
+//
+// When it fails, Dial has cleaned up before it returns: a call that the far end answered while ctx ended is acknowledged and hung
+// up, within a limit of its own. It then returns a nil Call and a *DialError with the Call-ID, which wraps why: *RefusedError when
+// the far end refused, the error of ctx, ErrRemoteHangup when the far end hung up before it answered (the call is cancelled), or
+// what else went wrong. ErrBusy and an invalid target fail at once, start nothing and are not wrapped; every other Dial ends with
+// Listener.Ended.
+func (p *Phone) Dial(ctx context.Context, target string) (*Call, error) {
+	if err := checkURI("target", target); err != nil {
+		return nil, err
+	}
+	if !p.busy.CompareAndSwap(false, true) {
+		return nil, ErrBusy
+	}
+	c := newCall(p, target)
+	if err := c.dial(ctx); err != nil {
+		c.finish(err)
+		c.teardown()
+		return nil, &DialError{CallID: c.id, Err: c.err}
+	}
+	go c.supervise()
+	return c, nil
+}
+
+// checkURI refuses a URI that could break out of its header: control characters, spaces and angle brackets.
+func checkURI(what, uri string) error {
+	if uri == "" || strings.ContainsFunc(uri, func(r rune) bool { return isControl(r) || r == ' ' || r == '<' || r == '>' }) {
+		return fmt.Errorf("softphone: %s %q is empty or holds a character that a SIP URI may not hold here", what, uri)
+	}
+	return nil
+}
+
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }

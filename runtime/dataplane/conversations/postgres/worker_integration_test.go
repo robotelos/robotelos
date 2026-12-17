@@ -69,7 +69,8 @@ func TestWorkerLoginClaimsQueuedTurns(t *testing.T) {
 
 	admin := openDB(t, sd.Admin, 2)
 	login, password := newWorkerLogin(t, admin)
-	u, err := url.Parse(base)
+	// The test's own database (sd.Admin), not base: in base the schema does not exist.
+	u, err := url.Parse(sd.Admin)
 	if err != nil {
 		t.Fatal(err)
 	}

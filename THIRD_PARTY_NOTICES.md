@@ -36,7 +36,7 @@ SOFTWARE.
 
 ## xphone-go DTMF
 
-Where: `voice/phonelab/dtmf.go`, adapted from `dtmf.go` of github.com/x-phone/xphone-go v0.7.0
+Where: `voice/softphone/dtmf.go`, adapted from `dtmf.go` of github.com/x-phone/xphone-go v0.7.0
 (https://github.com/x-phone/xphone-go). The Robotelos changes inside that file stay under the same MIT terms because
 they sit in the file. The file carries this notice and its SPDX header.
 

@@ -21,11 +21,25 @@ const (
 	StatusFailed     Status = "failed"
 )
 
+// IncompleteReason says what keeps a verdict from passing although nothing failed.
+type IncompleteReason string
+
+const (
+	IncompleteOpen       IncompleteReason = "open"
+	IncompleteBlocked    IncompleteReason = "blocked"
+	IncompleteMissing    IncompleteReason = "missing"
+	IncompleteUnverified IncompleteReason = "unverified"
+)
+
+// incompleteReasons is the order in a verdict.
+var incompleteReasons = []IncompleteReason{IncompleteOpen, IncompleteBlocked, IncompleteMissing, IncompleteUnverified}
+
 // Declared is what the producer of the run says about it. Nobody has checked it
 // here. The CI job that makes the run has to set these values and compare them.
 type Declared struct {
 	Environment Environment `json:"environment"`
 	RunInfo
+	IMSRun *IMSRun `json:"ims_run,omitempty"`
 }
 
 // ProfileVerdict is the result of one profile for one run. Each case of the
@@ -36,6 +50,9 @@ type ProfileVerdict struct {
 	// Restricted is true for every environment except an operator's.
 	Restricted bool     `json:"restricted"`
 	Declared   Declared `json:"declared"`
+	// IncompleteBecause is set only with the status incomplete. A recommended or optional
+	// case that is missing or blocked is in its list and is no reason.
+	IncompleteBecause []IncompleteReason `json:"incomplete_because,omitempty"`
 	// FullProfileBlockedBy lists the failures that only a restricted verdict tolerates.
 	FullProfileBlockedBy []Deviation `json:"full_profile_blocked_by,omitempty"`
 	Pass                 []string    `json:"pass,omitempty"`
@@ -105,7 +122,7 @@ func GradeProfile(run Run, catalog Catalog, profileID string) (ProfileVerdict, e
 	verdict := ProfileVerdict{
 		Profile:    profileID,
 		Restricted: run.Environment != Operator,
-		Declared:   Declared{Environment: run.Environment, RunInfo: run.Info},
+		Declared:   Declared{Environment: run.Environment, RunInfo: run.Info, IMSRun: run.IMSRun},
 	}
 	sources := catalog.sourceStates()
 	deviations := make(map[string]Deviation)
@@ -115,7 +132,8 @@ func GradeProfile(run Run, catalog Catalog, profileID string) (ProfileVerdict, e
 	cases := slices.Clone(catalog.Cases)
 	slices.SortFunc(cases, func(a, b CatalogCase) int { return strings.Compare(a.ID, b.ID) })
 
-	var failed, incomplete bool
+	var failed bool
+	incomplete := make(map[IncompleteReason]bool)
 	for _, item := range cases {
 		if item.Profile != profileID {
 			continue
@@ -123,13 +141,15 @@ func GradeProfile(run Run, catalog Catalog, profileID string) (ProfileVerdict, e
 		mandatory := item.Level == Mandatory
 		if sources[item.Source] != SourceRead {
 			verdict.Unverified = append(verdict.Unverified, item.ID)
-			incomplete = true
+			incomplete[IncompleteUnverified] = true
 		}
 		deviation, listed := deviations[item.ID]
 		result, recorded := run.Cases[item.ID]
 		if !recorded {
 			verdict.Missing = append(verdict.Missing, item.ID)
-			incomplete = incomplete || mandatory
+			if mandatory {
+				incomplete[IncompleteMissing] = true
+			}
 			continue
 		}
 		switch result.Outcome {
@@ -148,10 +168,12 @@ func GradeProfile(run Run, catalog Catalog, profileID string) (ProfileVerdict, e
 			}
 		case Open:
 			verdict.Open = append(verdict.Open, item.ID)
-			failed = true
+			incomplete[IncompleteOpen] = true
 		case Blocked:
 			verdict.Blocked = append(verdict.Blocked, item.ID)
-			incomplete = incomplete || mandatory
+			if mandatory {
+				incomplete[IncompleteBlocked] = true
+			}
 		default:
 			return ProfileVerdict{}, fmt.Errorf("grade telephony profile: case %q has the unknown outcome %q", item.ID, result.Outcome)
 		}
@@ -159,8 +181,13 @@ func GradeProfile(run Run, catalog Catalog, profileID string) (ProfileVerdict, e
 	switch {
 	case failed:
 		verdict.status = StatusFailed
-	case incomplete:
+	case len(incomplete) > 0:
 		verdict.status = StatusIncomplete
+		for _, reason := range incompleteReasons {
+			if incomplete[reason] {
+				verdict.IncompleteBecause = append(verdict.IncompleteBecause, reason)
+			}
+		}
 	default:
 		verdict.status = StatusPass
 	}

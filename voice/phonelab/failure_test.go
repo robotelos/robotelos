@@ -6,95 +6,13 @@ package phonelab
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestAMessageThatIsNotSIPIsRefused(t *testing.T) {
-	for name, text := range map[string]string{
-		"no end of the headers": "BYE sip:a@b SIP/2.0\r\nCSeq: 1 BYE\r\n",
-		"one word":              "BYE\r\n\r\n",
-		"a status of letters":   "SIP/2.0 OK fine\r\n\r\n",
-		"another protocol":      "GET / HTTP/1.1\r\n\r\n",
-		"a header with no name": "SIP/2.0 200 OK\r\nCSeq\r\n\r\n",
-	} {
-		if m, ok := parseMessage([]byte(text)); ok {
-			t.Errorf("%s was read as %+v", name, m)
-		}
-	}
-}
-
-func TestShortHeaderNamesAndRoutesAreRead(t *testing.T) {
-	m, ok := parseMessage([]byte("SIP/2.0 200 OK\r\ni: call-1\r\nm: sip:room@x:5094;expires=60\r\n" +
-		"Record-Route: <sip:a;lr;x=\"1,2\">, <sip:b;lr>\r\nRecord-Route: <sip:c;lr>\r\n\r\n"))
-	if !ok || m.get("Call-ID") != "call-1" || m.get("CSeq") != "" {
-		t.Fatalf("%+v %v", m, ok)
-	}
-	if got := m.contactURI(); got != "sip:room@x:5094" {
-		t.Errorf("contact %q: a parameter after a URI without brackets belongs to the header", got)
-	}
-	if got, want := m.recordRoute(), []string{`<sip:a;lr;x="1,2">`, "<sip:b;lr>", "<sip:c;lr>"}; !slices.Equal(got, want) {
-		t.Errorf("routes %q, want %q", got, want)
-	}
-}
-
-func TestAnAnswerWithoutAnAudioAddressIsRefused(t *testing.T) {
-	for name, sdp := range map[string]string{
-		"no address":    "m=audio 4000 RTP/AVP 0\r\n",
-		"no audio":      "c=IN IP4 127.0.0.1\r\n",
-		"a closed line": "c=IN IP4 127.0.0.1\r\nm=audio 0 RTP/AVP 0\r\n",
-		"another codec": "c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 8\r\n",
-		"any address":   "c=IN IP4 0.0.0.0\r\nm=audio 4000 RTP/AVP 0\r\n",
-	} {
-		if peer, _, err := sdpPeer(sdp); err == nil {
-			t.Errorf("%s: audio goes to %v", name, peer)
-		}
-	}
-}
-
-func TestAHangUpThatIsNotAnsweredIsReported(t *testing.T) {
-	for _, gone := range []bool{false, true} {
-		p := newSIPPeer(t)
-		phone, _ := testPhone(t, p)
-		if err := phone.Dial(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		p.behave(behavior{byeLost: 1000})
-		ctx, cancel := context.WithCancel(t.Context())
-		if gone {
-			cancel()
-		}
-		err := phone.Hangup(ctx)
-		cancel()
-		if err == nil || errors.Is(err, context.Canceled) != gone {
-			t.Errorf("request gone %v: %v", gone, err)
-		}
-		if n := len(p.await("BYE", 1)); !gone && n < 2 {
-			t.Errorf("%d BYE, want repeats", n)
-		}
-		if again := phone.Hangup(t.Context()); !errors.Is(again, err) {
-			t.Errorf("the second hang-up says %v, the first said %v", again, err)
-		}
-	}
-}
-
-func TestAPhoneWhoseAddressIsTakenSaysSo(t *testing.T) {
-	taken := loopback(t)
-	phone, _ := testPhone(t, newSIPPeer(t))
-	phone.cfg.Line.Address = taken.LocalAddr().(*net.UDPAddr).AddrPort()
-	if err := phone.Dial(t.Context()); err == nil || !strings.Contains(err.Error(), "bind the SIP address") {
-		t.Fatalf("dial: %v", err)
-	}
-	if err := phone.Hangup(t.Context()); err != nil {
-		t.Errorf("hang-up of a phone that never dialed: %v", err)
-	}
-}
 
 func TestAPersonHearsTheAssistantOnlyDuringTheCall(t *testing.T) {
 	w := &world{}

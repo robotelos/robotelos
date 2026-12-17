@@ -4,6 +4,7 @@ The cases of the proof `isc`. The [lab README](../../../deploy/ims-lab/README.md
 
 ```sh
 python3 -B scripts/robotelos_ims_lab_proof_test.py
+python3 -B scripts/robotelos_ims_lab_result_test.py
 ```
 
 The lab runs the product command `cmd/robotelos-ims-as` as the Application Server (AS).
@@ -39,7 +40,7 @@ When the AS counted no INVITE, an answered or cancelled call fails with "the pro
 
 The whole proof has 34 results that must pass and two that are open. The lines of the open ones start with `OPEN`. The one of this case says how many INVITEs the callee received, which of them came through the AS, the status that the caller received, and what the AS counted. In the runs of 2026-12-17 the callee received two INVITEs, the second one without the AS, and the caller received 500: the configuration of the S-CSCF takes a 5xx that comes back through the AS for a failure of the AS. By 3GPP TS 24.229 (5.4.3.2) it may do that only while the AS has not sent the call back. So this is a fault of the lab core and says nothing about another core. The lab does not correct it. The case fails only when it is no evidence: no INVITE came through the AS, the AS ended, or the caller received no 408, 500, 502, 503 or 504.
 
-The phones offer and accept PCMU audio but send none. The cases do not yet carry the catalog numbers of robotelos/robotelos#620, and the lab does not compare the headers before and after the AS. Both come with the result file (robotelos/robotelos#587, robotelos/robotelos#623).
+The phones offer and accept PCMU audio but send none. The lab does not compare the headers before and after the AS (robotelos/robotelos#623).
 
 ## The Application Server fails
 
@@ -80,6 +81,6 @@ This shows our lab core with one release of Kamailio and a next service that we 
 
 ## Rules
 
-The rules are in [robotelos_ims_lab_proof.py](../../robotelos_ims_lab_proof.py). The pinned configuration of the S-CSCF does not continue a call by itself when the AS fails. The [lab README](../../../deploy/ims-lab/README.md#what-the-lab-changes-in-the-core) says what the lab changes there.
+The rules are in [robotelos_ims_lab_proof.py](../../robotelos_ims_lab_proof.py). What a run writes into its [result file](../../../deploy/ims-lab/README.md#grade-a-run) is in [robotelos_ims_lab_result.py](../../robotelos_ims_lab_result.py), with the IDs of the cases. [telephony-run.json](telephony-run.json) is the file of a full run with invented commits and digests. A Python test makes exactly this file, and a Go test compares it with the [catalog](../../../ims/compat/catalog/catalog.json). So a new case needs a change in all three. The pinned configuration of the S-CSCF does not continue a call by itself when the AS fails. The [lab README](../../../deploy/ims-lab/README.md#what-the-lab-changes-in-the-core) says what the lab changes there.
 
 Qualification of the Robotelos AS, conference control, decoded media, the second IMS core and operator acceptance is tracked in [Epic #449](https://github.com/robotelos/robotelos/issues/449).

@@ -7,6 +7,7 @@ This is the restricted, synthetic IMS signaling profile, not a production IMS or
 Linux x86-64 with Docker Compose v2 (BuildKit named Git contexts) and GitHub access for initial image builds:
 
 ```sh
+export ROBOTELOS_COMMIT=$(git rev-parse HEAD)
 docker compose -f deploy/ims-lab/compose.yaml config --quiet
 docker compose -f deploy/ims-lab/compose.yaml build
 docker compose -f deploy/ims-lab/compose.yaml up -d --no-build --pull never --wait --wait-timeout 300
@@ -30,7 +31,7 @@ Compose builds the Application Server from the working tree. After a change of i
 docker compose -f deploy/ims-lab/compose.yaml up -d --build --wait runner
 ```
 
-The proof prints the SHA-256 of the program that it tests.
+The proof prints the SHA-256 of the program that it tests. Set `ROBOTELOS_COMMIT` again before this command when the commit has changed. After a change of the Dockerfile, build all images and start the whole lab again: the result file takes the commit of the core from the image of the runner.
 
 The runner talks to PyHSS over the network: to its API for the subscribers and over Cx for the profiles. Its image starts from the PyHSS image, because the proof uses the pinned Diameter codec of PyHSS. That codec opens the database when it starts, so the runner is also a client of the lab's MySQL. It writes the filter rules into a volume that PyHSS reads.
 
@@ -46,6 +47,15 @@ docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test isc
 | `register` | `cx`, and a registration through the I-CSCF. The fixture supplies the visited network, as an access proxy would |
 | `access` | `cx`, and a registration through the P-CSCF, which supplies the visited network. SIPp answers the AKA challenge, and the fixture checks the serving S-CSCF that PyHSS recorded |
 | `isc` | `cx`, six registrations through the P-CSCF and the calls through the Application Server: refused as busy, answered, cancelled, and calls in both directions while the server is stopped, is paused or answers 500, and calls that a second service gets after ours. Two more results, marked `OPEN`, are only recorded. It takes about two minutes. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
+
+The mode `go` places the same calls as Go tests. They are in [`ims/lab`](../../ims/lab/calls_test.go) and will replace the proof `isc` ([#718](https://github.com/robotelos/robotelos/issues/718)). So far they have the calls that end as busy, the answered calls and the cancelled call. A complete run stops at its first failure. To run one case alone, give its name:
+
+```sh
+docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test go
+docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test go my-run -run 'TestCalls/busy/call-busy-originating$'
+```
+
+The result file of one case alone has no case, because a case passes only together with its group. After a change of a test, build and start the runner again, as after a change of the server.
 
 Always use `exec`, not `run`: the address and the name of the Application Server belong to the one container of the service.
 
@@ -129,13 +139,31 @@ Every run creates a new directory `deploy/ims-lab/results/<time>-<mode>` and rea
 | File | Content |
 | --- | --- |
 | `proof.log` | The output of the proof |
-| `register-*-messages.log`, `<case>-caller-messages.log`, `<case>-callee-messages.log` | The SIP messages of every phone. SIPp writes `*-errors.log` beside them only when something unexpected happens, for example a repeated answer |
+| `register-*-messages.log`, `<case>-caller-messages.log`, `<case>-callee-messages.log` | The SIP messages of every phone. SIPp writes `*-errors.log` beside them only when something unexpected happens, for example a repeated answer. The mode `go` also keeps what SIPp writes to stderr, in `*-stderr.log` |
 | `<case>-counters.txt` | The counters of the Application Server before and after the call |
 | `as-stopped*-capture.txt`, `as-paused-*-capture.txt` | The datagrams that reached the address of the stopped or paused Application Server |
 | `robotelos-ims-as.log` | The log of the Application Server |
+| `cx.log` | Only of the mode `go`: the output of the check over Cx |
+| `telephony-run.json` | Only of the modes `isc` and `go`: the result of every case, for the [grader](#grade-a-run) |
 | `recordings/` | Only of a lab for spoken calls: the recordings of its calls |
 
 When the proof fails in CI, the workflow keeps this directory and the container logs for 7 days.
+
+### Grade a run
+
+The proof `isc` writes one file, `telephony-run.json`. The scenario runner grades it against the 20 cases of [`ims-ordinary-calls`](../../docs/architecture/design-ims-test-and-load.md#43-cases-of-ims-ordinary-calls):
+
+```sh
+go run ./runtime/cmd/robotelos-e2e telephony --profile ims-ordinary-calls deploy/ims-lab/results/<name of the run>/telephony-run.json
+```
+
+A good run has the status `incomplete` and the reason `open` alone: 18 cases pass, and two are only recorded. So the command does not end with status 0.
+
+- **The commit:** the lab cannot know which commit you test, so you tell it with `ROBOTELOS_COMMIT` before `up`. Without it the proof runs as usual, writes no result file and says so at its start and at its end. In a lab that runs already, add `-e ROBOTELOS_COMMIT=$(git rev-parse HEAD)` to `docker compose exec`. A value that is not a full commit stops the proof before it uses the lab. Nobody checks that the commit fits: changes that are not committed show only in `program_sha256` and `lab_sources_sha256`, and changes of the proof itself show nowhere.
+- **The core:** `core_commit` is the argument `KAMAILIO_COMMIT` of the Dockerfile, which also chooses the source that is built. `lab_sources_sha256` is made when the image of the runner is built. It covers the files of this directory except `README.md` and `results`. The proof in `scripts/` is not part of it.
+- **A pass comes late:** a case is written as passed only when nothing can take it back any more. The cases that share one server wait until it has stopped without an error. The six cases of a failing server also wait for the control with the rule that ends the call, and the cases of the second service for the controls of the chain. When such a check fails, all of these cases fail with `control-failed`.
+- **A failure:** the proof stops at the first one, writes the case with a short code such as `phone-not-reached`, and ends with an error. The cases after it are missing, and so are the cases that still waited. A failure outside every case, for example of a registration, leaves only missing cases.
+- **What the file never holds:** phone numbers, addresses, Call-IDs or text of messages. Every value is from a fixed list, a commit or a digest. The other files of the directory do hold them.
 
 ## What the lab changes in the core
 
