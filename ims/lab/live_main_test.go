@@ -72,6 +72,9 @@ func runTests(m *testing.M) error {
 			return errors.New("a complete run needs " + name + ", and it did not run: has the test another name now?")
 		}
 	}
+	if missing := live.results.missingCases(); complete && len(missing) > 0 {
+		return fmt.Errorf("a complete run needs every case, and these did not run: %s", strings.Join(missing, ", "))
+	}
 	fmt.Println(live.results.describe())
 	return nil
 }

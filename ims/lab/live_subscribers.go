@@ -26,13 +26,16 @@ func (l *liveLab) prepare(ctx context.Context) error {
 	if err := checkFresh(list); err != nil {
 		return err
 	}
+	var added []subscriber
 	written := make(map[string]string)
 	for _, p := range l.profiles {
-		if written[p.name], err = l.addSubscriber(ctx, l.subscribers[p.name]); err != nil {
+		person := l.subscribers[p.name]
+		if written[p.name], err = l.addSubscriber(ctx, person); err != nil {
 			return fmt.Errorf("add the subscriber %s: %w", p.name, err)
 		}
+		added = append(added, person)
 	}
-	if err := l.checkProfiles(ctx, written); err != nil {
+	if err := l.checkProfiles(ctx, written, added...); err != nil {
 		return err
 	}
 	for _, p := range l.profiles {
@@ -63,20 +66,21 @@ func (l *liveLab) addSubscriber(ctx context.Context, s subscriber) (string, erro
 	return text, err
 }
 
-// checkProfiles asks the subscriber database for every profile, as the core does over the Cx interface. The script has the
-// Diameter codec of PyHSS, and it checks both sides against the XML schema of the interface.
-func (l *liveLab) checkProfiles(ctx context.Context, written map[string]string) error {
+// checkProfiles asks the subscriber database for the profiles, as the core does over the Cx interface. written has the text
+// of each by the name of the subscriber. The script has the Diameter codec of PyHSS, and it checks both sides against the XML
+// schema of the interface.
+func (l *liveLab) checkProfiles(ctx context.Context, written map[string]string, subscribers ...subscriber) error {
 	arguments := []string{"-B", "/opt/robotelos-tests/robotelos_ims_lab_cx.py", "/opt/ims-lab/CxDataType_Rel7.xsd", l.domain}
-	for _, p := range l.profiles {
-		arguments = append(arguments, l.subscribers[p.name].imsi+"=/pyhss/"+profileFile(p.name))
+	for _, s := range subscribers {
+		arguments = append(arguments, s.imsi+"=/pyhss/"+profileFile(s.name))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "python3", arguments...)
 	cmd.Dir = "/pyhss/services" // the codec opens ../config.yaml
-	log, err := os.Create(l.file("cx.log"))
+	log, err := os.OpenFile(l.file("cx.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return fmt.Errorf("create the log of the Cx check: %w", err)
+		return fmt.Errorf("open the log of the Cx check: %w", err)
 	}
 	defer func() { _ = log.Close() }()
 	cmd.Stderr = log
@@ -88,9 +92,9 @@ func (l *liveLab) checkProfiles(ctx context.Context, written map[string]string) 
 	if err := json.Unmarshal(answer, &returned); err != nil {
 		return fmt.Errorf("read the profiles from Cx: %w", err)
 	}
-	for _, p := range l.profiles {
-		if err := checkUserData(returned[l.subscribers[p.name].imsi], written[p.name]); err != nil {
-			return fmt.Errorf("the profile of %s: %w", p.name, err)
+	for _, s := range subscribers {
+		if err := checkUserData(returned[s.imsi], written[s.name]); err != nil {
+			return fmt.Errorf("the profile of %s: %w", s.name, err)
 		}
 	}
 	return nil

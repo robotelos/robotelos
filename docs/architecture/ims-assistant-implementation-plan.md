@@ -93,7 +93,7 @@ docker compose -f deploy/ims-lab/compose.yaml build
 docker compose -f deploy/ims-lab/compose.yaml up -d --no-build --pull never --wait --wait-timeout 300
 ```
 
-The [IMS core workflow](../../.github/workflows/ims-core-lab.yml) builds the images once and runs the whole proof: the profiles over Cx, the registration of four subscribers through the P-CSCF, the calls through the Application Server in both directions, a call without a rule, the calls in both directions while the server is stopped, is paused or answers 500, and calls that are answered, hung up by each side, or cancelled while they ring. It calls Compose directly. The phones, the Application Server and the packet capture run in the service `runner`; every run keeps its evidence in a directory of its own, and a failed run uploads it.
+The [IMS core workflow](../../.github/workflows/ims-core-lab.yml) builds the images once and runs all [Go tests of the lab](../../ims/lab/calls_test.go): the profiles over Cx, the registration of six subscribers through the P-CSCF and of one more at the I-CSCF, the calls through the Application Server in both directions, a call without a rule, the calls in both directions while the server is stopped, is paused or answers 500, calls that are answered, hung up by each side, or cancelled while they ring, and calls that a second service gets after ours. It calls Compose directly. The phones, the Application Server and the packet capture run in the service `runner`; every run keeps its evidence in a directory of its own, and a failed run uploads it.
 
 ### Plan for the Compose lab (2026-12-17)
 

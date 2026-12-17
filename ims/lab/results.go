@@ -74,7 +74,8 @@ func openResults(directory, commit, programSHA256, image string) (*results, erro
 func (r *results) describe() string {
 	if r.file == "" {
 		return "No result file: the lab does not know the tested commit, so nobody can grade this run. " +
-			"Before 'up', run: export ROBOTELOS_COMMIT=$(git rev-parse HEAD)"
+			"Before 'up', run: export ROBOTELOS_COMMIT=$(git rev-parse HEAD). In a lab that runs already, run: " +
+			"docker compose exec -e ROBOTELOS_COMMIT=$(git rev-parse HEAD) runner ims-lab-test isc"
 	}
 	return "Result file of this run: " + r.file
 }
@@ -135,6 +136,19 @@ func (r *results) end() (bool, error) {
 // everyCasePassed says whether every case of the group ended without an error. A control can have failed all the same.
 func (r *results) everyCasePassed() bool {
 	return !slices.ContainsFunc(r.group.cases, func(id string) bool { return !slices.Contains(r.done, id) })
+}
+
+// missingCases returns the cases of the layout that did not run.
+func (r *results) missingCases() []string {
+	var missing []string
+	for _, g := range allGroups {
+		for _, id := range g.cases {
+			if !r.seen[id] {
+				missing = append(missing, id)
+			}
+		}
+	}
+	return missing
 }
 
 func (r *results) record(result telephony.Result, ids ...string) error {

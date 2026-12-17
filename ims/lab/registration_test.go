@@ -12,7 +12,11 @@ import "testing"
 func TestRegistrationThroughTheICSCF(t *testing.T) {
 	live.usedBy(t.Name())
 	phone := newSubscriber(profile{name: "through-icscf"}, live.plmn, len(live.profiles))
-	if _, err := live.addSubscriber(t.Context(), phone); err != nil {
+	written, err := live.addSubscriber(t.Context(), phone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := live.checkProfiles(t.Context(), map[string]string{phone.name: written}, phone); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := live.register(t.Context(), phone, live.throughICSCF()); err != nil {

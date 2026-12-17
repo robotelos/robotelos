@@ -19,7 +19,6 @@ import (
 
 var (
 	testCommit = strings.Repeat("a", 40)
-	allGroups  = []group{busyCalls, failingServerCalls, ringingCalls, restartCall, nextServiceCalls}
 	passed     = telephony.Result{Outcome: telephony.Pass}
 )
 
@@ -94,16 +93,25 @@ func endStep(t *testing.T, r *results, step string, failure error) {
 func playCompleteRun(t *testing.T, r *results, result func(g group, step string) error) {
 	t.Helper()
 	for _, g := range allGroups {
-		noError(t, r.begin(g))
-		for _, step := range g.steps() {
-			failure := result(g, step)
-			endStep(t, r, step, failure)
-			if failure != nil {
-				return
-			}
+		if !playGroup(t, r, g, result) {
+			return
 		}
-		wantEnd(t, r, true)
 	}
+}
+
+// playGroup returns false when a step failed.
+func playGroup(t *testing.T, r *results, g group, result func(g group, step string) error) bool {
+	t.Helper()
+	noError(t, r.begin(g))
+	for _, step := range g.steps() {
+		failure := result(g, step)
+		endStep(t, r, step, failure)
+		if failure != nil {
+			return false
+		}
+	}
+	wantEnd(t, r, true)
+	return true
 }
 
 func everyStepPasses(group, string) error { return nil }
@@ -203,6 +211,23 @@ func TestAControlThatNeedsTheCallsWaitsForAllOfThem(t *testing.T) {
 	}
 }
 
+func TestACompleteRunNeedsEveryCaseOfTheLayout(t *testing.T) {
+	r := newResults(t)
+	playCompleteRun(t, r, everyStepPasses)
+	if missing := r.missingCases(); len(missing) > 0 {
+		t.Errorf("missing = %q, want none", missing)
+	}
+	r = newResults(t)
+	for _, g := range allGroups {
+		if g.name != ringingCalls.name {
+			playGroup(t, r, g, everyStepPasses)
+		}
+	}
+	if missing := r.missingCases(); !slices.Equal(missing, ringingCalls.cases) {
+		t.Errorf("missing = %q, want %q", missing, ringingCalls.cases)
+	}
+}
+
 func TestNothingPassesInAGroupAfterAFailure(t *testing.T) {
 	r := newResults(t)
 	noError(t, r.begin(busyCalls))
@@ -272,6 +297,9 @@ func TestWithoutACommitThereIsNoFile(t *testing.T) {
 	wantNoFile(t, directory)
 	if text := r.describe(); !strings.Contains(text, "ROBOTELOS_COMMIT=$(git rev-parse HEAD)") {
 		t.Errorf("text = %q", text)
+	}
+	if text := r.describe(); !strings.Contains(text, "docker compose exec -e ROBOTELOS_COMMIT=") {
+		t.Errorf("no hint for a lab that runs already: %q", text)
 	}
 }
 
