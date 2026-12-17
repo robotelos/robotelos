@@ -655,7 +655,10 @@ def record_restart(run, domain, registered, log):
         f"The second process:\n{proof.describe_counters({}, second_counters)}", encoding="utf-8")
     restart = proof.Restart(first.pid, second.pid, first_counters, second_counters, killed, ready)
     call = phones.read()
-    what = proof.describe_restart(restart, call.caller, call.callee, call.token)
+    try:
+        what = proof.describe_restart(restart, call.caller, call.callee, call.token)
+    except RuntimeError as error:
+        raise RuntimeError(f"the call as-restarted (Call-ID {call.token}-1): {error}{f'. {problem}' if problem else ''}") from None
     print(f"OPEN, neither passed nor failed: the Application Server restarts while the phone rings: {what}"
           f"{f'. {problem}' if problem else ''}", flush=True)
 

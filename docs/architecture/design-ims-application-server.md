@@ -242,7 +242,7 @@ The other lab cases have their own issues (decision T5 of 2026-12-16): robotelos
 
 The lab needs Linux and Docker and is not part of `make check`. It proves the profile of one open-source core, not an operator's.
 
-**Risks:** the core could read a message in another way than the AS. The AS uses sipgo to parse and writes the received text itself, because sipgo changes headers when it writes. The rules under "Check the text" and for the `Route` entries refuse the ambiguous forms we know; tests and a fuzz test with a second reader cover them. The lab core has read the calls of the [lab cases](../../scripts/testdata/ims-lab/README.md), not the unusual forms. It completes answered and cancelled calls through the AS. When the callee answers 503, it calls the callee a second time without the AS; whether that is right is open.
+**Risks:** the core could read a message in another way than the AS. The AS uses sipgo to parse and writes the received text itself, because sipgo changes headers when it writes. The rules under "Check the text" and for the `Route` entries refuse the ambiguous forms we know; tests and a fuzz test with a second reader cover them. The lab core has read the calls of the [lab cases](../../scripts/testdata/ims-lab/README.md), not the unusual forms. It completes answered and cancelled calls through the AS. When the callee answers 503, it calls the callee a second time without the AS, which is a fault of its configuration (section 2).
 
 ## 8. Changes to the issue text
 
