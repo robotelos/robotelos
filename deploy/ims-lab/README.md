@@ -69,7 +69,7 @@ With a second file, `compose.speech.yaml`, the lab also holds a call of two peop
 
 The last three share the network of `runner`, because the phones and the room registered its address.
 
-You need two more services on your machine: a speech server with the API of OpenAI (such as Speaches) on port 8000, and a Robotelos agent on port 8787. Choose a token for the phones and start the lab:
+You need two more services on your machine. The first is a speech server with the API of OpenAI (such as Speaches) on port 8000. The second is a Robotelos stack with the goal agent: the gateway on port 8787, and the sandbox in which the agent books on port 8793. [Steps 1 and 2 here](../../runtime/internal/evalkit/e2e/testdata/model-user/README.md#1-build) build and start it with a local model, and step 3 says where the token of the person is. Choose a token for the phones and start the lab:
 
 ```sh
 export ROBOTELOS_PHONE_TOKEN=$(openssl rand -hex 32)
