@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: usage_multipliers (migration 20261214143716, ADR 0041, plan task U3.1).
+-- pgTAP: usage_multipliers (migration 20261217170400, ADR 0041, plan task U3.1).
 
 BEGIN;
 
