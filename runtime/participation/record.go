@@ -142,9 +142,11 @@ func (c *Call) goLive(a *activation) error {
 // comesIn runs a step that brings the assistant closer. Only the live activation may take it, and only while it was never
 // silenced: the store may not know yet that the activation has to go.
 func (c *Call) comesIn(what, id string, step func(own participationstore.Ownership) error) error {
-	if a := c.live.Load(); a == nil || a.id != id || a.silenced.Load() {
+	a := c.live.Load()
+	if a == nil || a.id != id || a.silenced.Load() {
 		return fmt.Errorf("%s: %w: the activation may not come in", what, participation.ErrRefused)
 	}
+	a.begun.Store(true)
 	return c.write(what, step)
 }
 
@@ -216,10 +218,13 @@ func (c *Call) proveGone(
 	if a.State != participationstore.StateClosing { // a closing one never goes back
 		return fmt.Errorf("%w: the activation is %s", participationstore.ErrRefused, a.State)
 	}
-	err = c.store.EndUnused(ctx, own, id)
-	// After a restore the row does not prove that no command was begun. Then only a look decides too.
-	if !errors.Is(err, participationstore.ErrSettling) && !errors.Is(err, participationstore.ErrOldStore) {
-		return err //nolint:wrapcheck // write names the operation
+	// This Call remembers a command that the row does not show: the database can have lost the row, and the same ID was reserved again.
+	if live := c.live.Load(); live == nil || live.id != id || !live.begun.Load() {
+		err = c.store.EndUnused(ctx, own, id)
+		// After a restore the row does not prove that no command was begun. Then only a look decides too.
+		if !errors.Is(err, participationstore.ErrSettling) && !errors.Is(err, participationstore.ErrOldStore) {
+			return err //nolint:wrapcheck // write names the operation
+		}
 	}
 	look, err := c.store.StartLook(ctx, own, id)
 	if err != nil {

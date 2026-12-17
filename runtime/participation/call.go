@@ -15,8 +15,9 @@
 //
 // Two ways in which a call stays blocked are seen only by the caller, and P3 has to report them: an open activation of
 // another generation of the call is an ErrBusy of Reserve, and an assistant that the session cannot remove is an error of
-// its removal. After a restore of the database only the Call that brought an assistant in knows of it. When its process
-// ends too, nobody does until the sweep of P3.
+// its removal. After a restore of the database that lost an activation, only the Call that brought the assistant in knows of
+// it. When its context or its process ends, or another process claims the call, a second assistant can come in, and nobody
+// removes the first one but its own session, until the sweep of P3. A Call that loses the call this way logs an error.
 package participation
 
 import (
@@ -112,7 +113,8 @@ type activation struct {
 	storeEpoch string
 	permission time.Time // its end on the local clock
 	silenced   atomic.Bool
-	missing    int // renewals that did not list it; only the loop uses it
+	begun      atomic.Bool // a command was sent to the store, so the assistant can be in the call
+	reported   string      // the last alarm about it; only the loop uses it
 }
 
 // allowed answers for one frame. The first no is for good.
@@ -309,6 +311,9 @@ func (c *Call) claim(ctx context.Context) bool {
 	if err != nil {
 		if errors.Is(err, participationstore.ErrOwned) {
 			c.over.Store(true)
+			if a := c.live.Load(); a != nil {
+				c.reportLost(ctx, a, "another process has the call and can bring in a second assistant")
+			}
 		}
 		c.config.Log.Warn("participation: a call was not claimed again", "call", c.config.Key.Call, "error", err)
 		return false
@@ -337,11 +342,21 @@ func (c *Call) tend(ctx context.Context, live *activation, open []participations
 	if live != nil && live == c.live.Load() {
 		live.silenced.Store(true)
 		c.config.Dismissed(live.id)
-		live.missing++
-		if live.missing == 2 { // once it can have ended just before the list was read
-			c.config.Log.Error("participation: the database has lost an open activation; the call stays blocked while this process keeps it",
-				"call", c.config.Key.Call, "activation", live.id)
-		}
+		c.reportLost(ctx, live, "the call stays blocked while this process keeps it")
+	}
+}
+
+// reportLost raises the alarm, once for each consequence, when the database does not know the live activation. One that has ended is known.
+func (c *Call) reportLost(ctx context.Context, live *activation, consequence string) {
+	if live.reported == consequence {
+		return
+	}
+	limited, cancel := context.WithTimeout(ctx, requestLimit)
+	defer cancel()
+	if _, err := c.store.Receipt(limited, c.config.Key, live.id); errors.Is(err, participationstore.ErrNotFound) {
+		live.reported = consequence
+		c.config.Log.Error("participation: the database has lost an open activation; "+consequence,
+			"call", c.config.Key.Call, "activation", live.id)
 	}
 }
 

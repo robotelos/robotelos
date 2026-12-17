@@ -737,3 +737,74 @@ func TestTheSessionIsToldBeforeTheDatabase(t *testing.T) {
 		w.store.setBefore(nil)
 	})
 }
+
+func (w *world) alarms(want int) {
+	w.t.Helper()
+	if n := strings.Count(w.logs.String(), "level=ERROR"); n != want {
+		w.t.Errorf("%d alarms, want %d:\n%s", n, want, w.logs)
+	}
+}
+
+// TestALostActivationThatIsReservedAgainStillNeedsALook: the new row says that no command was begun. The assistant that came in under
+// the lost one is in the call all the same.
+func TestALostActivationThatIsReservedAgainStillNeedsALook(t *testing.T) {
+	owned(t, func(w *world) {
+		w.active("one")
+		w.store.edit(func() { w.store.rows = nil })
+		w.reserveRefused("one", participation.ErrBusy)
+		w.provider.onRemove = func(context.Context) error { return errors.New("the media server refuses") }
+		w.at(4 * time.Second)
+		ctx, cancel := context.WithTimeout(w.t.Context(), 10*time.Second)
+		defer cancel()
+		if err := participation.RemoveResource(ctx, w.call, "one", "rbt-test-one", w.provider); err == nil {
+			w.t.Error("the removal succeeded, and the assistant is in the call")
+		}
+		w.reserveRefused("two", participation.ErrBusy)
+		w.provider.onRemove = nil
+		w.remove("one")
+		w.reserve("two")
+	})
+}
+
+// TestAnotherOwnerAfterTheActivationWasLost: the restore lost the claim too, and another process is faster. It does not know of the
+// assistant, so this one has to raise the alarm.
+func TestAnotherOwnerAfterTheActivationWasLost(t *testing.T) {
+	owned(t, func(w *world) {
+		w.active("one")
+		w.store.edit(func() { w.store.rows, w.store.owner, w.store.leaseUntil = nil, "", time.Time{} })
+		w.store.rotate()
+		next, err := own(w.t.Context(), testConfig("other", w.provider, &told{}, &logs{}), w.store)
+		w.ok("own", err)
+		w.at(20 * time.Second)
+		w.isDone(true)
+		w.audio(false)
+		w.alarms(1)
+		w.ok("release", next.Release(w.t.Context()))
+	})
+}
+
+// TestATakeoverThatKnowsTheActivationIsNoAlarm: the new owner finds the assistant in the database and removes it.
+func TestATakeoverThatKnowsTheActivationIsNoAlarm(t *testing.T) {
+	owned(t, func(w *world) {
+		w.active("one")
+		w.store.edit(func() { w.store.owner, w.store.leaseUntil = "", time.Time{} })
+		next, err := own(w.t.Context(), testConfig("other", w.provider, &told{}, &logs{}), w.store)
+		w.ok("own", err)
+		w.at(20 * time.Second)
+		w.isDone(true)
+		w.alarms(0)
+		w.ok("release", next.Release(w.t.Context()))
+	})
+}
+
+// TestAnEndWhoseAnswerWasLostIsNoAlarm: the session does not know yet that its removal was written down.
+func TestAnEndWhoseAnswerWasLostIsNoAlarm(t *testing.T) {
+	owned(t, func(w *world) {
+		w.active("one")
+		w.ok("close", w.call.Close(w.t.Context(), "one"))
+		w.store.edit(func() { w.store.find("one").State = participationstore.StateEnded })
+		w.at(20 * time.Second)
+		w.alarms(0)
+		w.ok("release", w.call.Release(w.t.Context()))
+	})
+}
