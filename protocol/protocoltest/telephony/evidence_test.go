@@ -36,8 +36,9 @@ func TestEvidenceDistinguishesFailedMissingAndObservedChecks(t *testing.T) {
 
 func TestReadRejectsInvalidEvidence(t *testing.T) {
 	for _, test := range []struct{ name, raw, want string }{
-		{"other version", `{"version":2,"profile":"sip-lab","checks":{}}`, "unsupported or incomplete"},
-		{"no checks", `{"version":1,"profile":"sip-lab"}`, "unsupported or incomplete"},
+		{"other version", `{"version":2,"profile":"sip-lab","checks":{}}`, "unsupported telephony evidence version 2"},
+		{"no checks", `{"version":1,"profile":"sip-lab"}`, "has no checks"},
+		{"null checks", `{"version":1,"profile":"sip-lab","checks":null}`, "null"},
 		{"unknown profile", `{"version":1,"profile":"unknown","checks":{}}`, "unknown telephony evidence profile"},
 		{"unknown check", `{"version":1,"profile":"sip-lab","checks":{"unknown":true}}`, `unknown telephony check "unknown"`},
 		{"unknown field", `{"version":1,"profile":"sip-lab","checks":{},"raw_audio":"forbidden"}`, `unknown field "raw_audio"`},

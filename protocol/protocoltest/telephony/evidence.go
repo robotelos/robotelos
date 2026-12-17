@@ -80,8 +80,11 @@ func Read(r io.Reader) (Evidence, error) {
 	if err := readStrict(r, 64<<10, &record); err != nil {
 		return Evidence{}, fmt.Errorf("telephony evidence: %w", err)
 	}
-	if record.Version != evidenceVersion || record.Checks == nil {
-		return Evidence{}, errors.New("unsupported or incomplete telephony evidence schema")
+	if record.Version != evidenceVersion {
+		return Evidence{}, fmt.Errorf("unsupported telephony evidence version %d", record.Version)
+	}
+	if record.Checks == nil {
+		return Evidence{}, errors.New("telephony evidence has no checks")
 	}
 	switch record.Profile {
 	case SIPLab, IMS, MRF, Carrier:
