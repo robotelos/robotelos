@@ -22,11 +22,42 @@ test("a project is created from the account selector and then opened", async ({ 
   await dialog.getByLabel("Project name").fill("Contoso");
   await dialog.getByRole("button", { name: "Create the project" }).click();
 
-  // The new project is created by name only, becomes the active one, and is opened.
+  // The new project is created with its name and the kind the dialog starts on (members), becomes the active one, and is opened.
   await expect(page).toHaveURL(new RegExp(`/workspace/${CREATED}/agents`));
   expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/v1/accounts", "POST /api/v1/users/me/active-account"]);
-  expect(calls[0]!.body).toEqual({ name: "Contoso" });
+  expect(calls[0]!.body).toEqual({ name: "Contoso", kind: "members" });
   expect(calls[1]!.body).toEqual({ accountId: CREATED });
+});
+
+test("the kind of a project is chosen at creation and sent with it", async ({ page }) => {
+  const calls: Call[] = [];
+  await stub(page, { calls });
+  await page.goto(`/workspace/${ACCOUNT}/members`);
+
+  await openAccountSelector(page);
+  await page.getByRole("button", { name: "New Project" }).click();
+  const dialog = page.getByRole("dialog", { name: "Set up a project" });
+  // Members is the default; customers is the other kind, and the choice cannot be changed afterwards.
+  await expect(dialog.getByTestId("kind-members")).toBeChecked();
+  await expect(dialog.getByTestId("kind-customers")).not.toBeChecked();
+  await dialog.getByLabel("Project name").fill("Fabrikam");
+  await dialog.getByTestId("kind-customers").check();
+  await dialog.getByRole("button", { name: "Create the project" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/workspace/${CREATED}/agents`));
+  expect(calls[0]!.body).toEqual({ name: "Fabrikam", kind: "customers" });
+});
+
+test("a refused kind is shown in the dialog and the project is not opened", async ({ page }) => {
+  await stub(page, { refuse: { status: 400, message: "the kind is members or customers" } });
+  await page.goto(`/workspace/${ACCOUNT}/members`);
+  await openAccountSelector(page);
+  await page.getByRole("button", { name: "New Project" }).click();
+  const dialog = page.getByRole("dialog", { name: "Set up a project" });
+  await dialog.getByLabel("Project name").fill("Fabrikam");
+  await dialog.getByRole("button", { name: "Create the project" }).click();
+  await expect(dialog.getByText("the kind is members or customers")).toBeVisible();
+  await expect(page).not.toHaveURL(new RegExp(`/workspace/${CREATED}/`));
 });
 
 test("a name the form refuses is never sent", async ({ page }) => {

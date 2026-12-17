@@ -111,6 +111,10 @@ jobs:
       - name: Typecheck UI
         working-directory: ui
         run: pnpm typecheck
+      # The licence collector of the UI image: fail-closed rules and the recorded exceptions against node_modules.
+      - name: Test the licence collector
+        working-directory: ui
+        run: node --test scripts/collect-licenses.test.mjs
       - name: Build UI
         working-directory: ui
         run: pnpm build
@@ -338,7 +342,7 @@ jobs:
           go-version: "1.27.5"
       # The GitHub-hosted runner has Docker, which Testcontainers uses.
       - name: Integration tests
-        run: go test -p=4 -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/controlplane/accounts ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/internal/secretintake ./runtime/internal/pgtap ./runtime/dataplane/internal/releasestore ./runtime/internal/mcpconn
+        run: go test -p=4 -tags=integration -count=1 ./runtime/internal/migrate ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/controlplane/accounts ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/internal/secretintake ./runtime/internal/pgtap ./runtime/dataplane/internal/releasestore ./runtime/dataplane/mcpconn
 
   # The LiveKit media packages need native libraries (libopus, libsoxr).
   voice:

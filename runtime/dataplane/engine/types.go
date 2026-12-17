@@ -86,7 +86,8 @@ type AgentAdmitter interface {
 
 // ReleaseChecker says whether a release of an agent is active in an environment. The engine asks it right before
 // it sends a ReAct tool call, uncached, so a release that was revoked after the call was decided sends nothing. An
-// error is no answer: nothing is sent and nothing is written, and the call is decided again on the next pass.
+// error is no answer: the engine tries three times within the step (about 8s in all, each try bounded), and when no
+// try answers it settles the call as not sent (release_check_unavailable); nothing is sent.
 type ReleaseChecker interface {
 	ReleaseActive(ctx context.Context, accountID, agentID, environment, releaseDigest string) (bool, error)
 }
@@ -210,7 +211,8 @@ type Config struct {
 	// StepModel answers the model steps of a ReAct run; without it such a run stops and sends nothing.
 	StepModel StepModel
 	// Releases says, right before a ReAct tool call would be sent, whether the release the call was decided under
-	// is still active in Environment. Without it no tool call is sent: each is settled release_inactive.
+	// is still active in Environment. Without it no tool call is sent: each is settled release_inactive. A checker that
+	// fails on every try settles the call release_check_unavailable.
 	Releases    ReleaseChecker
 	Environment string
 	// Progress selects the progress lines. Without a provider for ProgressCapability none are made.

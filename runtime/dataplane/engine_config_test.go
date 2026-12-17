@@ -21,6 +21,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
 
 func engineEnv() map[string]string {
@@ -98,6 +99,26 @@ func TestTheEngineConfigurationIsReadFromTheEnvironment(t *testing.T) {
 	cfg, err := LoadEngineConfig(env(e))
 	if err != nil || cfg.Zone != "Europe/Berlin" || cfg.Owner != "engine-7" || cfg.Lease != 90*time.Second || cfg.Poll != 250*time.Millisecond {
 		t.Errorf("%+v %v", cfg, err)
+	}
+}
+
+// The environment of the process is stamped on every usage row (ADR 0041); it is optional, and a wrong one is named.
+func TestTheEngineEnvironmentIsReadAndCheckedOrLeftEmpty(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil || cfg.Environment != "" {
+		t.Fatalf("no environment: %+v %v", cfg, err)
+	}
+	for _, v := range []string{"dev", "stg", "prod", "local"} {
+		e := engineEnv()
+		e["ROBOTELOS_ENGINE_ENVIRONMENT"] = " " + v + " "
+		if cfg, err := LoadEngineConfig(env(e)); err != nil || cfg.Environment != v {
+			t.Errorf("%q: %+v %v", v, cfg, err)
+		}
+	}
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_ENVIRONMENT"] = "qa"
+	if _, err := LoadEngineConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ENVIRONMENT") {
+		t.Fatalf("an unknown environment must be named: %v", err)
 	}
 }
 
@@ -448,6 +469,7 @@ func TestTheEngineListsNoMCPTargetUnlessTheOperatorDoes(t *testing.T) {
 	e["ROBOTELOS_ENGINE_MCP_TARGETS"] = " https://mcp.example.com, http://mcp.internal:8080 "
 	e["ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP"] = "true"
 	e["ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW"] = "10.0.0.0/8"
+	e["ROBOTELOS_ENGINE_ENVIRONMENT"] = "dev"
 	cfg, err = LoadEngineConfig(env(e))
 	if err != nil {
 		t.Fatal(err)
@@ -476,5 +498,73 @@ func TestABadMCPEgressSettingIsRefusedAtStartup(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_MCP_") || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ZONE") {
 			t.Errorf("%s: err = %v, want the MCP setting named with the other problems", name, err)
 		}
+	}
+}
+
+// MCP calls are for development only for now: with targets the engine names its environment, and it must be dev.
+func TestMCPTargetsNeedTheEngineEnvironmentDev(t *testing.T) {
+	for name, c := range map[string]struct {
+		environment string
+		ok          bool
+	}{
+		"no environment": {"", false},
+		"prod":           {"prod", false},
+		"stg":            {"stg", false},
+		"dev":            {"dev", true},
+	} {
+		e := engineEnv()
+		e["ROBOTELOS_ENGINE_MCP_TARGETS"] = "https://mcp.example.com"
+		if c.environment != "" {
+			e["ROBOTELOS_ENGINE_ENVIRONMENT"] = c.environment
+		}
+		cfg, err := LoadEngineConfig(env(e))
+		if c.ok {
+			if err != nil || cfg.Environment != "dev" {
+				t.Errorf("%s: %v, environment %q", name, err, cfg.Environment)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ENVIRONMENT") {
+			t.Errorf("%s: err = %v, want the environment named", name, err)
+		}
+	}
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_ENVIRONMENT"] = "qa"
+	if _, err := LoadEngineConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ENVIRONMENT") {
+		t.Errorf("an unknown environment: err = %v", err)
+	}
+	if cfg, err := LoadEngineConfig(env(engineEnv())); err != nil || cfg.Environment != "" {
+		t.Errorf("without targets no environment is needed: %v, %q", err, cfg.Environment)
+	}
+}
+
+// Without MCP targets the engine has no MCP provider; with them, assembleWith registers it under its tool kind.
+func TestTheMCPProviderExistsOnlyWithTargets(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mcp, err := openEngineMCP(t.Context(), cfg); mcp != nil || err != nil {
+		t.Fatalf("without targets openEngineMCP = %v, %v; want nothing built", mcp, err)
+	}
+	ms, err := models.Open(t.Context(), cfg.Models)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, services, err := assemble(cfg, &sql.DB{}, &sql.DB{}, ms, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAssembled(built, services)()
+	if slices.Contains(built.Capabilities, steps.ToolKindMCP) {
+		t.Errorf("without targets the engine has an MCP provider: %v", built.Capabilities)
+	}
+	withMCP, services2, err := assembleWith(cfg, &sql.DB{}, &sql.DB{}, ms, quiet(), &engineMCP{provider: capabilities.Hold{}, releases: nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAssembled(withMCP, services2)()
+	if !slices.Contains(withMCP.Capabilities, steps.ToolKindMCP) {
+		t.Errorf("with MCP the engine has no provider under %s: %v", steps.ToolKindMCP, withMCP.Capabilities)
 	}
 }

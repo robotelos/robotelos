@@ -396,6 +396,8 @@ func TestAFarEndThatHangsUpWhileItRingsIsCancelled(t *testing.T) {
 			if !errors.Is(err, ErrRemoteHangup) || call != nil {
 				t.Fatalf("dial: %v, want ErrRemoteHangup and no call", err)
 			}
+			// Dial returns right after it sent the ACK: wait until the far end has it.
+			p.await("ACK", 1)
 			if len(p.received("CANCEL")) != 1 || len(p.received("ACK")) != 1 || len(p.received("BYE")) != tc.byes {
 				t.Errorf("CANCEL %d, ACK %d, BYE %d; want 1, 1 and %d", len(p.received("CANCEL")), len(p.received("ACK")), len(p.received("BYE")), tc.byes)
 			}
@@ -439,7 +441,7 @@ func TestACancelledDialEndsACallThatWasAnsweredMeanwhile(t *testing.T) {
 		t.Fatalf("a cancelled dial: %v", err)
 	}
 	// Dial has cleaned up before it returned: the BYE went out with a context of its own.
-	if len(p.received("CANCEL")) != 1 || len(p.await("ACK", 1)) == 0 || len(p.received("BYE")) != 1 {
+	if len(p.received("CANCEL")) != 1 || len(p.await("ACK", 1)) != 1 || len(p.received("BYE")) != 1 {
 		t.Errorf("CANCEL %d, ACK %d, BYE %d; want 1 each", len(p.received("CANCEL")), len(p.received("ACK")), len(p.received("BYE")))
 	}
 	if ends := rec.ends(); len(ends) != 1 || rec.answered != 0 {

@@ -17,11 +17,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the pgx driver
 
 	"github.com/robotelos/robotelos/internal/netaddr"
 	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/agentauthoring"
@@ -33,18 +35,26 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/mcpegress"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
+	"github.com/robotelos/robotelos/usagestore"
 )
 
 // The environment variables of the engine role (docs/architecture/engine-and-harness.md).
 const (
-	envEngineDB            = "ROBOTELOS_ENGINE_DATABASE_URL"
-	envEngineAppDB         = "ROBOTELOS_ENGINE_APP_DATABASE_URL"
-	envEngineOwner         = "ROBOTELOS_ENGINE_OWNER"
-	envEngineZone          = "ROBOTELOS_ENGINE_ZONE"
+	envEngineDB    = "ROBOTELOS_ENGINE_DATABASE_URL"
+	envEngineAppDB = "ROBOTELOS_ENGINE_APP_DATABASE_URL"
+	envEngineOwner = "ROBOTELOS_ENGINE_OWNER"
+	envEngineZone  = "ROBOTELOS_ENGINE_ZONE"
+	// envEngineEnvironment is the environment the process serves (local, dev, stg or prod): it is stamped on the usage rows and
+	// selects the releases the engine serves. With MCP targets it is required and must be dev: MCP calls are for development only
+	// until credentials and admission are built (#470).
+	envEngineEnvironment   = "ROBOTELOS_ENGINE_ENVIRONMENT"
 	envEngineLease         = "ROBOTELOS_ENGINE_LEASE"
 	envEnginePoll          = "ROBOTELOS_ENGINE_POLL"
 	envEngineRestaurantURL = "ROBOTELOS_ENGINE_RESTAURANT_URL"
@@ -88,11 +98,14 @@ type EngineConfig struct {
 	// AppDatabaseURL connects as robotelos_app: the report into the conversation is written the way
 	// the gateway writes it, bound by row level security.
 	AppDatabaseURL string
-	Owner          string        // names this process in the run row
-	Zone           string        // the IANA zone in which times are asked and answered
-	Lease, Poll    time.Duration // how long a claim lasts without a heartbeat, how often to look
-	Models         models.Config
-	RestaurantURL  string
+	Owner          string // names this process in the run row
+	Zone           string // the IANA zone in which times are asked and answered
+	// Environment (local, dev, stg or prod) is the environment this engine serves. It is stamped on the usage rows; empty states none.
+	// With MCP targets it is dev.
+	Environment   string
+	Lease, Poll   time.Duration // how long a claim lasts without a heartbeat, how often to look
+	Models        models.Config
+	RestaurantURL string
 	// TaxiURL is the remote provider of the taxi, like RestaurantURL of the table. A capability without a provider is not offered.
 	TaxiURL string
 	// InputTTL is how long a question waits for its answer; zero selects the engine's default.
@@ -115,9 +128,9 @@ type EngineConfig struct {
 	// them, ShutdownTelemetry the command's telemetry flush; zero selects the defaults. GracePeriod is the pod's termination
 	// grace period the bounds were checked against.
 	ShutdownRun, ShutdownRelease, ShutdownHealth, ShutdownProgress, ShutdownClose, ShutdownTelemetry, GracePeriod time.Duration
-	// MCPEgress lists the MCP servers the engine may call; the zero value refuses every URL. Nothing consumes it yet: the
-	// engine dials no MCP server, and the client that will check every request against it is wired in a later step
-	// (robotelos/robotelos#470). Read at start, so that a bad setting stops the role.
+	// MCPEgress lists the MCP servers the engine may call; the zero value refuses every URL. With targets the engine
+	// builds the MCP client, gated on every request by these rules, the connection lookup and the release checker
+	// (robotelos/robotelos#470); without, none of that is built. Read at start, so that a bad setting stops the role.
 	MCPEgress mcpegress.Rules
 }
 
@@ -134,6 +147,7 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 		AppDatabaseURL: strings.TrimSpace(getenv(envEngineAppDB)),
 		Owner:          strings.TrimSpace(getenv(envEngineOwner)),
 		Zone:           strings.TrimSpace(getenv(envEngineZone)),
+		Environment:    strings.TrimSpace(getenv(envEngineEnvironment)),
 		RestaurantURL:  strings.TrimRight(strings.TrimSpace(getenv(envEngineRestaurantURL)), "/"),
 		TaxiURL:        strings.TrimRight(strings.TrimSpace(getenv(envEngineTaxiURL)), "/"),
 	}
@@ -154,6 +168,9 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 	if cfg.Owner == "" {
 		host, _ := os.Hostname()
 		cfg.Owner = fmt.Sprintf("%s-%d", host, os.Getpid())
+	}
+	if cfg.Environment != "" && !protocol.ValidEnvironment(cfg.Environment) {
+		problems = append(problems, envEngineEnvironment+" must be local, dev, stg or prod, not "+cfg.Environment)
 	}
 	if cfg.Zone == "" {
 		cfg.Zone = "UTC"
@@ -250,6 +267,11 @@ func loadEngineMCPEgress(getenv func(string) string, cfg *EngineConfig, problems
 		return append(problems, fmt.Sprintf("%s, %s and %s: %v", envEngineMCPTargets, envEngineMCPEgressAllow, envEngineMCPEgressAllowHTTP, err))
 	}
 	cfg.MCPEgress = rules
+	// cfg.Environment is read and checked by loadEngineConfig; MCP calls are for development only until credentials and admission
+	// are built (#470).
+	if !rules.Empty() && cfg.Environment != protocol.EnvironmentDev {
+		return append(problems, envEngineEnvironment+" must be dev when "+envEngineMCPTargets+" is set: MCP calls are for development only")
+	}
 	return problems
 }
 
@@ -300,19 +322,60 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		return err
 	}
 
+	// The usage of every model call is written as robotelos_engine (ADR 0041). An engine run carries its origin
+	// (the engine sets it per claim); a call outside a run, such as the planner of a goal, is counted as unattributed and writes no row.
+	usagePool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		closePools()
+		return fmt.Errorf("usage database: %w", err)
+	}
+	// The pool joins the pools that close last; the gate is added to the same step once it runs, so it stops before the pool closes.
+	pools = append(pools, usageStep(nil, usagePool))
+	usageWriter, err := usagestore.NewWriter(usagePool)
+	if err != nil {
+		closePools()
+		return err
+	}
+	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
+	// The hard stop (ADR 0041, S6): see the gateway. The state is read through the same role that writes the usage.
+	limitsReader, err := usagestore.NewLimitsReader(usagePool)
+	if err != nil {
+		closePools()
+		return err
+	}
+	gate, stopGate := usagegate.Start(limitsReader, usagegate.DefaultMaxAge, logger)
+	pools[len(pools)-1] = usageStep(stopGate, usagePool)
+	cfg.Models.Gate = gate
+	// The MCP tool calls exist only with targets (dev only); their pool closes after the services, unless one hung.
+	mcp, err := openEngineMCP(ctx, cfg)
+	if err != nil {
+		closePools()
+		return err
+	}
+	var servicePools []shutdown.Step
+	if mcp != nil {
+		servicePools = []shutdown.Step{{Name: "MCP pool", Run: mcp.pool.Close}}
+	}
+	closeAllPools := func() {
+		for _, p := range servicePools {
+			p.Run()
+		}
+		closePools()
+	}
 	ms, err := models.Open(ctx, cfg.Models)
 	if err != nil {
-		closePools()
+		closeAllPools()
 		return fmt.Errorf("models: %w", err)
 	}
-	built, services, err := assemble(cfg, engineDB, appDB, ms, logger)
+	built, services, err := assembleWith(cfg, engineDB, appDB, ms, logger, mcp)
 	if err != nil {
-		closePools()
+		closeAllPools()
 		return err
 	}
 	services = append([]shutdown.Step{{Name: "profiler listener", Run: stopDiag}}, services...)
 	stop := newEngineStop(cfg, built.StopProgress, services, pools)
 	handedToStop = true // every return below runs stop.run, or leaves everything open for a hung pass
+	stop.servicePools = servicePools
 	health := &engineHealth{
 		pass: built.Engine, limit: cfg.PassLimit, engineDB: engineDB, appDB: appDB,
 		schema: func(ctx context.Context) error { return checkSchema(ctx, appDB) }, log: logger,
@@ -345,6 +408,17 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		return fmt.Errorf("engine shutdown: %w", closeErr)
 	}
 	return nil
+}
+
+// usageStep closes the usage of model calls: it stops the gate's loader (nil when it never started), which reads through the usage
+// pool, and then closes that pool. It runs with the other pools, after the engine and its model calls, the usage writers, ended.
+func usageStep(stopGate func(), pool *pgxpool.Pool) shutdown.Step {
+	return shutdown.Step{Name: "usage gate and usage database", Run: func() {
+		if stopGate != nil {
+			stopGate()
+		}
+		pool.Close()
+	}}
 }
 
 // allowAll is the policy until accounts have entitlements: every account may use every
@@ -386,6 +460,12 @@ func openPool(ctx context.Context, url string, conns int) (*sql.DB, error) {
 // models are given, and what it creates (the conversation store, the bus, the providers) is
 // released by the steps it returns, after the progress lines of the engine have stopped.
 func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logger *slog.Logger) (*compose.Built, []shutdown.Step, error) {
+	return assembleWith(cfg, engineDB, appDB, ms, logger, nil)
+}
+
+// assembleWith is assemble with the MCP tool calls, when mcp is not nil: the provider under steps.ToolKindMCP, the release
+// checker and the environment. Without it no MCP provider and no checker exist, as before #470.
+func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logger *slog.Logger, mcp *engineMCP) (*compose.Built, []shutdown.Step, error) {
 	reminders, err := capabilities.NewReminders(engineDB, cfg.Zone)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reminders: %w", err)
@@ -393,6 +473,11 @@ func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logg
 	catalog, providers, closeProviders, err := catalogAndProviders(cfg, reminders)
 	if err != nil {
 		return nil, nil, err
+	}
+	var releases engine.ReleaseChecker
+	if mcp != nil {
+		providers[steps.ToolKindMCP] = mcp.provider
+		releases = mcp.releases
 	}
 	closeAll := func() { closeProviders() }
 	// The report into the conversation must reach the clients that are connected to a gateway: a
@@ -407,6 +492,7 @@ func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logg
 		Presence:  postgres.NewPresence(engineDB), Bus: bus, Origin: "engine:" + cfg.Owner,
 		Logger: logger, InputTTL: cfg.InputTTL,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
+		Releases: releases, Environment: cfg.Environment,
 	})
 	if err != nil {
 		_ = bus.Close()

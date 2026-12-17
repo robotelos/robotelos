@@ -19,9 +19,14 @@ import (
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/protocol/server/serve"
+	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/transport/httpsse"
+	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/usagestore"
 )
 
 // Gateway is a running gateway.
@@ -33,16 +38,18 @@ type Gateway struct {
 	// DiagAddr is where the profiler listens, empty when it is off.
 	DiagAddr string
 
-	logger   *slog.Logger
-	appDB    *sql.DB
-	workerDB *sql.DB
-	dataPool *pgxpool.Pool // robotelos_data; nil unless ROBOTELOS_GATEWAY_DATA_URL is set
-	store    *postgres.Store
-	server   *server.Server
-	bus      *postgres.Bus
-	notifier *postgres.Listener
-	listener *serve.Listener
-	diag     *diag.Listener
+	logger    *slog.Logger
+	appDB     *sql.DB
+	workerDB  *sql.DB
+	dataPool  *pgxpool.Pool // robotelos_data; nil unless ROBOTELOS_GATEWAY_DATA_URL is set
+	stopGate  func()        // stops the loader that keeps the hard stop current
+	usagePool *pgxpool.Pool // the application database, as robotelos_app: where the usage of model calls is written
+	store     *postgres.Store
+	server    *server.Server
+	bus       *postgres.Bus
+	notifier  *postgres.Listener
+	listener  *serve.Listener
+	diag      *diag.Listener
 	// shutdownServer bounds the close of the listeners and the protocol server after the drain
 	// (ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT); shutdownClose the closes after it (ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT).
 	shutdownServer, shutdownClose time.Duration
@@ -77,14 +84,36 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		// Fails closed, like the application database: a gateway told to serve released agents that cannot
 		// reach their data does not start.
 		if g.dataPool, err = openDataPool(ctx, cfg.DataDatabaseURL, cfg.MaxConns); err != nil {
-			g.closePools()
+			g.abort()
 			return nil, fmt.Errorf("data database: %w", err)
 		}
 	}
 	if err := g.preflight(ctx, cfg); err != nil {
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
+	// The usage of every model call of a turn is written to the application database (ADR 0041). A gateway that
+	// cannot reach it does not start, like the other pools.
+	if g.usagePool, err = openDataPool(ctx, cfg.DatabaseURL, 4); err != nil {
+		g.abort()
+		return nil, fmt.Errorf("usage database: %w", err)
+	}
+	usageWriter, err := usagestore.NewWriter(g.usagePool)
+	if err != nil {
+		g.abort()
+		return nil, err
+	}
+	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
+	// The hard stop (ADR 0041, S6): the gate refuses a model call of an account or member the control plane named, from a state
+	// the fleet agent keeps in this database. It fails open when the state is missing or old.
+	limitsReader, err := usagestore.NewLimitsReader(g.usagePool)
+	if err != nil {
+		g.abort()
+		return nil, err
+	}
+	gate, stopGate := usagegate.Start(limitsReader, usagegate.DefaultMaxAge, logger)
+	g.stopGate = stopGate
+	cfg.Models.Gate = gate
 
 	g.notifier = postgres.NewListener(cfg.DatabaseURL)
 	g.store = postgres.New(appDB, cfg.devStore.storeOptions(logger,
@@ -96,18 +125,12 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	g.bus = postgres.NewBus(appDB, "", postgres.WithBusListener(g.notifier))
 	specs, ms, err := agents(ctx, cfg, g.store, appDB, logger)
 	if err != nil {
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	resolve, err := releaseResolver(cfg, g.dataPool, ms, g.store, logger)
 	if err != nil {
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	g.server, err = server.New(server.Config{
@@ -123,12 +146,12 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		CommandRate: cfg.CommandRate, CommandBurst: cfg.CommandBurst,
 		ProcessQueueBytes: cfg.ProcessQueueBytes,
 		Agents:            specs, Resolve: resolve,
+		// Every turn here runs an agent for its account. A playground or evaluation run is told apart when the
+		// origin map of the plan (U0.11) is done; until then the class is the production one.
+		TrafficClass: func(*store.Turn) string { return usage.ClassLive },
 	})
 	if err != nil {
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	var inspect, a2a func(http.Handler) http.Handler
@@ -137,11 +160,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	}
 	if cfg.A2A {
 		if a2a, err = a2aRoute(cfg, g.dataPool, authn, logger); err != nil {
-			g.server.Close()
-			_ = g.bus.Close()
-			_ = g.store.Close()
-			g.notifier.Close()
-			g.closePools()
+			g.abort()
 			return nil, err
 		}
 	}
@@ -163,11 +182,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		},
 	})
 	if err != nil {
-		g.server.Close()
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	g.WebSocketURL, g.SSEURL, g.GRPCAddr = g.listener.WebSocketURL, g.listener.SSEURL, g.listener.GRPCAddr
@@ -177,12 +192,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 			opts = append(opts, diag.AllowRemote())
 		}
 		if g.diag, err = diag.Start(cfg.DiagAddr, opts...); err != nil {
-			_ = g.listener.Close()
-			g.server.Close()
-			_ = g.bus.Close()
-			_ = g.store.Close()
-			g.notifier.Close()
-			g.closePools()
+			g.abort()
 			return nil, fmt.Errorf("start diagnostics: %w", err)
 		}
 		g.DiagAddr = g.diag.Addr()
@@ -232,12 +242,11 @@ func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
 	return nil
 }
 
-func (g *Gateway) closePools() {
-	_ = g.appDB.Close()
-	_ = g.workerDB.Close()
-	if g.dataPool != nil {
-		g.dataPool.Close()
-	}
+// abort releases what a failed Start built so far, through the same ordered stop as Close, which skips the parts
+// that were never built. The error of Start is the one returned: a close error is dropped, and a close that does not end
+// in time is logged by name.
+func (g *Gateway) abort() {
+	_ = g.Close()
 }
 
 // Close stops the listeners, lets running agent turns stop (their leases expire

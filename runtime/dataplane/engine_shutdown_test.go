@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/robotelos/robotelos/runtime/dataplane/compose"
 	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
@@ -205,6 +207,31 @@ func closeAssembled(built *compose.Built, services []shutdown.Step) func() {
 	}
 }
 
+// The engine's usage step stops the gate before it closes the usage pool: the gate's loader reads through that pool.
+// The pool connects lazily to an address nobody listens on, so an acquire tells an open pool (a refused connection)
+// from a closed one (puddle's "closed pool").
+func TestTheEngineUsageStepStopsTheGateBeforeItClosesThePool(t *testing.T) {
+	pool, err := pgxpool.New(t.Context(), "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	if err != nil {
+		t.Fatalf("pgxpool.New: %v", err)
+	}
+	poolClosed := func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, err := pool.Acquire(ctx)
+		return err != nil && strings.Contains(err.Error(), "closed pool")
+	}
+	stops, closedAtStop := 0, false
+	step := usageStep(func() { stops++; closedAtStop = poolClosed() }, pool)
+	step.Run()
+	if stops != 1 || closedAtStop {
+		t.Errorf("gate stopped %d times, pool closed at the stop %v; want once, before the pool closes", stops, closedAtStop)
+	}
+	if !poolClosed() {
+		t.Error("the usage step left the pool open")
+	}
+}
+
 // A pass that does not end after the stop signal is waited for up to the run and release bounds, then left behind by
 // name; the stop returns although the pass still runs.
 func TestAHungPassMakesTheStopReturnAtTheBound(t *testing.T) {
@@ -252,4 +279,36 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+// The pool of the MCP calls closes with the pools after a clean stop. When a service hangs, a tool call may still hold
+// a connection of it, and closing a pgx pool waits for its connections: the pool is left open, the process exit ends it.
+func TestThePoolOfTheMCPCallsIsLeftOpenWhenAServiceHangs(t *testing.T) {
+	r := &recorder{}
+	clean := engineStop{
+		progress: time.Second, close: time.Second,
+		services: []shutdown.Step{r.step("providers")}, pools: []shutdown.Step{r.step("engine database")},
+		servicePools: []shutdown.Step{r.step("mcp pool")},
+	}
+	if err := clean.run(quiet()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.got(); !strings.Contains(got, "mcp pool") {
+		t.Errorf("after a clean stop the MCP pool was not closed: %s", got)
+	}
+
+	hung := &recorder{}
+	hang := make(chan struct{})
+	t.Cleanup(func() { close(hang) })
+	s := engineStop{
+		progress: time.Second, close: 400 * time.Millisecond,
+		services: []shutdown.Step{{Name: "providers", Run: func() { <-hang }}}, pools: []shutdown.Step{hung.step("engine database")},
+		servicePools: []shutdown.Step{hung.step("mcp pool")},
+	}
+	if err := s.run(quiet()); err == nil {
+		t.Error("a hung service is no error")
+	}
+	if got := hung.got(); strings.Contains(got, "mcp pool") || !strings.Contains(got, "engine database") {
+		t.Errorf("closes after a hung service = %s, want the engine database and not the MCP pool", got)
+	}
 }

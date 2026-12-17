@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
+	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 	"github.com/robotelos/robotelos/runtime/internal/testkit"
 )
@@ -163,4 +164,46 @@ func TestAnEngineRefusesADatabaseWithoutItsEngineVersionEvenBehindALaterVersion(
 		t.Fatalf("got %v, want the missing engine migration %s named", err, gateway.RequiredSchemaVersion)
 	}
 	requirePoolsClosed(t, sd.Admin, tag)
+}
+
+// With MCP targets the engine needs the serving pointers and the effective revisions on its database. A database
+// without the data chain stops the role at start, and every pool it opened is closed.
+func TestAnEngineWithMCPTargetsRefusesADatabaseWithoutTheDataChain(t *testing.T) {
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	cfg, tag := taggedEngineConfig(t, sd.Engine, sd.App, map[string]string{
+		"ROBOTELOS_ENGINE_MCP_TARGETS": "https://mcp.example.com", "ROBOTELOS_ENGINE_ENVIRONMENT": "dev",
+	})
+	err := runEngineFor(t, cfg)
+	if err == nil || !strings.Contains(err.Error(), "serving_releases") {
+		t.Fatalf("got %v, want the role refused for the serving pointers", err)
+	}
+	requirePoolsClosed(t, sd.Admin, tag)
+}
+
+// With MCP targets on the data database (engine and data chains) the engine starts with the pool of the MCP calls, and a
+// stop closes it with the other pools.
+func TestAnEngineWithMCPTargetsStartsOnTheDataDatabaseAndClosesItsMCPPool(t *testing.T) {
+	data := platformtest.NewSharedDataDB(t)
+	health := freeAddr(t)
+	cfg, tag := taggedEngineConfig(t, data.Login("robotelos_engine"), data.AppURL, map[string]string{
+		"ROBOTELOS_ENGINE_HTTP_ADDR":   health,
+		"ROBOTELOS_ENGINE_MCP_TARGETS": "https://mcp.example.com", "ROBOTELOS_ENGINE_ENVIRONMENT": "dev",
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	errc := make(chan error, 1)
+	go func() { errc <- runEngine(ctx, cfg, quiet()) }()
+	waitFor(t, "http://"+health+"/readyz")
+	if connectionsOf(t, pgtest.BaseURL(t), tag) == 0 {
+		t.Fatal("the running engine has no tagged connection")
+	}
+	cancel()
+	select {
+	case err := <-errc:
+		if err != nil {
+			t.Fatalf("a clean stop returned %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the engine role did not stop")
+	}
+	requirePoolsClosed(t, pgtest.BaseURL(t), tag)
 }
