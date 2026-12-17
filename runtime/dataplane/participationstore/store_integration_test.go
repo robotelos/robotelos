@@ -144,6 +144,7 @@ func TestAStaleOwnerIsRefused(t *testing.T) {
 	guessed.Epoch = current.Epoch
 	otherStore := current
 	otherStore.StoreEpoch = "00000000-0000-0000-0000-000000000000"
+	look := w.looks(current)
 	rows := w.rows()
 	for name, own := range map[string]Ownership{
 		"the old owner": old, "the old owner with the new epoch": guessed, "another store epoch": otherStore,
@@ -153,6 +154,13 @@ func TestAStaleOwnerIsRefused(t *testing.T) {
 		_, _, err = w.store.Reserve(w.ctx, own, testRequest("two"))
 		w.want(name+": reserve", err, ErrLost)
 		w.want(name+": close", w.store.Close(w.ctx, own, "one"), ErrLost)
+		_, err = w.store.Begin(w.ctx, own, "one", Create)
+		w.want(name+": begin", err, ErrLost)
+		w.want(name+": finish", w.store.Finish(w.ctx, own, "one", Create, Present), ErrLost)
+		w.want(name+": activate", w.store.Activate(w.ctx, own, "one"), ErrLost)
+		_, err = w.store.StartLook(w.ctx, own, "one")
+		w.want(name+": look", err, ErrLost)
+		w.want(name+": end after a look", w.store.End(w.ctx, own, look), ErrLost)
 		w.want(name+": end", w.store.EndUnused(w.ctx, own, "one"), ErrLost)
 		w.want(name+": release", w.store.Release(w.ctx, own), ErrLost)
 		// A known ID is a question, and everyone gets the receipt.
@@ -419,6 +427,13 @@ func TestAnAccountSeesAndChangesNothingOfAnother(t *testing.T) {
 	w.want("renew", err, ErrLost)
 	w.want("release", w.store.Release(w.ctx, foreign), ErrLost)
 	w.want("close", w.store.Close(w.ctx, foreign, "one"), ErrLost)
+	_, err = w.store.Begin(w.ctx, foreign, "one", Create)
+	w.want("begin", err, ErrLost)
+	w.want("finish", w.store.Finish(w.ctx, foreign, "one", Create, Present), ErrLost)
+	w.want("activate", w.store.Activate(w.ctx, foreign, "one"), ErrLost)
+	_, err = w.store.StartLook(w.ctx, foreign, "one")
+	w.want("look", err, ErrLost)
+	w.want("end after a look", w.store.End(w.ctx, foreign, Look{key: own.Key, id: "one", epoch: 1}), ErrLost)
 	w.want("end", w.store.EndUnused(w.ctx, foreign, "one"), ErrLost)
 	_, _, err = w.store.Reserve(w.ctx, foreign, testRequest("one"))
 	w.want("reserve", err, ErrLost)
@@ -580,7 +595,7 @@ func TestAfterARestoreACallIsOnlyCleanedUp(t *testing.T) {
 	if err := w.store.Close(w.ctx, next, "one"); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	// What the second part of the store will write after a look at the media server.
+	// What End writes after a look at the media server. StartLook would wait here.
 	w.change("one", `observed = 'absent'`)
 	w.change("one", `state = 'ended', ended_at = clock_timestamp()`)
 	// My own name and a running lease, and still a new epoch, because the store epoch changes.

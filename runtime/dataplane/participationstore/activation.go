@@ -128,6 +128,10 @@ const activationColumns = `activation_id, owner_epoch, principal, agent_id, audi
 // that was sent can still show itself.
 const setClosing = `state = 'closing', wanted = 'absent', operation = '', operation_deadline = NULL, updated_at = clock_timestamp()`
 
+// setEnded ends an activation.
+const setEnded = `state = 'ended', wanted = 'absent', operation = '', operation_deadline = NULL, ended_at = clock_timestamp(),
+	updated_at = clock_timestamp()`
+
 func scanActivation(row interface{ Scan(dest ...any) error }) (Activation, error) {
 	var a Activation
 	var deadline, settle sql.NullTime
@@ -174,12 +178,12 @@ func notEnded(ctx context.Context, tx *sql.Tx, key Key) ([]Activation, error) {
 	return open, nil
 }
 
-// update writes one activation and returns it.
-func update(ctx context.Context, tx *sql.Tx, key Key, id, set string) (Activation, error) {
+// update writes one activation and returns it. The values of set start at $5.
+func update(ctx context.Context, tx *sql.Tx, key Key, id, set string, values ...any) (Activation, error) {
 	a, err := scanActivation(tx.QueryRowContext(ctx, `
 		UPDATE robotelos_participations SET `+set+`
 		 WHERE account_id = $1 AND call_id = $2 AND generation = $3 AND activation_id = $4
-		RETURNING `+activationColumns, key.Account, key.Call, key.Generation, id))
+		RETURNING `+activationColumns, append([]any{key.Account, key.Call, key.Generation, id}, values...)...))
 	if err != nil {
 		return Activation{}, writeError("write the activation", err)
 	}
@@ -230,8 +234,7 @@ func (s *Store) mayReserve(ctx context.Context, tx *sql.Tx, own Ownership, c cal
 	if c.storeEpoch != c.currentStore {
 		return ErrOldStore
 	}
-	settled := c.rotatedAt.Add(max(s.timing.Lease, s.timing.Command) + s.timing.Settle)
-	if settled.After(c.now) {
+	if settled := s.settledAfterRestore(c); settled.After(c.now) {
 		return &SettlingError{Wait: settled.Sub(c.now)}
 	}
 	// Asked before the insert, because an insert that fails ends the transaction.
@@ -246,6 +249,11 @@ func (s *Store) mayReserve(ctx context.Context, tx *sql.Tx, own Ownership, c cal
 		return fmt.Errorf("look for an open activation: %w", err)
 	}
 	return fmt.Errorf("%w: generation %d", ErrBusy, generation)
+}
+
+// settledAfterRestore is when no lease and no command of an older life of the database can still show itself.
+func (s *Store) settledAfterRestore(c call) time.Time {
+	return c.rotatedAt.Add(max(s.timing.Lease, s.timing.Command) + s.timing.Settle)
 }
 
 func insert(ctx context.Context, tx *sql.Tx, own Ownership, r Request, digest string) (Activation, error) {
@@ -333,8 +341,7 @@ func (s *Store) EndUnused(ctx context.Context, own Ownership, activationID strin
 		case !a.SettleAfter.IsZero():
 			return &SettlingError{Wait: max(0, a.SettleAfter.Sub(c.now))}
 		}
-		_, err := update(ctx, tx, own.Key, activationID, `state = 'ended', wanted = 'absent', operation = '', operation_deadline = NULL,
-			ended_at = clock_timestamp(), updated_at = clock_timestamp()`)
+		_, err := update(ctx, tx, own.Key, activationID, setEnded)
 		return err
 	})
 }

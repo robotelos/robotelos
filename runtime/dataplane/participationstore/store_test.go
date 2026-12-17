@@ -14,7 +14,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // the "pgx" database/sql driver
 )
 
-var testTiming = Timing{Lease: 10 * time.Minute, Margin: time.Minute, Command: 5 * time.Second, Settle: 5 * time.Second, LockTimeout: 30 * time.Second}
+var testTiming = Timing{Lease: 10 * time.Minute, Margin: time.Minute, Command: 5 * time.Minute, Settle: 5 * time.Second, LockTimeout: 30 * time.Second}
 
 var testKey = Key{Account: "account-one", Call: "call-0000000000-one", Generation: 1}
 
@@ -82,9 +82,13 @@ func TestAValueThatTheTablesWouldRefuseIsInvalid(t *testing.T) {
 		_, _, reserveErr := s.Reserve(ctx, bad, testRequest("a"))
 		_, receiptErr := s.Receipt(ctx, bad.Key, "a")
 		_, dismissErr := s.Dismiss(ctx, bad.Key, "a")
+		_, beginErr := s.Begin(ctx, bad, "a", Create)
+		_, lookErr := s.StartLook(ctx, bad, "a")
 		for op, err := range map[string]error{
 			"claim": claimErr, "renew": renewErr, "reserve": reserveErr, "receipt": receiptErr, "dismiss": dismissErr,
-			"release": s.Release(ctx, bad), "close": s.Close(ctx, bad, "a"), "end": s.EndUnused(ctx, bad, "a"),
+			"release": s.Release(ctx, bad), "close": s.Close(ctx, bad, "a"), "end unused": s.EndUnused(ctx, bad, "a"),
+			"begin": beginErr, "finish": s.Finish(ctx, bad, "a", Create, Present), "activate": s.Activate(ctx, bad, "a"),
+			"look": lookErr, "end": s.End(ctx, bad, Look{id: "a"}),
 		} {
 			if !errors.Is(err, ErrInvalid) {
 				t.Errorf("%s, %s: %v, want ErrInvalid", name, op, err)
@@ -207,5 +211,26 @@ func TestAnOwnershipExpiresWithTheFirstOfBothClocks(t *testing.T) {
 	}
 	if (Ownership{}).AudioAllowed(now) {
 		t.Error("an empty ownership allows audio")
+	}
+}
+
+func TestACommandExpiresWithTheFirstOfBothClocksAndOfBothTimes(t *testing.T) {
+	now := time.Now()
+	soon, late := now.Add(time.Minute), now.Add(time.Hour)
+	steady, wall := shiftSteady(t, now, time.Minute), shiftSteady(t, now.Add(time.Minute), -time.Minute)
+	for name, c := range map[string]struct {
+		sendBefore, lease, now time.Time
+		expired                bool
+	}{
+		"just before both":                   {soon, late, now.Add(time.Minute - 1), false},
+		"the command, only the steady clock": {soon, late, steady, true},
+		"the command, only the wall clock":   {soon, late, wall, true},
+		"the lease, only the steady clock":   {late, soon, steady, true},
+		"the lease, only the wall clock":     {late, soon, wall, true},
+		"an empty command":                   {time.Time{}, time.Time{}, now, true},
+	} {
+		if got := (Command{SendBefore: c.sendBefore, lease: c.lease}).Expired(c.now); got != c.expired {
+			t.Errorf("%s: expired = %v, want %v", name, got, c.expired)
+		}
 	}
 }

@@ -25,7 +25,12 @@ type Ownership struct {
 
 // Expired reports whether ValidUntil has passed on the steady clock or on the wall clock. A suspended machine can stop the steady one.
 func (o Ownership) Expired(now time.Time) bool {
-	return !now.Before(o.ValidUntil) || !now.Round(0).Before(o.ValidUntil.Round(0))
+	return expired(o.ValidUntil, now)
+}
+
+// expired reports whether end has passed on one of the two clocks.
+func expired(end, now time.Time) bool {
+	return !now.Before(end) || !now.Round(0).Before(end.Round(0))
 }
 
 // AudioAllowed reports whether the owner's lease allows audio. The package comment says what audio needs besides it.

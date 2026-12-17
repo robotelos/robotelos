@@ -12,9 +12,11 @@
 // runs, and then the same activation may have audio again. Audio that was closed stays closed only because the gate keeps it closed,
 // or because the owner closes the activation.
 //
-// Not built: the record of a command to the media server before it is sent, and of its result (Begin, Finish, Activate, StartLook,
-// End). So this package reserves and closes an activation, and ends it only when no create or attach was ever begun. No process uses
-// it yet.
+// Each create and attach is written down before it is sent ([Store.Begin]), and its result after it ([Store.Finish]). An activation for
+// which one was begun ends only after a look at the media server ([Store.StartLook], [Store.End]). The caller sends the commands and
+// looks; this package only keeps the record.
+//
+// Not built: the sweep that finds the calls of a stopped owner, and the use of this package. No process uses it yet.
 package participationstore
 
 import (
@@ -42,15 +44,20 @@ var (
 	ErrLost = errors.New("the ownership of the call is lost")
 	// ErrBusy: an activation of the call is open or written off, perhaps one of another generation.
 	ErrBusy = errors.New("an activation of the call has not ended")
-	// ErrConflict: the activation ID or the resource name was used for something else.
-	ErrConflict = errors.New("already used for another request")
+	// ErrConflict: the activation ID or the resource name was used for something else, or the row does not know the command of a result.
+	ErrConflict = errors.New("does not match what is stored")
 	// ErrOldStore: the call is from before a restore of the database. It can only be cleaned up.
 	ErrOldStore = errors.New("the call belongs to another store epoch")
 	// ErrSettling: it is too early. The error is a [SettlingError], which holds the time to wait.
 	ErrSettling = errors.New("not settled")
-	// ErrRefused: a rule of the tables does not allow the change. The lease or the store epoch can also have changed while the
-	// operation ran: the caller renews or claims again.
-	ErrRefused = errors.New("refused by a rule of the tables")
+	// ErrRefused: a rule of the store or of the tables does not allow the change. The lease or the store epoch can also have changed
+	// while the operation ran: the caller renews or claims again.
+	ErrRefused = errors.New("refused by a rule of the store")
+	// ErrUnclear: a command is on its way, or nobody knows what it did. The owner closes the activation and then looks.
+	ErrUnclear = errors.New("the result of a command is unclear: close, then look, never repeat the command")
+	// ErrLate: the command was stored, but its time has passed. Nothing was sent. The owner finishes it with NothingCreated for a create
+	// or Present for an attach, or closes the activation.
+	ErrLate = errors.New("the command must not be sent any more")
 )
 
 // SettlingError is an ErrSettling with the time that is left on the clock of the database. Zero means that the time has passed and
@@ -150,6 +157,7 @@ type call struct {
 	epoch      int64
 	storeEpoch string
 	running    bool // the lease runs
+	leaseUntil time.Time
 
 	currentStore string // the store epoch of the database
 	rotatedAt    time.Time
@@ -234,14 +242,16 @@ func lockCall(ctx context.Context, tx *sql.Tx, key Key, missing error) (call, er
 	}
 	// A statement of its own: one that waits for the lock can read the clock and the store epoch before it waits.
 	var c call
+	var lease sql.NullTime
 	if err := tx.QueryRowContext(ctx, `
-		SELECT c.owner, c.epoch, c.store_epoch::text, COALESCE(c.lease_until > clock_timestamp(), false),
+		SELECT c.owner, c.epoch, c.store_epoch::text, COALESCE(c.lease_until > clock_timestamp(), false), c.lease_until,
 		       s.epoch::text, s.rotated_at, clock_timestamp()
 		  FROM robotelos_participation_calls c CROSS JOIN robotelos_participation_store s
 		 WHERE c.account_id = $1 AND c.call_id = $2 AND c.generation = $3`, key.Account, key.Call, key.Generation).
-		Scan(&c.owner, &c.epoch, &c.storeEpoch, &c.running, &c.currentStore, &c.rotatedAt, &c.now); err != nil {
+		Scan(&c.owner, &c.epoch, &c.storeEpoch, &c.running, &lease, &c.currentStore, &c.rotatedAt, &c.now); err != nil {
 		return call{}, fmt.Errorf("read the call: %w", err)
 	}
+	c.leaseUntil = lease.Time
 	return c, nil
 }
 
