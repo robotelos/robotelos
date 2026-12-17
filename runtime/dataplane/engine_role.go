@@ -71,6 +71,9 @@ const (
 	envEngineMCPTargets         = "ROBOTELOS_ENGINE_MCP_TARGETS"
 	envEngineMCPEgressAllow     = "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW"
 	envEngineMCPEgressAllowHTTP = "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP"
+	// envEngineEnvironment is the environment whose releases the engine serves (dev, stg or prod). With MCP targets it is
+	// required and must be dev: MCP calls are for development only until credentials and admission are built (#470).
+	envEngineEnvironment = "ROBOTELOS_ENGINE_ENVIRONMENT"
 )
 
 // The default pass limit is passLimitModelCalls model calls of full length, and at least minPassLimit: one pass processes a whole run
@@ -115,10 +118,12 @@ type EngineConfig struct {
 	// them, ShutdownTelemetry the command's telemetry flush; zero selects the defaults. GracePeriod is the pod's termination
 	// grace period the bounds were checked against.
 	ShutdownRun, ShutdownRelease, ShutdownHealth, ShutdownProgress, ShutdownClose, ShutdownTelemetry, GracePeriod time.Duration
-	// MCPEgress lists the MCP servers the engine may call; the zero value refuses every URL. Nothing consumes it yet: the
-	// engine dials no MCP server, and the client that will check every request against it is wired in a later step
-	// (robotelos/robotelos#470). Read at start, so that a bad setting stops the role.
+	// MCPEgress lists the MCP servers the engine may call; the zero value refuses every URL. With targets the engine
+	// builds the MCP client, gated on every request by these rules, the connection lookup and the release checker
+	// (robotelos/robotelos#470); without, none of that is built. Read at start, so that a bad setting stops the role.
 	MCPEgress mcpegress.Rules
+	// Environment is the environment the engine serves; with MCP targets it is dev.
+	Environment string
 }
 
 // LoadEngineConfig reads the engine role's configuration. Every problem is named at once, and
@@ -250,6 +255,13 @@ func loadEngineMCPEgress(getenv func(string) string, cfg *EngineConfig, problems
 		return append(problems, fmt.Sprintf("%s, %s and %s: %v", envEngineMCPTargets, envEngineMCPEgressAllow, envEngineMCPEgressAllowHTTP, err))
 	}
 	cfg.MCPEgress = rules
+	cfg.Environment = strings.TrimSpace(getenv(envEngineEnvironment))
+	switch {
+	case cfg.Environment != "" && cfg.Environment != "dev" && cfg.Environment != "stg" && cfg.Environment != "prod":
+		return append(problems, envEngineEnvironment+" must be dev, stg or prod")
+	case !rules.Empty() && cfg.Environment != "dev":
+		return append(problems, envEngineEnvironment+" must be dev when "+envEngineMCPTargets+" is set: MCP calls are for development only")
+	}
 	return problems
 }
 

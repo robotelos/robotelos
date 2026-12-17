@@ -448,6 +448,7 @@ func TestTheEngineListsNoMCPTargetUnlessTheOperatorDoes(t *testing.T) {
 	e["ROBOTELOS_ENGINE_MCP_TARGETS"] = " https://mcp.example.com, http://mcp.internal:8080 "
 	e["ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP"] = "true"
 	e["ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW"] = "10.0.0.0/8"
+	e["ROBOTELOS_ENGINE_ENVIRONMENT"] = "dev"
 	cfg, err = LoadEngineConfig(env(e))
 	if err != nil {
 		t.Fatal(err)
@@ -476,5 +477,42 @@ func TestABadMCPEgressSettingIsRefusedAtStartup(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_MCP_") || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ZONE") {
 			t.Errorf("%s: err = %v, want the MCP setting named with the other problems", name, err)
 		}
+	}
+}
+
+// MCP calls are for development only for now: with targets the engine names its environment, and it must be dev.
+func TestMCPTargetsNeedTheEngineEnvironmentDev(t *testing.T) {
+	for name, c := range map[string]struct {
+		environment string
+		ok          bool
+	}{
+		"no environment": {"", false},
+		"prod":           {"prod", false},
+		"stg":            {"stg", false},
+		"dev":            {"dev", true},
+	} {
+		e := engineEnv()
+		e["ROBOTELOS_ENGINE_MCP_TARGETS"] = "https://mcp.example.com"
+		if c.environment != "" {
+			e["ROBOTELOS_ENGINE_ENVIRONMENT"] = c.environment
+		}
+		cfg, err := LoadEngineConfig(env(e))
+		if c.ok {
+			if err != nil || cfg.Environment != "dev" {
+				t.Errorf("%s: %v, environment %q", name, err, cfg.Environment)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ENVIRONMENT") {
+			t.Errorf("%s: err = %v, want the environment named", name, err)
+		}
+	}
+	e := engineEnv()
+	e["ROBOTELOS_ENGINE_ENVIRONMENT"] = "qa"
+	if _, err := LoadEngineConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_ENVIRONMENT") {
+		t.Errorf("an unknown environment: err = %v", err)
+	}
+	if cfg, err := LoadEngineConfig(env(engineEnv())); err != nil || cfg.Environment != "" {
+		t.Errorf("without targets no environment is needed: %v, %q", err, cfg.Environment)
 	}
 }
