@@ -10,26 +10,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"time"
 )
-
-// subscriber is a person of the lab with a phone.
-type subscriber struct {
-	profile
-	imsi, number string
-	port         int    // of the phone
-	route        string // the Service-Route of the registration, which the calls of this phone use
-}
-
-// newSubscriber gives the subscriber at this place of the list its numbers and the port of its phone.
-func newSubscriber(p profile, plmn string, place int) subscriber {
-	return subscriber{
-		profile: p, imsi: fmt.Sprintf("%s%0*d", plmn, 15-len(plmn), place+1), number: fmt.Sprintf("555010%d", place+1), port: 5092 + place,
-	}
-}
 
 // prepare adds the subscribers to a fresh lab, checks the filter rules that the core will get, and registers the phones.
 func (l *liveLab) prepare(ctx context.Context) error {
@@ -41,7 +27,7 @@ func (l *liveLab) prepare(ctx context.Context) error {
 		return err
 	}
 	written := make(map[string]string)
-	for _, p := range profiles {
+	for _, p := range l.profiles {
 		if written[p.name], err = l.addSubscriber(ctx, l.subscribers[p.name]); err != nil {
 			return fmt.Errorf("add the subscriber %s: %w", p.name, err)
 		}
@@ -49,14 +35,14 @@ func (l *liveLab) prepare(ctx context.Context) error {
 	if err := l.checkProfiles(ctx, written); err != nil {
 		return err
 	}
-	for _, p := range profiles {
+	for _, p := range l.profiles {
 		person := l.subscribers[p.name]
-		if person.route, err = l.register(ctx, person); err != nil {
+		if person.route, err = l.register(ctx, person, l.throughPCSCF()); err != nil {
 			return fmt.Errorf("register the phone of %s: %w", p.name, err)
 		}
 		l.subscribers[p.name] = person
 	}
-	fmt.Println(len(profiles), "phones are registered, and the core gets their filter rules")
+	fmt.Println(len(l.profiles), "subscribers are registered, and the core gets their filter rules")
 	return nil
 }
 
@@ -81,7 +67,7 @@ func (l *liveLab) addSubscriber(ctx context.Context, s subscriber) (string, erro
 // Diameter codec of PyHSS, and it checks both sides against the XML schema of the interface.
 func (l *liveLab) checkProfiles(ctx context.Context, written map[string]string) error {
 	arguments := []string{"-B", "/opt/robotelos-tests/robotelos_ims_lab_cx.py", "/opt/ims-lab/CxDataType_Rel7.xsd", l.domain}
-	for _, p := range profiles {
+	for _, p := range l.profiles {
 		arguments = append(arguments, l.subscribers[p.name].imsi+"=/pyhss/"+profileFile(p.name))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -102,7 +88,7 @@ func (l *liveLab) checkProfiles(ctx context.Context, written map[string]string) 
 	if err := json.Unmarshal(answer, &returned); err != nil {
 		return fmt.Errorf("read the profiles from Cx: %w", err)
 	}
-	for _, p := range profiles {
+	for _, p := range l.profiles {
 		if err := checkUserData(returned[l.subscribers[p.name].imsi], written[p.name]); err != nil {
 			return fmt.Errorf("the profile of %s: %w", p.name, err)
 		}
@@ -145,4 +131,21 @@ func (l *liveLab) pyhss(ctx context.Context, method, path string, body map[strin
 	request.Header.Set("Content-Type", "application/json")
 	answer, err := send(request)
 	return []byte(answer), err
+}
+
+// send returns the body of an answer with status 200.
+func send(request *http.Request) (string, error) {
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("no answer: %w", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return "", fmt.Errorf("read the answer of %s: %w", request.URL, err)
+	}
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%s %s answered %s: %s", request.Method, request.URL, response.Status, body)
+	}
+	return string(body), nil
 }

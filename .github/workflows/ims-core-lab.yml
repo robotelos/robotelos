@@ -26,8 +26,6 @@ on:
       - 'scripts/robotelos_ims_lab_proof_test.py'
       - 'scripts/robotelos_ims_lab_result.py'
       - 'scripts/robotelos_ims_lab_result_test.py'
-      - 'scripts/robotelos_ims_lab_speech.py'
-      - 'scripts/robotelos_ims_lab_speech_test.py'
       - 'scripts/test-ims-register.xml'
   workflow_dispatch:
 
@@ -53,7 +51,6 @@ jobs:
         run: |
           python3 scripts/robotelos_ims_lab_proof_test.py
           python3 scripts/robotelos_ims_lab_result_test.py
-          python3 scripts/robotelos_ims_lab_speech_test.py
           # On a pull request this is the merge commit, which is what the images are built from.
           echo "ROBOTELOS_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Build the images

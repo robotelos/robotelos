@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -46,9 +47,20 @@ func (l *liveLab) addSIM(ctx context.Context, s subscriber) error {
 
 var serviceRoute = regexp.MustCompile(`(?im)^Service-Route:\s*([^\r\n]+)`)
 
-// register registers the phone through the P-CSCF and returns its Service-Route. SIPp answers the challenge of the core
-// (AKAv1-MD5) and needs a 200.
-func (l *liveLab) register(ctx context.Context, s subscriber) (string, error) {
+// entry is the server of the core to which a phone sends its registration.
+type entry struct{ address, visitedNetwork string }
+
+// throughPCSCF is the way of every phone. The P-CSCF adds the visited network itself.
+func (l *liveLab) throughPCSCF() entry { return entry{address: l.pcscf()} }
+
+// throughICSCF leaves the P-CSCF out, so the phone names the visited network.
+func (l *liveLab) throughICSCF() entry {
+	return entry{net.JoinHostPort(l.icscfIP, "4060"), "\r\nP-Visited-Network-ID: \"" + l.domain + "\""}
+}
+
+// register registers the phone and returns its Service-Route. SIPp answers the challenge of the core (AKAv1-MD5) and needs
+// a 200.
+func (l *liveLab) register(ctx context.Context, s subscriber, through entry) (string, error) {
 	if err := l.addSIM(ctx, s); err != nil {
 		return "", err
 	}
@@ -59,7 +71,7 @@ func (l *liveLab) register(ctx context.Context, s subscriber) (string, error) {
 	}
 	// Nobody registers again, so it asks for an hour. The core grants 3240 s, more than a run takes.
 	phone, err := l.startPhone(ctx, "register-"+s.name, "/opt/robotelos-tests/test-ims-register.xml", s.port,
-		"-inf", values, "-key", "lab_expires", "3600", "-key", "lab_visited_header", "", l.pcscf())
+		"-inf", values, "-key", "lab_expires", "3600", "-key", "lab_visited_header", through.visitedNetwork, through.address)
 	if err != nil {
 		return "", err
 	}
