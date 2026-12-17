@@ -36,6 +36,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -135,6 +136,8 @@ type Config struct {
 type Phone struct {
 	cfg  Config
 	busy atomic.Bool // true from the start of a Dial until its call has ended
+	mu   sync.Mutex  // guards link and the count of its holders
+	link *link       // the SIP socket while somebody holds it; a call holds it while it lasts
 
 	inviteLimit, byeLimit time.Duration // how long a call rings and a BYE is repeated; tests shorten them
 }
