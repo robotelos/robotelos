@@ -61,3 +61,30 @@
  		t_relay();
  	}
  }
+@@ -1045,11 +1053,12 @@ route[term]
+ 	}
+ 
+ 	# check if dialog saved as fwded to AS
++	t_on_failure("isc_term_failure");
+ 	if (isc_match_filter("term","location")){
+-		t_on_failure("isc_term_failure");
+ 		xlog("L_DBG","Term - msg was fwded to AS\n");
+ 		exit;
+ 	}
++	t_on_failure("0");
+ 
+ #!ifdef WITH_RO_TERM
+ 	# before we allow call - lets check credit
+@@ -1148,6 +1157,12 @@ failure_route[isc_term_failure]
+ 			exit;
+ 		}
+ 
++		if (t_is_canceled()) {
++			exit;
++		}
++
++		t_on_failure("0");
++		resetdsturi();
+ 		if (lookup("location")) {
+ 			if (uri==myself) {
+ 				t_reply("404","Not Found - destination user not found on this S-CSCF");

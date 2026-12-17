@@ -44,7 +44,7 @@ docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test isc
 | `cx` | The generated subscriber profiles and the Cx User-Data that PyHSS returns follow the pinned Cx XML schema |
 | `register` | `cx`, and a registration through the I-CSCF. The fixture supplies the visited network, as an access proxy would |
 | `access` | `cx`, and a registration through the P-CSCF, which supplies the visited network. SIPp answers the AKA challenge, and the fixture checks the serving S-CSCF that PyHSS recorded |
-| `isc` | `cx`, three registrations through the P-CSCF and the calls through the Application Server: refused as busy, answered and cancelled. One more result, marked `OPEN`, is only recorded. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
+| `isc` | `cx`, four registrations through the P-CSCF and the calls through the Application Server: refused as busy, answered, cancelled, and calls in both directions while the server is stopped, is paused or answers 500. Two more results, marked `OPEN`, are only recorded. It takes about 90 seconds. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
 
 Always use `exec`, not `run`: the address and the name of the Application Server belong to the one container of the service.
 
@@ -130,11 +130,28 @@ Every run creates a new directory `deploy/ims-lab/results/<time>-<mode>` and rea
 | `proof.log` | The output of the proof |
 | `register-*-messages.log`, `<case>-caller-messages.log`, `<case>-callee-messages.log` | The SIP messages of every phone. SIPp writes `*-errors.log` beside them only when something unexpected happens, for example a repeated answer |
 | `<case>-counters.txt` | The counters of the Application Server before and after the call |
-| `as-stopped-capture.txt` | The datagrams that reached the address of the stopped Application Server |
+| `as-stopped*-capture.txt`, `as-paused-*-capture.txt` | The datagrams that reached the address of the stopped or paused Application Server |
 | `robotelos-ims-as.log` | The log of the Application Server |
 | `recordings/` | Only of a lab for spoken calls: the recordings of its calls |
 
 When the proof fails in CI, the workflow keeps this directory and the container logs for 7 days.
+
+## What the lab changes in the core
+
+The filter rules of the lab say that a call continues when the Application Server fails (DefaultHandling 0). The pinned configuration of the S-CSCF does not do that by itself. It sets its failure route only after the module `ims_isc` has sent the request to the server. Kamailio copies the failure route when it sends, so it never runs. The patch therefore changes two places in `kamailio_scscf.cfg`:
+
+| Route | Change |
+| --- | --- |
+| Calls by a subscriber (`orig`, `isc_orig_failure`) | The failure route is set before the request goes out, and taken back when no rule matches. After a failure the core makes a new branch to the callee. A cancelled call ends. |
+| Calls to a subscriber (`term`, `isc_term_failure`) | The same, but without a branch of its own: the core looks up the phone again, and that gives the new address. Before this it forgets the address of the Application Server. |
+
+Without the second change a call to a subscriber fails when the server fails. Measured on 2026-12-17: the core asked the server, the phone never rang, and the caller received 500, at once when the server answered 500 and after 5 seconds when it was stopped or paused. This is a finding about the configuration of this lab core. An operator has its own core and must test the same cases there.
+
+What this lab core does after the change:
+
+- **No answer from the server:** it waits 5 seconds and then calls the phone. The time is the default of `isc_fr_timeout` in the module `ims_isc` (5000 ms). The configuration does not set it. Its `fr_timer` of 10 seconds does not count here.
+- **The phone answers 5xx through the server:** the core takes this for a failure of the server and calls the phone a second time, in both directions. When both people are subscribers, each side could do that; this is not tested. See the [open case](../../scripts/testdata/ims-lab/README.md#calls-that-ring).
+- **The phone rings for a long time:** after 30 seconds of ringing the call was connected as usual. After 120 seconds (`fr_inv_timer`) the core takes the silence for a failure of the server and tries to call the phone again. In the one call to a subscriber that was measured, the cancel of the first call came at the same moment and stopped that: the caller received 408 and the phone a CANCEL. So after 120 seconds a second call is possible. The module has a limit of its own, `isc_fr_inv_timeout` with 20 seconds, but it has no effect: the module puts the old value back directly after sending, and the first provisional answer starts the timer with that one. This was measured by hand on 2026-12-17, with one call for each time and direction, and is not part of the proof.
 
 ## Two labs beside each other
 
@@ -153,5 +170,5 @@ Both labs may share the results directory, because every run has its own name th
 
 - [docker_open5gs source](https://github.com/herlesupreeth/docker_open5gs/tree/da68435950ae1a761e5d812aace5b6281b855da2) (BSD-2-Clause), pinned BuildKit Git context.
 - Ubuntu base digest, Redis image digest (PyHSS needs Redis 7; only its two programs are copied), Kamailio source commit, PyHSS source commit and SIPp SHA-256 are pinned in Dockerfile. Apt and pip packages still float, as before; image IDs are logged in CI. Do not claim bit-for-bit reproducible builds yet.
-- `kamailio-lab.patch` carries the same P-CSCF restricted-profile settings and S-CSCF originating ISC failure-route changes previously applied at runtime. It is applied once at build with zero fuzz. The modified fixture is not unmodified upstream conformance evidence.
+- `kamailio-lab.patch` carries the P-CSCF settings of the restricted profile and the [changes of the S-CSCF](#what-the-lab-changes-in-the-core). It is applied once at build with zero fuzz. The modified fixture is not unmodified upstream conformance evidence.
 - [The workflow](../../.github/workflows/ims-core-lab.yml) calls Compose directly, so CI and local use are the same. Tested locally with Docker Compose v5.6.0 and BuildKit v0.33.1; older versions are not tested.
