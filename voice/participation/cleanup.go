@@ -57,19 +57,40 @@ func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) er
 	return err
 }
 
-// remove returns nil when the resource is proven gone. ask says whether the provider may have it. It goes on until the
-// provider has taken a removal, whatever the record answers: the assistant may still be in the call.
 func (a *Activation) remove(ctx context.Context, inventory ResourceInventory, ask bool) error {
+	r := removal{record: a.session.record, id: a.request.ID, resourceID: a.resourceID, inventory: inventory}
+	return r.run(ctx, ask)
+}
+
+// RemoveResource removes the assistant of an activation that no [Session] knows, and returns nil when the record has
+// confirmed the absence. It works like [Activation.Remove], and it always asks the provider to remove. id names the
+// activation and resourceID its resource, as the record stored it: the caller has to make sure that the resource is its
+// own. ctx bounds all of it and needs a deadline. A removal of the same resource beside it is harmless.
+func RemoveResource(ctx context.Context, record Record, id, resourceID string, inventory ResourceInventory) error {
+	r := removal{record: record, id: id, resourceID: resourceID, inventory: inventory}
+	return r.run(ctx, true)
+}
+
+// removal takes one resource out.
+type removal struct {
+	record         Record
+	id, resourceID string
+	inventory      ResourceInventory
+	closed         bool // the record knows that the assistant has to go
+}
+
+// run returns nil when the resource is proven gone. ask says whether the provider may have it. It goes on until the
+// provider has taken a removal, whatever the record answers: the assistant may still be in the call.
+func (r *removal) run(ctx context.Context, ask bool) error {
 	remove := func() error {
-		return limited(ctx, func(ctx context.Context) error { return inventory.Remove(ctx, a.resourceID) })
+		return limited(ctx, func(ctx context.Context) error { return r.inventory.Remove(ctx, r.resourceID) })
 	}
 	var removeErr error
 	if ask {
 		removeErr = remove()
 	}
-	closed := false
 	for pause := 100 * time.Millisecond; ; pause = min(2*pause, time.Second) {
-		err := a.proveGone(ctx, inventory, &closed)
+		err := r.proveGone(ctx)
 		if err == nil {
 			return nil
 		}
@@ -94,23 +115,23 @@ func (a *Activation) remove(ctx context.Context, inventory ResourceInventory, as
 }
 
 // proveGone writes once that the assistant has to go, and then asks for the proof.
-func (a *Activation) proveGone(ctx context.Context, inventory ResourceInventory, closed *bool) error {
-	if !*closed {
-		if err := limited(ctx, func(ctx context.Context) error { return a.session.record.Close(ctx, a.request.ID) }); err != nil {
+func (r *removal) proveGone(ctx context.Context) error {
+	if !r.closed {
+		if err := limited(ctx, func(ctx context.Context) error { return r.record.Close(ctx, r.id) }); err != nil {
 			return err
 		}
-		*closed = true
+		r.closed = true
 	}
-	return a.confirmGone(ctx, inventory)
+	return r.confirmGone(ctx)
 }
 
 // confirmGone has the time for the record and for the provider.
-func (a *Activation) confirmGone(ctx context.Context, inventory ResourceInventory) error {
+func (r *removal) confirmGone(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*requestLimit)
 	defer cancel()
-	return a.session.record.ConfirmGone(ctx, a.request.ID, func(ctx context.Context) (present bool, err error) {
+	return r.record.ConfirmGone(ctx, r.id, func(ctx context.Context) (present bool, err error) {
 		err = limited(ctx, func(ctx context.Context) error {
-			present, err = inventory.Exists(ctx, a.resourceID)
+			present, err = r.inventory.Exists(ctx, r.resourceID)
 			return err
 		})
 		return present, err

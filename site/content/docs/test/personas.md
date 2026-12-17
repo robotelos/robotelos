@@ -123,7 +123,7 @@ Set `$job` first to a directory that does not hold a job yet. See [Repeat, resum
 ```
 
 - The account is `--account ID`, else your active account (`robotelos account use`). With neither, the command exits with 2.
-- The name must match exactly, including case. If two personas of that name are visible to you (a team one and a personal one), the command refuses and exits with 2. Nothing is guessed.
+- The name must match exactly, including case. A persona name is unique in the account, team and personal alike, so the name means one persona. Nothing is guessed.
 - A list can mix sources: `--persona account:hesitant,account:eager,as-written` (it needs `--job-dir`). A persona file whose name starts with `account:` is written `./account:x`. `robotelos-e2e` does not accept `account:` entries.
 - The persona is read once, before the target is contacted. The job keeps a copy of it, so `robotelos test resume` plays the same persona and does not need a login, even if someone edits the stored persona later. `test diff` treats an edited persona as a different persona and prints the version each side played.
 - A login problem (no login, expired session, untrusted certificate) is exit 2. A network error or timeout is exit 4. A cancel is exit 5.
@@ -193,6 +193,8 @@ persona delete ACCOUNT_ID PERSONA_ID --yes [--expected-version N|--force]
 `mock-user` has the same three with `MOCK_USER_ID` and `mock-user.json`. `delete` without `--yes` is refused. `list` takes `--query` and `--scope team|personal`, and `persona list` also `--tone`, `--knowledge-level`, `--emotional-state` and `--behavior-modifier`. Every command takes `-o text|json`.
 
 - A stored persona has the same fields as a persona file, plus a scope (`team` or `personal`) and a version.
+- A persona name is unique in the account, team and personal alike. A create or rename that takes a name already in use is refused with `a persona with that name or identity already exists`, also when the other persona is a personal one of another member that you cannot see. The message does not say whose it is. `duplicate` picks the next free name (`NAME-copy`, `NAME-copy-2`, ...). A name shaped like an ID (8-4-4-4-12 hex digits) is refused.
+- Only its owner can see, change or rename a personal persona.
 - A mock user is a synthetic identity: a `name`, a `user_id`, an `actor_kind` (`account_member` or `customer`), a scope and an optional linked sign-in user ID. It says who a test acts as. It is not a persona and it does not say how anyone speaks.
 - `robotelos test run` reads stored personas with `--persona account:NAME`, as described above. It does not read mock users.
 
