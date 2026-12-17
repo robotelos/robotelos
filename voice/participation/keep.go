@@ -10,7 +10,8 @@ import (
 	"time"
 )
 
-// retryPause follows a renewal that had no answer, unless renewals are closer together anyway.
+// retryPause follows a renewal that had no answer, unless renewals are closer together anyway, and a try to take the assistant out
+// that had no proof.
 const retryPause = 500 * time.Millisecond
 
 // KeepConfig says how to keep an assistant in the call. Every field is needed.
@@ -58,6 +59,10 @@ func Keep(ctx context.Context, a *Activation, c KeepConfig) error {
 		}
 		a.session.log.Error("participation: the assistant is not proven gone, trying again",
 			"activation", a.request.ID, "resource", a.ResourceID(), "error", err)
+		select { // so that a limit too short for any removal does not spin
+		case <-ctx.Done():
+		case <-time.After(retryPause):
+		}
 	}
 	return a.takeOut(context.WithoutCancel(ctx), c)
 }

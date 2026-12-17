@@ -82,7 +82,7 @@ func (k *keeping) audio(a *Activation, want bool) {
 	}
 }
 
-// openUntil wants the lifetime to end exactly then, without any frame before.
+// openUntil wants the lifetime to end exactly then, without any frame before. The timer has to end it: a frame would end it by itself.
 func (k *keeping) openUntil(a *Activation, end time.Duration) {
 	k.t.Helper()
 	k.at(end - 1)
@@ -90,6 +90,9 @@ func (k *keeping) openUntil(a *Activation, end time.Duration) {
 		k.t.Fatalf("ended before %v", end)
 	}
 	k.at(end)
+	if a.Lifetime().Err() == nil {
+		k.t.Fatalf("no end at %v without a frame", end)
+	}
 	k.audio(a, false)
 }
 
@@ -737,6 +740,38 @@ func TestKeepLeavesNoGoroutine(t *testing.T) {
 		synctest.Wait()
 		if a.timer.Stop() {
 			t.Fatal("the timer of the permission still runs")
+		}
+	})
+}
+
+// A limit too short for any removal does not make Keep spin: it pauses between two tries.
+func TestKeepPausesBetweenTriesOfARemoval(t *testing.T) {
+	kept(t, func(k *keeping) {
+		t := k.t
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		down := errors.New("the media server does not answer")
+		var tries atomic.Int64
+		k.provider.onRemove = func(context.Context) error {
+			if tries.Add(1) == 1000 {
+				stop() // so that a spin ends
+			}
+			return down
+		}
+		a := k.open()
+		c := k.config()
+		c.RemoveLimit = time.Nanosecond
+		done := make(chan error, 1)
+		go func() { done <- Keep(ctx, a, c) }()
+		k.at(time.Second)
+		a.Stop()
+		k.at(11 * time.Second)
+		if n := tries.Load(); n == 0 || n > 100 { // a spin reaches 1000 at once
+			t.Errorf("%d tries in 10 s", n)
+		}
+		stop()
+		if err := <-done; !errors.Is(err, ErrCleanupUnconfirmed) || !errors.Is(err, down) {
+			t.Fatalf("keep: %v", err)
 		}
 	})
 }

@@ -31,7 +31,8 @@ type ResourceInventory interface {
 // reservation stays and that a later Remove goes on. ErrBusy means that another
 // method is at work. It has been canceled. AllocateResource and AttachMedia then
 // remove the resource themselves; after Reserve the caller calls Remove again. For an
-// activation that [Keep] keeps, only Keep calls Remove.
+// activation that [Keep] keeps, the caller does not call Remove: Keep does,
+// and AllocateResource and AttachMedia do when they fail.
 func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) error {
 	s := a.session
 	s.mu.Lock()
