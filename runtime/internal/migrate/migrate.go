@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -247,9 +248,7 @@ type Report struct {
 // the rules can be tested without a database.
 func Compare(migrations []Migration, applied map[string]string) Report {
 	r := Report{Recorded: make(map[string]string, len(applied))}
-	for v, sum := range applied {
-		r.Recorded[v] = sum
-	}
+	maps.Copy(r.Recorded, applied)
 	known := map[string]bool{}
 	for _, m := range migrations {
 		known[m.Version] = true
