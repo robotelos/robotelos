@@ -44,7 +44,7 @@ type mockUserRefToolInput struct {
 type personaSpecToolInput struct {
 	Name              string                  `json:"name" jsonschema:"persona name"`
 	Description       string                  `json:"description,omitempty" jsonschema:"description"`
-	Scope             string                  `json:"scope,omitempty" jsonschema:"team or personal; empty = team on create, unchanged on update"`
+	Scope             string                  `json:"scope,omitempty" jsonschema:"team or personal; empty = team on create. Fixed after create: an update with another scope is refused"`
 	Language          string                  `json:"language,omitempty" jsonschema:"English or German; empty = English on create, unchanged on update"`
 	Tone              string                  `json:"tone,omitempty" jsonschema:"Aggressive, Professional, Polite or Direct; empty = unspecified"`
 	KnowledgeLevel    string                  `json:"knowledge_level,omitempty" jsonschema:"Beginner, Intermediate or Expert; empty = unspecified"`
@@ -133,7 +133,7 @@ func addPersonaTools(server *mcp.Server, client controlplanev1.PersonasClient, l
 	add(server, client, logger, AuthoringToolForMethod["Personas/CreatePersona"], "Create a test persona.", nil, func(ctx context.Context, c controlplanev1.PersonasClient, in createPersonaToolInput) (*controlplanev1.Persona, error) {
 		return c.CreatePersona(ctx, &controlplanev1.CreatePersonaRequest{AccountId: in.AccountID, Spec: in.spec()})
 	})
-	add(server, client, logger, AuthoringToolForMethod["Personas/UpdatePersona"], "Replace a persona with an optimistic version check: an empty field clears the stored value, except scope and language, which are kept. Saving no change creates no version. Personal personas are visible to their owner only.", nil, func(ctx context.Context, c controlplanev1.PersonasClient, in updatePersonaToolInput) (*controlplanev1.Persona, error) {
+	add(server, client, logger, AuthoringToolForMethod["Personas/UpdatePersona"], "Replace a persona with an optimistic version check: an empty field clears the stored value, except scope and language, which are kept. The scope cannot change: an update that names another scope is refused, even with force; to move a persona, delete it and create it again. Saving no change creates no version. Personal personas are visible to their owner only.", nil, func(ctx context.Context, c controlplanev1.PersonasClient, in updatePersonaToolInput) (*controlplanev1.Persona, error) {
 		expected := in.ExpectedVersion
 		if expected == nil && !in.Force {
 			stored, err := c.GetPersona(ctx, &controlplanev1.GetPersonaRequest{AccountId: in.AccountID, PersonaId: in.PersonaID})

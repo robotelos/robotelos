@@ -404,6 +404,7 @@ func TestApplyRefusesAnUnknownApiVersion(t *testing.T) {
 		"Prompt":       "kind: Prompt\nmetadata:\n  name: greeter\nspec:\n  content: Hi\n",
 		"Model":        "kind: Model\nmetadata:\n  name: gpt\nspec:\n  type: chat\n",
 		"Skill":        "kind: Skill\nmetadata:\n  name: refunds\nspec:\n  instructions: Help\n",
+		"Persona":      "kind: Persona\nmetadata:\n  name: caller\nspec:\n  tone: Polite\n",
 	}
 	if len(bodies) != len(applyKinds()) {
 		t.Fatalf("the test covers %d kinds, apply knows %v", len(bodies), applyKinds())

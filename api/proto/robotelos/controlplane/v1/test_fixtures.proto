@@ -70,7 +70,8 @@ message PersonaSpeech {
 message PersonaSpec {
   string name = 1 [(buf.validate.field).string = { min_len: 1, max_len: 120 }];
   string description = 2 [(buf.validate.field).string.max_len = 2000];
-  // team or personal. Empty creates a team persona and preserves scope on update.
+  // team or personal. Empty creates a team persona and preserves scope on update. The scope is fixed when the persona
+  // is created: an update that names another scope is refused, with force too; delete and create it again to move it.
   string scope = 3 [(buf.validate.field).string = { in: ["", "team", "personal"] }];
   // Empty creates an English persona and preserves the language on update.
   string language = 4 [(buf.validate.field).string = { in: ["", "English", "German"] }];

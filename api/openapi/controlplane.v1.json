@@ -10170,7 +10170,7 @@
           },
           "scope": {
             "type": "string",
-            "description": "team or personal. Empty creates a team persona and preserves scope on update."
+            "description": "team or personal. Empty creates a team persona and preserves scope on update. The scope is fixed when the persona\nis created: an update that names another scope is refused, with force too; delete and create it again to move it."
           },
           "language": {
             "type": "string",

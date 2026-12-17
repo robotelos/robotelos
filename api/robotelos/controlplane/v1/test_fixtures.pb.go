@@ -111,7 +111,8 @@ type PersonaSpec struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	// team or personal. Empty creates a team persona and preserves scope on update.
+	// team or personal. Empty creates a team persona and preserves scope on update. The scope is fixed when the persona
+	// is created: an update that names another scope is refused, with force too; delete and create it again to move it.
 	Scope string `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
 	// Empty creates an English persona and preserves the language on update.
 	Language string `protobuf:"bytes,4,opt,name=language,proto3" json:"language,omitempty"`

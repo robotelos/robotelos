@@ -89,7 +89,7 @@ try {
   # platform-admin allowlist matches the principal the Control API authenticates.
   $alexId = '5a0e6c1b-0c2d-4f0a-9d11-0000000000a1'
   $seedIdentitySql = "INSERT INTO robotelos_users (user_id, email, display_name) VALUES ('$alexId', 'alex@example.test', 'Alex Example') ON CONFLICT (user_id) DO NOTHING;`n" +
-    "INSERT INTO robotelos_external_identities (issuer, subject, user_id, email, email_verified) VALUES ('http://127.0.0.1:8081/realms/robotelos', '$alexId', '$alexId', 'alex@example.test', true) ON CONFLICT (issuer, subject) DO NOTHING;"
+    "INSERT INTO robotelos_external_identities (issuer, subject, user_id, email, email_verified) VALUES ('http://127.0.0.1:$keycloakPort/realms/robotelos', '$alexId', '$alexId', 'alex@example.test', true) ON CONFLICT (issuer, subject) DO NOTHING;"
   $seedIdentitySql | docker @compose exec -T postgres psql -U robotelos -d robotelos -v ON_ERROR_STOP=1 | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'local admin identity seed failed' }
   # The fleet of the gateway below. A conversation token names the environment (dev) and this fleet, and the control plane
