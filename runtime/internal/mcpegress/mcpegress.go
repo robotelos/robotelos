@@ -15,7 +15,8 @@
 // opened, by the policy of runtime/internal/mcpclient; the private ranges for that policy are carried here as
 // text (Ranges) and only their grammar is checked, so there is one copy of the address check.
 //
-// Nothing consumes the rules yet: the engine reads them at start and refuses a bad setting.
+// The engine reads them at start and refuses a bad setting; with targets it gates every request of its MCP client with
+// Rules.Gate (runtime/dataplane/engine_mcp.go).
 package mcpegress
 
 import (

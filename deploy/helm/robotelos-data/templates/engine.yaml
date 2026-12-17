@@ -56,6 +56,8 @@ spec:
             - name: ROBOTELOS_ENGINE_APP_DATABASE_URL
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: app-url}}
             - {name: ROBOTELOS_MODELS_OLLAMA_URL, value: {{ required "engine.models.ollamaURL is required with engine.enabled: the address of the model server" .Values.engine.models.ollamaURL | quote }}}
+            # The environment the engine serves: the release checker and the connection lookup are asked for it (dev only).
+            - {name: ROBOTELOS_ENGINE_ENVIRONMENT, value: {{ $.Values.gateway.environment | quote }}}
             - {name: ROBOTELOS_MODELS_NARRATOR, value: {{ .Values.engine.models.model | quote }}}
             - {name: ROBOTELOS_MODELS_PLANNER, value: {{ .Values.engine.models.model | quote }}}
             - {name: ROBOTELOS_ENGINE_HTTP_ADDR, value: ":8790"}
@@ -73,6 +75,8 @@ spec:
             {{- with .Values.engine.mcp }}{{ if .enabled }}
             # The MCP servers the engine may call; templates/networkpolicy.yaml checks the settings and restricts the pod's egress.
             - {name: ROBOTELOS_ENGINE_MCP_TARGETS, value: {{ join "," .targets | quote }}}
+            # The environment the engine serves: the release checker and the connection lookup are asked for it (dev only).
+            - {name: ROBOTELOS_ENGINE_ENVIRONMENT, value: {{ $.Values.gateway.environment | quote }}}
             {{- with .allowRanges }}
             - {name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW, value: {{ join "," . | quote }}}
             {{- end }}

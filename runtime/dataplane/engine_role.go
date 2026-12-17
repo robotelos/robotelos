@@ -33,6 +33,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 	"github.com/robotelos/robotelos/runtime/internal/mcpegress"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
@@ -312,19 +313,36 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		return err
 	}
 
+	// The MCP tool calls exist only with targets (dev only); their pool closes after the services, unless one hung.
+	mcp, err := openEngineMCP(ctx, cfg)
+	if err != nil {
+		closePools()
+		return err
+	}
+	var servicePools []shutdown.Step
+	if mcp != nil {
+		servicePools = []shutdown.Step{{Name: "MCP pool", Run: mcp.pool.Close}}
+	}
+	closeAllPools := func() {
+		for _, p := range servicePools {
+			p.Run()
+		}
+		closePools()
+	}
 	ms, err := models.Open(ctx, cfg.Models)
 	if err != nil {
-		closePools()
+		closeAllPools()
 		return fmt.Errorf("models: %w", err)
 	}
-	built, services, err := assemble(cfg, engineDB, appDB, ms, logger)
+	built, services, err := assembleWith(cfg, engineDB, appDB, ms, logger, mcp)
 	if err != nil {
-		closePools()
+		closeAllPools()
 		return err
 	}
 	services = append([]shutdown.Step{{Name: "profiler listener", Run: stopDiag}}, services...)
 	stop := newEngineStop(cfg, built.StopProgress, services, pools)
 	handedToStop = true // every return below runs stop.run, or leaves everything open for a hung pass
+	stop.servicePools = servicePools
 	health := &engineHealth{
 		pass: built.Engine, limit: cfg.PassLimit, engineDB: engineDB, appDB: appDB,
 		schema: func(ctx context.Context) error { return checkSchema(ctx, appDB) }, log: logger,
@@ -398,6 +416,12 @@ func openPool(ctx context.Context, url string, conns int) (*sql.DB, error) {
 // models are given, and what it creates (the conversation store, the bus, the providers) is
 // released by the steps it returns, after the progress lines of the engine have stopped.
 func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logger *slog.Logger) (*compose.Built, []shutdown.Step, error) {
+	return assembleWith(cfg, engineDB, appDB, ms, logger, nil)
+}
+
+// assembleWith is assemble with the MCP tool calls, when mcp is not nil: the provider under steps.ToolKindMCP, the release
+// checker and the environment. Without it no MCP provider and no checker exist, as before #470.
+func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logger *slog.Logger, mcp *engineMCP) (*compose.Built, []shutdown.Step, error) {
 	reminders, err := capabilities.NewReminders(engineDB, cfg.Zone)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reminders: %w", err)
@@ -405,6 +429,11 @@ func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logg
 	catalog, providers, closeProviders, err := catalogAndProviders(cfg, reminders)
 	if err != nil {
 		return nil, nil, err
+	}
+	var releases engine.ReleaseChecker
+	if mcp != nil {
+		providers[steps.ToolKindMCP] = mcp.provider
+		releases = mcp.releases
 	}
 	closeAll := func() { closeProviders() }
 	// The report into the conversation must reach the clients that are connected to a gateway: a
@@ -419,6 +448,7 @@ func assemble(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, logg
 		Presence:  postgres.NewPresence(engineDB), Bus: bus, Origin: "engine:" + cfg.Owner,
 		Logger: logger, InputTTL: cfg.InputTTL,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
+		Releases: releases, Environment: cfg.Environment,
 	})
 	if err != nil {
 		_ = bus.Close()

@@ -21,6 +21,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
 
 func engineEnv() map[string]string {
@@ -514,5 +515,36 @@ func TestMCPTargetsNeedTheEngineEnvironmentDev(t *testing.T) {
 	}
 	if cfg, err := LoadEngineConfig(env(engineEnv())); err != nil || cfg.Environment != "" {
 		t.Errorf("without targets no environment is needed: %v, %q", err, cfg.Environment)
+	}
+}
+
+// Without MCP targets the engine has no MCP provider; with them, assembleWith registers it under its tool kind.
+func TestTheMCPProviderExistsOnlyWithTargets(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mcp, err := openEngineMCP(t.Context(), cfg); mcp != nil || err != nil {
+		t.Fatalf("without targets openEngineMCP = %v, %v; want nothing built", mcp, err)
+	}
+	ms, err := models.Open(t.Context(), cfg.Models)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, services, err := assemble(cfg, &sql.DB{}, &sql.DB{}, ms, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAssembled(built, services)()
+	if slices.Contains(built.Capabilities, steps.ToolKindMCP) {
+		t.Errorf("without targets the engine has an MCP provider: %v", built.Capabilities)
+	}
+	withMCP, services2, err := assembleWith(cfg, &sql.DB{}, &sql.DB{}, ms, quiet(), &engineMCP{provider: capabilities.Hold{}, releases: nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAssembled(withMCP, services2)()
+	if !slices.Contains(withMCP.Capabilities, steps.ToolKindMCP) {
+		t.Errorf("with MCP the engine has no provider under %s: %v", steps.ToolKindMCP, withMCP.Capabilities)
 	}
 }

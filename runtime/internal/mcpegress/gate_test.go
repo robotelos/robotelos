@@ -48,14 +48,14 @@ func TestTheGateNeedsAListedOriginAndTheOriginOfTheServer(t *testing.T) {
 		{"http://127.0.0.1:9090/messages", false}, // listed, but another origin than the server
 		{"http://127.0.0.1:7070/messages", false}, // not listed
 	} {
-		r, _ := http.NewRequest(http.MethodPost, c.request, http.NoBody)
+		r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, c.request, http.NoBody)
 		err := rules.Gate(server, r)
 		if (err == nil) != c.ok || (err != nil && !errors.Is(err, ErrRefused)) {
 			t.Errorf("Gate(%s) = %v, want ok=%v", c.request, err, c.ok)
 		}
 	}
 	unlisted, _ := url.Parse("http://127.0.0.1:7070/sse")
-	r, _ := http.NewRequest(http.MethodGet, unlisted.String(), http.NoBody)
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, unlisted.String(), http.NoBody)
 	if err := rules.Gate(unlisted, r); !errors.Is(err, ErrRefused) {
 		t.Errorf("a server that is not listed passed the gate: %v", err)
 	}
