@@ -32,7 +32,7 @@ import (
 // attempt 1 after the mark, before tools/call, which only not_sent is (#470). coalesce keeps a NULL error a violation.
 const settledUnsent = `o.capability = 'mcp' AND o.state = 'FAILED' AND o.result IS NOT NULL
 	AND ((o.attempt = 0 AND coalesce(o.error, '') IN ('not_linked', 'not_allowed', 'invalid_arguments', 'no_tools_in_final_step',
-		'no_revision', 'needs_approval', 'user_token', 'release_inactive', 'not_sent'))
+		'no_revision', 'needs_approval', 'user_token', 'release_inactive', 'release_check_unavailable', 'not_sent'))
 	  OR (o.attempt = 1 AND coalesce(o.error, '') = 'not_sent'))`
 
 // engineViolations returns every snapshot invariant that does not hold, one line each.

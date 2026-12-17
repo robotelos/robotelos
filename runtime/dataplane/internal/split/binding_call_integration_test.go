@@ -16,9 +16,9 @@ import (
 
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/releasestore"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
-	"github.com/robotelos/robotelos/runtime/internal/mcpconn"
+	"github.com/robotelos/robotelos/runtime/dataplane/mcpconn"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 
