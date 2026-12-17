@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/robotelos/robotelos/runtime/dataplane/compose"
 	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
@@ -202,6 +204,31 @@ func closeAssembled(built *compose.Built, services []shutdown.Step) func() {
 		for _, s := range services {
 			s.Run()
 		}
+	}
+}
+
+// The engine's usage step stops the gate before it closes the usage pool: the gate's loader reads through that pool.
+// The pool connects lazily to an address nobody listens on, so an acquire tells an open pool (a refused connection)
+// from a closed one (puddle's "closed pool").
+func TestTheEngineUsageStepStopsTheGateBeforeItClosesThePool(t *testing.T) {
+	pool, err := pgxpool.New(t.Context(), "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	if err != nil {
+		t.Fatalf("pgxpool.New: %v", err)
+	}
+	poolClosed := func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, err := pool.Acquire(ctx)
+		return err != nil && strings.Contains(err.Error(), "closed pool")
+	}
+	stops, closedAtStop := 0, false
+	step := usageStep(func() { stops++; closedAtStop = poolClosed() }, pool)
+	step.Run()
+	if stops != 1 || closedAtStop {
+		t.Errorf("gate stopped %d times, pool closed at the stop %v; want once, before the pool closes", stops, closedAtStop)
+	}
+	if !poolClosed() {
+		t.Error("the usage step left the pool open")
 	}
 }
 
