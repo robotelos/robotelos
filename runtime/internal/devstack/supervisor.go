@@ -24,8 +24,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/filelock"
 	"github.com/robotelos/robotelos/internal/version"
-	"github.com/robotelos/robotelos/runtime/internal/filelock"
 )
 
 // releaseBase is where the release archives are published.

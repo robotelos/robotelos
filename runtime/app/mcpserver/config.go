@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/robotelos/robotelos/internal/netaddr"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
 
 // config is read once at startup and validated before anything listens.

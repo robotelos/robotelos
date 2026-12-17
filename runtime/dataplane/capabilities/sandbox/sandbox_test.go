@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
-	"github.com/robotelos/robotelos/runtime/internal/capabilities/sandbox"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/sandbox"
 )
 
 func post(t *testing.T, srv *httptest.Server, capability, key, body string) (int, []byte) {

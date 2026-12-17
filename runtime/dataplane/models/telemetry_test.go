@@ -21,10 +21,10 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/robotelos/robotelos/internal/modelstest"
 	protocoltelemetry "github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
-	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
 	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
 )
 

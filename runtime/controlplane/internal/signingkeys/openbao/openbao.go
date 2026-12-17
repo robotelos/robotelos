@@ -30,8 +30,8 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"github.com/robotelos/robotelos/internal/netaddr"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/signingkeys"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
 
 const (
