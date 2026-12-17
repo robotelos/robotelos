@@ -222,7 +222,9 @@ func TestARenewalWithoutAnAnswerReturnsAtTheEnd(t *testing.T) {
 	permitted(t, func(w *world) {
 		w.at(time.Second)
 		w.store.setBefore(hangs(renewPermission))
-		w.renewalRefused(participation.ErrRefused)
+		_, err := w.call.RenewPermission(w.t.Context(), "one", time.Hour)
+		w.refused("renew the permission", err, participation.ErrRefused)
+		w.refused("the reason", err, errDatabase)
 		if took := time.Since(w.started); took != 3*time.Second {
 			w.t.Fatalf("a database without an answer holds the renewal until %v", took)
 		}
@@ -364,14 +366,53 @@ func TestTwoAnswersInReverseOrder(t *testing.T) {
 	})
 }
 
-func TestARefusedRenewalLeavesTheOldEnd(t *testing.T) {
+// The store says no while the old end is still ahead here. The audio does not wait for the loop, which sees the reason later.
+func TestANoOfTheStoreClosesTheAudioAtOnce(t *testing.T) {
+	for _, no := range []error{
+		participationstore.ErrRefused, participationstore.ErrLost, participationstore.ErrOldStore, participationstore.ErrNotFound,
+	} {
+		t.Run(no.Error(), func(t *testing.T) {
+			permitted(t, func(w *world) {
+				w.store.setBefore(func(_ context.Context, op string) error {
+					if op == renewPermission {
+						return no
+					}
+					return nil
+				})
+				w.at(time.Second)
+				w.audio(true)
+				w.renewalRefused(participation.ErrRefused)
+				w.store.setBefore(nil)
+				w.silentForGood()
+				w.at(2 * time.Second)
+				w.toldTimes(1)
+				w.state("one", "closing absent")
+			})
+		})
+	}
+}
+
+// A wrong length is a mistake of the caller, and an error of the database is no answer. The old end counts after both.
+func TestWhatIsNoRefusalLeavesTheOldEnd(t *testing.T) {
 	permitted(t, func(w *world) {
-		_, err := w.call.RenewPermission(w.t.Context(), "one", time.Second)
-		w.refused("a permission of one margin", err, participation.ErrRefused)
-		w.store.edit(func() { w.store.rows[0].Wanted = participationstore.Absent })
-		w.renewalRefused(participation.ErrRefused)
-		w.at(2 * time.Second)
-		w.audio(false) // the loop has seen the wish
+		for _, permission := range []time.Duration{0, time.Second} { // one second is the margin
+			_, err := w.call.RenewPermission(w.t.Context(), "one", permission)
+			w.refused("a permission that is too short", err, participation.ErrDenied)
+			if errors.Is(err, participation.ErrRefused) {
+				w.t.Fatalf("it looks like a final no: %v", err)
+			}
+		}
+		w.store.setBefore(fails(renewPermission))
+		w.renewalRefused(errDatabase)
+		w.store.setBefore(nil)
+		ctx, cancel := context.WithCancel(w.t.Context())
+		cancel()
+		_, err := w.call.RenewPermission(ctx, "one", time.Hour)
+		w.refused("a context that has ended", err, context.Canceled)
+		w.at(3*time.Second - 1)
+		w.audio(true)
+		w.at(3 * time.Second)
+		w.audio(false)
 	})
 }
 

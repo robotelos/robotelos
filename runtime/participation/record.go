@@ -27,7 +27,7 @@ var outcomes = map[participation.Outcome]string{
 
 // sendNothing are the errors of the store that refuse a step. Every other one is of the database or of the context.
 var sendNothing = []error{
-	participationstore.ErrInvalid, participationstore.ErrNotFound, participationstore.ErrOwned, participationstore.ErrLost,
+	participationstore.ErrNotFound, participationstore.ErrOwned, participationstore.ErrLost,
 	participationstore.ErrConflict, participationstore.ErrOldStore, participationstore.ErrRefused, participationstore.ErrUnclear,
 	participationstore.ErrLate,
 }
@@ -39,6 +39,9 @@ func recordError(what string, err error) error {
 	}
 	if errors.Is(err, participationstore.ErrBusy) {
 		return fmt.Errorf("%s: %w: %w", what, participation.ErrBusy, err)
+	}
+	if errors.Is(err, participationstore.ErrInvalid) { // a mistake of the caller, which says nothing about the activation
+		return fmt.Errorf("%s: %w: %w", what, participation.ErrDenied, err)
 	}
 	if slices.ContainsFunc(sendNothing, func(kind error) bool { return errors.Is(err, kind) }) {
 		return fmt.Errorf("%s: %w: %w", what, participation.ErrRefused, err)
@@ -140,7 +143,8 @@ func (c *Call) goLive(a *activation) error {
 
 // RenewPermission implements [participation.Record]. The database can know a longer permission than this Call, after a lost
 // answer, and it knows nothing of audio that this Call has closed. So the Call itself checks that the audio may still be open,
-// before the request and after it, and the request ends with the permission.
+// before the request and after it, and the request ends with the permission. A no of the store closes the audio at once: the loop
+// would see the reason only when it renews the lease.
 func (c *Call) RenewPermission(ctx context.Context, id string, permission time.Duration) (time.Time, error) {
 	refused := fmt.Errorf("renew the permission: %w: it has ended, or the activation may not take part", participation.ErrRefused)
 	a := c.live.Load()
@@ -154,6 +158,10 @@ func (c *Call) RenewPermission(ctx context.Context, id string, permission time.D
 		until, err = c.store.RenewPermission(limited, own, id, permission)
 		return err //nolint:wrapcheck // write names the operation
 	})
+	if errors.Is(err, participation.ErrRefused) {
+		a.silenced.Store(true)
+		return time.Time{}, err
+	}
 	// The old end is still stored here, or the one of another renewal that was faster. An answer after it opens nothing.
 	if a.allowed(c.ownership.Load(), time.Now()) {
 		if err != nil {
@@ -162,6 +170,9 @@ func (c *Call) RenewPermission(ctx context.Context, id string, permission time.D
 		if end, open := a.extend(until); open {
 			return end, nil
 		}
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: %w", refused, err)
 	}
 	return time.Time{}, refused
 }

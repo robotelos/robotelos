@@ -86,6 +86,9 @@ func ended(ctx context.Context) error {
 
 // RenewPermission implements [Record].
 func (m *Memory) RenewPermission(ctx context.Context, id string, permission time.Duration) (end time.Time, err error) {
+	if permission <= 0 {
+		return time.Time{}, fmt.Errorf("%w: a permission lasts more than zero", ErrDenied)
+	}
 	err = m.with(ctx, id, func(e *memoryEntry) error {
 		now := time.Now()
 		if !e.allowed(now) {

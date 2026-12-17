@@ -68,6 +68,7 @@ var cases = []recordCase{
 	{"a-renewed-permission-goes-on", renewed},
 	{"a-renewal-never-shortens", neverShorter},
 	{"a-renewal-brings-nothing-back", nothingBack},
+	{"a-refused-renewal-closes-the-audio", refusedRenewal},
 	{"an-ended-context-returns", endedContext},
 }
 
@@ -502,6 +503,27 @@ func nothingBack(v *visit) {
 			v.failf("audio %s", way.name)
 		}
 		gone()
+	}
+}
+
+// refusedRenewal asks for an earlier frame after the refusal, so the refusal itself has to close the audio and not the frame.
+func refusedRenewal(v *visit) {
+	v.entry.Permission = 2 * v.Timing.Command
+	v.reserve()
+	_, err := v.renew(0)
+	v.refused("renew for no time", err, participation.ErrDenied)
+	if errors.Is(err, participation.ErrRefused) {
+		v.failf("a wrong length looks like a final no: %w", err)
+	}
+	if !v.audioAllowed() {
+		v.failf("a wrong length closed the audio")
+	}
+	earlier := time.Now()
+	v.Wait(v.entry.Permission)
+	_, err = v.renew(time.Minute)
+	v.refused("renew a permission that has ended", err, participation.ErrRefused)
+	if v.Record.AudioAllowed(earlier) {
+		v.failf("audio after a refused renewal")
 	}
 }
 

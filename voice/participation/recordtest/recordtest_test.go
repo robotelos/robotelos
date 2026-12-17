@@ -299,6 +299,19 @@ func TestAWrongRecordFailsTheStatedCase(t *testing.T) {
 			},
 		}, "a-renewal-never-shortens"},
 		{"a closed one is renewed", wrong{renewal: alwaysRenews}, "a-renewal-brings-nothing-back"},
+		{"a refused renewal leaves the audio open", wrong{renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+			if permission > 0 {
+				return time.Time{}, participation.ErrRefused // and the record does not know it
+			}
+			return r.RenewPermission(ctx, id, permission)
+		}}, "a-refused-renewal-closes-the-audio"},
+		{"a wrong length is a final no", wrong{renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+			end, err := r.RenewPermission(ctx, id, permission)
+			if errors.Is(err, participation.ErrDenied) {
+				err = participation.ErrRefused
+			}
+			return end, err
+		}}, "a-refused-renewal-closes-the-audio"},
 		{"a renewal ignores its context", wrong{renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
 			slowEnd(ctx)
 			return r.RenewPermission(ctx, id, permission)

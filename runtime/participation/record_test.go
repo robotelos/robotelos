@@ -191,7 +191,7 @@ func TestAWrittenOffActivationIsNotGone(t *testing.T) {
 func TestTheErrorsOfTheStoreBecomeThoseOfARecord(t *testing.T) {
 	for _, c := range []struct{ store, want error }{
 		{participationstore.ErrBusy, participation.ErrBusy},
-		{participationstore.ErrInvalid, participation.ErrRefused},
+		{participationstore.ErrInvalid, participation.ErrDenied},
 		{participationstore.ErrNotFound, participation.ErrRefused},
 		{participationstore.ErrOwned, participation.ErrRefused},
 		{participationstore.ErrLost, participation.ErrRefused},
@@ -207,7 +207,7 @@ func TestTheErrorsOfTheStoreBecomeThoseOfARecord(t *testing.T) {
 		if !errors.Is(got, c.want) || !errors.Is(got, c.store) {
 			t.Errorf("%v became %v", c.store, got)
 		}
-		for _, kind := range []error{participation.ErrRefused, participation.ErrBusy, participation.ErrConflict} {
+		for _, kind := range []error{participation.ErrRefused, participation.ErrBusy, participation.ErrConflict, participation.ErrDenied} {
 			if errors.Is(got, kind) != errors.Is(c.want, kind) {
 				t.Errorf("%v became %v", c.store, got)
 			}
