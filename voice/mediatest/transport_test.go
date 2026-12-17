@@ -24,6 +24,7 @@ type transportFault struct {
 	handsTwice  bool // the handler gets every frame twice
 	hearsItself bool // the handler gets the own audio too, in the mix
 	dropsIn     bool // every fourth frame does not reach the handler
+	dropsOut    bool // every third frame from Play is not sent
 	wrongRate   bool // Play uses the first 160 of 480 samples, so the tone is at a third of its pitch
 	goesOn      bool // the last frame is sent again and again after the tone stopped
 }
@@ -40,6 +41,7 @@ type memTransport struct {
 	queue   [][]byte
 	last    []byte // the newest frame that Play got
 	idle    int    // ticks since the queue ran empty
+	taken   int    // frames that left the queue
 }
 
 // joinMem returns a join for a mixer whose assistant is a memTransport.
@@ -91,7 +93,8 @@ func (x *memTransport) send(ctx context.Context) {
 		x.idle++
 		if len(x.queue) > 0 {
 			frame, x.queue, x.idle = x.queue[0], x.queue[1:], 0
-			if x.fault.mute {
+			x.taken++
+			if x.fault.mute || x.fault.dropsOut && x.taken%3 == 0 {
 				frame = nil
 			}
 		} else if x.fault.goesOn && x.idle > 2 { // not a tick that came just before Play
@@ -164,31 +167,36 @@ func TestARightTransportPassesEveryCase(t *testing.T) {
 }
 
 // TestAWrongTransportFailsTheStatedCases is the proof that the cases listen to an assistant on a transport: each wrong
-// transport fails exactly the stated cases, and no failure is an error of the test itself.
+// transport fails exactly the stated cases, or at least them where the row says so, and no failure is an error of the test
+// itself.
 func TestAWrongTransportFailsTheStatedCases(t *testing.T) {
 	t.Parallel()
 	for _, w := range []struct {
-		name  string
-		fault transportFault
-		fails []string
+		name    string
+		fault   transportFault
+		fails   []string
+		atLeast bool // other cases fail too, and not the same ones in every run
 	}{
-		{"the handler gets nothing", transportFault{deaf: true}, []string{hearsBoth, nothing, twice, removeMore}},
+		{"the handler gets nothing", transportFault{deaf: true}, []string{hearsBoth, nothing, twice, removeMore}, false},
 		{
 			"Play accepts and sends nothing",
 			transportFault{mute: true},
 			[]string{hearsBoth, bothHear, during, nothing, after, twice, removeMore, stops, unbroken},
+			false,
 		},
-		{"the handler gets every frame twice", transportFault{handsTwice: true}, []string{hearsBoth, twice}},
-		{"the assistant hears its own audio", transportFault{hearsItself: true}, []string{hearsBoth, twice}},
+		{"the handler gets every frame twice", transportFault{handsTwice: true}, []string{hearsBoth, twice}, false},
+		{"the assistant hears its own audio", transportFault{hearsItself: true}, []string{hearsBoth, twice}, false},
 		// 11 to 14 of 50 frames are missing then, and the bound is 10. Every fourth frame from Play is no row: it is a limit.
-		{"every fourth frame to the handler is dropped", transportFault{dropsIn: true}, []string{hearsBoth, twice}},
+		{"every fourth frame to the handler is dropped", transportFault{dropsIn: true}, []string{hearsBoth, twice}, false},
 		{
 			// The tone is at 300 Hz then. Its third harmonic is at 900 Hz too, at level 192, just under presentLevel.
 			"the sample rate is wrong",
 			transportFault{wrongRate: true},
 			[]string{hearsBoth, bothHear, during, nothing, after, twice, removeMore, stops, unbroken},
+			false,
 		},
-		{"the last frame goes on after the tone stopped", transportFault{goesOn: true}, []string{stops}},
+		{"the last frame goes on after the tone stopped", transportFault{goesOn: true}, []string{stops}, false},
+		{"every third frame from Play is lost", transportFault{dropsOut: true}, []string{bothHear, during, twice}, true},
 	} {
 		t.Run(w.name, func(t *testing.T) {
 			t.Parallel()
@@ -201,6 +209,15 @@ func TestAWrongTransportFailsTheStatedCases(t *testing.T) {
 						t.Log(err)
 					}
 				})
+			}
+			if w.atLeast {
+				for _, name := range w.fails {
+					if !slices.Contains(failed, name) {
+						t.Errorf("failed cases\n     got %q\nat least %q", failed, w.fails)
+						break
+					}
+				}
+				return
 			}
 			if !slices.Equal(failed, w.fails) {
 				t.Errorf("failed cases\n got %q\nwant %q", failed, w.fails)
