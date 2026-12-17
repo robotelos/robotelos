@@ -29,10 +29,10 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/mcpservers"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretintake"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretstore"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }

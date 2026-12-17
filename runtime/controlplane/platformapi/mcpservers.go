@@ -16,7 +16,7 @@ import (
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/controlplane/core/page"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/mcpservers"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 type mcpServersServer struct {

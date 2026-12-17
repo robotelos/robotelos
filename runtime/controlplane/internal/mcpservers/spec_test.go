@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 func TestNewRequiresItsDependencies(t *testing.T) {

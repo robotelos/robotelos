@@ -16,8 +16,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 

@@ -93,10 +93,12 @@ func TestStepsAndReactImportOnlyWhatTheyMay(t *testing.T) {
 // The MCP connection layer is shared by the strategies and imports neither (O14).
 func TestMCPConnImportsNeitherStrategy(t *testing.T) {
 	banned := []string{
-		dataplanePath + "react", internalPath + "mcptools", dataplanePath + "steps",
+		dataplanePath + "react", dataplanePath + "mcptools", dataplanePath + "steps",
 		dataplanePath + "capabilities", dataplanePath + "capabilities/sandbox", dataplanePath + "planning/taskplanner", dataplanePath + "engine", dataplanePath + "goalagent",
+		// The connections come from the data database (ADR 0049), never from the control plane's MCP server resource.
+		controlplanePath + "internal/mcpservers",
 	}
-	for file, imports := range importsBelow(t, "internal/mcpconn") {
+	for file, imports := range importsBelow(t, "dataplane/mcpconn") {
 		for _, p := range imports {
 			for _, b := range banned {
 				if p == b || strings.HasPrefix(p, b+"/") {
@@ -111,11 +113,11 @@ func TestMCPConnImportsNeitherStrategy(t *testing.T) {
 // the message set, nothing else of this module (ADR 0020). Third-party and standard
 // library imports are not restricted. Matching is exact, so a subpackage is refused.
 func TestMCPToolsImportsOnlyWhatItMay(t *testing.T) {
-	allowed := []string{dataplanePath + "engine", internalPath + "mcpconn", internalPath + "obs", dataplanePath + "steps"}
+	allowed := []string{dataplanePath + "engine", dataplanePath + "mcpconn", internalPath + "obs", dataplanePath + "steps"}
 	allowedInTests := append([]string{
-		controlplanePath + "mcpclient", internalPath + "mcpmock", internalPath + "obs/obstest",
+		internalPath + "mcpclient", internalPath + "mcpmock", internalPath + "obs/obstest",
 	}, allowed...)
-	for file, imports := range importsBelow(t, "internal/mcptools") {
+	for file, imports := range importsBelow(t, "dataplane/mcptools") {
 		list := allowed
 		if strings.HasSuffix(file, "_test.go") {
 			list = allowedInTests
@@ -140,7 +142,7 @@ func TestGoalPathDoesNotImportStepsOrReact(t *testing.T) {
 	for _, dir := range []string{"dataplane/planning/taskplanner", "dataplane/capabilities"} {
 		for file, imports := range importsBelow(t, dir) {
 			for _, p := range imports {
-				for _, banned := range []string{dataplanePath + "steps", dataplanePath + "react", internalPath + "mcptools"} {
+				for _, banned := range []string{dataplanePath + "steps", dataplanePath + "react", dataplanePath + "mcptools"} {
 					if p == banned || strings.HasPrefix(p, banned+"/") {
 						t.Errorf("%s imports %s", file, p)
 					}

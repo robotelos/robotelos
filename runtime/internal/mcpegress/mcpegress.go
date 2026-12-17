@@ -12,7 +12,7 @@
 // check, so a check of the configured URL alone would let a server send the engine elsewhere.
 //
 // This package judges names and origins only. The addresses a name resolves to are judged when the connection is
-// opened, by the policy of runtime/controlplane/mcpclient; the private ranges for that policy are carried here as
+// opened, by the policy of runtime/internal/mcpclient; the private ranges for that policy are carried here as
 // text (Ranges) and only their grammar is checked, so there is one copy of the address check.
 //
 // Nothing consumes the rules yet: the engine reads them at start and refuses a bad setting.
