@@ -222,7 +222,11 @@ func (s *callSide) Timeline(ctx context.Context) (evals.Timeline, error) {
 
 // Close hangs up. It uses its own deadline: the run's context may be over.
 func (s *callSide) Close() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	limit := 10 * time.Second
+	if s.who.Call != nil {
+		limit = 70 * time.Second // two phones hang up and the recording is written; the next call needs the line
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	return s.Hangup(ctx)
 }

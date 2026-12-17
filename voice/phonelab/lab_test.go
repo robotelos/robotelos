@@ -554,3 +554,25 @@ func TestTheAssistantIsBusyWhileItsSpeechIsMade(t *testing.T) {
 		t.Errorf("busy %v, error %v after the speech", a.Busy(), err)
 	}
 }
+
+// TestACallThatNobodyEndsFreesTheLine: the runner died while the call was up.
+func TestACallThatNobodyEndsFreesTheLine(t *testing.T) {
+	w := &world{}
+	lab, _ := testLab(t, w)
+	lab.callLimit = 50 * time.Millisecond
+	s, err := lab.StartShared(t.Context(), sharedRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); lab.find(s.ID) != nil; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the call still has the line")
+		}
+	}
+	inOrder(t, w.steps(), "assistant starts", "assistant stops", "remove assistant", "hang up user", "close room")
+	lab.callLimit = time.Hour
+	if _, err := lab.StartShared(t.Context(), sharedRequest()); err != nil {
+		t.Errorf("the next call: %v", err)
+	}
+	lab.Close(t.Context())
+}

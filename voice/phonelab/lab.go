@@ -84,6 +84,7 @@ type Lab struct {
 
 	gap, settle, quiet, quietLimit, noticeLimit time.Duration
 	commands                                    participation.Timing
+	callLimit                                   time.Duration // after which a call that nobody ended is ended
 
 	mu      sync.Mutex
 	current *sharedCall
@@ -123,7 +124,8 @@ func NewLab(ctx context.Context, cfg Config) *Lab {
 	return &Lab{
 		cfg: cfg, ctx: ctx, gap: 400 * time.Millisecond, settle: 500 * time.Millisecond,
 		quiet: 1500 * time.Millisecond, quietLimit: 30 * time.Second, noticeLimit: 2 * time.Second,
-		commands: participation.Timing{Command: 2 * time.Second, Settle: 100 * time.Millisecond},
+		commands:  participation.Timing{Command: 2 * time.Second, Settle: 100 * time.Millisecond},
+		callLimit: assistantLease,
 	}
 }
 
@@ -222,6 +224,13 @@ func (l *Lab) StartShared(ctx context.Context, r caller.StartRequest) (gateway.S
 	if err != nil {
 		return gateway.StartResponse{}, errors.Join(err, c.finish(err))
 	}
+	// The caller can have died. Its call must not keep the line and the phones for ever.
+	time.AfterFunc(l.callLimit, func() {
+		if l.find(c.id) == c {
+			c.log.Warn("phone lab: nobody ended the call in time")
+			_ = l.Stop(l.ctx, c.id)
+		}
+	})
 	return gateway.StartResponse{ID: c.id, Room: c.bridge, UserToken: c.id}, nil
 }
 

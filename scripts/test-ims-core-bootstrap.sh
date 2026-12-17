@@ -49,8 +49,7 @@ cleanup() {
   trap - EXIT
   if [[ "$started" == true ]]; then
     if [[ "$mode" == speech ]]; then
-      docker logs --tail 60 "${project}-asterisk" >&2 || true
-      docker rm --force "${project}-asterisk" >/dev/null 2>&1 || true
+      stop_speech || true
     fi
     if (( result != 0 )); then
       "${compose[@]}" logs --tail "$lines" "${services[@]}" >&2 || true
@@ -61,6 +60,24 @@ cleanup() {
   exit "$result"
 }
 trap cleanup EXIT
+
+# stop_speech lets the phones hang up and write their files, and keeps these and the logs outside of the containers.
+stop_speech() {
+  local attempt keep="${ROBOTELOS_PHONE_RESULTS:-${TMPDIR:-/tmp}/$project}"
+  "${compose[@]}" exec -T pyhss pkill -TERM -f '^/tmp/robotelos-phone-caller' || true
+  for attempt in {1..90}; do
+    "${compose[@]}" exec -T pyhss pgrep -f '^/tmp/robotelos-phone-caller' >/dev/null || break
+    sleep 1
+  done
+  mkdir -p "$keep"
+  for file in recordings phone-caller.log ims-as.log; do
+    "${compose[@]}" cp "pyhss:/tmp/robotelos-$file" "$keep/$file" >/dev/null 2>&1 || true
+  done
+  docker logs "${project}-asterisk" >"$keep/asterisk.log" 2>&1 || true
+  docker rm --force "${project}-asterisk" >/dev/null 2>&1 || true
+  docker image rm "${project}-asterisk" >/dev/null 2>&1 || true
+  printf 'Recordings and logs of the spoken calls: %s\n' "$keep"
+}
 
 git init --quiet "$source_dir"
 git -C "$source_dir" fetch --quiet --depth=1 "$upstream" "$revision"
@@ -303,17 +320,17 @@ EOF
   done
   docker start "${project}-asterisk" >/dev/null
 
-  cat >"$work/phone.env" <<EOF
-ROBOTELOS_PHONE_FILE=/tmp/robotelos-phones.json
-ROBOTELOS_PHONE_ARI=http://127.0.0.1:8088/ari
-ROBOTELOS_PHONE_ARI_USER=phone-lab
-ROBOTELOS_PHONE_ARI_PASSWORD=${password}
-ROBOTELOS_PHONE_SPEACHES_URL=${ROBOTELOS_PHONE_SPEACHES_URL:-http://host.docker.internal:8000/v1}
-ROBOTELOS_PHONE_ALLOWED_URL=${ROBOTELOS_PHONE_ALLOWED_URL:-ws://host.docker.internal:8787/v1/ws}
-ROBOTELOS_PHONE_RECORDINGS=/tmp/robotelos-recordings
-ROBOTELOS_PHONE_LISTEN=0.0.0.0:8095
-ROBOTELOS_PHONE_TOKEN=${ROBOTELOS_PHONE_TOKEN:?the token that the scenario runner sends}
-EOF
+  # A shell reads this file, so each value is quoted.
+  printf '%s=%q\n' \
+    ROBOTELOS_PHONE_FILE /tmp/robotelos-phones.json \
+    ROBOTELOS_PHONE_ARI http://127.0.0.1:8088/ari \
+    ROBOTELOS_PHONE_ARI_USER phone-lab \
+    ROBOTELOS_PHONE_ARI_PASSWORD "$password" \
+    ROBOTELOS_PHONE_SPEACHES_URL "${ROBOTELOS_PHONE_SPEACHES_URL:-http://host.docker.internal:8000/v1}" \
+    ROBOTELOS_PHONE_ALLOWED_URL "${ROBOTELOS_PHONE_ALLOWED_URL:-ws://host.docker.internal:8787/v1/ws}" \
+    ROBOTELOS_PHONE_RECORDINGS /tmp/robotelos-recordings \
+    ROBOTELOS_PHONE_LISTEN 0.0.0.0:8095 \
+    ROBOTELOS_PHONE_TOKEN "${ROBOTELOS_PHONE_TOKEN:?the token that the scenario runner sends}" >"$work/phone.env"
   "${compose[@]}" cp "${ROBOTELOS_PHONE_CALLER_BINARY:?build voice/cmd/phone-caller first}" pyhss:/tmp/robotelos-phone-caller
   "${compose[@]}" cp "$work/phone.env" pyhss:/tmp/robotelos-phone.env
   "${compose[@]}" exec -T -d pyhss sh -c 'set -a; . /tmp/robotelos-ims-as.env; exec /tmp/robotelos-ims-as >/tmp/robotelos-ims-as.log 2>&1'
