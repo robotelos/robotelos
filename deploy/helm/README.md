@@ -289,6 +289,39 @@ startup and liveness probes); `GET /readyz` fails when a database does not answe
 probe). Neither asks the model, so a Ready engine does not show that the model server answers. The engine exports no
 telemetry in this installation; it is profiled with `profiling.enabled`.
 
+#### The engine's MCP egress
+
+`engine.mcp.enabled` (off by default, development only) gives the engine its list of MCP servers and restricts the
+egress of its pod (robotelos/robotelos#470). No MCP client of the engine uses the list yet: the engine reads it at start
+and refuses a bad entry, and a later step makes every request of the client pass it. Nothing listed means no MCP server
+is called, not even a public one.
+
+- `engine.mcp.targets` (required): origins such as `https://mcp.example.com` or `https://mcp.example.com:8443`, without
+  a path (`ROBOTELOS_ENGINE_MCP_TARGETS`). `engine.mcp.allowHTTP` admits `http://` targets, `engine.mcp.allowRanges` the
+  private addresses and CIDR ranges a connection may reach (`ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP`,
+  `ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW`).
+- `engine.mcp.networkPolicy.databaseEgress`, `modelEgress` and `serverEgress` (each required) are NetworkPolicy egress
+  rules (`to` and `ports`) for the conversation database (the engine and its init container), the model server and the
+  MCP servers; `extraEgress` takes anything else and is required with `profiling.enabled` (Pyroscope). `dnsEgress` is the
+  cluster DNS, by default UDP and TCP 53 to `kube-system`; with NodeLocal DNSCache, which answers on a link-local address of
+  the node, replace it.
+- The chart renders the NetworkPolicy `robotelos-engine-egress`: the engine's pod sends to DNS and these rules alone. It
+  accepts only known forms and refuses the rest: every rule needs `to` and `ports`, every port entry a `port` and no
+  `endPort`. A `to` entry is an `ipBlock` alone, or a `namespaceSelector` and/or `podSelector` of which each one present
+  restricts by itself: non-empty `matchLabels`, or a `matchExpressions` entry with operator `In` and values (`{}`, null,
+  `Exists`, `DoesNotExist` and `NotIn` alone are refused, also beside a restrictive selector). An `ipBlock` cidr is a
+  plain IPv4 range of /8 to /32 without leading zeros, or an IPv6 range of /16 to /128 that is global unicast (`2xxx`,
+  `3xxx`; not 6to4 `2002::/16` or Teredo `2001:0::/32`) or unique local (`fcxx`, `fdxx`), with four hex digits in the
+  first group and no embedded IPv4 address. Mapped, NAT64 (`64:ff9b::`), link-local and unspecified ranges are refused,
+  since they reach other addresses than they show. A NAT64 prefix that the operator's own network chose inside these
+  ranges cannot be detected by the chart; the rules must not contain one.
+
+The chart refuses `engine.mcp.enabled` unless `gateway.environment` is `dev`, and with `gateway.externalConfig` (the chart
+cannot tell the environment then) or `engine.envFrom`: settings given through `engine.envFrom` come with no NetworkPolicy
+from the chart. The engine itself has no environment setting, so development only rests on the chart. A NetworkPolicy
+filters addresses, not names; the names are checked by the engine once its MCP client uses the list. It takes effect only
+where the cluster's network plugin enforces NetworkPolicy; that is not verified on kind.
+
 ## Releases and canary rollouts
 
 A fleet agent that activates releases in a directory cannot serve a candidate, so a canary there is `Degraded`. With

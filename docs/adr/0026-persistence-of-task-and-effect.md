@@ -47,7 +47,7 @@ The Operation key of a capability step is `c/<first 8 characters of the step ide
    - c. *Evidence reference.* `ProviderOutcome.EvidenceReference` is required for an `APPLIED` outcome and is then dropped: nothing stores it. An effect cannot be traced to its receipt from the ledger alone.
    - d. *History of an effect.* The ledger holds the latest state and the attempt count of an Operation, one row updated in place. It does not hold each transition.
 
-6. **Revisit this decision when one of these becomes true**, and then add the narrowest table that answers it, written in the engine's fenced transaction or built from the ledger, never as an independent authority:
+6. **Revisit this decision when one of these becomes true**, and then add the narrowest table that answers it, written in the engine's fenced transaction or built from the ledger, never as an independent authority (one exception: the [amendment of 2026-12-16](#amendment-2026-12-16)):
    - a requirement needs tasks or effects listed or filtered **across conversations** of an account (for example every `UNKNOWN` effect of the last 30 days) and the query over the ledger misses a measured latency target at the target volume;
    - a Task gains a lifecycle that one run does not cover: a delegated child task that outlives its parent's run, a task that several runs work on, or task-scoped facts (`robotelos_facts` already allows the scope kind `task`, unused);
    - an Effect gains a lifecycle that one Operation does not cover: compensation, reconciliation by a later run, or an external resource that several Operations create and change and that needs its own identity (PRD 5.3: "external resources have their own identities");
@@ -109,3 +109,9 @@ T4 is additive and may be built now. Migration order if the owner later opens T1
 2. Whether the purge of engine rows (T1) keeps a skeleton for a metadata retention class (ADR 0004 decision 2) is undecided there and therefore here.
 3. The account-wide effect list (first revisit condition) has no requirement and no latency target; both are needed before a projection table is designed.
 4. T1 deletes engine rows of an expired conversation. The owner's instruction of 2026-11-22 says "Do not delete data or add destructive cleanup/migration behavior". T1 is retention under ADR 0004 and not a migration that drops data, but it needs the owner's explicit agreement before it is built. **Ruled on 2026-11-25 (B3): not now.** T1 stays an owner gate; the rule is stated once in `db/AGENTS.md`; ADR 0004 stays Proposed.
+
+## Amendment (2026-12-16)
+
+The tables `robotelos_participation_calls` and `robotelos_participations` (robotelos/robotelos#533, migration `db/migrations/20261216200418_participation_store.sql`) are an exception from decision 6. An assistant in a running phone call has no engine run, so its records can neither be written in the engine's transaction nor be built from the ledger.
+
+They are the authority for who owns the assistant's part in a call and for what was asked of the media server for it, and for nothing else. They never record an effect of a goal: that stays in the Operation ledger. Nothing uses them yet. The rules are in [design-durable-participation.md](../architecture/design-durable-participation.md).

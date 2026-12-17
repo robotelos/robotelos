@@ -15,6 +15,34 @@
 //   - people who hear themselves at up to about 20 % of the level
 //   - a delay: the assistant 450 ms late passes everything
 //
+// What they do not find when the assistant is on a voice transport (StartTransport):
+//
+//   - a backend that repeats packets to the assistant, when the transport drops duplicates
+//   - a delay in the queue of the transport. Frames that wait there at the first moment of a window hide as many lost
+//     ones: up to 12 for a queue of 240 ms
+//   - a Play that blocks for a short time, such as 25 ms each time. The endpoint calls Play in the loop that sends its
+//     tone, so fewer frames count as sent, and the loss does not show
+//   - neighbouring frames in swapped order, in either direction
+//   - every fourth frame from Play lost, in most cases: about 10 to 14 of 50 frames are missing then, and the bound is
+//     10. Only same-id-attached-twice-makes-one-resource found it in every run so far. both-hear-assistant
+//     and people-hear-each-other-during found it in some runs, and the other cases in none
+//   - how the transport filters the audio from 24 kHz: the three samples that it makes one of are equal
+//   - the second sample of each pair of 16 kHz audio: only the first is read
+//
+// The participation cases (RunParticipation) ask more: the assistant is in the call only with the consent of both people
+// and after its attach, and a consent that is taken back ends its audio in both directions before anything is removed.
+// The audio goes through the real package participation. What these cases do not find:
+//
+//   - who gave a consent, and whether an announcement was played: both are only told to the session
+//   - an assistant that goes on for up to 0.5 s of audio after a consent was taken back, at the people. At the assistant no
+//     frame may come
+//   - a short repetition of the people's audio between two windows, up to 25 frames over the whole case
+//   - a guard that opens again more than about 4 s after the revocation, and a removed assistant that comes back after about
+//     3.5 s
+//   - a consent that is taken back between the request and the attach
+//   - a resource that stays after an unclear answer, the same request twice, and a new consent after a revocation
+//   - what a store keeps after a crash: the record of the session is in memory
+//
 // What can fail a right backend: a stall of the machine of more than about 0.5 s in a window in which everybody goes on
 // sending. At its start the frames look like audio that arrived twice, at its end like lost audio.
 package mediatest
@@ -61,6 +89,11 @@ type Backend struct {
 	Call func(t *testing.T) Call
 }
 
+// identity names what runs the cases, for the log.
+func identity(name, version, digest string) string {
+	return fmt.Sprintf("backend %s, version %s, digest %s", name, cmp.Or(version, "unknown"), cmp.Or(digest, "unknown"))
+}
+
 // report says what ran, and which capabilities nobody has shown.
 func (b Backend) report() []string {
 	capability := func(name string, declared bool) string {
@@ -70,7 +103,7 @@ func (b Backend) report() []string {
 		return name + ": not declared"
 	}
 	return []string{
-		fmt.Sprintf("backend %s, version %s, digest %s", b.Name, cmp.Or(b.Version, "unknown"), cmp.Or(b.Digest, "unknown")),
+		identity(b.Name, b.Version, b.Digest),
 		capability("separate streams", b.SeparateStreams),
 		capability("selective injection", b.SelectiveInjection),
 	}

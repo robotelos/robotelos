@@ -66,12 +66,12 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 		Other: participation.Subject{Tenant: "lab-guests", Principal: "par_other"},
 		Agent: "mock", Audience: "shared-lab",
 	}
-	controller, err := participation.New(lab.ctx, scope, time.Minute, 4)
+	controller, err := participation.New(lab.ctx, scope, labRecord(t), "lab", time.Minute, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assistant := "gateway-" + lab.suffix
-	request := participation.Request{ID: assistant, Scope: scope}
+	request := participation.Request{ID: assistant, Scope: scope, Grant: "grant"}
 	if _, _, err := controller.Reserve(scope.Owner, request); !errors.Is(err, participation.ErrDenied) {
 		t.Fatalf("unconsented activation was admitted: %v", err)
 	}
@@ -242,7 +242,7 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 		prefix = "create-rollback-"
 	}
 	id := prefix + lab.suffix
-	activation, fresh, err := controller.Reserve(scope.Owner, participation.Request{ID: id, Scope: scope, ConsentRevision: revision})
+	activation, fresh, err := controller.Reserve(scope.Owner, participation.Request{ID: id, Scope: scope, Grant: "grant", ConsentRevision: revision})
 	if err != nil || !fresh {
 		t.Fatalf("reserve rollback fixture: fresh=%t err=%v", fresh, err)
 	}

@@ -49,6 +49,10 @@ jobs:
         run: mkdir -p "${GITHUB_WORKSPACE}/fault-artifacts" && go test -tags=integration -race -count="${COUNT}" -timeout 40m -artifacts -outputdir="${GITHUB_WORKSPACE}/fault-artifacts" -run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/scenarios
         env:
           COUNT: ${{ inputs.count || (github.event_name == 'pull_request' && '2') || '20' }}
+      - name: Races for the ownership of a call
+        run: mkdir -p "${GITHUB_WORKSPACE}/fault-artifacts" && go test -tags=integration -race -count="${COUNT}" -timeout 30m -artifacts -outputdir="${GITHUB_WORKSPACE}/fault-artifacts" ./runtime/dataplane/participationstore
+        env:
+          COUNT: ${{ inputs.count || (github.event_name == 'pull_request' && '2') || '20' }}
       # Evidence of failed tests: seed, journal and turns (see evidence_integration_test.go).
       - name: Keep evidence of failures
         if: failure()

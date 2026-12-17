@@ -164,7 +164,7 @@ func wantTimeout(t *testing.T, c socket) {
 }
 
 // setDeadline sets the read deadline that long from now.
-func setDeadline(t *testing.T, c socket, wait time.Duration) {
+func setDeadline(t *testing.T, c packetConn, wait time.Duration) {
 	t.Helper()
 	if err := c.SetReadDeadline(time.Now().Add(wait)); err != nil {
 		t.Fatal(err)

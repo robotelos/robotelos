@@ -117,6 +117,7 @@ components:
       - runtime/internal/fleetsecrets
       - runtime/internal/fleetsecrets/keyprovidertest
       - runtime/internal/intakegrant
+      - runtime/internal/mcpegress
       - runtime/internal/selector
       - runtime/internal/migrate
       - runtime/internal/obs

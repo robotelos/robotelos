@@ -98,6 +98,9 @@ type mixer struct {
 	stop     context.CancelFunc
 	running  sync.WaitGroup
 	people   [2]*Endpoint
+	// join puts an assistant on a voice transport, nil for a raw probe. It gets the socket of the assistant and the
+	// address of the mixer.
+	join func(ctx context.Context, conn socket, peer netip.AddrPort) (AudioTransport, error)
 
 	mu        sync.Mutex
 	conns     []socket
@@ -148,18 +151,34 @@ func (m *mixer) listen() (socket, netip.AddrPort, error) {
 	return conn, address, nil
 }
 
-// addLeg opens the mixer's side and the endpoint's side of one leg. The endpoint receives that many streams.
+// addLeg opens one leg and starts the endpoint on it. The endpoint receives that many streams.
 func (m *mixer) addLeg(ctx context.Context, index, tone, streams int) (*Endpoint, error) {
-	conn, peer, err := m.listen()
+	receive, peer, err := m.openLeg(index, streams)
 	if err != nil {
 		return nil, err
 	}
+	if index == legX && m.join != nil {
+		transport, err := m.join(ctx, receive[0].(socket), peer)
+		if err != nil {
+			return nil, err
+		}
+		return StartTransport(ctx, transport, tone), nil
+	}
+	return Start(ctx, receive[0], peer, tone, uint32(index+1), receive...), nil
+}
+
+// openLeg opens the mixer's side and the endpoint's side of one leg. The endpoint sends to peer.
+func (m *mixer) openLeg(index, streams int) (receive []packetConn, peer netip.AddrPort, err error) {
+	conn, peer, err := m.listen()
+	if err != nil {
+		return nil, peer, err
+	}
 	l := &leg{conn: conn}
-	receive := make([]packetConn, streams)
+	receive = make([]packetConn, streams)
 	for i := range receive {
 		var address netip.AddrPort
 		if receive[i], address, err = m.listen(); err != nil {
-			return nil, err
+			return nil, peer, err
 		}
 		l.to = append(l.to, address)
 	}
@@ -167,7 +186,7 @@ func (m *mixer) addLeg(ctx context.Context, index, tone, streams int) (*Endpoint
 	m.legs[index] = l
 	m.mu.Unlock()
 	m.running.Go(func() { m.read(l) })
-	return Start(ctx, receive[0], peer, tone, uint32(index+1), receive...), nil
+	return receive, peer, nil
 }
 
 func (m *mixer) read(l *leg) {

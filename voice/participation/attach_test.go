@@ -7,11 +7,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestAttachMediaAcceptsOneReadyResource(t *testing.T) {
-	a := announcedActivation(t)
+	a := allocatedActivation(t)
 	provider := &fakeBridgeAttachment{attach: func(context.Context, string, string) error {
 		return nil
 	}}
@@ -24,7 +25,12 @@ func TestAttachMediaAcceptsOneReadyResource(t *testing.T) {
 }
 
 func TestAttachMediaCompensatesProviderFailure(t *testing.T) {
-	a := announcedActivation(t)
+	synctest.Test(t, testAttachMediaCompensatesProviderFailure)
+}
+
+func testAttachMediaCompensatesProviderFailure(t *testing.T) {
+	t.Helper()
+	a := allocatedActivation(t)
 	refused := errors.New("provider refused attachment")
 	provider := &fakeBridgeAttachment{}
 	provider.attach = func(context.Context, string, string) error {
@@ -42,14 +48,14 @@ func TestAttachMediaCompensatesProviderFailure(t *testing.T) {
 	}
 }
 
-func announcedActivation(t *testing.T) *Activation {
+func allocatedActivation(t *testing.T) *Activation {
 	t.Helper()
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 1)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "assistant", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "assistant", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, fresh, err := s.Reserve(scope.Owner, req)
 	if err != nil || !fresh {
 		t.Fatalf("reserve: fresh=%t err=%v", fresh, err)
@@ -57,5 +63,14 @@ func announcedActivation(t *testing.T) *Activation {
 	if err := a.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
+	allocated(t, a)
 	return a
+}
+
+// allocated creates the resource, because an attach begins only for one that was seen.
+func allocated(t *testing.T, a *Activation) {
+	t.Helper()
+	if err := a.AllocateResource(t.Context(), &allocationInventory{}, func(context.Context, string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -1,6 +1,6 @@
 # Party access: concepts, flows, enforcement, threats and slices
 
-> Status: PROPOSED | 2026-11-30 | The agreed direction is [ADR 0036](../../adr/0036-party-access-to-agents.md). Everything here that goes beyond its "Agreed decisions" is a proposal and is not agreed. Nothing is built, run or measured. Do not implement from this document.
+> Status: PROPOSED | 2026-11-30 | The agreed direction is [ADR 0036](../../adr/0036-customer-access-to-agents.md). Everything here that goes beyond its "Agreed decisions" is a proposal and is not agreed. Nothing is built, run or measured. Do not implement from this document.
 
 "d3" means agreed decision 3 of ADR 0036. Parties are **not modelled** in [model.fga](model.fga) or [model.fga.yaml](model.fga.yaml).
 
@@ -39,7 +39,7 @@
 - Party-filtered: the tenant vouches that the tool filters. Robotelos cannot verify it and must say so where the class is set.
 - For now, EVERY write or send action needs the party's confirmation (d5). Open option, mentioned by the owner and not rejected, **not agreed**: the tenant may later mark individual actions harmless.
 - No writes at identifier level (d7). **Inferred, to be confirmed by the owner:** none for unknown or withheld numbers either (from "shared only" and their lower trust).
-- **PROPOSED, not agreed:** confirmation comes from an authenticated party session and is bound to the exact effect ([PRD](../../PRD.md) approvals: actor, effect fingerprint, policy, expiry, one-time consumption), never from model or conversation text. How to reach that session on messenger or voice is open ([ADR 0036 open item 6](../../adr/0036-party-access-to-agents.md#open-items), voice confirmation). Writes of background `goal_task` work wait for it.
+- **PROPOSED, not agreed:** confirmation comes from an authenticated party session and is bound to the exact effect ([PRD](../../PRD.md) approvals: actor, effect fingerprint, policy, expiry, one-time consumption), never from model or conversation text. How to reach that session on messenger or voice is open ([ADR 0036 open item 6](../../adr/0036-customer-access-to-agents.md#open-items), voice confirmation). Writes of background `goal_task` work wait for it.
 
 ## 3. Flows (proposed)
 
@@ -70,7 +70,7 @@ Consequence: a first-time caller cannot upgrade mid-call. Residual risk, which t
 
 Proposed, not agreed: the link is single use, short-lived and bound to account, conversation and channel identifier; the code is bound to its conversation; the platform checks the entered code, never model or conversation text.
 
-Some callers cannot step up at all, and delivery on some messengers is unverified ([ADR 0036 open items 13 and 14](../../adr/0036-party-access-to-agents.md#open-items)).
+Some callers cannot step up at all, and delivery on some messengers is unverified ([ADR 0036 open items 13 and 14](../../adr/0036-customer-access-to-agents.md#open-items)).
 
 ### 3.4 Linking identities
 
@@ -78,7 +78,7 @@ Only with proof by the party, or by the tenant backend API with audit. Matching 
 
 The first linking of a number by the party starts in the party's app and needs proof of control of the identifier (d8). Proposed, not agreed: that proof is a code sent to the identifier.
 
-Open ([ADR 0036 open item 12](../../adr/0036-party-access-to-agents.md#open-items)): another non-provisional party already holds the identifier. **PROPOSED rule:** the proof is refused, nothing moves silently, and only the tenant backend API can move it (audited). From a provisional party it moves after proof; earlier history is not carried over (d8).
+Open ([ADR 0036 open item 12](../../adr/0036-customer-access-to-agents.md#open-items)): another non-provisional party already holds the identifier. **PROPOSED rule:** the proof is refused, nothing moves silently, and only the tenant backend API can move it (audited). From a provisional party it moves after proof; earlier history is not carried over (d8).
 
 ### 3.5 Connecting a service and calling it
 
@@ -221,4 +221,4 @@ From an earlier read-only reading. **Not run, and not re-read for this document.
 
 ## 9. Open items
 
-The list in [ADR 0036](../../adr/0036-party-access-to-agents.md#open-items), and from this document: how a confirmation reaches an authenticated party session on messenger and voice; whether the tenant may mark individual actions harmless (not agreed); an identifier already held by another party (section 3.4); callers who cannot receive a link or code, and messenger restrictions on business-initiated messages (unverified); default values for limits and retention periods; format and verification of the signed party id; how the audience reaches the data plane; who enforces voice minutes; which component attaches a party's access token to a call.
+The list in [ADR 0036](../../adr/0036-customer-access-to-agents.md#open-items), and from this document: how a confirmation reaches an authenticated party session on messenger and voice; whether the tenant may mark individual actions harmless (not agreed); an identifier already held by another party (section 3.4); callers who cannot receive a link or code, and messenger restrictions on business-initiated messages (unverified); default values for limits and retention periods; format and verification of the signed party id; how the audience reaches the data plane; who enforces voice minutes; which component attaches a party's access token to a call.

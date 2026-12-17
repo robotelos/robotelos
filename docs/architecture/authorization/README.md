@@ -7,7 +7,7 @@ Decision record: [ADR 0035](../../adr/0035-fine-grained-authorization.md). Relat
 decisions (`docs/architecture/security.md` stays reserved for that).
 
 Access by **parties** (persons and organizations that are not account members): direction in
-[ADR 0036](../../adr/0036-party-access-to-agents.md), design in [party-access.md](party-access.md).
+[ADR 0036](../../adr/0036-customer-access-to-agents.md), design in [party-access.md](party-access.md).
 
 Code paths below are repository-relative. "Unverified" means not read or not run for this document.
 
@@ -111,7 +111,7 @@ The API identity is `apiidentity.Principal` (`runtime/internal/domain/apiidentit
 membership: [ADR 0023](../../adr/0023-agent-visibility-addressing-and-tenant-isolation.md) decision 5 (Accepted: a team agent "is
 reachable by the members of the account that the rollout's selector admits"), and PRD section 6, row level security design, step 3
 ("Resolve the tenant from verified authentication and membership at ingress"). The direction for parties is decided in
-[ADR 0036](../../adr/0036-party-access-to-agents.md); the amendments to these texts are not made.
+[ADR 0036](../../adr/0036-customer-access-to-agents.md); the amendments to these texts are not made.
 
 **PROPOSED amendment to ADR 0023 (not made, not agreed).** Decisions 5 and 6 admit a caller by visibility, subject rule and membership,
 not by permission. A separate invoke right adds a permission to addressing. If it is a role permission, the data plane needs role data,
@@ -180,7 +180,7 @@ another agent than the acting one is refused (tested). A user who holds
 [writer invariants in MODEL.md](MODEL.md#invariants-for-whoever-writes-tuples).
 
 **OpenFGA triggers and parties.** Not introducing OpenFGA is decided "for now" (2026-11-30). The triggers are in ADR 0035
-decision 8 (proposed, not agreed). [ADR 0036](../../adr/0036-party-access-to-agents.md) gives agents
+decision 8 (proposed, not agreed). [ADR 0036](../../adr/0036-customer-access-to-agents.md) gives agents
 audiences of parties without a stored row per party and agent, and records that sharing or per-resource roles re-open
 "no OpenFGA".
 
@@ -209,7 +209,7 @@ Robotelos records the whole chain for audit and decides on subject, current acto
 
 | Resource | Actions (examples) | Decided by |
 |---|---|---|
-| Agent | invoke (`agents.invoke`, proposed name) | Members: invoke right and scope; holders are open. Parties: audience ([ADR 0036](../../adr/0036-party-access-to-agents.md)) |
+| Agent | invoke (`agents.invoke`, proposed name) | Members: invoke right and scope; holders are open. Parties: audience ([ADR 0036](../../adr/0036-customer-access-to-agents.md)) |
 | Account resources (agents, models, prompts, skills, MCP servers, environments, rollouts) | read, manage, publish, deploy, review | Role table, ownership, RLS |
 | Capability (`goal_task`) | use | Release list, account execution policy, user permission, grant |
 | MCP tool (`react`) | call | Release `tools[]`, account answer for `mcp`, user permission, grant |
@@ -493,7 +493,7 @@ Standards for a later policy decision interface: [AuthZEN Authorization API 1.0]
 
 Party access (questions about people who are not members, first called end users). The requirement: a tenant (owners,
 maintainers, developers) defines and deploys agents which are then used by parties. The answers are the direction of
-[ADR 0036](../../adr/0036-party-access-to-agents.md) (2026-11-30); "d" is its agreed decision. None is built.
+[ADR 0036](../../adr/0036-customer-access-to-agents.md) (2026-11-30); "d" is its agreed decision. None is built.
 
 16. Who is a party (a principal that is not a member of the account)? **Answered:** d1, d11.
 17. Where does a party's identity come from (for example the tenant's own identity provider)? **Answered:** d2, d7, d8;

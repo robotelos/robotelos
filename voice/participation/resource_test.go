@@ -10,24 +10,25 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestResourceIDIsGeneratedByTheServerAndStableOnRetry(t *testing.T) {
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 4)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "activation", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "activation", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, fresh, err := s.Reserve(scope.Owner, req)
 	if err != nil || !fresh {
 		t.Fatalf("reserve: fresh=%t err=%v", fresh, err)
 	}
 	id := a.ResourceID()
-	raw, found := strings.CutPrefix(id, "rbt-")
+	raw, found := strings.CutPrefix(id, "rbt-lab-")
 	if decoded, err := hex.DecodeString(raw); !found || err != nil || len(decoded) != 16 {
-		t.Fatalf("resource ID %q is not rbt- and 16 random bytes in hex", id)
+		t.Fatalf("resource ID %q is not rbt-, the installation, - and 16 random bytes in hex", id)
 	}
 	if id == req.ID {
 		t.Fatal("resource ID repeats the caller's activation ID")
@@ -37,7 +38,9 @@ func TestResourceIDIsGeneratedByTheServerAndStableOnRetry(t *testing.T) {
 		t.Fatalf("exact retry: fresh=%t resource=%q err=%v", fresh, replay.ResourceID(), err)
 	}
 
-	a.confirmRemoved()
+	if err := a.Remove(t.Context(), &allocationInventory{}); err != nil {
+		t.Fatal(err)
+	}
 	next := req
 	next.ID = "next"
 	b, fresh, err := s.Reserve(scope.Owner, next)
@@ -54,6 +57,11 @@ func TestResourceIDIsGeneratedByTheServerAndStableOnRetry(t *testing.T) {
 type channelInventory struct {
 	channels map[string]bool
 	touched  []string
+}
+
+func (c *channelInventory) create(_ context.Context, id string) error {
+	c.channels[id] = true
+	return nil
 }
 
 func (c *channelInventory) Remove(_ context.Context, id string) error {
@@ -73,12 +81,17 @@ func (c *channelInventory) Attach(_ context.Context, _, id string) error {
 }
 
 func TestRemoveNeverTouchesAForeignChannelNamedLikeTheActivation(t *testing.T) {
+	synctest.Test(t, testRemoveNeverTouchesAForeignChannelNamedLikeTheActivation)
+}
+
+func testRemoveNeverTouchesAForeignChannelNamedLikeTheActivation(t *testing.T) {
+	t.Helper()
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 2)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "chosen-by-caller", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "chosen-by-caller", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, _, err := s.Reserve(scope.Owner, req)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +99,10 @@ func TestRemoveNeverTouchesAForeignChannelNamedLikeTheActivation(t *testing.T) {
 	if err := a.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
-	provider := &channelInventory{channels: map[string]bool{req.ID: true, a.ResourceID(): true}}
+	provider := &channelInventory{channels: map[string]bool{req.ID: true}}
+	if err := a.AllocateResource(t.Context(), provider, provider.create); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.AttachMedia(t.Context(), "human", provider); err == nil {
 		t.Fatal("refused attachment opened media")
 	}
