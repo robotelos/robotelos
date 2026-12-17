@@ -169,6 +169,8 @@ type Channel interface {
 type Cast struct {
 	Voice    string // a provider voice id; empty: the default
 	Language string // the language the persona speaks, when it differs from the call's
+	// Call is the call with a second person that the conversation is part of; nil: the person is alone with the assistant.
+	Call *evals.SharedCall
 }
 
 // Hangupper is implemented by a UserSide that can end the call. Rejoiner is implemented by one that
@@ -180,6 +182,12 @@ type Hangupper interface {
 // Rejoiner is a UserSide that can call again.
 type Rejoiner interface {
 	Rejoin(ctx context.Context) error
+}
+
+// Dismisser is a UserSide that can send the assistant away from a call of two people. Dismiss returns when the assistant is out and
+// the lines after it (SharedCall.After) have been said; the call itself ends with Close.
+type Dismisser interface {
+	Dismiss(ctx context.Context) error
 }
 
 // Timeliner is a UserSide that can say what was heard on its call, after the conversation.
@@ -264,6 +272,8 @@ type RunResult struct {
 	// applied_at order when every entry has an applied_at; otherwise in the provider's order, which is not the order of creation.
 	// Report-only: no verdict or baseline reads it.
 	Effects []ReportedEffect `json:"effects,omitempty"`
+	// CallNotRun says that the spec has a call block and the run went over text: nobody called, and only the conversation was run.
+	CallNotRun bool `json:"call_not_run,omitempty"`
 	// Record is the evidence the grading of this run read (see Record). It is not part of the result.
 	Record *Record `json:"-"`
 	// Complete says that the run's verdict-affecting work ended before any cancel: what a cancel cut after that is judge work only. It is
@@ -440,17 +450,22 @@ const (
 	// conversation get userReadLimit of their own. AttemptBudget counts both.
 	userGrace     = 5 * time.Second
 	userReadLimit = 10 * time.Second
+	// dismissLimit is how long the assistant of a shared call may take to leave, with the lines that are said after it.
+	dismissLimit  = 120 * time.Second
 	wallClockStep = "the attempt's wall-clock deadline %s has passed (the runner was suspended or too slow): it stops and touches the target no more"
 )
 
 // AttemptBudget is the longest one run of the spec can take: the spec's own limit, the wait for the provider's record to settle (only a spec
 // with expected effects), the taking away of fixtures (only a spec with fixtures) and a margin; a spec with a user block also gets the grace
-// of its last turn and the time of the reads after it. A spec whose judge criterion a model is asked about also gets the judge's timeout and,
+// of its last turn and the time of the reads after it, and a spec with a call block the dismissal and the same reads. A spec whose judge criterion a model is asked about also gets the judge's timeout and,
 // without expected effects, the reads of the effects for the judge. A job directory stores the end of it as the attempt's deadline.
 func AttemptBudget(s evals.Spec, o Options) time.Duration {
 	d := time.Duration(s.Stop.MaxSeconds)*time.Second + budgetMargin
 	if s.User != nil {
 		d += userGrace + userReadLimit
+	}
+	if s.Call != nil {
+		d += dismissLimit + userReadLimit
 	}
 	if len(s.ExpectedEffects) > 0 {
 		d += settleLimit
@@ -660,6 +675,8 @@ func runOnce(parent context.Context, t Target, s evals.Spec, o Options) (res Run
 		res.Persona = ref
 		cast = Cast{Voice: persona.GetTtsVoice(), Language: persona.GetSpokenLanguage()}
 	}
+	cast.Call = s.Call
+	res.CallNotRun = s.Call != nil && o.Channel == nil
 	if reason := preflight(t, s, o); reason != "" {
 		res.Error, res.Verdict = reason, evals.VerdictUnrunnable
 		res.endWork(parent)
@@ -805,6 +822,7 @@ func runOnce(parent context.Context, t Target, s evals.Spec, o Options) (res Run
 
 	var side UserSide
 	var voice *VoiceResult
+	var dismisser Dismisser // set for a spec with a call block
 	if o.Channel != nil {
 		var err error
 		side, err = o.Channel.Open(ctx, conv.ID(), cast)
@@ -812,6 +830,12 @@ func runOnce(parent context.Context, t Target, s evals.Spec, o Options) (res Run
 			return fail("open the channel: %v", err)
 		}
 		defer func() { _ = side.Close() }()
+		if s.Call != nil {
+			var ok bool
+			if dismisser, ok = side.(Dismisser); !ok {
+				return fail("the spec has a call block, but the channel has no call with a second person from which the assistant can be sent away")
+			}
+		}
 		voice = &VoiceResult{}
 	}
 	choiceWait := o.ChoiceWait
@@ -1038,16 +1062,6 @@ turns:
 		Transcript: tr, Profile: o.Profile, Voice: voice != nil, RequireSpokenReply: o.RequireSpokenReply,
 		Taps: taps, Fired: slices.Sorted(maps.Keys(firedBranches)), Stop: stop,
 	}
-	// The reads after the conversation: with a user block they do not live on what is left of the run.
-	readCtx := ctx
-	if rules != nil {
-		var stopReads context.CancelFunc
-		readCtx, stopReads = context.WithTimeout(context.WithoutCancel(parent), userReadLimit)
-		defer stopReads()
-		var stopBound context.CancelFunc
-		readCtx, stopBound = bounded(readCtx)
-		defer stopBound()
-	}
 	if voice != nil {
 		spokenCount := 0
 		for _, u := range voice.Utterances {
@@ -1096,6 +1110,29 @@ turns:
 
 	if err := o.pastDeadline(); err != nil {
 		return fail("%v", err)
+	}
+	if dismisser != nil {
+		// After the timeline, which is about the assistant on the call. The assistant leaves also when the run was cancelled.
+		dctx, stopDismiss := context.WithTimeout(context.WithoutCancel(parent), dismissLimit)
+		defer stopDismiss()
+		dctx, stopBound := bounded(dctx)
+		defer stopBound()
+		if err := dismisser.Dismiss(dctx); err != nil {
+			return fail("send the assistant away from the call: %v", err)
+		}
+		if err := o.pastDeadline(); err != nil {
+			return fail("%v", err)
+		}
+	}
+	// The reads after the conversation: with a user block or after a dismissal they do not live on what is left of the run.
+	readCtx := ctx
+	if rules != nil || dismisser != nil {
+		var stopReads context.CancelFunc
+		readCtx, stopReads = context.WithTimeout(context.WithoutCancel(parent), userReadLimit)
+		defer stopReads()
+		var stopBound context.CancelFunc
+		readCtx, stopBound = bounded(readCtx)
+		defer stopBound()
 	}
 	if t.InspectURL != "" && hasStateCriteria(s, o.Profile) {
 		stateCtx := parent

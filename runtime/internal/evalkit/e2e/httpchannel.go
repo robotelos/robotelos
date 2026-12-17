@@ -23,11 +23,15 @@ import (
 // the words with speech synthesis and has the voice gateway carry them into the conversation.
 // The runner stays free of media code; it only knows these calls (a noise is a say with noise_ms and talk_over_ms only):
 //
-//	POST   /v1/calls              {conversation_id, robotelos_token, robotelos_url, robotelos_transport, language}  -> {id}
+//	POST   /v1/calls              {conversation_id, robotelos_token, robotelos_url, robotelos_transport, language, call?}  -> {id}
 //	POST   /v1/calls/{id}/say     {text, language, listen_ms, talk_over_ms}                                 -> {speech_ms, first_audio_ms, ...}
 //	POST   /v1/calls/{id}/mark    {after_ms}                                                                -> {at_ms}
 //	GET    /v1/calls/{id}/timeline?settle_ms=N                                                              -> {settled, agent, sounds, markers}
+//	POST   /v1/calls/{id}/dismiss                                                                           -> 204
 //	DELETE /v1/calls/{id}
+//
+// call is sent only for a spec with a call block (sharedCallBody); the caller then answers when the lines before the assistant and
+// the notice have been said.
 type HTTPChannel struct {
 	BaseURL string // the caller service, for example http://127.0.0.1:8091
 	Token   string // its bearer token
@@ -70,15 +74,46 @@ func (s *callSide) language() string {
 	return s.c.Language
 }
 
+// sharedCallBody is the call block as the caller service reads it: the words are text and the voice is voice, as in its other requests.
+type sharedCallBody struct {
+	Other struct {
+		Name  string `json:"name"`
+		Voice string `json:"voice,omitempty"`
+	} `json:"other"`
+	Before []callLineBody `json:"before,omitempty"`
+	Notice string         `json:"notice"`
+	After  []callLineBody `json:"after,omitempty"`
+}
+
+type callLineBody struct {
+	By   string `json:"by"`
+	Text string `json:"text"`
+}
+
+func sharedCallOf(c *evals.SharedCall) sharedCallBody {
+	lines := func(in []evals.CallLine) (out []callLineBody) {
+		for _, l := range in {
+			out = append(out, callLineBody{By: l.By, Text: l.Say})
+		}
+		return out
+	}
+	b := sharedCallBody{Before: lines(c.Before), Notice: c.Notice, After: lines(c.After)}
+	b.Other.Name, b.Other.Voice = c.Other.Name, c.Other.TTSVoice
+	return b
+}
+
 func (s *callSide) start(ctx context.Context) error {
 	var out struct {
 		ID string `json:"id"`
 	}
-	err := s.c.do(ctx, http.MethodPost, "/v1/calls", map[string]string{
+	req := map[string]any{
 		"conversation_id": s.conversationID, "robotelos_token": s.c.RobotelosToken,
 		"robotelos_url": s.c.RobotelosURL, "robotelos_transport": s.c.RobotelosTransport, "language": s.language(), "voice": s.who.Voice,
-	}, &out)
-	if err != nil {
+	}
+	if s.who.Call != nil {
+		req["call"] = sharedCallOf(s.who.Call)
+	}
+	if err := s.c.do(ctx, http.MethodPost, "/v1/calls", req, &out); err != nil {
 		return fmt.Errorf("start a call: %w", err)
 	}
 	if out.ID == "" {
@@ -154,6 +189,14 @@ func (s *callSide) Mark(ctx context.Context, afterMS int) (float64, error) {
 		return 0, errors.New("the caller returned no at_ms")
 	}
 	return *out.AtMS, nil
+}
+
+// Dismiss implements Dismisser.
+func (s *callSide) Dismiss(ctx context.Context) error {
+	if s.id == "" {
+		return errors.New("the person is not on a call")
+	}
+	return s.c.do(ctx, http.MethodPost, "/v1/calls/"+s.id+"/dismiss", nil, nil)
 }
 
 // The caller answers with the timeline once the call has been at rest for timelineSettle, which may take it up to 30 s.

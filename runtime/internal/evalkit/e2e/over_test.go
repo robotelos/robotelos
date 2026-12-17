@@ -38,14 +38,22 @@ type talkingCaller struct {
 	mark       string
 	markStatus int
 	marks      []string
+	// dismissStatus above zero is the answer to a dismissal.
+	dismissStatus int
+	// split sends the first thing said as two messages, as a recognizer does that ends a turn in a pause of the sentence.
+	split bool
+	// started is the body of the last start of a call; requests are the method and the path of every request, in order.
+	started  map[string]any
+	requests []string
 }
 
 func (c *talkingCaller) start(t *testing.T, tg e2e.Target) *e2e.HTTPChannel {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/calls", func(w http.ResponseWriter, r *http.Request) {
-		var b map[string]string
+		var b map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&b)
+		id, _ := b["conversation_id"].(string)
 		cl, err := robotelos.Connect(t.Context(), robotelos.Options{Transport: tg.Transport, URL: tg.URL, Token: tg.Token, ClientName: "fake-call", Reconnect: robotelos.Reconnect{Disabled: true}})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -53,13 +61,13 @@ func (c *talkingCaller) start(t *testing.T, tg e2e.Target) *e2e.HTTPChannel {
 		}
 		t.Cleanup(func() { _ = cl.Close() })
 		// The conversation outlives the request that starts the call.
-		conv, err := cl.Open(context.WithoutCancel(r.Context()), b["conversation_id"])
+		conv, err := cl.Open(context.WithoutCancel(r.Context()), id)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		c.mu.Lock()
-		c.conv = conv
+		c.conv, c.started = conv, b
 		c.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": "call-1"})
@@ -69,7 +77,7 @@ func (c *talkingCaller) start(t *testing.T, tg e2e.Target) *e2e.HTTPChannel {
 		_ = json.NewDecoder(r.Body).Decode(&b)
 		c.mu.Lock()
 		c.said = append(c.said, b)
-		conv := c.conv
+		conv, split := c.conv, c.split && len(c.said) == 1
 		c.mu.Unlock()
 		metrics := map[string]float64{"speech_ms": 900}
 		if _, noise := b["noise_ms"]; noise {
@@ -85,6 +93,13 @@ func (c *talkingCaller) start(t *testing.T, tg e2e.Target) *e2e.HTTPChannel {
 			metrics = c.over
 		}
 		text, _ := b["text"].(string)
+		if first, rest, ok := strings.Cut(text, ","); split && ok {
+			if err := conv.Send(r.Context(), first); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			text = strings.TrimSpace(rest)
+		}
 		if err := conv.Send(r.Context(), text); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -112,8 +127,20 @@ func (c *talkingCaller) start(t *testing.T, tg e2e.Target) *e2e.HTTPChannel {
 		}
 		_, _ = w.Write([]byte(c.timeline))
 	})
+	mux.HandleFunc("POST /v1/calls/{id}/dismiss", func(w http.ResponseWriter, _ *http.Request) {
+		if c.dismissStatus > 0 {
+			http.Error(w, `{"error":"caller: the assistant could not be removed"}`, c.dismissStatus)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("DELETE /v1/calls/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		c.requests = append(c.requests, r.Method+" "+r.URL.Path)
+		c.mu.Unlock()
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	return &e2e.HTTPChannel{BaseURL: srv.URL, Token: "secret", RobotelosToken: "t", ListenFor: 8 * time.Second}
 }
