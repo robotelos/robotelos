@@ -674,3 +674,66 @@ func TestOneProcessCannotHoldACallTwice(t *testing.T) {
 		w.audio(true)
 	})
 }
+
+// TestACallIsKeptWhileNobodyKnowsWhereItsAssistantIs: the database was set back and does not know the live activation. Only this Call
+// still knows that its assistant may be in the call.
+func TestACallIsKeptWhileNobodyKnowsWhereItsAssistantIs(t *testing.T) {
+	for _, restored := range []bool{false, true} {
+		owned(t, func(w *world) {
+			w.active("one")
+			w.store.edit(func() { w.store.rows = nil })
+			if restored {
+				w.store.rotate()
+			}
+			w.refused("release", w.call.Release(w.t.Context()), participation.ErrBusy)
+			w.at(20 * time.Second)
+			w.audio(false)
+			w.refused("release", w.call.Release(w.t.Context()), participation.ErrBusy)
+			w.reserveRefused("two", participation.ErrBusy)
+			if w.store.owner == "" || w.store.count("release") != 0 {
+				w.t.Fatal("the call was given away")
+			}
+			if n := strings.Count(w.logs.String(), "level=ERROR"); n != 1 {
+				w.t.Errorf("%d alarms, want one:\n%s", n, w.logs)
+			}
+		})
+	}
+}
+
+// TestAnEndBesideARenewalIsNoAlarm: the list of the renewal is from a moment at which the end was just written.
+func TestAnEndBesideARenewalIsNoAlarm(t *testing.T) {
+	owned(t, func(w *world) {
+		w.active("one")
+		w.ok("close", w.call.Close(w.t.Context(), "one"))
+		w.store.edit(func() { w.store.find("one").State = participationstore.StateEnded })
+		w.at(3 * time.Second)
+		w.ok("confirm", w.call.ConfirmGone(w.t.Context(), "one", nil))
+		w.at(20 * time.Second)
+		if strings.Contains(w.logs.String(), "level=ERROR") {
+			w.t.Errorf("an alarm:\n%s", w.logs)
+		}
+	})
+}
+
+func TestReserveAfterTheEndStoresNothing(t *testing.T) {
+	virtual(t, func(w *world) {
+		ctx, cancel := context.WithCancel(w.t.Context())
+		w.own(ctx)
+		cancel()
+		w.noGoroutine()
+		w.reserveRefused("one", participation.ErrRefused)
+		w.state("one", "missing")
+	})
+}
+
+// TestTheSessionIsToldBeforeTheDatabase: a database that hangs does not hold the assistant in the call.
+func TestTheSessionIsToldBeforeTheDatabase(t *testing.T) {
+	owned(t, func(w *world) {
+		w.active("one")
+		w.store.edit(func() { w.store.find("one").Wanted = participationstore.Absent })
+		w.store.setBefore(hangs("close"))
+		w.at(2 * time.Second)
+		w.toldTimes(1)
+		w.store.setBefore(nil)
+	})
+}

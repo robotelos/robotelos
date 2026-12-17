@@ -77,6 +77,10 @@ func (c *Call) Reserve(ctx context.Context, e participation.Entry) (participatio
 		return participation.Stored{}, err
 	}
 	c.mu.Lock()
+	if err := c.kept(); err != nil {
+		c.mu.Unlock()
+		return participation.Stored{}, err
+	}
 	c.reserving[e.ID]++
 	c.mu.Unlock()
 	start := time.Now()
@@ -110,12 +114,20 @@ func (c *Call) Reserve(ctx context.Context, e participation.Entry) (participatio
 	return participation.Stored{Fresh: fresh, ResourceID: stored.Resource, State: state}, nil
 }
 
-// goLive makes a fresh activation the live one. It requires mu.
-func (c *Call) goLive(a *activation) error {
+// kept is an error when the loop has ended. It requires mu.
+func (c *Call) kept() error {
 	select {
 	case <-c.done:
 		return fmt.Errorf("%w: nobody keeps the call any more", participation.ErrRefused)
 	default:
+		return nil
+	}
+}
+
+// goLive makes a fresh activation the live one. It requires mu.
+func (c *Call) goLive(a *activation) error {
+	if err := c.kept(); err != nil {
+		return err
 	}
 	if own := c.ownership.Load(); own.Epoch != a.epoch || own.StoreEpoch != a.storeEpoch {
 		return fmt.Errorf("%w: the ownership has changed meanwhile", participation.ErrRefused)

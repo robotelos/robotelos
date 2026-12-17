@@ -12,6 +12,11 @@
 // What this package does not do: no process uses it yet. It finds no call of a process that stopped, does not look who
 // else is in the call before an attach, and gives no operator a way to write an activation off (slice P3). It renews no
 // permission (slice P4).
+//
+// Two ways in which a call stays blocked are seen only by the caller, and P3 has to report them: an open activation of
+// another generation of the call is an ErrBusy of Reserve, and an assistant that the session cannot remove is an error of
+// its removal. After a restore of the database only the Call that brought an assistant in knows of it. When its process
+// ends too, nobody does until the sweep of P3.
 package participation
 
 import (
@@ -107,6 +112,7 @@ type activation struct {
 	storeEpoch string
 	permission time.Time // its end on the local clock
 	silenced   atomic.Bool
+	missing    int // renewals that did not list it; only the loop uses it
 }
 
 // allowed answers for one frame. The first no is for good.
@@ -125,7 +131,8 @@ func expired(end, now time.Time) bool {
 // Own claims the call and keeps it until ctx ends or Release has succeeded. It is a [participationstore.ErrOwned] while
 // another Call has the call, in this process too. After an error nothing runs, and a claim whose answer was lost ends by itself.
 //
-// When ctx ends, the audio closes for good and nothing new is reserved. The record still takes what a removal writes, and
+// When ctx ends, the audio closes for good and nothing new comes in. A request that was running then can leave a row, which
+// the next owner removes. The record still takes what a removal writes, and
 // the lease runs out by itself.
 func Own(ctx context.Context, c Config) (*Call, error) {
 	if c.Store == nil {
@@ -165,7 +172,7 @@ func own(ctx context.Context, config Config, store recordStore) (*Call, error) {
 func (c *Call) Done() <-chan struct{} { return c.done }
 
 // Release gives the call back and returns when no goroutine of it is left. While an activation has not ended, it is a
-// [participation.ErrBusy]. After an error the call is kept as before, and Release can be repeated.
+// [participation.ErrBusy], also when the database has lost the live one: only this Call still knows of its assistant. After an error the call is kept as before, and Release can be repeated.
 func (c *Call) Release(ctx context.Context) error {
 	select {
 	case c.turn <- struct{}{}:
@@ -185,6 +192,15 @@ func (c *Call) Release(ctx context.Context) error {
 func (c *Call) release(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
+	if a := c.live.Load(); a != nil && !c.over.Load() {
+		_, err := c.store.Receipt(ctx, c.config.Key, a.id)
+		if errors.Is(err, participationstore.ErrNotFound) {
+			return fmt.Errorf("%w: the database does not know the activation, and nobody has proven that it is gone", participationstore.ErrBusy)
+		}
+		if err != nil {
+			return err //nolint:wrapcheck // Release names the operation
+		}
+	}
 	if err := c.store.Release(ctx, *c.ownership.Load()); err != nil {
 		return err //nolint:wrapcheck // Release names the operation
 	}
@@ -321,6 +337,10 @@ func (c *Call) tend(ctx context.Context, live *activation, open []participations
 	if live != nil && live == c.live.Load() {
 		live.silenced.Store(true)
 		c.config.Dismissed(live.id)
+		if live.missing++; live.missing == 2 { // once it can have ended just before the list was read
+			c.config.Log.Error("participation: the database has lost an open activation; the call stays blocked while this process keeps it",
+				"call", c.config.Key.Call, "activation", live.id)
+		}
 	}
 }
 
@@ -335,6 +355,7 @@ func (c *Call) tendLive(ctx context.Context, live *activation, a participationst
 	if live.allowed(own, time.Now()) {
 		return
 	}
+	c.config.Dismissed(live.id) // before the database, which can take its time
 	if open {
 		limited, cancel := context.WithDeadline(ctx, own.ValidUntil)
 		defer cancel()
@@ -342,7 +363,6 @@ func (c *Call) tendLive(ctx context.Context, live *activation, a participationst
 			c.config.Log.Warn("participation: an activation was not closed", "activation", a.ID, "error", err)
 		}
 	}
-	c.config.Dismissed(live.id)
 }
 
 // cleanUp removes a leftover beside the loop, one at a time. When that fails, the next renewal finds it again.

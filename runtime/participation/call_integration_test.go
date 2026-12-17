@@ -429,3 +429,21 @@ func TestTheLifeOfAnAssistantInASession(t *testing.T) {
 	p.ok("release", p.Release(t.Context()))
 	started(t, store, key, p.provider) // at once
 }
+
+// A restore of the database to a moment before the request: only this process knows of its assistant, so it keeps the call.
+func TestACallIsNotGivenBackWhenItsActivationIsLost(t *testing.T) {
+	t.Parallel()
+	b := newBase(t)
+	store, key, media := b.open(b.url), newKey(), newProvider()
+	first := started(t, store, key, media)
+	first.active("one")
+	if _, err := b.admin.ExecContext(t.Context(), `DELETE FROM robotelos_participations WHERE account_id = $1`, key.Account); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Release(t.Context()); !errors.Is(err, participation.ErrBusy) {
+		t.Fatalf("release: %v", err)
+	}
+	if _, err := start(t, store, key, media); !errors.Is(err, participationstore.ErrOwned) {
+		t.Fatalf("a second owner: %v", err)
+	}
+}
