@@ -22,6 +22,7 @@ slice 3, did not run in CI either (the `voice gateway` job gave them no LiveKit 
 | Not paused | criterion `agent_not_paused` | From the timeline of the call | Not applicable | Built (2b) |
 | Does not talk over the person | criterion `agent_not_over_person` | Needs the timeline of the call | Not applicable | Not built |
 | Heard marker in the journal | criterion `agent_heard_marker` (task A12, [design-voice-barge-in.md](design-voice-barge-in.md), section 4) | Needs V3b and the marker `played_ms` within a tolerance of the caller-measured agent audio | Not applicable | Not built |
+| Call of two people that the assistant joins | block `call` of the spec (section 11) | The caller plays both people, the notice and the leaving of the assistant | Nothing of it is done; the result has `call_not_run` | Built; run by hand over the local IMS core (section 11), not in CI |
 | Recording of the call | `--record-audio` and `--record-dir` ([design-e2e-audio-recording.md](design-e2e-audio-recording.md), [ADR 0040](../adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md)) | The caller writes `person.wav`, `agent.wav`, `mix.wav` and `timeline.json`; files come back over the caller API | Refused | Not built |
 
 The barge-in specs also run once with `ROBOTELOS_VOICE_BARGE_IN=off` and must fail. That replaces the Go control
@@ -268,3 +269,43 @@ Runs without a break, on Windows with Docker Desktop, fake speech services, unco
 - `stop` is intermittent with `BARGE_IN=on`: it failed in 2 of 11 runs that day (1626 and 732 ms). The cause was not
   investigated.
 - With `quiet_ms` 5000 the noise sounds about 8 s into the reply of 10.2 s.
+
+## 11. The `call` block (2026-12-17, robotelos/robotelos#652)
+
+State: built in the spec format, the runner and a caller service for the IMS lab (`voice/cmd/phone-caller`). The live runs below used a start script for Asterisk and the phones that is not in the repository. It comes with the Compose lab of the IMS core (robotelos/robotelos#541), as an additional Compose file. Until then nobody can repeat the runs from the repository alone. CI does not run them.
+
+```json
+"call": {
+  "other":  {"name": "Bob", "tts_voice": "am_michael"},
+  "before": [{"by": "other", "say": "Shall we bring in the assistant?"}, {"by": "user", "say": "Yes, that is fine with me."}],
+  "notice": "The assistant is joining this call.",
+  "after":  [{"by": "other", "say": "Great, see you at dinner."}]
+}
+```
+
+- Meaning: the persona is the user and is on the phone with `other`. They say `before`, both hear `notice`, and the assistant
+  joins. Then `start` and the branches or the simulated user run as in every spec. After the conversation the assistant is sent
+  away and `after` is said.
+- Rules: `other.name` and `notice` are required; `by` is `user` or `other`; at most 10 lines before and 4 after; no
+  `hangup` or `rejoin` step. `before` and the notice count in `max_seconds`.
+- Caller: `POST /v1/calls` gets `call` (with `voice` and `text` for `tts_voice` and `say`) and answers when the assistant is in.
+  `POST /v1/calls/{id}/dismiss` answers when it is out and `after` has been said. The runner calls it once, after it read
+  the timeline, with a limit of 120 s. A failure is a technical error of the run.
+- A voice channel without a second person gives a technical error before anything is said.
+- Spec: `runtime/internal/evalkit/e2e/testdata/phone/phone-reserve-table-en.json`.
+
+Live runs by hand on 2026-12-17: one Windows machine, the local IMS core and the AS, Whisper small and Kokoro in Speaches on the
+CPU, the agent with `qwen3:8b` on Ollama. 14 runs, 11 passed:
+
+| Runs | Passed | Cause of the failures |
+| --- | --- | --- |
+| 1 | 0 | The recognizer wrote "River Cafe" for "River Café". The spec books "Blue Garden" since then |
+| 3 | 2 | Asterisk refused a new media leg that was not ready yet (422). `asterisk.Client.Attach` repeats the request since then |
+| 5 | 4 | Test suites ran on the same machine. The speech server needed 67 s for a sentence of 6 s, and the session ended at the limit of the client, 60 s |
+| 5 | 5 | |
+
+- In the last five runs the word error rate of the recognizer was 0. The recordings of both phones were recognized again: each
+  phone heard every line of the other person and of the assistant, and after the dismissal only the other person.
+- The time from the end of the person's speech to the first audio of the answer was 7.3 s at the median and 20.4 s at most. Other
+  work ran on the machine, so this is no statement about the product.
+- Open: a session whose recognition ended leaves a silent assistant in the call. Nobody in the call is told.

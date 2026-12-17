@@ -129,6 +129,8 @@ type Spec struct {
 	End string `json:"end,omitempty"`
 	// User makes the conversation after Start the work of a simulated user instead of the branches.
 	User *UserBlock `json:"user,omitempty"`
+	// Call makes the scenario a phone call between two people that the assistant joins.
+	Call *SharedCall `json:"call,omitempty"`
 	// Invariants are declared so that a spec naming one is refused with a reason: none is built.
 	Invariants []map[string]any `json:"invariants,omitempty"`
 }
@@ -732,6 +734,9 @@ func (s Spec) Validate() error {
 		return err
 	}
 	if err := s.validateEnd(); err != nil {
+		return err
+	}
+	if err := s.validateCall(); err != nil {
 		return err
 	}
 	seenDrafts := make(map[string]bool, len(s.ExpectedAgentDrafts))

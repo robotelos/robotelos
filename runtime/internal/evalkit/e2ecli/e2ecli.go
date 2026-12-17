@@ -611,6 +611,9 @@ func printReport(w io.Writer, r e2e.Report) {
 			id += " [" + s.Persona + "]"
 		}
 		_, _ = fmt.Fprintf(w, "%-10s %-28s %d of %d runs passed, %d criteria not checked, %d not applicable\n", label(verdict), id, passed, len(s.Runs), notChecked, notApplicable)
+		if slices.ContainsFunc(s.Runs, func(run e2e.RunResult) bool { return run.CallNotRun }) {
+			_, _ = fmt.Fprintln(w, "        note: the call part of the spec was not run, over text there is only the conversation: use --channel voice")
+		}
 		for _, run := range s.Runs {
 			if run.Error != "" {
 				_, _ = fmt.Fprintf(w, "        error: %s\n", run.Error)
