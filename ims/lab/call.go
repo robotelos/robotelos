@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // The address of our Application Server in the filter rules.
@@ -15,10 +16,13 @@ const (
 	serverHost = "robotelos-ims-as"
 	serverPort = "5090"
 	serverURI  = "sip:" + serverHost + ":" + serverPort
+
+	// wrongHost is another name for our server. Under this name it refuses the calls of the core.
+	wrongHost = "wrong.invalid"
 )
 
 var (
-	serverVia = regexp.MustCompile(`(?i)^SIP/2\.0/UDP[ \t]+` + regexp.QuoteMeta(serverHost) + `:` + serverPort + `[ \t]*(;.*)?$`)
+	serverVia = viaOf(serverHost+"|"+wrongHost, serverPort)
 	viaBranch = regexp.MustCompile(`(?i);\s*branch=([^;\s]+)`)
 )
 
@@ -27,6 +31,13 @@ type call struct {
 	token          string    // the random start of its Call-ID
 	caller, callee []message // the traces of the two phones
 	before, after  counters  // of the server
+	captured       []datagram
+}
+
+// viaOf finds the Via entries of a server.
+func viaOf(hosts, port string) *regexp.Regexp {
+	hosts = strings.ReplaceAll(hosts, ".", `\.`)
+	return regexp.MustCompile(`(?i)^SIP/2\.0/UDP[ \t]+(` + hosts + `):` + port + `[ \t]*(;.*)?$`)
 }
 
 // String names the call and tells what both phones received.
@@ -68,6 +79,39 @@ func (c call) received(phone []message, method string) []message {
 	})
 }
 
+// answers returns the answers to the INVITE of this call that the phone received, or those that it sent.
+func (c call) answers(phone []message, received bool) []message {
+	return slices.DeleteFunc(slices.Clone(phone), func(m message) bool {
+		return m.received != received || !m.answersInvite() || !m.belongsTo(c.token)
+	})
+}
+
+// finalAnswer is the status with which the call ended for the caller. It is empty when there was none.
+func (c call) finalAnswer() string {
+	for _, answer := range c.answers(c.caller, true) {
+		if !strings.HasPrefix(answer.name(), "1") {
+			return answer.name()
+		}
+	}
+	return ""
+}
+
+// calleeSent returns when the callee first sent this status. The time is zero when it did not. A later one is a repeat.
+func (c call) calleeSent(status string) time.Time {
+	for _, answer := range c.answers(c.callee, false) {
+		if answer.name() == status {
+			return answer.at
+		}
+	}
+	return time.Time{}
+}
+
+// ringing says whether the callee has sent its 180 and the caller has it.
+func (c call) ringing() bool {
+	return !c.calleeSent("180").IsZero() &&
+		slices.ContainsFunc(c.answers(c.caller, true), func(m message) bool { return m.name() == "180" })
+}
+
 // rangOnce checks that one INVITE came to the callee. The callee uses TCP, so a second one is a second call and no repeat.
 func (c call) rangOnce() error {
 	if len(c.received(c.callee, "INVITE")) == 0 {
@@ -92,7 +136,7 @@ func (c call) passedServer(times int) error {
 		return c.problem(phoneNotReached, "the callee received no INVITE of this call")
 	}
 	for _, invite := range invites {
-		entries := serverVias(invite)
+		entries := viasOf(invite, serverVia)
 		branches := make(map[string]bool)
 		for _, entry := range entries {
 			if branch := viaBranch.FindStringSubmatch(entry); branch != nil {
@@ -113,7 +157,7 @@ func (c call) wentAroundServer(method string, phone []message) error {
 	if len(requests) == 0 {
 		return c.problem(proofMissing, "the %s of this call did not arrive", method)
 	}
-	if slices.ContainsFunc(requests, func(m message) bool { return len(serverVias(m)) > 0 }) {
+	if slices.ContainsFunc(requests, func(m message) bool { return len(viasOf(m, serverVia)) > 0 }) {
 		return c.problem(wrongPath, "the %s came through the Application Server", method)
 	}
 	return nil
@@ -127,6 +171,18 @@ func (c call) stoppedRinging() error {
 	return nil
 }
 
-func serverVias(m message) []string {
-	return slices.DeleteFunc(m.vias(), func(entry string) bool { return !serverVia.MatchString(entry) })
+// endedByRule checks that the filter rule ended the call before it reached the phone. failure is the error of that call. The
+// core of the lab answers 555 then.
+func (c call) endedByRule(failure error) error {
+	if failure == nil {
+		return fmt.Errorf("the phone was reached, but its rule ends the call (%v)", c)
+	}
+	if observationOf(failure) != phoneNotReached || c.finalAnswer() != "555" {
+		return fmt.Errorf("the call ended, but not because of the rule: %w", failure)
+	}
+	return nil
+}
+
+func viasOf(m message, server *regexp.Regexp) []string {
+	return slices.DeleteFunc(m.vias(), func(entry string) bool { return !server.MatchString(entry) })
 }

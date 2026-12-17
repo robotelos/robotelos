@@ -21,6 +21,7 @@ type runningGroup struct {
 type caseRun struct {
 	ctx context.Context
 	id  string
+	log func(format string, values ...any)
 }
 
 // runGroup writes the passes of the group after body has returned. A body that panics or stops never gets there.
@@ -50,7 +51,7 @@ func (g *runningGroup) run(id string, place func(caseRun) error) {
 	g.t.Helper()
 	g.asked = append(g.asked, id)
 	g.t.Run(id, func(t *testing.T) {
-		failure := place(caseRun{ctx: t.Context(), id: id})
+		failure := place(caseRun{ctx: t.Context(), id: id, log: t.Logf})
 		if err := live.results.caseEnded(id, failure); err != nil {
 			t.Error(err)
 		}
@@ -84,10 +85,18 @@ func (g *runningGroup) control(name string, check func() error) {
 	}
 }
 
+// caseRun is for a control that places a call. id is the name of its files.
+func (g *runningGroup) caseRun(id string) caseRun {
+	return caseRun{ctx: g.t.Context(), id: id, log: g.t.Logf}
+}
+
+// everyCasePassed is asked before a control that needs the calls of the group, or that places one of its own.
+func (g *runningGroup) everyCasePassed() bool { return live.results.everyCasePassed() }
+
 // withServer runs the Application Server during body. That it ends without an error is a control of the group.
 func (g *runningGroup) withServer(body func()) {
 	g.t.Helper()
-	server, err := live.startServer(g.t.Context())
+	server, err := live.startServer(g.t.Context(), serverHost)
 	if err != nil {
 		g.t.Fatal(err)
 	}

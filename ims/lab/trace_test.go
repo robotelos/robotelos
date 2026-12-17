@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -32,8 +33,12 @@ func sip(token, firstLine string, more ...string) string {
 
 // traced writes a message in the form of the trace of SIPp v3.8.0 (src/socket.cpp).
 func traced(direction, text string) string {
-	return fmt.Sprintf("%s 2026-12-16 15:00:00.000000\nTCP message %s [%d] bytes:\n\n%s\n",
-		strings.Repeat("-", 47), direction, len(text), text)
+	return tracedAt("2026-12-16T15:00:00.000000", direction, text)
+}
+
+func tracedAt(time, direction, text string) string {
+	return fmt.Sprintf("%s %s\nTCP message %s [%d] bytes:\n\n%s\n",
+		strings.Repeat("-", 47), time, direction, len(text), text)
 }
 
 // got and sent return a trace with one message of the test call.
@@ -59,6 +64,9 @@ func TestTheTraceIsReadInItsOrder(t *testing.T) {
 	}
 	if want := []string{"INVITE true", "486 false", "ACK true"}; !slices.Equal(order, want) {
 		t.Errorf("messages = %q, want %q", order, want)
+	}
+	if at := readTrace(trace)[0].at; !at.Equal(time.Date(2026, 12, 16, 15, 0, 0, 0, time.Local)) {
+		t.Errorf("the time is %v", at)
 	}
 	if len(readTrace("")) != 0 {
 		t.Error("an empty trace has messages")

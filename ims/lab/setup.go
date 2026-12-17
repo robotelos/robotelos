@@ -13,11 +13,12 @@ import (
 // healthAddress is where the server shows that it is ready, and its counters.
 const healthAddress = "127.0.0.1:8091"
 
-// serverSettings is the environment of the Application Server. It listens on the address that the filter rules name.
-func serverSettings(runnerIP, scscfIP, domain string) []string {
+// serverSettings is the environment of the Application Server. It listens on the address that the filter rules name. Under
+// another host than theirs it refuses every call.
+func serverSettings(host, runnerIP, scscfIP, domain string) []string {
 	return []string{
 		"ROBOTELOS_IMS_AS_LISTEN=" + net.JoinHostPort(runnerIP, serverPort),
-		"ROBOTELOS_IMS_AS_HOST=" + serverHost,
+		"ROBOTELOS_IMS_AS_HOST=" + host,
 		"ROBOTELOS_IMS_AS_PEERS=scscf." + domain + "=" + scscfIP + ":6060",
 		"ROBOTELOS_IMS_AS_INSECURE_UDP=true",
 		"ROBOTELOS_IMS_AS_HEALTH_LISTEN=" + healthAddress,

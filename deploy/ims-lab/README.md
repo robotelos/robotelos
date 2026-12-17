@@ -48,14 +48,14 @@ docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test isc
 | `access` | `cx`, and a registration through the P-CSCF, which supplies the visited network. SIPp answers the AKA challenge, and the fixture checks the serving S-CSCF that PyHSS recorded |
 | `isc` | `cx`, six registrations through the P-CSCF and the calls through the Application Server: refused as busy, answered, cancelled, and calls in both directions while the server is stopped, is paused or answers 500, and calls that a second service gets after ours. Two more results, marked `OPEN`, are only recorded. It takes about two minutes. This is the proof in CI; the [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases |
 
-The mode `go` places the same calls as Go tests. They are in [`ims/lab`](../../ims/lab/calls_test.go) and will replace the proof `isc` ([#718](https://github.com/robotelos/robotelos/issues/718)). So far they have the calls that end as busy, the answered calls and the cancelled call. A complete run stops at its first failure. To run one case alone, give its name:
+The mode `go` places the same calls as Go tests. They are in [`ims/lab`](../../ims/lab/calls_test.go) and will replace the proof `isc` ([#718](https://github.com/robotelos/robotelos/issues/718)). They have the same 20 cases, and both write the same result file. A complete run stops at its first failure. To run one case alone, give its name:
 
 ```sh
 docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test go
 docker compose -f deploy/ims-lab/compose.yaml exec -T runner ims-lab-test go my-run -run 'TestCalls/busy/call-busy-originating$'
 ```
 
-The result file of one case alone has no case, because a case passes only together with its group. After a change of a test, build and start the runner again, as after a change of the server.
+The result file of one case alone has no case, because a case passes only together with its group. The group `next-service` also needs the calls of the group `busy`, because its control uses them: `-run 'TestCalls/(busy|next-service)'`. After a change of a test, build and start the runner again, as after a change of the server.
 
 Always use `exec`, not `run`: the address and the name of the Application Server belong to the one container of the service.
 
@@ -140,8 +140,8 @@ Every run creates a new directory `deploy/ims-lab/results/<time>-<mode>` and rea
 | --- | --- |
 | `proof.log` | The output of the proof |
 | `register-*-messages.log`, `<case>-caller-messages.log`, `<case>-callee-messages.log` | The SIP messages of every phone. SIPp writes `*-errors.log` beside them only when something unexpected happens, for example a repeated answer. The mode `go` also keeps what SIPp writes to stderr, in `*-stderr.log` |
-| `<case>-counters.txt` | The counters of the Application Server before and after the call |
-| `as-stopped*-capture.txt`, `as-paused-*-capture.txt` | The datagrams that reached the address of the stopped or paused Application Server |
+| `<case>-counters.txt` | The counters of the Application Server before and after the call, or of both servers of the call with a restart |
+| `*-capture.txt` | The datagrams that reached the address of the stopped or paused Application Server |
 | `robotelos-ims-as.log` | The log of the Application Server |
 | `cx.log` | Only of the mode `go`: the output of the check over Cx |
 | `telephony-run.json` | Only of the modes `isc` and `go`: the result of every case, for the [grader](#grade-a-run) |
@@ -151,7 +151,7 @@ When the proof fails in CI, the workflow keeps this directory and the container 
 
 ### Grade a run
 
-The proof `isc` writes one file, `telephony-run.json`. The scenario runner grades it against the 20 cases of [`ims-ordinary-calls`](../../docs/architecture/design-ims-test-and-load.md#43-cases-of-ims-ordinary-calls):
+The proofs `isc` and `go` write one file, `telephony-run.json`. The scenario runner grades it against the 20 cases of [`ims-ordinary-calls`](../../docs/architecture/design-ims-test-and-load.md#43-cases-of-ims-ordinary-calls):
 
 ```sh
 go run ./runtime/cmd/robotelos-e2e telephony --profile ims-ordinary-calls deploy/ims-lab/results/<name of the run>/telephony-run.json

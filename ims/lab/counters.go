@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"regexp"
 	"slices"
@@ -27,8 +28,11 @@ type counter struct{ result, direction, method string }
 
 type counters map[counter]int
 
-// The server counts an answer without a direction.
-var passedAnswer = counter{"forwarded_response", "unknown", "INVITE"}
+// The server counts an answer without a direction. An answer can also be a late repeat of an earlier one.
+var (
+	passedAnswer = counter{"forwarded_response", "unknown", "INVITE"}
+	lateAnswer   = counter{"dropped_via", "unknown", "INVITE"}
+)
 
 func passedInvite(side string) counter { return counter{"forwarded_request", side, "INVITE"} }
 
@@ -98,7 +102,8 @@ func describeCounters(before, after counters) string {
 	if after == nil {
 		text.WriteString("The counters after the call could not be read.\n")
 	}
-	all := maps.Clone(before)
+	all := make(counters)
+	maps.Copy(all, before)
 	maps.Copy(all, after)
 	for _, key := range slices.SortedFunc(maps.Keys(all), compareCounters) {
 		count := "?"
@@ -159,6 +164,38 @@ func (c call) serverWasNotAsked() error {
 		}
 	}
 	return nil
+}
+
+// serverRefused checks that the server answered 500 for this side and did not pass on the INVITE. The ACK to its own answer
+// shows that the core received the 500.
+func (c call) serverRefused(side string) error {
+	up, err := c.rose()
+	if err != nil {
+		return err
+	}
+	delete(up, lateAnswer)
+	if err := c.invitesCounted(up, counter{"answered_500", side, "INVITE"}); err != nil {
+		return err
+	}
+	for key := range up {
+		if key.result == "dropped_own_ack" && key.method == "ACK" {
+			return nil
+		}
+	}
+	return c.problem(wrongCounters, "the Application Server got no ACK for its 500, so nothing shows that the core received it")
+}
+
+// listCounters writes the names for a person.
+func listCounters(keys iter.Seq[counter]) string {
+	var names []string
+	for key := range keys {
+		names = append(names, key.String())
+	}
+	if names == nil {
+		return "nothing"
+	}
+	slices.Sort(names)
+	return strings.Join(names, ", ")
 }
 
 // invitesCounted compares the counters of INVITEs. A late answer to the call before this one can be among them.

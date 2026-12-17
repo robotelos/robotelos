@@ -10,7 +10,11 @@ import (
 )
 
 // The service after ours in the chain. deploy/ims-lab/downstream.cfg has the same name and port.
-const nextServiceURI = "sip:robotelos-ims-downstream:5091"
+const (
+	nextServiceHost = "robotelos-ims-downstream"
+	nextServicePort = "5091"
+	nextServiceURI  = "sip:" + nextServiceHost + ":" + nextServicePort
+)
 
 // rule is one filter rule of a subscriber. It tells the core which server to ask about a call.
 type rule struct {

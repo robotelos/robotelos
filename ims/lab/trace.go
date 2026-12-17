@@ -5,20 +5,25 @@ package lab
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 )
 
 // message is one SIP message that a phone received or sent.
 type message struct {
 	received bool
+	at       time.Time // in the time zone of the container, like every clock of the lab
 	text     string
 }
 
 type header struct{ name, value string }
 
+var callIDNames = []string{"call-id", "i"}
+
 var (
 	// SIPp writes a line with 47 hyphens and the time, one with the direction and the length, an empty line, and the message.
-	traceHead  = regexp.MustCompile(`(?m)^-{47} .*\r?\n\S+ (?:control )?message (received|sent) \[[0-9]+\] bytes:\r?\n\r?\n`)
+	traceHead  = regexp.MustCompile(`(?m)^-{47} (.*?)\r?\n\S+ (?:control )?message (received|sent) \[[0-9]+\] bytes:\r?\n\r?\n`)
 	emptyLine  = regexp.MustCompile(`\r?\n\r?\n`)
 	foldedLine = regexp.MustCompile(`\r?\n[ \t]+`)
 )
@@ -32,7 +37,8 @@ func readTrace(trace string) []message {
 		if i+1 < len(heads) {
 			end = heads[i+1][0]
 		}
-		messages = append(messages, message{received: trace[head[2]:head[3]] == "received", text: trace[head[1]:end]})
+		at, _ := time.ParseInLocation("2006-01-02T15:04:05", trace[head[2]:head[3]], time.Local) // a wrong time stays zero
+		messages = append(messages, message{received: trace[head[4]:head[5]] == "received", at: at, text: trace[head[1]:end]})
 	}
 	return messages
 }
@@ -59,24 +65,33 @@ func (m message) headers() []header {
 	return found
 }
 
-// belongsTo says whether the message is part of the call with this token. Its Call-ID is "<token>-1@<address>".
-func (m message) belongsTo(token string) bool {
+// values returns the values of the headers with one of these names.
+func (m message) values(names ...string) []string {
+	var found []string
 	for _, h := range m.headers() {
-		if (h.name == "call-id" || h.name == "i") && strings.HasPrefix(h.value, token+"-") {
-			return true
+		if slices.Contains(names, h.name) {
+			found = append(found, h.value)
 		}
 	}
-	return false
+	return found
+}
+
+// answersInvite says whether the message is an answer to an INVITE. A CANCEL and a BYE have answers of their own.
+func (m message) answersInvite() bool {
+	return strings.HasPrefix(m.text, "SIP/2.0 ") &&
+		slices.ContainsFunc(m.values("cseq"), func(value string) bool { return strings.HasSuffix(value, " INVITE") })
+}
+
+// belongsTo says whether the message is part of the call with this token. Its Call-ID is "<token>-1@<address>".
+func (m message) belongsTo(token string) bool {
+	return slices.ContainsFunc(m.values(callIDNames...), func(id string) bool { return strings.HasPrefix(id, token+"-") })
 }
 
 // vias returns the Via entries, the newest first. Every server that passes a request on adds one.
 func (m message) vias() []string {
 	var entries []string
-	for _, h := range m.headers() {
-		if h.name != "via" && h.name != "v" {
-			continue
-		}
-		for entry := range strings.SplitSeq(h.value, ",") {
+	for _, value := range m.values("via", "v") {
+		for entry := range strings.SplitSeq(value, ",") {
 			entries = append(entries, strings.TrimSpace(entry))
 		}
 	}

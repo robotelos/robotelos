@@ -124,7 +124,17 @@ func (r *results) end() (bool, error) {
 	if !slices.Equal(r.done, r.group.steps()) {
 		return false, nil
 	}
-	return true, r.record(telephony.Result{Outcome: telephony.Pass}, r.group.cases...)
+	isOpen := func(id string) bool { return slices.Contains(openCases, id) }
+	isJudged := func(id string) bool { return !isOpen(id) }
+	return true, errors.Join(
+		r.record(telephony.Result{Outcome: telephony.Open, Reason: openReason}, slices.DeleteFunc(slices.Clone(r.group.cases), isJudged)...),
+		r.record(telephony.Result{Outcome: telephony.Pass}, slices.DeleteFunc(slices.Clone(r.group.cases), isOpen)...),
+	)
+}
+
+// everyCasePassed says whether the cases of the group are done. Only then a control can take something back.
+func (r *results) everyCasePassed() bool {
+	return !slices.ContainsFunc(r.group.cases, func(id string) bool { return !slices.Contains(r.done, id) })
 }
 
 func (r *results) record(result telephony.Result, ids ...string) error {

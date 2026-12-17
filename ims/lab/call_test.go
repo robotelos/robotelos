@@ -142,3 +142,30 @@ func TestOnlyWordsOfTheListAreObservations(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTheRuleEndsTheCallOfTheControl(t *testing.T) {
+	notReached := problem(phoneNotReached, "SIPp failed")
+	ended := func(status string) call { return call{token: testToken, caller: answered(status)} }
+	if err := ended("555").endedByRule(notReached); err != nil {
+		t.Error(err)
+	}
+	for name, err := range map[string]error{
+		"the phone was reached":        ended("555").endedByRule(nil),
+		"the phone rang first":         ended("555").endedByRule(problem(callNotCompleted, "SIPp failed")),
+		"the caller is not known":      ended("404").endedByRule(notReached),
+		"the caller gets no answer":    call{token: testToken}.endedByRule(notReached),
+		"the lab failed, not the call": ended("555").endedByRule(errors.New("no SIPp")),
+	} {
+		if err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestAServerWithTheWrongNameIsFoundToo(t *testing.T) {
+	c := reached(got(invite, "Via: SIP/2.0/UDP wrong.invalid:5090;branch=z9hG4bKas"))
+	wantProblem(t, c.passedServer(0), wrongPath, "1 times")
+	if err := reached(got(invite, "Via: SIP/2.0/UDP wrongxinvalid:5090")).passedServer(0); err != nil {
+		t.Error(err)
+	}
+}

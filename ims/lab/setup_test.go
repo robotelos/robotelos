@@ -18,8 +18,12 @@ func TestTheServerListensWhereTheFilterRulesSay(t *testing.T) {
 		"ROBOTELOS_IMS_AS_HEALTH_LISTEN=127.0.0.1:8091",
 		"ROBOTELOS_IMS_AS_DRAIN=0s",
 	}
-	if found := serverSettings("10.0.0.8", "10.0.0.9", testDomain); !slices.Equal(found, want) {
+	if found := serverSettings(serverHost, "10.0.0.8", "10.0.0.9", testDomain); !slices.Equal(found, want) {
 		t.Errorf("settings = %q, want %q", found, want)
+	}
+	want[1] = "ROBOTELOS_IMS_AS_HOST=wrong.invalid"
+	if found := serverSettings(wrongHost, "10.0.0.8", "10.0.0.9", testDomain); !slices.Equal(found, want) {
+		t.Errorf("with the wrong name: settings = %q, want %q", found, want)
 	}
 }
 
