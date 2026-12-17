@@ -28,6 +28,9 @@ case "$FAKE_DOCKER_MODE" in
   network) echo "ERROR: failed to do request: Head \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host" >&2; exit 1 ;;
   mixed) printf 'ERROR: %s: not found\nERROR: also denied: forbidden\n' "$ref" >&2; exit 1 ;;
   silent) exit 1 ;;
+  chartdenied) # the images are absent; every chart answers with an authorization error
+    if [[ "$ref" == */charts/* ]]; then echo "ERROR: $ref: denied: requested access to the resource is denied" >&2; else echo "ERROR: $ref: not found" >&2; fi
+    exit 1 ;;
   onefound) # only the image named in FAKE_DOCKER_FOUND_IMAGE exists
     if [[ "$ref" == *"/$FAKE_DOCKER_FOUND_IMAGE:"* ]]; then printf 'Name:      %s\n' "$ref"; else echo "ERROR: $ref: not found" >&2; exit 1; fi ;;
   *) echo "fake docker: unknown mode" >&2; exit 99 ;;
@@ -179,6 +182,17 @@ for img in robotelos-control-plane robotelos-data-plane robotelos-fleet-agent ro
   FAKE_DOCKER_MODE=onefound FAKE_DOCKER_FOUND_IMAGE=$img preflight 0.1.0
   check "image check: only $img exists" 1 "$code" "$out" "already exists"
 done
+# The two Helm charts (issue 659): a chart version that exists stops the release before the tag, like an image.
+FAKE_DOCKER_MODE=notfound preflight 0.1.0
+for c in robotelos-control robotelos-data; do
+  grep -qx "buildx imagetools inspect ghcr.io/robotelos/charts/$c:0.1.0" "$FAKE_DOCKER_LOG" && pass "inspects the chart $c" || bad "chart $c not inspected: $(cat "$FAKE_DOCKER_LOG")"
+done
+for c in robotelos-control robotelos-data; do
+  FAKE_DOCKER_MODE=onefound FAKE_DOCKER_FOUND_IMAGE=$c preflight 0.1.0
+  check "chart check: only the chart $c exists" 1 "$code" "$out" "the chart ghcr.io/robotelos/charts/$c:0.1.0 already exists"
+done
+FAKE_DOCKER_MODE=chartdenied preflight 0.1.0
+check "chart check: an authorization error fails closed" 1 "$code" "$out" "cannot tell whether the chart"
 GHCR_AUTHENTICATED="" FAKE_DOCKER_MODE=notfound preflight 0.1.0
 check "image check: not found without GHCR_AUTHENTICATED is refused" 1 "$code" "$out" "GHCR_AUTHENTICATED"
 [ ! -s "$FAKE_DOCKER_LOG" ] && pass "refused without GHCR_AUTHENTICATED before calling docker" || bad "docker was called: $(cat "$FAKE_DOCKER_LOG")"

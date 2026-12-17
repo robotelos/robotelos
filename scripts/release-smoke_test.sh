@@ -55,6 +55,14 @@ fi
 echo "fake gh: unexpected call: $*" >&2
 exit 99
 FAKE
+cat >"$fakebin/helm" <<'FAKE'
+#!/usr/bin/env bash
+echo "helm $*" >>"$FAKE_LOG"
+[ -z "${FAKE_FAIL_ON:-}" ] || [[ "helm $*" != *"$FAKE_FAIL_ON"* ]] || { echo "Error: template: parse error" >&2; exit 1; }
+[ "$1" = template ] || { echo "fake helm: unexpected call: $*" >&2; exit 99; }
+echo "kind: Deployment"
+FAKE
+chmod +x "$fakebin/helm"
 cat >"$fakebin/cosign" <<'FAKE'
 #!/usr/bin/env bash
 echo "cosign $*" >>"$FAKE_LOG"
@@ -194,6 +202,8 @@ asset_names() {
   echo checksums.txt.sigstore.json
   echo install.sh
   echo install.ps1
+  echo "robotelos-control-$v.tgz"
+  echo "robotelos-data-$v.tgz"
 }
 # release VERSION DRAFT [OMIT_ASSET]: one page with that release holding every asset except OMIT_ASSET.
 release() {
@@ -205,7 +215,7 @@ release() {
   done < <(asset_names "$1")
   rm -rf "$FAKE_DIR"
   mkdir -p "$FAKE_DIR"
-  asset_names "$1" | sed "s/^/0000  /" >"$FAKE_DIR/body.txt"
+  asset_names "$1" | grep -v "\.tgz$" | sed "s/^/0000  /" >"$FAKE_DIR/body.txt" # the charts are not in checksums.txt
   printf '[{"id":1,"tag_name":"v0.0.1","draft":false,"assets":[{"id":5,"name":"x"}]},{"id":7,"tag_name":"v%s","draft":%s,"assets":[%s]}]' "$1" "${2-true}" "$assets" >"$FAKE_DIR/page1.json"
 }
 reset_fakes() {
@@ -229,7 +239,7 @@ release 1.2.3 true
 run robotelos/robotelos 1.2.3 "$commit"
 check "happy path: succeeds" 0 "$code" "$out"
 [ "$(count '^gh api --paginate')" = 1 ] && pass "happy: one release listing" || bad "calls: $(cat "$FAKE_LOG")"
-[ "$(count '^gh api -H')" = 52 ] && pass "happy: 52 assets downloaded (24 archives, 24 SBOMs, checksums, bundle, two installers)" || bad "downloads: $(count '^gh api -H') $(cat "$FAKE_LOG")"
+[ "$(count '^gh api -H')" = 54 ] && pass "happy: 54 assets downloaded (24 archives, 24 SBOMs, checksums, bundle, two installers, two charts)" || bad "downloads: $(count '^gh api -H') $(cat "$FAKE_LOG")"
 has 'sha256sum -c checksums.txt' && pass "happy: sha256sum -c checksums.txt" || bad "calls: $(cat "$FAKE_LOG")"
 has "cosign verify-blob --bundle checksums.txt.sigstore.json $oidc --certificate-identity-regexp $id_regexp checksums.txt" && pass "happy: verify-blob of checksums.txt with the bundle" || bad "calls: $(grep verify-blob "$FAKE_LOG")"
 for img in $images; do
@@ -239,7 +249,12 @@ for img in $images; do
   has "docker run --rm $ref --version" && pass "happy: docker run $img" || bad "calls: $(grep "docker run" "$FAKE_LOG")"
   has "docker buildx imagetools inspect $ref" && pass "happy: imagetools inspect $img" || bad "calls: $(grep imagetools "$FAKE_LOG")"
 done
-[ "$(count '^gh attestation verify')" = 9 ] && pass "happy: nine attestation checks (CLI and tools archives + seven images)" || bad "calls: $(grep attestation "$FAKE_LOG")"
+for c in robotelos-control robotelos-data; do
+  grep -E "^gh attestation verify .*/$c-1\.2\.3\.tgz --repo robotelos/robotelos --signer-workflow robotelos/robotelos/\.github/workflows/release\.yml\$" "$FAKE_LOG" >/dev/null && pass "happy: provenance of the attached $c chart" || bad "calls: $(grep attestation "$FAKE_LOG")"
+done
+grep -E '^helm template robotelos-control .*/robotelos-control-1\.2\.3\.tgz --namespace robotelos-control --set fleetEndpoint\.hosts=\{172\.18\.0\.2\} --set fleets\[0\]\.name=nonprod --set fleets\[0\]\.class=nonprod --set fleets\[0\]\.credentialHash=00$' "$FAKE_LOG" >/dev/null && pass "happy: robotelos-control renders with the arguments of chart-registry-check.sh" || bad "calls: $(grep helm "$FAKE_LOG")"
+grep -E '^helm template robotelos-data .*/robotelos-data-1\.2\.3\.tgz --namespace robotelos-data --set controlPlane\.address=172\.18\.0\.2:30443$' "$FAKE_LOG" >/dev/null && pass "happy: robotelos-data renders with the arguments of chart-registry-check.sh" || bad "calls: $(grep helm "$FAKE_LOG")"
+[ "$(count '^gh attestation verify')" = 11 ] && pass "happy: eleven attestation checks (CLI and tools archives, two charts, seven images)" || bad "calls: $(grep attestation "$FAKE_LOG")"
 grep -E '^gh attestation verify [^o].*robotelos_1\.2\.3_linux_amd64\.tar\.gz --repo' "$FAKE_LOG" >/dev/null && pass "happy: attestation of the linux_amd64 CLI archive" || bad "calls: $(grep attestation "$FAKE_LOG")"
 grep -E '^gh attestation verify [^o].*robotelos-tools_1\.2\.3_linux_amd64\.tar\.gz --repo' "$FAKE_LOG" >/dev/null && pass "happy: attestation of the linux_amd64 tools archive" || bad "calls: $(grep attestation "$FAKE_LOG")"
 has 'tar -xzf' && pass "happy: archive extracted" || bad "calls: $(cat "$FAKE_LOG")"
@@ -315,6 +330,8 @@ fails=(
   "FAKE_FAIL_ON=imagetools inspect|inspect"
   "FAKE_FAIL_ON=verify-attestation|SBOM attestation"
   "FAKE_FAIL_ON=--format|platform digest listing"
+  "FAKE_FAIL_ON=robotelos-control-1.2.3.tgz --repo|chart attestation"
+  "FAKE_FAIL_ON=helm template robotelos-data|chart render"
 )
 for f in "${fails[@]}"; do
   reset_fakes
