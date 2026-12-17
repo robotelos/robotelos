@@ -6,11 +6,15 @@
 package scenarios
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/react"
@@ -124,36 +128,23 @@ func TestAnInactiveReleaseSendsNothingAfterARestart(t *testing.T) {
 	}
 }
 
-// A release checker that fails is no answer: nothing is sent and nothing is written, and the call is decided again.
-// Once the checker answers, the call is sent once.
-func TestAReleaseCheckerErrorSendsAndWritesNothing(t *testing.T) {
+// A release checker that fails is asked again, at most three times within the step and in about 8 seconds at most. A
+// checker that recovers in time lets the call go out once.
+func TestAReleaseCheckerThatRecoversWithinTheStepSendsTheCallOnce(t *testing.T) {
 	w := newWorld(t)
 	mock := w.mcpMock()
 	w.agents = &fakeAgents{agent: reactAgent(echoTool)}
 	checker := &releaseSwitch{failWith: errors.New("the release store is down")}
+	checker.onAsk = func(n int) {
+		if n == 2 {
+			checker.set(false, nil) // the second ask answers
+		}
+	}
 	const answer = "The tool said: pong-42."
 	w.start(w.reactEngine("engine-1", engine.Hooks{}, echoThenAnswer(answer), mock.withTools,
 		func(c *engine.Config) { c.Releases = checker }))
 
 	runID, convID := w.submitReact("Echo pong-42.")
-	w.eventually("the checker to be asked twice", func() bool {
-		checker.mu.Lock()
-		defer checker.mu.Unlock()
-		return len(checker.asked) >= 2
-	})
-	if got := w.str(`SELECT state || '/' || attempt FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "AUTHORIZED/0" {
-		t.Fatalf("the tool call is %s while the checker fails, want AUTHORIZED/0", got)
-	}
-	if n := mock.calls("echo"); n != 0 {
-		t.Fatalf("echo reached the server %d times, want 0", n)
-	}
-	checker.mu.Lock()
-	if got, want := checker.asked[0], alice.Account+"|concierge|test|sha256:rel"; got != want {
-		t.Errorf("asked %s, want %s", got, want)
-	}
-	checker.mu.Unlock()
-	checker.set(false, nil)
-
 	w.eventually("the run to complete", func() bool { return w.runStatus(runID) == "COMPLETED" })
 	if n := mock.calls("echo"); n != 1 {
 		t.Errorf("echo reached the server %d times, want once", n)
@@ -161,7 +152,126 @@ func TestAReleaseCheckerErrorSendsAndWritesNothing(t *testing.T) {
 	if n := w.messagesWith(convID, answer); n != 1 {
 		t.Errorf("the answer was posted %d times, want once", n)
 	}
+	checker.mu.Lock()
+	if len(checker.asked) != 2 || checker.asked[0] != alice.Account+"|concierge|test|sha256:rel" {
+		t.Errorf("asked %q, want two asks for the release", checker.asked)
+	}
+	checker.mu.Unlock()
 	checkEngine(t, w.admin)
+}
+
+// A release checker that keeps failing (or hangs) gets three bounded tries; then the call is settled as not sent with
+// release_check_unavailable, nothing reaches the server, the model is told and the run goes on. The step gives the claim
+// back after the settlement: the next model step is decided in a later pass. The tries fit the lease: about 8s at most.
+func TestAReleaseCheckerThatKeepsFailingSettlesTheCallAsNotSent(t *testing.T) {
+	for name, fail := range map[string]func(*releaseSwitch){
+		"error": func(r *releaseSwitch) { r.failWith = errors.New("the release store is down") },
+		"hangs": func(r *releaseSwitch) { r.hang = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			mock := w.mcpMock()
+			w.agents = &fakeAgents{agent: reactAgent(echoTool)}
+			checker := &releaseSwitch{}
+			fail(checker)
+			epoch := func(runID string) int {
+				n, _ := strconv.Atoi(w.str(`SELECT epoch::text FROM robotelos_engine_runs WHERE run_id = $1`, runID))
+				return n
+			}
+			var runID string
+			var mu sync.Mutex
+			var askEpochs []int
+			var firstAsk time.Time
+			checker.onAsk = func(n int) {
+				mu.Lock()
+				defer mu.Unlock()
+				if n == 1 {
+					firstAsk = time.Now()
+				}
+				askEpochs = append(askEpochs, epoch(runID))
+			}
+			intentEpochs := map[string]int{}
+			hooks := engine.Hooks{AfterIntent: func(key string) error {
+				mu.Lock()
+				defer mu.Unlock()
+				if runID != "" {
+					intentEpochs[key] = epoch(runID)
+				}
+				return nil
+			}}
+			sm := askThen("echo", `{"message":"pong-42"}`, "The release could not be checked.")
+			w.start(w.reactEngine("engine-1", hooks, sm, mock.withTools, func(c *engine.Config) { c.Releases = checker }))
+
+			var convID string
+			mu.Lock()
+			runID, convID = w.submitReact("Echo pong-42.")
+			mu.Unlock()
+			w.eventually("the call to be settled", func() bool {
+				return w.str(`SELECT coalesce((SELECT state FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2), '')`, runID, toolOpKey) == "FAILED"
+			})
+			settled := time.Now()
+			w.eventually("the run to complete", func() bool { return w.runStatus(runID) == "COMPLETED" })
+			if n := mock.calls("echo"); n != 0 {
+				t.Errorf("echo reached the server %d times, want 0", n)
+			}
+			if got, want := w.opRecord(runID, toolOpKey), callRecord(convID, "echo", "FAILED|"+steps.ReasonReleaseCheckUnavailable); got != want {
+				t.Errorf("record %s, want %s", got, want)
+			}
+			if !toldRefused(sm) {
+				t.Errorf("the model was not told of the refusal: %+v", sm.Requests())
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(askEpochs) != 3 {
+				t.Fatalf("the checker was asked %d times, want 3", len(askEpochs))
+			}
+			if d := settled.Sub(firstAsk); d > 9*time.Second {
+				t.Errorf("the tries took %s, want about 8s at most", d)
+			}
+			if askEpochs[0] != askEpochs[2] {
+				t.Errorf("the tries ran in passes %v, want one pass", askEpochs)
+			}
+			next, ok := intentEpochs["m2"]
+			if !ok {
+				t.Fatalf("no intent of the next model step m2: %v", intentEpochs)
+			}
+			if next <= askEpochs[2] {
+				t.Errorf("the next model step was decided in pass %d, the settlement in pass %d: the claim was not given back", next, askEpochs[2])
+			}
+			checkEngine(t, w.admin)
+		})
+	}
+}
+
+// A shutdown while the checker fails settles nothing: the call stays AUTHORIZED and is decided again later.
+func TestACancelWhileTheReleaseCheckerFailsSettlesNothing(t *testing.T) {
+	w := newWorld(t)
+	mock := w.mcpMock()
+	w.agents = &fakeAgents{agent: reactAgent(echoTool)}
+	checker := &releaseSwitch{failWith: errors.New("the release store is down")}
+	e := w.reactEngine("engine-1", engine.Hooks{}, echoThenAnswer("done"), mock.withTools, func(c *engine.Config) { c.Releases = checker })
+	ctx, cancel := context.WithCancel(w.ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- e.Run(ctx) }()
+	runID, _ := w.submitReact("Echo pong-42.")
+	w.eventually("the checker to be asked", func() bool {
+		checker.mu.Lock()
+		defer checker.mu.Unlock()
+		return len(checker.asked) >= 1
+	})
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the engine did not stop after the cancel")
+	}
+	if got := w.str(`SELECT state || '/' || attempt FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "AUTHORIZED/0" {
+		t.Fatalf("the tool call is %s after the cancel, want AUTHORIZED/0", got)
+	}
+	if n := mock.calls("echo"); n != 0 {
+		t.Fatalf("echo reached the server %d times, want 0", n)
+	}
 }
 
 // A call decided before a restart is checked by its stored input when it would be sent. Stored input the flags

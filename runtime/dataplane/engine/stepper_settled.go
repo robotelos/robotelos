@@ -28,6 +28,8 @@ var refusalText = map[string]string{
 	steps.ReasonNeedsApproval:   "this tool needs an approval, which is not available here; it was not run",
 	steps.ReasonUserToken:       "this tool needs the user's sign-in, which is not available here; it was not run",
 	steps.ReasonReleaseInactive: "this agent release is no longer active; the tool was not run",
+	// The release could not be checked within the step: nothing was sent, and the text names no store or error.
+	steps.ReasonReleaseCheckUnavailable: "it could not be checked whether this agent release is active; the tool was not run",
 	// The connection was not found or could not be opened: tools/call was never sent.
 	steps.ReasonNotSent: "the tool could not be reached; it was not run",
 }

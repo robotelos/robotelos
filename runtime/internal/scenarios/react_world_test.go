@@ -168,14 +168,29 @@ type releaseSwitch struct {
 	mu       sync.Mutex
 	inactive bool
 	failWith error
+	hang     bool // block until the context ends
 	asked    []string
+	// onAsk, when set, is called with the number of the ask, outside the lock, before the answer is chosen.
+	onAsk func(n int)
 }
 
 // ReleaseActive implements engine.ReleaseChecker.
-func (r *releaseSwitch) ReleaseActive(_ context.Context, account, agent, environment, release string) (bool, error) {
+func (r *releaseSwitch) ReleaseActive(ctx context.Context, account, agent, environment, release string) (bool, error) {
+	r.mu.Lock()
+	r.asked = append(r.asked, account+"|"+agent+"|"+environment+"|"+release)
+	n, onAsk := len(r.asked), r.onAsk
+	r.mu.Unlock()
+	if onAsk != nil {
+		onAsk(n)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.asked = append(r.asked, account+"|"+agent+"|"+environment+"|"+release)
+	if r.hang {
+		r.mu.Unlock()
+		<-ctx.Done()
+		r.mu.Lock()
+		return false, ctx.Err()
+	}
 	if r.failWith != nil {
 		return false, r.failWith
 	}
