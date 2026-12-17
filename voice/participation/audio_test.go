@@ -22,11 +22,11 @@ func (a *testAudio) Play([]int16) error                    { a.played++; return 
 
 func TestAudioGuardRejectsFramesOutsideActiveConsent(t *testing.T) {
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 2)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "first", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "first", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, _, err := s.Reserve(scope.Owner, req)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestAudioGuardRejectsFramesOutsideActiveConsent(t *testing.T) {
 	if err := a.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.OpenMedia(); err != nil {
+	if _, err := openMedia(a); err != nil {
 		t.Fatal(err)
 	}
 	transport.handler(nil)

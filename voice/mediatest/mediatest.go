@@ -38,7 +38,7 @@
 //     frame may come
 //   - a short repetition of the people's audio between two windows, up to 25 frames over the whole case
 //   - a resource that stays after an unclear answer, the same request twice, and a new consent after a revocation
-//   - what a store keeps after a crash: the session is in memory
+//   - what a store keeps after a crash: the record of the session is in memory
 //
 // What can fail a right backend: a stall of the machine of more than about 0.5 s in a window in which everybody goes on
 // sending. At its start the frames look like audio that arrived twice, at its end like lost audio.

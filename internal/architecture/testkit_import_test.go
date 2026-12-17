@@ -20,9 +20,12 @@ import (
 )
 
 const (
-	testkitPackage   = "github.com/robotelos/robotelos/runtime/internal/testkit"
-	mediatestPackage = "github.com/robotelos/robotelos/voice/mediatest"
+	testkitPackage    = "github.com/robotelos/robotelos/runtime/internal/testkit"
+	mediatestPackage  = "github.com/robotelos/robotelos/voice/mediatest"
+	recordtestPackage = "github.com/robotelos/robotelos/voice/participation/recordtest"
 )
+
+var testOnlyPackages = []string{testkitPackage, mediatestPackage, recordtestPackage}
 
 // testOnlyImportViolations returns the imports of test helper packages outside _test.go files, as "file imports
 // package", and the number of Go files it saw.
@@ -54,7 +57,7 @@ func testOnlyImportViolations(root string) (violations []string, checked int, er
 			return fmt.Errorf("relative path of %s: %w", path, err)
 		}
 		for _, spec := range file.Imports {
-			if p, err := strconv.Unquote(spec.Path.Value); err == nil && (p == testkitPackage || p == mediatestPackage) {
+			if p, err := strconv.Unquote(spec.Path.Value); err == nil && slices.Contains(testOnlyPackages, p) {
 				violations = append(violations, filepath.ToSlash(rel)+" imports "+p)
 			}
 		}
@@ -67,7 +70,7 @@ func testOnlyImportViolations(root string) (violations []string, checked int, er
 }
 
 // TestOnlyTestFilesImportTestHelpers keeps test helpers out of production code: only _test.go files
-// may import runtime/internal/testkit and voice/mediatest.
+// may import runtime/internal/testkit, voice/mediatest and voice/participation/recordtest.
 func TestOnlyTestFilesImportTestHelpers(t *testing.T) {
 	violations, checked, err := testOnlyImportViolations(repo.Path(t))
 	if err != nil {
@@ -86,6 +89,8 @@ func TestTestHelperImportCheckReportsProductionCode(t *testing.T) {
 	for rel, imported := range map[string]string{
 		"voice/x/bad.go":         mediatestPackage,
 		"voice/x/ok_test.go":     mediatestPackage,
+		"voice/y/bad.go":         recordtestPackage,
+		"voice/y/ok_test.go":     recordtestPackage,
 		"runtime/bad.go":         testkitPackage,
 		"runtime/ok_test.go":     testkitPackage,
 		"voice/x/other_thing.go": mediatestPackage + "x",
@@ -96,9 +101,12 @@ func TestTestHelperImportCheckReportsProductionCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"runtime/bad.go imports " + testkitPackage, "voice/x/bad.go imports " + mediatestPackage}
-	if !slices.Equal(got, want) || checked != 5 {
-		t.Errorf("checked %d, violations %q\nwant 5 and %q", checked, got, want)
+	want := []string{
+		"runtime/bad.go imports " + testkitPackage, "voice/x/bad.go imports " + mediatestPackage,
+		"voice/y/bad.go imports " + recordtestPackage,
+	}
+	if !slices.Equal(got, want) || checked != 7 {
+		t.Errorf("checked %d, violations %q\nwant 7 and %q", checked, got, want)
 	}
 }
 

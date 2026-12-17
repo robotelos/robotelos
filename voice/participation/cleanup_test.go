@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -29,16 +30,26 @@ func (f *fakeInventory) Exists(_ context.Context, id string) (bool, error) {
 }
 
 func TestCleanupUsesProviderEvidenceAfterLostRemoveReply(t *testing.T) {
+	synctest.Test(t, testCleanupUsesProviderEvidenceAfterLostRemoveReply)
+}
+
+func testCleanupUsesProviderEvidenceAfterLostRemoveReply(t *testing.T) {
+	t.Helper()
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 2)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "stable-resource", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "stable-resource", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, _, err := s.Reserve(scope.Owner, req)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := a.ConfirmAnnouncement(); err != nil {
+		t.Fatal(err)
+	}
+	allocated(t, a)
+	time.Sleep(settled)
 	inventory := &fakeInventory{err: errors.New("provider unreachable")}
 	if err := a.Remove(t.Context(), inventory); !errors.Is(err, ErrCleanupUnconfirmed) {
 		t.Fatalf("want unknown cleanup, got %v", err)
@@ -70,12 +81,17 @@ func (b *fakeBridgeAttachment) Attach(ctx context.Context, bridge, id string) er
 }
 
 func TestAttachMediaFencesRevocationAndCompensates(t *testing.T) {
+	synctest.Test(t, testAttachMediaFencesRevocationAndCompensates)
+}
+
+func testAttachMediaFencesRevocationAndCompensates(t *testing.T) {
+	t.Helper()
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 2)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "stable-resource", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "stable-resource", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, _, err := s.Reserve(scope.Owner, req)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +102,7 @@ func TestAttachMediaFencesRevocationAndCompensates(t *testing.T) {
 		if bridge != "human-bridge" || id != a.ResourceID() {
 			t.Fatalf("attached bridge=%q resource=%q", bridge, id)
 		}
-		if _, err := a.OpenMedia(); !errors.Is(err, ErrBusy) {
+		if _, err := openMedia(a); !errors.Is(err, ErrBusy) {
 			t.Fatalf("media opened during provider attach: %v", err)
 		}
 		if _, err := s.Consent(scope.Other, false); err != nil || ctx.Err() == nil {
@@ -100,6 +116,7 @@ func TestAttachMediaFencesRevocationAndCompensates(t *testing.T) {
 	if err := a.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
+	allocated(t, a)
 	if media, err := a.AttachMedia(t.Context(), "human-bridge", bridge); media != nil || !errors.Is(err, ErrStale) {
 		t.Fatalf("late provider success reopened media: media=%v err=%v", media, err)
 	}

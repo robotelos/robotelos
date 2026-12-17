@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // notCreated is implemented by provider create errors. NotCreated reports true
@@ -19,52 +20,101 @@ func definitelyNotCreated(err error) bool {
 }
 
 // AllocateResource creates the assistant resource under ResourceID. The
-// callback must create at most one resource and honor the activation context.
-// A create error that reports NotCreated releases the reservation without any
-// provider call. Any other failed create may have taken effect: cleanup retains
-// the reservation until the resource is observed and then confirmed absent.
+// callback must create at most one resource and honor its context, which ends
+// with the activation and with the time to send the command. It is the only way
+// to create the resource: the record knows of no other one, so Remove would not
+// look for it.
+//
+// After any error the activation is over, and AllocateResource removes what the
+// create may have left, as Remove does. cleanupCtx bounds that.
 func (a *Activation) AllocateResource(cleanupCtx context.Context, inventory ResourceInventory, create func(context.Context, string) error) error {
 	s := a.session
 	s.mu.Lock()
-	switch {
-	case !a.canOpen():
-		s.mu.Unlock()
-		return ErrStale
-	case !a.announced:
-		s.mu.Unlock()
-		return ErrDenied
-	case a.allocating || a.allocated || a.attaching:
-		s.mu.Unlock()
-		return ErrBusy
+	err := a.mayStep()
+	if err == nil && a.atProvider {
+		err = ErrBusy
 	}
-	a.allocating = true
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	a.busy = true
 	s.mu.Unlock()
 
-	err := create(a.ctx, a.resourceID)
-	definite := err != nil && definitelyNotCreated(err)
+	err = a.command(Create, create)
 	s.mu.Lock()
-	a.allocating = false
-	a.allocated = err == nil
-	a.allocationUncertain = err != nil && !definite
-	a.notCreated = definite
-	if err == nil && a.canOpen() {
+	a.busy = false
+	if err == nil && !a.canOpen() {
+		err = ErrStale
+	}
+	if err == nil {
 		s.mu.Unlock()
 		return nil
 	}
 	a.cancel()
 	s.mu.Unlock()
+	return errors.Join(fmt.Errorf("participation: allocate assistant: %w", err), a.Remove(cleanupCtx, inventory))
+}
 
-	switch {
-	case definite:
-		s.log.Info("participation: assistant resource was not created",
-			"activation", a.request.ID, "resource", a.resourceID, "error", err)
-		err = fmt.Errorf("participation: allocate assistant: %w", err)
-	case err != nil:
-		s.log.Warn("participation: assistant resource create outcome unknown",
-			"activation", a.request.ID, "resource", a.resourceID, "error", err)
-		err = fmt.Errorf("participation: allocate assistant: %w", err)
-	default:
-		err = ErrStale
+// command writes to the record that op is on its way, sends it once and writes what it left behind. The activation is busy.
+func (a *Activation) command(op Operation, send func(context.Context, string) error) error {
+	s := a.session
+	var permit Permit
+	if err := a.write(func(ctx context.Context) (err error) {
+		permit, err = s.record.Begin(ctx, a.request.ID, op)
+		return err
+	}); err != nil {
+		return fmt.Errorf("record the begin: %w", err)
 	}
-	return errors.Join(err, a.Remove(cleanupCtx, inventory))
+	s.mu.Lock()
+	sending := a.canOpen() && !permit.Expired(time.Now()) // the consent or the time may have gone meanwhile
+	if sending {
+		a.atProvider = true
+	}
+	s.mu.Unlock()
+
+	outcome, err := NothingCreated, ErrStale
+	if op == Attach {
+		outcome = Present // as the create left it
+	}
+	if sending {
+		outcome, err = a.send(op, permit.SendBefore, send)
+	}
+	return errors.Join(err, a.write(func(ctx context.Context) error {
+		if err := s.record.Finish(ctx, a.request.ID, op, outcome); err != nil {
+			return fmt.Errorf("record the result: %w", err)
+		}
+		return nil
+	}))
+}
+
+// send sends one command, which ends at the latest with its permit.
+func (a *Activation) send(op Operation, before time.Time, send func(context.Context, string) error) (Outcome, error) {
+	ctx, cancel := context.WithDeadline(a.ctx, before)
+	defer cancel()
+	err := send(ctx, a.resourceID)
+	if err == nil {
+		return Present, nil
+	}
+	if op == Create && definitelyNotCreated(err) {
+		a.session.mu.Lock()
+		a.atProvider = false
+		a.session.mu.Unlock()
+		a.session.log.Info("participation: assistant resource was not created",
+			"activation", a.request.ID, "resource", a.resourceID, "error", err)
+		return NothingCreated, err
+	}
+	a.session.log.Warn("participation: outcome of a command unknown",
+		"operation", op, "activation", a.request.ID, "resource", a.resourceID, "error", err)
+	return Unclear, err
+}
+
+// write runs one step of the record for as long as the activation lasts. When the activation ends meanwhile, nobody
+// waits for the step and it is not repeated: the settle time covers a result that was not written.
+func (a *Activation) write(step func(context.Context) error) error {
+	err := limited(a.ctx, step)
+	if err != nil && a.ctx.Err() != nil {
+		return ErrStale
+	}
+	return err
 }

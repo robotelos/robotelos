@@ -19,13 +19,17 @@ type ResourceInventory interface {
 	Exists(context.Context, string) (bool, error)
 }
 
-// Remove stops audio, requests deletion and keeps the reservation until the
-// provider observes the resource as absent. An unknown allocation must be
-// observed before deletion because an earlier negative lookup can predate it.
-// A caller that allocates independently must settle that operation first.
-// It touches only ResourceID, the same ID used for allocation, never the
-// caller-chosen activation ID.
-// Cleanup uses a caller-owned context so a revoked media lease cannot prevent it.
+// Remove stops the audio and asks the provider to delete the resource at once,
+// without waiting for the record. It returns nil when the record has confirmed
+// the absence, which can take the time of one command and the settle time. An
+// activation for which no command was begun ends at once and asks the provider
+// nothing. It touches only ResourceID, never the caller-chosen activation ID.
+//
+// ctx bounds all of it. It is owned by the caller, so a revoked media lease
+// cannot prevent the cleanup. ErrCleanupUnconfirmed means that the reservation
+// stays and that a later Remove goes on. ErrBusy means that another method is at
+// work. It has been canceled; AllocateResource and AttachMedia then remove the
+// resource themselves.
 func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) error {
 	s := a.session
 	s.mu.Lock()
@@ -34,64 +38,80 @@ func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) er
 		return nil
 	}
 	a.cancel()
-	if a.allocating || a.attaching || a.removing {
+	if a.busy {
 		s.mu.Unlock()
 		return ErrBusy
 	}
-	if a.notCreated {
-		// The provider proved that the only create left no resource, so
-		// there is nothing to delete or observe.
-		a.state = Ended
-		s.current = nil
-		s.mu.Unlock()
-		return nil
-	}
-	a.removing = true
-	uncertain := a.allocationUncertain
+	a.busy = true
+	ask := a.atProvider
 	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		a.removing = false
-		s.mu.Unlock()
-	}()
 
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if uncertain {
-		exists, err := inventory.Exists(ctx, a.resourceID)
-		if err != nil {
-			return cleanupUnknown(nil, err)
-		}
-		if !exists {
-			return fmt.Errorf("%w: allocation has not been observed", ErrCleanupUnconfirmed)
-		}
-		s.mu.Lock()
-		a.allocationUncertain = false
-		s.mu.Unlock()
+	err := a.remove(ctx, inventory, ask)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a.busy = false
+	if err == nil {
+		a.end()
 	}
-	removeErr := inventory.Remove(ctx, a.resourceID)
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		exists, err := inventory.Exists(ctx, a.resourceID)
-		if err != nil {
-			return cleanupUnknown(removeErr, err)
-		}
-		if !exists {
-			a.confirmRemoved()
+	return err
+}
+
+// remove returns nil when the resource is proven gone. ask says whether the provider may have it.
+func (a *Activation) remove(ctx context.Context, inventory ResourceInventory, ask bool) error {
+	record, id := a.session.record, a.request.ID
+	remove := func(ctx context.Context) error { return inventory.Remove(ctx, a.resourceID) }
+	var removeErr error
+	if ask {
+		removeErr = limited(ctx, remove)
+	}
+	if err := limited(ctx, func(ctx context.Context) error { return record.Close(ctx, id) }); err != nil {
+		return cleanupUnknown(removeErr, err)
+	}
+	for pause := 100 * time.Millisecond; ; {
+		err := a.confirmGone(ctx, inventory)
+		if err == nil {
 			return nil
+		}
+		var wait time.Duration
+		if settling, ok := errors.AsType[*SettlingError](err); ok {
+			wait = max(settling.Wait, time.Millisecond) // a wait of zero must not become a busy loop
+			// After a failed request the assistant may still be in the call.
+			if removeErr != nil {
+				removeErr = limited(ctx, remove)
+			}
+			if removeErr != nil {
+				wait, pause = min(wait, pause), min(2*pause, time.Second)
+			}
+		} else if errors.Is(err, ErrPresent) {
+			removeErr = limited(ctx, remove)
+			wait, pause = pause, min(2*pause, time.Second)
+		} else {
+			return cleanupUnknown(removeErr, err)
 		}
 		select {
 		case <-ctx.Done():
 			return cleanupUnknown(removeErr, ctx.Err())
-		case <-ticker.C:
+		case <-time.After(wait):
 		}
 	}
 }
 
-func cleanupUnknown(remove, observe error) error {
+// confirmGone has the time for the record and for the provider.
+func (a *Activation) confirmGone(ctx context.Context, inventory ResourceInventory) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*requestLimit)
+	defer cancel()
+	return a.session.record.ConfirmGone(ctx, a.request.ID, func(ctx context.Context) (present bool, err error) {
+		err = limited(ctx, func(ctx context.Context) error {
+			present, err = inventory.Exists(ctx, a.resourceID)
+			return err
+		})
+		return present, err
+	})
+}
+
+func cleanupUnknown(remove, confirm error) error {
 	if remove == nil {
-		return fmt.Errorf("%w: observe removal: %w", ErrCleanupUnconfirmed, observe)
+		return fmt.Errorf("%w: confirm the absence: %w", ErrCleanupUnconfirmed, confirm)
 	}
-	return fmt.Errorf("%w: remove: %w; observe: %w", ErrCleanupUnconfirmed, remove, observe)
+	return fmt.Errorf("%w: remove: %w; confirm the absence: %w", ErrCleanupUnconfirmed, remove, confirm)
 }

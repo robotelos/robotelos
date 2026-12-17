@@ -16,42 +16,36 @@ type BridgeAttachment interface {
 	Attach(context.Context, string, string) error
 }
 
-// AttachMedia attaches the reserved resource after its announcement. A failed
-// attach can have taken effect, so close the media lease and compensate by
-// removing the stable resource. The caller must settle its creation first.
-// cleanupCtx must remain available when the activation's lease is revoked.
+// AttachMedia attaches the allocated resource after its announcement and opens
+// the audio. The returned context ends on lease loss, consent change or human
+// hang-up. After any error the activation is over: a failed attach can have
+// taken effect, so AttachMedia removes the resource, as Remove does. cleanupCtx
+// bounds that and must remain available when the activation's lease is revoked.
 func (a *Activation) AttachMedia(cleanupCtx context.Context, bridge string, provider BridgeAttachment) (context.Context, error) {
 	s := a.session
 	s.mu.Lock()
-	if !a.canOpen() {
+	if err := a.mayStep(); err != nil {
 		s.mu.Unlock()
-		return nil, ErrStale
+		return nil, err
 	}
-	if !a.announced {
-		s.mu.Unlock()
-		return nil, ErrDenied
-	}
-	if a.allocating || a.attaching {
-		s.mu.Unlock()
-		return nil, ErrBusy
-	}
-	a.attaching = true
+	a.busy = true
 	s.mu.Unlock()
 
-	err := provider.Attach(a.ctx, bridge, a.resourceID)
+	err := a.command(Attach, func(ctx context.Context, id string) error { return provider.Attach(ctx, bridge, id) })
+	if err == nil {
+		err = a.write(func(ctx context.Context) error { return s.record.Activate(ctx, a.request.ID) })
+	}
 	s.mu.Lock()
-	a.attaching = false
-	if err != nil {
-		err = fmt.Errorf("participation: attach assistant: %w", err)
-	} else {
-		var mediaCtx context.Context
-		mediaCtx, err = a.openMediaLocked()
-		if err == nil {
-			s.mu.Unlock()
-			return mediaCtx, nil
-		}
+	a.busy = false
+	var mediaCtx context.Context
+	if err == nil {
+		mediaCtx, err = a.openMedia()
+	}
+	if err == nil {
+		s.mu.Unlock()
+		return mediaCtx, nil
 	}
 	a.cancel()
 	s.mu.Unlock()
-	return nil, errors.Join(err, a.Remove(cleanupCtx, provider))
+	return nil, errors.Join(fmt.Errorf("participation: attach assistant: %w", err), a.Remove(cleanupCtx, provider))
 }

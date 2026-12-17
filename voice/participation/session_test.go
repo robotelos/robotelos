@@ -19,25 +19,25 @@ func binding() Scope {
 	}
 }
 
-func allowBoth(t *testing.T, s *Session, scope Scope) uint64 {
-	t.Helper()
+func allowBoth(tb testing.TB, s *Session, scope Scope) uint64 {
+	tb.Helper()
 	if _, err := s.Consent(scope.Owner, true); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	revision, err := s.Consent(scope.Other, true)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return revision
 }
 
 func TestReserveRequiresBindingAndCurrentConsent(t *testing.T) {
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 8)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := Request{ID: "first", Scope: scope}
+	request := Request{ID: "first", Scope: scope, Grant: "grant"}
 	if _, _, err = s.Reserve(scope.Owner, request); !errors.Is(err, ErrDenied) {
 		t.Fatalf("unconsented reserve: %v", err)
 	}
@@ -67,11 +67,11 @@ func TestReserveRequiresBindingAndCurrentConsent(t *testing.T) {
 
 func TestDuplicateActivationRevocationAndConfirmedCleanup(t *testing.T) {
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 2)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "activation", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "activation", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	var first atomic.Int32
 	var wg sync.WaitGroup
 	for range 12 {
@@ -94,13 +94,13 @@ func TestDuplicateActivationRevocationAndConfirmedCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.OpenMedia(); !errors.Is(err, ErrDenied) {
+	if _, err := openMedia(a); !errors.Is(err, ErrDenied) {
 		t.Fatalf("opened without announcement: %v", err)
 	}
 	if err := a.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
-	ctx, err := a.OpenMedia()
+	ctx, err := openMedia(a)
 	if err != nil || a.State() != Active {
 		t.Fatalf("open media: %v", err)
 	}
@@ -110,15 +110,17 @@ func TestDuplicateActivationRevocationAndConfirmedCleanup(t *testing.T) {
 	if ctx.Err() == nil || a.State() != Closing {
 		t.Fatal("revocation left media running")
 	}
-	if _, err = a.OpenMedia(); !errors.Is(err, ErrStale) {
+	if _, err = openMedia(a); !errors.Is(err, ErrStale) {
 		t.Fatalf("late provider callback: %v", err)
 	}
 
-	next := Request{ID: "next", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	next := Request{ID: "next", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	if _, _, err = s.Reserve(scope.Owner, next); !errors.Is(err, ErrBusy) {
 		t.Fatalf("released before cleanup: %v", err)
 	}
-	a.confirmRemoved()
+	if err := a.Remove(t.Context(), &allocationInventory{}); err != nil {
+		t.Fatal(err)
+	}
 	replay, fresh, err := s.Reserve(scope.Owner, req)
 	if err != nil || fresh || replay != a || replay.State() != Ended {
 		t.Fatalf("ended receipt: %v", err)
@@ -127,11 +129,13 @@ func TestDuplicateActivationRevocationAndConfirmedCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.confirmRemoved()
+	if err := a.Remove(t.Context(), &allocationInventory{}); err != nil {
+		t.Fatal(err)
+	}
 	if err := b.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = b.OpenMedia(); err != nil {
+	if _, err = openMedia(b); err != nil {
 		t.Fatalf("stale removal affected new activation: %v", err)
 	}
 }
@@ -140,17 +144,17 @@ func TestHangupFencesPendingOpen(t *testing.T) {
 	ctx, hangup := context.WithCancel(t.Context())
 	defer hangup()
 	scope := binding()
-	s, err := New(ctx, scope, time.Minute, 1)
+	s, err := New(ctx, scope, newMemory(t), "lab", time.Minute, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "activation", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "activation", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, _, err := s.Reserve(scope.Owner, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	hangup()
-	if _, err = a.OpenMedia(); !errors.Is(err, ErrStale) {
+	if _, err = openMedia(a); !errors.Is(err, ErrStale) {
 		t.Fatalf("late open: %v", err)
 	}
 	if a.Lifetime().Err() == nil {
@@ -160,11 +164,11 @@ func TestHangupFencesPendingOpen(t *testing.T) {
 
 func TestLeaseExpiryRetainsReservationForCleanup(t *testing.T) {
 	scope := binding()
-	s, err := New(t.Context(), scope, 20*time.Millisecond, 2)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", 20*time.Millisecond, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "first", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "first", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, _, err := s.Reserve(scope.Owner, req)
 	if err != nil {
 		t.Fatal(err)
@@ -185,11 +189,11 @@ func TestLeaseExpiryRetainsReservationForCleanup(t *testing.T) {
 
 func TestMembershipChangeFencesOldLeaseAndRequiresNewConsent(t *testing.T) {
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 2)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "first", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "first", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, _, err := s.Reserve(scope.Owner, req)
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +201,7 @@ func TestMembershipChangeFencesOldLeaseAndRequiresNewConsent(t *testing.T) {
 	if err := a.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.OpenMedia(); err != nil {
+	if _, err := openMedia(a); err != nil {
 		t.Fatal(err)
 	}
 	next := Subject{Tenant: "guest", Principal: "replacement"}
@@ -218,7 +222,9 @@ func TestMembershipChangeFencesOldLeaseAndRequiresNewConsent(t *testing.T) {
 	if err != nil || fresh || replay != a || replay.State() != Closing {
 		t.Fatalf("old intent receipt: %v", err)
 	}
-	a.confirmRemoved()
+	if err := a.Remove(t.Context(), &allocationInventory{}); err != nil {
+		t.Fatal(err)
+	}
 	req.ID = "second"
 	req.Scope.Other = next
 	req.ConsentRevision = revision
