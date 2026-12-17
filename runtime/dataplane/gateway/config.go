@@ -107,9 +107,15 @@ type Config struct {
 	// ShutdownTimeout is how long a stop signal waits for requests in flight before
 	// the listeners are closed. Default 30 s.
 	ShutdownTimeout time.Duration
-	// ShutdownClose is the one deadline of all closes after the drain. Default 10 s, at least 100 ms.
+	// ShutdownServer bounds the close of the listeners and the protocol server (its wait group of turn workers) after
+	// the drain. Default 5 s, at least 100 ms.
+	ShutdownServer time.Duration
+	// ShutdownClose is the one deadline of the closes after the server: the bus, the store, the notifier and the pools.
+	// Default 5 s, at least 100 ms.
 	ShutdownClose time.Duration
-	// GracePeriod is the pod's terminationGracePeriodSeconds; drain, close, telemetry flush and a margin must fit it.
+	// ShutdownTelemetry is the command's telemetry flush (EnvTelemetryFlush); it counts in the budget.
+	ShutdownTelemetry time.Duration
+	// GracePeriod is the pod's terminationGracePeriodSeconds; drain, server, close, telemetry flush and a margin must fit it.
 	GracePeriod time.Duration
 	// PublicURL and PublicGRPCAddr are how clients reach this gateway from outside
 	// (behind a proxy); they fill the discovery document. Both optional.
