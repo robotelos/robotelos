@@ -20,6 +20,9 @@ import (
 // mcpPoolName is the application_name of the pool of the MCP calls when the URL names none.
 const mcpPoolName = "robotelos-engine-mcp"
 
+// engineMCPClientName is the clientInfo name of the engine's MCP client; a server tells it apart from the control plane.
+const engineMCPClientName = "robotelos-engine"
+
 // engineMCP is what the engine needs for MCP tool calls: the provider under steps.ToolKindMCP and the release checker.
 // It exists only when MCP targets are configured.
 type engineMCP struct {
@@ -56,7 +59,7 @@ func openEngineMCP(ctx context.Context, cfg EngineConfig) (*engineMCP, error) {
 		pool.Close()
 		return nil, fmt.Errorf("the egress ranges of the MCP calls: %w", err)
 	}
-	client := mcpclient.New(policy, mcpclient.DefaultLimits()).WithRequestGate(cfg.MCPEgress.Gate)
+	client := mcpclient.New(policy, mcpclient.DefaultLimits()).WithName(engineMCPClientName).WithRequestGate(cfg.MCPEgress.Gate)
 	lookup, err := mcpconn.NewLookup(pool)
 	if err != nil {
 		pool.Close()

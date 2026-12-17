@@ -122,11 +122,12 @@ type Client struct {
 	policy Policy
 	limits Limits
 	gate   RequestGate
+	name   string // the clientInfo name the server sees at initialize
 }
 
 // New constructs the client.
 func New(policy Policy, limits Limits) *Client {
-	return &Client{policy: policy, limits: limits}
+	return &Client{policy: policy, limits: limits, name: DefaultClientName}
 }
 
 // WithRequestGate returns a copy of the client that runs gate on every outgoing request. Without one (the control
@@ -134,6 +135,19 @@ func New(policy Policy, limits Limits) *Client {
 func (c *Client) WithRequestGate(gate RequestGate) *Client {
 	out := *c
 	out.gate = gate
+	return &out
+}
+
+// DefaultClientName is the clientInfo name of a client built by New: the control plane's.
+const DefaultClientName = "robotelos-control-plane"
+
+// WithName returns a copy of the client that names itself name in the clientInfo of initialize, so that a server and
+// its logs tell the callers apart (the engine is not the control plane). An empty name keeps the current one.
+func (c *Client) WithName(name string) *Client {
+	out := *c
+	if name != "" {
+		out.name = name
+	}
 	return &out
 }
 
@@ -197,7 +211,7 @@ func (c *Client) open(ctx context.Context, target Target, limit time.Duration) (
 	}
 	opCtx, cancel := context.WithTimeout(ctx, limit)
 	s := &session{flow: f, cancel: cancel, secrets: secrets}
-	client := mcp.NewClient(&mcp.Implementation{Name: "robotelos-control-plane", Version: "1"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: c.name, Version: "1"}, nil)
 	cs, err := await(opCtx, func() (*mcp.ClientSession, error) { return client.Connect(opCtx, mcpTransport, nil) })
 	if err != nil {
 		err = s.classify(ctx, opCtx, err)

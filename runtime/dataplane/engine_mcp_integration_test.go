@@ -238,3 +238,33 @@ func TestTheEngineMCPWiringSendsNothingForARevokedOrMissingRelease(t *testing.T)
 		t.Fatalf("the mock got %d requests, want none", got)
 	}
 }
+
+// The engine's MCP client names itself robotelos-engine at initialize, not the control plane.
+func TestTheEngineMCPClientNamesItselfTheEngine(t *testing.T) {
+	w := newMCPWiring(t)
+	it := w.serve(t, uuid.NewString())
+	var name atomic.Value
+	record := func(_ http.ResponseWriter, req *http.Request) bool {
+		body, _ := io.ReadAll(req.Body)
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		var msg struct {
+			Method string `json:"method"`
+			Params struct {
+				ClientInfo struct {
+					Name string `json:"name"`
+				} `json:"clientInfo"`
+			} `json:"params"`
+		}
+		if json.Unmarshal(body, &msg) == nil && msg.Method == "initialize" {
+			name.Store(msg.Params.ClientInfo.Name)
+		}
+		return false
+	}
+	w.intercept.Store(&record)
+	if sent, _ := w.send(t, it); !sent {
+		t.Fatal("the call was not sent")
+	}
+	if got, _ := name.Load().(string); got != "robotelos-engine" {
+		t.Errorf("the engine's MCP client named itself %q at initialize, want robotelos-engine", got)
+	}
+}
