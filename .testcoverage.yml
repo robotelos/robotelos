@@ -66,6 +66,8 @@ override:
     threshold: 96
   - path: ^runtime/controlplane/internal/intakegrants$
     threshold: 94
+  - path: ^runtime/dataplane/participationstore$
+    threshold: 100
 
 exclude:
   paths:
