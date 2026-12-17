@@ -2,7 +2,7 @@
 
 > Status: TARGET | 2026-11-25 | Built: the part 2 rows marked "exists"; of part 1 see the ledger. Verified: in part 2 every row marked "exists" was checked against the test function and its line on that day; nothing was run. Part 1 (scenarios A to R and X) is a specification from 2026-11-21 and was not checked against the code again; which of its scenarios are built is recorded in the ledger (`ROBOTELOS-AGENT-PROGRESS.md`).
 
-Scenario ids come from three schemes; name the scheme when you cite one: S1 to S50 (the scenario catalog `runtime/internal/catalog`, section 7 of [`../goal-planner-behavior-plan.md`](../goal-planner-behavior-plan.md)), A to R and X (part 1 of this document) and `DET-…` (part 2). No mapping between S1 to S50 and A to X has been written.
+Scenario ids come from three schemes; name the scheme when you cite one: S1 to S50 (the scenario catalog `runtime/internal/evalkit/catalog`, section 7 of [`../goal-planner-behavior-plan.md`](../goal-planner-behavior-plan.md)), A to R and X (part 1 of this document) and `DET-…` (part 2). No mapping between S1 to S50 and A to X has been written.
 
 This document has two parts. **Part 1** is the product-level catalog (scenarios A to R and X): what a person does and what must be durably true. **Part 2** (added 2026-11-25) is the list of deterministic scenarios, with a scripted model, that protect the planning mechanisms of the `goal_task` strategy; each names the mechanism of [DESIGN-DETERMINISTIC-PLANNING.md](DESIGN-DETERMINISTIC-PLANNING.md) it protects and is referenced from [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md). The scenarios of the `react` strategy are specified in [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) and only listed here.
 
