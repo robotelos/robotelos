@@ -408,7 +408,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	var partialKeys map[string]string // the refs and keys of the guesses the question asked again after a partial answer asks (issue #522)
 	// The guesses a spoken answer takes are judged by what the person heard of the question (issue #522, part 3b); nil for a typed answer.
 	// An answer that comes with a request to repeat the question takes no guess its words do not show, typed or spoken.
-	guesses := a.spokenGuessesFor(account, last, out.Repeat)
+	guesses := a.spokenGuessesFor(account, last, out.Repeat, obligations)
 	switch {
 	case out.Answer && len(obligations) > 0 && open == nil:
 		// The values the person gave go to the steps that wait for them. What is still missing is asked again; a step that
@@ -520,8 +520,22 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// 5. The reply is written by the narrator and checked against the facts. If the model
 	// is unavailable the turn fails; nothing is invented. A reply that must tell that a spoken yes approved nothing and does
 	// not is written again, and fails the turn if it still does not.
+	// A reply that asked a withheld guess again without stating it was posted as the agent's own message (below): a turn processed again
+	// finds it and writes nothing more.
+	var confirm []string // the refs of the withheld guesses the reply must state and quote
+	if len(mustAsk) > 0 {
+		if posted, err := a.hasEvent(ctx, account, last.ConversationID, guessReaskEventID(last.EventID)); err != nil || posted {
+			return protocol.AgentTurn{Silent: true}, err
+		}
+		for ref, k := range partialKeys {
+			if slices.Contains(mustAsk, k) {
+				confirm = append(confirm, ref)
+			}
+		}
+		slices.Sort(confirm)
+	}
 	openAsked := true // the open question was given to the narrator
-	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior), Require: require})
+	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior), Require: require, Confirm: confirm})
 	if err != nil && carry && ctx.Err() == nil {
 		// The turn that carries the question could not be written: it is written once more without it, and the question stays untold
 		// for the next turn. A turn that would have been silent without it stays silent.
@@ -530,7 +544,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			return protocol.AgentTurn{Silent: true}, nil
 		}
 		openAsked = false // written without it: the reply asks to confirm nothing of it
-		msg, err = a.Narrator.Compose(ctx, narrator.Input{Facts: withoutFact(facts, stillAskingID), History: narratorHistory(prior), Require: require})
+		msg, err = a.Narrator.Compose(ctx, narrator.Input{Facts: withoutFact(facts, stillAskingID), History: narratorHistory(prior), Require: require, Confirm: confirm})
 	}
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: write the reply: %w", err)
@@ -544,11 +558,25 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// Only the guesses the reply asks for and states, with a passage found in its text, are flagged: the voice gateway then reports what
 	// the person heard of it.
 	turn.AsksConfirmation = confirmationFor(msg, partialKeys, openKeys, openAsked)
+	var unstated []string
 	for _, k := range mustAsk {
 		if !slices.Contains(turn.AsksConfirmation, k) {
-			// Fail closed: a reply that does not ask the guess again, and say it, is not posted.
-			return protocol.AgentTurn{}, errors.New("goalagent: the reply does not ask again a guess a spoken answer did not take")
+			unstated = append(unstated, k)
 		}
+	}
+	if len(unstated) > 0 {
+		// The reply asks the question again (NEEDS_INPUT is required) but does not state a withheld guess, also when written again. It is
+		// not an ordinary reply: it is posted as the agent's own message under an id derived from the answer, marked only with the guesses
+		// it states, and hearGuesses takes it as the latest question of every open guess it does not list, not heard for it, and counts it
+		// as a reply to a spoken message. The person still gets the question; the guess is taken from no spoken answer after it.
+		a.log().WarnContext(ctx, "goalagent: the reply does not state a guess a spoken answer did not take; posted, and that guess is not taken by voice",
+			"conversation", last.ConversationID, "unstated_keys", len(unstated), "quoted_refs", msg.QuotedRefs(), "attempts", msg.Attempts)
+		if err := a.post(ctx, "the question of guessed values", account, last.ConversationID, guessReaskEventID(last.EventID), protocol.MessageContent{
+			Parts: turn.Parts, Agent: &protocol.AgentRef{AgentID: a.AgentID}, AsksConfirmation: turn.AsksConfirmation,
+		}); err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		return protocol.AgentTurn{Silent: true}, nil
 	}
 	return turn, nil
 }

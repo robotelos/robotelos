@@ -176,8 +176,10 @@ neither as a re-ask of an approval (at most two) nor as a reply that asked a gue
 either was given up on. A spoken yes finds its question only by these ids, never by the `asks_approval` flag. Only the starter is
 answered; with more than one such question open, the person's words choose one (the work chooser), or the person is asked which and
 none is picked; a repeat of guesses also asks the plain questions of its run. A yes in the same turn approves nothing, typed or spoken;
-a no rejects as always; an answer in the same turn takes no guess its words do not show. A repeat of guesses that does not ask and
-say every open guess is not posted and the turn fails. Choice questions are not covered.
+a no rejects as always; an answer in the same turn takes no guess its words do not show. A repeat of guesses that does not
+state an open guess (also after the narrator is told which it lacks) is still posted, marked only with what it states, and a
+spoken answer after it takes none of the guesses it does not state (found by its id, derived from the run and the request, not
+from the questions open, so it is still found after one of them was answered). Choice questions are not covered.
 
 Guessed values (PR 3a of PR 3, built; issue #522). An agent message that asks the person to confirm a guessed value (a planner ask with
 reason `CONFIRM` and an `assumed` value) carries `asks_confirmation`: one key per guess, a digest of the input wait, the field and the
@@ -202,7 +204,11 @@ is never shown by words, and a day kept as a half earlier was judged when it was
 with the guess and shown only by its whole words in the message. The heard check comes first: heard, the value is taken and nothing is
 counted. Otherwise the field is left out of the answer, the other fields are taken as before, and the question stays open; its entry in
 the question asked again carries `not_heard` and the narrator says it was not taken and asks the whole question again (prompt rule 23).
-The reply must assert `NEEDS_INPUT` and carry every withheld key that has a ref, or the turn fails and is tried again. A withheld
+The reply must assert `NEEDS_INPUT`, or the turn fails and is tried again. It should also state and quote every withheld guess that has
+a ref: the narrator is written again with the refs it lacks. A reply that still does not state one is not given as an ordinary reply; it
+is posted as the agent's own message under an id derived from the answer (a turn processed again finds it and writes nothing), marked
+only with the keys it states, and the turn is silent. A later spoken answer takes it as the latest, unheard question of every open guess
+it does not list (so a late marker of an earlier question does not count), and it counts toward the two replies below. A withheld
 correction of a kept field holds back the whole answer of that question, as a refused correction does (a `refused` entry with
 `not_heard`). After two of the agent's replies to spoken messages listed the key (the engine's own report and replies to typed messages
 do not count), the next unheard spoken answer is given up on: fact `guess.spoken_gave_up`, required assert `GUESS_SPOKEN_GAVE_UP`, the

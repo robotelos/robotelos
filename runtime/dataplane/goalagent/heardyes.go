@@ -135,7 +135,7 @@ func (a *Agent) askAgain(ctx context.Context, account string, yes protocol.Event
 	if err != nil {
 		return fmt.Errorf("goalagent: write the approval question again: %w", err)
 	}
-	return a.post(ctx, account, yes.ConversationID, id, protocol.MessageContent{
+	return a.post(ctx, "the approval question", account, yes.ConversationID, id, protocol.MessageContent{
 		Parts: []protocol.Part{protocol.TextPart(msg.Text)}, Agent: &protocol.AgentRef{AgentID: a.AgentID}, AsksApproval: true,
 	})
 }

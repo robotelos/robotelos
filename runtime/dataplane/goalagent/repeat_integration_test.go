@@ -8,6 +8,7 @@ package goalagent
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -323,7 +324,7 @@ func TestARequestToRepeatAsksTheGuessAgainMarkedAndAHeardYesTakesIt(t *testing.T
 		t.Errorf("the turn says more than the repeated question: %+v", out)
 	}
 	qs := w.guessQuestions(t)
-	if len(qs) != 2 || qs[1].EventID != guessRepeatEventID([]string{w.waitID}, turn[0].EventID) || len(qs[1].Relations) != 0 || qs[1].Sender != "par_agent" {
+	if len(qs) != 2 || qs[1].EventID != guessRepeatEventID(w.runOf(t, w.waitID), turn[0].EventID) || len(qs[1].Relations) != 0 || qs[1].Sender != "par_agent" {
 		t.Fatalf("want the question and its repeat, unrelated, under the id of the wait and the request: %+v", qs)
 	}
 	var mc protocol.MessageContent
@@ -334,6 +335,11 @@ func TestARequestToRepeatAsksTheGuessAgainMarkedAndAHeardYesTakesIt(t *testing.T
 		for _, f := range facts {
 			if f.Kind == narrator.KindUserAct && f.Data["kind"] == interaction.ActRepeatQuestion {
 				t.Errorf("the narrator was given the act %s", interaction.ActRepeatQuestion)
+			}
+			// The repeat is the question alone: the person's words are no fact of it (with them, the lab model quoted the guess at
+			// the first attempt in 0 of 6 runs, without them in 6 of 6).
+			if f.Kind == narrator.KindUserMessage {
+				t.Errorf("the narrator was given the person's words for the repeat: %+v", f)
 			}
 		}
 	}
@@ -383,28 +389,53 @@ func TestARepeatOfAGuessDoesNotCountAndWorksAfterTheGiveUp(t *testing.T) {
 	}
 }
 
-// A repeat that does not ask an open guess, and say it, is not posted: the turn fails.
-func TestARepeatThatDoesNotAskTheGuessFailsTheTurn(t *testing.T) {
-	w, _, _ := newGuessWorld(t, "")
-	if _, err := guessRepeatAgent(w, newGuessModel(false)).Reply(t.Context(), w.say(t, message(t, repeatWords, protocol.ModalityVoice))); err == nil {
-		t.Fatal("a repeat that does not say the guess was posted")
-	}
-	if n := len(w.guessQuestions(t)); n != 1 {
-		t.Errorf("%d guess questions, want only the first", n)
-	}
-	if n := len(w.questions(t)) + len(w.messagesOf(t, "par_agent")); n != 1 {
-		t.Errorf("%d agent messages, want only the question", n)
+// A repeat whose text does not state an open guess (the model quotes no passage for it, also after being told) is still posted, so the
+// person gets the question, and is marked only with the guesses it states. A guess it does not state cannot be taken by a spoken answer
+// after it, even when an earlier question that stated the guess was heard in full: the repeat, found by its id, blocks it. A typed yes
+// still takes it.
+func TestARepeatThatDoesNotStateTheGuessIsPostedAndBlocksIt(t *testing.T) {
+	for name, modality := range map[string]string{"spoken": protocol.ModalityVoice, "typed": ""} {
+		t.Run(name, func(t *testing.T) {
+			w, _, q := newGuessWorld(t, "")
+			w.heard(t, q, whole(guessQuestionText))
+			turn := w.say(t, message(t, repeatWords, protocol.ModalityVoice))
+			out, err := guessRepeatAgent(w, newGuessModel(false)).Reply(t.Context(), turn)
+			if err != nil {
+				t.Fatalf("Reply: %v", err)
+			}
+			if !out.Silent {
+				t.Errorf("the turn says more than the repeat: %+v", out)
+			}
+			id := guessRepeatEventID(w.runOf(t, w.waitID), turn[0].EventID)
+			var repeat protocol.Event
+			for _, e := range w.agentMessages(t) {
+				if e.EventID == id {
+					repeat = e
+				}
+			}
+			if repeat.EventID == "" {
+				t.Fatal("the repeat was not posted")
+			}
+			w.heard(t, id, whole(textOf(t, repeat)))
+			if _, err := guessRepeatAgent(w, newGuessModel(true)).Reply(t.Context(), w.say(t, message(t, "yes", modality))); err != nil {
+				t.Fatal(err)
+			}
+			kept := w.keptOn(t, w.waitID)["time"]
+			if want := map[string]string{"spoken": "", "typed": "18:30"}[name]; kept != want {
+				t.Errorf("kept time %q, want %q", kept, want)
+			}
+		})
 	}
 }
 
-// messagesOf are the messages of a sender that are not marked.
-func (w *spokenWorld) messagesOf(t *testing.T, sender string) []protocol.Event {
+// agentMessages are the agent's messages that are not marked as an approval question.
+func (w *spokenWorld) agentMessages(t *testing.T) []protocol.Event {
 	t.Helper()
 	var out []protocol.Event
 	if err := w.st.View(store.WithAccount(t.Context(), "acct_1"), "conv_b", func(r store.Reader) error {
 		for _, e := range r.Messages(r.Head()) {
 			var mc protocol.MessageContent
-			if e.Sender == sender && json.Unmarshal(e.Content, &mc) == nil && !mc.AsksApproval {
+			if e.Sender == "par_agent" && json.Unmarshal(e.Content, &mc) == nil && !mc.AsksApproval {
 				out = append(out, e)
 			}
 		}
@@ -511,13 +542,14 @@ func TestTheAcknowledgementOfAnotherMembersRepeatHasAnIdOfItsOwn(t *testing.T) {
 	w.append(t, "par_owner", protocol.Event{EventID: "evt_guest_joins", Type: protocol.TypeParticipant, StateKey: &guest, Content: mustRaw(t, protocol.ParticipantContent{
 		Kind: "member", Role: "member", Membership: "join", Verification: "authenticated",
 	})})
-	acts := `{"key":"a","kind":"REPEAT_QUESTION"}`
+	var acts strings.Builder
+	acts.WriteString(`{"key":"a","kind":"REPEAT_QUESTION"}`)
 	for _, k := range "bcdefgh" {
-		acts += `,{"key":"` + string(k) + `","kind":"SOCIAL"}`
+		acts.WriteString(`,{"key":"` + string(k) + `","kind":"SOCIAL"}`)
 	}
 	narr := scenarios.NewScriptedNarrator()
 	a := repeatAgent(w, narr)
-	a.Interpreter = &interaction.Interpreter{Model: scenarios.NewScriptedInterpreter().On("again please, hi", `{"format":"interaction-v1","disposition":"RESPOND","acts":[`+acts+`]}`)}
+	a.Interpreter = &interaction.Interpreter{Model: scenarios.NewScriptedInterpreter().On("again please, hi", `{"format":"interaction-v1","disposition":"RESPOND","acts":[`+acts.String()+`]}`)}
 	theirs := []protocol.Event{w.append(t, guest, protocol.Event{EventID: "evt_guest_many", Type: protocol.TypeMessage, Content: message(t, "again please, hi", protocol.ModalityVoice)})}
 	if _, err := a.Reply(t.Context(), theirs); err != nil {
 		t.Fatal(err)
@@ -533,19 +565,71 @@ func TestTheAcknowledgementOfAnotherMembersRepeatHasAnIdOfItsOwn(t *testing.T) {
 	}
 }
 
+// runOf is the run of the question wait.
+func (w *spokenWorld) runOf(t *testing.T, wait string) string {
+	t.Helper()
+	var runID string
+	if err := w.admin.QueryRowContext(t.Context(), `SELECT run_id FROM robotelos_engine_waits WHERE wait_id = $1`, wait).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	return runID
+}
+
+// plainWait seeds the open question wait_plain of the run of wait_sg, step "ride": a missing phone number and no guess.
+func plainWait(t *testing.T, w *spokenWorld) {
+	t.Helper()
+	payload := `{"ask":[{"step":"ride","capability":"taxi.book","field":"phone","reason":"MISSING","description":"your phone number"}],"round":1,"zone":"UTC",` +
+		`"schema":{"type":"object","properties":{"phone":{"type":"string"}}}}`
+	if _, err := w.admin.ExecContext(t.Context(), `
+		INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at, task_key, version, responders)
+		VALUES ('wait_plain', 'acct_1', 'conv_b', $1, 'INPUT', 'book a taxi', $2, 1, now() + interval '1 hour', 'ride', 1, '{par_owner}')`, w.runOf(t, "wait_sg"), payload); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A repeat that did not state the guess is found by the run and the request, not by the questions open: after a plain question of the
+// run is answered by voice (the open questions change) and an earlier question that stated the guess was heard in full, a spoken yes
+// still does not take the guess.
+func TestAnUnstatedRepeatBlocksTheGuessAfterTheOpenQuestionsChange(t *testing.T) {
+	w, key, q := newGuessWorld(t, "")
+	w.heard(t, q, whole(guessQuestionText))
+	plainWait(t, w)
+	interp := scenarios.NewScriptedInterpreter().On(repeatWords, scenarios.InterpretRepeat).On("yes", scenarios.InterpretValues("time", "18:30")).
+		On("my phone is 123", scenarios.InterpretValues("phone", "123"))
+	if _, err := guessTurnAgent(w, interp, newGuessModel(false)).Reply(t.Context(), w.say(t, message(t, repeatWords, protocol.ModalityVoice))); err != nil {
+		t.Fatalf("repeat: %v", err)
+	}
+	// The reply to the plain answer does not state the guess, so it lists no key: the repeat stays the latest question of the guess.
+	phone := w.say(t, message(t, "my phone is 123", protocol.ModalityVoice))
+	out, err := guessTurnAgent(w, interp, newGuessModel(false)).Reply(t.Context(), phone)
+	if err != nil {
+		t.Fatalf("plain answer: %v", err)
+	}
+	if slices.Contains(out.AsksConfirmation, key) {
+		t.Fatalf("the reply to the plain answer lists the guess: %+v", out)
+	}
+	if !out.Silent {
+		w.reply(t, phone[0], out)
+	}
+	if n := w.decisions(t, "ANSWER"); n != 1 {
+		t.Fatalf("%d answers recorded, want the plain one", n)
+	}
+	// The engine resolves the answered question (no engine runs here): the open questions change.
+	if _, err := w.admin.ExecContext(t.Context(), `UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = 'ANSWERED' WHERE wait_id = 'wait_plain'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := guessTurnAgent(w, interp, newGuessModel(true)).Reply(t.Context(), w.say(t, message(t, "yes", protocol.ModalityVoice))); err != nil {
+		t.Fatal(err)
+	}
+	if kept := w.keptOn(t, w.waitID)["time"]; kept != "" {
+		t.Errorf("the guess the repeat did not state was taken: %q", kept)
+	}
+}
+
 // A repeat of a run's guesses also asks the plain questions of that run: none of its open questions goes unasked.
 func TestAGuessRepeatAlsoAsksThePlainQuestionsOfItsRun(t *testing.T) {
 	w, _, _ := newGuessWorld(t, "")
-	var runID string
-	if err := w.admin.QueryRowContext(t.Context(), `SELECT run_id FROM robotelos_engine_waits WHERE wait_id = 'wait_sg'`).Scan(&runID); err != nil {
-		t.Fatal(err)
-	}
-	payload := `{"ask":[{"step":"ride","capability":"taxi.book","field":"phone","reason":"MISSING","description":"your phone number"}],"round":1,"zone":"UTC",` + guessSchema + `}`
-	if _, err := w.admin.ExecContext(t.Context(), `
-		INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at, task_key, version, responders)
-		VALUES ('wait_plain', 'acct_1', 'conv_b', $1, 'INPUT', 'book a taxi', $2, 1, now() + interval '1 hour', 'ride', 1, '{par_owner}')`, runID, payload); err != nil {
-		t.Fatal(err)
-	}
+	plainWait(t, w)
 	m := newGuessModel(true)
 	if _, err := guessRepeatAgent(w, m).Reply(t.Context(), w.say(t, message(t, repeatWords, protocol.ModalityVoice))); err != nil {
 		t.Fatalf("Reply: %v", err)

@@ -10,8 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -38,12 +38,18 @@ func repeatEventID(waitID, requestID string) string {
 	return "evt_" + hex.EncodeToString(sum[:12])
 }
 
-// guessRepeatEventID names the question of guessed values asked again because the person asked to hear it again with the message
-// requestID, for the questions (waits) waitIDs.
-func guessRepeatEventID(waitIDs []string, requestID string) string {
-	ids := slices.Clone(waitIDs)
-	slices.Sort(ids)
-	sum := sha256.Sum256([]byte("guess.repeated\x1f" + strings.Join(ids, "\x1e") + "\x1f" + requestID))
+// guessRepeatEventID names the questions of guessed values of the run runID asked again because the person asked to hear them again
+// with the message requestID. It does not depend on which questions are open: a later answer finds the repeat (hearGuesses) also after
+// one of them was answered or a new one was asked.
+func guessRepeatEventID(runID, requestID string) string {
+	sum := sha256.Sum256([]byte("guess.repeated\x1f" + runID + "\x1f" + requestID))
+	return "evt_" + hex.EncodeToString(sum[:12])
+}
+
+// guessReaskEventID names the reply to the answer answerID that asks again a guess the answer did not take but does not state it, also
+// when written again: it is posted as the agent's own message under this id (Reply), and a later answer finds it (hearGuesses).
+func guessReaskEventID(answerID string) string {
+	sum := sha256.Sum256([]byte("guess.reasked.unstated\x1f" + answerID))
 	return "evt_" + hex.EncodeToString(sum[:12])
 }
 
@@ -77,20 +83,11 @@ func (a *Agent) repeatQuestion(ctx context.Context, account string, last protoco
 	// guesses also asks its plain questions.
 	questions := map[string][]engine.Obligation{}
 	if !answering {
-		guessed := map[string]bool{}
+		questions = guessQuestions(obligations, last.Sender)
 		for _, o := range obligations {
-			if slices.Contains(o.Responders, last.Sender) && asksGuess(o) {
-				guessed[o.RunID] = true
-			}
-		}
-		for _, o := range obligations {
-			if !guessed[o.RunID] || !slices.Contains(o.Responders, last.Sender) {
-				continue
-			}
-			if _, ok := questions[o.RunID]; !ok && !slices.Contains(runs, o.RunID) {
+			if _, ok := questions[o.RunID]; ok && !slices.Contains(runs, o.RunID) {
 				runs = append(runs, o.RunID)
 			}
-			questions[o.RunID] = append(questions[o.RunID], o)
 		}
 	}
 	coveredBy := func(runIDs ...string) map[string]bool {
@@ -166,36 +163,79 @@ func (a *Agent) chooseQuestion(ctx context.Context, account string, last protoco
 	return byRef[ref], nil, nil
 }
 
-// repeatGuesses has the narrator write the open question of guessed values obligations again and posts it as the agent's message, marked
-// with the key of every guess it asks. It is related to no message, so it is not counted as a reply to a spoken message (hearGuesses). A
-// message that does not ask, and say, every open guess is not posted, and the turn fails.
+// repeatGuesses has the narrator write the open questions obligations (one run's) again and posts it as the agent's message, marked with
+// the key of every guess its text states. It is related to no message, so it is not counted as a reply to a spoken message
+// (hearGuesses). The narrator is told to state and quote every open guess, and written again when it does not (narrator.Input.Confirm).
+// A message that still does not state one is posted all the same, so the person gets the question; the guesses it does not state are not
+// marked, and hearGuesses, which finds the repeat by its id, takes none of them from a spoken answer after it (fail closed).
 func (a *Agent) repeatGuesses(ctx context.Context, account string, last protocol.Event, prior []protocol.Event, obligations []engine.Obligation) error {
-	waits := make([]string, 0, len(obligations))
-	for _, o := range obligations {
-		waits = append(waits, o.ID)
+	if len(obligations) == 0 {
+		return errors.New("goalagent: no question of guessed values to repeat")
 	}
-	id := guessRepeatEventID(waits, last.EventID)
+	id := guessRepeatEventID(obligations[0].RunID, last.EventID)
 	if posted, err := a.hasEvent(ctx, account, last.ConversationID, id); err != nil || posted {
 		return err
 	}
 	asked, refs := stillAskingRefs(obligations)
-	facts := append([]narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": firstText(last)}}}, asked...)
-	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: facts, History: narratorHistory(prior), Require: []string{narrator.AssertNeedsInput}})
+	want := slices.Sorted(maps.Keys(refs))
+	// The question alone, without the person's words as a fact: with them, the lab model (gemma4:12b) wrote a repeat that quoted the
+	// guess at the first attempt in 0 of 6 runs, without them in 6 of 6 (robotelos/robotelos#522).
+	msg, err := a.Narrator.Compose(ctx, narrator.Input{Facts: asked, History: narratorHistory(prior), Require: []string{narrator.AssertNeedsInput}, Confirm: want})
 	if err != nil {
 		return fmt.Errorf("goalagent: write the question of guessed values again: %w", err)
 	}
 	keys := confirmationFor(msg, nil, refs, true)
-	for _, k := range refs {
-		if !slices.Contains(keys, k) {
-			// Fail closed: a repeat that does not ask a guess, and say it, is not posted.
-			return errors.New("goalagent: the repeated question does not ask every open guess")
+	var unstated []string
+	for _, ref := range want {
+		if !slices.Contains(keys, refs[ref]) {
+			unstated = append(unstated, ref)
 		}
+	}
+	if len(unstated) > 0 {
+		// Refs and assert kinds only: no words of the person or of the message.
+		var asserts []string
+		for _, as := range msg.Asserts {
+			asserts = append(asserts, as.Kind+":"+as.Fact)
+		}
+		a.log().WarnContext(ctx, "goalagent: the repeated question does not state every open guess; posted, and the guesses it does not state are not taken by voice",
+			"conversation", last.ConversationID, "unstated_refs", unstated, "quoted_refs", msg.QuotedRefs(), "asserts", asserts, "attempts", msg.Attempts)
 	}
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
-	return a.post(ctx, account, last.ConversationID, id, protocol.MessageContent{
+	return a.post(ctx, "the question of guessed values", account, last.ConversationID, id, protocol.MessageContent{
 		Parts: []protocol.Part{protocol.TextPart(msg.Text)}, Agent: &protocol.AgentRef{AgentID: a.AgentID}, AsksConfirmation: keys,
 	})
+}
+
+// guessKeys are the keys of the guesses the questions ask to confirm.
+func guessKeys(obligations []engine.Obligation) []string {
+	var out []string
+	for _, o := range obligations {
+		for _, ask := range o.Asks {
+			if k := confirmKey(o, ask); k != "" {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
+}
+
+// guessQuestions are, by run, the open questions for values that sender may answer of each run that has a guess to confirm: what a
+// repeat of that run's guesses asks.
+func guessQuestions(obligations []engine.Obligation, sender string) map[string][]engine.Obligation {
+	guessed := map[string]bool{}
+	for _, o := range obligations {
+		if slices.Contains(o.Responders, sender) && asksGuess(o) {
+			guessed[o.RunID] = true
+		}
+	}
+	out := map[string][]engine.Obligation{}
+	for _, o := range obligations {
+		if guessed[o.RunID] && slices.Contains(o.Responders, sender) {
+			out[o.RunID] = append(out[o.RunID], o)
+		}
+	}
+	return out
 }
 
 // hasEvent says whether the conversation holds the event id.
@@ -211,8 +251,9 @@ func (a *Agent) hasEvent(ctx context.Context, account, conversation, id string) 
 	return has, nil
 }
 
-// post appends content as the agent's message with the event id id, related to no message: posting twice appends one message.
-func (a *Agent) post(ctx context.Context, account, conversation, id string, content protocol.MessageContent) error {
+// post appends content as the agent's message with the event id id, related to no message: posting twice appends one message. what
+// names the message in an error.
+func (a *Agent) post(ctx context.Context, what, account, conversation, id string, content protocol.MessageContent) error {
 	raw, err := json.Marshal(content)
 	if err != nil {
 		return fmt.Errorf("goalagent: encode the message: %w", err)
@@ -238,7 +279,7 @@ func (a *Agent) post(ctx context.Context, account, conversation, id string, cont
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("goalagent: post the question again to %s: %w", conversation, err)
+		return fmt.Errorf("goalagent: post %s again to %s: %w", what, conversation, err)
 	}
 	return nil
 }

@@ -4,6 +4,7 @@
 package narrator
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -43,5 +44,43 @@ func TestTheNarratorPromptCoversTheRepeatAndTheWaysLeftAfterAGiveUp(t *testing.T
 	}
 	if !strings.Contains(rule(KindGuessSpokenGaveUp), "hear the question again") {
 		t.Errorf("the rule for %s does not mention the repeat", KindGuessSpokenGaveUp)
+	}
+}
+
+// A message that should state guesses (Input.Confirm) and does not quote one is written again with the refs it lacks; the first message
+// that quotes them all is taken. A model that never quotes them still gives its last message, without an error: which guesses it states
+// is the caller's to judge (robotelos/robotelos#522).
+var guessFacts = []Fact{
+	{ID: "f1", Kind: KindUserMessage, Data: map[string]any{"text": "can you repeat the question?"}},
+	{ID: "n2", Kind: KindPlanNeedsInput, Data: map[string]any{"ask": []any{map[string]any{"field": "time", "reason": "CONFIRM", "assumed": "18:30", "ref": "b1"}}}},
+}
+
+const (
+	unquotedAsk = `{"text":"Is the time right?","asserts":[{"kind":"NEEDS_INPUT","fact":"n2"}]}`
+	quotedAsk   = `{"text":"Is 18:30 right?","asserts":[{"kind":"NEEDS_INPUT","fact":"n2"}],"confirms":[{"ref":"b1","quote":"18:30"}]}`
+)
+
+func TestAMessageThatDoesNotQuoteAGuessIsWrittenAgainWithTheRef(t *testing.T) {
+	m := &model{answers: []any{unquotedAsk, quotedAsk}}
+	msg, err := (&Narrator{Model: m}).Compose(context.Background(), Input{Facts: guessFacts, Require: []string{AssertNeedsInput}, Confirm: []string{"b1"}})
+	if err != nil {
+		t.Fatalf("Compose: %v", err)
+	}
+	if msg.Attempts != 2 || !slices.Equal(msg.QuotedRefs(), []string{"b1"}) {
+		t.Errorf("the second, quoted message is taken: %+v", msg)
+	}
+	if len(m.reqs) != 2 || !strings.Contains(m.reqs[1].Feedback, "b1") {
+		t.Errorf("the retry names the missing ref: %+v", m.reqs)
+	}
+}
+
+func TestAMessageThatNeverQuotesAGuessIsStillGiven(t *testing.T) {
+	m := &model{answers: []any{unquotedAsk}}
+	msg, err := (&Narrator{Model: m}).Compose(context.Background(), Input{Facts: guessFacts, Require: []string{AssertNeedsInput}, Confirm: []string{"b1"}})
+	if err != nil {
+		t.Fatalf("Compose: %v", err)
+	}
+	if m.calls != 3 || len(msg.QuotedRefs()) != 0 || msg.Text != "Is the time right?" {
+		t.Errorf("want the last message after 3 calls, quoting nothing: %+v after %d", msg, m.calls)
 	}
 }
