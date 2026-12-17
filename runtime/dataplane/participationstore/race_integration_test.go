@@ -196,6 +196,7 @@ func TestRaceTakeoverBesideBegin(t *testing.T) {
 
 func TestRaceTakeoverBesideEnd(t *testing.T) {
 	looked := func(t *testing.T) (*world, func() error) {
+		t.Helper()
 		w, own := reserved(t)
 		w.creates(own, Present)
 		w.closes(own)
