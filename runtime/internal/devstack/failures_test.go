@@ -251,9 +251,10 @@ func TestTheControlPlaneChecksRefuseWhatTheyCannotUse(t *testing.T) {
 
 	noIssuer := o
 	noIssuer.IssuerURL = ""
-	if err := validateControlPlane(noIssuer); !errors.Is(err, errNoIssuer) {
-		t.Errorf("validate: %v", err)
-	}
+	// Without an issuer the built-in Keycloak is used, so its port has to be one.
+	badPort := noIssuer
+	badPort.KeycloakPort = 70000
+	wantErr(t, validateControlPlane(badPort), "--keycloak-port")
 	if err := checkIssuer(t.Context(), "", nil); !errors.Is(err, errNoIssuer) {
 		t.Errorf("check: %v", err)
 	}
