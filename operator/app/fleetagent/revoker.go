@@ -49,7 +49,7 @@ func newRevoker(ctx context.Context, url string) (fleet.SecretRevoker, func(), e
 		pool.Close()
 		return nil, nil, fmt.Errorf("revoker database: cannot connect: %w", err)
 	}
-	if err := secretrevoke.CheckRole(pctx, pool); err != nil { // tested against PostgreSQL in runtime/internal/fleetsecrets
+	if err := secretrevoke.CheckRole(pctx, pool); err != nil { // tested against PostgreSQL in runtime/dataplane/fleetsecrets
 		pool.Close()
 		return nil, nil, err
 	}

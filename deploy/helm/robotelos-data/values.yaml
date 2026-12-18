@@ -90,7 +90,7 @@ releaseStore:
 
 # The fleet's own credential intake (ROBOTELOS_DATAPLANE_ROLES=intake; docs/architecture/design-secrets.md, slice 1b-2;
 # deploy/gateway/README.md, "The intake role"). The chart runs it in DEVELOPMENT ONLY: its key provider is a master key in a
-# file, which the process accepts with ROBOTELOS_ENVIRONMENT development or test (runtime/internal/fleetsecrets), and the
+# file, which the process accepts with ROBOTELOS_ENVIRONMENT development or test (runtime/dataplane/fleetsecrets), and the
 # chart allows development alone; a production key provider (KMS) comes first. Needs
 # releaseStore.dev: the fleet agent's writer-login init container also creates the intake's login
 # robotelos_fleet_intake (NOSUPERUSER NOBYPASSRLS IN ROLE robotelos_secret_intake) in robotelos_data, with the keys
