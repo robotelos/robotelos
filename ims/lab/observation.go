@@ -3,7 +3,7 @@
 
 // Package lab places calls over the IMS core of deploy/ims-lab and checks their way through the Application Server.
 //
-// The calls need the lab, so they are tests with the build tag imslab: "ims-lab-test go" runs them in the container
+// The calls need the lab, so they are tests with the build tag imslab: "ims-lab-test isc" runs them in the container
 // "runner". The files without the tag hold the rules of the checks, and their tests run anywhere.
 package lab
 

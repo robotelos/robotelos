@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -23,7 +24,16 @@ type labUnderTest struct {
 	*liveLab
 	calls   map[string]call // the calls of this run by their case
 	results *results
-	used    bool // a test used the lab
+	ran     map[string]bool // the tests that used the lab
+}
+
+// completeRun are the tests of a run without -run. Each of them must run.
+var completeRun = []string{"TestCalls", "TestRegistrationThroughTheICSCF"}
+
+// usedBy notes that this test used the lab.
+func (l *labUnderTest) usedBy(test string) {
+	name, _, _ := strings.Cut(test, "/")
+	l.ran[name] = true
 }
 
 // TestMain prepares the lab once for all calls. That uses the lab up, so every run needs a fresh one.
@@ -36,6 +46,13 @@ func TestMain(m *testing.M) {
 }
 
 func runTests(m *testing.M) error {
+	only := flag.Lookup("test.run").Value
+	complete := only.String() == ""
+	if complete { // without this the tests of the checks run too
+		if err := only.Set("^(" + strings.Join(completeRun, "|") + ")$"); err != nil {
+			return fmt.Errorf("choose the tests: %w", err)
+		}
+	}
 	var err error
 	if live, err = openLabUnderTest(); err != nil {
 		return err
@@ -47,8 +64,16 @@ func runTests(m *testing.M) error {
 	if status := m.Run(); status != 0 {
 		return errors.New("see the messages above, and the files in " + live.directory)
 	}
-	if !live.used {
+	if len(live.ran) == 0 {
 		return errors.New("no test used the lab, so nothing is proved: is the name after -run right?")
+	}
+	for _, name := range completeRun {
+		if complete && !live.ran[name] {
+			return errors.New("a complete run needs " + name + ", and it did not run: has the test another name now?")
+		}
+	}
+	if missing := live.results.missingCases(); complete && len(missing) > 0 {
+		return fmt.Errorf("a complete run needs every case, and these did not run: %s", strings.Join(missing, ", "))
 	}
 	fmt.Println(live.results.describe())
 	return nil
@@ -67,5 +92,5 @@ func openLabUnderTest() (*labUnderTest, error) {
 	digest := fmt.Sprintf("%x", sha256.Sum256(program))
 	fmt.Println("Application Server under test: SHA-256", digest)
 	results, err := openResults(l.directory, os.Getenv("ROBOTELOS_COMMIT"), digest, "/opt/ims-lab")
-	return &labUnderTest{liveLab: l, calls: make(map[string]call), results: results}, err
+	return &labUnderTest{liveLab: l, calls: make(map[string]call), results: results, ran: make(map[string]bool)}, err
 }

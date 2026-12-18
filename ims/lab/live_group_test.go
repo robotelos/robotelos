@@ -51,7 +51,7 @@ func (g *runningGroup) run(id string, place func(caseRun) error) {
 	g.t.Helper()
 	g.asked = append(g.asked, id)
 	g.t.Run(id, func(t *testing.T) {
-		live.used = true
+		live.usedBy(t.Name())
 		failure := place(caseRun{ctx: t.Context(), id: id, log: t.Logf})
 		if err := live.results.caseEnded(id, failure); err != nil {
 			t.Error(err)
@@ -63,8 +63,7 @@ func (g *runningGroup) run(id string, place func(caseRun) error) {
 }
 
 // firstProblem returns the first error of these checks of one call. One fault can fail several checks, so their order decides
-// which observation the result file gets. It is the order of the Python proof, with one difference. When a busy phone rings
-// twice and one INVITE passed the server twice, the result here is wrong-path, and there phone-rang-again.
+// which observation the result file gets.
 func firstProblem(checks ...error) error {
 	for _, err := range checks {
 		if err != nil {
