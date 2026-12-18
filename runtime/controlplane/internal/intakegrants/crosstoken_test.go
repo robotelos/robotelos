@@ -21,7 +21,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/apiaccess"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/signingkeys"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
 )
 
 type selector struct{}

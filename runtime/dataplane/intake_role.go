@@ -21,8 +21,8 @@ import (
 	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/intake"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
 	"github.com/robotelos/robotelos/runtime/internal/fleetsecrets"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
 )
 
 // The environment variables of the intake role (docs/architecture/design-secrets.md, section 4; deploy/gateway/README.md).

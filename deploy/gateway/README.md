@@ -173,7 +173,7 @@ settings below.
 | `ROBOTELOS_INTAKE_JWKS_URL` | required | the control plane's published keys, an absolute http or https URL |
 | `ROBOTELOS_INTAKE_FLEET_ID` | required | this fleet's id (UUID); a grant for another fleet is refused |
 | `ROBOTELOS_INTAKE_FLEET_CLASS` | required | `prod` (serves environment prod) or `nonprod` (serves dev and stg); a grant for an environment of the other class is refused |
-| `ROBOTELOS_INTAKE_ISSUER` | required | the issuer of the control plane's grants: the control plane's `ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER`, or `robotelos-web` when that is unset (the code default, `runtime/internal/intakegrant`). The Helm chart `robotelos-control` sets `robotelos-control`, so an intake beside a Helm control plane sets `ROBOTELOS_INTAKE_ISSUER=robotelos-control` |
+| `ROBOTELOS_INTAKE_ISSUER` | required | the issuer of the control plane's grants: the control plane's `ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER`, or `robotelos-web` when that is unset (the code default, `runtime/internal/domain/intakegrant`). The Helm chart `robotelos-control` sets `robotelos-control`, so an intake beside a Helm control plane sets `ROBOTELOS_INTAKE_ISSUER=robotelos-control` |
 | `ROBOTELOS_INTAKE_DATABASE_URL` | required | a login that is a member of `robotelos_secret_intake` (INSERT only on `fleet_secret_versions`, SELECT only on `fleet_secret_revocations`). Never an owner or a superuser: row-level security would not apply. The login role itself is created by the deployment, not by a migration |
 | `ROBOTELOS_INTAKE_KEY_FILE` | required | the base64 master key of the development file key provider; the process refuses to start unless `ROBOTELOS_ENVIRONMENT` is `development` or `test` |
 | `ROBOTELOS_INTAKE_ADDR` | required | the listener, `host:port` |

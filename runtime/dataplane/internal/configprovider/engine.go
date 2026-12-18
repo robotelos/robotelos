@@ -9,7 +9,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
-	"github.com/robotelos/robotelos/runtime/internal/selector"
+	"github.com/robotelos/robotelos/runtime/internal/domain/selector"
 )
 
 type engineAdmitter struct {
