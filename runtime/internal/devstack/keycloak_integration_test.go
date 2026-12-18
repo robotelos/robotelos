@@ -33,8 +33,9 @@ func TestTheBuiltInKeycloakWithRealDocker(t *testing.T) {
 	if os.Getenv(dockerSwitch) != "1" {
 		t.Skipf("opt-in: set %s=1 to run the built-in Keycloak against real Docker", dockerSwitch)
 	}
+	// Asked for by the switch, the test must run: a skip here would let a CI job pass without it.
 	if err := exec.CommandContext(t.Context(), "docker", "version", "--format", "{{.Server.Version}}").Run(); err != nil {
-		t.Skipf("Docker is not available: %v", err)
+		t.Fatalf("%s=1 asks for real Docker, which is not available: %v", dockerSwitch, err)
 	}
 	realDocker(t)
 	o := testOptions(t, t.TempDir())
@@ -72,19 +73,8 @@ func TestTheBuiltInKeycloakWithRealDocker(t *testing.T) {
 		t.Fatalf("realm file: uid %d mode %v, want %d and 0400", h.Uid, os.FileMode(h.Mode).Perm(), keycloakUID)
 	}
 
-	// No bootstrap administrator is set: the published port must not offer to create one.
-	resp, err := http.Get("http://127.0.0.1:" + itoa(o.KeycloakPort) + "/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	welcome, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if regexp.MustCompile(`"localUser"\s*:\s*true|name="username"|Create a temporary administrative user`).Match(welcome) {
-		t.Fatalf("the published port offers to create an administrator:\n%.2000s", welcome)
-	}
-	if !bytes.Contains(welcome, []byte("ocal access required")) && !bytes.Contains(welcome, []byte(`"localUser": false`)) && !bytes.Contains(welcome, []byte(`"localUser":false`)) {
-		t.Logf("welcome page (no admin creation found):\n%.1500s", welcome)
-	}
+	// No bootstrap administrator is set: the published port must not let anyone create one.
+	assertNoAdminCreation(t, "http://127.0.0.1:"+itoa(o.KeycloakPort))
 
 	// The web client: authorization code with the login form, then the ID token's claims.
 	code := webLogin(t, issuer, o, st)
@@ -122,6 +112,70 @@ func TestTheBuiltInKeycloakWithRealDocker(t *testing.T) {
 	}
 	if s, err := containerStatus(t.Context(), o.KeycloakContainerName); err != nil || s != "" {
 		t.Fatalf("down must remove the Keycloak container: %q %v", s, err)
+	}
+}
+
+var (
+	// adminCreationURLRe matches a redirect to a page that creates the first administrator. adminCreationFormRe matches such a page's
+	// form or its config for a local user. The "Local access required" page names the administrative user and bootstrap-admin in its
+	// text, so the body is matched on form fields and headings, not on those words.
+	adminCreationURLRe  = regexp.MustCompile(`(?i)create-?admin|bootstrap-?admin`)
+	adminCreationFormRe = regexp.MustCompile(`(?i)"localUser"\s*:\s*true|name="passwordConfirmation"|name="stateChecker"|<h1[^>]*>\s*Create (a temporary |an )?administrative user`)
+	stateCheckerRe      = regexp.MustCompile(`(?:"stateChecker"\s*:\s*"|name="stateChecker"[^>]*value=")([^"]+)"`)
+)
+
+// assertNoAdminCreation holds wherever Keycloak sees the request from (loopback on Docker Desktop, the bridge address on Linux): no
+// page reached through the published port offers to create an administrator, a creation posted anyway (with the page's state checker if
+// it gave one) creates none, and a master admin-cli password grant with those or guessed credentials fails.
+func assertNoAdminCreation(t *testing.T, base string) {
+	t.Helper()
+	c := newBrowser(t)
+	stateChecker := ""
+	for _, p := range []string{"/", "/admin/master/console/", "/realms/master/"} {
+		resp, err := c.Get(base + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(t, resp)
+		if adminCreationURLRe.MatchString(resp.Request.URL.Path) || adminCreationFormRe.MatchString(body) {
+			t.Fatalf("%s leads to an admin creation (%s):\n%.2000s", p, resp.Request.URL, body)
+		}
+		if m := stateCheckerRe.FindStringSubmatch(body); m != nil {
+			stateChecker = html.UnescapeString(m[1])
+		}
+	}
+	if stateChecker == "" {
+		root, _ := url.Parse(base + "/")
+		for _, ck := range c.Jar.Cookies(root) {
+			if ck.Name == "WELCOME_STATE_CHECKER" {
+				stateChecker = ck.Value
+			}
+		}
+	}
+	user, password := "r297admin"+randomSuffix(t), randomSuffix(t)+randomSuffix(t) // throwaway, never printed
+	resp, err := c.PostForm(base+"/", url.Values{"username": {user}, "password": {password}, "passwordConfirmation": {password}, "stateChecker": {stateChecker}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := readBody(t, resp); regexp.MustCompile(`(?i)user created|"adminUserCreated"\s*:\s*true`).MatchString(body) {
+		t.Fatalf("a posted admin creation succeeded (status %d)", resp.StatusCode)
+	}
+	for _, cred := range [][2]string{{user, password}, {"admin", "admin"}} {
+		resp, err := http.PostForm(base+"/realms/master/protocol/openid-connect/token", url.Values{
+			"grant_type": {"password"}, "client_id": {"admin-cli"}, "username": {cred[0]}, "password": {cred[1]}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tok struct {
+			AccessToken string `json:"access_token"`
+			Error       string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(readBody(t, resp)), &tok); err != nil {
+			t.Fatalf("master token endpoint (status %d): %v", resp.StatusCode, err)
+		}
+		if tok.AccessToken != "" || tok.Error != "invalid_grant" {
+			t.Fatalf("a master admin-cli password grant must fail with invalid_grant: token %v, error %q", tok.AccessToken != "", tok.Error)
+		}
 	}
 }
 
