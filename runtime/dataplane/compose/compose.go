@@ -19,7 +19,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/robotelos/robotelos/protocol/server"
@@ -134,27 +133,6 @@ type Built struct {
 	Emitter *goalagent.ProgressEmitter
 	// Capabilities lists the registered providers, sorted.
 	Capabilities []string
-	// Background are loops that run beside the engine and stop with it, such as the delivery of due
-	// reminders. RunAll starts them; each returns when its context ends.
-	Background []func(context.Context) error
-}
-
-// RunAll runs the engine and the background loops. The loops stop, and are waited for, once the engine
-// returns, so that the caller may close what they use. It returns the error of the engine.
-func (b *Built) RunAll(ctx context.Context) error { return runWith(ctx, b.Engine.Run, b.Background) }
-
-// runWith runs main and the loops; the loops end, and are waited for, after main returns.
-func runWith(ctx context.Context, main func(context.Context) error, loops []func(context.Context) error) error {
-	bg, stop := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	for _, f := range loops {
-		wg.Add(1)
-		go func() { defer wg.Done(); _ = f(bg) }()
-	}
-	err := main(ctx)
-	stop()
-	wg.Wait()
-	return err
 }
 
 // Wait returns once the progress lines in flight have ended.

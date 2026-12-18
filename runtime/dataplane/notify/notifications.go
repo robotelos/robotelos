@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package proactive
+// Package notify tells a person, on a channel outside the client, that there is something to read in a conversation.
+// A notification names a message and holds none of its text; the intent to send is stored before the send, and an
+// ambiguous send is settled by the channel's own evidence, never by sending again.
+package notify
 
 import (
 	"context"

@@ -79,10 +79,10 @@ func (r *Reminders) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, err
 	}
 	if _, err := r.db.ExecContext(ctx, `
-		INSERT INTO robotelos_reminders (reminder_id, account_id, idempotency_key, text, remind_at, zone, conversation_id)
-		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''))
+		INSERT INTO robotelos_reminders (reminder_id, account_id, idempotency_key, text, remind_at, zone)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (idempotency_key) DO NOTHING`,
-		rw.id, rw.account, c.IdempotencyKey, rw.text, rw.at, rw.zone, c.ConversationID); err != nil {
+		rw.id, rw.account, c.IdempotencyKey, rw.text, rw.at, rw.zone); err != nil {
 		return nil, fmt.Errorf("capabilities: create the reminder: %w", err)
 	}
 	return result(rw.id), nil

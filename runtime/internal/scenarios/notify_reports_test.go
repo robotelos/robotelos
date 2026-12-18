@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/dataplane/proactive"
+	"github.com/robotelos/robotelos/runtime/dataplane/notify"
 )
 
 // These scenarios have nothing to do with reminders. The person asked for something, left, and the agent has to reach
@@ -53,7 +53,7 @@ func TestG1_TheResultOfWorkThatFinishesAfterThePersonLeftIsNotifiedOnce(t *testi
 	w := newWorld(t, ReserveProposal)
 	w.destination("dst_wa", alice.Account, alice.ID, "whatsapp", true)
 	ch := &FakeChannel{}
-	_, n := w.notifier(ch)
+	n := w.notifier(ch)
 	w.afterReport = n.Plan
 	conv := w.leaveAfterAck("Book a table for two at 19:00")
 
@@ -61,12 +61,12 @@ func TestG1_TheResultOfWorkThatFinishesAfterThePersonLeftIsNotifiedOnce(t *testi
 	w.eventually("the run to complete", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED'`) == 1
 	})
-	w.notified(n, proactive.StateSent)
+	w.notified(n, notify.StateSent)
 
 	if ch.Physical() != 1 || ch.Calls() != 1 {
 		t.Fatalf("the provider got %d calls and delivered %d, want 1 and 1", ch.Calls(), ch.Physical())
 	}
-	if got := ch.seen[0]; got.ConversationID != conv || strings.HasPrefix(got.EventID, proactive.EventPrefix) || strings.Contains(strings.ToLower(got.EventID+got.Key), "done") {
+	if got := ch.seen[0]; got.ConversationID != conv || strings.Contains(strings.ToLower(got.EventID+got.Key), "done") {
 		t.Errorf("notification %+v", got)
 	}
 	said := w.said(w.attach(alice, conv))
@@ -85,7 +85,7 @@ func TestG2_AQuestionThatNeedsTheirYesReachesAnOfflinePersonAndTheYesFromANewCli
 	w, _ := approvalWorld(t, RideAfterTable)
 	w.destination("dst_wa", alice.Account, alice.ID, "whatsapp", true)
 	ch := &FakeChannel{}
-	_, n := w.notifier(ch)
+	n := w.notifier(ch)
 	w.afterReport = n.Plan
 	conv := w.leaveAfterAck(askRide)
 
@@ -93,7 +93,7 @@ func TestG2_AQuestionThatNeedsTheirYesReachesAnOfflinePersonAndTheYesFromANewCli
 	w.eventually("the approval to be open", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1
 	})
-	w.notified(n, proactive.StateSent)
+	w.notified(n, notify.StateSent)
 	if ch.Physical() != 1 {
 		t.Fatalf("delivered %d notifications for the question, want 1", ch.Physical())
 	}
