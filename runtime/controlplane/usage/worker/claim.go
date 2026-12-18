@@ -33,6 +33,10 @@ type claim struct {
 // claimer takes due rows of ready customers that nobody claims, or whose claim has ended. It is one statement, so it holds no
 // transaction or lock beyond it; replicas take different rows (SKIP LOCKED), and a replica of an older version, which locks rows
 // in a transaction and ignores claims, takes none of the rows a claim holds while the claiming statement runs.
+//
+// After the statement such an older replica can send a claimed row as well, so "never in flight at two forwarders at once" holds
+// only once every replica runs this code (a rolling update). The fence of the record (forwarded_at IS NULL) keeps the first
+// recorded result, and the meter de-duplicates the second send by its id within its in-memory window.
 type claimer struct {
 	pool     *pgxpool.Pool
 	batch    int
@@ -63,7 +67,8 @@ func (c claimer) claim(ctx context.Context, due time.Time) (claim, error) {
 		return r, err
 	})
 	if err != nil {
-		// The statement committed its claim: the rows wait until the claim ends, and are never sent by two forwarders at once.
+		// The statement committed its claim: the rows wait until the claim ends, and no forwarder of this version sends them
+		// before that.
 		return claim{}, fmt.Errorf("claim usage rows: %w", err)
 	}
 	// RETURNING keeps no order: the events go in the order the rows became due.

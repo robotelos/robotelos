@@ -50,6 +50,7 @@ func (r recorder) record(ctx context.Context, token string, o outcome) (int, err
 	defer func() { _ = tx.Rollback(ctx) }()
 	written := 0
 	forwarded := 0
+	held := 0 // held rows whose hold was written: only those count as forward failures
 	if len(o.forwarded) > 0 {
 		tag, err := tx.Exec(ctx, `UPDATE usage_inbox SET forwarded_at = @at, last_error = '', claim_token = NULL, claim_until = NULL
 			WHERE source_key = ANY(@keys) AND `+fence, pgx.NamedArgs{"keys": o.forwarded, "token": token, "at": r.now()})
@@ -72,6 +73,7 @@ func (r recorder) record(ctx context.Context, token string, o outcome) (int, err
 			return 0, fmt.Errorf("hold the row %s: %w", key, err)
 		}
 		written++
+		held++
 		if rejections == MaxRejections {
 			quarantined = append(quarantined, key)
 		}
@@ -90,8 +92,8 @@ func (r recorder) record(ctx context.Context, token string, o outcome) (int, err
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("commit the record: %w", err)
 	}
-	// Counted after the commit: a rolled back record counts nothing.
-	forwardFailures.Add(ctx, int64(len(o.held)))
+	// Counted after the commit: a rolled back record counts nothing. A held row whose claim was lost counts as lost below.
+	forwardFailures.Add(ctx, int64(held))
 	for _, key := range quarantined {
 		quarantinedCount.Add(ctx, 1)
 		r.logger.Error("usage: a row is quarantined and no longer forwarded", "source_key", key, "reason", o.held[key])

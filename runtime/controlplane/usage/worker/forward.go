@@ -26,7 +26,9 @@ const recordTimeout = 10 * time.Second
 // claimDuration is how long a forwarder owns a batch: the batch call, then the events one by one in waves of the parallelism
 // (the meter refused the batch), each bounded by the meter's HTTP timeout, and the margin for the record. With the defaults (500
 // rows, 32 at once, 15 seconds) it is 15 s × (1 + ⌈500/32⌉) + 15 s = 270 s. The send stops at the claim's end minus the margin
-// in every case, so a slower meter leaves events unsent and pending, never sent by two forwarders at once.
+// in every case, so a slower meter leaves events unsent and pending, never sent by two forwarders at once (among replicas that
+// all run this code; see claimer). If the meter received such an event before the cut, the next claim sends it again with the
+// same id, which the meter de-duplicates within its in-memory window.
 func claimDuration(batch, parallelism int, meterTimeout time.Duration) time.Duration {
 	waves := (batch + parallelism - 1) / parallelism
 	return meterTimeout*time.Duration(1+waves) + claimMargin

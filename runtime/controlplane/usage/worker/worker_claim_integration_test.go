@@ -17,8 +17,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
 
 	"github.com/robotelos/robotelos/metering/meteringtest"
+	"github.com/robotelos/robotelos/runtime/controlplane/internal/obstest"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage/worker"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
@@ -387,6 +389,90 @@ func TestTheSingleSendsAfterARefusedBatchRunInParallelWithinTheBound(t *testing.
 	}
 	if platformtest.Value[int64](f.s.Env, `SELECT rejections FROM usage_inbox WHERE source_key = 't/1/3' AND forwarded_at IS NULL AND claim_token IS NULL`) != 1 {
 		t.Fatal("the refused row was not held as a rejection with its claim cleared")
+	}
+}
+
+// Forward bounds the send by the claim even when its caller's context has no deadline: the send must end the margin before the
+// claim does, so that the result is recorded while the claim is still held.
+func TestForwardBoundsTheSendByTheClaimWhenItsContextHasNoDeadline(t *testing.T) {
+	f := newFixture(t)
+	f.ready(t)
+	f.inbox(t, "t/1/1", f.tn.Account.ID, 1000, "ok")
+	var remaining, until time.Duration
+	var bounded bool
+	p := newProbe(f.meter)
+	p.probe = func(ctx context.Context) {
+		// The claim's remaining time is read first, so a delay between the two reads only shortens the send's remaining time.
+		var secs float64
+		if err := f.s.Env.Admin.QueryRow(context.Background(),
+			`SELECT extract(epoch FROM claim_until - clock_timestamp())::float8 FROM usage_inbox WHERE source_key = 't/1/1'`).Scan(&secs); err != nil {
+			t.Error(err)
+			return
+		}
+		remaining = time.Duration(secs * float64(time.Second))
+		var deadline time.Time
+		deadline, bounded = ctx.Deadline()
+		until = time.Until(deadline)
+	}
+	w := f.forwarder(t, nil, p, func() time.Time { return f.now })
+	ctx := t.Context() // cancel-only, no deadline, unlike the test environment's context
+	if _, ok := ctx.Deadline(); ok {
+		t.Fatal("the test's context has a deadline: the check would prove nothing")
+	}
+	if n, err := w.Forward(ctx); err != nil || n != 1 {
+		t.Fatalf("forward = %d, %v; want the row forwarded", n, err)
+	}
+	if !bounded {
+		t.Fatal("the meter was called without a deadline")
+	}
+	const tolerance = 500 * time.Millisecond
+	if remaining <= 15*time.Second || until > remaining-15*time.Second+tolerance {
+		t.Fatalf("the send had %v left while the claim had %v; want at most the claim less the 15 s margin", until, remaining)
+	}
+}
+
+// A late record counts as lost every row whose result it could not write, and a held row whose hold it did not write is not a
+// forward failure: only held rows whose hold was written count as failures.
+func TestALateRecordCountsItsHeldRowsAsLostNotAsFailures(t *testing.T) {
+	cat, err := usage.NewCatalog([]usage.Multiplier{{Provider: "ollama", Model: "m", Num: 1, Den: 1000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	f.ready(t)
+	f.inbox(t, "t/1/1", f.tn.Account.ID, 1000, "ok")
+	f.inbox(t, "t/1/2", f.tn.Account.ID, 1000, "ok")
+	f.s.Env.Exec(`UPDATE usage_inbox SET model = 'unrated' WHERE source_key = 't/1/2'`) // no multiplier covers it: held
+	rec := obstest.Install(t)
+	worker.BindInstruments(t, otel.GetMeterProvider())
+	sum := func(name string) int64 { return max(rec.Sum(t, name), 0) } // -1 is an absent metric
+	failures, lost := sum("robotelos.usage.forward.failures"), sum("robotelos.usage.forward.claims_lost")
+	p := newProbe(f.meter)
+	sent, release := stall(p)
+	w, err := worker.New(f.s.Env.Control, p, cat, worker.WithClock(func() time.Time { return f.now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := forwardInBackground(f.s.Env.Ctx(), w)
+	<-sent
+	f.expireClaims()
+	close(release)
+	if r := <-done; r.n != 0 || r.err != nil {
+		t.Fatalf("the late forwarder = %d, %v; want nothing recorded and no error", r.n, r.err)
+	}
+	if got := sum("robotelos.usage.forward.failures") - failures; got != 0 {
+		t.Fatalf("forward.failures +%d, want +0: the held row's hold was not written", got)
+	}
+	if got := sum("robotelos.usage.forward.claims_lost") - lost; got != 2 {
+		t.Fatalf("forward.claims_lost +%d, want +2: the sent row and the held row", got)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.raw["t/1/2"] != 0 || p.raw["t/1/1"] != 1 {
+		t.Fatalf("sends %v; want the rated row sent once and the held row never", p.raw)
+	}
+	if f.s.Env.Count(`SELECT count(*) FROM usage_inbox WHERE forwarded_at IS NULL AND attempts = 0 AND rejections = 0`) != 2 {
+		t.Fatal("the late record changed a row")
 	}
 }
 
