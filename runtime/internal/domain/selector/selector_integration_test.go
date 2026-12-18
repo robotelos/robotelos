@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/selector"
+	"github.com/robotelos/robotelos/runtime/internal/domain/selector"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }

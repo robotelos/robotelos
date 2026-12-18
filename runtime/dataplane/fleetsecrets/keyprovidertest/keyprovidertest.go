@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/fleetsecrets"
+	"github.com/robotelos/robotelos/runtime/dataplane/fleetsecrets"
 )
 
 const (
