@@ -1,0 +1,230 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+)
+
+// An observation is a step with a Watch (taskplanner.Watch): the engine calls the capability of the step once per period, each
+// call its own Operation named <step>#<cycle>, until the condition holds on a result or the horizon passes. Everything the tree needs
+// is derived from the ledger and the clock of the database: no timer lives in memory, so a restart, or another process, goes on
+// where the run was. Between two calls the run is parked on a TIMER wait and costs nothing.
+
+// maxObserveFailures is how many calls in a row may fail, or return what cannot be read, before the watch ends as unobservable. One
+// failure is no reason to tell anybody; a watch that never sees anything must not look like a watch that saw nothing.
+const maxObserveFailures = 3
+
+// The reasons a watch ends without its condition.
+const (
+	watchExpired      = "watch_expired"      // the horizon passed
+	watchUnobservable = "watch_unobservable" // the calls failed maxObserveFailures times in a row
+)
+
+// observation is what the ledger and the clock say of the leaf of a watch.
+type observation struct {
+	Node    string
+	Outcome behavior.Outcome // empty: the next call is due
+	Set     bool             // Outcome is meaningful
+	Cycle   int              // the cycle of the next call when Set is false
+	Due     time.Time        // when the run is to be woken, when it waits
+	Waiting bool
+	End     string // watchExpired or watchUnobservable, when the leaf failed
+}
+
+func cycleKey(base string, cycle int) string { return base + "#" + strconv.Itoa(cycle) }
+
+// baseKey is the Operation key of the step that an Operation of a cycle belongs to.
+func baseKey(opKey string) string {
+	if i := strings.LastIndexByte(opKey, '#'); i > 0 {
+		if _, err := strconv.Atoi(opKey[i+1:]); err == nil {
+			return opKey[:i]
+		}
+	}
+	return opKey
+}
+
+// lastCycleOp is the Operation of the latest cycle of the step whose Operation key is base.
+func lastCycleOp(ops map[string]op, base string) (o op, cycle int, ok bool) {
+	for k, c := range ops {
+		if baseKey(k) != base || k == base {
+			continue
+		}
+		n, _ := strconv.Atoi(k[strings.LastIndexByte(k, '#')+1:])
+		if n > cycle {
+			o, cycle, ok = c, n, true
+		}
+	}
+	return o, cycle, ok
+}
+
+// observations derives the state of every watch leaf of the plan.
+func observations(st *runState) map[string]observation {
+	out := map[string]observation{}
+	if st.Plan == nil {
+		return out
+	}
+	for _, s := range st.Plan.Steps {
+		if s.Watch == nil {
+			continue
+		}
+		node := "cap:" + s.Key
+		out[node] = observe(st, node, s.Watch, opKeyFor(st.Plan, node))
+	}
+	return out
+}
+
+func observe(st *runState, node string, w *taskplannerWatch, base string) observation {
+	ob := observation{Node: node}
+	horizon, err := w.Horizon()
+	if err != nil { // Validate refused it: a plan with a bad horizon is never stored
+		return observation{Node: node, Set: true, Outcome: behavior.Failed, End: watchExpired}
+	}
+	if w.PureWait() {
+		if !st.Now.Before(horizon) {
+			ob.Set, ob.Outcome = true, behavior.Succeeded
+			return ob
+		}
+		ob.Set, ob.Outcome, ob.Waiting, ob.Due = true, behavior.Started, true, horizon
+		return ob
+	}
+	last, cycle, ok := lastCycleOp(st.Ops, base)
+	if !ok {
+		ob.Cycle = 1 // the first call is made at once
+		return ob
+	}
+	switch last.State {
+	case steps.StateSucceeded:
+		holds, err := w.Holds(last.Result)
+		if err == nil && holds {
+			ob.Set, ob.Outcome = true, behavior.Succeeded
+			return ob
+		}
+		if err != nil && failuresInARow(st.Ops, base, cycle, w) >= maxObserveFailures {
+			ob.Set, ob.Outcome, ob.End = true, behavior.Failed, watchUnobservable
+			return ob
+		}
+	case steps.StateFailed:
+		if failuresInARow(st.Ops, base, cycle, w) >= maxObserveFailures {
+			ob.Set, ob.Outcome, ob.End = true, behavior.Failed, watchUnobservable
+			return ob
+		}
+	default: // a call is under way, or its outcome is not known: the engine finishes that first
+		ob.Set, ob.Outcome = true, behavior.Started
+		return ob
+	}
+	// The condition does not hold yet: the next call is due one period after the last one ended, unless that is past the horizon.
+	due := last.UpdatedAt.Add(w.Every())
+	if due.After(horizon) {
+		due = horizon
+	}
+	switch {
+	case !st.Now.Before(horizon):
+		ob.Set, ob.Outcome, ob.End = true, behavior.Failed, watchExpired
+	case !st.Now.Before(due):
+		ob.Cycle = cycle + 1
+	default:
+		ob.Set, ob.Outcome, ob.Waiting, ob.Due = true, behavior.Started, true, due
+	}
+	return ob
+}
+
+// failuresInARow counts the latest cycles that failed or returned a result that cannot be read.
+func failuresInARow(ops map[string]op, base string, last int, w *taskplannerWatch) int {
+	n := 0
+	for c := last; c >= 1; c-- {
+		o, ok := ops[cycleKey(base, c)]
+		if !ok {
+			break
+		}
+		bad := o.State == steps.StateFailed
+		if o.State == steps.StateSucceeded {
+			_, err := w.Holds(o.Result)
+			bad = err != nil
+		}
+		if !bad {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// watchEnd is the reason of the first watch that ended without its condition.
+func watchEnd(st *runState) string {
+	for _, k := range sortedKeys(observations(st)) {
+		if ob := observations(st)[k]; ob.End != "" {
+			return ob.End
+		}
+	}
+	return ""
+}
+
+func sortedKeys(m map[string]observation) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sortStrings(keys)
+	return keys
+}
+
+// timerWaitID names the wait of one cycle of one leaf: the same on every evaluation, so a restart finds the row it wrote.
+func timerWaitID(runID, node string, cycle int) string {
+	return runID + "/timer/" + node + "#" + strconv.Itoa(cycle)
+}
+
+// parkObservations makes sure that the run is woken when the next call of each waiting watch is due.
+func (e *Engine) parkObservations(ctx context.Context, st *runState) error {
+	for _, k := range sortedKeys(observations(st)) {
+		ob := observations(st)[k]
+		if !ob.Waiting {
+			continue
+		}
+		_, cycle, _ := lastCycleOp(st.Ops, opKeyFor(st.Plan, ob.Node))
+		id := timerWaitID(st.ID, ob.Node, cycle)
+		err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `
+				INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, status, request, payload, asked, expires_at)
+				VALUES ($1, $2, $3, $4, 'TIMER', 'OPEN', '', '{}', 1, $5)
+				ON CONFLICT (wait_id) DO NOTHING`, id, st.Account, st.Conversation, st.ID, ob.Due)
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("engine: park %s of %s: %w", ob.Node, st.ID, err)
+		}
+	}
+	return nil
+}
+
+// resolveDueTimers closes the TIMER waits whose time has come, so that the release of the run does not wake it again for them.
+func (e *Engine) resolveDueTimers(ctx context.Context, st *runState) error {
+	return e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = 'due', updated_at = now()
+			 WHERE run_id = $1 AND kind = 'TIMER' AND status = 'OPEN' AND expires_at <= now()`, st.ID)
+		return err
+	})
+}
+
+// hasWatch says whether the plan has a step that observes.
+func hasWatch(st *runState) bool {
+	if st.Plan == nil {
+		return false
+	}
+	for _, s := range st.Plan.Steps {
+		if s.Watch != nil {
+			return true
+		}
+	}
+	return false
+}

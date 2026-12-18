@@ -173,6 +173,8 @@ type op struct {
 	// OutcomeCode is the evidence of how the Operation ended (issue #46): codeNotApplied,
 	// codeResultUnreadable, or empty.
 	OutcomeCode string
+	// UpdatedAt is when the Operation last changed, by the clock of the database.
+	UpdatedAt time.Time
 }
 
 // The closed set of outcome codes of an Operation (migration 20261210120000).
@@ -187,13 +189,15 @@ const (
 
 type runState struct {
 	ID, Account, Conversation string
-	Request                   Request
-	GoalID                    string
-	CreatedAt                 time.Time
-	Plan                      *taskplanner.Plan
-	Status                    RunStatus
-	Epoch, Progress, FactSeq  int64
-	Ops                       map[string]op
+	// Now is the time of the database, read with the run when its plan has a watch: no decision about time uses the clock of the process.
+	Now                      time.Time
+	Request                  Request
+	GoalID                   string
+	CreatedAt                time.Time
+	Plan                     *taskplanner.Plan
+	Status                   RunStatus
+	Epoch, Progress, FactSeq int64
+	Ops                      map[string]op
 	// Lineage is the lineage root of the conversation, as stored on the run (COALESCE(lineage_root, conversation_id)): the supersede
 	// ledger, the key of a capability step and the supersede lock are scoped by it (design-cancel-with-approval.md 3.6).
 	Lineage string
@@ -249,7 +253,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		st.Plan = &p
 	}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, '')
+		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, ''), updated_at
 		FROM robotelos_engine_operations WHERE run_id = $1`, runID)
 	if err != nil {
 		return st, fmt.Errorf("engine: load operations of %s: %w", runID, err)
@@ -259,7 +263,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		var o op
 		var input, result []byte
 		var resultDigest sql.NullString
-		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode); err != nil {
+		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode, &o.UpdatedAt); err != nil {
 			return st, fmt.Errorf("engine: scan operation: %w", err)
 		}
 		o.Input, o.Result, o.ResultDigest = input, result, resultDigest.String
@@ -270,6 +274,11 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	}
 	if st.Abandon, err = e.loadAbandon(ctx, runID); err != nil {
 		return st, err
+	}
+	if hasWatch(&st) {
+		if err := e.cfg.DB.QueryRowContext(ctx, `SELECT now()`).Scan(&st.Now); err != nil {
+			return st, fmt.Errorf("engine: read the time of %s: %w", runID, err)
+		}
 	}
 	// Everything below is read for the goal path only: step takes a ReAct run to its strategy before it looks at any of it.
 	if st.Request.Strategy == steps.StrategyReact {
@@ -365,7 +374,7 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 		                   WHEN status <> 'RUNNING' THEN NULL
 		                   WHEN fact_seq <> $3 OR $4 THEN now() + make_interval(secs => $5)
 		                   ELSE (SELECT min(w.expires_at) FROM robotelos_engine_waits w
-		                          WHERE w.run_id = robotelos_engine_runs.run_id AND w.kind IN ('APPROVAL', 'INPUT') AND w.status = 'OPEN') END
+		                          WHERE w.run_id = robotelos_engine_runs.run_id AND w.kind IN ('APPROVAL', 'INPUT', 'TIMER') AND w.status = 'OPEN') END
 		WHERE run_id = $1 AND epoch = $2`, runID, epoch, seenFactSeq, again, delay)
 	if err != nil {
 		e.log.Error("engine: release failed; the lease will expire", "run", runID, "error", err)
@@ -533,6 +542,11 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	if changed, err := e.settleApprovals(ctx, st); changed || err != nil {
 		return changed, err
 	}
+	if hasWatch(st) {
+		if err := e.resolveDueTimers(ctx, st); err != nil {
+			return false, err
+		}
+	}
 	d, err := nextDecision(st)
 	if err != nil {
 		return false, err
@@ -548,6 +562,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	case len(d.Intents) > 0:
 		in := d.Intents[0] // one at a time: the tree is a sequence
 		key := opKeyFor(st.Plan, in.NodeKey)
+		if ob, watched := observations(st)[in.NodeKey]; watched {
+			key = cycleKey(key, ob.Cycle) // one Operation for each call of a watch
+		}
 		if in.Branch > 0 {
 			// The branches before this one were refused and nothing was done: this is the fallback.
 			e.tel.fallback(ctx, in.Capability, in.Branch)
@@ -598,6 +615,14 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		return true, err
 	case d.Status == behavior.Failure:
 		code, why := "operation_failed", stopRefused
+		if end := watchEnd(st); end != "" {
+			// A watch that ended without its condition says why, and is not a fault: the horizon passed, or nothing could be seen.
+			code, why = end, stopExpired
+			if end == watchUnobservable {
+				why = stopRefused
+			}
+			return e.stopWith(ctx, st, code, failedSteps(st), why, nil)
+		}
 		switch declined(st) {
 		case "REJECTED":
 			code, why = "approval_declined", stopDeclined
@@ -614,14 +639,23 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		return e.stopWith(ctx, st, code, failedSteps(st), why, extra)
 	}
-	return false, nil // running: an Operation is in flight; its result will wake the run
+	// Running: an Operation is in flight and its result will wake the run, or a watch waits for its next call and the run sleeps
+	// until then.
+	return false, e.parkObservations(ctx, st)
 }
 
 // nextDecision evaluates the tree of the run's plan against what the ledger and the approvals say of its leaves.
 func nextDecision(st *runState) (behavior.Decision, error) {
 	tree := behavior.Lower(*st.Plan)
 	outcomes := map[string]behavior.Outcome{}
+	watching := observations(st)
 	for nodeKey, n := range tree.Nodes {
+		if n.Kind == behavior.Observe {
+			if ob := watching[nodeKey]; ob.Set {
+				outcomes[nodeKey] = ob.Outcome
+			}
+			continue
+		}
 		if n.Kind != behavior.Capability {
 			continue
 		}
@@ -1265,7 +1299,7 @@ func factsFor(p *taskplanner.Plan, o op, result json.RawMessage) (map[string]jso
 		return nil, nil
 	}
 	for _, s := range p.Steps {
-		if opKeyFor(p, "cap:"+s.Key) != o.Key || len(s.Produces) == 0 {
+		if opKeyFor(p, "cap:"+s.Key) != baseKey(o.Key) || len(s.Produces) == 0 {
 			continue
 		}
 		var fields map[string]json.RawMessage
