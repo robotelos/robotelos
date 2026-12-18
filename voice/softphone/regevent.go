@@ -237,11 +237,11 @@ func readTermination(params string) termination {
 		case "reason":
 			t.reason = strings.ToLower(v)
 		case "retry-after":
-			n, err := strconv.ParseUint(v, 10, 64)
+			n, err := strconv.ParseUint(v, 10, 32)
 			if err != nil && !errors.Is(err, strconv.ErrRange) {
 				continue // not a number: as if none was given
 			}
-			t.retryAfter, t.hasRetryAfter = time.Duration(min(n, 1<<32))*time.Second, true // ErrRange sets n to the largest uint64
+			t.retryAfter, t.hasRetryAfter = time.Duration(n)*time.Second, true // ErrRange sets n to the largest uint32
 		}
 	}
 	return t
