@@ -68,7 +68,7 @@ The agent asks for your approval before it runs the command.
 
 ## Step 5: Stop, and clean up
 
-Press Ctrl-C in the first terminal to stop the gateway and the control plane. The database keeps running, so the next `dev up` is quick. To stop the database too:
+Press Ctrl-C in the first terminal to stop the gateway and the control plane. The PostgreSQL containers and the Keycloak container keep running, and the databases keep their data, so the next `dev up` is quick. To remove these containers:
 
 ```bash
 ./robotelos dev down

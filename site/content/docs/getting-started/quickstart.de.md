@@ -35,7 +35,7 @@ Der Befehl prüft Docker, den Konfigurationsordner und die Ports, die Robotelos 
 ./robotelos dev up
 ```
 
-Das startet eine PostgreSQL-Datenbank in Docker, wendet das Datenbank-Setup an und startet den Gateway mit einem eingebauten Mock-Agent. Lassen Sie dieses Terminal geöffnet. Der Gateway lauscht auf:
+Das startet eine PostgreSQL-Datenbank in Docker, wendet das Datenbank-Setup an und startet den Gateway mit einem eingebauten Mock-Agent. Außerdem startet es die Anmeldung: die Control Plane mit eigener Datenbank und einen Keycloak-Container mit einem Benutzer, `dev`. Sein Passwort steht in `~/.robotelos/dev/credentials/dev-user-password`; der Befehl gibt diesen Pfad aus, nie das Passwort, und den Befehl für die Anmeldung über die CLI. Der Benutzer `dev` verwaltet die Plattform. Keycloak wird bei jedem Start neu erstellt, melden Sie sich nach einem Neustart also erneut an. Wenn Sie nur chatten möchten, ergänzen Sie `--no-control-plane`. Lassen Sie dieses Terminal geöffnet. Der Gateway lauscht auf:
 
 - `127.0.0.1:8787` für HTTP und WebSocket
 - `127.0.0.1:8788` für gRPC
@@ -68,7 +68,7 @@ Der Agent bittet um Ihre Freigabe, bevor er den Befehl ausführt.
 
 ## Schritt 5: Beenden und aufräumen
 
-Drücken Sie im ersten Terminal Strg-C, um den Gateway zu beenden. Die Datenbank läuft weiter, daher ist das nächste `dev up` schnell. So beenden Sie auch die Datenbank:
+Drücken Sie im ersten Terminal Strg-C, um den Gateway und die Control Plane zu beenden. Die PostgreSQL-Container und der Keycloak-Container laufen weiter, und die Datenbanken behalten ihre Daten, daher ist das nächste `dev up` schnell. So entfernen Sie diese Container:
 
 ```bash
 ./robotelos dev down
