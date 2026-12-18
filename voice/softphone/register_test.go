@@ -238,9 +238,23 @@ func resReply(t *testing.T) akaReply {
 	return akaReply{result: AKAResult{RES: hx(t, testRES)}}
 }
 
+// testClock is the clock of the tests: a wall clock and a monotonic reading that the test moves, together or apart, and the waits
+// of the phone, which last until the test releases them. No test sleeps for the phone.
 type testClock struct {
-	mu sync.Mutex
-	at time.Time
+	mu    sync.Mutex
+	at    time.Time
+	mono  time.Duration
+	waits chan clockWait
+}
+
+// clockWait is one wait of the phone; it ends when release is closed.
+type clockWait struct {
+	d       time.Duration
+	release chan struct{}
+}
+
+func newTestClock() *testClock {
+	return &testClock{at: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC), waits: make(chan clockWait)}
 }
 
 func (c *testClock) now() time.Time {
@@ -249,10 +263,78 @@ func (c *testClock) now() time.Time {
 	return c.at
 }
 
+func (c *testClock) monotonic() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.mono
+}
+
+// advance moves both clocks, as time passes.
 func (c *testClock) advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.at = c.at.Add(d)
+	c.mono += d
+}
+
+// stepWall moves the wall clock only, as when it is set or the device slept.
+func (c *testClock) stepWall(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
+}
+
+// advanceMono moves the monotonic reading only.
+func (c *testClock) advanceMono(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.mono += d
+}
+
+func (c *testClock) wait(ctx context.Context, d time.Duration) error {
+	w := clockWait{d: d, release: make(chan struct{})}
+	select {
+	case c.waits <- w:
+	case <-ctx.Done():
+		return fmt.Errorf("test clock: %w", context.Cause(ctx))
+	}
+	select {
+	case <-w.release:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("test clock: %w", context.Cause(ctx))
+	}
+}
+
+// nextWait returns the next wait of the phone, not yet released.
+func (c *testClock) nextWait(t *testing.T) clockWait {
+	t.Helper()
+	select {
+	case w := <-c.waits:
+		return w
+	case <-time.After(5 * time.Second):
+		t.Fatal("the phone never waited")
+		return clockWait{}
+	}
+}
+
+// noWait fails when the phone waits again within a short time: its upkeep has ended.
+func (c *testClock) noWait(t *testing.T) {
+	t.Helper()
+	select {
+	case w := <-c.waits:
+		t.Errorf("the phone waits %v; want its upkeep ended", w.d)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+// elapse lets the next wait of the phone pass: both clocks move by it. It returns how long the phone waited.
+func (c *testClock) elapse(t *testing.T) time.Duration {
+	t.Helper()
+	w := c.nextWait(t)
+	c.advance(w.d)
+	close(w.release)
+	return w.d
 }
 
 func subscriberConfig(p *sipPeer, aka AKA) Config {
@@ -265,12 +347,19 @@ func subscriberConfig(p *sipPeer, aka AKA) Config {
 // registeredPhone returns a phone with the subscriber of the tests, on a clock of the test, which it closes when the test ends.
 func registeredPhone(t *testing.T, p *sipPeer, aka AKA) (*Phone, *testClock) {
 	t.Helper()
-	phone, err := New(subscriberConfig(p, aka))
+	return phoneWith(t, subscriberConfig(p, aka))
+}
+
+// phoneWith returns a phone of cfg on a clock of the test, whose random choice of a backoff is always the middle, which it closes
+// when the test ends.
+func phoneWith(t *testing.T, cfg Config) (*Phone, *testClock) {
+	t.Helper()
+	phone, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	clock := &testClock{at: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)}
-	phone.now = clock.now
+	clock := newTestClock()
+	phone.now, phone.mono, phone.wait, phone.random = clock.now, clock.monotonic, clock.wait, func() float64 { return 0.5 }
 	phone.byeLimit, phone.inviteLimit, phone.closeLimit = 400*time.Millisecond, time.Second, 2*time.Second
 	t.Cleanup(func() { _ = phone.Close() })
 	return phone, clock
@@ -331,7 +420,7 @@ func TestAPhoneRegistersWithIMSAKAOfTestSet1(t *testing.T) {
 	}
 	r := phone.Registration()
 	if r.State != Registered || r.Identity != testIMPU || !slices.Equal(r.AssociatedURIs, []string{testIMPU, "tel:+15551234"}) ||
-		!slices.Equal(r.ServiceRoute, testServiceRoute) || !r.Expires.Equal(clock.now().Add(3600*time.Second)) {
+		!slices.Equal(r.ServiceRoute, testServiceRoute) || !r.Expires.Equal(clock.now().Add(3600*time.Second)) || r.Err != nil {
 		t.Errorf("registration %+v", r)
 	}
 	if err := phone.Register(t.Context()); !errors.Is(err, ErrRegistered) {
@@ -385,6 +474,8 @@ func TestARefusedRegistrationSaysWhyAndKeepsTheSocket(t *testing.T) {
 		{"403 to the answer", []regStep{challenge(testNonce(1)), status("403 Forbidden")}, 403, 2},
 		{"404 at once", []regStep{status("404 Not Found")}, 404, 1},
 		{"503 at once", []regStep{status("503 Service Unavailable")}, 503, 1},
+		{"423 without a longer Min-Expires", []regStep{statusWith("423 Interval Too Brief", "Min-Expires: 300")}, 423, 1},
+		{"423 twice", []regStep{statusWith("423 Interval Too Brief", "Min-Expires: 700000"), statusWith("423 Interval Too Brief", "Min-Expires: 800000")}, 423, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := newSIPPeer(t)
@@ -397,8 +488,9 @@ func TestARefusedRegistrationSaysWhyAndKeepsTheSocket(t *testing.T) {
 			if n := len(reg.received()); n != c.sent {
 				t.Errorf("%d REGISTER, want %d", n, c.sent)
 			}
-			if s := phone.Registration().State; s != Failed {
-				t.Errorf("state %v, want Failed", s)
+			var cause *RegisterError
+			if r := phone.Registration(); r.State != Failed || !errors.As(r.Err, &cause) || cause.Status != c.status {
+				t.Errorf("registration %+v, want Failed with the refusal as Err", r)
 			}
 			// The link is held while a binding may exist; a retry goes out from the same port.
 			before := sourceOf(p)

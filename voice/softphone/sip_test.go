@@ -276,6 +276,8 @@ func (r *recorder) Ended(err error) {
 	r.ended = append(r.ended, err)
 }
 
+func (r *recorder) RegistrationChanged(Registration) {}
+
 func (r *recorder) pressed() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
