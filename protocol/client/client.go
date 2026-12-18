@@ -143,24 +143,36 @@ func (c *Client) call(ctx context.Context, op string, body, out any) error {
 	}
 	select {
 	case resp := <-ch:
-		if !resp.OK {
-			if resp.Error == nil {
-				return &protocol.Error{Code: protocol.CodeInternal}
-			}
-			return resp.Error
-		}
-		if out != nil {
-			if err := json.Unmarshal(resp.Result, out); err != nil {
-				return fmt.Errorf("decode %s result: %w", op, err)
-			}
-		}
-		return nil
+		return decodeResponse(op, resp, out)
 	case <-c.done:
-		return ErrClosed
+		// The read loop queues a response before it ends the client, so one may be waiting
+		// next to the closed done. Take it: it is the reason, for example limit_exceeded.
+		select {
+		case resp := <-ch:
+			return decodeResponse(op, resp, out)
+		default:
+			return ErrClosed
+		}
 	case <-ctx.Done():
 		c.drop(id)
 		return ctx.Err()
 	}
+}
+
+// decodeResponse turns a response into the call's result or its protocol error.
+func decodeResponse(op string, resp protocol.Response, out any) error {
+	if !resp.OK {
+		if resp.Error == nil {
+			return &protocol.Error{Code: protocol.CodeInternal}
+		}
+		return resp.Error
+	}
+	if out != nil {
+		if err := json.Unmarshal(resp.Result, out); err != nil {
+			return fmt.Errorf("decode %s result: %w", op, err)
+		}
+	}
+	return nil
 }
 
 func (c *Client) drop(id string) {
