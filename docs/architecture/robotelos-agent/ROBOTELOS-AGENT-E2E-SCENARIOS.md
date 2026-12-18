@@ -201,48 +201,69 @@ Owned by [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) and [REACT-STRATEGY-TA
 - DET-CALL-1, DET-TOK-1, the prompt-size ceilings and every "exists" row run with `make check` (integration tag): they are **count gates** and fail the build.
 - A prototype's scenario (DET-MEM, DET-NAM, DET-ACK) proves the mechanism does what it says with the switch on. Whether it becomes product behaviour is decided by its measured gate with a real model ([PLANNING-IMPROVEMENTS-ROADMAP.md](PLANNING-IMPROVEMENTS-ROADMAP.md), section 4), never by the scripted scenario alone.
 
-## Part 3: proactive scenarios (epic robotelos/robotelos#592)
+## Part 3: goals that are achieved over time (epic robotelos/robotelos#592)
 
-Added 2026-12-18. Nobody sends a message in these scenarios. Something that was agreed earlier falls due, the system tells the person, and the person is **not connected** when it happens. They run on the deterministic lane (real PostgreSQL, the real conversation server, the real client, scripted edges), in `runtime/internal/scenarios/proactive_*_test.go`.
+Status: PLAN (2026-12-18), under review. Milestone 0 is built; the rest is not.
 
-### How a channel is simulated
+### 3.1 Design in one paragraph
 
-A client that is not connected is a fact the system can read: the conversation has no listener in the presence table (`store.Presence.Listeners`). The scenarios create that fact with the real client (start a conversation, close the client, wait until the listener is gone) and attach a second real client afterwards, as a phone does when it wakes, to read what was stored. Nothing is mocked on that side.
+There is no proactive feature. A Goal is achieved by a plan, and a plan step may **wait** (for a time) or **watch** (read a source every period until a typed condition holds, or the horizon passes). The engine derives each watch leaf from the Operation ledger and the database clock; between two reads the run sleeps on a durable `TIMER` wait. A goal that never ends is a Goal of kind MAINTAIN that spawns one finite ACHIEVE goal per slot. Observations are typed facts with provenance; a plan declares what it reads and intake wakes only the runs that read the key. When the work finishes or needs the person while nobody is connected, `notify` tells them on a channel, with no text in the payload. Built: the wait/watch step (W1-W5), delivery with evidence (N1-N9, G1-G2). Everything below is not built.
 
-A channel (a messaging service, a push service) is the one external edge. `proactive.Channel` is its seam: `Send` and `Lookup`, both keyed by a stable notification key. `FakeChannel` in the test file is a provider, not a mock of our code. It follows a script of the ways a provider fails and keeps the evidence a provider keeps:
+### 3.2 How a scenario is written (the SDK)
 
-| Script step | What the provider did | What Robotelos sees |
+Each scenario has two parts, and a behaviour is tested at the lowest layer that can show it (test-pyramid.md):
+
+1. **A spec** in `runtime/internal/scenarios/testdata/specs/proactive/<id>.json`, in the format of `evals.Spec`, played by the in-process runner on the real composition (protocol server, PostgreSQL, engine) with scripted edges. It states what a person sees: what they said, what the agent said and when, which effects exist at the provider (`expected_effects`), and which durable state holds (`state_equals`). The same file can later run against a deployed target with `robotelos-e2e`.
+2. **A Go integration test** only for what no conversation can show: a crash between two commits, two engines at once, a clock, a tenant boundary. The scenarios package already injects crashes through engine hooks, which no deployed system allows.
+
+What the SDK lacks for a goal that is achieved over time, added in milestone 0 with unit tests in `evals` first:
+
+| Gap | Addition | Why |
 |---|---|---|
-| `accept` | took it | a receipt |
-| `reject_before` | certainly did not take it | `ErrNotSent` |
-| `timeout_after_accept` | took it, the answer was lost | an error only |
-| `timeout_before_accept` | never took it, the answer was lost | the same error |
+| "told once" cannot be said | criterion `agent_said_times` (`value`, `n`: exactly n agent messages contain it) | a duplicate notification is the main failure |
+| "the agent spoke on its own" cannot be said | criterion `agent_said_after_ms` (`value`, `n`: the first message containing it came at least n ms after the last user message) | proves the work was not an answer to a turn |
+| the runner waits for every run to finish, so a parked watch times out | the runner ends at `end: on_goal`, and quiet means "no open turn and no run that can be claimed now" | a watch is parked by design |
+| the stop reason is only in telemetry | the stop code is in the data of the stop report, and the runner exposes it as state `stop_code` | a spec must tell "horizon passed" from "source unreadable" |
+| a scenario needs its own catalog, providers and plan | a Go table `profiles[spec.ID]` next to the runner; the spec stays plain data | the spec format is shared with the deployed runner and stays unchanged |
 
-`Dedupe` says whether the provider honours the key (the default is that it does **not**, so a second send would reach the phone twice and the test would see it). `NoLookup` makes a provider that cannot say what it did. `Physical()` counts what reached the phone. A real adapter (WhatsApp, push) is tested against the same script with its provider's stub (`faultkit/providerstub`); the provider contract is the same.
+### 3.3 Milestones
 
-### Scenarios
+Each milestone: failing scenario first, smallest change, review of the diff, then the next. A milestone is done when its acceptance holds and its verification commands pass.
 
-| Id | Protects | Status | Setup | Assertions |
-|---|---|---|---|---|
-| P1 | A due reminder is told with no client connected (FR-129) | exists: `TestP1_ADueReminderReachesAPersonWhoIsNotConnected` | Reminder created through the capability provider; client closed; no listener | One message in the conversation; a client that attaches later reads it once |
-| P2 | A reminder that is not due, or has no conversation, is not told | exists: `TestP2_ANotYetDueReminderIsNotTold` | One in an hour, one without a conversation | No message |
-| P3 | One logical message however many workers and ticks (QR-042) | exists: `TestP3_...WhoeverDeliversAndHoweverOften` | Four concurrent deliveries and a later one | One message, one mark |
-| P4 | A crash between the append and the mark | exists: `TestP4_...BeforeTheMarkAppendsNothingTwice` | The mark is lost after the first tick | The next tick marks it and appends nothing |
-| P5 | Tenant isolation, and one bad row holds nothing back | exists: `TestP5_...RefusedAndHoldsNothingBack` | A reminder of another account into this conversation; one into a conversation that is gone; one valid | Two refused and marked, one delivered, the person reads only their own |
-| N1 | The person is notified on their channel, with no text (FR-130) | exists: `TestN1_...WithoutTheText` | Opted-in destination; due reminder; person offline | One send, one delivery; the payload names the message and holds none of its text; the receipt is kept |
-| N2 | A person who is connected is not notified | exists: `TestN2_AConnectedPersonIsNotNotified` | A client stays attached | State `SUPPRESSED`, no call to the provider |
-| N3 | Opt-in, revocation and tenant on destinations | exists: `TestN3_...NeverSent` | Not opted in; a destination of another account; revoked after the plan | No intent for the first two; `REFUSED` for the third; no call |
-| N4 | Transient failure is retried; a provider that stays down ends | exists: `TestN4_...` | Two refusals then accept; four refusals | One delivery in three attempts; `FAILED` after `MaxAttempts` |
-| N5 | A lost answer after accept is settled by evidence | exists: `TestN5_...NotSentAgain` | `timeout_after_accept` on a provider that does not dedupe | `UNKNOWN`, then `SENT`; one call, one delivery |
-| N6 | A lost answer before accept is sent again only after the evidence says no | exists: `TestN6_...` | `timeout_before_accept` | Two calls, one delivery |
-| N7 | A provider without evidence leaves it `UNKNOWN` and is never sent blind | exists: `TestN7_...` | `NoLookup` | `UNKNOWN` with reason `no_evidence` after many ticks; one call |
-| N8 | Concurrency and repeated plans | exists: `TestN8_ConcurrentWorkersDeliverOnce` | Four workers, repeated plans | One intent, one delivery |
-| N9 | A crash after the intent to send was stored | exists: `TestN9_...NeverSendsTwice` | The row is left `DISPATCHING`, with and without a provider that took it | No second send if it was taken; exactly one if not |
-| N10 | Quiet hours and frequency limits | new | A destination with quiet hours; many messages | Deferred to the end of the window; at most the limit per period; the DB clock decides |
-| N11 | Read state is shared across devices and a read message cancels a pending notification | new | Two clients, one pending notification | Read on one device marks it read on the other; the pending notification is `SUPPRESSED` |
-| N12 | Delivery receipts of the provider arrive later, out of order and twice | new | A callback endpoint on the gateway | One state change; a receipt for another account's notification is refused |
-| N13 | WhatsApp rules of the provider: a message outside its service window needs a template | new | A `FakeChannel` that refuses free text outside the window | The template is used; the text is still absent |
+| M | Scenarios (from the catalogue in 3.4) | Engine or platform change they force | Acceptance |
+|---|---|---|---|
+| M0 | W1-W5 as specs | SDK additions in 3.2; stop code in the report | W1-W5 pass as specs; mutation: remove the TIMER wake and W2 fails |
+| M1 | T1 late wake-up, T2 clock skew, T4 horizon tie, T6 slow read | a step says what a late wake-up means (`onMiss`: act, skip, ask; `lateAfterSeconds`); no overlapping cycles for one watch | a run woken after its window skips or asks as declared and says so once; a skewed process clock changes nothing |
+| M2 | O1 flapping, O2 garbage reading, O3 frozen source, O4 drift, O5 injection | bounds on the watched field; a consecutive-reads rule; "unchanged for n reads" ends as its own reason | a reading outside its bounds never achieves a goal; page text never reaches a model or a step |
+| M3 | M1 overlap, M2 slot exactly once, M3 re-arm with cooldown, M4 budget, M7 catch-up | Goal `kind` (ACHIEVE, MAINTAIN) and `parent_goal_id`; a schedule row with `next_fire_at`; spawn keyed by `(goal, slot)` | two engines and a crash between spawn and advance give one child per slot; a skipped slot is told |
+| M4 | E1 webhook wakes only the runs that read the key, E2 duplicates and old versions, E3 finished run, E4 forged, E6 poll and webhook | observations as facts with provenance and version; the watch set derived from the plan; wake by key | an event wakes exactly the runs whose watch set holds the key; a stale version changes nothing; a foreign account changes nothing |
+| M5 | S1 write under a pre-approved scope, S2 price above the cap, S3 capability changed, S4 suspended account, S6 pause | authority revalidated when the step fires; scope and expiry on the approval | an out-of-scope price asks again and sends nothing; a stop beats a read in flight |
+| M6 | D1 quiet hours, D3 channel fallback, D4 fatigue limit and digest, D5 reply routing, D7 consent revoked | a gate before delivery (DB clock); reply correlation | no send after the revocation commits; at most n per period |
+| M7 | R1 herd, R2 coalescing, R3 poison watch, R7 compaction | jitter, per-account and per-source limits, one shared read per window, quarantine, compaction of old cycle Operations | 1,000 watches of one product cause one read per window; a watch that crashes the engine n times is parked and reported |
+| M8 | R6 mixed versions, R4 failover | a plan-format version on the claim | an engine that does not know the Observe leaf does not claim the run |
 
-### Limits of what is proven
+Order inside a milestone follows the ★ marks of the catalogue. Not planned: W7 voice, D2 real WhatsApp templates (needs the provider's sandbox).
 
-Rows marked "exists" prove the Robotelos side of the contract against a simulated provider. They do not prove that a real provider honours the key, answers `Lookup`, or has a service window: that needs its sandbox and stays unverified until its adapter exists. No adapter exists yet, so nothing in the engine role sends a notification; the delivery of due reminders is wired (`compose.Built.Background`).
+### 3.4 Catalogue
+
+W1-W5 are built (wait then act, price watch, horizon, unobservable source, restart). N1-N9 and G1-G2 are built (notification and the two reports of work that ended while nobody was connected). The rows of 3.3 refer to the scenario names of the proposal list in the epic; each gets a spec id `proactive-<name>` and an acceptance line when its milestone starts.
+
+### 3.5 Verification, per milestone
+
+```
+gofmt -l runtime
+go vet -tags=integration ./runtime/...
+ROBOTELOS_TEST_DATABASE_URL=... go test -tags=integration ./runtime/internal/scenarios/ -run 'TestProactive|TestW|TestSpec' -count=1
+ROBOTELOS_TEST_DATABASE_URL=... go test -tags=integration ./runtime/dataplane/... ./runtime/internal/evalkit/... -count=1
+go test ./runtime/internal/evalkit/evals/ -count=1          # SDK additions, no database
+```
+
+Plus a mutation check per milestone: remove the behaviour and show the scenario fails. `make check` and pgTAP run in CI; a local run is claimed only if it was run.
+
+### 3.6 Risks and open decisions
+
+- **Reopen or successor** when a goal is achieved and the person changes their mind (#294, FR-104). This plan builds the successor (`parent_goal_id`); reopening needs the owner's decision.
+- **Standing goals and the cap of five open goals**: undecided; M3 assumes they do not count and says so in the test.
+- **Minimum polling period** is a product decision; the code bound is `MinWatchEvery` (one second) for tests.
+- **New tables need RLS and a pgTAP test** (`db/AGENTS.md`). pgTAP cannot run in this environment, so those tests are written and reviewed but not run here; CI is the evidence.
+- **Real providers** (WhatsApp window and templates, idempotency keys of the channel libraries) are unverified until their adapters and sandboxes exist.
