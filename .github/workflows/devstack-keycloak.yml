@@ -9,13 +9,25 @@ on:
   pull_request:
     paths:
       - 'runtime/internal/devstack/**'
+      - 'runtime/internal/cliconfig/**'
       - 'runtime/app/migratecmd/**'
+      - 'internal/filelock/**'
+      - 'internal/netaddr/**'
+      - 'internal/version/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/devstack-keycloak.yml'
   push:
     branches: [main]
     paths:
       - 'runtime/internal/devstack/**'
+      - 'runtime/internal/cliconfig/**'
       - 'runtime/app/migratecmd/**'
+      - 'internal/filelock/**'
+      - 'internal/netaddr/**'
+      - 'internal/version/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/devstack-keycloak.yml'
 
 permissions:

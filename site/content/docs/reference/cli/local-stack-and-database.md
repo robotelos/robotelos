@@ -12,7 +12,7 @@ weight: 3
 |---|---|
 | `robotelos dev doctor` | Checks Docker, the config file, the state folder, the ports and the identity provider. Lists every failure. Exit code 1 if anything fails. |
 | `robotelos dev up` | Starts PostgreSQL in Docker, applies the migrations and runs the data plane (gateway) and the control plane, with a PostgreSQL container of its own. Without `--issuer-url` it also starts a Keycloak container (`robotelos-dev-keycloak`, `127.0.0.1:8081` only) with one user, `dev`, whose password is in `~/.robotelos/dev/credentials/dev-user-password`; that user is platform administrator. The container is made again at each start, so sign in again after a restart. With `--no-control-plane` it runs the data plane alone; with `--database-url-file` and neither `--issuer-url` nor `--control-database-url-file` too. Ctrl-C stops the processes and keeps the databases. |
-| `robotelos dev status` | Shows the state of the database container, the processes and their addresses. |
+| `robotelos dev status` | Shows the state of the database containers, the built-in Keycloak container with its address, the processes and their addresses. |
 | `robotelos dev down` | Stops the processes and removes the database containers (the control plane's by the name recorded in `state.json`). Add `--volumes` to delete their data too. It also removes the built-in Keycloak container. The credential key and the secret store of the control plane stay. |
 
 `dev up` accepts these flags:
