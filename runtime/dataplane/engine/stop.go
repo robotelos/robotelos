@@ -26,7 +26,9 @@ const (
 	stopDeclined   = "DECLINED"
 	stopExpired    = "EXPIRED"
 	// stopWatchEnded: a watch reached its horizon without its condition. stopUnobservable: a watch could not read its source (observe.go).
-	stopWatchEnded   = "WATCH_ENDED"
+	stopWatchEnded = "WATCH_ENDED"
+	// stopMissed: a wait that says "skip" was woken late (observe.go).
+	stopMissed       = "MISSED"
 	stopUnobservable = "UNOBSERVABLE"
 	// A step that names a booking by reference was refused before anything was written (resolve.go): no booking matches, or several do.
 	// The run ends CANCELLED, so that nothing holds back a booking after it.
@@ -164,7 +166,7 @@ func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why s
 	case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
 		return true, e.advanceOp(ctx, st, rep)
 	}
-	if why == stopDeclined || why == stopExpired || why == stopWatchEnded || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
+	if why == stopDeclined || why == stopExpired || why == stopWatchEnded || why == stopMissed || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
 		why == stopHeldByOther {
 		// The person decided, or did not answer: the run ends, it is not paused for someone to look at.
 		return true, e.cancelAfterStop(ctx, st, strings.ToLower(why))

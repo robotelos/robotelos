@@ -144,9 +144,12 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			       OR (r.status = 'PAUSED' AND r.revisable AND (r.wake_at IS NULL OR r.wake_at <= now())
 			           AND EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind IN ('REPLAN', 'FACT_CHANGED') AND c.status = 'PENDING')))
 			  AND (r.lease_until IS NULL OR r.lease_until < now())
+			  -- A plan with a step this engine does not implement is left to an engine that does: an engine that ignored the step would
+			  -- do the rest of the plan and could achieve a goal, which is final, without what the step waits for.
+			  AND ($3 OR r.plan IS NULL OR NOT jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch'))
 			ORDER BY r.wake_at LIMIT 1
 			FOR UPDATE SKIP LOCKED)
-		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds()).Scan(&runID, &epoch, &conversation, &traceparent)
+		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), !e.cfg.Hooks.NoWatch).Scan(&runID, &epoch, &conversation, &traceparent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -317,6 +320,11 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 		}
 		if st.Epoch != epoch {
 			return nil // taken over
+		}
+		if e.cfg.Hooks.NoWatch && hasWatch(&st) {
+			// The run was claimed without a plan and planned here, or the claim guard was not there: it is not this engine's to run.
+			e.release(ctx, runID, epoch, seen, true, time.Second)
+			return nil
 		}
 		if !originSet { // one origin for the claim, so that its calls are numbered once
 			ctx, originSet = withRunUsageOrigin(ctx, &st), true
@@ -618,8 +626,11 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		if end := watchEnd(st); end != "" {
 			// A watch that ended without its condition says why, and is not a fault: the horizon passed, or nothing could be seen.
 			code, why = end, stopWatchEnded
-			if end == watchUnobservable {
+			switch end {
+			case watchUnobservable:
 				why = stopUnobservable
+			case watchMissed:
+				why = stopMissed
 			}
 			return e.stopWith(ctx, st, code, failedSteps(st), why, nil)
 		}
@@ -1394,6 +1405,11 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts, "")
 	}
 	def, known := e.capDef(o.Capability)
+	if known && def.RetrySafe && isWatchCycle(o) && o.Attempt >= maxReadAttempts {
+		// A read of a watch whose answer was lost again and again. It only reads, so nothing was done: the cycle fails, and the watch
+		// counts it (three in a row end it as unobservable). Without this a source that loses every answer is called without bound.
+		return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, fmt.Sprintf("the answer was lost %d times", o.Attempt), nil, nil, codeNotApplied)
+	}
 	if known && def.RetrySafe {
 		if (o.Capability == ReportCapability || o.Capability == ProgressCapability) && o.Attempt >= MaxReportAttempts {
 			return e.setState(ctx, st, o, steps.StateFailed, fmt.Sprintf("given up after %d tries: %s", o.Attempt, o.Error))

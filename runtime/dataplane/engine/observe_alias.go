@@ -12,3 +12,5 @@ import (
 type taskplannerWatch = taskplanner.Watch
 
 func sortStrings(s []string) { sort.Strings(s) }
+
+const watchMissSkip = taskplanner.WatchMissSkip

@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ const maxObserveFailures = 3
 const (
 	watchExpired      = "watch_expired"      // the horizon passed
 	watchUnobservable = "watch_unobservable" // the calls failed maxObserveFailures times in a row
+	watchMissed       = "watch_missed"       // the time came and went while no engine could act, and the step says to skip
 )
 
 // observation is what the ledger and the clock say of the leaf of a watch.
@@ -91,6 +93,11 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 	}
 	if w.PureWait() {
 		if !st.Now.Before(horizon) {
+			if w.OnMiss == watchMissSkip && st.Now.Sub(horizon) > w.Late() {
+				// The time came and went while nothing could act, and the step says that doing it now is not what was asked.
+				ob.Set, ob.Outcome, ob.End = true, behavior.Failed, watchMissed
+				return ob
+			}
 			ob.Set, ob.Outcome = true, behavior.Succeeded
 			return ob
 		}
@@ -104,7 +111,7 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 	}
 	switch last.State {
 	case steps.StateSucceeded:
-		holds, err := w.Holds(last.Result)
+		holds, err := w.Holds(last.Result, firstResult(st.Ops, base))
 		if err == nil && holds {
 			ob.Set, ob.Outcome = true, behavior.Succeeded
 			return ob
@@ -138,6 +145,26 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 	return ob
 }
 
+// firstResult is the result of the first reading of a watch that succeeded: what the operator "changed" compares with. Nil when there
+// is none yet.
+func firstResult(ops map[string]op, base string) json.RawMessage {
+	for c := 1; ; c++ {
+		o, ok := ops[cycleKey(base, c)]
+		if !ok {
+			return nil
+		}
+		if o.State == steps.StateSucceeded {
+			return o.Result
+		}
+	}
+}
+
+// maxReadAttempts is how often one read of a watch is tried when its answer is lost.
+const maxReadAttempts = 3
+
+// isWatchCycle says that the Operation is one read of a watch: only a watch numbers its Operations with a cycle (cycleKey).
+func isWatchCycle(o op) bool { return o.Kind == "capability" && strings.Contains(o.Key, "#") }
+
 // failuresInARow counts the latest cycles that failed or returned a result that cannot be read.
 func failuresInARow(ops map[string]op, base string, last int, w *taskplannerWatch) int {
 	n := 0
@@ -148,7 +175,7 @@ func failuresInARow(ops map[string]op, base string, last int, w *taskplannerWatc
 		}
 		bad := o.State == steps.StateFailed
 		if o.State == steps.StateSucceeded {
-			_, err := w.Holds(o.Result)
+			_, err := w.Holds(o.Result, firstResult(ops, base))
 			bad = err != nil
 		}
 		if !bad {

@@ -89,6 +89,8 @@ const (
 	StopWatchEnded = "WATCH_ENDED"
 	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
 	StopUnobservable = "UNOBSERVABLE"
+	// StopMissed: the time for a step had passed when the system could act again, and the step said not to act late. Nothing was done.
+	StopMissed = "MISSED"
 	// A step that names a booking by reference was refused before anything was sent: no booking of the conversation matches, or
 	// several do (data "bookings": the facts of each, never an id).
 	StopBookingUnknown   = "BOOKING_UNKNOWN"
@@ -291,6 +293,8 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it, because I did not get an answer in time." + done, true
 	case StopWatchEnded:
 		return "I stopped watching: what you waited for did not happen before the end of the time I was given." + done, true
+	case StopMissed:
+		return "I did not do it: the time for it had passed while I could not act, and doing it late was not what you asked." + done, true
 	case StopUnobservable:
 		return "I stopped watching because I could not read it, and nothing was changed." + done, true
 	case StopBookingUnknown:

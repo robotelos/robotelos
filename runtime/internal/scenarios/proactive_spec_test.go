@@ -33,20 +33,70 @@ import (
 type profile struct {
 	plan      func() string                          // the plan the scripted model answers
 	catalog   func(*testing.T) *taskplanner.Registry // what the engine may plan with
-	shop      func() *Prices                         // the source that is watched, when the spec has one
-	providers func(w *world, shop *Prices) map[string]engine.Provider
-	notify    bool // the person has a channel, and the runs notify them
+	shop      func() *Source                         // the source that is watched, when the spec has one
+	providers func(w *world, shop *Source) map[string]engine.Provider
+	notify    bool          // the person has a channel, and the runs notify them
+	skew      time.Duration // how far the clock of the engine process is from the database clock
 }
 
-func shopProviders(w *world, shop *Prices) map[string]engine.Provider {
+func shopProviders(w *world, shop *Source) map[string]engine.Provider {
 	return map[string]engine.Provider{"restaurant.reserve": w.rest, "taxi.book": w.taxi, "shop.price.get": shop}
 }
 
 var proactiveProfiles = map[string]profile{
+	"proactive-item-variant-available": {
+		plan: func() string {
+			return itemWatch("shirt", `"field":"variants","op":"contains","value":"red"`, inSeconds(60))
+		},
+		catalog: watchCatalog,
+		shop: func() *Source {
+			return &Source{Answers: []string{`{"status":"listed","variants":["blue"]}`, `{"status":"listed","variants":["blue"]}`, `{"status":"listed","variants":["blue","red"]}`}}
+		},
+		providers: itemProviders,
+	},
+	"proactive-item-back-in-stock": {
+		plan: func() string {
+			return itemWatch("shoe", `"field":"stock.size_42.available","op":"eq","value":true`, inSeconds(60))
+		},
+		catalog: watchCatalog,
+		shop: func() *Source {
+			return &Source{Answers: []string{`{"status":"sold_out","stock":{"size_42":{"available":false}}}`, `{"status":"sold_out","stock":{"size_42":{"available":false}}}`, `{"status":"listed","stock":{"size_42":{"available":true}}}`}}
+		},
+		providers: itemProviders,
+	},
+	"proactive-item-changed": {
+		plan:    func() string { return itemWatch("permit", `"field":"status","op":"changed"`, inSeconds(60)) },
+		catalog: watchCatalog,
+		shop: func() *Source {
+			return &Source{Answers: []string{`{"status":"in_review"}`, `{"status":"in_review"}`, `{"status":"approved"}`}}
+		},
+		providers: itemProviders,
+	},
+	"proactive-item-appears": {
+		plan:    func() string { return itemWatch("shirt", `"field":"stock.red","op":"exists"`, inSeconds(60)) },
+		catalog: watchCatalog,
+		shop: func() *Source {
+			return &Source{Answers: []string{`{"status":"listed","stock":{"blue":{"left":2}}}`, `{"status":"listed","stock":{"blue":{"left":2}}}`, `{"status":"listed","stock":{"blue":{"left":2},"red":{"left":1}}}`}}
+		},
+		providers: itemProviders,
+	},
+	"proactive-price-watch-skewed-clock": {
+		plan:      func() string { return priceWatch(inSeconds(60)) },
+		catalog:   watchCatalog,
+		shop:      func() *Source { return &Source{Answers: prices(900, 850, 790)} },
+		providers: shopProviders,
+		skew:      time.Hour,
+	},
+	"proactive-watch-source-hangs": {
+		plan:      func() string { return priceWatch(inSeconds(60)) },
+		catalog:   watchCatalog,
+		shop:      func() *Source { return &Source{Answers: prices(900), Broken: 1000} },
+		providers: shopProviders,
+	},
 	"proactive-price-watch-offline": {
 		plan:      func() string { return priceWatch(inSeconds(60)) },
 		catalog:   watchCatalog,
-		shop:      func() *Prices { return &Prices{Series: []float64{900, 850, 790}} },
+		shop:      func() *Source { return &Source{Answers: prices(900, 850, 790)} },
 		providers: shopProviders,
 		notify:    true,
 	},
@@ -58,25 +108,25 @@ var proactiveProfiles = map[string]profile{
 	"proactive-watch-horizon": {
 		plan:      func() string { return priceWatch(inSeconds(3)) },
 		catalog:   watchCatalog,
-		shop:      func() *Prices { return &Prices{Series: []float64{900}} },
+		shop:      func() *Source { return &Source{Answers: prices(900)} },
 		providers: shopProviders,
 	},
 	"proactive-watch-unobservable": {
 		plan:      func() string { return priceWatch(inSeconds(60)) },
 		catalog:   watchCatalog,
-		shop:      func() *Prices { return &Prices{Series: []float64{900}, Failing: 100} },
+		shop:      func() *Source { return &Source{Answers: prices(900), Failing: 100} },
 		providers: shopProviders,
 	},
 	"proactive-watch-one-failed-read": {
 		plan:      func() string { return priceWatch(inSeconds(60)) },
 		catalog:   watchCatalog,
-		shop:      func() *Prices { return &Prices{Series: []float64{790}, Failing: 1} },
+		shop:      func() *Source { return &Source{Answers: prices(790), Failing: 1} },
 		providers: shopProviders,
 	},
 	"proactive-price-watch": {
 		plan:      func() string { return priceWatch(inSeconds(60)) },
 		catalog:   watchCatalog,
-		shop:      func() *Prices { return &Prices{Series: []float64{900, 850, 790}} },
+		shop:      func() *Source { return &Source{Answers: prices(900, 850, 790)} },
 		providers: shopProviders,
 	},
 }
@@ -123,13 +173,16 @@ func TestProactiveSpecs(t *testing.T) {
 // the limit of the spec.
 func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 	t.Helper()
-	var shop *Prices
+	var shop *Source
 	if p.shop != nil {
 		shop = p.shop()
 	}
 	w := newWorld(t, p.plan())
 	w.catalog = p.catalog(t)
 	w.providers = p.providers(w, shop)
+	if p.skew != 0 {
+		w.now = func() time.Time { return time.Now().Add(p.skew) }
+	}
 	var ch *FakeChannel
 	if p.notify {
 		// The person is reachable on a channel, and the report of every run plans a notification as the engine role does; a loop
@@ -276,7 +329,7 @@ loop:
 }
 
 // proactiveState is the snapshot a spec can check: what the run did, what the provider saw, what stayed.
-func (w *world) proactiveState(shop *Prices, ch *FakeChannel) map[string]string {
+func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string {
 	n := func(q string, args ...any) string { return strconv.Itoa(w.count(q, args...)) }
 	st := map[string]string{
 		"runs":             n(`SELECT count(*) FROM robotelos_engine_runs`),
@@ -291,8 +344,9 @@ func (w *world) proactiveState(shop *Prices, ch *FakeChannel) map[string]string 
 	st["reservations"] = strconv.Itoa(reservations)
 	if shop != nil {
 		st["reads"] = strconv.Itoa(shop.Reads())
+		st["source_calls"] = strconv.Itoa(shop.Calls())
 	}
-	for _, c := range []string{"shop.price.get", "restaurant.reserve", "time.wait"} {
+	for _, c := range []string{"shop.price.get", "catalog.item.get", "restaurant.reserve", "time.wait"} {
 		st["ops_"+c] = n(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1`, c)
 	}
 	if ch != nil {

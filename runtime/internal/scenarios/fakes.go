@@ -507,6 +507,8 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 			return answer("I did not do it, because I did not get an answer in time.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopWatchEnded:
 			return answer("I stopped watching: what you waited for did not happen before the end of the time I was given.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopMissed:
+			return answer("I did not do it: the time for it had passed while I could not act, and doing it late was not what you asked.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopUnobservable:
 			return answer("I stopped watching because I could not read it, and nothing was changed.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopRefused:
