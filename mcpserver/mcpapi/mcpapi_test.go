@@ -39,7 +39,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/controlplane/authoring"
 	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
-	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
 const testAudience = "robotelos-api"
@@ -49,7 +48,7 @@ const testAudience = "robotelos-api"
 type fakeAccounts struct {
 	controlplanev1.UnimplementedAccountsServer
 	mu         sync.Mutex
-	principal  apiidentity.Principal
+	principal  bearerauth.Caller
 	invitation *controlplanev1.CreateAccountInvitationRequest
 	membersErr error
 	calls      []string
@@ -58,7 +57,7 @@ type fakeAccounts struct {
 func (f *fakeAccounts) record(ctx context.Context) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.principal, _ = apiidentity.FromContext(ctx)
+	f.principal, _ = bearerauth.CallerFromContext(ctx)
 }
 
 func (f *fakeAccounts) ListAccounts(ctx context.Context, _ *controlplanev1.ListAccountsRequest) (*controlplanev1.ListAccountsResponse, error) {

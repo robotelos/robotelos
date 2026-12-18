@@ -250,7 +250,7 @@ test-race-control:
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m ./runtime/controlplane/agents ./runtime/controlplane/models ./runtime/controlplane/internal/prompts \
 		./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/internal/secretintake \
 		./runtime/controlplane/internal/secretstore ./runtime/controlplane/platformapi ./runtime/controlplane/releases \
-		./runtime/controlplane/apiserver ./runtime/controlplane/core/page ./runtime/internal/mcpapi ./runtime/controlplane/internal/promptcontract \
+		./runtime/controlplane/apiserver ./runtime/controlplane/core/page ./mcpserver/mcpapi ./runtime/controlplane/internal/promptcontract \
 		./runtime/controlplane/deploy ./runtime/controlplane/internal/reconcile ./runtime/controlplane/fleetsync ./runtime/controlplane/accounts \
 		./runtime/controlplane/internal/channels ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/platformadmin \
 		./runtime/controlplane/fleets ./runtime/internal/domain/selector ./runtime/controlplane/internal/platformtest/oracle \
@@ -299,6 +299,7 @@ FUZZ_TARGETS = \
 	.:runtime/controlplane/internal/secretstore:FuzzPutGet \
 	.:runtime/controlplane/core/page:FuzzBeginNeverPanicsAndRefusesWithAnInvalidArgument \
 	.:ims/isc:FuzzHandlePacket \
+	.:voice/softphone:FuzzReadReginfo \
 	.:client/promptpatch:FuzzMerge \
 	.:client/skillpatch:FuzzMerge \
 	.:runtime/controlplane/internal/entityname:FuzzDuplicate \

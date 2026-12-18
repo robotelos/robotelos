@@ -70,7 +70,7 @@ items:
     name: "MCP サーバーとしての Control API"
     level: available
     note: "選択した Control API サービスに対する、認証付きの MCP サーバー。"
-    evidence: "runtime/internal/mcpapi, cmd/robotelos-mcp-server"
+    evidence: "mcpserver/mcpapi, cmd/robotelos-mcp-server"
   opentelemetry:
     name: "OpenTelemetry のトレースとメトリクス"
     level: available

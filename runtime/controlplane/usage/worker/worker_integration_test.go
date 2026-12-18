@@ -188,6 +188,9 @@ func TestAFailedSendKeepsTheRowsAndBacksOff(t *testing.T) {
 		f.s.Env.Count(`SELECT count(*) FROM usage_inbox WHERE forwarded_at IS NULL AND next_attempt_at > $1`, f.now) != 1 {
 		t.Fatal("the failure was not recorded with a back-off")
 	}
+	if f.s.Env.Count(`SELECT count(*) FROM usage_inbox WHERE claim_token IS NOT NULL OR claim_until IS NOT NULL`) != 0 {
+		t.Fatal("a pass with the meter down left its claim: the row would wait for the claim to end as well")
+	}
 	f.meter.Down = false
 	f.now = f.now.Add(time.Minute)
 	if n, err := f.w.Forward(ctx); err != nil || n != 1 {

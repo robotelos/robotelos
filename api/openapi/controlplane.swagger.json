@@ -10492,8 +10492,23 @@
         "updateTime": {
           "type": "string",
           "format": "date-time"
+        },
+        "meterState": {
+          "$ref": "#/definitions/v1UsageAllowanceMeterState",
+          "description": "meter_state says whether the metering service holds the credits saved last. A save stands even when the meter is down or\ndoes not answer: it then waits, and the usage role applies it. Unspecified when no allowance is set (a suspension alone)."
         }
       }
+    },
+    "v1UsageAllowanceMeterState": {
+      "type": "string",
+      "enum": [
+        "USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED",
+        "USAGE_ALLOWANCE_METER_STATE_APPLIED",
+        "USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER",
+        "USAGE_ALLOWANCE_METER_STATE_REFUSED_BY_PLAN"
+      ],
+      "default": "USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED",
+      "description": "UsageAllowanceMeterState is whether the metering service holds the allowance saved last.\n\n - USAGE_ALLOWANCE_METER_STATE_APPLIED: The meter holds the credits saved last.\n - USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER: The credits are saved and the meter does not hold them yet; the usage role applies them when the meter answers.\n - USAGE_ALLOWANCE_METER_STATE_REFUSED_BY_PLAN: The meter refused the credits because a plan manages the account's allowance; nobody retries them. Change the plan instead."
     },
     "v1UsageBreakdownRow": {
       "type": "object",

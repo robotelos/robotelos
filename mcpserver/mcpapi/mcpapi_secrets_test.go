@@ -16,7 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
 )
 
 const (
@@ -36,7 +36,7 @@ type fakeSecrets struct {
 }
 
 func (f *fakeSecrets) seen(ctx context.Context) error {
-	principal, _ := apiidentity.FromContext(ctx)
+	principal, _ := bearerauth.CallerFromContext(ctx)
 	f.user = principal.UserID
 	return f.err
 }

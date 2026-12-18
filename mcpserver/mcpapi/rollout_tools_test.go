@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
 )
 
 // fakeRollouts records what the revoke tool sent to the rollout service.
@@ -26,7 +26,7 @@ type fakeRollouts struct {
 func (f *fakeRollouts) RevokeAgentRollout(ctx context.Context, r *controlplanev1.RevokeAgentRolloutRequest) (*controlplanev1.AgentRollout, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	principal, _ := apiidentity.FromContext(ctx)
+	principal, _ := bearerauth.CallerFromContext(ctx)
 	f.user = principal.UserID
 	f.revoked = append(f.revoked, r)
 	version := int32(2)

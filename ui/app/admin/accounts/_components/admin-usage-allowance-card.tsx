@@ -12,7 +12,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 
-import { type AdminAllowance, parseCredits } from "../_lib/admin-usage-wire";
+import { type AdminAllowance, meterStateLabel, parseCredits } from "../_lib/admin-usage-wire";
 import { setUsageAllowanceAction, suspendUsageAllowanceAction } from "../_lib/server/admin-account-actions";
 
 interface Props {
@@ -26,6 +26,8 @@ export function AdminUsageAllowanceCard({ accountId, allowance }: Props) {
   const router = useRouter();
   // An account that is suspended and has no allowance comes back with version 0: that is no allowance, not an allowance of zero.
   const hasAllowance = allowance !== null && allowance.version > 0;
+  // A saved allowance the meter does not hold yet, or that a plan refused: the save stands, the label says so.
+  const meterLabel = hasAllowance ? meterStateLabel(allowance.meterState) : null;
   const [credits, setCredits] = useState(hasAllowance ? String(allowance.credits) : "");
   const [reason, setReason] = useState("");
   const [pending, start] = useTransition();
@@ -49,6 +51,11 @@ export function AdminUsageAllowanceCard({ accountId, allowance }: Props) {
         <span className="text-sm font-medium">Usage allowance</span>
         {!hasAllowance ? <Badge variant="outline">Unlimited</Badge> : null}
         {allowance?.suspended ? <Badge variant="destructive">Suspended</Badge> : null}
+        {meterLabel ? (
+          <Badge variant="secondary" data-test="admin-usage-meter-state">
+            {meterLabel}
+          </Badge>
+        ) : null}
       </div>
       {allowance?.suspended ? <p className="text-muted-foreground text-sm">Reason: {allowance.suspendedReason}</p> : null}
 

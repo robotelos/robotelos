@@ -133,6 +133,10 @@ CREATE TRIGGER ui_e2e_grant_fleet AFTER INSERT ON accounts FOR EACH ROW EXECUTE 
   # The API still checks this configured subject on every admin operation.
   $env:ROBOTELOS_CONTROL_DATABASE_URL = "postgres://robotelos:local-only@127.0.0.1:$postgresPort/robotelos?sslmode=disable"
   $env:ROBOTELOS_PLATFORM_ADMINS = $alexId
+  # A meter that is down: the usage, plan and billing services exist, and every meter call is refused (port 9 on the loopback
+  # has no listener). The allowance spec (e2e/admin/usage-allowance.live.spec.ts) saves an allowance while the meter is down. No
+  # meter is called at startup, and no other live spec reaches the meter.
+  $env:ROBOTELOS_OPENMETER_URL = 'http://127.0.0.1:9'
   $env:ROBOTELOS_WEB_OIDC_ISSUER = "http://127.0.0.1:$keycloakPort/realms/robotelos"
   $env:ROBOTELOS_WEB_OIDC_CLIENT_ID = 'robotelos-web'
   $env:ROBOTELOS_WEB_OIDC_CLIENT_SECRET = 'local-only-client-secret'
