@@ -41,9 +41,9 @@ describe('meter state', () => {
     expect(toAdminAllowance({ credits: '1', version: '1', meterState: 'SOMETHING_NEW' }).meterState).toBe('unknown');
   });
 
-  it('labels a saved allowance the meter does not hold, and says nothing when it does', () => {
+  it('labels a saved allowance the meter does not hold or whose state is unknown, and says nothing when it holds it', () => {
     expect(meterStateLabel('applied')).toBeNull();
-    expect(meterStateLabel('unknown')).toBeNull();
+    expect(meterStateLabel('unknown')).toBe('Meter state unknown');
     expect(meterStateLabel('waiting')).toBe('Waiting for the meter');
     expect(meterStateLabel('refused')).toBe('Refused: the plan manages this allowance');
   });

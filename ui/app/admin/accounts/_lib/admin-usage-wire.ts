@@ -48,13 +48,16 @@ export function parseCredits(text: string): number | null {
   return Number.isSafeInteger(n) ? n : null;
 }
 
-/** The short label of a saved allowance the meter does not hold; null when there is nothing to say. */
+/** The short label of a saved allowance the meter does not hold, or whose state the server did not name; null when the meter holds it. */
 export function meterStateLabel(state: AllowanceMeterState): string | null {
   switch (state) {
     case 'waiting':
       return 'Waiting for the meter';
     case 'refused':
       return 'Refused: the plan manages this allowance';
+    case 'unknown':
+      // An older or newer server that names no state: do not let the allowance look applied.
+      return 'Meter state unknown';
     default:
       return null;
   }
