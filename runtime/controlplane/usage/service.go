@@ -260,6 +260,12 @@ func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID strin
 	if credits < 0 {
 		return Allowance{}, core.Errorf(core.ErrInvalid, "the allowance cannot be negative")
 	}
+	// The suspension only decorates the answer. It is read before the save, so nothing can fail between the commit of the save
+	// and the apply: every path after the commit records or restores, and so ends the claim.
+	suspended, reason, err := s.suspension(ctx, accountID)
+	if err != nil {
+		return Allowance{}, err
+	}
 	// The apply's deadline starts before the transaction whose now() starts the claim, so the apply ends before the claim.
 	applyCtx, cancel := context.WithTimeout(ctx, s.applier.Deadline())
 	defer cancel()
@@ -267,9 +273,7 @@ func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID strin
 	if err != nil {
 		return Allowance{}, err
 	}
-	if out.Suspended, out.SuspendedReason, err = s.suspension(ctx, accountID); err != nil {
-		return Allowance{}, err
-	}
+	out.Suspended, out.SuspendedReason = suspended, reason
 	if !claimed {
 		// Another caller is changing the account's grants. Its record cannot confirm this value (the fence names the apply
 		// sequence), so the row waits and the usage role applies it.

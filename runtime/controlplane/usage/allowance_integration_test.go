@@ -416,3 +416,33 @@ func TestReapplyAllowanceDoesNotRunWhileAnotherClaimIsHeld(t *testing.T) {
 		t.Fatalf("state %q, meter %v; want applied and 700", got, f.live(t))
 	}
 }
+
+// A suspension read that fails does not leave a committed save with a held claim: the read comes before the save, so nothing can
+// fail between the commit and the apply (robotelos/robotelos#764). The read is made to fail by a lock that holds it past the
+// request's deadline.
+func TestASuspensionReadThatFailsLeavesNoSaveAndNoClaim(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	lock, err := f.s.Env.Admin.Begin(f.s.Env.Ctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Rollback(context.Background()) }()
+	if _, err := lock.Exec(f.s.Env.Ctx(), `LOCK TABLE usage_suspensions IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(f.s.Env.Ctx(), 500*time.Millisecond)
+	defer cancel()
+	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 100, 0); err == nil {
+		t.Fatal("set succeeded although the suspension could not be read")
+	}
+	if err := lock.Rollback(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_allowances`); n != 0 {
+		t.Fatalf("%d rows saved; a failed request must save nothing, or hold no claim on what it saved", n)
+	}
+	if n := f.meter.Calls["CreateGrant"]; n != 0 {
+		t.Fatalf("the meter was called %d times for a failed request", n)
+	}
+}
