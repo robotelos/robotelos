@@ -298,6 +298,7 @@ Start at the `README.md` of the folder (first row); it says what each document i
 | [DESIGN-LANGUAGE-FREE-DAYS.md](architecture/robotelos-agent/DESIGN-LANGUAGE-FREE-DAYS.md) | TARGET |
 | [DESIGN-FACT-CHANGE-ENDPOINT.md](architecture/robotelos-agent/DESIGN-FACT-CHANGE-ENDPOINT.md) | PROPOSED |
 | [EXECUTION-INFRASTRUCTURE-STUDY.md](architecture/robotelos-agent/EXECUTION-INFRASTRUCTURE-STUDY.md) | HISTORICAL (record) |
+| [PROPOSAL-PERSONAL-AGENT-ORDER-OF-WORK.md](architecture/robotelos-agent/PROPOSAL-PERSONAL-AGENT-ORDER-OF-WORK.md) | PROPOSED |
 | [STUDY-HARNESS-PATTERNS-CODEX-OPENCLAW.md](architecture/robotelos-agent/STUDY-HARNESS-PATTERNS-CODEX-OPENCLAW.md) | PROPOSED |
 | [STUDY-TOD-ROBUSTNESS-AND-BENCHMARKS.md](architecture/robotelos-agent/STUDY-TOD-ROBUSTNESS-AND-BENCHMARKS.md) | HISTORICAL (record) |
 | [DESIGN-HTP-METHODS.md](architecture/robotelos-agent/DESIGN-HTP-METHODS.md) | HISTORICAL |

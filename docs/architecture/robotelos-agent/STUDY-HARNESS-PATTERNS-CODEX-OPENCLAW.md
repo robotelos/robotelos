@@ -172,7 +172,7 @@ Rejected for both because the ledger and fencing already do it, and do it better
 
 | Item | Verdict | Why |
 |---|---|---|
-| Responsibility as a **maintain goal** that spawns finite achieve Goals | design input for the S34 ADR (#294) | Do not reopen an achieved Goal: a Goal is one to one with a run, `Achieve` is final, the achievement report was already sent, and the revision cap is per run. A successor Goal linked to the old one keeps history true. Answer to decision 2 of #294: "new linked goal". |
+| Responsibility as a **maintain goal** that spawns finite achieve Goals | design input for the S34 ADR (#294) | Do not reopen an achieved Goal: a Goal is one to one with a run, `Achieve` is final, the achievement report was already sent, and the revision cap is per run. A successor Goal linked to the old one keeps history true. This is this study's input to decision 2 of #294, which proposes the opposite default (an `ACHIEVED` to `ACTIVE` transition); the S34 ADR decides, and nothing is accepted. See `PROPOSAL-PERSONAL-AGENT-ORDER-OF-WORK.md`. |
 | Code-derived `valid_until` on an achieved Goal registers a system Responsibility | design input | One mechanism covers "the table was cancelled" and "every Friday"; a violation spawns a successor seeded with the old plan and its invalidation (`taskplanner.Invalidate`). |
 | A frozen plan per Responsibility, re-run without a planner call | design input | A quiet tick makes zero model calls. The planner runs only to create or change the Responsibility. |
 | Condition watcher as a read-only `QUERY` step | design input | Rung 1 of the PI-14 ladder: re-run the query, keep the plan, make no model call. |
