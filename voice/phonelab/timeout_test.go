@@ -125,7 +125,7 @@ func TestAPhoneEndsACallWhoseFarEndWentSilent(t *testing.T) {
 		t.Errorf("%d BYE, want only the two of the phones", n)
 	}
 	inOrder(t, w.steps(), "assistant starts", "assistant stops", "remove assistant", "close room")
-	checkSaved(t, lab, s.ID, "media", "assistant out")
+	checkSaved(t, lab, s.ID, "media", "permission ended", "absence confirmed")
 	if lab.find(s.ID) != nil {
 		t.Error("the call still has the line")
 	}

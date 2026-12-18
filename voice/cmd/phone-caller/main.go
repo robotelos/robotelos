@@ -19,6 +19,9 @@
 //	ROBOTELOS_PHONE_ALLOWED_URL      comma separated Robotelos addresses that a request may name; the person's token goes there
 //	ROBOTELOS_PHONE_LISTEN           default 127.0.0.1:8095
 //	ROBOTELOS_PHONE_TOKEN            bearer token that callers of the API present
+//	ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER
+//	                                 for a proof only, such as 15s: this long after the assistant came in, the authority that renews its
+//	                                 permission stops answering, and the assistant has to leave by itself (default: never)
 //
 // All without a default are required. An error in them exits 2, a later failure 1.
 package main
@@ -106,6 +109,12 @@ func configure(ctx context.Context, getenv func(string) string, log *slog.Logger
 	if err != nil {
 		return nil, nil, envconfig.Errorf("ROBOTELOS_PHONE_FILE: %w", err)
 	}
+	var authorityStopsAfter time.Duration
+	if v := getenv("ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER"); v != "" {
+		if authorityStopsAfter, err = time.ParseDuration(v); err != nil || authorityStopsAfter <= 0 {
+			return nil, nil, envconfig.Errorf("ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER: %q is no time above zero, such as 15s", v)
+		}
+	}
 	newRoom := func() (phonelab.Room, error) {
 		return phonelab.NewRoom(phonelab.RoomConfig{
 			Endpoint: getenv("ROBOTELOS_PHONE_ARI"), User: getenv("ROBOTELOS_PHONE_ARI_USER"), Password: getenv("ROBOTELOS_PHONE_ARI_PASSWORD"),
@@ -138,6 +147,8 @@ func configure(ctx context.Context, getenv func(string) string, log *slog.Logger
 		OpenConversation: openConversation,
 		MediaTimeout:     mediaTimeout,
 		Log:              log,
+
+		AuthorityStopsAfter: authorityStopsAfter,
 	})
 	c := &caller.Caller{Gateway: lab, TTS: speech, TTSOptions: userVoice, NewPerson: lab.NewPerson}
 	srv = &http.Server{Addr: or("ROBOTELOS_PHONE_LISTEN", "127.0.0.1:8095"), Handler: c.Handler(getenv("ROBOTELOS_PHONE_TOKEN")), ReadHeaderTimeout: 10 * time.Second}

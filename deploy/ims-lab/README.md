@@ -114,6 +114,9 @@ With only `compose.yaml`, Compose leaves the last three containers and the volum
 | `ROBOTELOS_PHONE_SPEACHES_URL` | `http://host.docker.internal:8000/v1` |
 | `ROBOTELOS_PHONE_MEDIA_TIMEOUT` | Empty: off. A Go duration such as `30s`: a phone hangs up when the room sent it no audio for so long. The limit counts from the answer, so it must be longer than the silence during the setup of the call |
 | `ROBOTELOS_PHONE_ALLOWED_URL` | `ws://host.docker.internal:8787/v1/ws`. The phones send the token of the person only to these addresses |
+| `ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER` | None. Only for the proof below, such as `15s` |
+
+The assistant is in the call only while its permission is renewed. A permission lasts 10 s, and the program asks for a new one every 3 s. To see what happens without a renewal, set `ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER=15s` before `up`. The authority then stops answering 15 s after the assistant came in. The last permission ends at most 10 s later, the assistant leaves by itself, and the two people stay in the call. The setting can only make the assistant leave earlier. In `call.json` the step `permission ended` is the moment at which the audio of the assistant was closed, and `absence confirmed` the one at which Asterisk did not show its leg any more. A dismissal and the end of the call write the same two steps.
 
 Keep in mind:
 
@@ -129,6 +132,7 @@ What such a run shows, and what it does not:
 - The signaling of both calls passes the core and the Application Server. The audio goes directly between the phones and Asterisk, not through a media function of the core.
 - The room is an Asterisk that SIPp registered as a subscriber. It is not a conference service of an operator.
 - The lab program sets the consent of both people. Nothing recognizes it from their words.
+- The lab has no grant. The authority that is asked before each renewal is a function of the lab program that always says yes.
 - The caller service checks by sound level that both phones heard the notice, not by its words.
 - `call.wav` is put together from the packets of the phones by their time of arrival.
 
