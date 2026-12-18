@@ -40,7 +40,8 @@ type sipPeer struct {
 	behavior  behavior
 	from      netip.AddrPort
 	requests  []message
-	registrar *registrar // answers REGISTER when set; nil: REGISTER gets no answer
+	registrar *registrar   // answers REGISTER when set; nil: REGISTER gets no answer
+	notifier  *regNotifier // answers SUBSCRIBE and hears the answers to NOTIFY when set; nil: SUBSCRIBE gets no answer
 }
 
 // behavior is how the far end answers.
@@ -109,7 +110,7 @@ func (p *sipPeer) serve() {
 		}
 		p.mu.Lock()
 		p.from = from
-		now, reg := p.behavior, p.registrar
+		now, reg, notifier := p.behavior, p.registrar, p.notifier
 		p.requests = append(p.requests, m)
 		byes := 0
 		for _, r := range p.requests {
@@ -138,6 +139,14 @@ func (p *sipPeer) serve() {
 		case "REGISTER":
 			if reg != nil {
 				reg.handle(p, m)
+			}
+		case "SUBSCRIBE":
+			if notifier != nil {
+				notifier.handle(p, m)
+			}
+		case "":
+			if notifier != nil {
+				notifier.answered(m)
 			}
 		}
 	}

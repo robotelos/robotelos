@@ -122,8 +122,9 @@ type Registration struct {
 	// does once that much time has passed on the monotonic clock, whichever comes first: a wall clock set back does not extend
 	// a registration. The phone refreshes it before then.
 	Expires time.Time
-	// Err is why the registration is Failed or Recovering, for example a *RegisterError or ErrNetworkAuthentication; nil in
-	// the other states. It holds no secret: no nonce, digest answer, RES or key.
+	// Err is why the registration is Failed or Recovering, for example a *RegisterError, ErrNetworkAuthentication, or a
+	// *NetworkDeregistered when the network ended or took back the registration; nil in the other states. It holds no secret:
+	// no nonce, digest answer, RES or key.
 	Err error
 }
 
@@ -258,9 +259,14 @@ func (p *Phone) Unregister(ctx context.Context) error {
 		return ErrNotRegistered
 	}
 	p.registering = true
+	ended := p.regLink == nil // the network ended the registration and the socket is released: nothing to remove
 	p.regMu.Unlock()
 	p.stopUpkeep()
 	p.note.start(p.cfg.Listener)
+	if ended {
+		p.endOperation(&Registration{State: Unregistered}, 0, nil)
+		return nil
+	}
 	return p.deregister(ctx, false)
 }
 
@@ -281,6 +287,7 @@ func (p *Phone) Close() error {
 		return ErrRegistering
 	case p.regLink == nil:
 		p.regMu.Unlock()
+		p.stopUpkeep() // one that ended the registration for the network may still be returning
 		return nil
 	}
 	p.registering = true
@@ -356,7 +363,7 @@ func (p *Phone) endOperation(reg *Registration, granted time.Duration, l *link) 
 // Expires is the wall clock now plus granted.
 func (p *Phone) setRegistration(r Registration, granted time.Duration) {
 	if granted > 0 {
-		p.granted, p.grantWall, p.grantMono = granted, p.now(), p.mono()
+		p.granted, p.grantWall, p.grantMono, p.refreshBy = granted, p.now(), p.mono(), 0
 		r.Expires = p.grantWall.Add(granted)
 	}
 	p.reg = r
