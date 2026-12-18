@@ -8,7 +8,6 @@ package lab
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -125,21 +124,4 @@ func askServer(ctx context.Context, path string) (string, error) {
 		return "", fmt.Errorf("ask for %s: %w", path, err)
 	}
 	return send(request)
-}
-
-// send returns the body of an answer with status 200.
-func send(request *http.Request) (string, error) {
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return "", fmt.Errorf("no answer: %w", err)
-	}
-	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		return "", fmt.Errorf("read the answer of %s: %w", request.URL, err)
-	}
-	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%s %s answered %s: %s", request.Method, request.URL, response.Status, body)
-	}
-	return string(body), nil
 }

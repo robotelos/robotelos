@@ -6,10 +6,10 @@ package lab
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +19,6 @@ import (
 
 var (
 	testCommit = strings.Repeat("a", 40)
-	allGroups  = []group{busyCalls, failingServerCalls, ringingCalls, restartCall, nextServiceCalls}
 	passed     = telephony.Result{Outcome: telephony.Pass}
 )
 
@@ -94,28 +93,47 @@ func endStep(t *testing.T, r *results, step string, failure error) {
 func playCompleteRun(t *testing.T, r *results, result func(g group, step string) error) {
 	t.Helper()
 	for _, g := range allGroups {
-		noError(t, r.begin(g))
-		for _, step := range g.steps() {
-			failure := result(g, step)
-			endStep(t, r, step, failure)
-			if failure != nil {
-				return
-			}
+		if !playGroup(t, r, g, result) {
+			return
 		}
-		wantEnd(t, r, true)
 	}
+}
+
+// playGroup returns false when a step failed.
+func playGroup(t *testing.T, r *results, g group, result func(g group, step string) error) bool {
+	t.Helper()
+	noError(t, r.begin(g))
+	for _, step := range g.steps() {
+		failure := result(g, step)
+		endStep(t, r, step, failure)
+		if failure != nil {
+			return false
+		}
+	}
+	wantEnd(t, r, true)
+	return true
 }
 
 func everyStepPasses(group, string) error { return nil }
 
-func TestACompleteRunWritesTheFileOfTheLab(t *testing.T) {
+// The catalog (ims/compat/catalog) tests its grades with the example file. This test writes it: go test ./ims/lab -update
+var update = flag.Bool("update", false, "write the example file of a complete run")
+
+func TestACompleteRunWritesTheExampleFile(t *testing.T) {
 	r := newResults(t)
 	wantCases(t, r, caseResults{}) // the file exists before the first case
 	playCompleteRun(t, r, everyStepPasses)
 
-	want := readRun(t, "../../scripts/testdata/ims-lab/telephony-run.json")
-	if found := readRun(t, r.file); !reflect.DeepEqual(found, want) {
-		t.Errorf("run  = %+v\nwant %+v", found, want)
+	const example = "../../scripts/testdata/ims-lab/telephony-run.json"
+	written, err := os.ReadFile(r.file)
+	noError(t, err)
+	if *update {
+		noError(t, os.WriteFile(example, written, 0o600))
+	}
+	want, err := os.ReadFile(example)
+	noError(t, err)
+	if !bytes.Equal(written, bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n"))) {
+		t.Errorf("the run wrote\n%s\nand %s is different. After a change of the cases, write it with -update", written, example)
 	}
 }
 
@@ -182,14 +200,31 @@ func TestAControlThatNeedsTheCallsWaitsForAllOfThem(t *testing.T) {
 	r := newResults(t)
 	noError(t, r.begin(nextServiceCalls))
 	for _, id := range nextServiceCalls.cases {
-		if r.everyCaseRan() {
-			t.Errorf("every case ran, but %s did not run yet", id)
+		if r.everyCasePassed() {
+			t.Errorf("every case passed, but %s did not run yet", id)
 		}
 		noError(t, r.caseEnded(id, nil))
 	}
 	noError(t, r.controlEnded(serverStops, nil))
-	if !r.everyCaseRan() {
-		t.Error("not every case ran")
+	if !r.everyCasePassed() {
+		t.Error("not every case passed")
+	}
+}
+
+func TestACompleteRunNeedsEveryCaseOfTheLayout(t *testing.T) {
+	r := newResults(t)
+	playCompleteRun(t, r, everyStepPasses)
+	if missing := r.missingCases(); len(missing) > 0 {
+		t.Errorf("missing = %q, want none", missing)
+	}
+	r = newResults(t)
+	for _, g := range allGroups {
+		if g.name != ringingCalls.name {
+			playGroup(t, r, g, everyStepPasses)
+		}
+	}
+	if missing := r.missingCases(); !slices.Equal(missing, ringingCalls.cases) {
+		t.Errorf("missing = %q, want %q", missing, ringingCalls.cases)
 	}
 }
 
@@ -262,6 +297,9 @@ func TestWithoutACommitThereIsNoFile(t *testing.T) {
 	wantNoFile(t, directory)
 	if text := r.describe(); !strings.Contains(text, "ROBOTELOS_COMMIT=$(git rev-parse HEAD)") {
 		t.Errorf("text = %q", text)
+	}
+	if text := r.describe(); !strings.Contains(text, "docker compose exec -e ROBOTELOS_COMMIT=") {
+		t.Errorf("no hint for a lab that runs already: %q", text)
 	}
 }
 

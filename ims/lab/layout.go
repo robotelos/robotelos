@@ -67,5 +67,8 @@ var (
 	}
 )
 
+// allGroups are the groups of a complete run.
+var allGroups = []group{busyCalls, failingServerCalls, ringingCalls, restartCall, nextServiceCalls}
+
 // steps returns what has to run to its end before the cases pass.
 func (g group) steps() []string { return slices.Concat(g.cases, g.controls) }

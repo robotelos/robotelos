@@ -108,6 +108,7 @@ func TestRenewKeepsOnlyARunningLease(t *testing.T) {
 	if later != own {
 		t.Fatalf("renew: %+v, want %+v", later, own)
 	}
+	reserved.ValidUntil = time.Time{} // only the Reserve that stored it tells it
 	if len(open) != 1 || open[0] != reserved {
 		t.Fatalf("a renewal changes no activation, also not its permission: %+v", open)
 	}
@@ -153,6 +154,8 @@ func TestAStaleOwnerIsRefused(t *testing.T) {
 		w.want(name+": renew", err, ErrLost)
 		_, _, err = w.store.Reserve(w.ctx, own, testRequest("two"))
 		w.want(name+": reserve", err, ErrLost)
+		_, err = w.store.RenewPermission(w.ctx, own, "one", time.Hour)
+		w.want(name+": renew the permission", err, ErrLost)
 		w.want(name+": close", w.store.Close(w.ctx, own, "one"), ErrLost)
 		_, err = w.store.Begin(w.ctx, own, "one", Create)
 		w.want(name+": begin", err, ErrLost)
@@ -224,18 +227,22 @@ func TestReserveStoresTheRequestAndAnswersARepeat(t *testing.T) {
 		ConsentRevision: 3, PermissionUntil: a.PermissionUntil, Provider: r.Provider, Resource: r.Resource,
 		State: StateReserved, Wanted: Present, Observed: None, digest: r.digest(testKey),
 	}
+	if a.ValidUntil.IsZero() {
+		t.Fatal("the owner does not learn until when the permission holds")
+	}
+	a.ValidUntil = time.Time{}
 	if a != want || w.receipt("one") != want {
 		t.Fatalf("got  %+v\nwant %+v", a, want)
 	}
 	var permitted bool
 	if err := w.admin.QueryRowContext(w.ctx, `
-		SELECT permission_until BETWEEN created_at + interval '1 minute' AND clock_timestamp() + interval '1 minute'
+		SELECT permission_until BETWEEN created_at + interval '2 minutes' AND clock_timestamp() + interval '2 minutes'
 		  FROM robotelos_participations`).Scan(&permitted); err != nil || !permitted {
-		t.Fatalf("the permission is not one minute from the request: %v", err)
+		t.Fatalf("the permission is not two minutes from the request: %v", err)
 	}
 	// A new try brings a new resource name and a new duration. What was stored first counts.
 	repeat := r
-	repeat.Resource, repeat.Provider, repeat.Permission = "rbt-test-again", "other", time.Second
+	repeat.Resource, repeat.Provider, repeat.Permission = "rbt-test-again", "other", 90*time.Second
 	rows := w.rows()
 	if again, fresh, err := w.store.Reserve(w.ctx, own, repeat); err != nil || fresh || again != want {
 		t.Fatalf("repeat: %+v, fresh %v, %v", again, fresh, err)
@@ -426,6 +433,8 @@ func TestAnAccountSeesAndChangesNothingOfAnother(t *testing.T) {
 	_, _, err := w.store.Renew(w.ctx, foreign)
 	w.want("renew", err, ErrLost)
 	w.want("release", w.store.Release(w.ctx, foreign), ErrLost)
+	_, err = w.store.RenewPermission(w.ctx, foreign, "one", time.Hour)
+	w.want("renew the permission", err, ErrLost)
 	w.want("close", w.store.Close(w.ctx, foreign, "one"), ErrLost)
 	_, err = w.store.Begin(w.ctx, foreign, "one", Create)
 	w.want("begin", err, ErrLost)

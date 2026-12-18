@@ -44,6 +44,7 @@ func TestMemoryKeepsTheRules(t *testing.T) {
 type wrong struct {
 	participation.Record
 	reserve  func(participation.Record, context.Context, participation.Entry) (participation.Stored, error)
+	renewal  func(participation.Record, context.Context, string, time.Duration) (time.Time, error)
 	begin    func(participation.Record, context.Context, string, participation.Operation) (participation.Permit, error)
 	finish   func(participation.Record, context.Context, string, participation.Operation, participation.Outcome) error
 	activate func(participation.Record, context.Context, string) error
@@ -57,6 +58,13 @@ func (w wrong) Reserve(ctx context.Context, e participation.Entry) (participatio
 		return w.reserve(w.Record, ctx, e)
 	}
 	return w.Record.Reserve(ctx, e)
+}
+
+func (w wrong) RenewPermission(ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+	if w.renewal != nil {
+		return w.renewal(w.Record, ctx, id, permission)
+	}
+	return w.Record.RenewPermission(ctx, id, permission)
 }
 
 func (w wrong) Begin(ctx context.Context, id string, op participation.Operation) (participation.Permit, error) {
@@ -112,7 +120,16 @@ func slowEnd(ctx context.Context) {
 // case, and every case is failed by some row.
 func TestAWrongRecordFailsTheStatedCase(t *testing.T) {
 	type record = participation.Record
-	var looking atomic.Bool // only for one row
+	// Says yes to every renewal, also to one that the record refuses.
+	alwaysRenews := func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+		end, err := r.RenewPermission(ctx, id, permission)
+		if errors.Is(err, participation.ErrRefused) {
+			return time.Now().Add(permission), nil
+		}
+		return end, err
+	}
+	var looking atomic.Bool                 // only for one row
+	var shortened atomic.Pointer[time.Time] // only for one row
 	caught := map[string]bool{}
 	for _, w := range []struct {
 		name  string
@@ -243,6 +260,62 @@ func TestAWrongRecordFailsTheStatedCase(t *testing.T) {
 			e.Permission = time.Hour
 			return r.Reserve(ctx, e)
 		}}, "the-permission-ends"},
+		{"the end is not told", wrong{reserve: func(r record, ctx context.Context, e participation.Entry) (participation.Stored, error) {
+			stored, err := r.Reserve(ctx, e)
+			stored.PermissionUntil = time.Time{}
+			return stored, err
+		}}, "a-request-is-stored-once"},
+		{"a repeat tells an end", wrong{reserve: func(r record, ctx context.Context, e participation.Entry) (participation.Stored, error) {
+			stored, err := r.Reserve(ctx, e)
+			stored.PermissionUntil = time.Now().Add(e.Permission)
+			return stored, err
+		}}, "a-request-is-stored-once"},
+		{"an unknown one is renewed", wrong{renewal: alwaysRenews}, "an-unknown-activation-is-an-error"},
+		{"an ended permission is renewed", wrong{renewal: alwaysRenews}, "the-permission-ends"},
+		{"a renewal is not stored", wrong{renewal: func(_ record, _ context.Context, _ string, permission time.Duration) (time.Time, error) {
+			return time.Now().Add(permission), nil
+		}}, "a-renewed-permission-goes-on"},
+		{"a renewal tells no end", wrong{renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+			_, err := r.RenewPermission(ctx, id, permission)
+			return time.Time{}, err
+		}}, "a-renewed-permission-goes-on"},
+		{"a renewal holds longer than it says", wrong{renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+			_, err := r.RenewPermission(ctx, id, time.Hour)
+			return time.Now().Add(permission), err
+		}}, "a-renewed-permission-goes-on"},
+		{"a renewal tells an earlier end", wrong{renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+			_, err := r.RenewPermission(ctx, id, permission)
+			return time.Now().Add(permission), err
+		}}, "a-renewal-never-shortens"},
+		{"a renewal shortens", wrong{
+			renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+				end := time.Now().Add(permission)
+				shortened.Store(&end)
+				return r.RenewPermission(ctx, id, permission)
+			},
+			audio: func(r record, now time.Time) bool {
+				end := shortened.Load()
+				return r.AudioAllowed(now) && (end == nil || now.Before(*end))
+			},
+		}, "a-renewal-never-shortens"},
+		{"a closed one is renewed", wrong{renewal: alwaysRenews}, "a-renewal-brings-nothing-back"},
+		{"a refused renewal leaves the audio open", wrong{renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+			if permission > 0 {
+				return time.Time{}, participation.ErrRefused // and the record does not know it
+			}
+			return r.RenewPermission(ctx, id, permission)
+		}}, "a-refused-renewal-closes-the-audio"},
+		{"a wrong length is a final no", wrong{renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+			end, err := r.RenewPermission(ctx, id, permission)
+			if errors.Is(err, participation.ErrDenied) {
+				err = participation.ErrRefused
+			}
+			return end, err
+		}}, "a-refused-renewal-closes-the-audio"},
+		{"a renewal ignores its context", wrong{renewal: func(r record, ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+			slowEnd(ctx)
+			return r.RenewPermission(ctx, id, permission)
+		}}, "an-ended-context-returns"},
 		{"reserve ignores its context", wrong{reserve: func(r record, ctx context.Context, e participation.Entry) (participation.Stored, error) {
 			slowEnd(ctx)
 			return r.Reserve(ctx, e)
