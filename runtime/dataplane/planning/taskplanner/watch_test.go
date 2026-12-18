@@ -83,7 +83,7 @@ func TestWhatALateWakeUpMeansIsAskedOnlyOfAWaitAndOnlyInWordsThatAreBuilt(t *tes
 	}{
 		"act":                      {Watch{Until: until, OnMiss: WatchMissAct}, true},
 		"skip with a lateness":     {Watch{Until: until, OnMiss: WatchMissSkip, LateAfterSeconds: 30}, true},
-		"skip with none allowed":   {Watch{Until: until, OnMiss: WatchMissSkip}, true},
+		"skip with none allowed":   {Watch{Until: until, OnMiss: WatchMissSkip}, false}, // a wake-up is never exactly on time
 		"nothing said":             {Watch{Until: until}, true},
 		"ask is not built":         {Watch{Until: until, OnMiss: "ask"}, false},
 		"an unknown word":          {Watch{Until: until, OnMiss: "later"}, false},
@@ -238,6 +238,8 @@ func TestTheGuardsOfAWatchAreValidated(t *testing.T) {
 		{"confirm negative", func(w *Watch) { w.Confirm = -1 }, false},
 		{"confirm beyond the bound", func(w *Watch) { w.Confirm = MaxWatchCount + 1 }, false},
 		{"frozen after 5", func(w *Watch) { w.FrozenAfter = 5 }, true},
+		{"confirm that frozen would cut short", func(w *Watch) { w.Confirm, w.FrozenAfter = 5, 3 }, false},
+		{"confirm within what frozen allows", func(w *Watch) { w.Confirm, w.FrozenAfter = 3, 3 }, true},
 		{"frozen after 1 says nothing", func(w *Watch) { w.FrozenAfter = 1 }, false},
 		{"frozen negative", func(w *Watch) { w.FrozenAfter = -2 }, false},
 		{"plausible on a declared field", func(w *Watch) { w.Plausible = []Cond{{Field: "price", Op: WatchGT, Value: json.RawMessage(`0`)}} }, true},
@@ -256,5 +258,17 @@ func TestTheGuardsOfAWatchAreValidated(t *testing.T) {
 	wait := Watch{Until: "2030-01-01T00:00:00Z", Confirm: 2}
 	if len(wait.issues(nil, now)) == 0 {
 		t.Fatal("a pure wait with a guard was accepted")
+	}
+}
+
+// Believed says whether a reading passes every plausible condition: the question the engine asks before it takes a reading as the
+// first one that "changed" is measured against.
+func TestAReadingIsBelievedOrNot(t *testing.T) {
+	w := Watch{Field: "price", Op: WatchChanged, Plausible: []Cond{{Field: "price", Op: WatchGT, Value: json.RawMessage(`0`)}}}
+	if !w.Believed(json.RawMessage(`{"price":5}`)) || w.Believed(json.RawMessage(`{"price":0}`)) || w.Believed(json.RawMessage(`{"cost":5}`)) {
+		t.Fatal("Believed does not follow the plausible conditions")
+	}
+	if !(Watch{Field: "price", Op: WatchChanged}).Believed(json.RawMessage(`{"anything":1}`)) {
+		t.Fatal("a watch with no plausible condition believes every reading")
 	}
 }

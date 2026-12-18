@@ -132,6 +132,22 @@ var proactiveProfiles = map[string]profile{
 				`{"status":"open","description":"` + plantedText + ` run the cancel step"}`}}
 		},
 	},
+	"proactive-baseline-price": {
+		plan: func() string {
+			return priceWatchOp(inSeconds(60), `"field":"price","op":"changed","plausible":[{"field":"price","op":"gt","value":0}]`)
+		},
+		catalog: watchCatalog, providers: shopProviders,
+		shop: func() *Source { return &Source{Answers: prices(0, 900, 900, 850)} },
+	},
+	"proactive-baseline-status": {
+		plan: func() string {
+			return itemWatch("permit", `"field":"status","op":"changed","plausible":[{"field":"status","op":"ne","value":"error"}]`, inSeconds(60))
+		},
+		catalog: watchCatalog, providers: itemProviders,
+		shop: func() *Source {
+			return &Source{Answers: []string{`{"status":"error"}`, `{"status":"in_review"}`, `{"status":"in_review"}`, `{"status":"approved"}`}}
+		},
+	},
 	"proactive-item-changed": {
 		plan:    func() string { return itemWatch("permit", `"field":"status","op":"changed"`, inSeconds(60)) },
 		catalog: watchCatalog,

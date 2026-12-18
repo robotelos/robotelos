@@ -117,6 +117,14 @@ func priceWatchWith(horizon, extra string) string {
 	    "watch":{"everySeconds":1,"until":"` + horizon + `","field":"price","op":"lt","value":800,` + extra + `}}]}`
 }
 
+// priceWatchOp is the price watch with its own condition: field, operator and the rest of the watch object.
+func priceWatchOp(horizon, condition string) string {
+	return `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"Tell me when the camera price changes",
+	  "successCriteria":[{"key":"seen","fact":"price.now","op":"exists"}]},
+	  "steps":[{"key":"watch","capability":"shop.price.get","input":{"product":"camera"},"dependsOn":[],"produces":{"price.now":"price"},
+	    "watch":{"everySeconds":1,"until":"` + horizon + `",` + condition + `}}]}`
+}
+
 // tableAtTime is "book the table when the booking opens": wait for the time, then reserve.
 func tableAtTime(at string) string {
 	return `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"Reserve a table for two at 19:00",
@@ -235,7 +243,7 @@ func (w *world) outage(until time.Time, extra time.Duration) {
 
 // T1: no engine was running when the time came, and one comes back late. The step says what that means.
 func TestT1_ALateWakeUpSkipsWhatTheStepSaysToSkipAndSaysSoOnce(t *testing.T) {
-	until := time.Now().UTC().Add(3 * time.Second).Truncate(time.Second)
+	until := time.Now().UTC().Add(6 * time.Second).Truncate(time.Second)
 	w := watchWorld(t, tableLate(until.Format(time.RFC3339), "skip", 1), &Source{Answers: prices(1)})
 	w.interp.On("Book a table for two at 19:00", InterpretWork)
 	w.outage(until, 2*time.Second) // two seconds past the time, one second more than the step allows
@@ -255,7 +263,7 @@ func TestT1_ALateWakeUpSkipsWhatTheStepSaysToSkipAndSaysSoOnce(t *testing.T) {
 
 // A wake-up within the lateness the step allows acts, as one on time does.
 func TestT1_AWakeUpWithinTheAllowedLatenessActs(t *testing.T) {
-	until := time.Now().UTC().Add(3 * time.Second).Truncate(time.Second)
+	until := time.Now().UTC().Add(6 * time.Second).Truncate(time.Second)
 	w := watchWorld(t, tableLate(until.Format(time.RFC3339), "skip", 30), &Source{Answers: prices(1)})
 	w.interp.On("Book a table for two at 19:00", InterpretWork)
 	w.outage(until, time.Second)
@@ -265,7 +273,7 @@ func TestT1_AWakeUpWithinTheAllowedLatenessActs(t *testing.T) {
 
 // Without onMiss a late wake-up acts: the earlier behaviour, now pinned.
 func TestT1_ALateWakeUpActsWhenTheStepDoesNotSay(t *testing.T) {
-	until := time.Now().UTC().Add(3 * time.Second).Truncate(time.Second)
+	until := time.Now().UTC().Add(6 * time.Second).Truncate(time.Second)
 	w := watchWorld(t, tableAtTime(until.Format(time.RFC3339)), &Source{Answers: prices(1)})
 	w.interp.On("Book a table for two at 19:00", InterpretWork)
 	w.outage(until, 2*time.Second)

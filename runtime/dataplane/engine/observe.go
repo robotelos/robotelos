@@ -112,7 +112,7 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 	}
 	switch last.State {
 	case steps.StateSucceeded:
-		holds, err := w.Holds(last.Result, firstResult(st.Ops, base))
+		holds, err := w.Holds(last.Result, firstResult(st.Ops, base, w))
 		if err == nil && holds && confirmed(st.Ops, base, cycle, w) {
 			ob.Set, ob.Outcome = true, behavior.Succeeded
 			return ob
@@ -150,15 +150,15 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 	return ob
 }
 
-// firstResult is the result of the first reading of a watch that succeeded: what the operator "changed" compares with. Nil when there
-// is none yet.
-func firstResult(ops map[string]op, base string) json.RawMessage {
+// firstResult is the result of the first reading of a watch that succeeded and was believed: what the operator "changed" compares
+// with. A reading that failed a plausible condition is no baseline. Nil when there is none yet.
+func firstResult(ops map[string]op, base string, w *taskplannerWatch) json.RawMessage {
 	for c := 1; ; c++ {
 		o, ok := ops[cycleKey(base, c)]
 		if !ok {
 			return nil
 		}
-		if o.State == steps.StateSucceeded {
+		if o.State == steps.StateSucceeded && w.Believed(o.Result) {
 			return o.Result
 		}
 	}
@@ -171,7 +171,7 @@ func confirmed(ops map[string]op, base string, last int, w *taskplannerWatch) bo
 		if !ok || o.State != steps.StateSucceeded {
 			return false
 		}
-		if holds, err := w.Holds(o.Result, firstResult(ops, base)); err != nil || !holds {
+		if holds, err := w.Holds(o.Result, firstResult(ops, base, w)); err != nil || !holds {
 			return false
 		}
 	}
@@ -186,7 +186,7 @@ func frozen(ops map[string]op, base string, last int, w *taskplannerWatch) bool 
 	var ref json.RawMessage
 	for c := last; c > last-w.FrozenAfter; c-- {
 		o, ok := ops[cycleKey(base, c)]
-		if !ok || o.State != steps.StateSucceeded {
+		if !ok || o.State != steps.StateSucceeded || !w.Believed(o.Result) { // a reading that was not believed is no still life
 			return false
 		}
 		v, found, err := w.Reading(o.Result)
@@ -209,7 +209,7 @@ func frozen(ops map[string]op, base string, last int, w *taskplannerWatch) bool 
 const maxReadAttempts = 3
 
 // isWatchCycle says that the Operation is one read of a watch: only a watch numbers its Operations with a cycle (cycleKey).
-func isWatchCycle(o op) bool { return o.Kind == "capability" && strings.Contains(o.Key, "#") }
+func isWatchCycle(o op) bool { return o.Kind == "capability" && baseKey(o.Key) != o.Key }
 
 // failuresInARow counts the latest cycles that failed or returned a result that cannot be read.
 func failuresInARow(ops map[string]op, base string, last int, w *taskplannerWatch) int {
@@ -221,7 +221,7 @@ func failuresInARow(ops map[string]op, base string, last int, w *taskplannerWatc
 		}
 		bad := o.State == steps.StateFailed
 		if o.State == steps.StateSucceeded {
-			_, err := w.Holds(o.Result, firstResult(ops, base))
+			_, err := w.Holds(o.Result, firstResult(ops, base, w))
 			bad = err != nil
 		}
 		if !bad {

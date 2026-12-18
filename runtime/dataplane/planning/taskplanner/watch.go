@@ -112,7 +112,9 @@ func (w Watch) issues(def *CapabilityDef, now time.Time) []Code {
 	default: // "ask" needs an approval and is not built: a plan that names it is refused, not played as something else
 		out = append(out, CodeWatch)
 	}
-	if w.LateAfterSeconds < 0 || (w.LateAfterSeconds > 0 && w.OnMiss != WatchMissSkip) {
+	// A wake-up is never exactly on time (the poll, the lease, the clock of the database), so skipping with no lateness allowed would
+	// skip what is merely not instant.
+	if w.LateAfterSeconds < 0 || (w.LateAfterSeconds > 0 && w.OnMiss != WatchMissSkip) || (w.OnMiss == WatchMissSkip && w.LateAfterSeconds == 0) {
 		out = append(out, CodeWatch)
 	}
 	if w.PureWait() {
@@ -128,6 +130,9 @@ func (w Watch) issues(def *CapabilityDef, now time.Time) []Code {
 		out = append(out, CodeWatch)
 	}
 	out = append(out, Cond{Field: w.Field, Op: w.Op, Value: w.Value}.issues(def)...)
+	if w.FrozenAfter != 0 && w.Confirm > w.FrozenAfter { // a watch that gives up before it could be sure would never achieve
+		out = append(out, CodeWatch)
+	}
 	if w.Confirm < 0 || w.Confirm > MaxWatchCount || w.FrozenAfter < 0 || w.FrozenAfter == 1 || w.FrozenAfter > MaxWatchCount ||
 		len(w.Plausible) > MaxWatchCount {
 		out = append(out, CodeWatch)
@@ -184,6 +189,17 @@ func (c Cond) issues(def *CapabilityDef) []Code {
 		}
 	}
 	return out
+}
+
+// Believed says whether a reading passes every plausible condition. A reading that is not believed is no baseline for "changed" and no
+// part of a frozen window.
+func (w Watch) Believed(result json.RawMessage) bool {
+	for _, p := range w.Plausible {
+		if ok, err := p.holds(result, nil); err != nil || !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // Holds says whether the condition holds for a result, once the result is believed: every Plausible condition must hold on it, or it is
