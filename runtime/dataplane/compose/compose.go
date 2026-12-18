@@ -109,6 +109,8 @@ type EngineConfig struct {
 	Progress        engine.ProgressPolicy
 	ProgressTimeout time.Duration
 	Hooks           engine.Hooks
+	// AfterReport is called after each report of a run is in its conversation; see goalagent.Reporter.AfterPost.
+	AfterReport func(ctx context.Context, account, conversation, eventID string, people []string) error
 	// Agents admits a run to the release of its agent (see engine.Config.Agents); nil leaves the planner to act without one.
 	Agents engine.AgentAdmitter
 	// Releases and Environment are engine.Config.Releases and Environment: without a checker no ReAct tool call is sent.
@@ -197,7 +199,7 @@ func Engine(c EngineConfig) (*Built, error) {
 		}
 		providers[engine.ProgressCapability] = emitter
 	}
-	reporter := goalagent.Reporter{Conversations: c.Conversations, Narrator: nar, ComposeTimeout: engine.DefaultModelTimeout}
+	reporter := goalagent.Reporter{Conversations: c.Conversations, Narrator: nar, ComposeTimeout: engine.DefaultModelTimeout, AfterPost: c.AfterReport}
 	if emitter != nil {
 		reporter.Progress = emitter
 	}

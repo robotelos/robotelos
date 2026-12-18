@@ -9,13 +9,10 @@ package proactive
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
-	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/store"
 )
 
@@ -100,44 +97,9 @@ func (r *Reminders) Tick(ctx context.Context) (Result, error) {
 	return res, nil
 }
 
-var errNoAgent = errors.New("the conversation has no agent to speak")
-
-// post appends the message of one reminder, unless the conversation holds it already. The sender is
-// the agent of the conversation: a reminder is the agent keeping its word.
-func (r *Reminders) post(ctx context.Context, d due) (people []string, err error) {
-	eventID := EventPrefix + d.id
-	err = r.Conversations.Update(store.WithAccount(ctx, d.account), d.conversation, func(tx store.Tx) error {
-		var agents []string
-		for id, m := range tx.Members() {
-			switch {
-			case m.Kind == "agent" && m.Membership == "join":
-				agents = append(agents, id)
-			case m.Kind == "member" && m.Membership == "join":
-				people = append(people, id)
-			}
-		}
-		if tx.HasEvent(eventID) {
-			return nil // an earlier attempt appended it
-		}
-		if len(agents) == 0 {
-			return errNoAgent
-		}
-		slices.Sort(agents)
-		sender := agents[0]
-		content, err := json.Marshal(protocol.MessageContent{
-			Parts: []protocol.Part{protocol.TextPart(d.text)},
-			Agent: &protocol.AgentRef{AgentID: tx.Members()[sender].AgentID},
-		})
-		if err != nil {
-			return fmt.Errorf("encode the reminder: %w", err)
-		}
-		_, err = tx.Append("", "", []protocol.Event{{
-			EventID: eventID, ConversationID: d.conversation, Type: protocol.TypeMessage, Sender: sender,
-			CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Content: content,
-		}})
-		return err
-	})
-	return people, err
+// post appends the message of one reminder: the agent keeping its word.
+func (r *Reminders) post(ctx context.Context, d due) ([]string, error) {
+	return Post(ctx, r.Conversations, Message{Account: d.account, Conversation: d.conversation, EventID: EventPrefix + d.id, Text: d.text})
 }
 
 // DefaultInterval is how often Run looks for due reminders.
