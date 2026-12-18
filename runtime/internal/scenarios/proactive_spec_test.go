@@ -412,14 +412,15 @@ loop:
 	return evals.Result{Spec: spec, Transcript: tr, State: w.proactiveState(shop, ch), Duration: time.Since(started)}
 }
 
-// proactiveState is the snapshot a spec can check: what the run did, what the provider saw, what stayed.
+// proactiveState is the snapshot a spec can check (it is also read while the run starts, when there is no goal yet, so a missing row
+// is an empty value, not an error): what the run did, what the provider saw, what stayed.
 func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string {
 	n := func(q string, args ...any) string { return strconv.Itoa(w.count(q, args...)) }
 	st := map[string]string{
 		"runs":             n(`SELECT count(*) FROM robotelos_engine_runs`),
 		"goals":            n(`SELECT count(*) FROM robotelos_goals`),
-		"goal_status":      w.str(`SELECT status FROM robotelos_goals ORDER BY created_at LIMIT 1`),
-		"run_status":       w.str(`SELECT status FROM robotelos_engine_runs ORDER BY created_at LIMIT 1`),
+		"goal_status":      w.str(`SELECT coalesce((SELECT status FROM robotelos_goals ORDER BY created_at LIMIT 1), '')`),
+		"run_status":       w.str(`SELECT coalesce((SELECT status FROM robotelos_engine_runs ORDER BY created_at LIMIT 1), '')`),
 		"timer_waits_open": n(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'TIMER' AND status = 'OPEN'`),
 		"model_calls":      strconv.Itoa(w.model.Calls()),
 		"stop_code":        w.str(`SELECT coalesce((SELECT input::jsonb #>> '{facts,1,data,code}' FROM robotelos_engine_operations WHERE op_key LIKE 'r/stop/%' ORDER BY created_at LIMIT 1), '')`),
