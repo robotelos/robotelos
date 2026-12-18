@@ -5,10 +5,13 @@
 //
 // A phone either registers itself or is handed a registration made elsewhere. With Config.Subscriber it registers with IMS AKA
 // over UDP (Register, Unregister; TS 24.229 5.1.1.2, RFC 3310), calls over the Service-Route of its registration and keeps the SIP
-// socket of the registration until Unregister or Close. It does not refresh a registration yet: once the granted time has passed,
-// Dial fails with ErrNotRegistered. It sets up no IPsec security association (sec-agree), so a P-CSCF that requires one refuses
-// it. Without a Subscriber the address it binds and the Service-Route it uses come from a registration made elsewhere, for
-// example by SIPp in the IMS lab. A call goes like this:
+// socket of the registration until Unregister or Close. A goroutine of the registration refreshes it before it ends (TS 24.229
+// 5.1.1.4.1) and, after a refresh that failed in a way that may pass, sends it again after a backoff (RFC 5626 4.5) as
+// Recovering; Listener.RegistrationChanged hears of each change. Calls go on during a refresh. The phone learns only at the next
+// refresh that the network ended or shortened the registration: it does not subscribe to the reg event package yet, and it sends
+// no keep-alive. It sets up no IPsec security association (sec-agree), so a P-CSCF that requires one refuses it. Without a
+// Subscriber the address it binds and the Service-Route it uses come from a registration made elsewhere, for example by SIPp in
+// the IMS lab. A call goes like this:
 //
 //	phone, err := softphone.New(softphone.Config{Bind: contact, Proxy: pcscf, Identity: "sip:alice@ims.example", Route: route})
 //	call, err := phone.Dial(ctx, "sip:room@ims.example") // returns once the far end has answered
@@ -39,6 +42,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	mrand "math/rand/v2"
 	"net/netip"
 	"strings"
 	"sync"
@@ -93,20 +97,27 @@ func (e *DialError) Error() string { return e.Err.Error() }
 
 func (e *DialError) Unwrap() error { return e.Err }
 
-// Listener gets what happens in a call. The phone calls it from its own goroutines: Ringing and Answered from the one of Dial, Audio
-// and Digit from the one that receives, Sent from the one that sends. Ended comes last, once per Dial that started, after every other
-// callback of that call has returned; a Dial that failed ends without Answered.
+// Listener gets what happens in a call and to the registration. The phone calls it from its own goroutines: Ringing and Answered
+// from the one of Dial, Audio and Digit from the one that receives, Sent from the one that sends. Ended comes last, once per Dial
+// that started, after every other callback of that call has returned; a Dial that failed ends without Answered.
 //
-// Each method must return quickly, since it holds up the audio of the call. It may call End and Write of a Call that Dial has
+// Each call method must return quickly, since it holds up the audio of the call. It may call End and Write of a Call that Dial has
 // returned. It must not call Hangup, Play or SendDTMF, which wait for the call. The Call exists only once Dial has returned it: a
 // call that still rings is cancelled with the ctx of Dial, not with End.
+//
+// RegistrationChanged comes from a goroutine of the registration's own, one call at a time, which a phone with a Subscriber
+// starts with its first Register. It gets the latest registration only: when the registration changes again while the method
+// still runs, the states between may be skipped, and the latest is always told. After Unregister or Close it gets the final state
+// (Unregistered, or Failed when the de-REGISTER failed), and then the goroutine ends. It may call Register, Unregister, Close
+// and Dial; a slow method delays only the next RegistrationChanged.
 type Listener interface {
-	Ringing()                         // the far end rings (180)
-	Answered()                        // the far end answered; Dial is about to return the call
-	Audio(at time.Time, pcm []int16)  // one frame of 20 ms from the far end
-	Sent(at time.Time, pcm []int16)   // one frame of 20 ms that went out, silence included, key presses not
-	Digit(at time.Time, digit string) // the far end pressed a key (0-9, *, #, A-D); once per press, never given to Audio
-	Ended(err error)                  // the call is over and torn down; err is what Call.Err reports
+	Ringing()                           // the far end rings (180)
+	Answered()                          // the far end answered; Dial is about to return the call
+	Audio(at time.Time, pcm []int16)    // one frame of 20 ms from the far end
+	Sent(at time.Time, pcm []int16)     // one frame of 20 ms that went out, silence included, key presses not
+	Digit(at time.Time, digit string)   // the far end pressed a key (0-9, *, #, A-D); once per press, never given to Audio
+	Ended(err error)                    // the call is over and torn down; err is what Call.Err reports
+	RegistrationChanged(r Registration) // the registration of a phone with a Subscriber changed; r is a copy
 }
 
 // NopListener does nothing. Embed it to implement only some of Listener.
@@ -118,6 +129,8 @@ func (NopListener) Audio(time.Time, []int16) {}
 func (NopListener) Sent(time.Time, []int16)  {}
 func (NopListener) Digit(time.Time, string)  {}
 func (NopListener) Ended(error)              {}
+
+func (NopListener) RegistrationChanged(Registration) {}
 
 // Config is what a phone needs to call.
 type Config struct {
@@ -153,16 +166,29 @@ type Phone struct {
 	// Fixed by New: the home domain, and the Call-ID, From tag and Contact user of every REGISTER and INVITE contact.
 	domain, regCallID, fromTag, contactUser string
 
-	regMu       sync.Mutex // guards what follows; Dial and Unregister decide under it
-	reg         Registration
-	registering bool   // a Register, Unregister or Close is under way
-	regLink     *link  // the link that the registration holds
-	cseq        uint32 // the CSeq of the last REGISTER
-	realm       string // the realm of the last challenge
+	regMu        sync.Mutex // guards what follows; Dial and Unregister decide under it
+	reg          Registration
+	registering  bool               // a Register, Unregister or Close is under way
+	regLink      *link              // the link that the registration holds
+	minExpires   int                // the Min-Expires of a 423 to this registration; 0 until one came, and again at Register
+	cseq         uint32             // the CSeq of the last REGISTER
+	realm        string             // the realm of the last challenge
+	granted      time.Duration      // the time of the last grant
+	grantWall    time.Time          // the wall clock at the last grant
+	grantMono    time.Duration      // the monotonic clock at the last grant
+	upkeepCancel context.CancelFunc // ends the upkeep of the registration; nil when none was started
+	upkeepDone   chan struct{}      // closed when that upkeep has ended
 
-	inviteLimit, byeLimit time.Duration    // how long a call rings and a BYE is repeated; tests shorten them
-	closeLimit            time.Duration    // how long Close waits for the de-REGISTER
-	now                   func() time.Time // the clock of Expires; tests replace it
+	note notifier // tells the Listener of each registration
+
+	inviteLimit, byeLimit time.Duration                                    // how long a call rings and a BYE is repeated; tests shorten them
+	closeLimit            time.Duration                                    // how long Close waits for the de-REGISTER
+	now                   func() time.Time                                 // the wall clock, without a monotonic reading; tests replace it
+	mono                  func() time.Duration                             // the monotonic clock: the time since New; tests replace it
+	wait                  func(ctx context.Context, d time.Duration) error // the waits of the upkeep; tests replace it
+	random                func() float64                                   // in [0, 1), for the backoff; tests replace it
+	// sendRegister starts the client transaction of a REGISTER, which writes it for the first time; tests replace it.
+	sendRegister func(ctx context.Context, l *link, req *sip.Request) (*sip.ClientTx, error)
 }
 
 // New checks cfg and returns a phone that has not dialed.
@@ -176,7 +202,17 @@ func New(cfg Config) (*Phone, error) {
 	case cfg.MediaTimeout < 0:
 		return nil, fmt.Errorf("softphone: MediaTimeout %v is negative", cfg.MediaTimeout)
 	}
-	p := &Phone{inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second, closeLimit: 5 * time.Second, now: time.Now, contactUser: "lab"}
+	start := time.Now()
+	p := &Phone{
+		inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second, closeLimit: 5 * time.Second, contactUser: "lab",
+		now:  func() time.Time { return time.Now().Round(0) }, // Round(0) drops the monotonic reading: Sub then counts the wall clock
+		mono: func() time.Duration { return time.Since(start) },
+		wait: sleep, random: mrand.Float64, //nolint:gosec // the spread of a backoff, not a secret
+		sendRegister: func(ctx context.Context, l *link, req *sip.Request) (*sip.ClientTx, error) {
+			return l.transactions.Request(ctx, req)
+		},
+	}
+	p.note.wake = make(chan struct{}, 1)
 	if cfg.Subscriber != nil {
 		sub := *cfg.Subscriber
 		domain, err := checkSubscriber(sub)

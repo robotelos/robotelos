@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,22 +23,43 @@ import (
 const (
 	// defaultExpires is the registration time a phone asks for when Subscriber.ExpiresSeconds is zero (TS 24.229 5.1.1.2.1).
 	defaultExpires = 600000
-	// maxRegisters is the most REGISTER requests that one Register or Unregister sends: the empty first form, an answer with
-	// AUTS, and an answer with RES.
+	// maxRegisters is the most REGISTER requests that one exchange sends: the empty first form, an answer with AUTS, and an
+	// answer with RES. A 423 answered once with its Min-Expires (bindAsked) starts another exchange, so one Register sends up
+	// to six.
 	maxRegisters = 3
 	akaAlgorithm = "AKAv1-MD5"
+
+	// A registration is refreshed refreshMargin before it ends when more than twice that was granted, else at half the time
+	// granted (TS 24.229 5.1.1.4.1).
+	refreshMargin = 600 * time.Second
+	// upkeepTick is the longest the upkeep waits before it reads the clocks again, so that a jump of the wall clock (a device
+	// that slept) brings the refresh forward.
+	upkeepTick = time.Minute
+	// After a failed refresh the phone waits a random time between 50 and 100 % of min(maxBackoff, baseBackoff * 2^failures)
+	// (RFC 5626 4.5, with the base time of a phone whose only flow failed), and at least the Retry-After of the answer, up to
+	// maxBackoff.
+	baseBackoff = 30 * time.Second
+	maxBackoff  = 1800 * time.Second
+	// maxRecoveries is how many refreshes after the first failed one may fail before the registration is Failed.
+	maxRecoveries = 5
+	// statusIntervalTooBrief is answered once more with the Min-Expires of the answer (RFC 3261 10.2.8, TS 24.229 5.1.1.2.1).
+	statusIntervalTooBrief = 423
 )
 
 var (
 	// ErrNotRegistered is returned by Dial of a phone with a Subscriber that has no live registration, and by Unregister of a
 	// phone that is not registered.
 	ErrNotRegistered = errors.New("softphone: the phone is not registered")
-	// ErrRegistered is returned by Register when the phone is registered already.
+	// ErrRegistered is returned by Register when the phone is registered already, or recovering its registration.
 	ErrRegistered = errors.New("softphone: the phone is registered already")
-	// ErrRegistering is returned by Register, Unregister, Dial and Close while a Register or Unregister is under way.
+	// ErrRegistering is returned by Register, Unregister, Dial and Close while a Register, Unregister or Close is under way. A
+	// refresh is not one of them: Dial works during it, and Unregister and Close stop it.
 	ErrRegistering = errors.New("softphone: a registration or deregistration is under way")
 
 	errNoSubscriber = errors.New("softphone: the phone has no Subscriber; its registration is made elsewhere")
+	// errSend wraps every error of starting the transaction of a REGISTER, which writes it for the first time: the REGISTER
+	// may not have left. RFC 3261 8.1.3.1 counts a transport error as a 503.
+	errSend = errors.New("softphone: send SIP")
 )
 
 // Subscriber is the IMS subscription a phone registers with itself (TS 24.229 5.1.1.2, IMS AKA of TS 33.203).
@@ -59,13 +81,18 @@ type RegistrationState int
 const (
 	// Unregistered: no registration was made, or Unregister ended it.
 	Unregistered RegistrationState = iota
-	// Registered: the network took the registration. Registration.Expires says until when; the phone does not refresh it yet.
+	// Registered: the network took the registration. Registration.Expires says until when; the phone refreshes it before then.
 	Registered
-	// Recovering is kept for the renewal of a registration that was lost. The phone does not enter it yet: it has no refresh.
+	// Recovering: a refresh failed in a way that may pass (no answer, a REGISTER that could not be sent, or 403, 408, 480 or
+	// 5xx). The phone sends it again after a backoff from the same SIP socket, and returns to Registered when the network takes
+	// it, or goes to Failed when it fails for good; a phone whose address changed does not recover. Dial fails with
+	// ErrNotRegistered meanwhile, Register with ErrRegistered; Unregister and Close are allowed. The binding of the last grant
+	// stays in the network until Registration.Expires.
 	Recovering
-	// Failed: the last Register or Unregister failed, or its outcome is unknown. A binding may exist in the network, so the
-	// phone keeps its SIP socket and Unregister is allowed. Close releases the socket even then; a binding that Close could
-	// not remove stays in the network until it expires, and a later Register may bind another port.
+	// Failed: the last Register or Unregister failed, or its outcome is unknown, or a refresh failed for good. A binding may
+	// exist in the network, so the phone keeps its SIP socket and Unregister and Register are allowed. Close releases the socket
+	// even then; a binding that Close could not remove stays in the network until it expires, and a later Register may bind
+	// another port.
 	Failed
 )
 
@@ -83,13 +110,27 @@ func (s RegistrationState) String() string {
 	return "RegistrationState(" + strconv.Itoa(int(s)) + ")"
 }
 
-// Registration is what the network granted. Only State is set unless State is Registered.
+// Registration is what the network granted. When State is Registered, the fields are those of the last 200, of the Register or
+// of the latest refresh. When it is Recovering, they stay those of the last grant and Err says why the refresh failed. When it
+// is Failed, only State and Err are set; when it is Unregistered, only State.
 type Registration struct {
 	State          RegistrationState
-	Identity       string    // the first P-Associated-URI of the 200, else the IMPU
-	AssociatedURIs []string  // the P-Associated-URI of the 200, in order, without angle brackets
-	ServiceRoute   []string  // the Service-Route of the 200, each entry as received; the route of the calls
-	Expires        time.Time // when the registration ends; it is not refreshed, Dial fails from then on
+	Identity       string   // the first P-Associated-URI of the 200, else the IMPU
+	AssociatedURIs []string // the P-Associated-URI of the 200, in order, without angle brackets
+	ServiceRoute   []string // the Service-Route of the 200, each entry as received; the route of the calls
+	// Expires is when the binding of the last grant ends, on the wall clock at the grant. Dial fails from then on, and so it
+	// does once that much time has passed on the monotonic clock, whichever comes first: a wall clock set back does not extend
+	// a registration. The phone refreshes it before then.
+	Expires time.Time
+	// Err is why the registration is Failed or Recovering, for example a *RegisterError or ErrNetworkAuthentication; nil in
+	// the other states. It holds no secret: no nonce, digest answer, RES or key.
+	Err error
+}
+
+// clone returns r with lists of its own.
+func (r Registration) clone() Registration {
+	r.AssociatedURIs, r.ServiceRoute = slices.Clone(r.AssociatedURIs), slices.Clone(r.ServiceRoute)
+	return r
 }
 
 // RegisterError is returned by Register and Unregister when the network refused, or when the outcome is not known.
@@ -98,6 +139,9 @@ type RegisterError struct {
 	Reason  string // the reason phrase as sent, or why the phone refused the answer
 	Unknown bool   // no final answer came: the registration may or may not have changed in the network
 	err     error
+
+	retryAfter time.Duration // the Retry-After of a refusal, in seconds only, at most maxBackoff; 0 when none was readable
+	minExpires int           // the Min-Expires of a 423; 0 when none was readable
 }
 
 func (e *RegisterError) Error() string {
@@ -114,8 +158,14 @@ func (e *RegisterError) Unwrap() error { return e.err }
 //
 // It fails with ErrRegistered when the phone is registered, with ErrRegistering while another Register or Unregister runs, with
 // ErrNetworkAuthentication when the network failed authentication, with a *RegisterError when the network refused or no final
-// answer came (ctx ended or Timer F), and with other errors, for example a REGISTER too large for UDP. Every failure after the
-// SIP socket was bound leaves the state Failed and the socket held.
+// answer came (ctx ended or Timer F), and with other errors, for example a REGISTER too large for UDP or one that could not be
+// sent. A 423 is answered once more with its Min-Expires when that asks for more. Every failure after the
+// SIP socket was bound leaves the state Failed and the socket held. It fails with ErrRegistered also while the phone recovers
+// its registration.
+//
+// Once the network took it, the phone keeps the registration up in a goroutine of its own until Unregister or Close: it
+// refreshes it before it ends and recovers it after a refresh that failed in a way that may pass (see Recovering). Each change
+// of the registration is told to Listener.RegistrationChanged.
 func (p *Phone) Register(ctx context.Context) error {
 	if p.cfg.Subscriber == nil {
 		return errNoSubscriber
@@ -128,40 +178,69 @@ func (p *Phone) Register(ctx context.Context) error {
 	case p.registering:
 		p.regMu.Unlock()
 		return ErrRegistering
-	case p.reg.State == Registered:
+	case p.reg.State == Registered, p.reg.State == Recovering:
 		p.regMu.Unlock()
 		return ErrRegistered
 	}
 	p.registering = true
 	p.regMu.Unlock()
+	p.stopUpkeep() // an upkeep that ended in Failed may still be returning
+	p.regMu.Lock()
+	p.minExpires = 0 // a new registration asks for the Subscriber's time again
+	p.regMu.Unlock()
+	p.note.start(p.cfg.Listener)
 
 	l, err := p.holdRegistration()
 	if err != nil {
-		p.endOperation(nil)
+		p.endOperation(nil, 0, nil)
 		return err
 	}
-	res, challenged, err := p.exchange(ctx, l, p.requestedExpires())
-	if err == nil && !challenged {
-		err = &RegisterError{Status: res.StatusCode, Reason: "unauthenticated"} // nothing proved the network is the home network
-	}
-	var reg Registration
-	if err == nil {
-		reg, err = p.registrationOf(res)
-	}
+	reg, granted, err := p.bindAsked(ctx, l)
 	if err != nil {
 		p.cfg.Log.Warn("phone: registration failed", "error", err)
-		p.endOperation(&Registration{State: Failed})
+		p.endOperation(&Registration{State: Failed, Err: err}, 0, nil)
 		return err
 	}
-	p.cfg.Log.Info("phone: registered", "expires", reg.Expires, "service_routes", len(reg.ServiceRoute))
-	p.endOperation(&reg)
+	p.cfg.Log.Info("phone: registered", "granted", granted, "service_routes", len(reg.ServiceRoute))
+	p.endOperation(&reg, granted, l)
 	return nil
 }
 
+// bindAsked binds with the registration time asked for, and once more with the Min-Expires of a 423 that asks for more than was
+// asked (TS 24.229 5.1.1.2.1, RFC 3261 10.2.8). The phone keeps that Min-Expires and asks for it in every later refresh of the
+// registration, so that a refresh costs no 423 again. Register and the upkeep use it.
+func (p *Phone) bindAsked(ctx context.Context, l *link) (Registration, time.Duration, error) {
+	expires := p.requestedExpires()
+	reg, granted, err := p.bind(ctx, l, expires)
+	var re *RegisterError
+	if errors.As(err, &re) && re.Status == statusIntervalTooBrief && re.minExpires > expires {
+		p.regMu.Lock()
+		p.minExpires = re.minExpires
+		p.regMu.Unlock()
+		reg, granted, err = p.bind(ctx, l, re.minExpires)
+	}
+	return reg, granted, err
+}
+
+// bind sends REGISTER with expires until a final answer and reads the 200. An unchallenged 200 is refused: nothing proved that
+// the network is the home network.
+func (p *Phone) bind(ctx context.Context, l *link, expires int) (Registration, time.Duration, error) {
+	res, challenged, err := p.exchange(ctx, l, expires)
+	if err == nil && !challenged {
+		err = &RegisterError{Status: res.StatusCode, Reason: "unauthenticated"}
+	}
+	if err != nil {
+		return Registration{}, 0, err
+	}
+	return p.registrationOf(res)
+}
+
 // Unregister ends the registration with a REGISTER of Expires 0, challenged and answered like Register, and releases the SIP
-// socket once the network took it. It is allowed when the phone is registered or its last registration failed. It returns
-// ErrBusy without sending anything while a call lasts (TS 24.229 5.1.1.6.1), ErrNotRegistered when nothing is registered, and
-// fails like Register otherwise; a failed Unregister leaves the state Failed and the socket held.
+// socket once the network took it. It is allowed when the phone is registered, recovers its registration, or its last
+// registration failed. It first stops the upkeep of the registration and waits for it, which ends a refresh under way (its
+// outcome is then not known, and does not matter: the de-REGISTER follows). It returns ErrBusy without sending anything while a
+// call lasts (TS 24.229 5.1.1.6.1), ErrNotRegistered when nothing is registered, and fails like Register otherwise; a failed
+// Unregister leaves the state Failed and the socket held. It may be called from Listener.RegistrationChanged.
 func (p *Phone) Unregister(ctx context.Context) error {
 	if p.cfg.Subscriber == nil {
 		return errNoSubscriber
@@ -180,13 +259,17 @@ func (p *Phone) Unregister(ctx context.Context) error {
 	}
 	p.registering = true
 	p.regMu.Unlock()
+	p.stopUpkeep()
+	p.note.start(p.cfg.Listener)
 	return p.deregister(ctx, false)
 }
 
 // Close unregisters a phone that holds its SIP socket for a registration, within a short limit of its own, and releases the
-// socket even when the de-REGISTER failed; it returns that failure. It returns ErrBusy while a call lasts and ErrRegistering
-// while a Register or Unregister runs, and then releases nothing. A phone without a registration has nothing to close. The phone
-// may register again after Close.
+// socket even when the de-REGISTER failed; it returns that failure. Like Unregister it first stops the upkeep of the
+// registration. It returns ErrBusy while a call lasts and ErrRegistering while a Register or Unregister runs, and then releases
+// nothing. A phone without a registration has nothing to close. Once Close has returned, no goroutine of the registration is
+// left, except the one that tells the Listener the final Unregistered or Failed, which ends when that callback returns. The phone
+// may register again after Close. It may be called from Listener.RegistrationChanged.
 func (p *Phone) Close() error {
 	p.regMu.Lock()
 	switch {
@@ -202,33 +285,33 @@ func (p *Phone) Close() error {
 	}
 	p.registering = true
 	p.regMu.Unlock()
+	p.stopUpkeep()
+	p.note.start(p.cfg.Listener)
 	ctx, cancel := context.WithTimeout(context.Background(), p.closeLimit)
 	defer cancel()
 	return p.deregister(ctx, true)
 }
 
-// Registration returns where the registration stands. A registration past its Expires is still reported Registered, with the
-// deadline that has passed.
+// Registration returns where the registration stands. A registration past its Expires stays Registered until its refresh has an
+// outcome, with the deadline that has passed.
 func (p *Phone) Registration() Registration {
 	p.regMu.Lock()
 	defer p.regMu.Unlock()
-	r := p.reg
-	r.AssociatedURIs, r.ServiceRoute = slices.Clone(r.AssociatedURIs), slices.Clone(r.ServiceRoute)
-	return r
+	return p.reg.clone()
 }
 
 // deregister sends the de-REGISTER and ends the operation. The socket is released when the network took it, or always.
 func (p *Phone) deregister(ctx context.Context, always bool) error {
 	l, err := p.holdRegistration()
 	if err != nil {
-		p.endOperation(nil)
+		p.endOperation(nil, 0, nil)
 		return err
 	}
 	_, _, err = p.exchange(ctx, l, 0)
 	next := Registration{State: Unregistered}
 	if err != nil {
 		p.cfg.Log.Warn("phone: deregistration failed", "error", err)
-		next.State = Failed
+		next = Registration{State: Failed, Err: err}
 	} else {
 		p.cfg.Log.Info("phone: unregistered")
 	}
@@ -241,18 +324,61 @@ func (p *Phone) deregister(ctx context.Context, always bool) error {
 	if released != nil {
 		p.release(released)
 	}
-	p.endOperation(&next)
+	p.endOperation(&next, 0, nil)
 	return err
 }
 
-// endOperation ends a Register or Unregister and sets the registration, if reg is not nil.
-func (p *Phone) endOperation(reg *Registration) {
+// endOperation ends a Register, Unregister or Close. It sets the registration, if reg is not nil, with the time granted; a
+// registration that was granted starts its upkeep on l. Once the registration holds no socket, the notifier ends after it has
+// told the last state.
+func (p *Phone) endOperation(reg *Registration, granted time.Duration, l *link) {
 	p.regMu.Lock()
 	defer p.regMu.Unlock()
 	if reg != nil {
-		p.reg = *reg
+		p.setRegistration(*reg, granted)
+	}
+	if reg != nil && reg.State == Registered {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		p.upkeepCancel, p.upkeepDone = cancel, done
+		go func() {
+			defer close(done)
+			p.upkeep(ctx, l)
+		}()
+	}
+	if p.regLink == nil {
+		p.note.end()
 	}
 	p.registering = false
+}
+
+// setRegistration sets the registration and tells the Listener, under regMu. A granted time starts the clocks of the grant:
+// Expires is the wall clock now plus granted.
+func (p *Phone) setRegistration(r Registration, granted time.Duration) {
+	if granted > 0 {
+		p.granted, p.grantWall, p.grantMono = granted, p.now(), p.mono()
+		r.Expires = p.grantWall.Add(granted)
+	}
+	p.reg = r
+	p.note.publish(r.clone())
+}
+
+// sinceGrant is how long ago the last grant was, under regMu: the longer of the time on the wall clock and on the monotonic
+// clock. A wall clock that jumps forward (a device that slept) shortens what is left; one set back does not lengthen it.
+func (p *Phone) sinceGrant() time.Duration {
+	return max(p.now().Sub(p.grantWall), p.mono()-p.grantMono)
+}
+
+// stopUpkeep ends the upkeep of the registration, if one runs, and waits for it. The caller holds no lock.
+func (p *Phone) stopUpkeep() {
+	p.regMu.Lock()
+	cancel, done := p.upkeepCancel, p.upkeepDone
+	p.upkeepCancel, p.upkeepDone = nil, nil
+	p.regMu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
 }
 
 // holdRegistration returns the link that the registration holds, and binds it on first use.
@@ -270,7 +396,7 @@ func (p *Phone) holdRegistration() (*link, error) {
 }
 
 // claim decides whether Dial may start a call, under the same lock as Unregister, so that no INVITE leaves while a de-REGISTER
-// runs. It returns the route of the call.
+// runs. A refresh does not stop a call. It returns the route of the call.
 func (p *Phone) claim() ([]string, error) {
 	p.regMu.Lock()
 	defer p.regMu.Unlock()
@@ -279,7 +405,7 @@ func (p *Phone) claim() ([]string, error) {
 		switch {
 		case p.registering:
 			return nil, ErrRegistering
-		case p.reg.State != Registered, !p.now().Before(p.reg.Expires):
+		case p.reg.State != Registered, p.sinceGrant() >= p.granted:
 			return nil, ErrNotRegistered
 		}
 		route = p.reg.ServiceRoute
@@ -290,11 +416,16 @@ func (p *Phone) claim() ([]string, error) {
 	return slices.Clone(route), nil
 }
 
+// requestedExpires is the registration time a REGISTER asks for: Subscriber.ExpiresSeconds or defaultExpires, and at least the
+// Min-Expires that a 423 to this registration named. The caller holds no lock.
 func (p *Phone) requestedExpires() int {
-	if s := p.cfg.Subscriber.ExpiresSeconds; s > 0 {
-		return s
+	s := p.cfg.Subscriber.ExpiresSeconds
+	if s <= 0 {
+		s = defaultExpires
 	}
-	return defaultExpires
+	p.regMu.Lock()
+	defer p.regMu.Unlock()
+	return max(s, p.minExpires)
 }
 
 // digestAnswer is what the Authorization header of a REGISTER carries.
@@ -322,7 +453,7 @@ func (p *Phone) exchange(ctx context.Context, l *link, expires int) (*sip.Respon
 		case macFailed: // the network has been told; whatever it answers, it did not authenticate
 			return nil, challenged, ErrNetworkAuthentication
 		case res.StatusCode >= 300 && res.StatusCode != sip.StatusUnauthorized:
-			return nil, challenged, &RegisterError{Status: res.StatusCode, Reason: res.Reason}
+			return nil, challenged, refusal(res)
 		case res.StatusCode != sip.StatusUnauthorized:
 			return res, challenged, nil
 		case sent+1 == maxRegisters:
@@ -355,11 +486,12 @@ func (p *Phone) lastRealm() string {
 	return p.domain
 }
 
-// transact sends req and waits for its final answer. sipgo repeats the request and swallows repeated answers.
+// transact sends req and waits for its final answer. sipgo repeats the request and swallows repeated answers. Every error of
+// starting the transaction wraps errSend: sipgo marks only some of them as transport errors, and none of them is an answer.
 func (p *Phone) transact(ctx context.Context, l *link, req *sip.Request) (*sip.Response, error) {
-	tx, err := l.transactions.Request(context.Background(), req)
+	tx, err := p.sendRegister(context.Background(), l, req)
 	if err != nil {
-		return nil, fmt.Errorf("softphone: send SIP: %w", err)
+		return nil, fmt.Errorf("%w: %w", errSend, err)
 	}
 	defer tx.Terminate() // the next REGISTER starts only after this one has ended
 	for {
@@ -556,9 +688,43 @@ func digestResponse(method, uri, username, realm string, password []byte, nonce,
 	return h([]byte(ha1 + ":" + nonce + ":" + nc + ":" + cnonce + ":" + qop + ":" + ha2))
 }
 
+// refusal is the *RegisterError of a final answer of 300 or above other than 401, with its Retry-After and Min-Expires.
+func refusal(res *sip.Response) *RegisterError {
+	re := &RegisterError{Status: res.StatusCode, Reason: res.Reason}
+	if values := headerValues(res, "Retry-After"); len(values) > 0 {
+		re.retryAfter = retryAfterOf(values[0])
+	}
+	if values := headerValues(res, "Min-Expires"); len(values) > 0 {
+		if v := atoiOr(values[0], 0); v > 0 && v <= math.MaxInt32 {
+			re.minExpires = v
+		}
+	}
+	return re
+}
+
+// retryAfterOf reads a Retry-After of delta-seconds, with or without a comment and parameters (RFC 3261 20.33), at most
+// maxBackoff. Anything else, such as a date or a negative number, reads as 0.
+func retryAfterOf(value string) time.Duration {
+	value = strings.TrimSpace(value)
+	digits := value
+	if end := strings.IndexFunc(value, func(r rune) bool { return r < '0' || r > '9' }); end >= 0 {
+		rest := strings.TrimSpace(value[end:])
+		if end == 0 || (rest[0] != ';' && rest[0] != '(') {
+			return 0
+		}
+		digits = value[:end]
+	}
+	seconds, err := strconv.Atoi(digits)
+	if err != nil {
+		return 0
+	}
+	return time.Duration(min(seconds, int(maxBackoff/time.Second))) * time.Second
+}
+
 // registrationOf reads the 200 of a REGISTER: the time granted to the contact of the phone (else the Expires header), the
-// P-Associated-URI and the Service-Route. A Security-Server header is not needed: the phone sets up no IPsec.
-func (p *Phone) registrationOf(res *sip.Response) (Registration, error) {
+// P-Associated-URI and the Service-Route. A Security-Server header is not needed: the phone sets up no IPsec. Expires is set when
+// the registration is taken.
+func (p *Phone) registrationOf(res *sip.Response) (Registration, time.Duration, error) {
 	granted, found := -1, false
 	for _, contact := range routeEntries(headerValues(res, "Contact", "m")) {
 		if !strings.HasPrefix(contactURI(contact), "sip:"+p.contactUser+"@") {
@@ -575,11 +741,10 @@ func (p *Phone) registrationOf(res *sip.Response) (Registration, error) {
 		granted, found = atoiOr(values[0], -1), true
 	}
 	if !found || granted <= 0 {
-		return Registration{}, &RegisterError{Status: res.StatusCode, Reason: "the answer grants the contact no time"}
+		return Registration{}, 0, &RegisterError{Status: res.StatusCode, Reason: "the answer grants the contact no time"}
 	}
 	r := Registration{
-		State: Registered, Identity: p.cfg.Subscriber.IMPU, Expires: p.now().Add(time.Duration(granted) * time.Second),
-		ServiceRoute: routeEntries(headerValues(res, "Service-Route")),
+		State: Registered, Identity: p.cfg.Subscriber.IMPU, ServiceRoute: routeEntries(headerValues(res, "Service-Route")),
 	}
 	for _, uri := range routeEntries(headerValues(res, "P-Associated-URI")) {
 		if uri = contactURI(uri); uri != "" {
@@ -589,7 +754,7 @@ func (p *Phone) registrationOf(res *sip.Response) (Registration, error) {
 	if len(r.AssociatedURIs) > 0 {
 		r.Identity = r.AssociatedURIs[0]
 	}
-	return r, nil
+	return r, time.Duration(min(granted, math.MaxInt32)) * time.Second, nil // no overflow of the clocks, whatever was granted
 }
 
 func atoiOr(s string, fallback int) int {
