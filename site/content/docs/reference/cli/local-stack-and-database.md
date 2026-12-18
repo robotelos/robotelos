@@ -10,21 +10,30 @@ weight: 3
 
 | Command | What it does |
 |---|---|
-| `robotelos dev doctor` | Checks Docker, the config file, the state folder and the ports. Lists every failure. Exit code 1 if anything fails. |
-| `robotelos dev up` | Starts PostgreSQL in Docker, applies the migrations and runs the gateway. Ctrl-C stops the gateway and keeps the database. |
-| `robotelos dev status` | Shows the state of the database container. |
-| `robotelos dev down` | Removes the database container. Add `--volumes` to delete its data too. |
+| `robotelos dev doctor` | Checks Docker, the config file, the state folder, the ports and the identity provider. Lists every failure. Exit code 1 if anything fails. |
+| `robotelos dev up` | Starts PostgreSQL in Docker, applies the migrations and runs the data plane (gateway). With `--issuer-url` it also runs the control plane, with a PostgreSQL container of its own. Ctrl-C stops the processes and keeps the databases. A control plane flag without `--issuer-url` is refused. |
+| `robotelos dev status` | Shows the state of the database container, the processes and their addresses. |
+| `robotelos dev down` | Stops the processes and removes the database containers (the control plane's by the name recorded in `state.json`). Add `--volumes` to delete their data too. The credential key and the secret store of the control plane stay. |
 
 `dev up` accepts these flags:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-http` | `127.0.0.1:8787` | HTTP address of the gateway (SSE and WebSocket) |
-| `-grpc` | `127.0.0.1:8788` | gRPC address; `off` disables it |
-| `-postgres-port` | `5433` | Host port for PostgreSQL |
-| `-context-name` | `dev` | Name of the context that `dev up` registers and makes current |
+| `--http` | `127.0.0.1:8787` | HTTP address of the gateway (SSE and WebSocket) |
+| `--grpc` | `127.0.0.1:8788` | gRPC address; `off` disables it |
+| `--postgres-port` | `5433` | Host port for PostgreSQL |
+| `--context-name` | `dev` | Name of the context that `dev up` registers and makes current |
+| `--issuer-url` | none | OIDC identity provider; with it `dev up` also runs the control plane. Its discovery document must answer and name the same issuer. Plain `http` only on `localhost`, `127.0.0.1` or `::1` |
+| `--oidc-client-id` | `robotelos-web` | OIDC client of the control plane |
+| `--oidc-client-secret-file` | none | File with the client secret; else the environment variable `ROBOTELOS_DEV_OIDC_CLIENT_SECRET`. No flag takes the value itself |
+| `--web` | `127.0.0.1:8090` | Sign-in, web API and `/healthz` of the control plane; `127.0.0.1` or `localhost` only |
+| `--fleet-grpc` | `127.0.0.1:8443` | Fleet coordinator gRPC, without TLS; loopback only |
+| `--control-api` | `127.0.0.1:8444` | Native Control API gRPC, without TLS; loopback only; `off` disables it |
+| `--platform-admin` | none | Robotelos user ids that administer the platform. Without it there is no platform administrator |
+| `--control-postgres-port` | `5434` | Host port of the control plane's own PostgreSQL container |
+| `--control-database-url-file` | none | File with the owner URL of an existing PostgreSQL for the control plane; else `ROBOTELOS_DEV_CONTROL_DATABASE_URL`. Required with `--database-url-file`, and never the same server as the data database |
 
-The token for the local instance is written to `~/.robotelos/dev/token`. The generated secrets are kept in `~/.robotelos/dev/state.json`, readable by you only.
+The token for the local instance is written to `~/.robotelos/dev/token`. The generated secrets are kept in `~/.robotelos/dev/state.json`, readable by you only. The control plane's settings, including the client secret, are in `~/.robotelos/dev/config/control-plane.env`, also readable by you only (on Windows the file has an access list with your user only).
 
 ## Database: `robotelos-migrate`
 

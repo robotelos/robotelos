@@ -121,6 +121,25 @@ func TestLoadConfigClientCertificate(t *testing.T) {
 	}
 }
 
+func TestLoadConfigUsageDatabase(t *testing.T) {
+	files := map[string]string{"/run/cred": "mfl_secret\n", "/run/usage": "postgres://usage_reader@db.example:5432/robotelos_data?sslmode=require\n", "/run/bad": "mysql://x\n"}
+	m := valid()
+	if cfg, err := loadConfig(env(m), reader(files)); err != nil || cfg.usageDatabaseURL != "" {
+		t.Fatalf("no usage file: %+v, %v; reporting must be off", cfg, err)
+	}
+	m["ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE"] = "/run/usage"
+	cfg, err := loadConfig(env(m), reader(files))
+	if err != nil || cfg.usageDatabaseURL != "postgres://usage_reader@db.example:5432/robotelos_data?sslmode=require" {
+		t.Fatalf("a usage database = %+v, %v", cfg, err)
+	}
+	for name, path := range map[string]string{"an unreadable file": "/run/missing", "not a PostgreSQL URL": "/run/bad"} {
+		m["ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE"] = path
+		if _, err := loadConfig(env(m), reader(files)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func TestLoadConfigDataDatabase(t *testing.T) {
 	files := map[string]string{"/run/cred": "mfl_secret\n", "/run/dburl": "postgres://robotelos_release_writer@db.example:5432/robotelos_data?sslmode=require\n"}
 	m := valid()

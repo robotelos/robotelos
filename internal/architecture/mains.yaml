@@ -7,6 +7,8 @@ tooling:
     reason: The harness runner, a separate component with its own contract; it imports harness/internal, which a main in the top-level cmd/ cannot.
   - path: harness/cmd/harness-wasm
     reason: WebAssembly build of the harness runner.
+  - path: ims/lab/cmd/ims-lab-prepare
+    reason: Prepares the IMS lab for a spoken call; only the runner image of deploy/ims-lab has it.
   - path: operator/test/stubruntime
     reason: Test stub of the runtime for operator tests.
   - path: protocol/cmd/protocol-schema

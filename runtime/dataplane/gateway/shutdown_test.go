@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/robotelos/robotelos/runtime/internal/platform/shutdown"
 )
 
@@ -169,6 +171,55 @@ func TestCloseWithNilParts(t *testing.T) {
 	}
 	if err := (&Gateway{}).Close(); err != nil {
 		t.Fatalf("Close without a logger = %v, want nil", err)
+	}
+}
+
+// The usage gate stops before the usage pool closes, and both go in the last phase, after the protocol server has
+// stopped the turn workers that write usage. The pool connects lazily to an address nobody listens on, so an acquire
+// tells an open pool (a refused connection) from a closed one (puddle's "closed pool").
+func TestCloseStopsTheUsageGateBeforeTheUsagePoolInTheLastPhase(t *testing.T) {
+	pool, err := pgxpool.New(t.Context(), "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	if err != nil {
+		t.Fatalf("pgxpool.New: %v", err)
+	}
+	poolClosed := func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, err := pool.Acquire(ctx)
+		return err != nil && strings.Contains(err.Error(), "closed pool")
+	}
+	stops, closedAtStop := 0, false
+	g := &Gateway{logger: slog.New(slog.DiscardHandler), usagePool: pool, stopGate: func() {
+		stops++
+		closedAtStop = poolClosed()
+	}}
+	s, _ := g.stop()
+	last := s.phases[len(s.phases)-1]
+	found := false
+	for _, step := range last.steps {
+		found = found || strings.Contains(step.Name, "usage")
+	}
+	if !found {
+		t.Fatalf("the last phase %+v has no usage step", last.steps)
+	}
+	for _, p := range s.phases[:len(s.phases)-1] {
+		for _, step := range p.steps {
+			if strings.Contains(step.Name, "usage") {
+				t.Fatalf("usage step %q runs before the last phase", step.Name)
+			}
+		}
+	}
+	if err := g.Close(); err != nil {
+		t.Fatalf("Close = %v, want nil", err)
+	}
+	if stops != 1 {
+		t.Fatalf("the gate was stopped %d times, want once", stops)
+	}
+	if closedAtStop {
+		t.Error("the usage pool was closed before the gate stopped")
+	}
+	if !poolClosed() {
+		t.Error("Close left the usage pool open")
 	}
 }
 

@@ -27,6 +27,9 @@
 //	ROBOTELOS_VOICE_QUIET_MS                           silence that ends a turn (default 900; a value that is not a positive
 //	                                                   whole number is ignored)
 //	ROBOTELOS_VOICE_BARGE_IN                           on or off (default): hold the agent's speech so that it can be interrupted
+//	VOICE_USAGE_DATABASE_URL                           the data database as robotelos_voice (insert only): finished calls of an
+//	                                                   account are recorded as voice minutes (needs ROBOTELOS_VOICE_GATEWAY_TOKEN)
+//	VOICE_ENVIRONMENT                                  dev, stg or prod: the environment named on each recorded call
 //
 // The names before issue #483 (GATEWAY_TOKEN, GATEWAY_INSECURE, LISTEN, QUIET_MS, BARGE_IN, VOICE_PROVIDER, STT_MODEL,
 // STT_LANGUAGE, TTS_MODEL, TTS_VOICE, SPEACHES_URL, SPEACHES_API_KEY, LIVEKIT_PUBLIC_URL, LIVEKIT_INFERENCE_URL) have no

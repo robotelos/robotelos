@@ -37,6 +37,10 @@ components:
   - name: releasestore
     paths: [releasestore]
     mayImport: [fleet]
+  - name: usagestore
+    paths: [usagestore]
+  - name: metering
+    paths: [metering]
   # The fleet's secret revocation write and the one secret-reference-to-store-key mapping (plan-secrets-3b.md, D1, D5).
   # It imports no component: the standard library and pgx only (secretrevoke_test.go checks that, transitively).
   - name: secretrevoke
@@ -59,15 +63,15 @@ components:
     mayImport: [api]
   - name: voice
     paths: [voice, cmd/voice-gateway]
-    mayImport: [protocol]
+    mayImport: [protocol, usagestore]
   # The IMS Application Server (docs/architecture/design-ims-application-server.md). Only ims/isc imports sipgo
   # (sipgo_import_test.go).
   - name: ims
     paths: [ims, cmd/robotelos-ims-as]
     mayImport: [internal]
-  # The tests that place calls over the IMS core of deploy/ims-lab. It is apart from ims, because it writes the result file
-  # of protocol/protocoltest/telephony. It must not import the server, because it tests the built program. That also holds
-  # for its test files (ims_lab_import_test.go).
+  # The tests that place calls over the IMS core of deploy/ims-lab, and the program that prepares its spoken call. It is
+  # apart from ims, because it writes the result file of protocol/protocoltest/telephony. It must not import the server,
+  # because it tests the built program. That also holds for its test files (ims_lab_import_test.go).
   - name: ims-lab
     paths: [ims/lab]
     mayImport: [protocol]
@@ -78,7 +82,7 @@ components:
     mayImport: [protocol]
   - name: operator
     paths: [operator]
-    mayImport: [clikit, fleet, fleetlink, internal, otelsetup, protocol, releasestore, secretrevoke]
+    mayImport: [clikit, fleet, fleetlink, internal, otelsetup, protocol, releasestore, secretrevoke, usagestore]
   - name: apps/console
     paths: [apps/console]
     mayImport: [api, platform, protocol]
@@ -112,12 +116,25 @@ components:
     paths:
       - runtime/controlplane
       - cmd/robotelos-control-plane
-    mayImport: [api, clikit, fleet, internal, netaddr, otelsetup, protocol, rt-domain, rt-shared]
+    mayImport: [api, clikit, fleet, internal, metering, netaddr, otelsetup, protocol, rt-domain, rt-shared]
   - name: rt-dataplane
     paths:
       - runtime/dataplane
       - cmd/robotelos-data-plane
-    mayImport: [api, fleet, internal, netaddr, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke]
+    mayImport: [api, fleet, fleetsecrets, internal, mcpegress, netaddr, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke, usagestore]
+  # The envelope store of fleet secrets (robotelos/robotelos#690, step 2). It lies below the data plane, but only the intake
+  # role and runtime/dataplane/internal/intake import it (importers_test.go); the control plane never does
+  # (secret_controlplane_test.go).
+  - name: fleetsecrets
+    paths:
+      - runtime/dataplane/fleetsecrets
+      - runtime/dataplane/fleetsecrets/keyprovidertest
+    mayImport: [secretrevoke]
+  # The outbound rules of MCP calls (robotelos/robotelos#690, step 2). A leaf: only the root package of the data plane (the
+  # engine role) imports it (importers_test.go).
+  - name: mcpegress
+    paths: [runtime/dataplane/mcpegress]
+    mayImport: []
   # The record of the assistant in a call (voice) on PostgreSQL (the store of the data plane). Neither side imports the other, and the
   # controller of robotelos/robotelos#532 will import this one.
   - name: rt-participation
@@ -136,19 +153,13 @@ components:
     mayImport: [api, rt-shared]
   - name: rt-shared
     paths:
-      - runtime/internal/admission
-      - runtime/internal/fleetsecrets
-      - runtime/internal/fleetsecrets/keyprovidertest
-      - runtime/internal/intakegrant
       - runtime/internal/mcpclient
-      - runtime/internal/mcpegress
-      - runtime/internal/selector
       - runtime/internal/migrate
       - runtime/internal/obs
       - runtime/internal/persistence
       - runtime/internal/pglock
       - runtime/internal/platform
-    mayImport: [api, internal, protocol, secretrevoke]
+    mayImport: [api, internal, protocol]
   - name: rt-cli
     paths:
       - runtime/app/cli
@@ -192,7 +203,7 @@ components:
       - runtime/internal/obs/obstest
       - internal/modelstest
       - runtime/internal/evalkit/reportstore/reportstoretest
-    mayImport: [api, internal, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared, rt-tools]
+    mayImport: [api, internal, metering, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared, rt-tools]
 exceptions:
   # internal/version holds the build stamp (release plan R1, ADR 0037 decision 14). Every binary's --version reads it; it has no
   # dependency of its own, so these entry points and the CLI may import exactly this package of internal/.

@@ -63,8 +63,10 @@ func TestGatewayEnforcesTheLimitsPerPrincipal(t *testing.T) {
 	if _, err := connectAs(t, g, "alice-secret-token"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := connectAs(t, g, "alice-secret-token"); codeOf(err) != protocol.CodeLimitExceeded {
-		t.Fatalf("the third connection of one principal: %v, want limit_exceeded", err)
+	_, err = connectAs(t, g, "alice-secret-token")
+	var refused *protocol.Error
+	if !errors.As(err, &refused) || refused.Code != protocol.CodeLimitExceeded || refused.Message == "" {
+		t.Fatalf("the third connection of one principal: %v, want limit_exceeded with a message", err)
 	}
 	bob, err := connectAs(t, g, "bob-secret-token")
 	if err != nil {

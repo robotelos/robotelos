@@ -49,7 +49,7 @@ func TestDirWritableReportsAPathThatCannotBeCreated(t *testing.T) {
 
 func TestWriteEnvFileWritesTheDatabaseEnvironmentInTheStateDir(t *testing.T) {
 	o := Options{StateDir: filepath.Join(t.TempDir(), "state")}
-	if err := writeEnvFile(o, State{PostgresPassword: "abc123"}); err != nil {
+	if err := writeEnvFile(o.dataContainer(), State{PostgresPassword: "abc123"}); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(o.StateDir, "postgres.env")
@@ -73,7 +73,7 @@ func TestWriteEnvFileWritesTheDatabaseEnvironmentInTheStateDir(t *testing.T) {
 
 func TestWriteEnvFileFailsWhenTheStateDirIsAFile(t *testing.T) {
 	o := Options{StateDir: regularFile(t)}
-	err := writeEnvFile(o, State{PostgresPassword: "abc123"})
+	err := writeEnvFile(o.dataContainer(), State{PostgresPassword: "abc123"})
 	if err == nil || !strings.HasPrefix(err.Error(), "create "+o.StateDir+": ") {
 		t.Fatalf("want the create-directory error, got %v", err)
 	}

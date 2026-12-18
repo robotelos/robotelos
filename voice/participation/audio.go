@@ -47,16 +47,17 @@ func (g *guardedAudio) Play(samples []int16) error {
 // Native audio is not a caption or UI delivery channel.
 func (*guardedAudio) SendCaption(voice.Caption) error { return nil }
 
-// withAudio lets one frame pass. The first frame that the record does not allow
-// closes the audio for good.
+// withAudio lets one frame pass. The first frame after the end of the permission, or
+// one that the record does not allow, closes the audio for good.
 func (a *Activation) withAudio(use func() error) error {
 	s := a.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.current != a || a.state != Active || a.ctx.Err() != nil {
+	now := time.Now()
+	if s.current != a || a.state != Active || !a.permitted(now) {
 		return ErrStale
 	}
-	if !s.record.AudioAllowed(time.Now()) {
+	if !s.record.AudioAllowed(now) {
 		a.cancel()
 		return ErrStale
 	}

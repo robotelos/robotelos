@@ -86,10 +86,10 @@ foreach ($command in $commands) {
         & $Go $command -tags devtools ./...
         if ($command -eq 'vet' -and $LASTEXITCODE -eq 0) {
             # The calls of the IMS lab have the tag imslab and need Linux.
-            Write-Host '== go vet -tags imslab ./ims/lab (GOOS=linux) =='
+            Write-Host '== go vet -tags imslab ./ims/lab/... (GOOS=linux) =='
             $before = $env:GOOS, $env:CGO_ENABLED
             $env:GOOS, $env:CGO_ENABLED = 'linux', '0'
-            try { & $Go vet -tags imslab ./ims/lab } finally { $env:GOOS, $env:CGO_ENABLED = $before }
+            try { & $Go vet -tags imslab ./ims/lab/... } finally { $env:GOOS, $env:CGO_ENABLED = $before }
         }
     }
     if ($LASTEXITCODE -ne 0) {

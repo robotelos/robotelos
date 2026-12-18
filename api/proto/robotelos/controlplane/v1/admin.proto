@@ -143,6 +143,8 @@ message CreatePlatformTeamAccountRequest {
   ];
   // owner_email is the email of an existing user, who becomes the primary owner.
   string owner_email = 3 [(buf.validate.field).string = { min_len: 3, max_len: 320 }];
+  // kind is "members" (the default) or "customers"; it cannot change after creation (ADR 0041 point 8).
+  string kind = 4 [(buf.validate.field).string = { in: ["", "members", "customers"] }];
 }
 
 message CreatePlatformAccountInvitationRequest {

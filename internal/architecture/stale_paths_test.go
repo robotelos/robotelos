@@ -50,6 +50,7 @@ func allGuardedPaths() []guardedPath {
 		out = append(out, guardedPath{path: p})
 	}
 	out = append(out, guardedPath{path: mockToolingMain + "/"})
+	out = append(out, guardedPath{path: fleetSecretsTree})
 	for _, p := range historicalRecords {
 		out = append(out, guardedPath{path: p})
 	}

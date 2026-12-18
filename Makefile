@@ -163,7 +163,7 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/dataplane/mcpconn ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake -v
+	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/dataplane/mcpconn ./runtime/internal/domain/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/dataplane/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
@@ -253,7 +253,8 @@ test-race-control:
 		./runtime/controlplane/apiserver ./runtime/controlplane/core/page ./runtime/internal/mcpapi ./runtime/controlplane/internal/promptcontract \
 		./runtime/controlplane/deploy ./runtime/controlplane/internal/reconcile ./runtime/controlplane/fleetsync ./runtime/controlplane/accounts \
 		./runtime/controlplane/internal/channels ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/platformadmin \
-		./runtime/controlplane/fleets ./runtime/internal/selector ./runtime/controlplane/internal/platformtest/oracle
+		./runtime/controlplane/fleets ./runtime/internal/domain/selector ./runtime/controlplane/internal/platformtest/oracle \
+		./runtime/controlplane/billing ./runtime/controlplane/usage ./metering/...
 
 # Fuzzing. Go fuzzes exactly one target per package per run, so every target is one entry of FUZZ_TARGETS:
 #   moduleDir:pkg:Name[:tag]
@@ -289,6 +290,7 @@ FUZZ_TARGETS = \
 	.:runtime/controlplane/agents:FuzzSamePins \
 	.:runtime/controlplane/agents:FuzzSameSpec \
 	.:runtime/controlplane/apiserver:FuzzGatewayREST \
+	.:metering:FuzzPlanValidate \
 	.:runtime/controlplane/internal/mcpservers:FuzzNormalize \
 	.:runtime/controlplane/internal/mcpservers:FuzzBindingSpec \
 	.:runtime/controlplane/internal/mcpservers:FuzzCheckCredential \
@@ -304,7 +306,7 @@ FUZZ_TARGETS = \
 	.:runtime/controlplane/releases:FuzzCompile \
 	.:runtime/controlplane/releases:FuzzCompileSchema3 \
 	.:runtime/controlplane/releases:FuzzVerify \
-	.:runtime/internal/selector:FuzzSelectorSQLMatchesItsArguments \
+	.:runtime/internal/domain/selector:FuzzSelectorSQLMatchesItsArguments \
 	.:runtime/controlplane/internal/e2e:FuzzAgentNameRuleMatchesTheDatabase:integration \
 	.:runtime/controlplane/internal/accountapi:FuzzUpdatePersonalAccountRequest \
 	.:runtime/controlplane/internal/accountapi:FuzzDeletePersonalAccountRequest \
@@ -336,7 +338,7 @@ test-fuzz-long:
 # The Control API targets (28): the selector target and the integration-tagged cp/e2e target are in it, so without Docker run
 # `make test-fuzz-control FUZZ_SKIP_TAGS=integration`.
 test-fuzz-control:
-	$(call fuzz-run,$(filter .:runtime/controlplane/% .:runtime/internal/selector:%,$(FUZZ_TARGETS)),$(FUZZTIME))
+	$(call fuzz-run,$(filter .:runtime/controlplane/% .:runtime/internal/domain/selector:%,$(FUZZ_TARGETS)),$(FUZZTIME))
 # The fuzz targets of the protocol, FUZZTIME each.
 fuzz:
 	$(call fuzz-run,$(filter .:protocol%,$(FUZZ_TARGETS)),$(FUZZTIME))
@@ -355,7 +357,7 @@ test-substrate-e2e:
 vet:
 	$(GO) vet ./...
 	$(GO) vet -tags devtools ./...
-	GOOS=linux CGO_ENABLED=0 $(GO) vet -tags imslab ./ims/lab
+	GOOS=linux CGO_ENABLED=0 $(GO) vet -tags imslab ./ims/lab/...
 
 # golangci-lint runs the standard linters (which include the vet analyzers) plus
 # the settings in .golangci.yml. Install it as described in the repository docs.
