@@ -651,6 +651,10 @@ func (c *stoppedCall) invite(call *Call) string {
 			if err := a.ConfirmAnnouncement(); err != nil {
 				c.t.Fatal(err)
 			}
+			// Only an ended old activation lets a new assistant be created: otherwise two could be in the call at once.
+			if old := c.old(); old.State != participationstore.StateEnded {
+				c.t.Fatalf("the replacement may create its assistant while the old activation is %s, not ended", old.State)
+			}
 			if err := a.AllocateResource(cleanup, media, media.create); err != nil {
 				c.t.Fatalf("the create of the replacement: %v", err)
 			}
