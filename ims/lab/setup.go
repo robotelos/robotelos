@@ -13,6 +13,21 @@ import (
 // healthAddress is where the server shows that it is ready, and its counters.
 const healthAddress = "127.0.0.1:8091"
 
+// subscriber is a person of the lab with a phone.
+type subscriber struct {
+	profile
+	imsi, number string
+	port         int    // of the phone
+	route        string // the Service-Route of the registration, which the calls of this phone use
+}
+
+// newSubscriber gives the subscriber at this place of the list its numbers and the port of its phone.
+func newSubscriber(p profile, plmn string, place int) subscriber {
+	return subscriber{
+		profile: p, imsi: fmt.Sprintf("%s%0*d", plmn, 15-len(plmn), place+1), number: fmt.Sprintf("555010%d", place+1), port: 5092 + place,
+	}
+}
+
 // serverSettings is the environment of the Application Server. It listens on the address that the filter rules name. Under
 // another host than theirs it refuses every call.
 func serverSettings(host, runnerIP, scscfIP, domain string) []string {

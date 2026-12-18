@@ -65,6 +65,10 @@ var cases = []recordCase{
 	{"the-last-command-counts", lastCommand},
 	{"closed-is-for-good", closedForGood},
 	{"the-permission-ends", permissionEnds},
+	{"a-renewed-permission-goes-on", renewed},
+	{"a-renewal-never-shortens", neverShorter},
+	{"a-renewal-brings-nothing-back", nothingBack},
+	{"a-refused-renewal-closes-the-audio", refusedRenewal},
 	{"an-ended-context-returns", endedContext},
 }
 
@@ -125,6 +129,11 @@ func (v *visit) command(op participation.Operation, outcome participation.Outcom
 	v.ok("finish "+string(op), v.finish(op, outcome))
 }
 
+// renew asks for this permission from now on.
+func (v *visit) renew(permission time.Duration) (end time.Time, err error) {
+	return v.Record.RenewPermission(v.ctx, v.entry.ID, permission)
+}
+
 func (v *visit) activate() error     { return v.Record.Activate(v.ctx, v.entry.ID) }
 func (v *visit) closeActivation()    { v.ok("close", v.Record.Close(v.ctx, v.entry.ID)) }
 func (v *visit) audioAllowed() bool  { return v.Record.AudioAllowed(time.Now()) }
@@ -181,13 +190,17 @@ func (v *visit) ends(left time.Duration) {
 }
 
 func storedOnce(v *visit) {
+	asked := time.Now()
 	if stored := v.reserve(); !stored.Fresh || stored.ResourceID != v.entry.ResourceID || stored.State != participation.Reserved {
 		v.failf("a new request: %+v", stored)
+	} else if left := stored.PermissionUntil.Sub(asked); left <= 0 || left > v.entry.Permission+time.Since(asked) {
+		v.failf("a permission of %v ends in %v", v.entry.Permission, left)
 	}
 	again := v.entry
-	again.ResourceID, again.Permission = "rbt-test-"+rand.Text(), time.Second
+	again.ResourceID, again.Permission = "rbt-test-"+rand.Text(), v.entry.Permission/2
 	stored, err := v.Record.Reserve(v.ctx, again)
-	if err != nil || stored.Fresh || stored.ResourceID != v.entry.ResourceID || stored.State != participation.Reserved {
+	if err != nil || stored.Fresh || stored.ResourceID != v.entry.ResourceID || stored.State != participation.Reserved ||
+		!stored.PermissionUntil.IsZero() {
 		v.failf("the same request again: %+v, error %v", stored, err)
 	}
 	for name, change := range map[string]func(*participation.Entry){
@@ -235,6 +248,8 @@ func unknown(v *visit) {
 	v.refused("finish", v.finish(participation.Create, participation.Present), nil)
 	v.refused("activate", v.activate(), nil)
 	v.refused("close", v.Record.Close(v.ctx, v.entry.ID), nil)
+	_, err := v.renew(time.Minute)
+	v.refused("renew the permission", err, participation.ErrRefused)
 	asked, err := v.confirm(false, nil)
 	v.refused("confirm", err, nil)
 	if asked != 0 {
@@ -412,6 +427,8 @@ func permissionEnds(v *visit) {
 	v.command(participation.Create, participation.Present)
 	started := time.Now()
 	v.Wait(v.Timing.Command)
+	_, err := v.renew(time.Minute) // before a frame could show the end
+	v.refused("renew a permission that has ended", err, participation.ErrRefused)
 	v.refused("attach without a permission", v.begin(participation.Attach), nil)
 	v.refused("activate without a permission", v.activate(), nil)
 	if v.audioAllowed() {
@@ -419,6 +436,94 @@ func permissionEnds(v *visit) {
 	}
 	if v.Record.AudioAllowed(started) {
 		v.failf("audio again after it was refused")
+	}
+}
+
+// renewed renews the permission of a reserved activation and brings the assistant in after the first end.
+func renewed(v *visit) {
+	v.entry.Permission = 2 * v.Timing.Command
+	v.reserve()
+	v.command(participation.Create, participation.Present)
+	asked := time.Now()
+	end, err := v.renew(2 * v.entry.Permission)
+	v.ok("renew the permission", err)
+	if left := end.Sub(asked); left <= v.entry.Permission || left > 2*v.entry.Permission+time.Since(asked) {
+		v.failf("a permission of %v ends in %v", 2*v.entry.Permission, left)
+	}
+	v.Wait(v.entry.Permission)
+	v.command(participation.Attach, participation.Present)
+	v.ok("activate", v.activate())
+	if !v.audioAllowed() {
+		v.failf("no audio after the renewal")
+	}
+	v.Wait(time.Until(end))
+	if v.audioAllowed() {
+		v.failf("audio after the end that the record named")
+	}
+}
+
+func neverShorter(v *visit) {
+	first := v.reserve().PermissionUntil
+	end, err := v.renew(2 * v.Timing.Command)
+	v.ok("renew with a shorter permission", err)
+	if end.Before(first) {
+		v.failf("a renewal moved the end by %v", end.Sub(first))
+	}
+	v.Wait(2 * v.Timing.Command)
+	if !v.audioAllowed() {
+		v.failf("a renewal took permission away")
+	}
+}
+
+// nothingBack goes through every way in which the audio ends for good before the permission does.
+func nothingBack(v *visit) {
+	gone := func() {
+		v.closeActivation()
+		_, err := v.confirm(false, nil)
+		v.ok("confirm", err)
+	}
+	for _, way := range []struct {
+		name string
+		end  func()
+	}{
+		{"after the gate has refused a frame", func() {
+			if v.Record.AudioAllowed(time.Now().Add(time.Hour)) {
+				v.failf("audio one hour after the request")
+			}
+		}},
+		{"after the close", v.closeActivation},
+		{"after the end", gone},
+	} {
+		v.entry.ID, v.entry.ResourceID = rand.Text(), "rbt-test-"+rand.Text()
+		v.reserve()
+		way.end()
+		_, err := v.renew(2 * v.entry.Permission)
+		v.refused("renew the permission "+way.name, err, participation.ErrRefused)
+		if v.audioAllowed() {
+			v.failf("audio %s", way.name)
+		}
+		gone()
+	}
+}
+
+// refusedRenewal asks for an earlier frame after the refusal, so the refusal itself has to close the audio and not the frame.
+func refusedRenewal(v *visit) {
+	v.entry.Permission = 2 * v.Timing.Command
+	v.reserve()
+	_, err := v.renew(0)
+	v.refused("renew for no time", err, participation.ErrDenied)
+	if errors.Is(err, participation.ErrRefused) {
+		v.failf("a wrong length looks like a final no: %w", err)
+	}
+	if !v.audioAllowed() {
+		v.failf("a wrong length closed the audio")
+	}
+	earlier := time.Now()
+	v.Wait(v.entry.Permission)
+	_, err = v.renew(time.Minute)
+	v.refused("renew a permission that has ended", err, participation.ErrRefused)
+	if v.Record.AudioAllowed(earlier) {
+		v.failf("audio after a refused renewal")
 	}
 }
 
@@ -456,6 +561,10 @@ func endedContext(v *visit) {
 	})
 	returns("finish", func(ctx context.Context) error {
 		return v.Record.Finish(ctx, v.entry.ID, participation.Attach, participation.Present)
+	})
+	returns("renew the permission", func(ctx context.Context) error {
+		_, err := v.Record.RenewPermission(ctx, v.entry.ID, time.Minute)
+		return err
 	})
 	returns("activate", func(ctx context.Context) error { return v.Record.Activate(ctx, v.entry.ID) })
 	returns("close", func(ctx context.Context) error { return v.Record.Close(ctx, v.entry.ID) })

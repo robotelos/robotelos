@@ -12,7 +12,7 @@ import (
 // neutral: it links no control-plane, data-plane, gateway or persistence package and no PostgreSQL driver, so the fleet
 // intake that imports it cannot reach the control database (design-secrets.md, section 4; issue 124).
 func TestTheIntakeGrantPackageIsNeutral(t *testing.T) {
-	const pkg = modulePath + "runtime/internal/intakegrant"
+	const pkg = modulePath + "runtime/internal/domain/intakegrant"
 	forbidden := []string{
 		modulePath + "runtime/internal/controlplane",
 		modulePath + "runtime/controlplane",

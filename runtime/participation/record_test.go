@@ -54,12 +54,16 @@ func TestThePermissionCountsFromBeforeTheRequest(t *testing.T) {
 	owned(t, func(w *world) {
 		w.store.setAfter(slow("reserve"))
 		e := entry("one")
-		e.Permission = 3500 * time.Millisecond
-		_, err := w.call.Reserve(w.t.Context(), e)
+		e.Permission = 4500 * time.Millisecond
+		stored, err := w.call.Reserve(w.t.Context(), e)
 		w.ok("reserve", err)
-		w.at(e.Permission - 1)
+		end := e.Permission - time.Second // the margin of the store
+		if got := stored.PermissionUntil.Sub(w.started); got != end {
+			w.t.Fatalf("the session is told an end after %v, want %v", got, end)
+		}
+		w.at(end - 1)
 		w.audio(true)
-		w.at(e.Permission)
+		w.at(end)
 		w.audio(false)
 		if w.call.AudioAllowed(w.started) {
 			w.t.Fatal("audio again for an earlier frame")
@@ -101,7 +105,7 @@ func TestTheGateComparesBothClocksAndTheOwner(t *testing.T) {
 		"only cleanup":                   {func(o *participationstore.Ownership) { o.CleanupOnly = true }, now, false},
 		"the lease has ended":            {func(o *participationstore.Ownership) { o.ValidUntil = now }, now, false},
 	} {
-		live, changed := activation{id: "one", epoch: 3, storeEpoch: "life", permission: now.Add(time.Minute)}, own
+		live, changed := newActivation("one", own, now.Add(time.Minute)), own
 		if c.change != nil {
 			c.change(&changed)
 		}
@@ -187,7 +191,7 @@ func TestAWrittenOffActivationIsNotGone(t *testing.T) {
 func TestTheErrorsOfTheStoreBecomeThoseOfARecord(t *testing.T) {
 	for _, c := range []struct{ store, want error }{
 		{participationstore.ErrBusy, participation.ErrBusy},
-		{participationstore.ErrInvalid, participation.ErrRefused},
+		{participationstore.ErrInvalid, participation.ErrDenied},
 		{participationstore.ErrNotFound, participation.ErrRefused},
 		{participationstore.ErrOwned, participation.ErrRefused},
 		{participationstore.ErrLost, participation.ErrRefused},
@@ -203,7 +207,7 @@ func TestTheErrorsOfTheStoreBecomeThoseOfARecord(t *testing.T) {
 		if !errors.Is(got, c.want) || !errors.Is(got, c.store) {
 			t.Errorf("%v became %v", c.store, got)
 		}
-		for _, kind := range []error{participation.ErrRefused, participation.ErrBusy, participation.ErrConflict} {
+		for _, kind := range []error{participation.ErrRefused, participation.ErrBusy, participation.ErrConflict, participation.ErrDenied} {
 			if errors.Is(got, kind) != errors.Is(c.want, kind) {
 				t.Errorf("%v became %v", c.store, got)
 			}

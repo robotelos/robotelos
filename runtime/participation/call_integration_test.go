@@ -205,6 +205,7 @@ func TestPostgresKeepsTheRulesOfARecord(t *testing.T) {
 	// half a second for the requests between them.
 	timing := realTiming
 	timing.Command, timing.Settle = 2*time.Second, time.Second
+	timing.Margin = timing.Command / 4 // some cases ask for a permission of the length of one command
 	b := newBase(t)
 	store := b.openWith(b.url, timing)
 	recordtest.Run(t, func(t *testing.T, check func(*testing.T, recordtest.Fixture)) {

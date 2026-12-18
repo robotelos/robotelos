@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# start: writes the configuration and then waits; the proofs run with "docker compose exec".
+# start: writes the configuration and then waits; the tests run with "docker compose exec".
 # speech: like start, and prepares the spoken call before it waits (compose.speech.yaml).
 # ready: the health check.
 set -euo pipefail

@@ -21,10 +21,11 @@ import (
 const devUsage = `robotelos dev runs a complete Robotelos instance on this machine, for testing. It needs Docker for PostgreSQL (or an existing PostgreSQL, see below) and the released server binaries.
 
 Usage:
-  robotelos dev up [flags]     start PostgreSQL in Docker, run robotelos-migrate, supervise robotelos-data-plane (Ctrl-C stops it)
+  robotelos dev up [flags]     start PostgreSQL in Docker, run robotelos-migrate, supervise robotelos-data-plane and, with
+                               --issuer-url, robotelos-control-plane (Ctrl-C stops them)
   robotelos dev down [--volumes]  stop the processes (works from another terminal), remove the PostgreSQL container; --volumes also deletes its data
-  robotelos dev status         show the container state
-  robotelos dev doctor         check Docker, the ports and the config before starting; exits 1 on a failure
+  robotelos dev status         show the container state, the processes and the addresses
+  robotelos dev doctor         check Docker, the ports, the identity provider and the config before starting; exits 1 on a failure
 
 Flags for up:
   --postgres-port N   host port for PostgreSQL on 127.0.0.1 (default 5433)
@@ -38,10 +39,29 @@ Flags for up:
                       plane never receives it. A URL given as a flag value is refused: it would be visible in process lists.
   --sandbox ADDR      devtools build only: the sandbox of the table and the taxi, a loopback address (default 127.0.0.1:8793; "off" starts none)
 
+Control plane (accounts, reconciler and fleets roles, all on loopback), only with --issuer-url. Without it up runs the data
+plane alone, and any of these flags is refused:
+  --issuer-url URL    the OIDC identity provider (plain http only on localhost, 127.0.0.1 or ::1)
+  --oidc-client-id ID the client of the accounts role (default robotelos-web)
+  --oidc-client-secret-file FILE  file with that client's secret; else ROBOTELOS_DEV_OIDC_CLIENT_SECRET. No flag takes the
+                      value; it reaches the control plane only through its environment and config/control-plane.env (owner-only)
+  --web ADDR          sign-in, web API and /healthz (default 127.0.0.1:8090; 127.0.0.1 or localhost only)
+  --fleet-grpc ADDR   fleet coordinator gRPC without TLS (default 127.0.0.1:8443; loopback only)
+  --control-api ADDR  native Control API gRPC without TLS (default 127.0.0.1:8444; loopback only; "off" disables it)
+  --platform-admin ID[,ID...]  Robotelos user ids (UUIDs) that administer the platform (default: none)
+  --control-postgres-port N  host port of the control plane's own PostgreSQL container on 127.0.0.1 (default 5434)
+  --control-database-url-file FILE
+                      an existing PostgreSQL for the control plane instead of its container (or ROBOTELOS_DEV_CONTROL_DATABASE_URL);
+                      required with --database-url-file, and never the same server as the data database
+up checks that <issuer>/.well-known/openid-configuration answers and names the same issuer before it starts anything.
+The control plane has its own PostgreSQL (container robotelos-dev-control-postgres, volume robotelos-dev-control-pgdata,
+database robotelos_control) with its own logins, a credential key in credentials/credential-key (made once, kept) and a file
+secret store in secret-store/ (never deleted, also not by dev down --volumes).
+
 up writes the context into the config file and makes it current, and keeps the token in
 the state directory next to the config file (~/.robotelos/dev).
 
-up looks for robotelos-data-plane and robotelos-migrate next to this executable, then on PATH, and refuses a binary whose
+up looks for robotelos-data-plane, robotelos-control-plane and robotelos-migrate next to this executable, then on PATH, and refuses a binary whose
 --version differs from this robotelos. Missing binaries are named with the release archive to download.
 Files of the stack (config/, logs/, run/, credentials/) are in the state directory. The data plane gets only the
 NOBYPASSRLS login URLs, never the owner URL. This CLI links no server code.
@@ -74,6 +94,16 @@ func devCommand(cmd *cobra.Command, sub string, getenv func(string) string) comm
 	flags.String(removedDatabaseURLFlag, "", "removed; use --database-url-file or ROBOTELOS_DEV_DATABASE_URL")
 	_ = flags.MarkHidden(removedDatabaseURLFlag) // the flag was registered on the line above, so this cannot fail
 	databaseURLFile := flags.String("database-url-file", "", "file holding the owner URL of an existing PostgreSQL (or set ROBOTELOS_DEV_DATABASE_URL)")
+	// The control plane flags have empty defaults here: devstack fills them in, and a flag given without --issuer-url is refused.
+	flags.StringVar(&o.IssuerURL, "issuer-url", "", "OIDC issuer; with it up also supervises the control plane")
+	flags.StringVar(&o.OIDCClientID, "oidc-client-id", "", "OIDC client of the control plane's accounts role (default robotelos-web)")
+	secretFile := flags.String("oidc-client-secret-file", "", "file holding the OIDC client secret (or set ROBOTELOS_DEV_OIDC_CLIENT_SECRET)")
+	flags.StringVar(&o.WebAddr, "web", "", "control plane web address (sign-in, web API); 127.0.0.1 or localhost (default 127.0.0.1:8090)")
+	flags.StringVar(&o.FleetGRPCAddr, "fleet-grpc", "", "fleet coordinator gRPC address, loopback, no TLS (default 127.0.0.1:8443)")
+	flags.StringVar(&o.ControlAPIAddr, "control-api", "", "native Control API gRPC address, loopback, no TLS; off disables it (default 127.0.0.1:8444)")
+	flags.StringSliceVar(&o.PlatformAdmins, "platform-admin", nil, "Robotelos user ids (UUIDs) that administer the platform (default none)")
+	flags.IntVar(&o.ControlPostgresPort, "control-postgres-port", 0, "host port of the control plane's PostgreSQL on 127.0.0.1 (default 5434)")
+	controlURLFile := flags.String("control-database-url-file", "", "file holding the owner URL of an existing PostgreSQL for the control plane (or set ROBOTELOS_DEV_CONTROL_DATABASE_URL)")
 	volumes := flags.Bool("volumes", false, "down: also delete the database volume")
 	var format *string
 	if sub == "status" {
@@ -99,8 +129,26 @@ func devCommand(cmd *cobra.Command, sub string, getenv func(string) string) comm
 			return err
 		}
 		o.StateDir = devstack.DefaultStateDir(configPath)
+		if sub == "up" || sub == "doctor" {
+			// The files of the control plane are read only with an issuer; without one, a file flag is refused unread.
+			if o.IssuerURL == "" {
+				for _, f := range []string{"oidc-client-secret-file", "control-database-url-file"} {
+					if flags.Changed(f) {
+						return fmt.Errorf("--%s belongs to the control plane, which starts only with --issuer-url; nothing was started", f)
+					}
+				}
+			} else if o.ControlDatabaseURL, err = resolveControlDatabaseURL(*controlURLFile, getenv); err != nil {
+				return err
+			}
+		}
 		switch sub {
 		case "up":
+			// Only up reads the secret, and only for the control plane: status, down and doctor never need it.
+			if o.IssuerURL != "" {
+				if o.OIDCClientSecret, err = resolveClientSecret(*secretFile, getenv); err != nil {
+					return err
+				}
+			}
 			logger := slog.New(slog.NewTextHandler(stderr, nil))
 			return devstack.Up(ctx, o, logger, stdout)
 		case "down":
@@ -114,10 +162,13 @@ func devCommand(cmd *cobra.Command, sub string, getenv func(string) string) comm
 				if err != nil {
 					return err
 				}
-				return writeDevStatusJSON(stdout, state, o.HTTPAddr, o.GRPCAddr, o.PostgresPort)
+				return writeDevStatusJSON(stdout, state, o)
 			}
 			return devstack.Status(ctx, o, stdout)
 		case "doctor":
+			if err := devstack.CheckControlFlags(o); err != nil {
+				return err
+			}
 			results := devstack.Doctor(ctx, o, devstack.DefaultProbes())
 			writeDoctorText(stdout, results)
 			for _, r := range results {
@@ -143,17 +194,32 @@ func writeDoctorText(w io.Writer, results []devstack.CheckResult) {
 	}
 }
 
+// resolveClientSecret returns the OIDC client secret of the control plane: the file, else ROBOTELOS_DEV_OIDC_CLIENT_SECRET. There is no
+// flag with the value, so it never shows in a process list. An error never holds the secret.
+func resolveClientSecret(file string, getenv func(string) string) (string, error) {
+	return readFileOrEnv(file, "--oidc-client-secret-file", "ROBOTELOS_DEV_OIDC_CLIENT_SECRET", getenv)
+}
+
 // resolveDatabaseURL returns the owner URL of an external PostgreSQL: a file, or ROBOTELOS_DEV_DATABASE_URL, in that order of
 // precedence. Empty means the PostgreSQL container.
 func resolveDatabaseURL(file string, getenv func(string) string) (string, error) {
-	switch {
-	case file != "":
+	return readFileOrEnv(file, "--database-url-file", "ROBOTELOS_DEV_DATABASE_URL", getenv)
+}
+
+// resolveControlDatabaseURL is resolveDatabaseURL for the control plane's own PostgreSQL: --control-database-url-file, or
+// ROBOTELOS_DEV_CONTROL_DATABASE_URL. Empty means the control plane's container.
+func resolveControlDatabaseURL(file string, getenv func(string) string) (string, error) {
+	return readFileOrEnv(file, "--control-database-url-file", "ROBOTELOS_DEV_CONTROL_DATABASE_URL", getenv)
+}
+
+// readFileOrEnv returns the trimmed content of file, or else the variable. An error names the flag, never the content.
+func readFileOrEnv(file, flag, variable string, getenv func(string) string) (string, error) {
+	if file != "" {
 		raw, err := os.ReadFile(file)
 		if err != nil {
-			return "", fmt.Errorf("read --database-url-file: %w", err)
+			return "", fmt.Errorf("read %s: %w", flag, err)
 		}
 		return strings.TrimSpace(string(raw)), nil
-	default:
-		return getenv("ROBOTELOS_DEV_DATABASE_URL"), nil
 	}
+	return strings.TrimSpace(getenv(variable)), nil
 }

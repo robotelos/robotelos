@@ -1,0 +1,75 @@
+<!--
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# The softphone SDK (`voice/softphone`)
+
+> Status: IMPLEMENTED | 2026-12-18 | robotelos/robotelos#716. Verified against `voice/softphone` on `main`: the package, its tests and its `Example`.
+
+`voice/softphone` is a SIP phone in pure Go for tests and tools. It places outgoing calls over UDP, one at a time, speaks PCMU at 8 kHz and can send and receive DTMF (RFC 4733). It does not register: the address it binds and the Service-Route it uses come from a registration made elsewhere, for example by SIPp in the IMS lab.
+
+It is test tooling. It does not run in the production runtime. The evaluation that led to it is [evaluation-xphone-go.md](evaluation-xphone-go.md).
+
+## Who uses it
+
+- `voice/phonelab` wraps it as the two phones of an end-to-end call (two people and the assistant over the IMS core).
+- `voice/cmd/phone-caller` runs the lab.
+- A person writing a new scenario uses the package directly; `Example` in `voice/softphone/example_test.go` is the shortest path.
+
+The package imports only the standard library, `pion/rtp` and `voice/rtp`. `internal/architecture` enforces that.
+
+## A call
+
+```go
+phone, err := softphone.New(softphone.Config{
+    Bind:         netip.MustParseAddrPort("192.0.2.10:5060"),   // the registered contact
+    Proxy:        netip.MustParseAddrPort("192.0.2.1:5060"),    // the P-CSCF
+    Identity:     "sip:alice@ims.example",
+    Route:        []string{"<sip:orig@pcscf.ims.example;lr>"},  // the Service-Route of the registration
+    MediaTimeout: 5 * time.Second,                              // 0: never
+    Listener:     ears{},                                       // nil: NopListener
+})
+call, err := phone.Dial(ctx, "sip:room@ims.example") // returns once the far end has answered
+err = call.Write(frame)                               // live audio: one 20 ms frame, never waits
+err = call.Play(ctx, utterance)                       // a whole utterance: returns when it was sent
+err = call.SendDTMF(ctx, "1#")
+err = call.Hangup(ctx)
+```
+
+| Part | What it does |
+|---|---|
+| `New(Config)` | Validates the configuration. An identity or route that holds characters that could add SIP headers is refused. |
+| `Phone.Dial(ctx, target)` | Refuses a target with such characters. Returns the `*Call` after the answer. A phone holds one call at a time (`ErrBusy`). |
+| `Call.Write(pcm)` | One frame of 20 ms. Never waits; `ErrBufferFull` when the frames before have not gone out. |
+| `Call.Play(ctx, pcm)` | A whole utterance. Returns when the last frame was sent. |
+| `Call.SendDTMF(ctx, digits)` | Key presses. `ErrNoTelephoneEvent` when the answer of the far end has no telephone-event. |
+| `Call.End()` | Ends an answered call and returns at once; BYE and teardown follow in the background. Safe to call from a Listener, and more than once. A call that still rings is cancelled with the ctx of `Dial`, not with `End`. |
+| `Call.Hangup(ctx)` | Like `End`, then waits until the call is torn down. Returns nil when the call ended by a hang-up of either side and a BYE that was owed was answered; otherwise it returns `Err`. When ctx ends first, it returns the error of ctx joined with the reason so far, and the teardown finishes in the background. |
+| `Call.Done()` / `Call.Err()` | `Done` closes when the call is torn down (sockets and goroutines); `Err` says why. |
+| `Call.ID()` | The SIP Call-ID. |
+
+## What the far end sends
+
+A `Listener` receives it: `Ringing`, `Answered`, `Audio` (one frame of 20 ms), `Sent` (what went out, silence included), `Digit` (once per key press, never also as audio) and `Ended(err)`. Embed `NopListener` to implement only some of them. `Audio` runs on the media loop, so hand the frame on quickly. A Listener may call `End` and `Write`; it must not call `Hangup`, `Play` or `SendDTMF`, which wait for the call. `Sent` does not get key presses.
+
+## How a call ends
+
+Whatever the reason, the call tears itself down, closes `Done`, and `Err` is one of:
+
+| `Err` | Reason |
+|---|---|
+| `ErrHungUp` | This side ended it. |
+| `ErrRemoteHangup` | The far end sent BYE. |
+| `ErrMediaInactive` (wrapped) | No audio from the far end for `MediaTimeout`. |
+| a failed BYE, joined to the reason | The BYE that follows a hang-up or a media timeout was not answered in time or could not be sent. |
+
+`Dial` returns `ErrBusy` or an error for an invalid target as they are. Once a call has started and then fails, it returns `*DialError{CallID, Err}`; `Err` can be the error of `ctx`, a transport error, a `*RefusedError{Status, Reason}` (a final answer of 300 or above), `ErrRemoteHangup`, a malformed answer or the timeout for no answer. Use `errors.As`. Nothing is left to clean up after a failed `Dial`.
+
+## Security
+
+The phone takes SIP only from the IP of the proxy and audio only from the address in the answer of the far end. It has no registration, no TLS and no SRTP; the IMS lab runs on a private network.
+
+## Limits
+
+PCMU at 8 kHz only. UDP only, IPv4 only, one call at a time. No registration (AKA registration is robotelos/robotelos#731). Wider audio and a mobile facade are not built.

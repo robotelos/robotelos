@@ -369,6 +369,10 @@ func TestRaceTheSameRequestTwice(t *testing.T) {
 	first, second := w.beside(reserve(0), reserve(1))
 	w.want("first", first, nil)
 	w.want("second", second, nil)
+	if !got[1].ValidUntil.IsZero() {
+		t.Fatalf("the repeated request tells an end: %v", got[1].ValidUntil)
+	}
+	got[0].ValidUntil = time.Time{}
 	if !fresh[0] || fresh[1] || got[0] != got[1] {
 		t.Fatalf("fresh %v, %+v", fresh, got)
 	}
@@ -487,6 +491,15 @@ func TestALostAnswerToTheCommit(t *testing.T) {
 			},
 			`SELECT lease_until > clock_timestamp() + interval '6 minutes' FROM robotelos_participation_calls`,
 			func(own Ownership, _ Activation, _ bool) bool { return own.Epoch == 1 },
+		},
+		"renew the permission": {
+			reserve,
+			func(w *world, s *Store, own Ownership) (Ownership, Activation, bool, error) {
+				until, err := s.RenewPermission(w.ctx, own, "one", time.Hour)
+				return Ownership{}, Activation{ValidUntil: until}, false, err
+			},
+			`SELECT permission_until > clock_timestamp() + interval '50 minutes' FROM robotelos_participations`,
+			func(_ Ownership, a Activation, _ bool) bool { return !a.ValidUntil.IsZero() },
 		},
 		"release": {
 			prepareNothing,

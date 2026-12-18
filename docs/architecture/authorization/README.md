@@ -73,7 +73,7 @@ The API identity is `apiidentity.Principal` (`runtime/internal/domain/apiidentit
 | Dispatch | A fenced transaction moves the Operation to `DISPATCHING`; no policy is asked there | `runtime/dataplane/engine/engine.go:771-795` |
 | Agent authoring | Delegated call; the Control API checks membership live; a refusal on a retry is `UNKNOWN` | `runtime/dataplane/capabilities/agentauthoring/provider.go:143-160,230-250` |
 | MCP outbound (control plane) | The account's binding credential, opened per call; egress guard; a tool not marked read-only needs `confirm` in a test call | `runtime/controlplane/internal/mcpservers/bindings.go:378-396`, `mcpservers.go:732,866-868`; `runtime/internal/mcpclient/guard.go:86-141` |
-| MCP inbound | Scopes `mcp:read`, `mcp:write` decide which tools a client may call; the Control API still decides what the person may do | `runtime/internal/mcpapi/mcpapi.go:328-353` |
+| MCP inbound | Scopes `mcp:read`, `mcp:write` decide which tools a client may call; the Control API still decides what the person may do | `mcpserver/mcpapi/mcpapi.go:328-353` |
 | Model credential | Read from the environment | `runtime/dataplane/models/config.go` (Azure block, about line 115). Other run-time handling unverified |
 | Control audit | `audit_events` table in the control database | `db/control/migrations/20261117100001_control_plane_resources.sql:805` |
 

@@ -10,8 +10,8 @@
 // was not told about is removed by the Call itself: one of an earlier owner, or one whose answer was lost.
 //
 // What this package does not do: no process uses it yet. It finds no call of a process that stopped, does not look who
-// else is in the call before an attach, and gives no operator a way to write an activation off (slice P3). It renews no
-// permission (slice P4).
+// else is in the call before an attach, and gives no operator a way to write an activation off (slice P3). The
+// permission is renewed by [participation.Keep] and not by the loop here.
 //
 // Two ways in which a call stays blocked are seen only by the caller, and P3 has to report them: an open activation of
 // another generation of the call is an ErrBusy of Reserve, and an assistant that the session cannot remove is an error of
@@ -71,6 +71,7 @@ type recordStore interface {
 	Release(ctx context.Context, own participationstore.Ownership) error
 	Reserve(ctx context.Context, own participationstore.Ownership, r participationstore.Request) (participationstore.Activation, bool, error)
 	Receipt(ctx context.Context, key participationstore.Key, id string) (participationstore.Activation, error)
+	RenewPermission(ctx context.Context, own participationstore.Ownership, id string, permission time.Duration) (validUntil time.Time, err error)
 	Begin(ctx context.Context, own participationstore.Ownership, id, op string) (participationstore.Command, error)
 	Finish(ctx context.Context, own participationstore.Ownership, id, op, result string) error
 	Activate(ctx context.Context, own participationstore.Ownership, id string) error
@@ -111,18 +112,36 @@ type activation struct {
 	id         string
 	epoch      int64 // of the owner that reserved it
 	storeEpoch string
-	permission time.Time // its end on the local clock
+	// permission is its end on the local clock, with the steady reading. It is never nil, and a renewal only moves it further away.
+	permission atomic.Pointer[time.Time]
 	silenced   atomic.Bool
 	begun      atomic.Bool // a command was sent to the store, so the assistant can be in the call
 	reported   string      // the last alarm about it; only the loop uses it
 }
 
+func newActivation(id string, own participationstore.Ownership, until time.Time) *activation {
+	a := &activation{id: id, epoch: own.Epoch, storeEpoch: own.StoreEpoch}
+	a.permission.Store(&until)
+	return a
+}
+
 // allowed answers for one frame. The first no is for good.
 func (a *activation) allowed(own *participationstore.Ownership, now time.Time) bool {
-	if own.Epoch != a.epoch || own.StoreEpoch != a.storeEpoch || !own.AudioAllowed(now) || expired(a.permission, now) {
+	if own.Epoch != a.epoch || own.StoreEpoch != a.storeEpoch || !own.AudioAllowed(now) || expired(*a.permission.Load(), now) {
 		a.silenced.Store(true)
 	}
 	return !a.silenced.Load()
+}
+
+// extend moves the end of the permission to until, or leaves a later one, and returns the end that counts. The answers of two
+// renewals can come in any order. open is false when a frame or a close has closed the audio meanwhile, which stays so.
+func (a *activation) extend(until time.Time) (end time.Time, open bool) {
+	for old := a.permission.Load(); until.After(*old); old = a.permission.Load() {
+		if a.permission.CompareAndSwap(old, &until) {
+			break
+		}
+	}
+	return *a.permission.Load(), !a.silenced.Load()
 }
 
 // expired reports whether end has passed on the steady clock or on the wall clock. A suspended machine can stop the first.

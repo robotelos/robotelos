@@ -27,6 +27,16 @@ func TestTheServerListensWhereTheFilterRulesSay(t *testing.T) {
 	}
 }
 
+func TestEverySubscriberHasNumbersAndAPortOfItsOwn(t *testing.T) {
+	first, third := newSubscriber(profiles[0], "00101", 0), newSubscriber(profiles[2], "001001", 2)
+	if first.imsi != "001010000000001" || first.number != "5550101" || first.port != 5092 {
+		t.Errorf("the first subscriber is %+v", first)
+	}
+	if third.imsi != "001001000000003" || third.number != "5550103" || third.port != 5094 {
+		t.Errorf("the third subscriber is %+v", third)
+	}
+}
+
 func TestOnlyAFreshLabIsUsed(t *testing.T) {
 	if err := checkFresh([]byte("[]")); err != nil {
 		t.Error(err)

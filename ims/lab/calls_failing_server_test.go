@@ -8,7 +8,7 @@ package lab
 import "errors"
 
 // Our server fails in these calls. The filter rules of both subscribers say that the call then goes on without it. So the
-// phone must ring once, and the proof must show that the core did ask our server.
+// phone must ring once, and the lab must show that the core did ask our server.
 func placeFailingServerCalls(g *runningGroup) {
 	byCaller := failingServerCall{caller: "originating", callee: "bypass", side: originating}
 	toCallee := failingServerCall{caller: "bypass", callee: "terminating", side: terminating}
@@ -20,7 +20,7 @@ func placeFailingServerCalls(g *runningGroup) {
 	g.run("call-as-paused-originating", byCaller.paused)
 	g.run("call-as-paused-terminating", toCallee.paused)
 
-	if g.everyCaseRan() {
+	if g.everyCasePassed() {
 		g.control(ruleEndsCall, func() (string, error) { return callEndsByRule(g.caseRun("control-rule-ends-call")) })
 	}
 }

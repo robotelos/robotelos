@@ -25,11 +25,11 @@ func reached(callee ...[]message) call {
 	return call{token: testToken, callee: slices.Concat(callee...)}
 }
 
-func TestAProblemTellsWhatBothPhonesReceived(t *testing.T) {
+func TestAProblemTellsWhatBothPhonesReceivedOfThisCall(t *testing.T) {
 	c := call{
 		token:  testToken,
-		caller: slices.Concat(sent(invite), got("SIP/2.0 100 Trying"), got(busyHere), sent(ack)),
-		callee: slices.Concat(got(invite), sent(busyHere), got(ack)),
+		caller: slices.Concat(sent(invite), gotFromOtherCall("other", busyHere), got("SIP/2.0 100 Trying"), got(busyHere), sent(ack)),
+		callee: slices.Concat(got(invite), sent(busyHere), gotFromOtherCall("other", invite), got(ack)),
 	}
 	want := "Call-ID " + testToken + "-1, the caller received 100 486, the callee received INVITE ACK"
 	wantProblem(t, c.passedServer(1), wrongPath, want)

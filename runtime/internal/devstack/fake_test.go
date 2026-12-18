@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -81,9 +82,10 @@ func fakeMain(name string) {
 			}
 		}
 		<-stop
-		// A stop signal arrived: the child stopped by itself, it was not killed.
+		// A stop signal arrived: the child stopped by itself, it was not killed. The marker names the binary and holds the time, so a
+		// test can tell which child stopped gracefully and in which order.
 		if cfg.Record != "" {
-			_ = os.WriteFile(cfg.Record+".graceful", nil, 0o600)
+			_ = os.WriteFile(cfg.Record+"."+name+".graceful", []byte(strconv.FormatInt(time.Now().UnixNano(), 10)), 0o600)
 		}
 	}
 }
@@ -124,12 +126,13 @@ func fakeBinary(t *testing.T, dir, name string, cfg fakeConfig) {
 	}
 }
 
-// fakeServer installs the two binaries dev up needs, both at version 1.2.3, and returns the record file.
+// fakeServer installs the three binaries dev up needs, all at version 1.2.3, and returns the record file.
 func fakeServer(t *testing.T, dir string) (record string) {
 	t.Helper()
 	record = filepath.Join(dir, "record.txt")
 	fakeBinary(t, dir, "robotelos-migrate", fakeConfig{Version: versionLine("robotelos-migrate", "1.2.3"), Record: record})
 	fakeBinary(t, dir, "robotelos-data-plane", fakeConfig{Version: versionLine("robotelos-data-plane", "1.2.3"), Record: record, Block: true})
+	fakeBinary(t, dir, "robotelos-control-plane", fakeConfig{Version: versionLine("robotelos-control-plane", "1.2.3"), Record: record, Block: true})
 	return record
 }
 
