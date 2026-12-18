@@ -70,7 +70,7 @@ items:
     name: "Control API as an MCP server"
     level: available
     note: "Authenticated MCP server over selected Control API services."
-    evidence: "runtime/internal/mcpapi, cmd/robotelos-mcp-server"
+    evidence: "mcpserver/mcpapi, cmd/robotelos-mcp-server"
   opentelemetry:
     name: "OpenTelemetry traces and metrics"
     level: available

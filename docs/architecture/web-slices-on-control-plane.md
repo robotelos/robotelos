@@ -11,7 +11,7 @@ B's own rollout proposal (`feat/rollout`, `rollout-slice.md`, a document only) a
 (A) this worktree: `docs/architecture/{hybrid-control-plane-prd,hybrid-control-plane-implementation-plan,control-plane-poc}.md`,
 ADR 0011, 0012, 0013, 0016; `db/control/migrations/*` (24 files), `db/data/migrations/*`, `db/README.md`;
 `runtime/controlplane/{core,agents,deploy,platformapi,releases,apiserver} runtime/controlplane/internal/server`, `runtime/controlplane/internal/web/auth`,
-`runtime/internal/mcpapi`, `runtime/cmd/robotelos`, `api/proto/robotelos/controlplane/v1/{accounts,platform}.proto`, `apps/console`, `platform/`.
+`mcpserver/mcpapi`, `runtime/cmd/robotelos`, `api/proto/robotelos/controlplane/v1/{accounts,platform}.proto`, `apps/console`, `platform/`.
 (B) exported with `git archive` into a scratch directory, not into any worktree: `origin/feat/agents` (the five Go slices, stacked) and
 `origin/feat/ui-agents` (the UI); the handoff and plan documents of line B, `{prompts,skills,mcp-servers,agents}-slice.md`;
 their migrations `20261117110000` to `20261118110000`, protos, services, adapters, MCP tools, CLI, tests.
@@ -263,7 +263,7 @@ detail (B's tests cover the API side; A's `core.Audit` details are free-form and
 | `runtime/controlplane/apiserver/apiserver.go` | unchanged signature, `New(authenticate, accounts, logger)` | `NewWithServices(Services{Accounts, Models, Prompts, Skills, McpServers, Agents})` + protovalidate interceptor | Take A's `New`, add the protovalidate interceptor to it; drop `Services`. |
 | `runtime/controlplane/internal/web/auth/controlapi.go`, `oidc.go` | `Extension` list | five hard-coded `Register*Handler` blocks, `newControlGatewayWithServices` | Take A's `Extension`; B's services register through one. |
 | `runtime/controlplane/internal/server/accounts.go`, `native.go` | `buildPlatform` (agents, deploy, audit, fleet events, fleets), `startNativeAPI(... platform ...)` | builds five services, reads `ROBOTELOS_WEB_CREDENTIAL_KEY_FILE`, `ROBOTELOS_MCP_EGRESS_ALLOW(_HTTP)`, passes them to `NewWithServices` and `startNativeAPI` | Put B's construction in a new file `server/authoring.go` returning a `platformapi`-style `Services`; one line in `accounts.go` and `native.go`. |
-| `runtime/internal/mcpapi/mcpapi.go` | unchanged (ten account tools) | 5 new files + generic helpers, parity tests | Take B's generator pattern, adapt agents to A's RPC names. |
+| `mcpserver/mcpapi/mcpapi.go` | unchanged (ten account tools) | 5 new files + generic helpers, parity tests | Take B's generator pattern, adapt agents to A's RPC names. |
 | `runtime/cmd/robotelos/api.go`, `accountcmds.go` | `platformClients`, `dial` for platform services | `apiRuntime` struct with the five new clients | Merge by hand: one struct for all clients. |
 | `runtime/dataplane/gateway/config.go` | `RequiredSchemaVersion = "20261118300000"`, a test keeps it equal to the newest file in **both** `db/migrations` and `db/control/migrations` | `"20261118110000"` | Take A's rule; the constant becomes the newest port migration (every step bumps it). |
 | `Makefile` (`test-integration` list) | adds agents, deploy, fleets, fleetsync, fleetevents, reconcile, platformapi, platformtest, e2e, ... | adds models, prompts, skills, mcpservers, agents; `test-faults` | union of lists. |

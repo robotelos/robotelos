@@ -37,6 +37,12 @@ var importerAllow = map[string]map[string]string{
 		"runtime/dataplane":          anyKind,
 		"runtime/internal/mcpclient": testKind,
 	},
+	// The MCP tools left runtime/internal in step 5 and lost the protection of Go's internal visibility: the MCP server
+	// command that serves them, and the CLI parity tests, which run the same operation through the CLI and the MCP tool.
+	modulePath + "mcpserver/mcpapi": {
+		"mcpserver":       anyKind,
+		"runtime/app/cli": testKind,
+	},
 }
 
 const (
@@ -95,9 +101,9 @@ func scanGoImports(fsys fs.FS) (imports []goFileImport, files int, err error) {
 	return imports, files, nil
 }
 
-// TestOnlyNamedPackagesImportFleetSecretsAndMCPEgress reads the imports of every Go file of the repository, ignoring
+// TestOnlyNamedPackagesImportTheGuardedPackages reads the imports of every Go file of the repository, ignoring
 // build constraints, so a tagged, other-OS or testdata file cannot import a guarded tree unnoticed.
-func TestOnlyNamedPackagesImportFleetSecretsAndMCPEgress(t *testing.T) {
+func TestOnlyNamedPackagesImportTheGuardedPackages(t *testing.T) {
 	root := repoRoot(t)
 	imports, files, err := scanGoImports(os.DirFS(root))
 	if err != nil {

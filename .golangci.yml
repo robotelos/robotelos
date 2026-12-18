@@ -98,7 +98,7 @@ linters:
               desc: the embedded local stack belongs to the explicit dev command
             - pkg: github.com/robotelos/robotelos/runtime/app/
               desc: domain packages do not import application or management-client code
-            - pkg: github.com/robotelos/robotelos/runtime/internal/mcpapi
+            - pkg: github.com/robotelos/robotelos/mcpserver
               desc: domain packages do not import management clients
             - pkg: github.com/robotelos/robotelos/client
               desc: domain packages do not import management clients
@@ -107,8 +107,7 @@ linters:
             - '**/client/**.go'
             - '**/runtime/app/cli/**.go'
             - '**/cmd/robotelos/**.go'
-            - '**/runtime/internal/mcpapi/**.go'
-            - '**/runtime/app/mcpserver/**.go'
+            - '**/mcpserver/**.go'
             - '**/cmd/robotelos-mcp-server/**.go'
             - '!$test'
           deny:
@@ -134,6 +133,8 @@ linters:
           deny:
             - pkg: github.com/robotelos/robotelos/runtime/
               desc: public contracts and clients cannot import runtime implementation
+            - pkg: github.com/robotelos/robotelos/mcpserver
+              desc: public contracts and clients cannot import the MCP server deployment unit
         kubernetes-adapters:
           files:
             - '$all'

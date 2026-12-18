@@ -100,7 +100,7 @@ Measured on 2026-12-04 with `go list -deps` for all 27 `package main` under tags
 | CLI only | 15 | `app/cli`, `devstack`, `cliauth`, `cliconfig`, `catalog`, `controlagents`, `e2e`, `e2ecli`, `evals`, `judge`, `personas`, `simuser`, `trials`, `reportstore`, `capabilities/sandbox` (now `runtime/dataplane/capabilities/sandbox`, robotelos/robotelos#690 step 4) |
 | Control plane, data plane and CLI | 12 | `admission`, `selector`, `migrate`, `obs`, `persistence`, `persistence/postgres`, `platform/{config,httpserver,roles}`, `controlplane/{apiidentity,delegation,executions}` |
 | Control plane and CLI | 4 | `controlplane/{core,deploy,fleetsync,reconcile}` |
-| MCP server | 2 (+`platform/netaddr`, linked by all four; now `internal/netaddr`, robotelos/robotelos#690 step 4) | `mcpapi`, `app/mcpserver` |
+| MCP server | 2 (+`platform/netaddr`, linked by all four; now `internal/netaddr`, robotelos/robotelos#690 step 4) | `mcpapi`, `app/mcpserver` (**moved** by step 5 of robotelos/robotelos#690 to the top-level deployment unit `mcpserver/` and `mcpserver/mcpapi`, component `rt-mcp`; `cmd/robotelos-mcp-server` stays the thin main) |
 | Data plane only | 1 | `app/dataplane` |
 | Tools only | 12 | the `runtime/cmd/*` mains, `evalkit`, `mcpmock`, `retention` |
 | No main | 13 | test helpers and packages no main links: `controlplane/{authoring,e2e,obstest,platformtest/*}`, `testkit`, the `*test` helpers, `dashboards`, and three that nothing imports under any tag: `scenarios` (an integration test suite), `mcptools` and `mcpconn` (`mcpconn` is imported only by `mcptools`; whether this is dead code is a question for step 0b) |
@@ -123,7 +123,7 @@ Measured on 2026-12-04 with `go list -tags=integration,devtools` (the tags `make
 1. **Nine imports cross a plane or the MCP boundary, all in test files:**
    - `controlplane/platformapi` tests import `engine`, `capabilities/platform`, `capabilities/agentauthoring` (data plane).
    - `dataplane/configprovider` tests import `controlplane/releases`; `gateway` tests import `controlplane/models` and `controlplane/releases` (control plane).
-   - `mcpapi` tests import `controlplane/accounts`, `apiserver`, `bearerauth` and `apiidentity` (which the MCP server binary does not link).
+   - `mcpapi` tests import `controlplane/accounts`, `apiserver`, `bearerauth` and `apiidentity` (which the MCP server binary does not link). (Step 5 of robotelos/robotelos#690: the `apiidentity` imports now go through the read-only contract `bearerauth.Caller` and `bearerauth.CallerFromContext`, which cannot attach a caller; `mcpserver/mcpapi` left `runtime/internal` and is guarded by `internal/architecture/importers_test.go` instead.)
    No non-test import crosses. These tests are end-to-end style tests; each one either moves to a test suite that may see both planes (for example the existing `controlplane/e2e` style) or gets a fixture in `domain/`.
 2. **Seven more packages appear (20 with no main, not 13):** `pgtest`, `pgtap`, `migraterace`, `controlplane/platformtest`, `platformtest/k8s`, `platformtest/stack`, `dataplane/releasestore`. They are test infrastructure and need homes:
    - `pgtest` (PostgreSQL container for tests) is imported by tests in 17 packages across both planes and the shared set, and by `platformtest`. It belongs in `kernel/` as a test-support package.

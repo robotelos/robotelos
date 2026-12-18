@@ -175,8 +175,7 @@ components:
     mayImport: [api, filelock, ims-catalog, protocol, rt-dataplane]
   - name: rt-mcp
     paths:
-      - runtime/internal/mcpapi
-      - runtime/app/mcpserver
+      - mcpserver
       - cmd/robotelos-mcp-server
     mayImport: [api, client, internal, netaddr]
   - name: rt-tools

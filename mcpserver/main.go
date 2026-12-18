@@ -29,7 +29,7 @@ import (
 	"github.com/robotelos/robotelos/client/apiclient"
 	"github.com/robotelos/robotelos/internal/platform/oidcverify"
 	"github.com/robotelos/robotelos/internal/version"
-	"github.com/robotelos/robotelos/runtime/internal/mcpapi"
+	"github.com/robotelos/robotelos/mcpserver/mcpapi"
 )
 
 // Execute runs the application and returns its exit status.

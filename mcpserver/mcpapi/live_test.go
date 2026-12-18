@@ -18,7 +18,7 @@ import (
 // native listener, PostgreSQL and Keycloak. Opt in with the MCP endpoint URL
 // and an access token from the robotelos-cli device flow:
 //
-//	ROBOTELOS_TEST_MCP_URL=http://127.0.0.1:8791/mcp ROBOTELOS_TEST_MCP_TOKEN=... go test -run TestLiveMCPServer ./runtime/internal/mcpapi
+//	ROBOTELOS_TEST_MCP_URL=http://127.0.0.1:8791/mcp ROBOTELOS_TEST_MCP_TOKEN=... go test -run TestLiveMCPServer ./mcpserver/mcpapi
 //
 // ROBOTELOS_TEST_MCP_FLEET_ACCOUNT and ROBOTELOS_TEST_MCP_FLEET_ID (optional) name an account of the user with a granted nonprod
 // fleet, for the issued conversation token.
