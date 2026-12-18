@@ -1,0 +1,312 @@
+//go:build integration
+
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package scenarios
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
+)
+
+// Goals that are achieved over time, written as specs of the evaluation SDK (package evals) and played on the real composition: the
+// protocol server, PostgreSQL and the engine, with scripted edges. A spec says what a person sees (what the agent said and how long
+// after the person stopped writing), the provider's record, and the durable state. What a conversation cannot show (a crash between two
+// commits, two engines at once) stays in a Go test of its own (watch_test.go).
+//
+// A spec is data, and the same file can run against a deployed target. What belongs to the scripted edges (the plan the model answers,
+// the catalog, the providers) is in a profile of this file, found by the id of the spec.
+
+// profile is the scripted world of one spec.
+type profile struct {
+	plan      func() string                          // the plan the scripted model answers
+	catalog   func(*testing.T) *taskplanner.Registry // what the engine may plan with
+	shop      func() *Prices                         // the source that is watched, when the spec has one
+	providers func(w *world, shop *Prices) map[string]engine.Provider
+	notify    bool // the person has a channel, and the runs notify them
+}
+
+func shopProviders(w *world, shop *Prices) map[string]engine.Provider {
+	return map[string]engine.Provider{"restaurant.reserve": w.rest, "taxi.book": w.taxi, "shop.price.get": shop}
+}
+
+var proactiveProfiles = map[string]profile{
+	"proactive-price-watch-offline": {
+		plan:      func() string { return priceWatch(inSeconds(60)) },
+		catalog:   watchCatalog,
+		shop:      func() *Prices { return &Prices{Series: []float64{900, 850, 790}} },
+		providers: shopProviders,
+		notify:    true,
+	},
+	"proactive-wait-then-act": {
+		plan:      func() string { return tableAtTime(inSeconds(3)) },
+		catalog:   watchCatalog,
+		providers: shopProviders,
+	},
+	"proactive-watch-horizon": {
+		plan:      func() string { return priceWatch(inSeconds(3)) },
+		catalog:   watchCatalog,
+		shop:      func() *Prices { return &Prices{Series: []float64{900}} },
+		providers: shopProviders,
+	},
+	"proactive-watch-unobservable": {
+		plan:      func() string { return priceWatch(inSeconds(60)) },
+		catalog:   watchCatalog,
+		shop:      func() *Prices { return &Prices{Series: []float64{900}, Failing: 100} },
+		providers: shopProviders,
+	},
+	"proactive-watch-one-failed-read": {
+		plan:      func() string { return priceWatch(inSeconds(60)) },
+		catalog:   watchCatalog,
+		shop:      func() *Prices { return &Prices{Series: []float64{790}, Failing: 1} },
+		providers: shopProviders,
+	},
+	"proactive-price-watch": {
+		plan:      func() string { return priceWatch(inSeconds(60)) },
+		catalog:   watchCatalog,
+		shop:      func() *Prices { return &Prices{Series: []float64{900, 850, 790}} },
+		providers: shopProviders,
+	},
+}
+
+func TestProactiveSpecs(t *testing.T) {
+	files, err := filepath.Glob("testdata/specs/proactive/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no proactive specs found: %v", err)
+	}
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec, err := evals.Decode(raw)
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		p, ok := proactiveProfiles[spec.ID]
+		if !ok {
+			t.Fatalf("%s: spec %s has no profile in proactiveProfiles", file, spec.ID)
+		}
+		t.Run(spec.ID, func(t *testing.T) {
+			res := runProactive(t, spec, p)
+			findings := evals.Evaluate(spec, res)
+			if evals.Passed(findings) {
+				return
+			}
+			for _, f := range findings {
+				if !f.Pass {
+					t.Errorf("%s %s %s: %s", f.Criterion.Kind, f.Criterion.Value, f.Criterion.Key, f.Detail)
+				}
+			}
+			for _, e := range res.Transcript {
+				t.Logf("%s +%s: %s", e.Role, e.At.Sub(res.Transcript[0].At).Round(10*time.Millisecond), e.Text)
+			}
+			t.Logf("state: %v", res.State)
+		})
+	}
+}
+
+// runProactive plays a spec whose person writes once and then waits, or leaves and comes back (the branches hangup and rejoin). The
+// run ends when every required state check of the spec holds for a quiet second (so that a second, unwanted message would show), or at
+// the limit of the spec.
+func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
+	t.Helper()
+	var shop *Prices
+	if p.shop != nil {
+		shop = p.shop()
+	}
+	w := newWorld(t, p.plan())
+	w.catalog = p.catalog(t)
+	w.providers = p.providers(w, shop)
+	var ch *FakeChannel
+	if p.notify {
+		// The person is reachable on a channel, and the report of every run plans a notification as the engine role does; a loop
+		// delivers them, as the role does.
+		w.destination("dst_wa", alice.Account, alice.ID, "whatsapp", true)
+		ch = &FakeChannel{}
+		n := w.notifier(ch)
+		w.afterReport = n.Plan
+		loop, stop := context.WithCancel(w.ctx)
+		defer stop()
+		go func() {
+			for loop.Err() == nil {
+				_, _ = n.Tick(loop)
+				time.Sleep(50 * time.Millisecond)
+			}
+		}()
+	}
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	ctx, cancel := context.WithTimeout(w.ctx, time.Duration(spec.Stop.MaxSeconds)*time.Second)
+	defer cancel()
+
+	conv, err := w.client.Start(ctx, "concierge", spec.UseCase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	convID := conv.ID()
+	msgs := make(chan evals.Entry, 64)
+	var away atomic.Bool
+	go func() {
+		for {
+			m, err := conv.Next(ctx)
+			if err != nil {
+				return // the client left, or the run ended: the loop below ends by its own rule
+			}
+			if !m.Mine && !away.Load() {
+				msgs <- evals.Entry{Role: "agent", Text: m.Text, At: time.Now()}
+			}
+		}
+	}()
+
+	started := time.Now()
+	var tr evals.Transcript
+	seen := map[string]int{}
+	add := func(e evals.Entry) {
+		e.Seq = len(tr) + 1
+		tr = append(tr, e)
+		if e.Role == "agent" {
+			seen[e.Text]++
+		}
+	}
+	w.interp.On(spec.Start.Say, interpretationFor(spec.Start))
+	if err := conv.Send(ctx, spec.Start.Say); err != nil {
+		t.Fatal(err)
+	}
+	add(evals.Entry{Role: "user", Text: spec.Start.Say, At: time.Now(), Intent: spec.Start.Intent})
+
+	fired := map[string]bool{}
+	act := func(b evals.Branch) {
+		fired[b.ID] = true
+		switch {
+		case b.Then.Hangup:
+			away.Store(true)
+			_ = conv.Close(ctx)
+			_ = w.client.Close()
+			w.eventually("the conversation to have no listener", func() bool {
+				l, err := w.engPres.Listeners(w.ctx, alice.Account, convID)
+				return err == nil && len(l) == 0
+			})
+			add(evals.Entry{Role: "event", Text: "the person left", At: time.Now(), Branch: b.ID})
+		case b.Then.Rejoin:
+			// A client that connects now reads what was stored while the person was away, as a phone does when it wakes.
+			add(evals.Entry{Role: "event", Text: "the person came back", At: time.Now(), Branch: b.ID})
+			count := map[string]int{}
+			for _, text := range w.said(w.attach(alice, convID)) {
+				count[text]++
+				if count[text] > seen[text] {
+					add(evals.Entry{Role: "agent", Text: text, At: time.Now(), Branch: b.ID})
+				}
+			}
+		default:
+			t.Fatalf("branch %s: the in-process runner plays hangup and rejoin only", b.ID)
+		}
+	}
+	branches := func(state map[string]string, lastAgent string) {
+		for _, b := range spec.Branches {
+			if fired[b.ID] {
+				continue
+			}
+			c := b.When
+			switch {
+			case c.AgentSaidContains != "":
+				if lastAgent == "" || !strings.Contains(strings.ToLower(lastAgent), strings.ToLower(c.AgentSaidContains)) {
+					continue
+				}
+			case c.State != nil:
+				got, _ := strconv.Atoi(state[c.State.Key])
+				if got < c.State.AtLeast {
+					continue
+				}
+			default:
+				t.Fatalf("branch %s: the in-process runner plays agent_said_contains and state only", b.ID)
+			}
+			act(b)
+		}
+	}
+
+	goalHolds := func(state map[string]string) bool {
+		goal := spec.GoalCriteria()
+		if len(goal) == 0 {
+			return false
+		}
+		for _, c := range goal {
+			if state[c.Key] != c.Value {
+				return false
+			}
+		}
+		return true
+	}
+	var heldSince time.Time
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+loop:
+	for {
+		select {
+		case m := <-msgs:
+			add(m)
+			branches(nil, m.Text)
+		case <-tick.C:
+			state := w.proactiveState(shop, ch)
+			branches(state, "")
+			switch {
+			case !goalHolds(state) || len(fired) < len(spec.Branches):
+				heldSince = time.Time{}
+			case heldSince.IsZero():
+				heldSince = time.Now()
+			case time.Since(heldSince) > time.Second: // quiet for a second with the goal held: nothing more is coming
+				break loop
+			}
+		case <-ctx.Done():
+			break loop
+		}
+	}
+	return evals.Result{Spec: spec, Transcript: tr, State: w.proactiveState(shop, ch), Duration: time.Since(started)}
+}
+
+// proactiveState is the snapshot a spec can check: what the run did, what the provider saw, what stayed.
+func (w *world) proactiveState(shop *Prices, ch *FakeChannel) map[string]string {
+	n := func(q string, args ...any) string { return strconv.Itoa(w.count(q, args...)) }
+	st := map[string]string{
+		"runs":             n(`SELECT count(*) FROM robotelos_engine_runs`),
+		"goals":            n(`SELECT count(*) FROM robotelos_goals`),
+		"goal_status":      w.str(`SELECT status FROM robotelos_goals ORDER BY created_at LIMIT 1`),
+		"run_status":       w.str(`SELECT status FROM robotelos_engine_runs ORDER BY created_at LIMIT 1`),
+		"timer_waits_open": n(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'TIMER' AND status = 'OPEN'`),
+		"model_calls":      strconv.Itoa(w.model.Calls()),
+		"stop_code":        w.str(`SELECT coalesce((SELECT input::jsonb #>> '{facts,1,data,code}' FROM robotelos_engine_operations WHERE op_key LIKE 'r/stop/%' ORDER BY created_at LIMIT 1), '')`),
+	}
+	reservations, _ := w.rest.Counts()
+	st["reservations"] = strconv.Itoa(reservations)
+	if shop != nil {
+		st["reads"] = strconv.Itoa(shop.Reads())
+	}
+	for _, c := range []string{"shop.price.get", "restaurant.reserve", "time.wait"} {
+		st["ops_"+c] = n(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1`, c)
+	}
+	if ch != nil {
+		st["notifications_sent"] = n(`SELECT count(*) FROM robotelos_notifications WHERE state = 'SENT'`)
+		st["notifications_delivered"] = strconv.Itoa(ch.Physical())
+		st["notification_calls"] = strconv.Itoa(ch.Calls())
+		// What a channel is given names the message and holds none of its text.
+		leaks := false
+		for _, got := range ch.Seen() {
+			raw := strings.ToLower(fmt.Sprintf("%+v", got))
+			leaks = leaks || strings.Contains(raw, "done") || strings.Contains(raw, "790")
+		}
+		st["notification_carries_text"] = strconv.FormatBool(leaks)
+	}
+	st["fact_price.now"] = w.str(`SELECT coalesce((SELECT value::text FROM robotelos_facts WHERE key = 'price.now' LIMIT 1), '')`)
+	return st
+}

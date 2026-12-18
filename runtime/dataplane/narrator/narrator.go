@@ -85,6 +85,10 @@ const (
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
 	StopExpired    = "EXPIRED"  // the person did not answer in time
+	// StopWatchEnded: a watch reached its end without the condition it waited for. Nobody was asked anything; time ran out.
+	StopWatchEnded = "WATCH_ENDED"
+	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
+	StopUnobservable = "UNOBSERVABLE"
 	// A step that names a booking by reference was refused before anything was sent: no booking of the conversation matches, or
 	// several do (data "bookings": the facts of each, never an id).
 	StopBookingUnknown   = "BOOKING_UNKNOWN"
@@ -285,6 +289,10 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it, as you said no." + done, true
 	case StopExpired:
 		return "I did not do it, because I did not get an answer in time." + done, true
+	case StopWatchEnded:
+		return "I stopped watching: what you waited for did not happen before the end of the time I was given." + done, true
+	case StopUnobservable:
+		return "I stopped watching because I could not read it, and nothing was changed." + done, true
 	case StopBookingUnknown:
 		return "I did not do it: I found no booking that matches what you named." + done, true
 	case StopBookingAmbiguous:

@@ -47,37 +47,6 @@ func (w *world) leaveAfterAck(text string) (conversation string) {
 	return id
 }
 
-// G1: the work finishes after the person left. The result is stored once, they are notified once without its text, and
-// the client that attaches later reads it.
-func TestG1_TheResultOfWorkThatFinishesAfterThePersonLeftIsNotifiedOnce(t *testing.T) {
-	w := newWorld(t, ReserveProposal)
-	w.destination("dst_wa", alice.Account, alice.ID, "whatsapp", true)
-	ch := &FakeChannel{}
-	n := w.notifier(ch)
-	w.afterReport = n.Plan
-	conv := w.leaveAfterAck("Book a table for two at 19:00")
-
-	w.start(w.engine("engine-1", engine.Hooks{}))
-	w.eventually("the run to complete", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED'`) == 1
-	})
-	w.notified(n, notify.StateSent)
-
-	if ch.Physical() != 1 || ch.Calls() != 1 {
-		t.Fatalf("the provider got %d calls and delivered %d, want 1 and 1", ch.Calls(), ch.Physical())
-	}
-	if got := ch.seen[0]; got.ConversationID != conv || strings.Contains(strings.ToLower(got.EventID+got.Key), "done") {
-		t.Errorf("notification %+v", got)
-	}
-	said := w.said(w.attach(alice, conv))
-	if len(said) < 2 || !strings.Contains(said[len(said)-1], "Done:") {
-		t.Errorf("the client that attached reads %q, want the result last", said)
-	}
-	if n := w.count(`SELECT count(*) FROM robotelos_conversation_events WHERE conversation_id = $1 AND event::text LIKE '%Done:%'`, conv); n != 1 {
-		t.Errorf("the conversation holds %d results, want 1", n)
-	}
-}
-
 // G2: the work needs the person's yes while they are away. The question reaches them as a notification; the yes comes
 // from a client that attaches later, and the work goes on and finishes. The notification of the question is not repeated
 // when the result comes; the result is a second, distinct notification.

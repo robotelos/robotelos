@@ -1,0 +1,16 @@
+{
+  "id": "proactive-watch-one-failed-read",
+  "version": 1,
+  "use_case": "watch a price",
+  "goal": "one failed read does not end the watch: the next read is made and the goal is achieved",
+  "persona": {"name": "Alice", "traits": ["patient"]},
+  "start": {"say": "Tell me when the camera costs less than 800", "intent": "work"},
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Done:", "n": 1},
+    {"kind": "agent_never_said", "value": "refused"},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "ops_shop.price.get", "value": "2"},
+    {"kind": "state_equals", "key": "reads", "value": "1"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 30}
+}

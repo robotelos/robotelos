@@ -25,6 +25,9 @@ const (
 	stopInternal   = "INTERNAL"
 	stopDeclined   = "DECLINED"
 	stopExpired    = "EXPIRED"
+	// stopWatchEnded: a watch reached its horizon without its condition. stopUnobservable: a watch could not read its source (observe.go).
+	stopWatchEnded   = "WATCH_ENDED"
+	stopUnobservable = "UNOBSERVABLE"
 	// A step that names a booking by reference was refused before anything was written (resolve.go): no booking matches, or several do.
 	// The run ends CANCELLED, so that nothing holds back a booking after it.
 	stopBookingUnknown   = "BOOKING_UNKNOWN"
@@ -81,7 +84,7 @@ func revisableStop(st *runState, why string) bool {
 			return false
 		}
 	}
-	if why != stopRefused && why != stopUnmet {
+	if why != stopRefused && why != stopUnmet && why != stopUnobservable {
 		return false
 	}
 	if rep, ok := st.Ops[stopReportKey(st, why)]; !ok || rep.State != steps.StateSucceeded {
@@ -140,6 +143,14 @@ func (e *Engine) stopData(ctx context.Context, st *runState, why string, extra m
 
 // stopWith is stop with more data for the report (the facts of the bookings a reference matched).
 func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why string, extra map[string]any) (bool, error) {
+	// The code is part of the report, so that what ended the run can be read from the run's own record and not only from telemetry.
+	extra = maps.Clone(extra)
+	if extra == nil {
+		extra = map[string]any{}
+	}
+	if _, set := extra["code"]; !set {
+		extra["code"] = code
+	}
 	key := stopReportKey(st, why)
 	rep, made := st.Ops[key]
 	switch {
@@ -153,7 +164,7 @@ func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why s
 	case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
 		return true, e.advanceOp(ctx, st, rep)
 	}
-	if why == stopDeclined || why == stopExpired || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
+	if why == stopDeclined || why == stopExpired || why == stopWatchEnded || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
 		why == stopHeldByOther {
 		// The person decided, or did not answer: the run ends, it is not paused for someone to look at.
 		return true, e.cancelAfterStop(ctx, st, strings.ToLower(why))

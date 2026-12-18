@@ -617,9 +617,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		code, why := "operation_failed", stopRefused
 		if end := watchEnd(st); end != "" {
 			// A watch that ended without its condition says why, and is not a fault: the horizon passed, or nothing could be seen.
-			code, why = end, stopExpired
+			code, why = end, stopWatchEnded
 			if end == watchUnobservable {
-				why = stopRefused
+				why = stopUnobservable
 			}
 			return e.stopWith(ctx, st, code, failedSteps(st), why, nil)
 		}

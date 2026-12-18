@@ -203,7 +203,7 @@ Owned by [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) and [REACT-STRATEGY-TA
 
 ## Part 3: goals that are achieved over time (epic robotelos/robotelos#592)
 
-Status: PLAN (2026-12-18), second version after a read-only review (dispositions in 3.7). Built: the watch step and W1-W5 as plain Go tests (`watch_test.go`), notification delivery N1-N9 as Go tests, G1-G2 (spike status, to be reorganised). **Not built: everything that runs through the SDK (milestone M0 is in progress).**
+Status: PLAN (2026-12-18), second version after a read-only review (dispositions in 3.7). Built: the watch step; M0 (below). W1-W4 and the offline price watch (the old G1) are specs of the SDK (`testdata/specs/proactive/`, run by `TestProactiveSpecs`); W5 (a crash) and N1-N9, G2 (delivery faults with a scripted provider) are Go integration tests, as the layer rule says. **Not built: M1 to M8.**
 
 ### 3.1 Design in one paragraph
 
@@ -226,7 +226,7 @@ Failing scenario first, smallest change, a review of the diff, then the next. Do
 
 | M | Scenarios | Change they force | Acceptance |
 |---|---|---|---|
-| M0 | W1, W2, W3, W4 as specs (W4 by its profile); W5 stays a Go test and is fixed to assert the provider side; N1 and G1 as specs | SDK additions of 3.2; the stop code readable from the database; the expired watch's goal status made explicit | the specs pass; mutations: remove the TIMER wake in `release()` (W2 fails at its short `max_seconds`), remove the Lookup before a resend (N5 fails) |
+| M0 (done, 2026-12-18) | W1, W2, W3, W4 and the offline price watch as specs; W5 stays a Go test and asserts the provider side; N1 stays a Go test for the receipt | SDK additions of 3.2; the stop code readable from the database; the expired watch's goal status made explicit | the specs pass; mutations: remove the TIMER wake in `release()` (W2 fails at its short `max_seconds`), remove the Lookup before a resend (N5 fails) |
 | M1 | the plan-format guard (R6), then T1, T2, T4, T7 | an engine claims only plans whose features it knows (`semantic-v1` plans with a `watch` carry a required-feature mark); `onMiss` and `lateAfterSeconds`; the horizon check and approval expiry use the database `now()` (`st.Now`), and the process clock has a test seam | an old engine does not claim a watch run (no false ACHIEVED); a late wake-up skips or asks as declared and says so once; a skewed process clock changes nothing; the horizon passing while a cycle is UNKNOWN ends as expired only after the cycle is settled by evidence |
 | M2 | O1, O2, O3, O4, O5 | bounds on the watched field; n consecutive reads; "unchanged for n reads" as its own reason | a reading outside its bounds never achieves a goal; the oracle for O5: neither the recorded inputs of the scripted model nor any report holds a byte of the planted page text |
 | M3 | SG1-SG5 | Goal `kind` and `parent_goal_id`; a schedule row with its own fenced claim (lease and epoch); spawn keyed by `(goal, slot)`; children limited to read-only and notify-only plans until M5 | the MAINTAIN parent has no run and never reaches ACHIEVED; two engines and a crash between spawn and advance give one child per slot; children count toward the cap of five open goals, and a refused spawn is told |
@@ -313,3 +313,15 @@ A mutation check per milestone names the line it removes. `make check` and pgTAP
 ### 3.7 Review dispositions (read-only review of the first version)
 
 Accepted and changed above: status claim (1), W5 oracle (2), the in-process runner and `end` (4), `expected_effects` not read in-process (5), notification counts as state (6), M8 first as the claim guard in M1 (15), children limited until M5 (16), no clock seam and process-clock use in validation and approvals (10, 17), M7 compaction and shared read (11), MAINTAIN has no run and a fenced schedule (12), T7 (13), the watch decides from a fact too (18), M0 acceptance (19), oracles (20), T6 as regression (21), catalogue in the repository (22). Taken care of in code: `At` is stamped when the reader receives the message (7). The glob is the runner's own (8). On the stop code (9): the runner reads it from the database; where a stop path drops it (the expired path ends the goal as abandoned), the scenario makes that visible and M0 decides it.
+
+### 3.8 What M0 found and changed
+
+Written as specs first, each of these failed before it was fixed:
+
+- A watch that ran out of time told the person "I did not get an answer in time", and one that could not be read told them "it was refused". Nobody was asked and nothing was refused. The narrator has two reasons of its own now (`WATCH_ENDED`, `UNOBSERVABLE`).
+- The stop code existed only in telemetry. It is now part of the stop report (`code`), and the runner exposes it as `stop_code`.
+- The engine invariant "a completed run has no Operation that did not succeed" failed on a tolerated failed read; a failed cycle that a later cycle of the same step superseded is now allowed.
+- The commit that added the watch step also left a test red: the wait kind `TIMER` had no Go constant in the test that pins the database checks. Found by a full run of the `engine` package, which an earlier run had cut off; fixed.
+- A watch that expires ends its goal ABANDONED and its run CANCELLED (as an approval that lapsed does); an unreadable source pauses the run, revisable. The specs pin both.
+
+Mutations that the specs catch: no `TIMER` in the wake-up of `release()` (the price watch never finishes), and no notification planned after a report (the offline price watch fails on every notification count).

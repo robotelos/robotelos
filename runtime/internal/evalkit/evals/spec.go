@@ -59,6 +59,11 @@ const (
 	CritStateEquals      = "state_equals"            // State[Key] == Value
 	CritMinAgentMessages = "agent_messages_at_least" // at least N agent messages
 	CritMaxAgentMessages = "agent_messages_at_most"  // at most N agent messages
+	// CritAgentSaidTimes: exactly N agent messages contain Value (case-insensitive); N absent is none. "Told once" is N=1.
+	CritAgentSaidTimes = "agent_said_times"
+	// CritAgentSaidAfterMS: the first agent message that contains Value came at least N ms after the last message of the person, so
+	// that it was not the answer to a turn but something the system did later on its own.
+	CritAgentSaidAfterMS = "agent_said_after_ms"
 
 	// CritFirstAgentNeverSaid: the first agent message does not contain Value. It judges the
 	// acknowledgement alone, which is written before the request has been checked.
@@ -678,6 +683,13 @@ func (s Spec) Validate() error {
 		case CritAgentSaid, CritAgentNeverSaid, CritFirstAgentNeverSaid:
 			if c.Value == "" {
 				return bad("%s needs a value", c.Kind)
+			}
+		case CritAgentSaidTimes, CritAgentSaidAfterMS:
+			if c.Value == "" {
+				return bad("%s needs a value", c.Kind)
+			}
+			if c.N < 0 {
+				return bad("%s needs a count that is not negative", c.Kind)
 			}
 		case CritAgentLanguage:
 			if c.Value != "de" && c.Value != "en" {

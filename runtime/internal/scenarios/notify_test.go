@@ -99,6 +99,13 @@ func (f *FakeChannel) Lookup(_ context.Context, key string) (string, bool, error
 	return r, ok, nil
 }
 
+// Seen is what the provider was given, in order.
+func (f *FakeChannel) Seen() []notify.Notification {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]notify.Notification(nil), f.seen...)
+}
+
 func (f *FakeChannel) Physical() int { f.mu.Lock(); defer f.mu.Unlock(); return f.physical }
 func (f *FakeChannel) Calls() int    { f.mu.Lock(); defer f.mu.Unlock(); return f.calls }
 
