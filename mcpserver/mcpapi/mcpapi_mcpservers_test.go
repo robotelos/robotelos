@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
+	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
 )
 
 // fakeMcpServers records which RPC the tool reached and with what.
@@ -37,7 +37,7 @@ type fakeMcpServers struct {
 func (f *fakeMcpServers) called(ctx context.Context, call string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	principal, _ := apiidentity.FromContext(ctx)
+	principal, _ := bearerauth.CallerFromContext(ctx)
 	f.user = principal.UserID
 	f.calls = append(f.calls, call)
 }

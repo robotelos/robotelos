@@ -2,7 +2,9 @@
 
 > Status: TARGET | 2026-11-25 | Built: the resource model, the manifests, the CLI commands, the receipt and the rollout path (every statement tagged VERIFIED was read in the code at commit `e286e104`; nothing was executed). Not built: everything tagged TARGET, PROPOSED or OPEN, listed in section 10.
 
-Code read for the VERIFIED statements: `api/proto/robotelos/controlplane/v1/*.proto`, `db/control/migrations`, `runtime/cmd/robotelos`, `runtime/controlplane/agents`, `runtime/controlplane/releases`, `runtime/internal/mcpapi`, `runtime/dataplane/capabilities`, `fleet`.
+Code read for the VERIFIED statements: `api/proto/robotelos/controlplane/v1/*.proto`, `db/control/migrations`, `runtime/cmd/robotelos`, `runtime/controlplane/agents`, `runtime/controlplane/releases`, `mcpserver/mcpapi`, `runtime/dataplane/capabilities`, `fleet`.
+
+Note (2026-12-18): the paths of the MCP server code were updated to `mcpserver/mcpapi` after robotelos/robotelos#690 step 5 moved it; the VERIFIED statements and their line numbers are as of 2026-11-26 and were not re-read.
 
 The file keeps its old name (`ROBOTELOS-AGENT-SDK-DESIGN.md`) because other documents link to it. It is not the design of a code library. It describes how a developer defines an agent, publishes it and rolls it out through the Control Plane, and what the two execution strategies need from that definition. The Go packages that are called SDK are listed in [`../sdk-strategy.md`](../sdk-strategy.md).
 
@@ -21,7 +23,7 @@ Decisions are not restated here. They are in the ADRs under `docs/adr/` (new num
 2. Every dependency of an agent is a versioned resource of the account and is pinned by the **id of a version**, not by a name and a number. All ids are UUIDs. VERIFIED: `AgentSpec` (`platform.proto:238-276`), tables in `db/control/migrations/20261117100001_control_plane_resources.sql`.
 3. A published version is immutable and compiles to one content-addressed release. The release is the same artifact in every environment. What differs per environment (the address and the credential reference of an MCP server) is pinned by the rollout generation, not by the release. VERIFIED: `releases.Compile` and the `ServerRef` comment (`runtime/controlplane/releases/compile.go:136-146, 165-193`), `agent_rollout_connections` (`db/control/migrations/20261118380000_deployment_connections.sql`).
 4. No request and no release carries a credential value. A model and an MCP binding carry a reference (`secret://models/<id>`, `secret://mcp-bindings/<id>`); the value is written at the credential intake. VERIFIED: `runtime/controlplane/models/spec.go:57-65`, `runtime/controlplane/internal/mcpservers/spec.go:45`, `ErrSecretInRelease` in `compile.go:29-31`.
-5. The same operation is reachable through the API, the CLI and the MCP tools with the same authorization. Two tests keep the maps complete: `platformCommandForMethod` (`runtime/app/cli/platformcmds.go`, line numbers not re-read) and `AuthoringToolForMethod` (`runtime/internal/mcpapi/models.go`, 68 tools). The exceptions are listed in section 9. TARGET (2026-11-26, section 5.5): for the CLI an apply kind counts as the way for Create and Update.
+5. The same operation is reachable through the API, the CLI and the MCP tools with the same authorization. Two tests keep the maps complete: `platformCommandForMethod` (`runtime/app/cli/platformcmds.go`, line numbers not re-read) and `AuthoringToolForMethod` (`mcpserver/mcpapi/models.go`, 68 tools). The exceptions are listed in section 9. TARGET (2026-11-26, section 5.5): for the CLI an apply kind counts as the way for Create and Update.
 6. The execution strategy is one scalar value per agent version: `goal_task` or `react` (ADR 0020). The two strategies are separate and are kept comparable on the same tasks. `react` uses Skills and MCP tools only. `goal_task` uses the Goal Manager, the Task Planner and the Behavior Tree with semantic capabilities.
 
 ## 2. Resource model
@@ -121,7 +123,7 @@ Agents.UpdateAgent / DuplicateAgent / DeleteAgent
 **Command id and receipt.** `command_id` is optional and must be a UUID. It is for command producers that retry. The receipt is stored in `agent_create_command_receipts` under the key `(account_id, subject_user_id, command_id)` in the same transaction as the agent. A repeat with the same id and the same payload digest returns the original receipt after the caller's read permission is checked again; if the agent was deleted meanwhile, the receipt is returned without agent and draft. A repeat with a changed payload is a conflict. There is no RPC that looks a receipt up: repeating the call is the lookup.
 
 - VERIFIED: the engine's `agent.create_draft` capability sends a command id (`runtime/dataplane/capabilities/agentauthoring/provider.go:107`).
-- VERIFIED (2026-11-26): the MCP tool `create_agent` takes an optional `command_id` and forwards it as given; it never makes one up, so only a caller that sends the same one again gets an idempotent retry (`runtime/internal/mcpapi/agents.go`; MA-PARITY-01).
+- VERIFIED (2026-11-26): the MCP tool `create_agent` takes an optional `command_id` and forwards it as given; it never makes one up, so only a caller that sends the same one again gets an idempotent retry (`mcpserver/mcpapi/agents.go`; MA-PARITY-01).
 - The CLI sends none and will not: `robotelos apply` is idempotent by name (it reads the agent, then creates or updates).
 
 **Errors.** VERIFIED: a stale lock is `ABORTED` with `ErrorInfo {reason: VERSION_CONFLICT, domain: robotelos.controlplane.v1}` (`runtime/controlplane/platformapi/platformapi.go:287-296`). OPEN: a complete list of stable error reasons (invalid reference, missing permission, payload conflict) is not written down anywhere; this document does not claim one.
@@ -469,8 +471,8 @@ VERIFIED. This table is today; section 5.5 changes the CLI column as TARGET and 
 |---|---|---|---|---|
 | Create an agent | `Agents.CreateAgent` | `apply` kind `Agent` | `create_agent` | Command id: API yes; MCP tool yes, when the caller gives one; CLI no (section 4) |
 | Select the strategy | `AgentSpec.strategy` | `spec.strategy` | input `strategy` of `create_agent` and `update_agent_draft` | The web UI has no strategy control |
-| Guardrails | `guardrails_input`, `guardrails_output` | no manifest key | inputs `guardrails_input`, `guardrails_output` (`runtime/internal/mcpapi/agents.go:67-68`) | The manifest lacks the key |
-| Rollouts, promotions, environments | yes | yes | no tool (`runtime/internal/mcpapi` has none for `AgentRollouts`, `Promotions`, `Deployments`), except `revoke_agent_rollout` (issue #62) | The parity map of the MCP adapter covers the authoring services only |
+| Guardrails | `guardrails_input`, `guardrails_output` | no manifest key | inputs `guardrails_input`, `guardrails_output` (`mcpserver/mcpapi/agents.go:67-68`) | The manifest lacks the key |
+| Rollouts, promotions, environments | yes | yes | no tool (`mcpserver/mcpapi` has none for `AgentRollouts`, `Promotions`, `Deployments`), except `revoke_agent_rollout` (issue #62) | The parity map of the MCP adapter covers the authoring services only |
 | Credentials | never in the Control API | `set-credential` writes to the intake over HTTP | `set_model_credential` and `set_mcp_binding_credential` return a one-time link | By design |
 
 ## 10. Not yet available

@@ -28,8 +28,8 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/internal/platform/oidcverify"
+	"github.com/robotelos/robotelos/mcpserver/mcpapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
-	"github.com/robotelos/robotelos/runtime/internal/mcpapi"
 )
 
 // parityPersona sets every field of PersonaSpec; requireEveryField fails when the proto grows one it lacks.

@@ -160,7 +160,7 @@ Paths assume the recommended answer to Q1 (engine chain). With the data chain, r
 
 | Id | Task | Files and packages | Red first | Acceptance | Verify | Size | Depends |
 |---|---|---|---|---|---|---|---|
-| U5.1 | MCP tools `get_usage` (read only), `set_allowance`, `list_allowances`; entries in `AuthoringToolForMethod` (`runtime/internal/mcpapi/models.go:22`). | `runtime/internal/mcpapi/usage.go` (new), `models.go` | The parity test (`mcpapi_test.go:230`) fails once U4.4 lists `Usage` | Green. | `go test ./runtime/internal/mcpapi/...` | M | U4.4 |
+| U5.1 | MCP tools `get_usage` (read only), `set_allowance`, `list_allowances`; entries in `AuthoringToolForMethod` (`mcpserver/mcpapi/models.go:22`). | `mcpserver/mcpapi/usage.go` (new), `models.go` | The parity test (`mcpapi_test.go:230`) fails once U4.4 lists `Usage` | Green. | `go test ./mcpserver/mcpapi/...` | M | U4.4 |
 | U5.2 | CLI `usage get <account>`, `usage allowance set`, `usage allowance list`, in the table of `runtime/app/cli/platformcmds.go:110`; golden output. | `runtime/app/cli/usagecmds.go` (new), `platformcmds.go` | The parity tests (`modelcmds_test.go:175`, `platformcmds_test.go:67`) fail once U4.4 lists `Usage` | Green with golden files. | `go test ./runtime/app/cli/...`; `go test -tags=integration -count=1 ./runtime/app/cli` | M | U4.4 |
 
 ### M6: the page
