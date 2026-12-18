@@ -439,3 +439,49 @@ func TestAFrameDoesNotWaitForARenewal(t *testing.T) {
 		w.store.setBefore(nil)
 	})
 }
+
+// bridge is the media server with an attach that always works.
+type bridge struct{ *provider }
+
+func (bridge) Attach(context.Context, string, string) error { return nil }
+
+// A session keeps its assistant on this record: it stays while the database renews, and leaves by itself when it does not. Its lifetime
+// ends with the margin, and no frame comes meanwhile.
+func TestASessionKeepsItsAssistantOnACall(t *testing.T) {
+	owned(t, func(w *world) {
+		ctx, scope := w.t.Context(), testScope(testKey)
+		session, err := participation.New(ctx, scope, w.call, "test", 4*time.Second, 1)
+		w.ok("session", err)
+		_, err = session.Consent(scope.Owner, true)
+		w.ok("consent", err)
+		revision, err := session.Consent(scope.Other, true)
+		w.ok("consent", err)
+		a, _, err := session.Reserve(scope.Owner, participation.Request{ID: "one", Scope: scope, Grant: "grant", ConsentRevision: revision})
+		w.ok("reserve", err)
+		kept := make(chan error, 1)
+		go func() {
+			kept <- participation.Keep(ctx, a, participation.KeepConfig{
+				Authority: func(context.Context, participation.Request) error { return nil },
+				Inventory: w.provider, Renew: time.Second, RemoveLimit: time.Minute,
+			})
+		}()
+		w.ok("announcement", a.ConfirmAnnouncement())
+		w.ok("create", a.AllocateResource(ctx, w.provider, func(_ context.Context, id string) error { w.provider.set(id, true); return nil }))
+		_, err = a.AttachMedia(ctx, "bridge", bridge{w.provider})
+		w.ok("attach", err)
+		w.at(20*time.Second + time.Millisecond)
+		w.audio(true)
+		w.store.setBefore(fails(renewPermission))
+		w.at(23*time.Second - 1)
+		w.ok("the lifetime before the end", a.Lifetime().Err())
+		w.at(23*time.Second + time.Millisecond)
+		if a.Lifetime().Err() == nil {
+			w.t.Fatal("the assistant stays without a renewal")
+		}
+		w.audio(false)
+		w.ok("keep", <-kept)
+		if a.State() != participation.Ended || w.provider.has(a.ResourceID()) {
+			w.t.Fatalf("the assistant is %s", a.State())
+		}
+	})
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
+	"github.com/robotelos/robotelos/runtime/internal/devstack"
 )
 
 // outputUsage is the help text of the -o flag shared by the list and status commands.
@@ -41,15 +42,18 @@ func writeJSON(w io.Writer, v any) error {
 }
 
 // writeDevStatusJSON is the JSON form of "robotelos dev status".
-func writeDevStatusJSON(w io.Writer, container, httpAddr, grpcAddr string, postgresPort int) error {
+func writeDevStatusJSON(w io.Writer, container string, o devstack.Options) error {
 	if container == "" {
 		container = "not created"
 	}
 	return writeJSON(w, map[string]any{
 		"container":     container,
-		"http":          httpAddr,
-		"grpc":          grpcAddr,
-		"postgres_port": postgresPort,
+		"http":          o.HTTPAddr,
+		"grpc":          o.GRPCAddr,
+		"postgres_port": o.PostgresPort,
+		"web":           o.WebAddr,
+		"fleet_grpc":    o.FleetGRPCAddr,
+		"control_api":   o.ControlAPIAddr,
 	})
 }
 

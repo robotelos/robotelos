@@ -15,7 +15,7 @@ import (
 func TestTheMCPSecretToolsLinkNoSecretStore(t *testing.T) {
 	const pkg = modulePath + "runtime/internal/mcpapi"
 	forbidden := []string{
-		modulePath + "runtime/internal/fleetsecrets",
+		modulePath + "runtime/dataplane/fleetsecrets",
 		modulePath + "runtime/internal/domain/intakegrant",
 		modulePath + "runtime/internal/persistence",
 		modulePath + "runtime/internal/controlplane",

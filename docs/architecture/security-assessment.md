@@ -171,7 +171,7 @@ Every arrow that crosses a box is a trust boundary. The control plane never conn
 4. The engine's dispatch of external effects and the Operation ledger (ADR 0002, ADR 0026).
 5. Outbound calls to tenant-entered addresses: `runtime/internal/mcpclient`.
 6. Credential intake and secret storage: `runtime/internal/controlplane/secretintake`, `secretstore`,
-   `runtime/internal/fleetsecrets` (ADR 0005, ADR 0016).
+   `runtime/dataplane/fleetsecrets` (ADR 0005, ADR 0016).
 7. Fleet authentication: `runtime/internal/controlplane/fleetsync`, `runtime/internal/controlplane/fleets`, `fleet/identity.go`.
 8. The release workflow and its scripts: `.github/workflows/release.yml`, `scripts/release-*.sh`.
 

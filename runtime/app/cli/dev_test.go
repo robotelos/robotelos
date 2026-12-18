@@ -40,7 +40,12 @@ func TestDevHelpTellsWhichBinariesRunAndThatNothingIsLinked(t *testing.T) {
 	if err := run(t.Context(), []string{"help", "dev"}, &out, &out, func(string) string { return "" }); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"robotelos-data-plane", "robotelos-migrate", "--database-url-file", "ROBOTELOS_DEV_DATABASE_URL", "NOBYPASSRLS"} {
+	for _, want := range []string{
+		"robotelos-data-plane", "robotelos-migrate", "--database-url-file", "ROBOTELOS_DEV_DATABASE_URL", "NOBYPASSRLS",
+		"robotelos-control-plane", "--issuer-url", "--oidc-client-secret-file", "ROBOTELOS_DEV_OIDC_CLIENT_SECRET",
+		"--web", "--fleet-grpc", "--control-api", "--platform-admin",
+		"--control-database-url-file", "ROBOTELOS_DEV_CONTROL_DATABASE_URL", "--control-postgres-port",
+	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the help of dev lacks %q:\n%s", want, out.String())
 		}
@@ -170,6 +175,60 @@ func TestDevStatusTakesTheDatabaseURLFromAFile(t *testing.T) {
 	}
 }
 
+func TestTheClientSecretComesFromTheFileOrTheEnvironment(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(file, []byte("  from-file\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := func(k string) string {
+		if k == "ROBOTELOS_DEV_OIDC_CLIENT_SECRET" {
+			return "from-env"
+		}
+		return ""
+	}
+	if got, err := resolveClientSecret(file, env); err != nil || got != "from-file" {
+		t.Errorf("the file wins and is trimmed: %q %v", got, err)
+	}
+	if got, err := resolveClientSecret("", env); err != nil || got != "from-env" {
+		t.Errorf("without a file the environment: %q %v", got, err)
+	}
+	if got, err := resolveClientSecret("", func(string) string { return "" }); err != nil || got != "" {
+		t.Errorf("neither: %q %v", got, err)
+	}
+	_, err := resolveClientSecret(filepath.Join(t.TempDir(), "missing"), env)
+	if err == nil || !strings.Contains(err.Error(), "--oidc-client-secret-file") || strings.Contains(err.Error(), "from-env") {
+		t.Errorf("an unreadable file is an error that names the flag and no secret: %v", err)
+	}
+}
+
+func TestNoFlagTakesTheClientSecretValue(t *testing.T) {
+	var out, errOut bytes.Buffer
+	err := run(t.Context(), []string{"dev", "doctor", "--oidc-client-secret", "x"}, &out, &errOut, func(string) string { return "" })
+	if err == nil || !strings.Contains(err.Error()+errOut.String(), "oidc-client-secret") {
+		t.Fatalf("a flag with the secret value must not exist: %v %s", err, errOut.String())
+	}
+}
+
+// dev up reads the secret file and refuses an unreadable one before anything starts.
+func TestUpReadsTheClientSecretFile(t *testing.T) {
+	dir := t.TempDir()
+	env := func(k string) string {
+		if k == "ROBOTELOS_CONFIG" {
+			return filepath.Join(dir, "config")
+		}
+		return ""
+	}
+	missing := filepath.Join(dir, "no-such-secret")
+	var out, errOut bytes.Buffer
+	err := run(t.Context(), []string{"dev", "up", "--oidc-client-secret-file", missing, "--issuer-url", "http://127.0.0.1:1/realms/x"}, &out, &errOut, env)
+	if err == nil || !strings.Contains(err.Error(), "--oidc-client-secret-file") {
+		t.Fatalf("up must read the secret file: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "dev")); !os.IsNotExist(statErr) {
+		t.Fatalf("a refused up must not create the state directory: %v", statErr)
+	}
+}
+
 func TestTheDatabaseURLComesFromTheFileOrTheEnvironment(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "url")
 	if err := os.WriteFile(file, []byte("postgres://owner:fromfile@h/db\n"), 0o600); err != nil {
@@ -233,5 +292,50 @@ func TestAStrayArgumentOfDevIsNotRepeated(t *testing.T) {
 		if strings.Contains(text, "CANARY") {
 			t.Errorf("%s repeats the value: %q", name, text)
 		}
+	}
+}
+
+// A control plane file flag without --issuer-url is refused unread, and nothing starts.
+func TestControlPlaneFilesWithoutAnIssuerAreRefusedUnread(t *testing.T) {
+	for _, sub := range []string{"up", "doctor"} {
+		for _, flag := range []string{"--oidc-client-secret-file", "--control-database-url-file"} {
+			dir := t.TempDir()
+			env := func(k string) string {
+				if k == "ROBOTELOS_CONFIG" {
+					return filepath.Join(dir, "config")
+				}
+				return ""
+			}
+			var out, errOut bytes.Buffer
+			err := run(t.Context(), []string{"dev", sub, flag, filepath.Join(dir, "missing")}, &out, &errOut, env)
+			if err == nil || !strings.Contains(err.Error()+errOut.String(), "--issuer-url") || strings.Contains(err.Error(), "read ") {
+				t.Errorf("dev %s %s: must be refused naming --issuer-url without reading the file: %v %s", sub, flag, err, errOut.String())
+			}
+			if _, statErr := os.Stat(filepath.Join(dir, "dev")); !os.IsNotExist(statErr) {
+				t.Errorf("dev %s %s: nothing may be created: %v", sub, flag, statErr)
+			}
+		}
+	}
+}
+
+func TestTheControlDatabaseURLComesFromTheFileOrTheEnvironment(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "url")
+	if err := os.WriteFile(file, []byte("postgres://owner:fromfile@h:5434/c\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := func(k string) string {
+		if k == "ROBOTELOS_DEV_CONTROL_DATABASE_URL" {
+			return "postgres://owner:fromenv@h:5434/c"
+		}
+		return ""
+	}
+	if got, err := resolveControlDatabaseURL(file, env); err != nil || got != "postgres://owner:fromfile@h:5434/c" {
+		t.Errorf("the file wins: %q %v", got, err)
+	}
+	if got, err := resolveControlDatabaseURL("", env); err != nil || got != "postgres://owner:fromenv@h:5434/c" {
+		t.Errorf("else the environment: %q %v", got, err)
+	}
+	if _, err := resolveControlDatabaseURL(filepath.Join(t.TempDir(), "missing"), env); err == nil || !strings.Contains(err.Error(), "--control-database-url-file") {
+		t.Errorf("an unreadable file names the flag: %v", err)
 	}
 }

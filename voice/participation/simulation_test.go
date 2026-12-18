@@ -16,7 +16,7 @@ import (
 
 // simulation is one call in which everything goes wrong at random times: a media server whose requests take effect late
 // or lose their answer, a record that fails, hangs or loses its answer, people who change their mind, and a controller
-// that stops, removes and asks again. It judges from outside: by the resources of the media server and the frames on its
+// that stops, removes and asks again, or keeps the assistant with an authority that says no, fails, hangs or is late. It judges from outside: by the resources of the media server and the frames on its
 // transports. Nothing of the package is asked whether it was right.
 type simulation struct {
 	t      *testing.T
@@ -25,10 +25,12 @@ type simulation struct {
 
 	mu         sync.Mutex
 	random     *rand.Rand
-	calm       bool            // no new faults
-	present    map[string]bool // the resources of the media server
-	started    []string        // activations, in the order of their requests
-	closed     map[string]bool // activations that were stopped, or lost a consent, at a moment that has passed
+	calm       bool                 // no new faults
+	present    map[string]bool      // the resources of the media server
+	started    []string             // activations, in the order of their requests
+	closed     map[string]time.Time // when an activation was stopped, lost a consent or lost its audio
+	ends       map[string]time.Time // the last end of each permission that the session was told
+	silent     time.Time            // since when the owner has no lease, or zero
 	violations []string
 	seen       map[string]int // what happened, to show that the simulation reaches it
 }
@@ -155,17 +157,114 @@ func (l *line) Play([]int16) error {
 	l.s.mu.Lock()
 	defer l.s.mu.Unlock()
 	l.s.seen["frame"]++
-	if l.s.closed[l.id] {
+	if _, closed := l.s.closed[l.id]; closed {
 		l.s.violation("a frame passed after the end of %s", l.id)
 	}
+	now := time.Now()
+	if !now.Before(l.s.ends[l.id]) {
+		l.s.violation("a frame passed without a permission of %s", l.id)
+	}
+	if !l.s.silent.IsZero() && l.s.silent.Before(now) { // another goroutine can have begun it at this very moment
+		l.s.violation("a frame passed without the lease of the owner of %s", l.id)
+	}
 	return nil
+}
+
+// noLeaseSince notes since when the owner has no lease. Zero means that it has one.
+func (s *simulation) noLeaseSince(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.silent = at
+}
+
+// watchedRecord notes the ends of the permissions, and that nobody renews one that has ended.
+type watchedRecord struct {
+	*spyRecord
+	s *simulation
+}
+
+func (r watchedRecord) Reserve(ctx context.Context, e Entry) (Stored, error) {
+	stored, err := r.spyRecord.Reserve(ctx, e)
+	if err == nil && stored.Fresh {
+		r.s.mu.Lock()
+		defer r.s.mu.Unlock()
+		r.s.ends[e.ID] = stored.PermissionUntil
+	}
+	return stored, err
+}
+
+func (r watchedRecord) RenewPermission(ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+	r.s.mu.Lock()
+	now := time.Now()
+	// At the very moment of the end a renewal can have been faster.
+	if closed, is := r.s.closed[id]; is && closed.Before(now) || r.s.ends[id].Before(now) {
+		r.s.violation("a renewal after the end of %s", id)
+	}
+	r.s.mu.Unlock()
+	end, err := r.spyRecord.RenewPermission(ctx, id, permission)
+	if err == nil {
+		r.s.mu.Lock()
+		defer r.s.mu.Unlock()
+		r.s.seen["renewed"]++
+		if end.After(r.s.ends[id]) {
+			r.s.ends[id] = end
+		}
+	}
+	return end, err
+}
+
+// authority answers a renewal.
+func (s *simulation) authority(ctx context.Context, _ Request) error {
+	switch {
+	case s.chance(10):
+		s.saw("the authority says no")
+		return ErrDenied
+	case s.chance(11):
+		s.saw("the authority fails")
+		return errSimulated
+	case s.chance(12):
+		s.saw("the authority hangs")
+		<-ctx.Done()
+		return ctx.Err()
+	case s.chance(13):
+		s.saw("the authority is late")
+		time.Sleep(s.pause(20 * time.Second))
+	default:
+		time.Sleep(s.pause(200 * time.Millisecond))
+	}
+	return nil
+}
+
+// keep keeps a until it is gone. When the context of the first Keep ends without a proof, another one goes on.
+func (s *simulation) keep(a *Activation) <-chan struct{} {
+	config := KeepConfig{Authority: s.authority, Inventory: s, Renew: 3 * time.Second, RemoveLimit: time.Second + s.pause(20*time.Second)}
+	ctx, stop := context.WithCancel(s.t.Context())
+	if s.chance(20) {
+		time.AfterFunc(s.pause(20*time.Second), func() { stop(); s.saw("the context of keep ended") })
+	}
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		defer stop()
+		for err := Keep(ctx, a, config); err != nil; err = Keep(s.t.Context(), a, config) {
+			s.saw("keep gave up")
+			if !errors.Is(err, ErrCleanupUnconfirmed) {
+				s.t.Errorf("keep: %v", err)
+				return
+			}
+		}
+		s.saw("kept until it was gone")
+	}()
+	return gone
 }
 
 // close notes that no frame may pass any more. The caller has just ended the activation.
 func (s *simulation) close(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.closed[id] = true
+	if _, closed := s.closed[id]; !closed {
+		s.closed[id] = time.Now()
+	}
 }
 
 // visit asks for one assistant, uses it and takes it out. It gives up like a controller does, and comes back.
@@ -205,6 +304,19 @@ func (s *simulation) visit(session *Session, scope Scope, id string) {
 	if s.chance(5) {
 		time.AfterFunc(s.pause(3*time.Second), func() { a.Stop(); s.close(id); s.saw("stop") })
 	}
+	if s.chance(10) {
+		time.AfterFunc(s.pause(5*time.Second), func() {
+			session.mu.Lock()
+			defer session.mu.Unlock()
+			a.timer.Stop() // as late as the next renewal, or for ever
+			s.saw("a late timer")
+		})
+	}
+	var gone <-chan struct{}
+	stay := 3 * time.Second
+	if s.chance(50) {
+		gone, stay = s.keep(a), 30*time.Second
+	}
 	bounded := func(use func(ctx context.Context)) {
 		ctx, cancel := context.WithTimeout(s.t.Context(), time.Second+s.pause(20*time.Second))
 		defer cancel()
@@ -220,8 +332,16 @@ func (s *simulation) visit(session *Session, scope Scope, id string) {
 		if a.AllocateResource(s.t.Context(), s, s.create) == nil {
 			if _, err := a.AttachMedia(s.t.Context(), "bridge", s); err == nil {
 				s.saw("assistant in the call")
-				time.Sleep(s.pause(3 * time.Second))
+				time.Sleep(s.pause(stay))
 			}
+		}
+	}
+	if gone != nil {
+		a.Stop()
+		s.close(id)
+		<-gone
+		if a.State() != Ended {
+			s.t.Errorf("keep returned for %s, which is %s", id, a.State())
 		}
 	}
 	for a.State() != Ended {
@@ -244,18 +364,20 @@ func (s *simulation) forget(id string) {
 	}
 }
 
-// disturb takes back a consent, or the lease of the owner, at random times.
-func (s *simulation) disturb(session *Session, scope Scope, stop <-chan struct{}) {
+// disturb takes back a consent, or the lease of the owner, at random times that are at most so far apart.
+func (s *simulation) disturb(session *Session, scope Scope, most time.Duration, stop <-chan struct{}) {
 	for {
 		select {
 		case <-stop:
 			s.record.silent.Store(false)
 			return
-		case <-time.After(200*time.Millisecond + s.pause(8*time.Second)):
+		case <-time.After(200*time.Millisecond + s.pause(most)):
 		}
 		if s.chance(30) {
 			s.record.silent.Store(true)
+			s.noLeaseSince(time.Now())
 			time.Sleep(s.pause(100 * time.Millisecond))
+			s.noLeaseSince(time.Time{})
 			s.record.silent.Store(false)
 			continue
 		}
@@ -281,17 +403,18 @@ func simulate(t *testing.T, seed uint64, late time.Duration) *simulation {
 	t.Helper()
 	s := &simulation{
 		t: t, late: late, random: rand.New(rand.NewPCG(seed, 1)), record: &spyRecord{Memory: newMemory(t), journal: &journal{}},
-		present: map[string]bool{}, closed: map[string]bool{}, seen: map[string]int{},
+		present: map[string]bool{}, closed: map[string]time.Time{}, ends: map[string]time.Time{}, seen: map[string]int{},
 	}
 	s.record.before, s.record.after = s.fault, s.fault
 	scope := binding()
-	session, err := New(t.Context(), scope, s.record, "lab", 20*time.Second, 1000)
+	session, err := New(t.Context(), scope, watchedRecord{s.record, s}, "lab", 10*time.Second, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop := make(chan struct{})
 	var people, controllers sync.WaitGroup
-	people.Go(func() { s.disturb(session, scope, stop) })
+	// In every second call the people leave the assistant the time for some renewals.
+	people.Go(func() { s.disturb(session, scope, []time.Duration{8 * time.Second, 40 * time.Second}[seed%2], stop) })
 	for c := range 3 {
 		controllers.Go(func() {
 			for n := range 12 {
@@ -345,6 +468,8 @@ func TestNoSecondAssistantWhateverFails(t *testing.T) {
 		"assistant in the call", "removed", "frame", "stop", "the record fails", "the record hangs", "create refused",
 		"create late", "create lost", "create without an answer", "attach late", "attach lost", "attach without an answer",
 		"remove late", "remove lost", "remove without an answer", "a request that nobody can repeat",
+		"renewed", "kept until it was gone", "keep gave up", "the context of keep ended", "a late timer",
+		"the authority says no", "the authority fails", "the authority hangs", "the authority is late",
 	} {
 		if seen[what] == 0 {
 			t.Errorf("no call reached: %s", what)

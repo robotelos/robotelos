@@ -6,12 +6,15 @@ package devstack
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -23,39 +26,101 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
 )
 
-const ownerPassword = "ownersecret"
+const (
+	ownerPassword = "ownersecret"
+	// controlOwnerPassword is the owner password of the control plane's own (external) PostgreSQL in the tests.
+	controlOwnerPassword = "controlownersecret"
+	// testClientSecret is a recognisable fake client secret; a test searches for it where it must not be.
+	testClientSecret = "client-secret-for-tests"
+	testIssuer       = "http://127.0.0.1:1/realms/test" // never contacted: the probe is replaced
+	// testControlDatabaseURL is another server than the data database (port 5998, not 5999).
+	testControlDatabaseURL = "postgres://postgres:" + controlOwnerPassword + "@127.0.0.1:5998/robotelos_control?sslmode=disable"
+)
 
+// testOptions describe a stack on high loopback ports that no test binds: the fakes listen on nothing. The container and volume
+// names are random, so that no test, not even one whose Docker seam fails, can touch the real robotelos-dev-* containers.
 func testOptions(t *testing.T, dir string) Options {
 	t.Helper()
+	suffix := randomSuffix(t)
 	return Options{
-		ConfigPath:   filepath.Join(dir, "cfg", "config"),
-		StateDir:     filepath.Join(dir, "cfg", "dev"),
-		ExeDir:       dir,
-		LookPath:     func(string) (string, error) { return "", exec.ErrNotFound },
-		Own:          version.Info{Version: "1.2.3"},
-		Grace:        3 * time.Second,
-		DatabaseURL:  "postgres://postgres:" + ownerPassword + "@127.0.0.1:5999/robotelos?sslmode=disable",
-		HTTPAddr:     "127.0.0.1:18787",
-		GRPCAddr:     "off",
-		waitDatabase: func(context.Context, string) error { return nil },
+		ContainerName:        "r297-test-data-" + suffix,
+		VolumeName:           "r297-test-data-vol-" + suffix,
+		ControlContainerName: "r297-test-control-" + suffix,
+		ControlVolumeName:    "r297-test-control-vol-" + suffix,
+		ControlDatabaseURL:   testControlDatabaseURL,
+		ConfigPath:           filepath.Join(dir, "cfg", "config"),
+		StateDir:             filepath.Join(dir, "cfg", "dev"),
+		ExeDir:               dir,
+		LookPath:             func(string) (string, error) { return "", exec.ErrNotFound },
+		Own:                  version.Info{Version: "1.2.3"},
+		Grace:                3 * time.Second,
+		DatabaseURL:          "postgres://postgres:" + ownerPassword + "@127.0.0.1:5999/robotelos?sslmode=disable",
+		HTTPAddr:             "127.0.0.1:18787",
+		GRPCAddr:             "off",
+		IssuerURL:            testIssuer,
+		OIDCClientSecret:     testClientSecret,
+		WebAddr:              "127.0.0.1:18790",
+		FleetGRPCAddr:        "127.0.0.1:18443",
+		ControlAPIAddr:       "127.0.0.1:18444",
+		waitDatabase:         func(context.Context, string) error { return nil },
+		probeIssuer:          func(context.Context, string) error { return nil },
 	}
+}
+
+// randomSuffix is a short random hex string for names of the test's own.
+func randomSuffix(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+// syncBuffer is a buffer that the logger of Up and the test may use at once.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
 
 type upRun struct {
 	cancel context.CancelFunc
 	result chan error
-	out    *bytes.Buffer
+	out    *syncBuffer // what Up writes to stdout
+	log    *syncBuffer // what Up logs
 }
 
 func startUp(t *testing.T, o Options) *upRun {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	r := &upRun{cancel: cancel, result: make(chan error, 1), out: &bytes.Buffer{}}
+	r := &upRun{cancel: cancel, result: make(chan error, 1), out: &syncBuffer{}, log: &syncBuffer{}}
+	logger := slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, r.log), nil))
 	go func() {
-		r.result <- Up(ctx, o, slog.New(slog.NewTextHandler(os.Stderr, nil)), r.out)
+		r.result <- Up(ctx, o, logger, r.out)
 	}()
 	t.Cleanup(cancel)
 	return r
+}
+
+// waitStack waits until both supervised children run and returns their process ids; a failed test does not leave them behind.
+func waitStack(t *testing.T, record string) (dataPlane, controlPlane int) {
+	t.Helper()
+	dataPlane = waitForLine(t, record, dataPlaneBinary)
+	controlPlane = waitForLine(t, record, controlPlaneBinary)
+	killStrays(t, dataPlane, controlPlane)
+	return dataPlane, controlPlane
 }
 
 func (r *upRun) wait(t *testing.T) error {
@@ -81,25 +146,10 @@ func recorded(t *testing.T, record string) []string {
 	return strings.Split(strings.TrimSpace(string(raw)), "\n")
 }
 
-// waitForLine waits until the record holds a line that starts with prefix and returns the process id at its end.
-func waitForLine(t *testing.T, record string) int {
+// waitForLine waits until the record holds a line of the binary name and returns the process id at its end.
+func waitForLine(t *testing.T, record, name string) int {
 	t.Helper()
-	const prefix = "robotelos-data-plane"
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, l := range recorded(t, record) {
-			if strings.HasPrefix(l, prefix) {
-				pid, err := strconv.Atoi(l[strings.LastIndex(l, " ")+1:])
-				if err != nil {
-					t.Fatal(err)
-				}
-				return pid
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("no line %q in %v", prefix, recorded(t, record))
-	return 0
+	return waitForPrefix(t, record, name+" ")
 }
 
 func waitGone(t *testing.T, pid int) {
@@ -119,20 +169,35 @@ func TestUpMigratesCreatesRolesThenStartsTheDataPlaneAndStopsItOnCancel(t *testi
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
 	r := startUp(t, o)
-	pid := waitForLine(t, record)
-	killStrays(t, pid)
+	pid, cpPid := waitStack(t, record)
 
 	lines := recorded(t, record)
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "robotelos-migrate up ") || !strings.HasPrefix(lines[1], "robotelos-migrate roles ") {
-		t.Fatalf("start order must be migrate up, roles, data plane: %v", lines)
+	if len(lines) != 6 || !strings.HasPrefix(lines[0], "robotelos-migrate up ") || !strings.HasPrefix(lines[1], "robotelos-migrate roles ") ||
+		!strings.HasPrefix(lines[2], "robotelos-migrate up control ") || !strings.HasPrefix(lines[3], "robotelos-migrate roles ") ||
+		!strings.HasPrefix(lines[4], "robotelos-data-plane ") || !strings.HasPrefix(lines[5], "robotelos-control-plane ") {
+		t.Fatalf("start order must be migrate up and roles on each server, data plane, control plane: %v", lines)
 	}
-	for _, want := range []string{"--role robotelos_dev_app=robotelos_app", "--role robotelos_dev_worker=robotelos_worker", "--role robotelos_dev_engine=robotelos_engine", "--password-dir"} {
-		if !strings.Contains(lines[1], want) {
-			t.Errorf("roles command lacks %q: %s", want, lines[1])
+	roles := lines[1] + " " + lines[3]
+	for _, want := range []string{
+		"--role robotelos_dev_app=robotelos_app", "--role robotelos_dev_worker=robotelos_worker", "--role robotelos_dev_engine=robotelos_engine",
+		"--role robotelos_dev_web=robotelos_app", "--role robotelos_dev_control=robotelos_control", "--role robotelos_dev_fleet=robotelos_fleet",
+		"--password-dir",
+	} {
+		if !strings.Contains(roles, want) {
+			t.Errorf("roles commands lack %q: %s", want, roles)
 		}
 	}
+	if n := strings.Count(roles, "--role "); n != 6 {
+		t.Errorf("the two roles calls create the six logins, got %d: %s", n, roles)
+	}
+	if f := strings.Fields(lines[5]); len(f) != 2 {
+		t.Errorf("the control plane takes no arguments: %q", lines[5])
+	}
 	// The outputs other programs read stay as they were: token, token file of the gateway, users of the console, the context.
-	for _, f := range []string{"token", "gateway-tokens.json", "users.json", "state.json", "config/data-plane.env", "logs/data-plane.log", "run/dev.json"} {
+	for _, f := range []string{
+		"token", "gateway-tokens.json", "users.json", "state.json", "config/data-plane.env", "logs/data-plane.log", "run/dev.json",
+		"config/control-plane.env", "logs/control-plane.log", "credentials/credential-key", "secret-store",
+	} {
 		if _, err := os.Stat(filepath.Join(o.StateDir, filepath.FromSlash(f))); err != nil {
 			t.Errorf("state directory lacks %s: %v", f, err)
 		}
@@ -147,6 +212,7 @@ func TestUpMigratesCreatesRolesThenStartsTheDataPlaneAndStopsItOnCancel(t *testi
 		t.Fatalf("a stop by the user is a clean stop: %v", err)
 	}
 	waitGone(t, pid)
+	waitGone(t, cpPid)
 	if _, err := os.Stat(o.pidFile()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the pid file must be removed after a clean stop: %v", err)
 	}
@@ -156,10 +222,11 @@ func TestTheDataPlaneGetsOnlyTheLoginURLsNeverTheOwnerURL(t *testing.T) {
 	dir := t.TempDir()
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
+	o = withoutControlPlane(o) // one migration, so its recorded environment is the data server's
 	t.Setenv("ROBOTELOS_DATABASE_URL", "postgres://postgres:"+ownerPassword+"@elsewhere/robotelos")
 	t.Setenv("ROBOTELOS_GATEWAY_DATABASE_URL", "postgres://postgres:"+ownerPassword+"@elsewhere/robotelos")
 	r := startUp(t, o)
-	killStrays(t, waitForLine(t, record))
+	killStrays(t, waitForLine(t, record, dataPlaneBinary))
 
 	env, err := os.ReadFile(record + ".robotelos-data-plane.env")
 	if err != nil {
@@ -248,7 +315,7 @@ func TestDownWorksFromAnotherTerminalAndTwiceIsStillSuccess(t *testing.T) {
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
 	r := startUp(t, o)
-	pid := waitForLine(t, record)
+	pid, _ := waitStack(t, record)
 	killStrays(t, pid)
 
 	var out bytes.Buffer
@@ -274,7 +341,7 @@ func TestAKilledChildThatIgnoresTheStopSignalIsKilledAfterTheGracePeriod(t *test
 	o := testOptions(t, dir)
 	o.Grace = 500 * time.Millisecond
 	r := startUp(t, o)
-	pid := waitForLine(t, record)
+	pid, _ := waitStack(t, record)
 	killStrays(t, pid)
 	start := time.Now()
 	r.cancel()
@@ -292,13 +359,15 @@ func TestTheNextUpCleansOrphansOfACrashedCLI(t *testing.T) {
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
 	orphan, orphanExited := startFake(t, filepath.Join(dir, exeName("robotelos-data-plane")))
-	waitForLine(t, record)
-	// The CLI that started it is gone: its pid is the one of a process that has ended.
+	cpOrphan, cpOrphanExited := startFake(t, filepath.Join(dir, exeName("robotelos-control-plane")))
+	waitStack(t, record)
+	// The CLI that started them is gone: its pid is the one of a process that has ended.
 	gone := exec.CommandContext(t.Context(), filepath.Join(dir, exeName("robotelos-migrate")))
 	if err := gone.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if err := writePidFile(o.pidFile(), pidState{Supervisor: gone.Process.Pid, Children: []childPid{{Name: "robotelos-data-plane", PID: orphan}}}); err != nil {
+	children := []childPid{{Name: "data-plane", PID: orphan}, {Name: "control-plane", PID: cpOrphan}}
+	if err := writePidFile(o.pidFile(), pidState{Supervisor: gone.Process.Pid, Children: children}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(record); err != nil {
@@ -306,15 +375,16 @@ func TestTheNextUpCleansOrphansOfACrashedCLI(t *testing.T) {
 	}
 
 	r := startUp(t, o)
-	pid := waitForLine(t, record)
-	killStrays(t, pid)
-	select {
-	case <-orphanExited:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the orphan of the crashed CLI is still running")
+	pid, cpPid := waitStack(t, record)
+	for name, exited := range map[string]<-chan struct{}{"data plane": orphanExited, "control plane": cpOrphanExited} {
+		select {
+		case <-exited:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("the orphaned %s of the crashed CLI is still running", name)
+		}
 	}
-	if pid == orphan {
-		t.Fatal("the new data plane must be a new process")
+	if pid == orphan || cpPid == cpOrphan {
+		t.Fatal("the new children must be new processes")
 	}
 	r.cancel()
 	if err := r.wait(t); err != nil {
@@ -327,10 +397,18 @@ func TestASecondUpWhileTheFirstRunsIsRefused(t *testing.T) {
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
 	first := startUp(t, o)
-	killStrays(t, waitForLine(t, record))
+	waitStack(t, record)
+	files := []string{filepath.Join(o.StateDir, "config", "control-plane.env"), filepath.Join(o.StateDir, "credentials", "credential-key")}
+	before := snapshot(t, files...)
 	err := Up(t.Context(), o, slog.New(slog.NewTextHandler(os.Stderr, nil)), &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "already running") {
 		t.Fatalf("a second up must say the stack runs: %v", err)
+	}
+	if after := snapshot(t, files...); !reflect.DeepEqual(before, after) {
+		t.Fatalf("the refused up changed the files of the running one:\nbefore %v\nafter  %v", before, after)
+	}
+	if lines := recorded(t, record); len(lines) != 6 {
+		t.Fatalf("the refused up started something: %v", lines)
 	}
 	first.cancel()
 	if err := first.wait(t); err != nil {
@@ -401,7 +479,7 @@ func TestAReusedPidIsNotTreatedAsOurProcess(t *testing.T) {
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
 	stranger, strangerExited := startFake(t, filepath.Join(dir, exeName("robotelos-data-plane")))
-	waitForLine(t, record)
+	waitForLine(t, record, dataPlaneBinary)
 	if err := os.Remove(record); err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +489,7 @@ func TestAReusedPidIsNotTreatedAsOurProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := startUp(t, o)
-	killStrays(t, waitForLine(t, record))
+	waitStack(t, record)
 	select {
 	case <-strangerExited:
 		t.Fatal("a process that only has the pid of a recorded child was killed")
@@ -442,7 +520,7 @@ func TestTheSupervisorStopsItsChildrenGracefullyWhenTheStopMarkerAppears(t *test
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
 	r := startUp(t, o)
-	pid := waitForLine(t, record)
+	pid, _ := waitStack(t, record)
 	killStrays(t, pid)
 	st, _, err := readPidFile(o.pidFile())
 	if err != nil {
@@ -455,7 +533,7 @@ func TestTheSupervisorStopsItsChildrenGracefullyWhenTheStopMarkerAppears(t *test
 		t.Fatalf("a stop by the marker is a clean stop: %v", err)
 	}
 	waitGone(t, pid)
-	if _, err := os.Stat(record + ".graceful"); err != nil {
+	if _, err := os.Stat(record + ".robotelos-data-plane.graceful"); err != nil {
 		t.Fatalf("the child must have seen the stop signal and left by itself, not been killed: %v", err)
 	}
 }
@@ -465,7 +543,7 @@ func TestDownAndStatusNeedNoDockerWithAnExternalDatabase(t *testing.T) {
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
 	r := startUp(t, o)
-	killStrays(t, waitForLine(t, record))
+	waitStack(t, record)
 	t.Setenv("PATH", "") // no docker CLI
 	o.DatabaseURL = ""   // the next terminal does not repeat the flag
 	var out bytes.Buffer
@@ -640,4 +718,10 @@ func TestAPidFileIsNeverSeenHalfWritten(t *testing.T) {
 	}
 	close(stop)
 	wg.Wait()
+}
+
+// withoutControlPlane clears every control plane setting: the stack of main, the data plane alone.
+func withoutControlPlane(o Options) Options {
+	o.IssuerURL, o.OIDCClientSecret, o.WebAddr, o.FleetGRPCAddr, o.ControlAPIAddr, o.ControlDatabaseURL = "", "", "", "", "", ""
+	return o
 }

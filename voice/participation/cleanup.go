@@ -26,11 +26,13 @@ type ResourceInventory interface {
 // nothing. It touches only ResourceID, never the caller-chosen activation ID.
 //
 // ctx bounds all of it and needs a deadline: while the provider takes no
-// removal, Remove repeats it. ctx is owned by the caller, so a revoked media
-// lease cannot prevent the cleanup. ErrCleanupUnconfirmed means that the
+// removal, Remove repeats it. ctx is owned by the caller, so a revoked
+// permission cannot prevent the cleanup. ErrCleanupUnconfirmed means that the
 // reservation stays and that a later Remove goes on. ErrBusy means that another
 // method is at work. It has been canceled. AllocateResource and AttachMedia then
-// remove the resource themselves; after Reserve the caller calls Remove again.
+// remove the resource themselves; after Reserve the caller calls Remove again. For an
+// activation that [Keep] keeps, the caller does not call Remove: Keep does,
+// and AllocateResource and AttachMedia do when they fail.
 func (a *Activation) Remove(ctx context.Context, inventory ResourceInventory) error {
 	s := a.session
 	s.mu.Lock()
