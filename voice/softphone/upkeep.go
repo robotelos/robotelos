@@ -18,11 +18,36 @@ import (
 // A refresh is a REGISTER of the same registration (same Call-ID, Contact and From tag, the next CSeq, a new branch) with the
 // empty Authorization of the first form, answered through the same exchange as Register. The phone has no security association,
 // so the network takes it as an initial registration and challenges it (TS 24.229 5.4.1.2.1).
+//
+// It also keeps the subscription to the reg event (TS 24.229 5.1.1.3) and acts on what its NOTIFY requests mean; it is the only
+// goroutine that sends REGISTER. A shortened binding brings the refresh forward, never back (5.1.1.5A). A contact deactivated or on
+// probation registers again, at once or after its retry-after, as Recovering with a *NetworkDeregistered, counted like a failed
+// refresh; once registered, it subscribes again. A registration that the network ended otherwise is Failed with a
+// *NetworkDeregistered, and the phone releases the SIP socket after it answered the NOTIFY; a rejected one also ends the call
+// (5.1.1.7).
 func (p *Phone) upkeep(ctx context.Context, l *link) {
+	w := newRegWatch(p.contactUser)
+	l.setWatch(w, nil)
+	sub := p.subscribe(ctx, l, w)
+	defer func() {
+		sub.stop()
+		w.drop() // Unregister and Close send no SUBSCRIBE of Expires 0: the dialog ends here (5.1.1.6.1)
+		l.setWatch(nil, w)
+	}()
+	renew := false
 	for failures := 0; ; {
 		if failures == 0 {
 			if due := p.untilRefresh(); due > 0 {
-				if p.wait(ctx, min(due, upkeepTick)) != nil {
+				woke, err := pause(ctx, p.wait, min(due, upkeepTick), w.wake)
+				switch {
+				case woke:
+					switch p.react(ctx, l, w, sub) {
+					case reactEnd:
+						return
+					case reactRegister:
+						failures, renew = 1, true
+					}
+				case err != nil:
 					return
 				}
 				continue // read the clocks again: the wall clock may have jumped meanwhile
@@ -45,12 +70,20 @@ func (p *Phone) upkeep(ctx context.Context, l *link) {
 		switch state {
 		case Registered:
 			p.cfg.Log.Info("phone: registration refreshed", "granted", granted, "service_routes", len(reg.ServiceRoute))
+			if renew { // a new registration subscribes again
+				renew = false
+				sub.stop()
+				w.forget()
+				sub = p.subscribe(ctx, l, w)
+			}
 		case Recovering:
 			wait := p.backoff(failures, after)
 			p.cfg.Log.Warn("phone: refresh failed, retrying", "error", err, "failures", failures, "wait", wait)
-			if p.wait(ctx, wait) != nil {
+			again, end := p.recoveryWait(ctx, l, w, sub, wait)
+			if end {
 				return
 			}
+			renew = renew || again
 		default:
 			p.cfg.Log.Warn("phone: refresh failed, the registration has failed", "error", err, "failures", failures)
 			return
@@ -58,16 +91,126 @@ func (p *Phone) upkeep(ctx context.Context, l *link) {
 	}
 }
 
+// recoveryWait waits the backoff wait of a failed refresh and acts on the outcomes of the reg event that arrive meanwhile. One that
+// registers again ends the wait; any other (a shortened binding, a wake whose outcome was already taken) keeps the rest of it, so
+// the backoff is never skipped. It reports whether to register anew and whether the upkeep ends.
+func (p *Phone) recoveryWait(ctx context.Context, l *link, w *regWatch, sub *subscription, wait time.Duration) (renew, end bool) {
+	for until := p.mono() + wait; wait > 0; wait = until - p.mono() {
+		woke, err := pause(ctx, p.wait, wait, w.wake)
+		if !woke {
+			return false, err != nil
+		}
+		switch p.react(ctx, l, w, sub) {
+		case reactEnd:
+			return false, true
+		case reactRegister:
+			return true, false
+		}
+	}
+	return false, false
+}
+
 // untilRefresh is how long it is until the registration is due for its refresh: 600 s before it ends when more than 1200 s were
-// granted, else at half the time granted.
+// granted, else at half the time granted, or earlier when the network shortened it.
 func (p *Phone) untilRefresh() time.Duration {
 	p.regMu.Lock()
 	defer p.regMu.Unlock()
-	at := p.granted / 2
-	if p.granted > 2*refreshMargin {
-		at = p.granted - refreshMargin
+	return p.dueLocked()
+}
+
+// refreshAfter is when a binding that lasts life is refreshed: 600 s before it ends when it lasts more than 1200 s, else at half.
+func refreshAfter(life time.Duration) time.Duration {
+	if life > 2*refreshMargin {
+		return life - refreshMargin
 	}
-	return at - p.sinceGrant()
+	return life / 2
+}
+
+// dueLocked is untilRefresh under regMu.
+func (p *Phone) dueLocked() time.Duration {
+	due := refreshAfter(p.granted) - p.sinceGrant()
+	if p.refreshBy > 0 {
+		due = min(due, p.refreshBy-p.mono())
+	}
+	return due
+}
+
+// reaction is what the upkeep does after an outcome of the reg event.
+type reaction int
+
+const (
+	reactNone     reaction = iota // keep on
+	reactRegister                 // register again now
+	reactEnd                      // the upkeep ends
+)
+
+// react acts on the outcome of the reg event that waits.
+func (p *Phone) react(ctx context.Context, l *link, w *regWatch, sub *subscription) reaction {
+	o, sent := w.takeOutcome()
+	cause := &NetworkDeregistered{Event: o.event, RetryAfter: o.retryAfter}
+	switch o.kind {
+	case outcomeNone:
+		return reactNone
+	case outcomeShortened:
+		p.cfg.Log.Info("phone: the network shortened the registration", "expires", o.expires)
+		p.shorten(o.expires)
+		return reactNone
+	case outcomeProbation, outcomeDeactivated:
+		p.cfg.Log.Warn("phone: the network took the registration back; registering again", "event", o.event, "retry_after", o.retryAfter)
+		p.regMu.Lock()
+		if ctx.Err() != nil {
+			p.regMu.Unlock()
+			return reactEnd
+		}
+		r := p.reg
+		r.State, r.Err = Recovering, cause
+		p.setRegistration(r, 0)
+		p.regMu.Unlock()
+		if o.retryAfter > 0 && p.wait(ctx, o.retryAfter) != nil {
+			return reactEnd
+		}
+		return reactRegister
+	}
+	p.cfg.Log.Warn("phone: the network ended the registration", "event", o.event)
+	sub.stop()
+	w.drop()
+	l.setWatch(nil, w)
+	t := time.NewTimer(answerWait)
+	defer t.Stop()
+	select { // the 200 to the NOTIFY goes out before the socket closes
+	case <-sent:
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	p.regMu.Lock()
+	if ctx.Err() != nil || p.registering { // Unregister or Close has taken over
+		p.regMu.Unlock()
+		return reactEnd
+	}
+	p.setRegistration(Registration{State: Failed, Err: cause}, 0)
+	released := p.regLink
+	p.regLink = nil
+	p.note.end()
+	p.regMu.Unlock()
+	if c := l.current(); c != nil && o.kind == outcomeRejected {
+		p.cfg.Log.Info("phone: ending the call of the rejected registration", "call_id", c.id)
+		c.finish(cause)
+	}
+	if released != nil {
+		p.release(released)
+	}
+	return reactEnd
+}
+
+// shorten brings the refresh forward to the time of a binding that the network shortened to expires from now, when that is
+// earlier than planned (TS 24.229 5.1.1.5A).
+func (p *Phone) shorten(expires time.Duration) {
+	at := refreshAfter(expires)
+	p.regMu.Lock()
+	defer p.regMu.Unlock()
+	if at < p.dueLocked() {
+		p.refreshBy = p.mono() + at
+	}
 }
 
 // refreshed takes the outcome of a refresh, unless ctx has ended: then Unregister or Close has taken over, and the outcome does

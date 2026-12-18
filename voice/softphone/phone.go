@@ -7,9 +7,17 @@
 // over UDP (Register, Unregister; TS 24.229 5.1.1.2, RFC 3310), calls over the Service-Route of its registration and keeps the SIP
 // socket of the registration until Unregister or Close. A goroutine of the registration refreshes it before it ends (TS 24.229
 // 5.1.1.4.1) and, after a refresh that failed in a way that may pass, sends it again after a backoff (RFC 5626 4.5) as
-// Recovering; Listener.RegistrationChanged hears of each change. Calls go on during a refresh. The phone learns only at the next
-// refresh that the network ended or shortened the registration: it does not subscribe to the reg event package yet, and it sends
-// no keep-alive. It sets up no IPsec security association (sec-agree), so a P-CSCF that requires one refuses it. Without a
+// Recovering; Listener.RegistrationChanged hears of each change. Calls go on during a refresh.
+//
+// Once registered, the phone subscribes to the reg event package of its default public identity (RFC 3680, TS 24.229 5.1.1.3)
+// and refreshes the subscription before it ends. What the NOTIFY requests say of its own contact counts: a shortened binding
+// brings the refresh forward (5.1.1.5A); a contact deactivated, or on probation after its retry-after, registers again as
+// Recovering; a registration that the network ended otherwise is Failed, and a rejected one also ends the call (5.1.1.7). In each
+// case Registration.Err is a *NetworkDeregistered, and a Failed one has released the SIP socket: Unregister and Close then succeed
+// without sending anything. A SUBSCRIBE that fails never fails the registration: the phone logs it once and then learns of the
+// registration only at its next refresh, as before. Unregister and Close end the subscription locally, without a SUBSCRIBE of
+// Expires 0. The phone sends no keep-alive. It sets up no IPsec security association (sec-agree), so a P-CSCF that requires one
+// refuses it. Without a
 // Subscriber the address it binds and the Service-Route it uses come from a registration made elsewhere, for example by SIPp in
 // the IMS lab. A call goes like this:
 //
@@ -176,6 +184,7 @@ type Phone struct {
 	granted      time.Duration      // the time of the last grant
 	grantWall    time.Time          // the wall clock at the last grant
 	grantMono    time.Duration      // the monotonic clock at the last grant
+	refreshBy    time.Duration      // the monotonic clock by which a shortened binding is refreshed; 0: not shortened since the grant
 	upkeepCancel context.CancelFunc // ends the upkeep of the registration; nil when none was started
 	upkeepDone   chan struct{}      // closed when that upkeep has ended
 
@@ -187,6 +196,7 @@ type Phone struct {
 	mono                  func() time.Duration                             // the monotonic clock: the time since New; tests replace it
 	wait                  func(ctx context.Context, d time.Duration) error // the waits of the upkeep; tests replace it
 	random                func() float64                                   // in [0, 1), for the backoff; tests replace it
+	subWait               func(ctx context.Context, d time.Duration) error // the waits of the reg event subscription; tests replace it
 	// sendRegister starts the client transaction of a REGISTER, which writes it for the first time; tests replace it.
 	sendRegister func(ctx context.Context, l *link, req *sip.Request) (*sip.ClientTx, error)
 }
@@ -207,7 +217,7 @@ func New(cfg Config) (*Phone, error) {
 		inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second, closeLimit: 5 * time.Second, contactUser: "lab",
 		now:  func() time.Time { return time.Now().Round(0) }, // Round(0) drops the monotonic reading: Sub then counts the wall clock
 		mono: func() time.Duration { return time.Since(start) },
-		wait: sleep, random: mrand.Float64, //nolint:gosec // the spread of a backoff, not a secret
+		wait: sleep, subWait: sleep, random: mrand.Float64, //nolint:gosec // the spread of a backoff, not a secret
 		sendRegister: func(ctx context.Context, l *link, req *sip.Request) (*sip.ClientTx, error) {
 			return l.transactions.Request(ctx, req)
 		},

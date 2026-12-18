@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
 
@@ -28,8 +29,92 @@ type link struct {
 	reading      sync.WaitGroup        // the read loop of sipgo
 	holders      int                   // guarded by the mu of the phone
 
-	mu   sync.Mutex
-	call *Call // the call that gets what arrives with its Call-ID; nil between calls
+	mu           sync.Mutex
+	call         *Call               // the call that gets what arrives with its Call-ID; nil between calls
+	watch        *regWatch           // takes the NOTIFY of the reg event; nil while the phone subscribes to none
+	verdicts     map[string]*verdict // the answers to the latest NOTIFY transactions, by Call-ID, CSeq and branch
+	verdictOrder []string            // their keys, oldest first; at most verdictKeep
+}
+
+// verdict is the answer to one NOTIFY transaction. The read loop decides it in the order the NOTIFY requests arrived; the
+// goroutine that sipgo starts for the request may get there first and waits for it.
+type verdict struct {
+	ready, sent chan struct{} // closed once code is set; closed once the answer was sent
+	decided     bool          // the read loop decides it or has decided it; guarded by the mu of the link
+	sentOnce    sync.Once
+	code        int
+	reason      string
+}
+
+// verdictOf returns the verdict of the NOTIFY transaction key, and the watch of the link. decide claims the decision: it reports
+// whether the caller is the one to decide.
+func (l *link) verdictOf(key string, decide bool) (*verdict, *regWatch, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	v := l.verdicts[key]
+	if v == nil {
+		v = &verdict{ready: make(chan struct{}), sent: make(chan struct{})}
+		if l.verdicts == nil {
+			l.verdicts = map[string]*verdict{}
+		}
+		l.verdicts[key] = v
+		l.verdictOrder = append(l.verdictOrder, key)
+		if len(l.verdictOrder) > verdictKeep {
+			delete(l.verdicts, l.verdictOrder[0])
+			l.verdictOrder = l.verdictOrder[1:]
+		}
+	}
+	mine := decide && !v.decided
+	if mine {
+		v.decided = true
+	}
+	return v, l.watch, mine
+}
+
+// setWatch makes w the watch that takes the NOTIFY of the reg event. Setting nil clears only the watch old.
+func (l *link) setWatch(w, old *regWatch) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if w != nil || l.watch == old {
+		l.watch = w
+	}
+}
+
+// current returns the current call, nil between calls.
+func (l *link) current() *Call {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.call
+}
+
+func notifyKey(req *sip.Request) string {
+	key := ""
+	if id := req.CallID(); id != nil {
+		key = string(*id)
+	}
+	if c := req.CSeq(); c != nil {
+		key += " " + strconv.FormatUint(uint64(c.SeqNo), 10)
+	}
+	if via := req.Via(); via != nil {
+		branch, _ := via.Params.Get("branch")
+		key += " " + branch
+	}
+	return key
+}
+
+// heardNotify decides the answer to a NOTIFY, once per transaction, in the order of arrival. A repeat of one that was decided
+// changes nothing; sipgo answers it again.
+func (l *link) heardNotify(req *sip.Request) {
+	v, w, mine := l.verdictOf(notifyKey(req), true)
+	if !mine {
+		return
+	}
+	code, reason := 481, "Call/Transaction Does Not Exist"
+	if w != nil {
+		code, reason = w.take(req, v.sent)
+	}
+	v.code, v.reason = code, reason
+	close(v.ready)
 }
 
 // hold returns the link of the phone and counts one more holder; it binds the SIP address when nobody holds the link.
@@ -126,9 +211,14 @@ func (l *link) route(m sip.Message) *Call {
 	return nil
 }
 
-// heard sees every SIP message in the order it arrived and hands it to the call it belongs to. A message of no current call, such
-// as a 2xx of a call that has ended, is dropped. It must not wait: the transport reads no more meanwhile.
+// heard sees every SIP message in the order it arrived and hands it to the call it belongs to; it decides the answer to a NOTIFY
+// of the reg event. A message of no current call, such as a 2xx of a call that has ended, is dropped. It must not wait: the
+// transport reads no more meanwhile.
 func (l *link) heard(msg sip.Message) {
+	if req, ok := msg.(*sip.Request); ok && req.Method == sip.NOTIFY {
+		l.heardNotify(req)
+		return
+	}
 	if c := l.route(msg); c != nil {
 		c.heard(msg)
 	}
@@ -143,7 +233,17 @@ func (l *link) answer(req *sip.Request, tx *sip.ServerTx) {
 	}
 	c := l.route(req)
 	code, reason := 501, "Not Implemented"
+	var v *verdict
 	switch req.Method {
+	case sip.NOTIFY: // decided by heard, in the order of arrival
+		v, _, _ = l.verdictOf(notifyKey(req), false)
+		defer v.sentOnce.Do(func() { close(v.sent) })
+		code, reason = 500, "Server Internal Error"
+		select {
+		case <-v.ready:
+			code, reason = v.code, v.reason
+		case <-time.After(verdictWait):
+		}
 	case sip.OPTIONS:
 		code, reason = 200, "OK"
 	case sip.INVITE:
