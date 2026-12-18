@@ -4,6 +4,7 @@
 package softphone
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -68,8 +69,9 @@ func openLink(cfg Config) (*link, error) {
 		return nil, fmt.Errorf("softphone: bind the SIP address of the phone: %w", err)
 	}
 	l := &link{log: cfg.Log, conn: conn, local: localAddress(conn)}
-	l.transport = sip.NewTransportLayer(net.DefaultResolver, sipParser, nil, sip.WithTransportLayerLogger(cfg.Log))
-	l.transactions = sip.NewTransactionLayer(l.transport, sip.WithTransactionLayerLogger(cfg.Log),
+	quiet := slog.New(sipgoHandler{cfg.Log.Handler()})
+	l.transport = sip.NewTransportLayer(net.DefaultResolver, sipParser, nil, sip.WithTransportLayerLogger(quiet))
+	l.transactions = sip.NewTransactionLayer(l.transport, sip.WithTransactionLayerLogger(quiet),
 		sip.WithTransactionLayerUnhandledResponseHandler(func(*sip.Response) {})) // heard has seen it
 	l.transactions.OnRequest(l.answer)
 	l.transport.OnMessage(l.heard)
@@ -160,4 +162,44 @@ func (l *link) answer(req *sip.Request, tx *sip.ServerTx) {
 	if err := tx.Respond(res); err != nil {
 		l.log.Debug("phone: answer not sent", "method", string(req.Method), "error", err)
 	}
+}
+
+// sipgoSafe are the attributes of sipgo's log records that hold no SIP text: transaction keys, states and addresses.
+var sipgoSafe = map[string]bool{"tx": true, "key": true, "state": true, "input": true, "network": true, "laddr": true, "raddr": true, "addr": true, "dur": true}
+
+// sipgoHandler is the log of sipgo. sipgo logs a datagram it cannot parse whole, and errors and start lines that quote what it
+// read; a REGISTER exchange carries the nonce, the digest answer and, in a 401 from some cores, CK and IK. Only the message of a
+// record and the attributes in sipgoSafe pass.
+type sipgoHandler struct{ next slog.Handler }
+
+func (h sipgoHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return h.next.Enabled(ctx, level)
+}
+
+func (h sipgoHandler) Handle(ctx context.Context, r slog.Record) error {
+	out := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
+	r.Attrs(func(a slog.Attr) bool {
+		if sipgoSafe[a.Key] {
+			out.AddAttrs(a)
+		}
+		return true
+	})
+	if err := h.next.Handle(ctx, out); err != nil {
+		return fmt.Errorf("softphone: log of sipgo: %w", err)
+	}
+	return nil
+}
+
+func (h sipgoHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	var safe []slog.Attr
+	for _, a := range attrs {
+		if sipgoSafe[a.Key] {
+			safe = append(safe, a)
+		}
+	}
+	return sipgoHandler{h.next.WithAttrs(safe)}
+}
+
+func (h sipgoHandler) WithGroup(name string) slog.Handler {
+	return sipgoHandler{h.next.WithGroup(name)}
 }

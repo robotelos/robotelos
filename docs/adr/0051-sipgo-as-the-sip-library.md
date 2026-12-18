@@ -1,6 +1,6 @@
 # ADR 0051: sipgo as the SIP library, behind one package
 
-- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. The choice of sipgo (decision 1) was made by the owner in conversation. Decisions 2 to 6 are defaults written by the agent. They were accepted with this document and were not reviewed one by one. Amended 2026-12-16 (owner, robotelos/robotelos#621): tests of the Application Server read and write SIP without sipgo. Amended 2026-12-17 (robotelos/robotelos#731): `voice/softphone` is a second importer of `sipgo/sip`, see "Second importer: the softphone". Amended 2026-12-18 (robotelos/robotelos#731): `voice/softphone` also imports `github.com/wmnsk/milenage` for the AKA calculation, see "AKA in the softphone".
+- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. The choice of sipgo (decision 1) was made by the owner in conversation. Decisions 2 to 6 are defaults written by the agent. They were accepted with this document and were not reviewed one by one. Amended 2026-12-16 (owner, robotelos/robotelos#621): tests of the Application Server read and write SIP without sipgo. Amended 2026-12-17 (robotelos/robotelos#731): `voice/softphone` is a second importer of `sipgo/sip`, see "Second importer: the softphone". Amended 2026-12-18 (robotelos/robotelos#731): `voice/softphone` also imports `github.com/wmnsk/milenage` for the AKA calculation, see "AKA in the softphone". Amended 2026-12-18 (robotelos/robotelos#731): the softphone registers itself, see "Registration in the softphone".
 - **Implemented:** partly (2026-12-16, robotelos/robotelos#542). The IMS Application Server imports the message package `sipgo/sip` in `ims/isc`. See "First product import".
 - **Date:** 2026-12-15
 - **Scope:** Which Go library Robotelos uses for SIP, the protocol that sets up and ends phone calls. This ADR covers the first topology of [ADR 0048](0048-ims-assistant-participation-and-call-control.md), where an external mixer connects the two people. It does not cover audio transport or who may add the assistant.
@@ -85,14 +85,28 @@ Amended 2026-12-17 with robotelos/robotelos#731.
 - **The phone owns its dialog handling.** It writes INVITE, ACK, CANCEL and BYE itself, with the route of the registration and later the route set of the answer. A 2xx that is repeated gets the same ACK again. A 2xx of another fork gets an ACK and a BYE of its own. A 2xx that crosses the CANCEL opens the dialog, which the phone then ends with a BYE. This is the cleanup that the consequences below ask for when a role owns dialogs.
 - **Size.** The transport of sipgo refuses a UDP message larger than 1,300 bytes. The phone checks the INVITE before it sends it and says so.
 - **Tests of the phone read SIP without sipgo**, with the parser the phone had before (in the test files), so that a mistake of sipgo is not hidden by sipgo on both sides.
-- **Not covered:** REGISTER and authentication, TCP, and a hang-up that arrives before the ACK.
+- **Not covered:** TCP, and a hang-up that arrives before the ACK. REGISTER with IMS AKA was added later, see "Registration in the softphone".
 
 ### AKA in the softphone
 
 Amended 2026-12-18 with robotelos/robotelos#731.
 
 - **`voice/softphone` imports `github.com/wmnsk/milenage` v1.2.1** (MIT, imports only the standard library) for the AKA calculation of IMS registration (RES, or AUTS on a sequence number that is out of range). The import test (`internal/architecture/softphone_import_test.go`) allows it in `voice/softphone`. This is not a SIP library; it is recorded here because the softphone's allowed imports are recorded here.
-- **Scope:** checked against test set 1 of 3GPP TS 35.208 only, and against a reference MILENAGE in the test file. It is not wired into REGISTER yet and has not run against an IMS core.
+- **Scope:** checked against test set 1 of 3GPP TS 35.208 only, and against a reference MILENAGE in the test file. It has not run against an IMS core. REGISTER uses it since the amendment below.
+
+### Registration in the softphone
+
+Amended 2026-12-18 with robotelos/robotelos#731.
+
+- **Over `sipgo/sip`, written by the phone.** A phone with `Config.Subscriber` registers itself. It writes each REGISTER itself (TS 24.229 5.1.1.2, the IMS AKA digest of RFC 3310) and sends it with the transactions of `sipgo/sip` on the phone's own SIP socket, as it does for INVITE. The root package of sipgo, its client and its digest code stay unused. The phone computes the MD5 digest itself, with RES as the password.
+- **Flow.** The first REGISTER has the empty AKA form (`nonce=""`, `response=""`). The phone answers a 401 with RES, or with AUTS and then answers the next challenge with RES. After a wrong MAC it sends one REGISTER with an empty response and stops. One Register sends at most three REGISTERs. An unchallenged 200 to the first REGISTER is refused. A 200 to a de-REGISTER counts as done even when no challenge came. Without a final answer (the context ended or Timer F fired) the outcome is unknown, and the state is `Failed`.
+- **Socket.** The registration holds the SIP socket, with its port, from the first Register until Unregister succeeds or `Close`. Calls go out from the registered contact over the Service-Route of the 200.
+- **Logging.** The logger handed to sipgo passes only the message and the transaction keys, states and addresses. sipgo logs a datagram it cannot parse whole (`transport_udp.go`, v1.7.5), and a 401 may carry the nonce and, from some cores, CK and IK.
+- **Deviations:**
+  - No IPsec security association (sec-agree, TS 33.203). A missing Security-Server header is accepted. A P-CSCF that requires sec-agree refuses the phone. This is robotelos/robotelos#739.
+  - UDP only. A REGISTER larger than 1,300 bytes is refused before it is sent, like the INVITE.
+  - No refresh. The phone does not renew a registration before it expires and sends no keep-alive. After the granted time, Dial fails with `ErrNotRegistered`, while `Registration` still reports `Registered` with the past deadline. Refresh follows in a later pull request of robotelos/robotelos#731.
+- **Scope:** tested against a registrar in the test files that reads SIP without sipgo, and against digest values from RFC 2617 and from Python's `hashlib`. It has not run against an IMS core.
 
 ## Not proven
 

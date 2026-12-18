@@ -36,10 +36,11 @@ type sipPeer struct {
 	t          *testing.T
 	sip, media *net.UDPConn
 
-	mu       sync.Mutex
-	behavior behavior
-	from     netip.AddrPort
-	requests []message
+	mu        sync.Mutex
+	behavior  behavior
+	from      netip.AddrPort
+	requests  []message
+	registrar *registrar // answers REGISTER when set; nil: REGISTER gets no answer
 }
 
 // behavior is how the far end answers.
@@ -108,7 +109,7 @@ func (p *sipPeer) serve() {
 		}
 		p.mu.Lock()
 		p.from = from
-		now := p.behavior
+		now, reg := p.behavior, p.registrar
 		p.requests = append(p.requests, m)
 		byes := 0
 		for _, r := range p.requests {
@@ -133,6 +134,10 @@ func (p *sipPeer) serve() {
 		case "BYE":
 			if byes > now.byeLost {
 				p.answer(m, "200 OK")
+			}
+		case "REGISTER":
+			if reg != nil {
+				reg.handle(p, m)
 			}
 		}
 	}
