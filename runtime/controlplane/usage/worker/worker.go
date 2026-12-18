@@ -8,7 +8,8 @@
 //     back-off, never a silent gap.
 //   - Forward rates the usage rows of the inbox and sends them to the meter with the source key as the event id, so a replay counts
 //     once. It sends only rows of an account whose customer is ready, because the meter accepts an event for an unmapped subject
-//     and counts it for nobody.
+//     and counts it for nobody. It claims rows, rates them, sends them and records the result in four steps (forward.go); no
+//     transaction is open while the meter is called.
 //   - Sweep deletes inbox rows that were forwarded more than the retention ago (the recorded exception of db/AGENTS.md).
 //
 // It connects as robotelos_control. It never reads the data database.
@@ -22,7 +23,6 @@ import (
 	"maps"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
@@ -33,9 +33,9 @@ import (
 // MaxRejections is how often a row may be refused for a reason a retry cannot cure before it is quarantined.
 const MaxRejections = 10
 
-var forwardedCount, forwardFailures, provisionFailures, sweptCount, quarantinedCount, driftCount = instruments(otel.GetMeterProvider())
+var forwardedCount, forwardFailures, provisionFailures, sweptCount, quarantinedCount, driftCount, claimsLost = instruments(otel.GetMeterProvider())
 
-func instruments(mp metric.MeterProvider) (forwarded, forwardFail, provisionFail, swept, quarantined, drift metric.Int64Counter) {
+func instruments(mp metric.MeterProvider) (forwarded, forwardFail, provisionFail, swept, quarantined, drift, lost metric.Int64Counter) {
 	m := mp.Meter("github.com/robotelos/robotelos/runtime/controlplane/usage/worker")
 	forwarded, _ = m.Int64Counter("robotelos.usage.forwarded", metric.WithDescription("Usage rows the meter accepted"), metric.WithUnit("{row}"))
 	forwardFail, _ = m.Int64Counter("robotelos.usage.forward.failures", metric.WithDescription("Usage rows that could not be forwarded and will be retried"), metric.WithUnit("{row}"))
@@ -43,7 +43,8 @@ func instruments(mp metric.MeterProvider) (forwarded, forwardFail, provisionFail
 	swept, _ = m.Int64Counter("robotelos.usage.swept", metric.WithDescription("Forwarded inbox rows deleted after their retention"), metric.WithUnit("{row}"))
 	quarantined, _ = m.Int64Counter("robotelos.usage.quarantined", metric.WithDescription("Usage rows quarantined after repeated refusals; their usage is not metered until an operator acts"), metric.WithUnit("{row}"))
 	drift, _ = m.Int64Counter("robotelos.usage.definition.drift", metric.WithDescription("Passes that found the credit meter different from its definition in code"), metric.WithUnit("{pass}"))
-	return forwarded, forwardFail, provisionFail, swept, quarantined, drift
+	lost, _ = m.Int64Counter("robotelos.usage.forward.claims_lost", metric.WithDescription("Sent usage rows whose result was not recorded because the forwarder's claim had ended; another forwarder sends them again"), metric.WithUnit("{row}"))
+	return forwarded, forwardFail, provisionFail, swept, quarantined, drift, lost
 }
 
 // CreateInstruments creates the instruments and records nothing: the check of the dashboards reads their names from it.
@@ -59,10 +60,17 @@ type Worker struct {
 	limits       LimitsFunc
 	dbClock      bool
 	batch        int
+	parallelism  int
+	meterTimeout time.Duration
 	retention    time.Duration
 	maxWait      time.Duration
 	logger       *slog.Logger
 	now          func() time.Time
+
+	// The steps of a forward pass, built by New from the settings above.
+	claims  claimer
+	sends   sender
+	records recorder
 }
 
 // Option configures a Worker.
@@ -70,6 +78,13 @@ type Option func(*Worker)
 
 // WithBatch sets how many rows one forward or provision pass takes (default 500, the sink's commit size).
 func WithBatch(n int) Option { return func(w *Worker) { w.batch = n } }
+
+// WithParallelism bounds how many events are sent at once, one by one, after the meter refused a batch (default 32, at most 256).
+func WithParallelism(n int) Option { return func(w *Worker) { w.parallelism = n } }
+
+// WithMeterTimeout is the timeout of the meter's HTTP client (default 15 seconds, the control plane's). The claim of a batch is
+// derived from it (claimDuration), so it must be the client's real bound.
+func WithMeterTimeout(d time.Duration) Option { return func(w *Worker) { w.meterTimeout = d } }
 
 // WithRetention sets how long a forwarded row stays in the inbox (default 35 days).
 func WithRetention(d time.Duration) Option { return func(w *Worker) { w.retention = d } }
@@ -89,13 +104,19 @@ func New(pool *pgxpool.Pool, m usage.Meter, catalog *usage.Catalog, opts ...Opti
 	if catalog == nil {
 		catalog = usage.DefaultCatalog()
 	}
-	w := &Worker{pool: pool, meter: m, catalog: catalog, fixedCatalog: fixed, batch: 500, retention: 35 * 24 * time.Hour, maxWait: 5 * time.Minute, logger: slog.Default(), now: time.Now}
+	w := &Worker{pool: pool, meter: m, catalog: catalog, fixedCatalog: fixed, batch: 500, parallelism: 32, meterTimeout: 15 * time.Second, retention: 35 * 24 * time.Hour, maxWait: 5 * time.Minute, logger: slog.Default(), now: time.Now}
 	for _, o := range opts {
 		o(w)
 	}
 	if w.batch < 1 || w.batch > 5000 || w.retention < time.Hour {
 		return nil, errors.New("usage worker: batch must be 1 to 5000 and retention at least one hour")
 	}
+	if w.parallelism < 1 || w.parallelism > 256 || w.meterTimeout <= 0 {
+		return nil, errors.New("usage worker: parallelism must be 1 to 256 and the meter timeout positive")
+	}
+	w.claims = claimer{pool: w.pool, batch: w.batch, duration: claimDuration(w.batch, w.parallelism, w.meterTimeout)}
+	w.sends = sender{ingest: w.meter.Ingest, parallelism: w.parallelism}
+	w.records = recorder{pool: w.pool, now: w.now, maxWait: w.maxWait, logger: w.logger}
 	return w, nil
 }
 
@@ -285,210 +306,6 @@ func (w *Worker) Provision(ctx context.Context) (int, error) {
 	return ready, nil
 }
 
-// environmentUnknown is the environment of an event whose row did not state one: a row reported before the environment was.
-const environmentUnknown = "unknown"
-
-type inboxRow struct {
-	key, account, member, provider, model, class, status, agent, conversation, turn, environment, fleet string
-	at                                                                                                  time.Time
-	input, output, cached, reasoning, voiceSeconds                                                      int64
-	attempt                                                                                             int
-}
-
-// Forward sends one batch of due rows of ready customers and returns how many the meter accepted. Rows are claimed with
-// FOR UPDATE SKIP LOCKED in one transaction, so replicas take different rows; a crash after the send and before the commit sends
-// the rows again, which the meter's dedup on the event id makes harmless.
-func (w *Worker) Forward(ctx context.Context) (int, error) {
-	tx, err := w.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return 0, fmt.Errorf("begin the forward transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	catalog, err := w.currentCatalog(ctx, tx)
-	if err != nil {
-		return 0, err
-	}
-	rs, err := tx.Query(ctx, `SELECT i.source_key, i.account_id::text, i.member_id, i.provider, i.model, i.traffic_class, i.status, i.agent_id, i.conversation_id, i.turn_id,
-			i.occurred_at, i.input_tokens, i.output_tokens, i.cached_input_tokens, i.reasoning_tokens, i.attempt,
-			i.environment, f.name, i.voice_seconds
-		FROM usage_inbox i JOIN fleets f ON f.id = i.fleet_id JOIN usage_customers c ON c.account_id = i.account_id AND c.state = 'ready'
-		WHERE i.forwarded_at IS NULL AND i.rejections < $3 AND i.next_attempt_at <= $1
-		ORDER BY i.next_attempt_at, i.received_at LIMIT $2 FOR UPDATE OF i SKIP LOCKED`, w.now(), w.batch, MaxRejections)
-	if err != nil {
-		return 0, fmt.Errorf("claim usage rows: %w", err)
-	}
-	var claimed []inboxRow
-	for rs.Next() {
-		var r inboxRow
-		if err := rs.Scan(&r.key, &r.account, &r.member, &r.provider, &r.model, &r.class, &r.status, &r.agent, &r.conversation, &r.turn,
-			&r.at, &r.input, &r.output, &r.cached, &r.reasoning, &r.attempt, &r.environment, &r.fleet, &r.voiceSeconds); err != nil {
-			rs.Close()
-			return 0, err
-		}
-		claimed = append(claimed, r)
-	}
-	rs.Close()
-	if err := rs.Err(); err != nil {
-		return 0, err
-	}
-	if len(claimed) == 0 {
-		return 0, nil
-	}
-	var (
-		events []usage.Event
-		sent   []string
-		held   = map[string]string{} // source key -> why it cannot be rated
-	)
-	for _, r := range claimed {
-		if r.voiceSeconds > 0 {
-			// A voice call is not rated: its minutes are the quantity a plan prices.
-			events = append(events, voiceEvent(r))
-			sent = append(sent, r.key)
-			continue
-		}
-		if r.provider == voiceProvider && r.model == voiceModel {
-			// A voice call that arrives without its seconds (a control plane or an agent older than the voice rows dropped them) must not
-			// be rated as a model call of zero credits and marked forwarded: it waits, and an operator sees it.
-			held[r.key] = "a voice call without its seconds"
-			continue
-		}
-		credits, err := catalog.Credits(r.provider, r.model, r.status, r.input, r.output, r.reasoning)
-		if err != nil {
-			held[r.key] = err.Error()
-			continue
-		}
-		environment := r.environment
-		if environment == "" {
-			environment = environmentUnknown
-		}
-		events = append(events, usage.Event{ID: r.key, Subject: usage.SubjectKey(r.account), Time: r.at.UTC(), Data: map[string]any{
-			"credits": credits, "input_tokens": r.input, "output_tokens": r.output, "cached_input_tokens": r.cached, "reasoning_tokens": r.reasoning,
-			"provider": r.provider, "model": r.model, "traffic_class": r.class, "status": r.status, "member": r.member, "agent": r.agent,
-			"conversation": r.conversation, "turn": r.turn, "environment": environment, "fleet": r.fleet,
-		}})
-		sent = append(sent, r.key)
-	}
-	accepted, rejected := sent, map[string]string{}
-	if len(events) > 0 {
-		var ierr error
-		accepted, rejected, ierr = w.ingest(ctx, events)
-		if ierr != nil {
-			forwardFailures.Add(ctx, int64(len(events)))
-			w.logger.Error("usage: send events", "rows", len(events), "error", ierr)
-			// The rows back off in their own statement after the transaction ended: a rollback would discard the record.
-			_ = tx.Rollback(ctx)
-			if uerr := w.backOff(ctx, sent, ierr.Error()); uerr != nil {
-				return 0, fmt.Errorf("record the failure: %w", uerr)
-			}
-			if uerr := w.holdRows(ctx, held); uerr != nil {
-				return 0, fmt.Errorf("record the failure: %w", uerr)
-			}
-			return 0, ierr
-		}
-		if _, err := tx.Exec(ctx, `UPDATE usage_inbox SET forwarded_at = $2, last_error = '' WHERE source_key = ANY($1)`, accepted, w.now()); err != nil {
-			return 0, fmt.Errorf("mark rows forwarded: %w", err)
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return 0, fmt.Errorf("commit forwarded rows: %w", err)
-	}
-	// Rows the meter refused or that could not be rated wait after the commit, when their locks are free. They stay unforwarded,
-	// with their error, and are counted; the rows next to them are not held back.
-	maps.Copy(held, rejected)
-	if err := w.holdRows(ctx, held); err != nil {
-		return len(accepted), fmt.Errorf("record the held rows: %w", err)
-	}
-	forwardedCount.Add(ctx, int64(len(accepted)))
-	return len(accepted), nil
-}
-
-// currentCatalog reads the multipliers of the table. A worker built with its own catalog keeps it (tests); an empty table
-// falls back to the default one.
-func (w *Worker) currentCatalog(ctx context.Context, q interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-},
-) (*usage.Catalog, error) {
-	if w.fixedCatalog {
-		return w.catalog, nil
-	}
-	rs, err := q.Query(ctx, `SELECT provider, model, num, den FROM usage_multipliers`)
-	if err != nil {
-		return nil, fmt.Errorf("read the credit multipliers: %w", err)
-	}
-	rules, err := pgx.CollectRows(rs, func(row pgx.CollectableRow) (usage.Multiplier, error) {
-		var m usage.Multiplier
-		err := row.Scan(&m.Provider, &m.Model, &m.Num, &m.Den)
-		return m, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("read the credit multipliers: %w", err)
-	}
-	if len(rules) == 0 {
-		return w.catalog, nil
-	}
-	c, err := usage.NewCatalog(rules)
-	if err != nil {
-		return nil, fmt.Errorf("the credit multipliers are invalid: %w", err)
-	}
-	return c, nil
-}
-
-// ingest sends the events. A batch the meter refuses as invalid (usage.ErrRejected) is sent again one event at a time, so
-// that one bad event does not hold back the others: the accepted keys and the refused ones with the reason are returned. Any other
-// error ends the pass, and the caller sends the whole batch again, which the meter's dedup on the event id makes harmless.
-func (w *Worker) ingest(ctx context.Context, events []usage.Event) (accepted []string, rejected map[string]string, err error) {
-	err = w.meter.Ingest(ctx, events)
-	if err == nil {
-		for _, e := range events {
-			accepted = append(accepted, e.ID)
-		}
-		return accepted, map[string]string{}, nil
-	}
-	if !errors.Is(err, usage.ErrRejected) {
-		return nil, nil, err
-	}
-	rejected = map[string]string{}
-	for _, e := range events {
-		switch one := w.meter.Ingest(ctx, []usage.Event{e}); {
-		case one == nil:
-			accepted = append(accepted, e.ID)
-		case errors.Is(one, usage.ErrRejected):
-			rejected[e.ID] = one.Error()
-		default:
-			return nil, nil, one
-		}
-	}
-	return accepted, rejected, nil
-}
-
-// holdRows records an error for rows that stay in the inbox and makes them wait.
-func (w *Worker) holdRows(ctx context.Context, held map[string]string) error {
-	for key, why := range held {
-		forwardFailures.Add(ctx, 1)
-		var rejections int
-		if err := w.pool.QueryRow(ctx, `UPDATE usage_inbox SET attempts = attempts + 1, rejections = rejections + 1, last_error = $2, next_attempt_at = $3
-			WHERE source_key = $1 RETURNING rejections`, key, truncate(why), w.now().Add(w.maxWait)).Scan(&rejections); err != nil {
-			return fmt.Errorf("hold the row %s: %w", key, err)
-		}
-		if rejections == MaxRejections {
-			quarantinedCount.Add(ctx, 1)
-			w.logger.Error("usage: a row is quarantined and no longer forwarded", "source_key", key, "reason", why)
-		}
-	}
-	return nil
-}
-
-// backOff makes rows wait: 5 seconds, doubling with every attempt up to maxWait.
-func (w *Worker) backOff(ctx context.Context, keys []string, why string) error {
-	_, err := w.pool.Exec(ctx, `UPDATE usage_inbox SET attempts = attempts + 1, last_error = $2,
-		next_attempt_at = $3::timestamptz + make_interval(secs => LEAST(5 * power(2, LEAST(attempts, 10)), $4::int)) WHERE source_key = ANY($1)`,
-		keys, truncate(why), w.now(), int(w.maxWait.Seconds()))
-	if err != nil {
-		return fmt.Errorf("back off the rows: %w", err)
-	}
-	return nil
-}
-
 // Sweep deletes forwarded rows older than the retention, in batches.
 func (w *Worker) Sweep(ctx context.Context) (int64, error) {
 	var total int64
@@ -560,21 +377,3 @@ func truncate(s string) string {
 	}
 	return s
 }
-
-// voiceEvent is the event of a finished voice call: its length in minutes, and the seconds it was counted from.
-func voiceEvent(r inboxRow) usage.Event {
-	environment := r.environment
-	if environment == "" {
-		environment = environmentUnknown
-	}
-	return usage.Event{ID: r.key, Type: usage.EventTypeVoice, Subject: usage.SubjectKey(r.account), Time: r.at.UTC(), Data: map[string]any{
-		"minutes": float64(r.voiceSeconds) / 60, "seconds": r.voiceSeconds, "member": r.member, "agent": r.agent,
-		"environment": environment, "fleet": r.fleet,
-	}}
-}
-
-// The provider and the model of the row of a voice call (see usagestore.ProviderVoice and ModelVoice).
-const (
-	voiceProvider = "robotelos"
-	voiceModel    = "voice-call"
-)

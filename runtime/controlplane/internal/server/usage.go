@@ -82,8 +82,11 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+// meterTimeout bounds every call to the meter. The usage worker derives the claim of a batch from it (worker.WithMeterTimeout).
+const meterTimeout = 15 * time.Second
+
 func newMeterClient(cfg usageConfig) (*openmeter.Client, error) {
-	hc := &http.Client{Timeout: 15 * time.Second}
+	hc := &http.Client{Timeout: meterTimeout}
 	if cfg.tokenFile != "" {
 		raw, err := os.ReadFile(cfg.tokenFile)
 		if err != nil {
@@ -114,7 +117,8 @@ func runUsage(ctx context.Context, cfg usageConfig, bounds ShutdownBounds, logge
 	if err != nil {
 		return err
 	}
-	w, err := worker.New(pool, meter, nil, worker.WithLogger(logger), worker.WithLimits(limits.Limits), worker.WithDatabaseClock())
+	w, err := worker.New(pool, meter, nil, worker.WithLogger(logger), worker.WithLimits(limits.Limits), worker.WithDatabaseClock(),
+		worker.WithMeterTimeout(meterTimeout))
 	if err != nil {
 		return err
 	}
