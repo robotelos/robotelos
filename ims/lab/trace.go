@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,6 +17,10 @@ type message struct {
 	received bool
 	at       time.Time // in the time zone of the container, like every clock of the lab
 	text     string
+	// transport is how SIPp says it came or went, for example UDP or TCP. size is the length that SIPp wrote: over UDP the
+	// length of the datagram.
+	transport string
+	size      int
 }
 
 type header struct{ name, value string }
@@ -23,8 +28,9 @@ type header struct{ name, value string }
 var callIDNames = []string{"call-id", "i"}
 
 var (
-	// SIPp writes a line with 47 hyphens and the time, one with the direction and the length, an empty line, and the message.
-	traceHead  = regexp.MustCompile(`(?m)^-{47} (.*?)\r?\n\S+ (?:control )?message (received|sent) \[[0-9]+\] bytes:\r?\n\r?\n`)
+	// SIPp writes a line with 47 hyphens and the time, one with the transport, the direction and the length, an empty line,
+	// and the message.
+	traceHead  = regexp.MustCompile(`(?m)^-{47} (.*?)\r?\n(\S+) (?:control )?message (received|sent) \[([0-9]{1,9})\] bytes:\r?\n\r?\n`)
 	emptyLine  = regexp.MustCompile(`\r?\n\r?\n`)
 	foldedLine = regexp.MustCompile(`\r?\n[ \t]+`)
 )
@@ -42,7 +48,11 @@ func readTrace(trace string) ([]message, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read the trace of SIPp: %w", err)
 		}
-		messages = append(messages, message{received: trace[head[4]:head[5]] == "received", at: at, text: trace[head[1]:end]})
+		size, _ := strconv.Atoi(trace[head[8]:head[9]]) // at most nine digits, by the pattern
+		messages = append(messages, message{
+			received: trace[head[6]:head[7]] == "received", at: at, text: trace[head[1]:end],
+			transport: trace[head[4]:head[5]], size: size,
+		})
 	}
 	return messages, nil
 }
