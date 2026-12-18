@@ -1,6 +1,6 @@
 # Study: harness and proactivity patterns from Codex and OpenClaw
 
-> Status: PROPOSED | 2026-12-18 | STUDY, decides nothing. Input to epic https://github.com/robotelos/robotelos/issues/592. Evidence: two read-only passes over shallow clones of `openai/codex` (`codex-rs`) and `openclaw/openclaw` (docs release about 2026.12) made on 2026-12-18 by delegated agents; only the cited paths were spot-checked to exist (16 of 16), function bodies were mostly not read, nothing was run. Robotelos facts were read from `main` at `b414737` on 2026-12-18, not run.
+> Status: PROPOSED | 2026-12-18 | STUDY, decides nothing. Input to epic https://github.com/robotelos/robotelos/issues/592. Evidence: two read-only passes over shallow clones of `openai/codex` (`codex-rs`) and `openclaw/openclaw` (docs release about 2026.12) made on 2026-12-18 by delegated agents; only the cited paths were spot-checked to exist (16 of 16), function bodies were mostly not read, nothing was run. A third pass read the OpenClaw proactivity code (section 4.6); it corrected the first pass in six places, all fixed below. Robotelos facts were read from `main` at `b414737` on 2026-12-18, not run.
 
 ## 1. Question
 
@@ -36,7 +36,7 @@ Fit: **adopt** (fits ADR 0002 as is), **adapt** (idea yes, mechanism changes), *
 
 | # | Pattern | Evidence | Robotelos mapping | Fit |
 |---|---|---|---|---|
-| 1 | One job table for `at`, `every`, `cron` (with zone), `event` triggers; heartbeat is only a default job | OpenClaw `src/cron/*`, `default-proactive-job.ts`; heartbeat retired into jobs (`docs/gateway/heartbeat.md`) | `robotelos_schedules` plus occurrences, claimed with `SKIP LOCKED` by whoever advances `next_run_at` in the same transaction (the design already in `queues-and-schedulers.md`). OpenClaw's in-process loop, which does not replay missed slots, is the thing to replace. | adapt |
+| 1 | One job table for `at`, `every`, `cron` (with zone), `event` triggers; heartbeat is only a default job | OpenClaw `src/cron/*`, `default-proactive-job.ts`; heartbeat retired into jobs (`docs/gateway/heartbeat.md`) | `robotelos_schedules` plus occurrences, claimed with `SKIP LOCKED` by whoever advances `next_run_at` in the same transaction (the design already in `queues-and-schedulers.md`). OpenClaw's single in-process loop is the thing to replace. It catches missed slots up in bounded form (5 at once, the rest staggered, agent jobs delayed 2 minutes; `cron.skipMissedJobs` turns it off), see section 4.6. | adapt |
 | 2 | Gates before the model: active hours, idle-only, skip-if-scratch-empty, read-only condition check, no-model command payloads | OpenClaw `docs/automation/cron-jobs/*` | Cost control: most ticks should spend zero tokens. A gate is an engine decision recorded as an Operation outcome `skipped(reason)`. | adopt |
 | 3 | Typed result and silence: `record_result` enum (`no_change`, `progress`, `done`, `blocked`, `needs_attention`), a visible/silent/empty disposition, a revision-checked job scratch fed into the next run | OpenClaw `docs/automation/cron-jobs/payloads.md`; reply `NO_REPLY` token | Use a typed field the engine reads, not magic strings in text. Scratch is a row with an expected revision. | adapt |
 | 4 | Run isolation: targets `main`, `isolated` (fresh session), `current` (bounded read of the creating chat), `session:<key>`; an ended run accepts no more turns | OpenClaw `docs/automation/cron-jobs/*`, session keys in `src/routing/session-key.ts` | A proactive run is its own AgentExecution with a parent link and a bounded context read, never a turn inside the user's conversation. Fits the Goal, AgentExecution and Conversation identities. | adopt |
@@ -44,8 +44,8 @@ Fit: **adopt** (fits ADR 0002 as is), **adapt** (idea yes, mechanism changes), *
 | 6 | Durable per-thread input queue, drained when the thread goes idle, under a dispatch lock; `Started`, `Steered`, `Accepted`, `NotSubmitted` outcomes; `turn_trigger` and lineage ids | Codex `ext/queue/src/service.rs`, `protocol/src/turn_input.rs`, `cloud-client/src/turns.rs` (`StartIfIdle`) | Generalize `robotelos_agent_turns`: every input (user, schedule, event, goal) is a queued row with a `trigger` and a parent id; dispatch is a fenced claim. | adopt |
 | 7 | Goal continuation on idle with a budget; the objective is injected as untrusted context | Codex `ext/goal/src/runtime.rs`, `steering.rs`, `accounting.rs` | The engine, as the only Goal authority (ADR 0030), decides the next continuation; a token and call budget bounds it. | adopt |
 | 8 | Heartbeat provenance and coalescing of duplicate scheduled inputs | Codex `history/src/heartbeat.rs`, `reconciled_retained_context.rs` | A unique key on `(schedule, slot)` already prevents a duplicate occurrence; keep the trigger tag for the transcript. | adapt |
-| 9 | Standing intents: event-conditioned triggers with a cooldown, a fire budget and an expiry, matched by a cheap prefilter before any model call | OpenClaw `docs/concepts/standing-intents.md` | A tenant-scoped table; the prefilter runs in the gateway. Cheap, bounded, good first proactive feature after schedules. | adopt |
-| 10 | Webhook and event ingress: a dedicated token or HMAC per tenant, an `Idempotency-Key`, accept then wait, an allowlist of agent ids, an isolated session by default | OpenClaw `docs/automation/cron-jobs/webhooks.md`, `extensions/mcp-events` | The gateway persists the event as a fact in the same transaction as its wake-up (ADR 0002 decision 4). The ledger is the dedupe store. | adopt |
+| 9 | Standing intents: event-conditioned triggers with a cooldown, a fire budget and an expiry, matched by a cheap prefilter before any model call | OpenClaw `docs/concepts/standing-intents.md` | A tenant-scoped table; the prefilter runs in the gateway. Cheap, bounded, good first proactive feature after schedules. | adopt Note: OpenClaw matches only on an incoming interactive user turn, so a standing intent never starts anything by itself; it is a reminder trigger, not a proactive one. |
+| 10 | Webhook and event ingress: a dedicated token or HMAC per tenant, an `Idempotency-Key`, accept then wait, an allowlist of agent ids, an isolated session by default | OpenClaw `docs/automation/cron-jobs/webhooks.md`, `extensions/mcp-events` | The gateway persists the event as a fact in the same transaction as its wake-up (ADR 0002 decision 4). The ledger is the dedupe store. | adopt Note: OpenClaw's hook idempotency cache is process memory and is lost on restart (a retry after a restart can run twice); only its MCP-events plugin and its queue are durable. Robotelos must dedupe in the ledger. |
 | 11 | Slack as a channel: dedupe by logical message identity, not delivery id; edit-in-place progress cards; approvals as interactive messages | OpenClaw `extensions/slack/src/*` (`events.ts`, `exec-approvals.ts`, `progress-blocks.ts`) | A channel adapter outside the engine; conversation key leads with the tenant. Needs a decision on how it relates to MCoP and the channels slice. | adapt |
 | 12 | Binding-based routing (workspace, channel, user to agent). Routing never grants access; no match fails closed | OpenClaw `src/routing/resolve-route.ts`, `docs/concepts/agent-bindings.md` | A tenant-scoped rule table in front of ADR 0023 addressing. | adopt |
 
@@ -90,7 +90,55 @@ Fit: **adopt** (fits ADR 0002 as is), **adapt** (idea yes, mechanism changes), *
 | 32 | Trace context on every submission; a metadata-only audit ledger | Codex `otel/src`; OpenClaw `docs/gateway/audit.md` | Fits `observability.md` and ADR 0006. | adopt |
 | 33 | Subagents: nesting depth, per-spawner concurrency, a parked parent that wakes on child completion | OpenClaw `docs/tools/subagents.md`; Codex `core/src/agent/` | A child is an AgentExecution with a parent edge; the wait is a ledger wait (`Yield`). | adopt |
 
-### 4.6 Skip
+### 4.6 What makes OpenClaw proactive, verified in its code
+
+A third pass read the implementation (`src/cron`, `src/gateway`, `extensions/memory-core`, `extensions/mcp-events`). Verdicts: 11 of 11 claim groups confirmed in substance, with the corrections already applied in the tables above and listed at the end of this section.
+
+**The gate chain of one scheduled occurrence** (`src/cron/service/timer-execution.ts`), in order. Most ticks end before any model call:
+
+1. active hours; outside the window the occurrence is `skipped` (a one-shot `at` waits instead);
+2. idle-only; a busy agent defers the run with a retry after 30 s, doubling up to 5 min;
+3. skip-if-scratch-empty; no model call and no delivery, recorded as `ok` with suppression reason `empty`;
+4. tool-policy and human-owner checks;
+5. **requester revalidation** (`cron/execution-context-admission.ts`, `gateway/operator-admission.ts`): the channel owner or linked profile is resolved again at every fire; lost access is a terminal refusal, and a missing parent conversation pauses the occurrence;
+6. an optional read-only **condition script** (`trigger.script`, a 30 s budget, 5 tool calls, 16 KB state): `fire:false` ends the run with no model call;
+7. a script or command payload runs with no model at all; otherwise the model runs.
+
+Skipped runs are written to the run history and receipts, add no error backoff, and keep their own counter.
+
+**Mechanisms to copy, with their data model**
+
+| Mechanism | Data and rule | Failure handling | Robotelos mapping |
+|---|---|---|---|
+| Run receipts | `cron_run_receipts(receipt_id, job_id, config_revision, delivery_attempt_state, status, owner pid and start time)`; a partial unique index allows one `running` receipt per job | duplicate trigger rejected by the index; a crash leaves `interrupted`; a run finishes under the configuration it started with | one running AgentExecution per schedule by a unique index on `(schedule, status = running)`; the revision pinned on the run (ADR 0013, 0049) |
+| Restart recovery | a finalized result is restored; otherwise `interrupted` and delivery `unknown`; one retry only if the config is unchanged, it is a time-scheduled agent turn and delivery had not started (`restartRetryConsumed`); command, script, event, on-exit and stream runs are never replayed | a possible earlier delivery means no retry; the agent is told to reconcile first | the same rule on the ledger: replay only what is durably recorded; `UNKNOWN` stays `UNKNOWN` (ADR 0002 decision 7) |
+| Delivery fence | `markDeliveryStarted` is written durably before the send; a lost or timed-out response records `unknown` and is not retried; a failed route alerts a different destination | a crash after `started` and before the ack gives `unknown`; revoked access during the run withholds the message | the delivery Effect with a stable idempotency key; a separate failure destination |
+| Scratch and typed result | `cron_job_scratch(content, revision)` written with `expectedRevision` (compare and set); `record_result{no_change, progress, done, blocked, needs_attention}`; only the last meaningful result and 2000 characters of scratch enter the next prompt; `blocked` stays flagged until `progress` or `done` | a lost update is impossible; recording is optional and does not replace a reply | a job row with a revision column and an outcome enum the engine reads |
+| Pacing | the agent proposes its own next wake with `next_check`, clamped to `pacing.min` and `max`; proposals from a failed, timed-out or skipped run are discarded | bounded by the schedule | an engine-validated field of the result, bounded by tenant policy |
+| Stream and on-exit schedules | a supervised command fires on a batch of lines (50 ms to 5 s window, at most 64 KiB) or on exit; five runs under 60 s put the job in error | coalescing counters; never replayed | a later slice; the batching and the error rule are worth copying |
+| Event ingress | `channel_ingress_events` with `status`, `claim_token`, `attempts`; a claim moves atomically into a run receipt; events cannot choose session, agent, tools or credentials; `mcp-events` signs with a key per binding and acknowledges only after a durable write | unfinished queue rows are never evicted; revocation stops acceptance before the remote unsubscribe | the fact and the wake-up in one transaction (ADR 0002 decision 4) |
+| Memory hygiene | provenance `origin_class` (`owner`, `agent`, `untrusted`, `system`) and `session_kind` (`interactive`, `cron`, `heartbeat`, `subagent`, `unknown`); only interactive sessions are ingested; a network-tainted tool result taints the rest of the turn | the flag `generatedByCronRun` carries the exclusion for cron runs in the main session | the same columns in a tenant-scoped table, written by the engine only |
+| Provider-aware concurrency | 8 slots, one extra slot per queue drain when 1 GiB is free; a rate-limited provider loses its extra slots and regains one per quiet minute; condition checks take no slot | per provider, not global | per-tenant and per-provider quotas in Postgres |
+
+**Further mechanisms found that the first pass missed**
+
+- **Agent-created follow-ups:** one-shot `at` jobs aimed at a session ("recheck CI later"); a job may remove itself; a repeated job can be promoted to an automation.
+- **Condition watchers** as the main cost control, for example the bundled session pull-request auto-fix, whose trigger compares GitHub observations and fires only when they change.
+- **Wake on completion:** a backgrounded command that exits, a finished subagent and a `sessions_yield` wait each start a turn in the owning session; interrupted root runs get one "inspect state and continue" input after a restart.
+- **Declarative system-owned jobs** (`declarationKey`) that plugins and the system keep across restarts, and a default proactive job that is created **disabled** and only for the owner agent.
+
+**Corrections to the first pass**
+
+1. Missed slots are not simply dropped; see row 1 above.
+2. A failure alert fires from the first failure by default (cooldown 1 hour); only schedule-computation errors disable a job, after three.
+3. The default proactive job is opt-in.
+4. Heartbeat and Dreaming are retired (heartbeat became an ordinary job with scratch; Dreaming was removed). Do not list either as a live feature.
+5. Standing intents are reactive (row 9).
+6. Hook idempotency is not durable (row 10).
+
+**Not verified in code:** the automatic disabling of a job after the requester's access ended (the docs say it disables; the code showed a terminal refusal), the carry-over fields of an isolated run, the exact watchdog values, the IMAP sender gating.
+
+### 4.7 Skip
 
 Local nodes, devices and canvas, voice and meeting extensions, code mode (V8), in-process trusted plugins, JSONL or SQLite as state, the default of cross-session visibility, public transcript links.
 
