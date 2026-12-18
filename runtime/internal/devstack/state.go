@@ -51,6 +51,9 @@ type State struct {
 	DevUserID      string `json:"dev_user_id,omitempty"`
 	// KeycloakContainer records the built-in Keycloak's container, written before it is created; dev down removes only it.
 	KeycloakContainer string `json:"keycloak_container,omitempty"`
+	// KeycloakPort is the host port the built-in Keycloak publishes, saved before its container is created; status prints it. A state
+	// from before it was recorded has 0, and status then prints no URL.
+	KeycloakPort int `json:"keycloak_port,omitempty"`
 }
 
 // ContainerRecord names a Docker container and its volume that the stack created.
@@ -203,6 +206,9 @@ func (s State) validate() error {
 	}
 	if s.KeycloakContainer != "" && !dockerNameRe.MatchString(s.KeycloakContainer) {
 		return errors.New("keycloak_container must name a Docker container")
+	}
+	if s.KeycloakPort < 0 || s.KeycloakPort > 65535 {
+		return errors.New("keycloak_port must be a port")
 	}
 	for name, v := range map[string]string{"keycloak_user_id": s.KeycloakUserID, "dev_user_id": s.DevUserID} {
 		if v != "" && !uuidRe.MatchString(v) {

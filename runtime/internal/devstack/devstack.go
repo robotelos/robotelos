@@ -701,11 +701,16 @@ func Down(ctx context.Context, o Options, removeData bool, stdout io.Writer) err
 		if err := requireDocker(ctx); err != nil {
 			return err
 		}
-		if err := removeIfExists(ctx, st.KeycloakContainer); err != nil {
+		removed, err := removeIfExists(ctx, st.KeycloakContainer)
+		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(stdout, "removed container %s\n", st.KeycloakContainer)
-		st.KeycloakContainer = ""
+		if removed {
+			_, _ = fmt.Fprintf(stdout, "removed container %s\n", st.KeycloakContainer)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "container %s does not exist\n", st.KeycloakContainer)
+		}
+		st.KeycloakContainer, st.KeycloakPort = "", 0
 		if err := saveState(o.StateDir, st); err != nil {
 			return err
 		}
@@ -799,7 +804,12 @@ func Status(ctx context.Context, o Options, stdout io.Writer) error {
 		if status == "" {
 			status = "not created"
 		}
-		_, _ = fmt.Fprintf(stdout, "Keycloak container %s: %s (http://127.0.0.1:%d/realms/%s)\n", st.KeycloakContainer, status, o.KeycloakPort, keycloakRealm)
+		// The port is the one up published, from the state; a state from before it was recorded has none, and no URL is guessed.
+		if st.KeycloakPort != 0 {
+			_, _ = fmt.Fprintf(stdout, "Keycloak container %s: %s (http://127.0.0.1:%d/realms/%s)\n", st.KeycloakContainer, status, st.KeycloakPort, keycloakRealm)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "Keycloak container %s: %s\n", st.KeycloakContainer, status)
+		}
 	}
 	lines := processLines(o)
 	for _, line := range lines {

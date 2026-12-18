@@ -120,7 +120,7 @@ func startKeycloak(ctx context.Context, o Options, st *State, logger *slog.Logge
 	name := o.KeycloakContainerName
 	if st.KeycloakContainer != name {
 		if old := st.KeycloakContainer; old != "" {
-			if err := removeIfExists(ctx, old); err != nil {
+			if _, err := removeIfExists(ctx, old); err != nil {
 				return err
 			}
 		}
@@ -132,10 +132,12 @@ func startKeycloak(ctx context.Context, o Options, st *State, logger *slog.Logge
 			return fmt.Errorf("a container named %s exists that this stack did not create; remove or rename it, or give an identity provider with --issuer-url", name)
 		}
 		st.KeycloakContainer = name
-		if err := saveState(o.StateDir, *st); err != nil {
-			return err
-		}
-	} else if err := removeIfExists(ctx, name); err != nil {
+	} else if _, err := removeIfExists(ctx, name); err != nil {
+		return err
+	}
+	// The record and the port it publishes are saved before the container exists, also when only the port changed.
+	st.KeycloakPort = o.KeycloakPort
+	if err := saveState(o.StateDir, *st); err != nil {
 		return err
 	}
 	if err := writeSecret(o.keycloakEnvFile(), []byte(fmt.Sprintf("KC_HOSTNAME=http://127.0.0.1:%d\n", o.KeycloakPort))); err != nil {
@@ -162,16 +164,19 @@ func startKeycloak(ctx context.Context, o Options, st *State, logger *slog.Logge
 	return nil
 }
 
-func removeIfExists(ctx context.Context, name string) error {
+// removeIfExists removes the container if there is one and reports whether it removed it.
+func removeIfExists(ctx context.Context, name string) (bool, error) {
 	status, err := containerStatus(ctx, name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if status == "" {
-		return nil
+		return false, nil
 	}
-	_, err = docker(ctx, "rm", "-f", name)
-	return err
+	if _, err := docker(ctx, "rm", "-f", name); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // waitKeycloak polls the discovery document until it answers, ctx ends or the bound passes.
