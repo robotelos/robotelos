@@ -27,16 +27,14 @@ type Call struct {
 	cfg                       Config
 	target                    string
 	id, fromTag, inviteBranch string
-	signaling, media          *net.UDPConn
-	local                     netip.AddrPort        // the SIP address of the phone, as bound
-	transport                 *sip.TransportLayer   // sipgo reads and writes signaling
-	transactions              *sip.TransactionLayer // sipgo repeats requests and answers and keeps the timers
-	running                   sync.WaitGroup        // the goroutines that teardown waits for
-	over                      chan struct{}         // closed when the call has ended: nothing is sent or handed on from then on
-	done                      chan struct{}         // closed when the call has been torn down
-	alive                     chan struct{}         // gets a signal for each accepted packet of the far end
-	live                      chan []byte           // the frames of Write, PCMU
-	playing, keying           chan struct{}         // one Play and one SendDTMF at a time
+	link                      *link // the SIP socket, transport and transactions; held while the call lasts
+	media                     *net.UDPConn
+	running                   sync.WaitGroup // the goroutines that teardown waits for
+	over                      chan struct{}  // closed when the call has ended: nothing is sent or handed on from then on
+	done                      chan struct{}  // closed when the call has been torn down
+	alive                     chan struct{}  // gets a signal for each accepted packet of the far end
+	live                      chan []byte    // the frames of Write, PCMU
+	playing, keying           chan struct{}  // one Play and one SendDTMF at a time
 	inviteLimit, byeLimit     time.Duration
 	writing                   sync.Mutex         // one ACK at a time: sipgo notes the address on the request it sends
 	forks                     sync.WaitGroup     // the BYEs to other forks; teardown waits for them
@@ -48,6 +46,7 @@ type Call struct {
 	pending  []*sip.Response // 2xx that came again before the dialog was open
 	answered bool            // heard has passed on the first 2xx
 	hungUp   map[string]bool // the tags of other forks that got a BYE
+	clients  []*sip.ClientTx // the INVITE and CANCEL transactions, which teardown terminates
 	torn     bool            // teardown has begun: no BYE to another fork starts any more
 	events   int             // the payload type of telephone-event in the answer; -1: none
 	reason   error           // why the call ended; set once, when over is closed
@@ -126,10 +125,11 @@ func (c *Call) Hangup(ctx context.Context) error {
 
 // dial binds the sockets, calls and starts the audio. After an error the caller tears the call down.
 func (c *Call) dial(ctx context.Context) error {
-	if err := c.serveSignaling(); err != nil {
+	var err error
+	if c.link, err = c.phone.hold(); err != nil {
 		return err
 	}
-	var err error
+	c.link.attach(c)
 	if c.media, err = net.ListenUDP("udp4", &net.UDPAddr{IP: c.cfg.Bind.Addr().AsSlice()}); err != nil {
 		return fmt.Errorf("softphone: bind the audio address of the phone: %w", err)
 	}
@@ -153,31 +153,6 @@ func (c *Call) dial(ctx context.Context) error {
 	return nil
 }
 
-// serveSignaling binds the SIP address and hands the socket to the transport of sipgo, which takes SIP only from the IP of the
-// proxy. It returns once sipgo sends from that socket: before, sipgo would bind the address a second time.
-func (c *Call) serveSignaling() error {
-	conn, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(c.cfg.Bind))
-	if err != nil {
-		return fmt.Errorf("softphone: bind the SIP address of the phone: %w", err)
-	}
-	c.signaling, c.local = conn, localAddress(conn)
-	c.transport = sip.NewTransportLayer(net.DefaultResolver, sipParser, nil, sip.WithTransportLayerLogger(c.cfg.Log))
-	c.transactions = sip.NewTransactionLayer(c.transport, sip.WithTransactionLayerLogger(c.cfg.Log),
-		sip.WithTransactionLayerUnhandledResponseHandler(func(*sip.Response) {})) // heard has seen it
-	c.transactions.OnRequest(c.answer)
-	c.transport.OnMessage(c.heard)
-	c.running.Go(func() { _ = c.transport.ServeUDP(proxyOnly{UDPConn: conn, proxy: c.cfg.Proxy.Addr().Unmap()}) })
-	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
-		if served, err := c.transport.GetConnection("udp", c.local.String()); err == nil {
-			_, _ = served.TryClose() // GetConnection counted a reference
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return errors.New("softphone: the SIP transport did not start")
-		}
-	}
-}
-
 // finish notes why the call ended, if it had not ended yet, and reports whether this was news.
 func (c *Call) finish(reason error) bool {
 	c.mu.Lock()
@@ -196,9 +171,9 @@ func (c *Call) supervise() {
 	c.teardown()
 }
 
-// teardown sends the BYE that is owed, waits for the BYEs to other forks, closes the transactions, the transport and the sockets,
-// waits for the goroutines, tells the Listener and frees the phone. The BYE has a limit of its own and no context: whoever ended
-// the call may have given up already.
+// teardown sends the BYE that is owed, waits for the BYEs to other forks, stops taking SIP of the link, terminates its own
+// transactions, closes the audio socket, waits for the goroutines, releases the link (the last release closes it), tells the
+// Listener and frees the phone. The BYE has a limit of its own and no context: whoever ended the call may have given up already.
 func (c *Call) teardown() {
 	c.mu.Lock()
 	d, reason, owed := c.dialog, c.reason, c.byeOwed
@@ -211,16 +186,25 @@ func (c *Call) teardown() {
 	c.torn = true
 	c.mu.Unlock()
 	c.forks.Wait()
-	if c.transactions != nil {
-		c.transactions.Close()
-		_ = c.transport.Close()
+	if c.link != nil {
+		c.link.detach(c)
 	}
-	for _, conn := range []*net.UDPConn{c.signaling, c.media} {
-		if conn != nil {
-			_ = conn.Close()
-		}
+	// No transaction of the call starts any more: the INVITE ran in dial, the BYEs ended above. Terminating them ends the
+	// goroutines that take their answers, also an INVITE that keeps its 2xx for Timer M.
+	c.mu.Lock()
+	clients := c.clients
+	c.clients = nil
+	c.mu.Unlock()
+	for _, tx := range clients {
+		tx.Terminate()
+	}
+	if c.media != nil {
+		_ = c.media.Close()
 	}
 	c.running.Wait()
+	if c.link != nil {
+		c.phone.release(c.link) // the last holder closes the socket and its read loop here, before the phone is free
+	}
 	err := reason
 	if byeErr != nil {
 		err = errors.Join(reason, byeErr)
@@ -245,10 +229,11 @@ func (c *Call) invite(ctx context.Context) (*sip.Response, error) {
 	if size := len(invite.String()); size > maxUDPMessage {
 		return nil, fmt.Errorf("softphone: the INVITE has %d bytes, more than the %d bytes that SIP sends over UDP", size, maxUDPMessage)
 	}
-	tx, err := c.transactions.NewClientTransaction(context.Background(), invite)
+	tx, err := c.link.transactions.NewClientTransaction(context.Background(), invite)
 	if err != nil {
 		return nil, fmt.Errorf("softphone: send SIP: %w", err)
 	}
+	c.track(tx)
 	defer c.running.Go(func() { drain(tx) }) // sipgo hands the transaction its answers until it ends
 	if err := tx.Init(); err != nil {
 		tx.Terminate()
@@ -317,6 +302,13 @@ func (c *Call) invite(ctx context.Context) (*sip.Response, error) {
 	}
 }
 
+// track notes a transaction of the call that teardown terminates.
+func (c *Call) track(tx *sip.ClientTx) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.clients = append(c.clients, tx)
+}
+
 // drain takes the answers that sipgo hands to the INVITE transaction after invite has returned, until the transaction ends.
 func drain(tx *sip.ClientTx) {
 	for {
@@ -328,10 +320,10 @@ func drain(tx *sip.ClientTx) {
 	}
 }
 
-// heard sees every SIP message in the order it arrived, before the transactions of sipgo do, which take each in a goroutine of
-// its own. It passes on the 1xx and the first 2xx to the INVITE, so that Ringing comes before Answered and the first answer of
-// several forks is the one kept, and handles every later 2xx itself, also those after the INVITE transaction has ended. It must
-// not wait: the transport reads no more meanwhile.
+// heard gets every SIP message of the call from the link, in the order it arrived, before the transactions of sipgo see it, which
+// take each in a goroutine of its own. It passes on the 1xx and the first 2xx to the INVITE, so that Ringing comes before Answered
+// and the first answer of several forks is the one kept, and handles every later 2xx itself, also those after the INVITE
+// transaction has ended. It must not wait: the transport reads no more meanwhile.
 func (c *Call) heard(msg sip.Message) {
 	res, ok := msg.(*sip.Response)
 	if !ok || res.StatusCode >= 300 || !isFirstInvite(res, c.id) {
@@ -359,11 +351,12 @@ func (c *Call) cancel() {
 	if err != nil {
 		return
 	}
-	tx, err := c.transactions.Request(context.Background(), req)
+	tx, err := c.link.transactions.Request(context.Background(), req)
 	if err != nil {
 		c.cfg.Log.Warn("phone: CANCEL not sent", "call_id", c.id, "error", err)
 		return
 	}
+	c.track(tx)
 	c.running.Go(func() {
 		defer tx.Terminate()
 		for {
@@ -473,7 +466,7 @@ func (c *Call) hangUpFork(res *sip.Response) {
 func (c *Call) sendACK(req *sip.Request) error {
 	c.writing.Lock()
 	defer c.writing.Unlock()
-	if err := c.transport.WriteMsg(req); err != nil {
+	if err := c.link.transport.WriteMsg(req); err != nil {
 		return fmt.Errorf("softphone: send SIP: %w", err)
 	}
 	return nil
@@ -490,7 +483,7 @@ func (c *Call) request(method sip.RequestMethod, seq uint32, branch string, d *d
 		return nil, fmt.Errorf("softphone: read the SIP URI %q: %w", d.target, err)
 	}
 	req := sip.NewRequest(method, uri)
-	via := &sip.ViaHeader{ProtocolName: "SIP", ProtocolVersion: "2.0", Transport: "UDP", Host: c.local.Addr().String(), Port: int(c.local.Port()), Params: sip.NewParams()}
+	via := &sip.ViaHeader{ProtocolName: "SIP", ProtocolVersion: "2.0", Transport: "UDP", Host: c.link.local.Addr().String(), Port: int(c.link.local.Port()), Params: sip.NewParams()}
 	via.Params.Add("rport", "")
 	via.Params.Add("branch", branch)
 	maxForwards, callID := sip.MaxForwardsHeader(70), sip.CallIDHeader(c.id)
@@ -504,7 +497,7 @@ func (c *Call) request(method sip.RequestMethod, seq uint32, branch string, d *d
 	req.AppendHeader(&callID)
 	req.AppendHeader(&sip.CSeqHeader{SeqNo: seq, MethodName: method})
 	// The user part of the Contact is the one that the lab registers; the core routes by the address.
-	req.AppendHeader(sip.NewHeader("Contact", "<sip:lab@"+c.local.String()+">"))
+	req.AppendHeader(sip.NewHeader("Contact", "<sip:lab@"+c.link.local.String()+">"))
 	if method == sip.INVITE {
 		req.AppendHeader(sip.NewHeader("P-Preferred-Identity", "<"+c.cfg.Identity+">"))
 		req.AppendHeader(sip.NewHeader("Content-Type", "application/sdp"))
@@ -516,7 +509,7 @@ func (c *Call) request(method sip.RequestMethod, seq uint32, branch string, d *d
 	}
 	req.SetTransport("UDP")
 	req.SetDestination(c.cfg.Proxy.String())
-	req.Laddr = sip.Addr{IP: c.local.Addr().AsSlice(), Port: int(c.local.Port())}
+	req.Laddr = sip.Addr{IP: c.link.local.Addr().AsSlice(), Port: int(c.link.local.Port())}
 	// sipgo parses these headers on first use, also from its own goroutines; parse them here, once.
 	_, _, _ = req.From(), req.To(), req.Contact()
 	return req, nil
@@ -530,45 +523,13 @@ func unmapped(a netip.AddrPort) netip.AddrPort {
 	return netip.AddrPortFrom(a.Addr().Unmap(), a.Port())
 }
 
-// answer answers a request of the far end or of the core, to the address it came from.
-func (c *Call) answer(req *sip.Request, tx *sip.ServerTx) {
-	if req.IsAck() {
-		tx.Terminate()
-		return
-	}
-	code, reason := 501, "Not Implemented"
-	ours := false
-	if id := req.CallID(); id != nil && string(*id) == c.id {
-		ours = true
-	}
-	switch req.Method {
-	case sip.OPTIONS:
-		code, reason = 200, "OK"
-	case sip.INVITE:
-		code, reason = 488, "Not Acceptable Here"
-	case sip.BYE:
-		code, reason = 481, "Call/Transaction Does Not Exist"
-		if ours {
-			code, reason = 200, "OK"
-			c.cfg.Log.Info("phone: the far end hung up", "call_id", c.id)
-			defer c.finish(ErrRemoteHangup) // after the answer: the teardown closes the socket
-		}
-	}
-	c.cfg.Log.Debug("phone: request of the far end", "method", string(req.Method), "ours", ours, "answered", code)
-	res := sip.NewResponseFromRequest(req, code, reason, nil)
-	res.SetDestination(req.Source()) // where it came from, not the port in its Via
-	if err := tx.Respond(res); err != nil {
-		c.cfg.Log.Debug("phone: answer not sent", "method", string(req.Method), "error", err)
-	}
-}
-
 // bye sends the BYE, which sipgo repeats, until it is answered or byeLimit has passed.
 func (c *Call) bye(d *dialog) error {
 	req, err := c.request(sip.BYE, 2, newBranch(), d, "")
 	if err != nil {
 		return err
 	}
-	tx, err := c.transactions.Request(context.Background(), req)
+	tx, err := c.link.transactions.Request(context.Background(), req)
 	if err != nil {
 		return fmt.Errorf("softphone: send SIP: %w", err)
 	}
