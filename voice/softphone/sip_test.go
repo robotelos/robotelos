@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,10 +18,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emiago/sipgo/sip"
 	packet "github.com/pion/rtp"
 
 	"github.com/robotelos/robotelos/voice/rtp"
 )
+
+// TestMain shortens the SIP timers of sipgo once, before any test runs: T1 20 ms, so that requests repeat after 20, 60 and
+// 140 ms and a transaction that has a 2xx keeps it for 1.28 s (64*T1).
+func TestMain(m *testing.M) {
+	sip.SetTimers(20*time.Millisecond, 160*time.Millisecond, 100*time.Millisecond)
+	os.Exit(m.Run())
+}
 
 // sipPeer is the proxy and the far end in one: it answers on one socket and has the audio on another.
 type sipPeer struct {
@@ -39,7 +48,11 @@ type behavior struct {
 	lateAnswer   bool   // answers the INVITE only after a CANCEL
 	byeLost      int    // so many BYE get no answer
 	events       string // the payload type of telephone-event in the answer; empty: none
+	fork         bool   // a second endpoint answers the INVITE too, right after the first, with its own tag and Contact
 }
+
+// forkEnd is the Contact of the second endpoint, which answers with the tag "fork".
+const forkEnd = "sip:172.22.0.19:5094;transport=TCP"
 
 // The route set and the Contact of an answer that the lab core gave on 2026-12-17.
 const farEnd = "sip:172.22.0.18:5094;transport=TCP"
@@ -110,6 +123,9 @@ func (p *sipPeer) serve() {
 			p.answer(m, "180 Ringing")
 			if !now.lateAnswer && now.inviteStatus != "" {
 				p.answer(m, now.inviteStatus)
+				if now.fork {
+					p.answerAs(m, now.inviteStatus, "fork", forkEnd)
+				}
 			}
 		case "CANCEL":
 			p.answer(m, "200 OK")
@@ -122,12 +138,15 @@ func (p *sipPeer) serve() {
 	}
 }
 
-func (p *sipPeer) answer(m message, status string) {
+func (p *sipPeer) answer(m message, status string) { p.answerAs(m, status, "far", farEnd) }
+
+// answerAs answers m as the endpoint with the To tag and the Contact given.
+func (p *sipPeer) answerAs(m message, status, tag, contact string) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "SIP/2.0 %s\r\nVia: %s\r\nFrom: %s\r\nCall-ID: %s\r\nCSeq: %s\r\n", status, m.get("Via"), m.get("From"), m.get("Call-ID"), m.get("CSeq"))
 	to := m.get("To")
 	if !strings.Contains(to, "tag=") && !strings.HasPrefix(status, "100") {
-		to += ";tag=far"
+		to += ";tag=" + tag
 	}
 	fmt.Fprintf(&b, "To: %s\r\n", to)
 	body := ""
@@ -145,7 +164,7 @@ func (p *sipPeer) answer(m message, status string) {
 		for _, route := range recorded {
 			fmt.Fprintf(&b, "Record-Route: %s\r\n", route)
 		}
-		fmt.Fprintf(&b, "Contact: <%s>\r\nContent-Type: application/sdp\r\n", farEnd)
+		fmt.Fprintf(&b, "Contact: <%s>\r\nContent-Type: application/sdp\r\n", contact)
 	}
 	fmt.Fprintf(&b, "Content-Length: %d\r\n\r\n%s", len(body), body)
 	p.send(b.String())
@@ -274,7 +293,7 @@ func testPhone(t *testing.T, p *sipPeer) (phone *Phone, rec *recorder) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	phone.repeat, phone.byeLimit, phone.inviteLimit = 20*time.Millisecond, 400*time.Millisecond, time.Second
+	phone.byeLimit, phone.inviteLimit = 400*time.Millisecond, time.Second
 	return phone, rec
 }
 
@@ -458,7 +477,9 @@ func TestAPhoneAnswersThePeersRequests(t *testing.T) {
 	probe := loopback(t)
 	ask := func(method, callID string) string {
 		t.Helper()
-		text := fmt.Sprintf("%s sip:lab@127.0.0.1 SIP/2.0\r\nVia: SIP/2.0/UDP a;branch=z9hG4bKx\r\nVia: SIP/2.0/UDP b;branch=z9hG4bKy\r\nFrom: <sip:room@x>;tag=far\r\nTo: <sip:alice@x>;tag=me\r\nCall-ID: %s\r\nCSeq: 9 %s\r\nContent-Length: 0\r\n\r\n", method, callID, method)
+		// Each request has a branch of its own: with the same branch, sent-by and method it would be a repeat of the one before
+		// (RFC 3261, 17.2.3).
+		text := fmt.Sprintf("%s sip:lab@127.0.0.1 SIP/2.0\r\nVia: SIP/2.0/UDP a;branch=z9hG4bKx%s%s\r\nVia: SIP/2.0/UDP b;branch=z9hG4bKy\r\nFrom: <sip:room@x>;tag=far\r\nTo: <sip:alice@x>;tag=me\r\nCall-ID: %s\r\nCSeq: 9 %s\r\nContent-Length: 0\r\n\r\n", method, method, callID, callID, method)
 		p.mu.Lock()
 		to := p.from
 		p.mu.Unlock()
@@ -468,8 +489,13 @@ func TestAPhoneAnswersThePeersRequests(t *testing.T) {
 		go func() {
 			buf := make([]byte, 4096)
 			_ = probe.SetReadDeadline(time.Now().Add(2 * time.Second))
-			n, _ := probe.Read(buf)
-			answers <- string(buf[:n])
+			for { // skip repeats of an earlier answer: the phone repeats a refused INVITE's answer until an ACK, which the probe never sends
+				n, err := probe.Read(buf)
+				if err != nil || strings.Contains(string(buf[:n]), "CSeq: 9 "+method+"\r\n") {
+					answers <- string(buf[:n])
+					return
+				}
+			}
 		}()
 		return <-answers
 	}
@@ -674,4 +700,84 @@ func TestAPhoneWhoseAddressIsTakenSaysSo(t *testing.T) {
 	if _, err := phone.Dial(t.Context(), room); errors.Is(err, ErrBusy) || len(rec.ends()) != 2 {
 		t.Errorf("a second dial: %v, %d ends; want the phone free again and one end per dial", err, len(rec.ends()))
 	}
+}
+
+// tagged returns the requests of method that the far end received in the dialog of the To tag.
+func (p *sipPeer) tagged(method, tag string) []message {
+	var out []message
+	for _, m := range p.received(method) {
+		if strings.HasSuffix(m.get("To"), ";tag="+tag) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func TestAnInviteWithTheRouteOfTheLabFitsInOneUDPPacket(t *testing.T) {
+	p := newSIPPeer(t)
+	phone, _ := testPhone(t, p)
+	phone.cfg.Route = recorded
+	dial(t, phone)
+	if invite := p.await("INVITE", 1)[0]; invite.size >= 1300 || invite.get("Route") != strings.Join(recorded, ", ") {
+		t.Errorf("INVITE of %d bytes with Route %q; want below 1300 bytes and the route as given", invite.size, invite.get("Route"))
+	}
+}
+
+func TestAnInviteTooLargeForUDPIsRefusedBeforeItIsSent(t *testing.T) {
+	p := newSIPPeer(t)
+	phone, rec := testPhone(t, p)
+	phone.cfg.Route = []string{"<sip:" + strings.Repeat("a", 1300) + "@x;lr>"}
+	call, err := phone.Dial(t.Context(), room)
+	var failed *DialError
+	if !errors.As(err, &failed) || call != nil || !strings.Contains(err.Error(), "more than the 1300 bytes") {
+		t.Fatalf("dial: %v, want a DialError that names the limit of 1300 bytes", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := len(p.received("INVITE")); n != 0 || len(rec.ends()) != 1 {
+		t.Errorf("%d INVITE reached the far end, %d ends; want none and one", n, len(rec.ends()))
+	}
+}
+
+func TestASecondAnswerOfAnotherForkIsAcknowledgedAndHungUp(t *testing.T) {
+	p := newSIPPeer(t)
+	p.behave(behavior{inviteStatus: "200 OK", fork: true})
+	phone, rec := testPhone(t, p)
+	call := dial(t, phone)
+	eventually(t, "an ACK and a BYE in the dialog of the fork", func() bool {
+		return len(p.tagged("ACK", "fork")) > 0 && len(p.tagged("BYE", "fork")) > 0
+	})
+	if bye := p.tagged("BYE", "fork")[0]; bye.uri != forkEnd || bye.get("Call-ID") != call.ID() {
+		t.Errorf("BYE of the fork to %s in call %s, want %s in %s", bye.uri, bye.get("Call-ID"), forkEnd, call.ID())
+	}
+	rec.mu.Lock()
+	answered := rec.answered
+	rec.mu.Unlock()
+	select {
+	case <-call.Done():
+		t.Fatalf("the call ended with the fork: %v", call.Err())
+	default:
+	}
+	if len(p.tagged("ACK", "far")) == 0 || len(p.tagged("BYE", "far")) != 0 || answered != 1 {
+		t.Errorf("ACK %d and BYE %d in the first dialog, answered %d; want the first answer kept", len(p.tagged("ACK", "far")), len(p.tagged("BYE", "far")), answered)
+	}
+	if err := call.Hangup(t.Context()); err != nil || len(p.tagged("BYE", "far")) != 1 {
+		t.Errorf("hang-up: %v, %d BYE in the first dialog; want one", err, len(p.tagged("BYE", "far")))
+	}
+}
+
+func TestAnAnswerAfterTheInviteTransactionIsStillAcknowledged(t *testing.T) {
+	p := newSIPPeer(t)
+	phone, _ := testPhone(t, p)
+	dial(t, phone)
+	invite := p.await("INVITE", 1)[0]
+	p.await("ACK", 1)
+	time.Sleep(1500 * time.Millisecond) // longer than 64*T1 (1.28 s): the INVITE transaction of the phone has ended
+	p.answer(invite, "200 OK")
+	if ack := p.await("ACK", 2)[1]; !strings.HasSuffix(ack.get("To"), ";tag=far") {
+		t.Errorf("the repeated answer got the ACK %v", ack.headers)
+	}
+	p.answerAs(invite, "200 OK", "late", forkEnd)
+	eventually(t, "an ACK and a BYE in the dialog of the late fork", func() bool {
+		return len(p.tagged("ACK", "late")) > 0 && len(p.tagged("BYE", "late")) > 0
+	})
 }

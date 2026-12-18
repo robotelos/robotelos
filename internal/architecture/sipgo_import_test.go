@@ -19,13 +19,17 @@ import (
 )
 
 const (
-	// sipLibrary is the SIP library of ADR 0051. One package imports it, so that a change of the library touches one
-	// place.
+	// sipLibrary is the SIP library of ADR 0051. Two packages import it, so that a change of the library touches few
+	// places.
 	sipLibrary = "github.com/emiago/sipgo"
-	// sipMessages is the one package of it that the Application Server uses: no transport, no transactions.
+	// sipMessages is the one package of it that may be imported. The Application Server uses only its messages; the phone
+	// also its transport and transactions. The root package with its dialog code stays unused.
 	sipMessages = sipLibrary + "/sip"
-	// sipAdapterDir is the only directory that may import it.
+	// sipAdapterDir is the SIP adapter of the Application Server.
 	sipAdapterDir = "ims/isc"
+	// sipPhoneDir is the standalone SIP phone, the second importer (ADR 0051, amendment of 2026-12-17). It uses the transport
+	// and transactions of sipgo/sip and owns its dialog handling.
+	sipPhoneDir = "voice/softphone"
 	// sipLabDir holds lab programs that are no part of the product (ADR 0051, decision 3).
 	sipLabDir = "scripts/testdata"
 )
@@ -62,7 +66,7 @@ func sipImportViolations(root string) (violations []string, checked, allowed int
 			if err != nil || p != sipLibrary && !strings.HasPrefix(p, sipLibrary+"/") {
 				continue
 			}
-			if p == sipMessages && strings.HasPrefix(rel, sipAdapterDir+"/") {
+			if p == sipMessages && (strings.HasPrefix(rel, sipAdapterDir+"/") || strings.HasPrefix(rel, sipPhoneDir+"/")) {
 				allowed++
 				continue
 			}
@@ -85,7 +89,7 @@ func TestOnlyTheSIPAdapterImportsSipgo(t *testing.T) {
 		t.Fatalf("%d Go files were checked and %d imports of the adapter found; the test is not looking at the repository", checked, allowed)
 	}
 	for _, v := range violations {
-		t.Errorf("%s: only %s may import sipgo, and only its message package (ADR 0051)", v, sipAdapterDir)
+		t.Errorf("%s: only %s and %s may import sipgo, and only its package sip (ADR 0051)", v, sipAdapterDir, sipPhoneDir)
 	}
 }
 
@@ -95,6 +99,9 @@ func TestSipgoImportCheckReportsAnImportOutsideTheAdapter(t *testing.T) {
 		"ims/isc/ok.go":                         sipMessages,
 		"ims/isc/ok_test.go":                    sipMessages,
 		"ims/isc/transport.go":                  sipLibrary,
+		"voice/softphone/call.go":               sipMessages,
+		"voice/softphone/dialog.go":             sipLibrary,
+		"voice/softphonex/near.go":              sipMessages,
 		"ims/app/bad.go":                        sipMessages,
 		"ims/iscx/near.go":                      sipMessages,
 		"voice/bad_test.go":                     sipLibrary,
@@ -115,9 +122,11 @@ func TestSipgoImportCheckReportsAnImportOutsideTheAdapter(t *testing.T) {
 		"ims/iscx/near.go imports " + sipMessages,
 		"scripts/other/bad.go imports " + sipMessages,
 		"voice/bad_test.go imports " + sipLibrary,
+		"voice/softphone/dialog.go imports " + sipLibrary,
+		"voice/softphonex/near.go imports " + sipMessages,
 	}
-	if !slices.Equal(got, want) || checked != 8 || allowed != 2 {
-		t.Errorf("checked %d, allowed %d, violations %q\nwant 8, 2 and %q", checked, allowed, got, want)
+	if !slices.Equal(got, want) || checked != 11 || allowed != 3 {
+		t.Errorf("checked %d, allowed %d, violations %q\nwant 11, 3 and %q", checked, allowed, got, want)
 	}
 }
 
