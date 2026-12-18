@@ -1,6 +1,6 @@
 # ADR 0051: sipgo as the SIP library, behind one package
 
-- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. The choice of sipgo (decision 1) was made by the owner in conversation. Decisions 2 to 6 are defaults written by the agent. They were accepted with this document and were not reviewed one by one. Amended 2026-12-16 (owner, robotelos/robotelos#621): tests of the Application Server read and write SIP without sipgo. Amended 2026-12-17 (robotelos/robotelos#731): `voice/softphone` is a second importer of `sipgo/sip`, see "Second importer: the softphone".
+- **Status:** Accepted, 2026-12-15. Decision owner: Robert Winkler. The choice of sipgo (decision 1) was made by the owner in conversation. Decisions 2 to 6 are defaults written by the agent. They were accepted with this document and were not reviewed one by one. Amended 2026-12-16 (owner, robotelos/robotelos#621): tests of the Application Server read and write SIP without sipgo. Amended 2026-12-17 (robotelos/robotelos#731): `voice/softphone` is a second importer of `sipgo/sip`, see "Second importer: the softphone". Amended 2026-12-18 (robotelos/robotelos#731): `voice/softphone` also imports `github.com/wmnsk/milenage` for the AKA calculation, see "AKA in the softphone".
 - **Implemented:** partly (2026-12-16, robotelos/robotelos#542). The IMS Application Server imports the message package `sipgo/sip` in `ims/isc`. See "First product import".
 - **Date:** 2026-12-15
 - **Scope:** Which Go library Robotelos uses for SIP, the protocol that sets up and ends phone calls. This ADR covers the first topology of [ADR 0048](0048-ims-assistant-participation-and-call-control.md), where an external mixer connects the two people. It does not cover audio transport or who may add the assistant.
@@ -86,6 +86,13 @@ Amended 2026-12-17 with robotelos/robotelos#731.
 - **Size.** The transport of sipgo refuses a UDP message larger than 1,300 bytes. The phone checks the INVITE before it sends it and says so.
 - **Tests of the phone read SIP without sipgo**, with the parser the phone had before (in the test files), so that a mistake of sipgo is not hidden by sipgo on both sides.
 - **Not covered:** REGISTER and authentication, TCP, and a hang-up that arrives before the ACK.
+
+### AKA in the softphone
+
+Amended 2026-12-18 with robotelos/robotelos#731.
+
+- **`voice/softphone` imports `github.com/wmnsk/milenage` v1.2.1** (MIT, imports only the standard library) for the AKA calculation of IMS registration (RES, or AUTS on a sequence number that is out of range). The import test (`internal/architecture/softphone_import_test.go`) allows it in `voice/softphone`. This is not a SIP library; it is recorded here because the softphone's allowed imports are recorded here.
+- **Scope:** checked against test set 1 of 3GPP TS 35.208 only, and against a reference MILENAGE in the test file. It is not wired into REGISTER yet and has not run against an IMS core.
 
 ## Not proven
 
