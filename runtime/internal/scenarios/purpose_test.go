@@ -53,8 +53,10 @@ func transportCatalog(t *testing.T) *taskplanner.Registry {
 	defs = append(defs, taskplanner.CapabilityDef{
 		ID: "route.walk", Version: "1", Kind: taskplanner.KindQuery, RetrySafe: true,
 		Description: "Shows the way on foot.", Serves: []string{"transport"},
-		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"to"},
-			"properties": map[string]any{"to": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 100.0}}},
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"to"},
+			"properties": map[string]any{"to": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 100.0}},
+		},
 		Outputs: []string{"status", "route"},
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"found"`)},
 	})

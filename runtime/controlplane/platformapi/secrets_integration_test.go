@@ -38,7 +38,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
 )
 
 type secretsAPI struct {

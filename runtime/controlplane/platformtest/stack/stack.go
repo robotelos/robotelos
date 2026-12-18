@@ -20,6 +20,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/controlplane/agents"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
@@ -40,8 +41,9 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
+	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
@@ -81,6 +83,9 @@ type Stack struct {
 	adminMu       sync.Mutex
 	platformAdmin string
 	McpMock       *httptest.Server
+	// Usage is the usage service over the fake Meter; the platform administrator is the one SetPlatformAdmin names.
+	Usage *usage.Service
+	Meter *meteringtest.Meter
 }
 
 // New builds the stack.
@@ -158,6 +163,11 @@ func Wire(t testing.TB, env *platformtest.Env) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
+	meter := meteringtest.NewMeter()
+	usageService, err := usage.NewService(env.App, env.Control, meter, s.isPlatformAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
 	credentialKinds := []secretintake.Kind{models.CredentialKind{}, mcpservers.CredentialKind{}}
 	sv, err := secrets.New(env.App, models.CredentialKind{}, mcpservers.CredentialKind{})
 	if err != nil {
@@ -168,7 +178,7 @@ func Wire(t testing.TB, env *platformtest.Env) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	*s = Stack{SecretVersions: sv, IntakeGrants: ig, GrantKeys: ring, Env: env, VoiceCatalog: vc, VoiceProvider: voiceProvider, Agents: as, Deploy: ds, Audit: au, FleetEvents: fe, Reconciler: rw, Coordinator: co, Models: ms, Prompts: ps, Skills: sk, Secrets: store, Intake: in, McpServers: mcps, TestFixtures: tfs, Channels: chs, McpMock: mock}
+	*s = Stack{Usage: usageService, Meter: meter, SecretVersions: sv, IntakeGrants: ig, GrantKeys: ring, Env: env, VoiceCatalog: vc, VoiceProvider: voiceProvider, Agents: as, Deploy: ds, Audit: au, FleetEvents: fe, Reconciler: rw, Coordinator: co, Models: ms, Prompts: ps, Skills: sk, Secrets: store, Intake: in, McpServers: mcps, TestFixtures: tfs, Channels: chs, McpMock: mock}
 	return s
 }
 

@@ -35,6 +35,7 @@ type world struct {
 	legs   map[string]bool
 	busy   bool
 	media  context.Context // of the assistant
+	starts func()          // runs while the session of the assistant starts
 	gone   time.Time       // when the session was stopped
 }
 
@@ -141,6 +142,13 @@ func (p *fakePhone) Dial(ctx context.Context) error {
 
 func (p *fakePhone) Speak(ctx context.Context, pcm []int16) error {
 	p.cfg.Sent(time.Now(), tone(160, pcm[0]))
+	p.w.mu.Lock()
+	for who, other := range p.w.phones {
+		if who != p.who && who != p.w.deaf {
+			other.Heard(time.Now(), tone(160, pcm[0]))
+		}
+	}
+	p.w.mu.Unlock()
 	return p.w.do(ctx, fmt.Sprintf("%s says %d", p.who, pcm[0]))
 }
 func (p *fakePhone) Hangup(ctx context.Context) error { return p.w.do(ctx, "hang up "+p.who) }
@@ -153,6 +161,9 @@ func (w *world) StartNative(ctx context.Context, s gateway.PreparedSession) (str
 	w.mu.Lock()
 	w.media = ctx
 	w.mu.Unlock()
+	if w.starts != nil {
+		w.starts()
+	}
 	return "session", w.do(ctx, "assistant starts")
 }
 
@@ -300,7 +311,7 @@ func TestTheAssistantJoinsTwoPeopleAndIsSentAway(t *testing.T) {
 	}
 	inOrder(t, w.steps(), "assistant starts", "user says 2100", "assistant stops", "remove assistant", "other says 2004", "user says 2005")
 	if w.media.Err() == nil {
-		t.Error("the media lease is still active")
+		t.Error("the media is still permitted")
 	}
 	w.soundEverywhere(tone(160, 6000)) // Bob
 	if n := len(person.AgentStretches()); n != 1 {
@@ -362,7 +373,7 @@ func checkReport(t *testing.T, lab *Lab, id, problem string) {
 		for _, s := range r.Steps {
 			names = append(names, s.Step)
 		}
-		inOrder(t, names, "dialing", "user connected", "other connected", "notice", "notice heard", "assistant in", "assistant out", "after said", "hung up")
+		inOrder(t, names, "dialing", "user connected", "other connected", "notice", "notice heard", "assistant in", "permission ended", "absence confirmed", "after said", "hung up")
 	}
 }
 

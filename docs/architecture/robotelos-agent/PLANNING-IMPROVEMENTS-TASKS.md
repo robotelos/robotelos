@@ -178,7 +178,7 @@ Question numbers refer to the design, section 9.
   - Acceptance: the list is stored per agent version; `react` plus a list is a validation error that names the field.
 - [ ] **15b. Manifest key and MCP tool input**: `runtime/cmd/robotelos/platformcmds.go`, `ri/mcpapi/agents.go`. Needs: 15a. The same files get the `strategy` key from story MA-PARITY-01 of [ROBOTELOS-AGENT-TASKS.md](ROBOTELOS-AGENT-TASKS.md): agree the order.
   - [ ] red (first failing test) `TestTheManifestCarriesTheCapabilityList` (`runtime/cmd/robotelos/platformcmds_test.go`); then `TestTheMCPAgentToolCarriesTheCapabilityList` (`ri/mcpapi/mcpapi_agents_test.go`); extend the existing parity maps
-  - [ ] telemetry: none; `go test ./runtime/cmd/robotelos/ ./runtime/internal/mcpapi/ -count=1`; gate, headers, review, commit
+  - [ ] telemetry: none; `go test ./runtime/cmd/robotelos/ ./mcpserver/mcpapi/ -count=1`; gate, headers, review, commit
   - Acceptance: CLI, MCP tool and Control API accept the same list.
 - [ ] **15c. The compiled release holds the list**: `ri/controlplane/releases/compile.go` (and `SchemaVersion` if A19 says a top-level key), `fleet/types.go` (the schema version it knows), `ri/controlplane/releases/compile_test.go`. Needs: 15a, 15. Readers first: every reader of a release must accept the new schema before the compiler writes it.
   - [ ] red (first failing test) `TestCompileCarriesTheCapabilityListOfAGoalTaskAgent`; then `TestAReactReleaseHasNoCapabilityList`, `TestTheCapabilityListIsPartOfTheDigest`

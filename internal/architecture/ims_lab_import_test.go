@@ -18,7 +18,7 @@ import (
 )
 
 // imsLabDir holds the calls of the IMS lab. They test the built program, so they share no code with it. The rules of
-// components.yaml leave test files out, and almost all of this package is test files.
+// components.yaml leave test files out, and all its calls are in test files.
 const imsLabDir = "ims/lab"
 
 var notInTheIMSLab = []string{modulePath + "ims/isc", modulePath + "ims/app", sipLibrary}

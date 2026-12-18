@@ -24,6 +24,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/protocol/transport"
 	"github.com/robotelos/robotelos/voice"
+	"github.com/robotelos/robotelos/voice/callusage"
 	"github.com/robotelos/robotelos/voice/envconfig"
 	"github.com/robotelos/robotelos/voice/gateway"
 	"github.com/robotelos/robotelos/voice/livekit"
@@ -63,6 +64,12 @@ func Run(log *slog.Logger) error {
 	if err != nil {
 		return envconfig.Wrap(err)
 	}
+	recorder, closeUsage, err := callusage.Connect(context.Background(), os.Getenv("VOICE_USAGE_DATABASE_URL"), token)
+	if err != nil {
+		// Connect does not reach the database; every error it returns is a configuration error (exit status 2).
+		return envconfig.Wrap(err)
+	}
+	defer closeUsage()
 	allowed := splitList(os.Getenv("ROBOTELOS_ALLOWED_URLS"))
 	sp, err := provider.FromEnv(os.Getenv, key, secret)
 	if err != nil {
@@ -72,6 +79,8 @@ func Run(log *slog.Logger) error {
 		LiveKitURL: lkURL, PublicLiveKitURL: env("ROBOTELOS_VOICE_LIVEKIT_PUBLIC_URL", lkURL), APIKey: key, APISecret: secret,
 		STT: sp.STT, TTS: sp.TTS, Quiet: quiet, Log: log, BargeIn: bargeIn,
 		APIToken:          token,
+		CallRecorder:      recorder,
+		Environment:       os.Getenv("VOICE_ENVIRONMENT"),
 		AllowRobotelosURL: func(u string) bool { return gateway.URLAllowed(u, allowed) },
 		STTOptions:        sp.STTOptions,
 		TTSOptions:        sp.TTSOptions,

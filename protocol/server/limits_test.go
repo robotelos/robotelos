@@ -475,3 +475,23 @@ func BenchmarkAdmitAndRelease(b *testing.B) {
 		l.release("acct\x00par_a")
 	}
 }
+
+// With room for one connection, the second is answered with the reason and a message, every time.
+func TestSecondConnectionOverALimitOfOneGetsTheReason(t *testing.T) {
+	srv, err := New(limitCfg(func(c *Config) { c.MaxConnectionsPerPrincipal = 1 }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	p := Principal{ID: "par_a", Account: "acct"}
+	if _, err := dial(t, srv, p); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		_, err := dial(t, srv, p)
+		pe, ok := errors.AsType[*protocol.Error](err)
+		if !ok || pe.Code != protocol.CodeLimitExceeded || pe.Message == "" {
+			t.Fatalf("second connection %d: %v, want limit_exceeded with a message", i, err)
+		}
+	}
+}

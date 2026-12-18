@@ -120,7 +120,7 @@ func TestManagementAndServerBinariesLinkNoKubernetesClients(t *testing.T) {
 
 func TestPublicManagementClientLinksNoServer(t *testing.T) {
 	for _, dep := range goList(t, repoRoot(t), "", "-mod=readonly", "-deps", modulePath+"platform", "./client/...", "./api/scopes", "./api/permissions") {
-		if strings.HasPrefix(dep, modulePath+"runtime/") || strings.HasPrefix(dep, "github.com/jackc/pgx/") {
+		if strings.HasPrefix(dep, modulePath+"runtime/") || dep == modulePath+"mcpserver" || strings.HasPrefix(dep, modulePath+"mcpserver/") || strings.HasPrefix(dep, "github.com/jackc/pgx/") {
 			t.Errorf("public management client links %s", dep)
 		}
 	}
@@ -138,7 +138,7 @@ func TestFleetAndOperatorDependenciesFollowOwnership(t *testing.T) {
 	root := repoRoot(t)
 	for name, forbidden := range map[string][]string{
 		"robotelos-fleet-agent": {modulePath + "operator/internal/controller"},
-		"robotelos-operator":    {modulePath + "operator/projector", modulePath + "fleet", modulePath + "fleetlink", modulePath + "releasestore"},
+		"robotelos-operator":    {modulePath + "operator/projector", modulePath + "fleet", modulePath + "fleetlink", modulePath + "releasestore", modulePath + "usagestore"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, dep := range goList(t, root, "", "-mod=readonly", "-deps", modulePath+"cmd/"+name) {

@@ -178,7 +178,7 @@ func TestLeaseExpiryRetainsReservationForCleanup(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("lease did not expire")
 	}
-	if !errors.Is(a.Lifetime().Err(), context.DeadlineExceeded) || a.State() != Closing {
+	if !errors.Is(a.Lifetime().Err(), context.Canceled) || a.State() != Closing {
 		t.Fatal("wrong expired state")
 	}
 	req.ID = "second"

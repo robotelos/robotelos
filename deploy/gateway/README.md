@@ -140,6 +140,7 @@ AgentExecutions on the Substrate host, is now `dispatch`; it is still the defaul
 | `ROBOTELOS_MODELS_TIMEOUT` | two minutes | one model call |
 | `ROBOTELOS_MODELS_DIGEST_KEY` | off | a secret of at least 32 characters: model spans then carry a keyed digest of the request, to see which requests repeat (`docs/architecture/observability.md`) |
 | `ROBOTELOS_ENGINE_ZONE` | `UTC` | the IANA time zone in which times are asked and answered |
+| `ROBOTELOS_ENGINE_ENVIRONMENT` | empty | `local`, `dev`, `stg` or `prod`: the environment this engine serves. It is stamped on every usage row, so the Usage page can split credits by environment. `local` and empty state none |
 | `ROBOTELOS_ENGINE_OWNER` | host name and process id | names the process in a run's claim |
 | `ROBOTELOS_ENGINE_LEASE`, `ROBOTELOS_ENGINE_POLL` | `75s`, `100ms` | how long a claim lasts without a heartbeat, how often the engine looks for work. The lease must be at least `75s`: one model call of a run is limited to 60 s, and the claim must outlast it by 15 s |
 | `ROBOTELOS_ENGINE_HTTP_ADDR` | off | serves only `GET /healthz` and `GET /readyz`, for the kubelet; need not be loopback. `/healthz` is 503 when the work loop has stopped or the current pass runs longer than the pass limit (a pass that fails has ended, so a database outage keeps it 200); `/readyz` is 503 as soon as the engine is asked to stop, and when the engine or application database does not answer or the schema is too old. The model is not checked |
@@ -172,7 +173,7 @@ settings below.
 | `ROBOTELOS_INTAKE_JWKS_URL` | required | the control plane's published keys, an absolute http or https URL |
 | `ROBOTELOS_INTAKE_FLEET_ID` | required | this fleet's id (UUID); a grant for another fleet is refused |
 | `ROBOTELOS_INTAKE_FLEET_CLASS` | required | `prod` (serves environment prod) or `nonprod` (serves dev and stg); a grant for an environment of the other class is refused |
-| `ROBOTELOS_INTAKE_ISSUER` | required | the issuer of the control plane's grants: the control plane's `ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER`, or `robotelos-web` when that is unset (the code default, `runtime/internal/intakegrant`). The Helm chart `robotelos-control` sets `robotelos-control`, so an intake beside a Helm control plane sets `ROBOTELOS_INTAKE_ISSUER=robotelos-control` |
+| `ROBOTELOS_INTAKE_ISSUER` | required | the issuer of the control plane's grants: the control plane's `ROBOTELOS_WEB_PROTOCOL_JWT_ISSUER`, or `robotelos-web` when that is unset (the code default, `runtime/internal/domain/intakegrant`). The Helm chart `robotelos-control` sets `robotelos-control`, so an intake beside a Helm control plane sets `ROBOTELOS_INTAKE_ISSUER=robotelos-control` |
 | `ROBOTELOS_INTAKE_DATABASE_URL` | required | a login that is a member of `robotelos_secret_intake` (INSERT only on `fleet_secret_versions`, SELECT only on `fleet_secret_revocations`). Never an owner or a superuser: row-level security would not apply. The login role itself is created by the deployment, not by a migration |
 | `ROBOTELOS_INTAKE_KEY_FILE` | required | the base64 master key of the development file key provider; the process refuses to start unless `ROBOTELOS_ENVIRONMENT` is `development` or `test` |
 | `ROBOTELOS_INTAKE_ADDR` | required | the listener, `host:port` |
