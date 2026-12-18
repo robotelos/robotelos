@@ -62,7 +62,7 @@ override:
     threshold: 99
   - path: ^secretrevoke$
     threshold: 98
-  - path: ^runtime/internal/intakegrant$
+  - path: ^runtime/internal/domain/intakegrant$
     threshold: 96
   - path: ^runtime/dataplane/mcpegress$
     threshold: 100

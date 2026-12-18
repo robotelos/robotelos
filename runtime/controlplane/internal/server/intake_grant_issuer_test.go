@@ -14,7 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/signingkeys"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
 )
 
 // The intake grant carries the issuer the deployment configured for the control plane's tokens (Helm sets

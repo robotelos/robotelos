@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/selector"
+	"github.com/robotelos/robotelos/runtime/internal/domain/selector"
 )
 
 func TestSelectorsBecomeParameterisedSQL(t *testing.T) {
