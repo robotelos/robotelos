@@ -54,7 +54,7 @@ func TestStateRefusesNonHexPasswords(t *testing.T) {
 
 func TestDockerRunPublishesOnLoopbackWithPersistentVolume(t *testing.T) {
 	o := Options{StateDir: "/state/dev"}.withDefaults()
-	args := strings.Join(dockerRunArgs(o), " ")
+	args := strings.Join(dockerRunArgs(o.dataContainer()), " ")
 	for _, want := range []string{
 		"--env-file", "-p 127.0.0.1:5433:5432", "-v robotelos-dev-pgdata:/var/lib/postgresql/data", "postgres:16-alpine",
 	} {

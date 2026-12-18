@@ -14,47 +14,19 @@
     "lab_sources_sha256": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
   },
   "cases": {
-    "call-busy-originating": {
-      "outcome": "pass"
-    },
-    "call-busy-terminating": {
-      "outcome": "pass"
-    },
-    "call-busy-no-rule": {
-      "outcome": "pass"
-    },
-    "call-as-stopped-originating": {
-      "outcome": "pass"
-    },
-    "call-as-refusing-originating": {
-      "outcome": "pass"
-    },
-    "call-answered-originating-caller-hangs-up": {
+    "call-answered-both-subscribers-caller-hangs-up": {
       "outcome": "pass"
     },
     "call-answered-originating-callee-hangs-up": {
       "outcome": "pass"
     },
-    "call-answered-terminating-caller-hangs-up": {
+    "call-answered-originating-caller-hangs-up": {
       "outcome": "pass"
     },
     "call-answered-terminating-callee-hangs-up": {
       "outcome": "pass"
     },
-    "call-answered-both-subscribers-caller-hangs-up": {
-      "outcome": "pass"
-    },
-    "call-cancelled-while-ringing": {
-      "outcome": "pass"
-    },
-    "call-callee-answers-503": {
-      "outcome": "open",
-      "reason": "recorded and not judged yet"
-    },
-    "call-as-refusing-terminating": {
-      "outcome": "pass"
-    },
-    "call-as-stopped-terminating": {
+    "call-answered-terminating-caller-hangs-up": {
       "outcome": "pass"
     },
     "call-as-paused-originating": {
@@ -63,17 +35,45 @@
     "call-as-paused-terminating": {
       "outcome": "pass"
     },
+    "call-as-refusing-originating": {
+      "outcome": "pass"
+    },
+    "call-as-refusing-terminating": {
+      "outcome": "pass"
+    },
     "call-as-restarted-while-ringing": {
       "outcome": "open",
       "reason": "recorded and not judged yet"
+    },
+    "call-as-stopped-originating": {
+      "outcome": "pass"
+    },
+    "call-as-stopped-terminating": {
+      "outcome": "pass"
+    },
+    "call-busy-no-rule": {
+      "outcome": "pass"
+    },
+    "call-busy-originating": {
+      "outcome": "pass"
+    },
+    "call-busy-terminating": {
+      "outcome": "pass"
+    },
+    "call-callee-answers-503": {
+      "outcome": "open",
+      "reason": "recorded and not judged yet"
+    },
+    "call-cancelled-while-ringing": {
+      "outcome": "pass"
+    },
+    "call-next-service-only": {
+      "outcome": "pass"
     },
     "call-next-service-originating": {
       "outcome": "pass"
     },
     "call-next-service-terminating": {
-      "outcome": "pass"
-    },
-    "call-next-service-only": {
       "outcome": "pass"
     }
   }

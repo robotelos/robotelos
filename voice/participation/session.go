@@ -20,6 +20,9 @@
 // process could clean up. One exception was agreed: taking the assistant out
 // never waits for the record. An assistant counts as gone only when the settle
 // time of the last command has passed and the provider does not show it then.
+//
+// The permission of an assistant ends by itself, after the time given to [New], when nobody renews it. [Keep] renews it for as
+// long as an authority says yes, and takes the assistant out when the permission ends for any reason.
 // Only the lab caller of the IMS core (voice/cmd/phone-caller) uses this package so
 // far. The Record of this package is in memory and survives nothing; the one on PostgreSQL is in runtime/participation.
 package participation
@@ -95,8 +98,8 @@ type Session struct {
 	ctx         context.Context
 	scope       Scope
 	record      Record
-	prefix      string // of each resource name
-	lease       time.Duration
+	prefix      string        // of each resource name
+	permission  time.Duration // how long one lasts from a request or a renewal on
 	maxReceipts int
 	// log records provider resource IDs whose state needs follow-up. The
 	// controller slice will inject its logger; until then New uses slog.Default.
@@ -114,17 +117,18 @@ type Session struct {
 // New binds a synthetic or provisioned scope at call establishment. The record
 // is the one of this call. installation is part of the name of each provider
 // resource: 1 to 32 characters a-z and 0-9. maxReceipts bounds process memory
-// with an explicit refusal when the budget is exhausted.
-func New(ctx context.Context, scope Scope, record Record, installation string, lease time.Duration, maxReceipts int) (*Session, error) {
+// with an explicit refusal when the budget is exhausted. permission is how long an
+// assistant may stay without a renewal.
+func New(ctx context.Context, scope Scope, record Record, installation string, permission time.Duration, maxReceipts int) (*Session, error) {
 	prefix, err := ResourcePrefix(installation)
 	if err != nil || ctx == nil || record == nil ||
 		scope.Call == "" || scope.Agent == "" || scope.Audience == "" ||
 		!validSubject(scope.Owner) || !validSubject(scope.Other) ||
-		scope.Owner == scope.Other || lease <= 0 || maxReceipts <= 0 {
+		scope.Owner == scope.Other || permission <= 0 || maxReceipts <= 0 {
 		return nil, ErrDenied
 	}
 	return &Session{
-		ctx: ctx, scope: scope, record: record, prefix: prefix, lease: lease, maxReceipts: maxReceipts,
+		ctx: ctx, scope: scope, record: record, prefix: prefix, permission: permission, maxReceipts: maxReceipts,
 		log: slog.Default(), receipts: make(map[string]*Activation),
 	}, nil
 }
@@ -159,7 +163,7 @@ func (s *Session) Consent(subject Subject, allowed bool) (uint64, error) {
 
 // ReplaceOther applies a trusted membership change for the same logical call.
 // The expected revision fences a delayed event, including an A-B-A change.
-// The replacement starts without consent and the existing lease ends.
+// The replacement starts without consent and the existing permission ends.
 func (s *Session) ReplaceOther(previous, next Subject, expectedRevision uint64) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -195,7 +199,7 @@ func (s *Session) Reserve(subject Subject, req Request) (activation *Activation,
 	err = limited(a.ctx, func(ctx context.Context) (err error) {
 		stored, err = s.record.Reserve(ctx, Entry{
 			ID: req.ID, ResourceID: a.resourceID, Scope: req.Scope, Grant: req.Grant,
-			ConsentRevision: req.ConsentRevision, Permission: s.lease,
+			ConsentRevision: req.ConsentRevision, Permission: s.permission,
 		})
 		return err
 	})
@@ -213,8 +217,10 @@ func (s *Session) Reserve(subject Subject, req Request) (activation *Activation,
 		if stored.State == Ended {
 			a.end()
 		}
+		return a, false, nil
 	}
-	return a, stored.Fresh, nil
+	a.lastsUntil(stored.PermissionUntil)
+	return a, true, nil
 }
 
 // limited runs one request to the record or to the provider.
@@ -244,8 +250,12 @@ func (s *Session) reserve(subject Subject, req Request) (activation *Activation,
 	if s.current != nil || len(s.receipts) >= s.maxReceipts {
 		return nil, false, ErrBusy
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, s.lease)
-	a := &Activation{session: s, request: req, resourceID: newResourceID(s.prefix), ctx: ctx, cancel: cancel, state: Reserved, busy: true}
+	ctx, cancel := context.WithCancel(s.ctx)
+	a := &Activation{session: s, request: req, resourceID: newResourceID(s.prefix), ctx: ctx, state: Reserved, busy: true}
+	// The record gives the end that counts. Until then the request itself does not last longer than a permission.
+	a.until = time.Now().Add(s.permission)
+	a.timer = time.AfterFunc(s.permission, a.expire)
+	a.cancel = func() { cancel(); a.timer.Stop() }
 	s.current, s.receipts[req.ID] = a, a
 	return a, true, nil
 }
@@ -271,7 +281,8 @@ type Activation struct {
 	session *Session
 	request Request
 	ctx     context.Context
-	cancel  context.CancelFunc
+	cancel  context.CancelFunc // ends the permission for good, and its timer
+	timer   *time.Timer        // calls expire at the end
 	// The remaining fields are guarded by session.mu.
 	resourceID string
 	stored     bool // the record has answered, so the name is final
@@ -279,6 +290,31 @@ type Activation struct {
 	busy       bool // one of Reserve, AllocateResource, AttachMedia and Remove is at work
 	atProvider bool // a create was sent that did not prove that it left nothing
 	state      State
+	until      time.Time // the end of the permission, on the steady and on the wall clock
+}
+
+// expire is called by the timer, which can be early when a renewal has just moved the end. It is also late after the process was
+// suspended, so everything that needs the permission compares the end itself.
+func (a *Activation) expire() {
+	a.session.mu.Lock()
+	defer a.session.mu.Unlock()
+	if a.ctx.Err() == nil && a.permitted(time.Now()) {
+		a.lastsUntil(a.until)
+	}
+}
+
+// lastsUntil sets the end of the permission. It requires the session lock.
+func (a *Activation) lastsUntil(end time.Time) {
+	a.until = end
+	a.timer.Reset(time.Until(end))
+}
+
+// permitted says whether the permission still runs. The first no is for good. It requires the session lock.
+func (a *Activation) permitted(now time.Time) bool {
+	if expired(a.until, now) {
+		a.cancel()
+	}
+	return a.ctx.Err() == nil
 }
 
 // ResourceID names the provider resource of this activation. The server
@@ -319,7 +355,7 @@ func (a *Activation) ConfirmAnnouncement() error {
 // canOpen requires the session lock.
 func (a *Activation) canOpen() bool {
 	s := a.session
-	return s.current == a && a.state == Reserved && a.ctx.Err() == nil && a.request.ConsentRevision == s.revision
+	return s.current == a && a.state == Reserved && a.permitted(time.Now()) && a.request.ConsentRevision == s.revision
 }
 
 // mayStep says whether the assistant may come one step closer. It requires the session lock.
@@ -345,7 +381,8 @@ func (a *Activation) openMedia() (context.Context, error) {
 	return a.ctx, nil
 }
 
-// Lifetime bounds provider preparation and cleanup handoff. Media may open only
+// Lifetime bounds provider preparation and cleanup handoff. It ends with the
+// permission, also when no frame comes. Media may open only
 // after AttachMedia returns successfully.
 func (a *Activation) Lifetime() context.Context { return a.ctx }
 

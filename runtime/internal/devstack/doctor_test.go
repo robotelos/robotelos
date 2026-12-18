@@ -20,6 +20,7 @@ func fakeProbes() Probes {
 		ContainerStatus: func(context.Context, string) (string, error) { return "", nil },
 		ContainerPort:   func(context.Context, string) (int, error) { return 0, nil },
 		Writable:        func(string) error { return nil },
+		Issuer:          func(context.Context, string) error { return nil },
 	}
 }
 
@@ -36,21 +37,83 @@ func resultByName(t *testing.T, results []CheckResult, name string) CheckResult 
 
 func TestDoctorPassesWhenEverythingIsReady(t *testing.T) {
 	dir := t.TempDir()
-	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev")}.withDefaults()
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev"), IssuerURL: testIssuer}.withDefaults()
 	results := Doctor(context.Background(), o, fakeProbes())
 	for _, r := range results {
 		if !r.OK {
 			t.Fatalf("check %s failed on a healthy machine: %s", r.Name, r.Detail)
 		}
 	}
-	if len(results) < 5 {
-		t.Fatalf("expected a check per requirement, got %d", len(results))
+	// docker, config file, state directory, postgres, gateway http and grpc, control postgres, web, fleet grpc, control api, identity provider
+	if len(results) != 11 {
+		t.Fatalf("expected a check per requirement, got %d: %+v", len(results), results)
+	}
+	for name, detail := range map[string]string{
+		"control postgres port": "127.0.0.1:5434", "control plane web port": "127.0.0.1:8090", "fleet grpc port": "127.0.0.1:8443", "control api port": "127.0.0.1:8444", "identity provider": testIssuer,
+	} {
+		if r := resultByName(t, results, name); !strings.Contains(r.Detail, detail) {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+}
+
+func TestDoctorSkipsTheControlAPIWhenOffAndChecksTheOtherPorts(t *testing.T) {
+	dir := t.TempDir()
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev"), IssuerURL: testIssuer, ControlAPIAddr: "off"}.withDefaults()
+	var probed []string
+	p := fakeProbes()
+	p.PortFree = func(addr string) error { probed = append(probed, addr); return nil }
+	for _, r := range Doctor(context.Background(), o, p) {
+		if r.Name == "control api port" {
+			t.Fatalf("the Control API is off, so there is nothing to check: %+v", r)
+		}
+	}
+	for _, want := range []string{"127.0.0.1:8090", "127.0.0.1:8443"} {
+		if !strings.Contains(strings.Join(probed, " "), want) {
+			t.Errorf("port %s was not probed: %v", want, probed)
+		}
+	}
+}
+
+// Without an issuer doctor checks nothing of the control plane; with one, an issuer that does not answer and a busy port are reported in one pass.
+func TestDoctorReportsTheIdentityProviderWithTheOtherFailures(t *testing.T) {
+	dir := t.TempDir()
+	busy := func(addr string) error {
+		if strings.HasSuffix(addr, ":8090") || strings.HasSuffix(addr, ":8444") {
+			return errors.New("address already in use")
+		}
+		return nil
+	}
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev")}.withDefaults()
+	p := fakeProbes()
+	p.PortFree = busy
+	asked := false
+	p.Issuer = func(context.Context, string) error { asked = true; return nil }
+	results := Doctor(context.Background(), o, p)
+	// Without an issuer there is no control plane (A1): none of its checks runs, and nothing is probed.
+	for _, r := range results {
+		if strings.Contains(r.Name, "control") || r.Name == "fleet grpc port" || r.Name == "identity provider" {
+			t.Errorf("a control plane check without an issuer: %+v", r)
+		}
+	}
+	if asked {
+		t.Fatal("there is no issuer to probe")
+	}
+
+	o.IssuerURL = testIssuer
+	p.Issuer = func(_ context.Context, issuer string) error { return errors.New("cannot reach " + issuer) }
+	results = Doctor(context.Background(), o, p)
+	if r := resultByName(t, results, "identity provider"); r.OK || !strings.Contains(r.Detail, "cannot reach "+testIssuer) {
+		t.Fatalf("an issuer that does not answer must fail: %+v", r)
+	}
+	if r := resultByName(t, results, "control plane web port"); r.OK {
+		t.Errorf("the busy web port must still be reported: %+v", r)
 	}
 }
 
 func TestDoctorReportsEveryFailureAtOnce(t *testing.T) {
 	dir := t.TempDir()
-	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev")}.withDefaults()
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev"), IssuerURL: testIssuer}.withDefaults()
 	p := fakeProbes()
 	p.DockerVersion = func(context.Context) (string, error) { return "", errors.New("daemon not running") }
 	p.PortFree = func(addr string) error {
@@ -74,7 +137,7 @@ func TestDoctorReportsEveryFailureAtOnce(t *testing.T) {
 
 func TestDoctorAcceptsPostgresPortPublishedByOurOwnContainer(t *testing.T) {
 	dir := t.TempDir()
-	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev")}.withDefaults()
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev"), IssuerURL: testIssuer}.withDefaults()
 	p := fakeProbes()
 	// The port is busy because our own container runs there: that is a restart, not a conflict.
 	p.PortFree = func(addr string) error {
@@ -93,7 +156,7 @@ func TestDoctorAcceptsPostgresPortPublishedByOurOwnContainer(t *testing.T) {
 
 func TestDoctorRejectsPostgresPortUsedByAnotherProcess(t *testing.T) {
 	dir := t.TempDir()
-	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev")}.withDefaults()
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev"), IssuerURL: testIssuer}.withDefaults()
 	p := fakeProbes()
 	p.PortFree = func(addr string) error {
 		if strings.HasSuffix(addr, ":5433") {
@@ -132,7 +195,7 @@ func TestDoctorSkipsGRPCWhenDisabled(t *testing.T) {
 
 func TestDoctorReportsAnUnwritableStateDirectory(t *testing.T) {
 	dir := t.TempDir()
-	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev")}.withDefaults()
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev"), IssuerURL: testIssuer}.withDefaults()
 	p := fakeProbes()
 	p.Writable = func(string) error { return errors.New("permission denied") }
 	r := resultByName(t, Doctor(context.Background(), o, p), "state directory")
@@ -155,7 +218,7 @@ func TestRealPortProbeDetectsABusyPort(t *testing.T) {
 
 func TestPreflightNamesEveryFailedCheck(t *testing.T) {
 	dir := t.TempDir()
-	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev")}.withDefaults()
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev"), IssuerURL: testIssuer}.withDefaults()
 	p := fakeProbes()
 	p.DockerVersion = func(context.Context) (string, error) { return "", errors.New("daemon not running") }
 	p.PortFree = func(_ string) error { return errors.New("in use") }
@@ -172,7 +235,7 @@ func TestPreflightNamesEveryFailedCheck(t *testing.T) {
 
 func TestPreflightPassesOnAHealthyMachine(t *testing.T) {
 	dir := t.TempDir()
-	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev")}.withDefaults()
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev"), IssuerURL: testIssuer}.withDefaults()
 	if err := preflight(context.Background(), o, fakeProbes()); err != nil {
 		t.Fatal(err)
 	}

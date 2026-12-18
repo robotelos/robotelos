@@ -63,6 +63,13 @@ Run from the repository root.
 - Add or update focused tests with every behavior change. Cover idempotency, retries, fencing, cancellation, failure mapping and resource cleanup at the boundary they affect.
 - Add an SPDX header to new Go and proto files: `pwsh scripts/license-headers.ps1 -Fix`.
 
+## Design
+
+- One responsibility per package, type and function. A component that mixes duties (for example claim, send and record in one function, or a `run` that parses configuration, wires, serves and shuts down) is split so that each part is testable alone. Flag a component that is too large when you touch it; propose its split as its own change, not inside a behavior-neutral move.
+- Users of an interface do not know its implementation. The consumer defines the small interface; only a `cmd/` entry point (the composition root) imports implementations and wires them. Go enforces `internal/` by path only, so the architecture tests and Depguard carry the rest.
+- Use the patterns that fit Go, and name the one you use (or say that none fits): consumer-defined interfaces, function types as strategies, adapters at provider boundaries, decorators as wrapping types or middleware, functional options, small orchestrators for fixed sequences, composition instead of inheritance. A pattern serves a real test or replacement seam, not ceremony (see "Architecture").
+- Every goroutine has an owner, a context that ends it and a known place where it is waited for. Choose channels or a mutex deliberately, bound worker pools (`errgroup`), hold no lock across I/O, and run independent work in parallel where it lowers latency. Cover cancellation and goroutine leaks in tests.
+
 ## Coverage
 
 - `make check` enforces per-package and total floors in `.testcoverage.yml`. The gate counts the unit tests and the integration tests (`-tags=integration`), so `make check` needs a running container engine or `ROBOTELOS_TEST_DATABASE_URL`, like `make test-integration`.
@@ -126,6 +133,7 @@ Keep process proportional: small tasks need a short plan and review, not a new p
 ## Code review rules
 
 - Check behavior, authorization and tenant isolation, durable state transitions, retries and idempotency, fencing, cancellation, ambiguous external outcomes, resource cleanup, API compatibility, and missing behavioral tests where relevant to the diff.
+- Check the rules under "Design": single responsibility, implementations hidden behind consumer-defined interfaces, a justified pattern, and goroutine ownership and cancellation. Report a component that has grown too large as a finding only when the diff makes it larger.
 - Verify changes against the canonical documents and invariants listed above. Treat Substrate behavior as unverified unless the change includes evidence from an authoritative source or a live-cluster check.
 - Lead with concrete findings. Include file and line references, explain user-visible or operational impact, and distinguish confirmed defects from questions or assumptions.
 - Do not report style preferences, speculative risks without a plausible failure path, or issues unrelated to the diff. State explicitly when no actionable findings remain.

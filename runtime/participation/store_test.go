@@ -231,7 +231,11 @@ func (s *fakeStore) Release(ctx context.Context, own participationstore.Ownershi
 func (s *fakeStore) Reserve(ctx context.Context, own participationstore.Ownership, r participationstore.Request) (
 	a participationstore.Activation, fresh bool, err error,
 ) {
+	start := time.Now()
 	err = s.do(ctx, "reserve", func() error {
+		if r.Permission <= s.timing.Margin {
+			return participationstore.ErrInvalid
+		}
 		if known := s.find(r.ID); known != nil {
 			same := r
 			same.Resource, same.Provider, same.Permission = known.request.Resource, known.request.Provider, known.request.Permission
@@ -256,6 +260,7 @@ func (s *fakeStore) Reserve(ctx context.Context, own participationstore.Ownershi
 			State: participationstore.StateReserved, Wanted: participationstore.Present, Observed: participationstore.None,
 		}
 		s.rows, fresh = append(s.rows, &row{Activation: a, request: r}), true
+		a.ValidUntil = start.Add(r.Permission - s.timing.Margin)
 		return nil
 	})
 	if err != nil {
@@ -292,6 +297,33 @@ func (s *fakeStore) owned(ctx context.Context, op string, own participationstore
 		}
 		return change(r)
 	})
+}
+
+func (s *fakeStore) RenewPermission(
+	ctx context.Context, own participationstore.Ownership, id string, permission time.Duration,
+) (validUntil time.Time, err error) {
+	if permission <= s.timing.Margin {
+		return time.Time{}, participationstore.ErrInvalid
+	}
+	start := time.Now()
+	err = s.owned(ctx, "renew permission", own, id, func(r *row) error {
+		open := r.State == participationstore.StateReserved || r.State == participationstore.StateActive
+		switch {
+		case s.rowStore != s.storeEpoch:
+			return participationstore.ErrOldStore
+		case r.OwnerEpoch != s.epoch || !s.running() || !open || r.Wanted != participationstore.Present ||
+			!time.Now().Before(r.PermissionUntil):
+			return participationstore.ErrRefused
+		}
+		if until := time.Now().Add(permission); until.After(r.PermissionUntil) {
+			r.PermissionUntil = until
+		}
+		return nil
+	})
+	if err != nil {
+		return time.Time{}, err
+	}
+	return start.Add(permission - s.timing.Margin), nil
 }
 
 func (s *fakeStore) mayComeIn(r *row) error {

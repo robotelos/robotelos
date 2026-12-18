@@ -97,8 +97,8 @@ func TestOrdinaryCallsAreExactlyTheseCases(t *testing.T) {
 	}
 }
 
-// The lab keeps its own list of the cases, in scripts/robotelos_ims_lab_result.py. Its test makes this file from that
-// list and compares every byte, so the list, the form of the file and the catalog cannot drift apart.
+// The lab keeps its own list of the cases, in ims/lab/layout.go. A test there makes this file from that list and compares
+// every byte, so the list, the form of the file and the catalog cannot drift apart.
 func TestTheFileOfTheLabHoldsExactlyTheCasesOfTheCatalog(t *testing.T) {
 	catalog, err := Load()
 	if err != nil {

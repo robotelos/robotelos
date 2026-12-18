@@ -92,7 +92,7 @@ What exists on `main` (read at `418aca1`):
     | Image `robotelos-mcp-server` | the binary, licenses | the same | `ghcr.io/robotelos/robotelos-mcp-server` |
     | Image `robotelos-migrate` | the migrate binary and the three migration chains | the same | `ghcr.io/robotelos/robotelos-migrate` |
     | Image `robotelos-mcpmock` (added 2026-12-15, issue 529) | the binary, licenses; no environment set, so its default address is the container loopback; it refuses `ROBOTELOS_MCPMOCK_AUTH=none` off loopback | the same | `ghcr.io/robotelos/robotelos-mcpmock`; no chart yet (issue 555) |
-    | Image `robotelos-ui` | the Next.js application | `docker/build-push-action` (a Node build, not GoReleaser) | `ghcr.io/robotelos/robotelos-ui` |
+    | Image `robotelos-ui` | the Next.js standalone server, the licence texts of its production packages under `/licenses`; no image optimizer (sharp bundles LGPL-3.0 libvips, so `images.unoptimized` and pnpm `ignoredOptionalDependencies: sharp`; amended 2026-12-17, issue 660) | `docker/build-push-action` (a Node build, not GoReleaser) | `ghcr.io/robotelos/robotelos-ui` |
     | Chart `robotelos-control` | | `helm package`, `helm push` | `oci://ghcr.io/robotelos/charts/robotelos-control`, and the `.tgz` on the GitHub Release |
     | Chart `robotelos-data` | | the same | `oci://ghcr.io/robotelos/charts/robotelos-data` |
     | Quickstart Compose file | | copied from `deploy/` | GitHub Release |

@@ -119,7 +119,7 @@ func TestRevokeInvitationWaitingForTheInvitationRowTimesOutWithinTheBound(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	team, err := env.svc.CreateTeamAccount(ctx, user.ID, "Lock Team")
+	team, err := env.svc.CreateTeamAccount(ctx, user.ID, "Lock Team", "")
 	if err != nil {
 		t.Fatal(err)
 	}

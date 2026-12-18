@@ -28,6 +28,7 @@ type Probes struct {
 	ContainerStatus func(ctx context.Context, name string) (string, error)
 	ContainerPort   func(ctx context.Context, name string) (int, error)
 	Writable        func(dir string) error
+	Issuer          func(ctx context.Context, issuer string) error
 }
 
 // DefaultProbes checks the real machine.
@@ -40,6 +41,7 @@ func DefaultProbes() Probes {
 		ContainerStatus: containerStatus,
 		ContainerPort:   publishedPort,
 		Writable:        dirWritable,
+		Issuer:          fetchIssuer,
 	}
 }
 
@@ -66,23 +68,39 @@ func Doctor(ctx context.Context, o Options, p Probes) []CheckResult {
 	add("config file", checkConfigFile(o.ConfigPath), "readable")
 	add("state directory", p.Writable(o.StateDir), "writable: "+o.StateDir)
 
-	add("postgres port", checkPostgresPort(ctx, o, p), fmt.Sprintf("127.0.0.1:%d is free", o.PostgresPort))
+	add("postgres port", checkPostgresPort(ctx, o.ContainerName, o.PostgresPort, p), fmt.Sprintf("127.0.0.1:%d is free", o.PostgresPort))
 	add("gateway http port", p.PortFree(o.HTTPAddr), o.HTTPAddr+" is free")
 	if o.GRPCAddr != "" && !strings.EqualFold(o.GRPCAddr, "off") {
 		add("gateway grpc port", p.PortFree(o.GRPCAddr), o.GRPCAddr+" is free")
 	}
+	if !o.controlPlane() {
+		return out
+	}
+	if o.DatabaseURL == "" && o.ControlDatabaseURL == "" {
+		add("control postgres port", checkPostgresPort(ctx, o.ControlContainerName, o.ControlPostgresPort, p), fmt.Sprintf("127.0.0.1:%d is free", o.ControlPostgresPort))
+	}
+	add("control plane web port", p.PortFree(o.WebAddr), o.WebAddr+" is free")
+	add("fleet grpc port", p.PortFree(o.FleetGRPCAddr), o.FleetGRPCAddr+" is free")
+	if !off(o.ControlAPIAddr) {
+		add("control api port", p.PortFree(o.ControlAPIAddr), o.ControlAPIAddr+" is free")
+	}
+	probe := p.Issuer
+	if probe == nil {
+		probe = o.probeIssuer
+	}
+	add("identity provider", checkIssuer(ctx, o.IssuerURL, probe), o.IssuerURL+" answers with its discovery document")
 	return out
 }
 
 // checkPostgresPort accepts the port when our own running container publishes it: that is a restart.
-func checkPostgresPort(ctx context.Context, o Options, p Probes) error {
-	status, err := p.ContainerStatus(ctx, o.ContainerName)
+func checkPostgresPort(ctx context.Context, container string, port int, p Probes) error {
+	status, err := p.ContainerStatus(ctx, container)
 	if err == nil && status == "running" {
-		if port, err := p.ContainerPort(ctx, o.ContainerName); err == nil && port == o.PostgresPort {
+		if got, err := p.ContainerPort(ctx, container); err == nil && got == port {
 			return nil
 		}
 	}
-	return p.PortFree(fmt.Sprintf("127.0.0.1:%d", o.PostgresPort))
+	return p.PortFree(fmt.Sprintf("127.0.0.1:%d", port))
 }
 
 // checkConfigFile fails only when the file exists and cannot be read or parsed; a missing file is fine.
