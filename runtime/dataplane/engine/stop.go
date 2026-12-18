@@ -30,6 +30,8 @@ const (
 	// stopMissed: a wait that says "skip" was woken late (observe.go).
 	stopMissed       = "MISSED"
 	stopUnobservable = "UNOBSERVABLE"
+	// stopFrozen: the value of a watch did not change in as many readings as the step allowed, so the source is not live.
+	stopFrozen = "FROZEN"
 	// A step that names a booking by reference was refused before anything was written (resolve.go): no booking matches, or several do.
 	// The run ends CANCELLED, so that nothing holds back a booking after it.
 	stopBookingUnknown   = "BOOKING_UNKNOWN"
@@ -86,7 +88,7 @@ func revisableStop(st *runState, why string) bool {
 			return false
 		}
 	}
-	if why != stopRefused && why != stopUnmet && why != stopUnobservable {
+	if why != stopRefused && why != stopUnmet && why != stopUnobservable && why != stopFrozen {
 		return false
 	}
 	if rep, ok := st.Ops[stopReportKey(st, why)]; !ok || rep.State != steps.StateSucceeded {

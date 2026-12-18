@@ -109,6 +109,14 @@ func priceWatch(horizon string) string {
 	    "watch":{"everySeconds":1,"until":"` + horizon + `","field":"price","op":"lt","value":800}}]}`
 }
 
+// priceWatchWith is the price watch with more keys in its watch object.
+func priceWatchWith(horizon, extra string) string {
+	return `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"Tell me when the camera costs less than 800",
+	  "successCriteria":[{"key":"seen","fact":"price.now","op":"exists"}]},
+	  "steps":[{"key":"watch","capability":"shop.price.get","input":{"product":"camera"},"dependsOn":[],"produces":{"price.now":"price"},
+	    "watch":{"everySeconds":1,"until":"` + horizon + `","field":"price","op":"lt","value":800,` + extra + `}}]}`
+}
+
 // tableAtTime is "book the table when the booking opens": wait for the time, then reserve.
 func tableAtTime(at string) string {
 	return `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"Reserve a table for two at 19:00",

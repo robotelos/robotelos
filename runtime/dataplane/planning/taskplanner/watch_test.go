@@ -189,3 +189,72 @@ func TestAWatchConditionIsValidatedPerOperator(t *testing.T) {
 		}
 	}
 }
+
+// A reading is believed only when it is plausible: Plausible conditions, in the same language as the condition, must all hold on it.
+// A reading that is not plausible is a reading that cannot be read, never an answer of yes. Two unrelated sources: a price and a stock.
+func TestAReadingIsBelievedOnlyWhenItIsPlausible(t *testing.T) {
+	price := Watch{Field: "price", Op: WatchLT, Value: json.RawMessage(`800`),
+		Plausible: []Cond{{Field: "price", Op: WatchGT, Value: json.RawMessage(`0`)}}}
+	stock := Watch{Field: "left", Op: WatchGTE, Value: json.RawMessage(`1`),
+		Plausible: []Cond{{Field: "left", Op: WatchLTE, Value: json.RawMessage(`10000`)}, {Field: "sku", Op: WatchExists}}}
+	for _, c := range []struct {
+		name   string
+		w      Watch
+		result string
+		holds  bool
+		fails  bool
+	}{
+		{"a price below the threshold and above zero", price, `{"price":790}`, true, false},
+		{"a price of zero is not a price", price, `{"price":0}`, false, true},
+		{"a negative price is not a price", price, `{"price":-5}`, false, true},
+		{"a price above the threshold is plausible and not yet", price, `{"price":900}`, false, false},
+		{"stock within bounds and with its key", stock, `{"left":3,"sku":"a"}`, true, false},
+		{"stock that is absurd", stock, `{"left":99999999,"sku":"a"}`, false, true},
+		{"stock without the key that makes it a reading", stock, `{"left":3}`, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := c.w.Holds(json.RawMessage(c.result), nil)
+			if (err != nil) != c.fails || got != c.holds {
+				t.Fatalf("Holds = %v, %v; want %v, failure %v", got, err, c.holds, c.fails)
+			}
+		})
+	}
+}
+
+// Confirm, FrozenAfter and Plausible are checked, and a pure wait carries none of them.
+func TestTheGuardsOfAWatchAreValidated(t *testing.T) {
+	def := &CapabilityDef{Kind: KindQuery, Outputs: []string{"price"}}
+	base := func() Watch {
+		return Watch{EverySeconds: 1, Until: "2030-01-01T00:00:00Z", Field: "price", Op: WatchLT, Value: json.RawMessage(`800`)}
+	}
+	now := time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name string
+		mut  func(*Watch)
+		ok   bool
+	}{
+		{"none", func(*Watch) {}, true},
+		{"confirm 3", func(w *Watch) { w.Confirm = 3 }, true},
+		{"confirm negative", func(w *Watch) { w.Confirm = -1 }, false},
+		{"confirm beyond the bound", func(w *Watch) { w.Confirm = MaxWatchCount + 1 }, false},
+		{"frozen after 5", func(w *Watch) { w.FrozenAfter = 5 }, true},
+		{"frozen after 1 says nothing", func(w *Watch) { w.FrozenAfter = 1 }, false},
+		{"frozen negative", func(w *Watch) { w.FrozenAfter = -2 }, false},
+		{"plausible on a declared field", func(w *Watch) { w.Plausible = []Cond{{Field: "price", Op: WatchGT, Value: json.RawMessage(`0`)}} }, true},
+		{"plausible on an undeclared field", func(w *Watch) { w.Plausible = []Cond{{Field: "cost", Op: WatchGT, Value: json.RawMessage(`0`)}} }, false},
+		{"plausible with a bad operator", func(w *Watch) { w.Plausible = []Cond{{Field: "price", Op: "near", Value: json.RawMessage(`0`)}} }, false},
+		{"plausible with changed, which needs a first reading", func(w *Watch) { w.Plausible = []Cond{{Field: "price", Op: WatchChanged}} }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := base()
+			c.mut(&w)
+			if got := len(w.issues(def, now)) == 0; got != c.ok {
+				t.Fatalf("valid = %v, want %v (%v)", got, c.ok, w.issues(def, now))
+			}
+		})
+	}
+	wait := Watch{Until: "2030-01-01T00:00:00Z", Confirm: 2}
+	if len(wait.issues(nil, now)) == 0 {
+		t.Fatal("a pure wait with a guard was accepted")
+	}
+}

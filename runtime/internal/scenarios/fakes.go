@@ -511,6 +511,8 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 			return answer("I did not do it: the time for it had passed while I could not act, and doing it late was not what you asked.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopUnobservable:
 			return answer("I stopped watching because I could not read it, and nothing was changed.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopFrozen:
+			return answer("I stopped watching: what I read did not change for as long as I allowed, so the source looks dead, and nothing was changed.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopRefused:
 			return answer("I could not do it: it was refused, and nothing was done.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopUncertain:

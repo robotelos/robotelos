@@ -30,6 +30,7 @@ const (
 	watchExpired      = "watch_expired"      // the horizon passed
 	watchUnobservable = "watch_unobservable" // the calls failed maxObserveFailures times in a row
 	watchMissed       = "watch_missed"       // the time came and went while no engine could act, and the step says to skip
+	watchFrozen       = "watch_frozen"       // the watched value was the same in FrozenAfter readings in a row
 )
 
 // observation is what the ledger and the clock say of the leaf of a watch.
@@ -112,8 +113,12 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 	switch last.State {
 	case steps.StateSucceeded:
 		holds, err := w.Holds(last.Result, firstResult(st.Ops, base))
-		if err == nil && holds {
+		if err == nil && holds && confirmed(st.Ops, base, cycle, w) {
 			ob.Set, ob.Outcome = true, behavior.Succeeded
+			return ob
+		}
+		if err == nil && frozen(st.Ops, base, cycle, w) {
+			ob.Set, ob.Outcome, ob.End = true, behavior.Failed, watchFrozen
 			return ob
 		}
 		if err != nil && failuresInARow(st.Ops, base, cycle, w) >= maxObserveFailures {
@@ -157,6 +162,47 @@ func firstResult(ops map[string]op, base string) json.RawMessage {
 			return o.Result
 		}
 	}
+}
+
+// confirmed says that the condition held in the last w.Confirm readings, one after the other with none missing or unreadable.
+func confirmed(ops map[string]op, base string, last int, w *taskplannerWatch) bool {
+	for c := last; c > last-w.Confirm && c >= 1; c-- {
+		o, ok := ops[cycleKey(base, c)]
+		if !ok || o.State != steps.StateSucceeded {
+			return false
+		}
+		if holds, err := w.Holds(o.Result, firstResult(ops, base)); err != nil || !holds {
+			return false
+		}
+	}
+	return last >= w.Confirm
+}
+
+// frozen says that the value at the field of the watch was the same in the last w.FrozenAfter readings in a row, each of which was read.
+func frozen(ops map[string]op, base string, last int, w *taskplannerWatch) bool {
+	if w.FrozenAfter < 2 || last < w.FrozenAfter {
+		return false
+	}
+	var ref json.RawMessage
+	for c := last; c > last-w.FrozenAfter; c-- {
+		o, ok := ops[cycleKey(base, c)]
+		if !ok || o.State != steps.StateSucceeded {
+			return false
+		}
+		v, found, err := w.Reading(o.Result)
+		if err != nil {
+			return false
+		}
+		if !found { // a value that is not there is a value: a source that never has it is as still as one that always has the same
+			v = json.RawMessage(`null`)
+		}
+		if ref == nil {
+			ref = v
+		} else if !w.SameReading(ref, v) {
+			return false
+		}
+	}
+	return true
 }
 
 // maxReadAttempts is how often one read of a watch is tried when its answer is lost.

@@ -629,6 +629,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			switch end {
 			case watchUnobservable:
 				why = stopUnobservable
+			case watchFrozen:
+				why = stopFrozen
 			case watchMissed:
 				why = stopMissed
 			}
