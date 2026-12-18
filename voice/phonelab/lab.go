@@ -73,6 +73,10 @@ type Config struct {
 	NewRoom                               func() (Room, error)
 	NewPhone                              func(PhoneConfig) Telephone
 	OpenConversation                      func(ctx context.Context, r gateway.StartRequest) (voice.Conversation, io.Closer, error)
+	// MediaTimeout is PhoneConfig.MediaTimeout of every phone of a call: it counts from the answer, so it must be longer than the
+	// silence of the setup. A phone that ends its call for it makes the setup or Stop fail with an error that wraps ErrMediaInactive.
+	// Zero: never.
+	MediaTimeout time.Duration
 	// AuthorityStopsAfter is for a proof only. This long after the assistant came in, the authority that renews its permission stops
 	// answering, so the assistant has to leave by itself. It can only go earlier with it. Zero means never.
 	AuthorityStopsAfter time.Duration
@@ -344,7 +348,7 @@ func (c *sharedCall) connect() error {
 	phones := c.lab.cfg.Phones
 	newPhone := func(who string, line Line, said, heard int) Telephone {
 		return c.lab.cfg.NewPhone(PhoneConfig{
-			Proxy: phones.Proxy, Room: phones.Room, Line: line, Log: c.log.With("phone", who),
+			Proxy: phones.Proxy, Room: phones.Room, Line: line, MediaTimeout: c.lab.cfg.MediaTimeout, Log: c.log.With("phone", who),
 			Sent:  func(at time.Time, pcm []int16) { rec.add(said, at, pcm) },
 			Heard: func(at time.Time, pcm []int16) { rec.add(heard, at, pcm); c.hear(who, at, pcm) },
 		})

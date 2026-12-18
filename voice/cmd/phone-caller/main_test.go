@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"maps"
@@ -71,6 +72,33 @@ func TestTheCommandIsConfiguredByItsEnvironment(t *testing.T) {
 	all["ROBOTELOS_PHONE_ARI"] = "http://192.0.2.1:8088/ari"
 	if _, _, err := configure(t.Context(), getenv(all), slog.New(slog.DiscardHandler)); envconfig.ExitStatus(err) != 2 || strings.Contains(err.Error(), "ari-secret") {
 		t.Errorf("plain http to another machine: %v", err)
+	}
+}
+
+func TestTheMediaTimeoutIsADurationOrOff(t *testing.T) {
+	for value, want := range map[string]string{"": "media_timeout=off", "0": "media_timeout=off", "0s": "media_timeout=off", "45s": "media_timeout=45s", "2m": "media_timeout=2m0s"} {
+		vars := settings(t)
+		vars["ROBOTELOS_PHONE_MEDIA_TIMEOUT"] = value
+		var logged bytes.Buffer
+		if _, _, err := configure(t.Context(), func(name string) string { return vars[name] }, slog.New(slog.NewTextHandler(&logged, nil))); err != nil {
+			t.Errorf("%q: %v", value, err)
+		}
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("%q logged %q, want %s", value, logged.String(), want)
+		}
+	}
+	unset := settings(t)
+	var logged bytes.Buffer
+	if _, _, err := configure(t.Context(), func(name string) string { return unset[name] }, slog.New(slog.NewTextHandler(&logged, nil))); err != nil || !strings.Contains(logged.String(), "media_timeout=off") {
+		t.Errorf("unset: %v, logged %q", err, logged.String())
+	}
+	for _, value := range []string{"-5s", "5", "30", "soon", "5 s", "1x"} {
+		vars := settings(t)
+		vars["ROBOTELOS_PHONE_MEDIA_TIMEOUT"] = value
+		_, _, err := configure(t.Context(), func(name string) string { return vars[name] }, slog.New(slog.DiscardHandler))
+		if envconfig.ExitStatus(err) != 2 || !strings.Contains(err.Error(), "ROBOTELOS_PHONE_MEDIA_TIMEOUT") {
+			t.Errorf("%q was accepted: %v", value, err)
+		}
 	}
 }
 

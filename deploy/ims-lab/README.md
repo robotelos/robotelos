@@ -112,6 +112,7 @@ With only `compose.yaml`, Compose leaves the last three containers and the volum
 | `ROBOTELOS_PHONE_TOKEN` | None. Without it `phone-caller` ends with status 2 and `up --wait` fails; `logs phone-caller` says why |
 | `ROBOTELOS_PHONE_PORT` | `8095`, always on `127.0.0.1` |
 | `ROBOTELOS_PHONE_SPEACHES_URL` | `http://host.docker.internal:8000/v1` |
+| `ROBOTELOS_PHONE_MEDIA_TIMEOUT` | Empty: off. A Go duration such as `30s`: a phone hangs up when the room sent it no audio for so long. The limit counts from the answer, so it must be longer than the silence during the setup of the call |
 | `ROBOTELOS_PHONE_ALLOWED_URL` | `ws://host.docker.internal:8787/v1/ws`. The phones send the token of the person only to these addresses |
 | `ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER` | None. Only for the proof below, such as `15s` |
 
