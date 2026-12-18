@@ -172,10 +172,23 @@ func TestUpMigratesCreatesRolesThenStartsTheDataPlaneAndStopsItOnCancel(t *testi
 	pid, cpPid := waitStack(t, record)
 
 	lines := recorded(t, record)
+	// The migrations run one after the other, so their lines keep a strict order. The two servers run side by side and each
+	// writes its own line when it runs, so those two lines may come in either order; the start order is checked from the log below.
 	if len(lines) != 6 || !strings.HasPrefix(lines[0], "robotelos-migrate up ") || !strings.HasPrefix(lines[1], "robotelos-migrate roles ") ||
-		!strings.HasPrefix(lines[2], "robotelos-migrate up control ") || !strings.HasPrefix(lines[3], "robotelos-migrate roles ") ||
-		!strings.HasPrefix(lines[4], "robotelos-data-plane ") || !strings.HasPrefix(lines[5], "robotelos-control-plane ") {
-		t.Fatalf("start order must be migrate up and roles on each server, data plane, control plane: %v", lines)
+		!strings.HasPrefix(lines[2], "robotelos-migrate up control ") || !strings.HasPrefix(lines[3], "robotelos-migrate roles ") {
+		t.Fatalf("start order must be migrate up and roles on each server, then the two servers: %v", lines)
+	}
+	var dataPlaneLine, controlPlaneLine string
+	for _, l := range lines[4:] {
+		switch {
+		case strings.HasPrefix(l, dataPlaneBinary+" "):
+			dataPlaneLine = l
+		case strings.HasPrefix(l, controlPlaneBinary+" "):
+			controlPlaneLine = l
+		}
+	}
+	if dataPlaneLine == "" || controlPlaneLine == "" {
+		t.Fatalf("after the migrations come one data plane and one control plane line: %v", lines)
 	}
 	roles := lines[1] + " " + lines[3]
 	for _, want := range []string{
@@ -190,8 +203,8 @@ func TestUpMigratesCreatesRolesThenStartsTheDataPlaneAndStopsItOnCancel(t *testi
 	if n := strings.Count(roles, "--role "); n != 6 {
 		t.Errorf("the two roles calls create the six logins, got %d: %s", n, roles)
 	}
-	if f := strings.Fields(lines[5]); len(f) != 2 {
-		t.Errorf("the control plane takes no arguments: %q", lines[5])
+	if f := strings.Fields(controlPlaneLine); len(f) != 2 {
+		t.Errorf("the control plane takes no arguments: %q", controlPlaneLine)
 	}
 	// The outputs other programs read stay as they were: token, token file of the gateway, users of the console, the context.
 	for _, f := range []string{
@@ -210,6 +223,12 @@ func TestUpMigratesCreatesRolesThenStartsTheDataPlaneAndStopsItOnCancel(t *testi
 	r.cancel()
 	if err := r.wait(t); err != nil {
 		t.Fatalf("a stop by the user is a clean stop: %v", err)
+	}
+	// Read only after Up has returned: the supervisor logs "started" after the child may already have written its line.
+	logged := r.log.String()
+	dp, cp := strings.Index(logged, "msg=started process=data-plane "), strings.Index(logged, "msg=started process=control-plane ")
+	if dp < 0 || cp < 0 || dp > cp {
+		t.Errorf("the supervisor must start the data plane before the control plane (log positions %d, %d):\n%s", dp, cp, logged)
 	}
 	waitGone(t, pid)
 	waitGone(t, cpPid)
