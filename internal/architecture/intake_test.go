@@ -35,7 +35,7 @@ func TestTheFleetIntakeReachesNoControlPlaneAndNoControlDatabase(t *testing.T) {
 				}
 			}
 		}
-		for _, want := range []string{modulePath + "runtime/internal/intakegrant", modulePath + "runtime/internal/fleetsecrets"} {
+		for _, want := range []string{modulePath + "runtime/internal/intakegrant", modulePath + "runtime/dataplane/fleetsecrets"} {
 			if !have[want] {
 				t.Errorf("%s does not link %s: the check looks at the wrong package", pkg, want)
 			}

@@ -414,7 +414,7 @@ No chart renders that login or wires it to the mock yet.
 (`ROBOTELOS_DATAPLANE_ROLES=intake`, [design-secrets.md](../../docs/architecture/design-secrets.md) slice 1b-2): a person sends
 a value with a grant the control plane signed, and the control plane never sees the value. The chart runs it **in development
 only**: its key provider is a master key in a file, which the process accepts with `ROBOTELOS_ENVIRONMENT` `development` or
-`test` and refuses otherwise (`runtime/internal/fleetsecrets/fileprovider.go`). The chart sets `development` and refuses
+`test` and refuses otherwise (`runtime/dataplane/fleetsecrets/fileprovider.go`). The chart sets `development` and refuses
 `intake.enabled` with any other `intake.environment`, `test` included; a production key provider (KMS) comes first.
 It needs `releaseStore.dev` and refuses to render without it, without `intake.fleetID`, or with any other required intake value
 empty (`issuer`, `port`, `masterKeySecret`, the `ingress` class, host and TLS Secret, the controller's namespace and labels,

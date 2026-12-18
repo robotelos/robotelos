@@ -75,7 +75,7 @@ func TestSecretRevokeLinksNoStoreAndNoKeyProvider(t *testing.T) {
 // There is one revocation write and one mapping from a reference to a store key: the store delegates its Revoke, and the intake
 // its SecretID, to secretrevoke. A copy in either would let a revocation name a row the store never matches.
 func TestTheStoreAndTheIntakeDelegateToSecretRevoke(t *testing.T) {
-	for _, dir := range []string{"runtime/internal/fleetsecrets", "runtime/dataplane/internal/intake"} {
+	for _, dir := range []string{"runtime/dataplane/fleetsecrets", "runtime/dataplane/internal/intake"} {
 		root := repo.Path(t, filepath.FromSlash(dir))
 		matches, err := filepath.Glob(filepath.Join(root, "*.go"))
 		if err != nil {

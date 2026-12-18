@@ -121,7 +121,20 @@ components:
     paths:
       - runtime/dataplane
       - cmd/robotelos-data-plane
-    mayImport: [api, fleet, internal, netaddr, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke, usagestore]
+    mayImport: [api, fleet, fleetsecrets, internal, mcpegress, netaddr, otelsetup, protocol, releasestore, rt-domain, rt-shared, secretrevoke, usagestore]
+  # The envelope store of fleet secrets (robotelos/robotelos#690, step 2). It lies below the data plane, but only the intake
+  # role and runtime/dataplane/internal/intake import it (importers_test.go); the control plane never does
+  # (secret_controlplane_test.go).
+  - name: fleetsecrets
+    paths:
+      - runtime/dataplane/fleetsecrets
+      - runtime/dataplane/fleetsecrets/keyprovidertest
+    mayImport: [secretrevoke]
+  # The outbound rules of MCP calls (robotelos/robotelos#690, step 2). A leaf: only the root package of the data plane (the
+  # engine role) imports it (importers_test.go).
+  - name: mcpegress
+    paths: [runtime/dataplane/mcpegress]
+    mayImport: []
   # The record of the assistant in a call (voice) on PostgreSQL (the store of the data plane). Neither side imports the other, and the
   # controller of robotelos/robotelos#532 will import this one.
   - name: rt-participation
@@ -141,18 +154,15 @@ components:
   - name: rt-shared
     paths:
       - runtime/internal/admission
-      - runtime/internal/fleetsecrets
-      - runtime/internal/fleetsecrets/keyprovidertest
       - runtime/internal/intakegrant
       - runtime/internal/mcpclient
-      - runtime/internal/mcpegress
       - runtime/internal/selector
       - runtime/internal/migrate
       - runtime/internal/obs
       - runtime/internal/persistence
       - runtime/internal/pglock
       - runtime/internal/platform
-    mayImport: [api, internal, protocol, secretrevoke]
+    mayImport: [api, internal, protocol]
   - name: rt-cli
     paths:
       - runtime/app/cli
