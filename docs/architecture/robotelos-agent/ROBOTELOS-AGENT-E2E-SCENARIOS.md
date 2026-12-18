@@ -200,3 +200,49 @@ Owned by [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) and [REACT-STRATEGY-TA
 
 - DET-CALL-1, DET-TOK-1, the prompt-size ceilings and every "exists" row run with `make check` (integration tag): they are **count gates** and fail the build.
 - A prototype's scenario (DET-MEM, DET-NAM, DET-ACK) proves the mechanism does what it says with the switch on. Whether it becomes product behaviour is decided by its measured gate with a real model ([PLANNING-IMPROVEMENTS-ROADMAP.md](PLANNING-IMPROVEMENTS-ROADMAP.md), section 4), never by the scripted scenario alone.
+
+## Part 3: proactive scenarios (epic robotelos/robotelos#592)
+
+Added 2026-12-18. Nobody sends a message in these scenarios. Something that was agreed earlier falls due, the system tells the person, and the person is **not connected** when it happens. They run on the deterministic lane (real PostgreSQL, the real conversation server, the real client, scripted edges), in `runtime/internal/scenarios/proactive_*_test.go`.
+
+### How a channel is simulated
+
+A client that is not connected is a fact the system can read: the conversation has no listener in the presence table (`store.Presence.Listeners`). The scenarios create that fact with the real client (start a conversation, close the client, wait until the listener is gone) and attach a second real client afterwards, as a phone does when it wakes, to read what was stored. Nothing is mocked on that side.
+
+A channel (a messaging service, a push service) is the one external edge. `proactive.Channel` is its seam: `Send` and `Lookup`, both keyed by a stable notification key. `FakeChannel` in the test file is a provider, not a mock of our code. It follows a script of the ways a provider fails and keeps the evidence a provider keeps:
+
+| Script step | What the provider did | What Robotelos sees |
+|---|---|---|
+| `accept` | took it | a receipt |
+| `reject_before` | certainly did not take it | `ErrNotSent` |
+| `timeout_after_accept` | took it, the answer was lost | an error only |
+| `timeout_before_accept` | never took it, the answer was lost | the same error |
+
+`Dedupe` says whether the provider honours the key (the default is that it does **not**, so a second send would reach the phone twice and the test would see it). `NoLookup` makes a provider that cannot say what it did. `Physical()` counts what reached the phone. A real adapter (WhatsApp, push) is tested against the same script with its provider's stub (`faultkit/providerstub`); the provider contract is the same.
+
+### Scenarios
+
+| Id | Protects | Status | Setup | Assertions |
+|---|---|---|---|---|
+| P1 | A due reminder is told with no client connected (FR-129) | exists: `TestP1_ADueReminderReachesAPersonWhoIsNotConnected` | Reminder created through the capability provider; client closed; no listener | One message in the conversation; a client that attaches later reads it once |
+| P2 | A reminder that is not due, or has no conversation, is not told | exists: `TestP2_ANotYetDueReminderIsNotTold` | One in an hour, one without a conversation | No message |
+| P3 | One logical message however many workers and ticks (QR-042) | exists: `TestP3_...WhoeverDeliversAndHoweverOften` | Four concurrent deliveries and a later one | One message, one mark |
+| P4 | A crash between the append and the mark | exists: `TestP4_...BeforeTheMarkAppendsNothingTwice` | The mark is lost after the first tick | The next tick marks it and appends nothing |
+| P5 | Tenant isolation, and one bad row holds nothing back | exists: `TestP5_...RefusedAndHoldsNothingBack` | A reminder of another account into this conversation; one into a conversation that is gone; one valid | Two refused and marked, one delivered, the person reads only their own |
+| N1 | The person is notified on their channel, with no text (FR-130) | exists: `TestN1_...WithoutTheText` | Opted-in destination; due reminder; person offline | One send, one delivery; the payload names the message and holds none of its text; the receipt is kept |
+| N2 | A person who is connected is not notified | exists: `TestN2_AConnectedPersonIsNotNotified` | A client stays attached | State `SUPPRESSED`, no call to the provider |
+| N3 | Opt-in, revocation and tenant on destinations | exists: `TestN3_...NeverSent` | Not opted in; a destination of another account; revoked after the plan | No intent for the first two; `REFUSED` for the third; no call |
+| N4 | Transient failure is retried; a provider that stays down ends | exists: `TestN4_...` | Two refusals then accept; four refusals | One delivery in three attempts; `FAILED` after `MaxAttempts` |
+| N5 | A lost answer after accept is settled by evidence | exists: `TestN5_...NotSentAgain` | `timeout_after_accept` on a provider that does not dedupe | `UNKNOWN`, then `SENT`; one call, one delivery |
+| N6 | A lost answer before accept is sent again only after the evidence says no | exists: `TestN6_...` | `timeout_before_accept` | Two calls, one delivery |
+| N7 | A provider without evidence leaves it `UNKNOWN` and is never sent blind | exists: `TestN7_...` | `NoLookup` | `UNKNOWN` with reason `no_evidence` after many ticks; one call |
+| N8 | Concurrency and repeated plans | exists: `TestN8_ConcurrentWorkersDeliverOnce` | Four workers, repeated plans | One intent, one delivery |
+| N9 | A crash after the intent to send was stored | exists: `TestN9_...NeverSendsTwice` | The row is left `DISPATCHING`, with and without a provider that took it | No second send if it was taken; exactly one if not |
+| N10 | Quiet hours and frequency limits | new | A destination with quiet hours; many messages | Deferred to the end of the window; at most the limit per period; the DB clock decides |
+| N11 | Read state is shared across devices and a read message cancels a pending notification | new | Two clients, one pending notification | Read on one device marks it read on the other; the pending notification is `SUPPRESSED` |
+| N12 | Delivery receipts of the provider arrive later, out of order and twice | new | A callback endpoint on the gateway | One state change; a receipt for another account's notification is refused |
+| N13 | WhatsApp rules of the provider: a message outside its service window needs a template | new | A `FakeChannel` that refuses free text outside the window | The template is used; the text is still absent |
+
+### Limits of what is proven
+
+Rows marked "exists" prove the Robotelos side of the contract against a simulated provider. They do not prove that a real provider honours the key, answers `Lookup`, or has a service window: that needs its sandbox and stays unverified until its adapter exists. No adapter exists yet, so nothing in the engine role sends a notification; the delivery of due reminders is wired (`compose.Built.Background`).

@@ -36,6 +36,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/mcpegress"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/proactive"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
@@ -390,7 +391,7 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 	}
 	logger.Info("engine started", "owner", cfg.Owner, "zone", cfg.Zone, "capabilities", built.Capabilities)
 	done := make(chan error, 1)
-	go func() { done <- built.Run(ctx) }()
+	go func() { done <- built.RunAll(ctx) }()
 	runBound := nonZero(cfg.ShutdownRun, defaultEngineShutdownRun) + nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease)
 	hung, err := waitRun(ctx, done, runBound, logger)
 	health.stopped.Store(true)
@@ -500,6 +501,12 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 		closeAll()
 		return nil, nil, fmt.Errorf("build the engine: %w", err)
 	}
+	// A reminder that is due is told to the person by the engine role, with no run and no model: the delivery is a
+	// message with a stable id, so any number of engines may run it (ADR 0002, stable identities).
+	delivery := &proactive.Reminders{DB: engineDB, Conversations: store}
+	built.Background = append(built.Background, func(ctx context.Context) error {
+		return delivery.Run(ctx, proactive.DefaultInterval, func(err error) { logger.Warn("reminder delivery", "error", err) })
+	})
 	return built, []shutdown.Step{
 		{Name: "progress bus", Run: func() { _ = bus.Close() }},
 		{Name: "conversation store", Run: func() { _ = store.Close() }},
