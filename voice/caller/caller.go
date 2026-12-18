@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package caller is a simulated person on a call, for the end to end suite
-// (runtime/cmd/robotelos-e2e with --channel voice). It asks the voice gateway for a session,
+// (evalkit/cmd/robotelos-e2e with --channel voice). It asks the voice gateway for a session,
 // joins the room as the person, speaks what a scenario says (speech synthesis, played into the
 // room in real time) and measures what it can see from the outside: how long the speech took,
 // how long the agent took to start answering aloud and how long it spoke.

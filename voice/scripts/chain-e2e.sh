@@ -82,7 +82,7 @@ down() {
   docker network rm "$net" >/dev/null 2>&1 || true
 }
 
-e2e() { (cd "$root" && go run ./runtime/cmd/robotelos-e2e "$@"); }
+e2e() { (cd "$root" && go run ./evalkit/cmd/robotelos-e2e "$@"); }
 
 # The barge-in specs by voice against one of the extra pairs: bargein_voice <caller port> <report file>.
 bargein_voice() {

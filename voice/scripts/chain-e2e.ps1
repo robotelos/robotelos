@@ -71,18 +71,18 @@ try {
     $env:ROBOTELOS_E2E_CALLER_TOKEN = 'caller-token'
     $common = @('--url', 'ws://127.0.0.1:8788/v1/ws', '--transport', 'ws', '--agent', 'mock', '--specs', $specs, '--quiet', '2s', '--first-wait', '30s')
     Write-Host '--- text'
-    go run -C $root ./runtime/cmd/robotelos-e2e @common --out $textReport
+    go run -C $root ./evalkit/cmd/robotelos-e2e @common --out $textReport
     $textExit = $LASTEXITCODE
     Write-Host '--- voice'
-    go run -C $root ./runtime/cmd/robotelos-e2e @common --channel voice --caller-url http://127.0.0.1:8091 `
+    go run -C $root ./evalkit/cmd/robotelos-e2e @common --channel voice --caller-url http://127.0.0.1:8091 `
         --voice-robotelos-url ws://robotelos-chain:8788/v1/ws --listen 10s --out $voiceReport
     $voiceExit = $LASTEXITCODE
     Write-Host '--- voice only scenarios (hang up and call again)'
-    go run -C $root ./runtime/cmd/robotelos-e2e @common --specs (Join-Path $PSScriptRoot 'chain-specs-voice') --channel voice --caller-url http://127.0.0.1:8091 `
+    go run -C $root ./evalkit/cmd/robotelos-e2e @common --specs (Join-Path $PSScriptRoot 'chain-specs-voice') --channel voice --caller-url http://127.0.0.1:8091 `
         --voice-robotelos-url ws://robotelos-chain:8788/v1/ws --listen 10s
     $voiceOnlyExit = $LASTEXITCODE
     Write-Host '--- voice against the text run as baseline'
-    go run -C $root ./runtime/cmd/robotelos-e2e @common --channel voice --caller-url http://127.0.0.1:8091 `
+    go run -C $root ./evalkit/cmd/robotelos-e2e @common --channel voice --caller-url http://127.0.0.1:8091 `
         --voice-robotelos-url ws://robotelos-chain:8788/v1/ws --listen 10s --baseline $textReport
     $baselineExit = $LASTEXITCODE
     $bargeSpecs = Join-Path $PSScriptRoot 'chain-specs-bargein'
@@ -91,21 +91,21 @@ try {
     Remove-Item -Force -ErrorAction SilentlyContinue $bargeOnReport, $bargeOffReport
     $bargeVoice = @('--url', 'ws://127.0.0.1:8789/v1/ws', '--specs', $bargeSpecs, '--channel', 'voice', '--voice-robotelos-url', 'ws://robotelos-chain:8789/v1/ws', '--listen', '10s')
     Write-Host '--- barge-in: text'
-    go run -C $root ./runtime/cmd/robotelos-e2e @common --url ws://127.0.0.1:8789/v1/ws --specs $bargeSpecs
+    go run -C $root ./evalkit/cmd/robotelos-e2e @common --url ws://127.0.0.1:8789/v1/ws --specs $bargeSpecs
     $bargeTextExit = $LASTEXITCODE
     Write-Host '--- barge-in: voice with ROBOTELOS_VOICE_BARGE_IN=on'
-    go run -C $root ./runtime/cmd/robotelos-e2e @common @bargeVoice --caller-url http://127.0.0.1:8093 --out $bargeOnReport
+    go run -C $root ./evalkit/cmd/robotelos-e2e @common @bargeVoice --caller-url http://127.0.0.1:8093 --out $bargeOnReport
     $bargeOnExit = $LASTEXITCODE
     Write-Quiet $bargeOnReport
     Write-Host '--- barge-in: voice with ROBOTELOS_VOICE_BARGE_IN=off, the control'
-    go run -C $root ./runtime/cmd/robotelos-e2e @common @bargeVoice --caller-url http://127.0.0.1:8094 --out $bargeOffReport
+    go run -C $root ./evalkit/cmd/robotelos-e2e @common @bargeVoice --caller-url http://127.0.0.1:8094 --out $bargeOffReport
     $bargeOffExit = $LASTEXITCODE
     Write-Quiet $bargeOffReport
     $bargeOffAsExpected = $bargeOffExit -ne 0 -and (Test-OnlyExpectedFailed $bargeOffReport)
     if ($bargeOffAsExpected) { Write-Host 'as expected: choice passed, every other spec failed on its expected criterion only' }
     else { Write-Host "with ROBOTELOS_VOICE_BARGE_IN=off choice must pass and every other spec fail on its expected criterion only (exit $bargeOffExit)" }
     Write-Host '--- unheard answers: voice with ROBOTELOS_VOICE_BARGE_IN=off, every spec must pass'
-    go run -C $root ./runtime/cmd/robotelos-e2e @common --url ws://127.0.0.1:8789/v1/ws --specs (Join-Path $PSScriptRoot 'chain-specs-unheard') --channel voice `
+    go run -C $root ./evalkit/cmd/robotelos-e2e @common --url ws://127.0.0.1:8789/v1/ws --specs (Join-Path $PSScriptRoot 'chain-specs-unheard') --channel voice `
         --caller-url http://127.0.0.1:8094 --voice-robotelos-url ws://robotelos-chain:8789/v1/ws --listen 10s
     $unheardExit = $LASTEXITCODE
     $passes = @($textExit, $voiceExit, $voiceOnlyExit, $baselineExit, $bargeTextExit, $bargeOnExit, $unheardExit)

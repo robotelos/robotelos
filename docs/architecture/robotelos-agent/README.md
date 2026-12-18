@@ -113,7 +113,7 @@ How to pick the next task:
 6. Measurement comes before optimisation: a task that claims fewer calls, fewer tokens or a better pass rate needs its baseline first ([`../measurement-design.md`](../measurement-design.md)).
 7. One task, one small vertical slice, one change.
 
-Scenario ids come from three schemes: S1 to S50 (the scenario catalog, `runtime/internal/evalkit/catalog`, defined in section 7 of [`../goal-planner-behavior-plan.md`](../goal-planner-behavior-plan.md)), A to R and X (part 1 of [ROBOTELOS-AGENT-E2E-SCENARIOS.md](ROBOTELOS-AGENT-E2E-SCENARIOS.md)) and `DET-…` (part 2 of the same file). Name the scheme when you cite a scenario.
+Scenario ids come from three schemes: S1 to S50 (the scenario catalog, `evalkit/internal/catalog`, defined in section 7 of [`../goal-planner-behavior-plan.md`](../goal-planner-behavior-plan.md)), A to R and X (part 1 of [ROBOTELOS-AGENT-E2E-SCENARIOS.md](ROBOTELOS-AGENT-E2E-SCENARIOS.md)) and `DET-…` (part 2 of the same file). Name the scheme when you cite a scenario.
 
 ## 6. All documents of this folder
 

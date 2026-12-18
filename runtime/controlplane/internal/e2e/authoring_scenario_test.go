@@ -35,6 +35,8 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/evalkit/e2e"
+	"github.com/robotelos/robotelos/evalkit/evals"
 	"github.com/robotelos/robotelos/internal/modelstest"
 	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol"
@@ -47,8 +49,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
-	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
-	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
@@ -291,7 +291,7 @@ func (s *authoringStack) reader(t *testing.T) *e2e.HTTPAgentDraftReader {
 
 func loadBillingSpec(t *testing.T, s *authoringStack) []evals.Spec {
 	t.Helper()
-	specs, err := e2e.LoadSpecs(repo.Path(t, "runtime", "internal", "evalkit", "e2e", "testdata", "authoring"))
+	specs, err := e2e.LoadSpecs(repo.Path(t, "evalkit", "e2e", "testdata", "authoring"))
 	if err != nil {
 		t.Fatal(err)
 	}

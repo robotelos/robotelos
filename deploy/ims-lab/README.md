@@ -81,7 +81,7 @@ With a second file, `compose.speech.yaml`, the lab also holds a call of two peop
 
 The last three share the network of `runner`, because the phones and the room registered its address.
 
-You need two more services on your machine. The first is a speech server with the API of OpenAI (such as Speaches) on port 8000. The second is a Robotelos stack with the goal agent: the gateway on port 8787, and the sandbox in which the agent books on port 8793. [Steps 1 and 2 here](../../runtime/internal/evalkit/e2e/testdata/model-user/README.md#1-build) build and start it with a local model, and step 3 says where the token of the person is. Choose a token for the phones and start the lab:
+You need two more services on your machine. The first is a speech server with the API of OpenAI (such as Speaches) on port 8000. The second is a Robotelos stack with the goal agent: the gateway on port 8787, and the sandbox in which the agent books on port 8793. [Steps 1 and 2 here](../../evalkit/e2e/testdata/model-user/README.md#1-build) build and start it with a local model, and step 3 says where the token of the person is. Choose a token for the phones and start the lab:
 
 ```sh
 export ROBOTELOS_PHONE_TOKEN=$(openssl rand -hex 32)
@@ -93,8 +93,8 @@ docker compose -f deploy/ims-lab/compose.yaml -f deploy/ims-lab/compose.speech.y
 Then run the specs, with the token of the person at the agent in `ROBOTELOS_E2E_TOKEN`:
 
 ```sh
-go run ./runtime/cmd/robotelos-e2e --url ws://127.0.0.1:8787/v1/ws --transport ws --agent concierge --profile live \
-  --specs runtime/internal/evalkit/e2e/testdata/phone --language en --listen 25s \
+go run ./evalkit/cmd/robotelos-e2e --url ws://127.0.0.1:8787/v1/ws --transport ws --agent concierge --profile live \
+  --specs evalkit/e2e/testdata/phone --language en --listen 25s \
   --channel voice --caller-url http://127.0.0.1:8095 --voice-robotelos-url ws://host.docker.internal:8787/v1/ws \
   --effects-url http://127.0.0.1:8793 --inspect-url http://127.0.0.1:8787
 ```
@@ -160,7 +160,7 @@ When a run fails in CI, the workflow keeps this directory and the container logs
 A run writes one file with its results, `telephony-run.json`. The scenario runner grades it against the 20 cases of [`ims-ordinary-calls`](../../docs/architecture/design-ims-test-and-load.md#43-cases-of-ims-ordinary-calls):
 
 ```sh
-go run ./runtime/cmd/robotelos-e2e telephony --profile ims-ordinary-calls deploy/ims-lab/results/<name of the run>/telephony-run.json
+go run ./evalkit/cmd/robotelos-e2e telephony --profile ims-ordinary-calls deploy/ims-lab/results/<name of the run>/telephony-run.json
 ```
 
 A good run has the status `incomplete` and the reason `open` alone: 18 cases pass, and two are only recorded. So the command does not end with status 0.
