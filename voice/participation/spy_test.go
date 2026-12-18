@@ -60,7 +60,10 @@ type spyRecord struct {
 	*journal
 	before, after func(ctx context.Context, step string) error
 	permit        func(Permit) Permit
+	stored        func(Stored) Stored       // changes the answer to a request
+	renewed       func(time.Time) time.Time // changes the end of a renewed permission
 	silent        atomic.Bool
+	generous      atomic.Bool // the record allows each frame, so the session alone has to say no
 	asked         atomic.Int64
 }
 
@@ -86,7 +89,22 @@ func (r *spyRecord) Reserve(ctx context.Context, e Entry) (Stored, error) {
 	if err != nil {
 		return Stored{}, err
 	}
+	if r.stored != nil {
+		stored = r.stored(stored)
+	}
 	return stored, nil
+}
+
+func (r *spyRecord) RenewPermission(ctx context.Context, id string, permission time.Duration) (time.Time, error) {
+	var end time.Time
+	err := r.step(ctx, "renew", func() (err error) { end, err = r.Memory.RenewPermission(ctx, id, permission); return err })
+	if err != nil {
+		return time.Time{}, err
+	}
+	if r.renewed != nil {
+		end = r.renewed(end)
+	}
+	return end, nil
 }
 
 func (r *spyRecord) Begin(ctx context.Context, id string, op Operation) (Permit, error) {
@@ -119,7 +137,7 @@ func (r *spyRecord) ConfirmGone(ctx context.Context, id string, exists func(cont
 
 func (r *spyRecord) AudioAllowed(now time.Time) bool {
 	r.asked.Add(1)
-	return !r.silent.Load() && r.Memory.AudioAllowed(now)
+	return !r.silent.Load() && (r.generous.Load() || r.Memory.AudioAllowed(now))
 }
 
 // spyProvider holds the resources of a media server.

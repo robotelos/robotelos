@@ -11,12 +11,17 @@
 //	ROBOTELOS_PHONE_ARI              Asterisk's REST interface with its /ari prefix; plain http only to this machine
 //	ROBOTELOS_PHONE_ARI_USER, ROBOTELOS_PHONE_ARI_PASSWORD
 //	ROBOTELOS_PHONE_SPEACHES_URL     the Speaches server, ending in /v1
+//	ROBOTELOS_PHONE_MEDIA_TIMEOUT    optional Go duration (30s): a phone ends its call when the room sent no audio for so long,
+//	                                 counted from the answer; unset, empty or 0 is off
 //	ROBOTELOS_PHONE_VOICE            the user's voice when a request names none (default af_bella)
 //	ROBOTELOS_PHONE_ASSISTANT_VOICE  default bf_emma
 //	ROBOTELOS_PHONE_RECORDINGS       directory; each call gets one in it, complete when it has a call.json
 //	ROBOTELOS_PHONE_ALLOWED_URL      comma separated Robotelos addresses that a request may name; the person's token goes there
 //	ROBOTELOS_PHONE_LISTEN           default 127.0.0.1:8095
 //	ROBOTELOS_PHONE_TOKEN            bearer token that callers of the API present
+//	ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER
+//	                                 for a proof only, such as 15s: this long after the assistant came in, the authority that renews its
+//	                                 permission stops answering, and the assistant has to leave by itself (default: never)
 //
 // All without a default are required. An error in them exits 2, a later failure 1.
 package main
@@ -104,6 +109,12 @@ func configure(ctx context.Context, getenv func(string) string, log *slog.Logger
 	if err != nil {
 		return nil, nil, envconfig.Errorf("ROBOTELOS_PHONE_FILE: %w", err)
 	}
+	var authorityStopsAfter time.Duration
+	if v := getenv("ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER"); v != "" {
+		if authorityStopsAfter, err = time.ParseDuration(v); err != nil || authorityStopsAfter <= 0 {
+			return nil, nil, envconfig.Errorf("ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER: %q is no time above zero, such as 15s", v)
+		}
+	}
 	newRoom := func() (phonelab.Room, error) {
 		return phonelab.NewRoom(phonelab.RoomConfig{
 			Endpoint: getenv("ROBOTELOS_PHONE_ARI"), User: getenv("ROBOTELOS_PHONE_ARI_USER"), Password: getenv("ROBOTELOS_PHONE_ARI_PASSWORD"),
@@ -114,6 +125,15 @@ func configure(ctx context.Context, getenv func(string) string, log *slog.Logger
 		return nil, nil, envconfig.Errorf("ROBOTELOS_PHONE_ARI: %w", err)
 	}
 
+	mediaTimeout, err := parseMediaTimeout(getenv("ROBOTELOS_PHONE_MEDIA_TIMEOUT"))
+	if err != nil {
+		return nil, nil, err
+	}
+	effective := "off"
+	if mediaTimeout > 0 {
+		effective = mediaTimeout.String()
+	}
+	log.Info("phone caller: media timeout", "media_timeout", effective)
 	speech := speaches.Client{BaseURL: getenv("ROBOTELOS_PHONE_SPEACHES_URL"), HTTP: &http.Client{Timeout: time.Minute}}
 	assistantVoice := voice.TTSOptions{Model: speaches.DefaultTTSModel, Voice: or("ROBOTELOS_PHONE_ASSISTANT_VOICE", "bf_emma")}
 	userVoice := voice.TTSOptions{Model: speaches.DefaultTTSModel, Voice: or("ROBOTELOS_PHONE_VOICE", "af_bella")}
@@ -125,11 +145,29 @@ func configure(ctx context.Context, getenv func(string) string, log *slog.Logger
 		NewRoom:          newRoom,
 		NewPhone:         func(c phonelab.PhoneConfig) phonelab.Telephone { return phonelab.NewPhone(c) },
 		OpenConversation: openConversation,
+		MediaTimeout:     mediaTimeout,
 		Log:              log,
+
+		AuthorityStopsAfter: authorityStopsAfter,
 	})
 	c := &caller.Caller{Gateway: lab, TTS: speech, TTSOptions: userVoice, NewPerson: lab.NewPerson}
 	srv = &http.Server{Addr: or("ROBOTELOS_PHONE_LISTEN", "127.0.0.1:8095"), Handler: c.Handler(getenv("ROBOTELOS_PHONE_TOKEN")), ReadHeaderTimeout: 10 * time.Second}
 	return srv, func(ctx context.Context) { c.Close(ctx); lab.Close(ctx) }, nil
+}
+
+// parseMediaTimeout reads ROBOTELOS_PHONE_MEDIA_TIMEOUT: empty or "0" is off, otherwise a Go duration that is not negative.
+func parseMediaTimeout(value string) (time.Duration, error) {
+	if value == "" || value == "0" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, envconfig.Errorf("ROBOTELOS_PHONE_MEDIA_TIMEOUT must be a Go duration with a unit, such as 30s, or 0 for off: %w", err)
+	}
+	if d < 0 {
+		return 0, envconfig.Errorf("ROBOTELOS_PHONE_MEDIA_TIMEOUT must not be negative: %s", value)
+	}
+	return d, nil
 }
 
 // openConversation connects as the person of the request, with the client kind of the voice gateway.

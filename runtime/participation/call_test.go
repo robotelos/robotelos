@@ -315,7 +315,7 @@ func TestAWishForAbsenceIsSeenAtTheNextRenewal(t *testing.T) {
 func TestTheLoopSeesTheEndOfThePermission(t *testing.T) {
 	owned(t, func(w *world) {
 		e := entry("one")
-		e.Permission = 3 * time.Second
+		e.Permission = 4 * time.Second // one second is the margin
 		_, err := w.call.Reserve(w.t.Context(), e)
 		w.ok("reserve", err)
 		w.at(3 * time.Second)

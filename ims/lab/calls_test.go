@@ -10,7 +10,7 @@ import "testing"
 // TestCalls places all calls of the lab in this order. The core repeats the INVITE of a failed call for about 30 seconds,
 // so a complete run stops at its first failure. One case alone:
 //
-//	ims-lab-test go -run 'TestCalls/busy/call-busy-originating$'
+//	ims-lab-test isc -run 'TestCalls/busy/call-busy-originating$'
 func TestCalls(t *testing.T) {
 	runGroup(t, busyCalls, placeBusyCalls)
 	runGroup(t, failingServerCalls, placeFailingServerCalls)

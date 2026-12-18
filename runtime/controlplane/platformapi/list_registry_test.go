@@ -34,6 +34,9 @@ var paginatedLists = map[string]struct{ rows, orderBy string }{
 // exemptLists are the other lists, each with why it is not paged by the page and order_by of the authored resources.
 var exemptLists = map[string]string{
 	"ListAccounts":              "the accounts of one user: a handful, read once at sign-in",
+	"ListInvoices":              "the bill preview and at most 24 past invoices of one account, newest first: a fixed bound, no cursor",
+	"ListMemberBudgets":         "at most one budget per member of one account, and an account has a few dozen members; the same rows come with the usage report",
+	"ListPlans":                 "the platform plan catalog, every version of every plan: tens of rows, read by a platform administrator only",
 	"ListEnvironments":          "the fixed environments of an account (dev, stg, prod)",
 	"ListPermissions":           "the fixed permissions of the roles",
 	"ListMcpBindings":           "at most four: one per environment and the default; the response also carries the resolution per environment",

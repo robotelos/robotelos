@@ -9,7 +9,7 @@ These are files only. Nothing here creates or runs an agent.
 
 ## Tool mapping
 
-MCP tool names are those of `runtime/internal/mcpapi`. "Partial" means the tool exists but does less than, or works differently from, the source tool. Skills: D discovery, M model-and-prompts, B agent-builder, S skill-studio, O platform-ops (the links of the source seed).
+MCP tool names are those of `mcpserver/mcpapi`. "Partial" means the tool exists but does less than, or works differently from, the source tool. Skills: D discovery, M model-and-prompts, B agent-builder, S skill-studio, O platform-ops (the links of the source seed).
 
 | Source tool | Robotelos MCP tool | State | Source skills |
 |---|---|---|---|

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
-	"github.com/robotelos/robotelos/runtime/internal/selector"
+	"github.com/robotelos/robotelos/runtime/internal/domain/selector"
 )
 
 // The strategies of a rollout: how a version reaches an environment that already serves another.

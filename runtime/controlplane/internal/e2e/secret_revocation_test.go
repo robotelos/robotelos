@@ -42,8 +42,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/dataplane"
+	"github.com/robotelos/robotelos/runtime/dataplane/fleetsecrets"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/fleetsecrets"
 	"github.com/robotelos/robotelos/secretrevoke"
 )
 

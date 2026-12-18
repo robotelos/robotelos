@@ -1,11 +1,6 @@
 # IMS signaling lab
 
-The cases of the proof `isc`. The [lab README](../../../deploy/ims-lab/README.md) says how to start the lab, run a proof and read its results, and how to run a [spoken call](../../../deploy/ims-lab/README.md#spoken-call). The rules of the proof have tests that need no Docker:
-
-```sh
-python3 -B scripts/robotelos_ims_lab_proof_test.py
-python3 -B scripts/robotelos_ims_lab_result_test.py
-```
+The calls that the Go tests in [`ims/lab`](../../../ims/lab/calls_test.go) place, and the SIPp files that say what each phone does. The [lab README](../../../deploy/ims-lab/README.md) says how to start the lab, run the tests and read their results, and how to run a [spoken call](../../../deploy/ims-lab/README.md#spoken-call). The rules of the checks have tests that need no Docker: `go test ./ims/lab`.
 
 The lab runs the product command `cmd/robotelos-ims-as` as the Application Server (AS).
 
@@ -13,7 +8,7 @@ The caller uses the Service-Route returned by registration. The registered calle
 
 ## Calls that are refused as busy
 
-The callee sends a busy response (486) and receives an ACK. In every case the callee must receive the INVITE with the Call-ID of this call. The rest of the proof differs:
+The callee sends a busy response (486) and receives an ACK. In every case the callee must receive the INVITE with the Call-ID of this call. What else shows that the case is right differs:
 
 | Case | Proof |
 | --- | --- |
@@ -38,7 +33,7 @@ These cases run after the ones above, with an AS of their own. SIPp waits a limi
 
 When the AS counted no INVITE, an answered or cancelled call fails with "the proof is missing". The numbers do not decide, only which counters rose, because a repeat over UDP raises a counter too.
 
-The whole proof has 34 results that must pass and two that are open. The lines of the open ones start with `OPEN`. The one of this case says how many INVITEs the callee received, which of them came through the AS, the status that the caller received, and what the AS counted. In the runs of 2026-12-17 the callee received two INVITEs, the second one without the AS, and the caller received 500: the configuration of the S-CSCF takes a 5xx that comes back through the AS for a failure of the AS. By 3GPP TS 24.229 (5.4.3.2) it may do that only while the AS has not sent the call back. So this is a fault of the lab core and says nothing about another core. The lab does not correct it. The case fails only when it is no evidence: no INVITE came through the AS, the AS ended, or the caller received no 408, 500, 502, 503 or 504.
+A complete run has 20 cases: 18 must pass and two are open. The lines of the open ones start with `OPEN`. The one of this case says how many INVITEs the callee received, which of them came through the AS, the status that the caller received, and what the AS counted. In the runs of 2026-12-17 the callee received two INVITEs, the second one without the AS, and the caller received 500: the configuration of the S-CSCF takes a 5xx that comes back through the AS for a failure of the AS. By 3GPP TS 24.229 (5.4.3.2) it may do that only while the AS has not sent the call back. So this is a fault of the lab core and says nothing about another core. The lab does not correct it. The case fails only when it is no evidence: no INVITE came through the AS, the AS ended, or the caller received no 408, 500, 502, 503 or 504.
 
 The phones offer and accept PCMU audio but send none. The lab does not compare the headers before and after the AS (robotelos/robotelos#623).
 
@@ -68,19 +63,19 @@ The subscriber `chained` has two filter rules for calls by it and two for calls 
 | --- | --- |
 | A call by `chained`, a call to `chained` | The INVITE at the callee has the marker of the next service once, and one `Via` entry of each of the two. The entry of the next service is the newer one, so it got the call after our AS. `/metrics` counts as for a call through our AS alone. |
 | A call by `downstream-only` | The INVITE has the marker and the `Via` entry of the next service and none of our AS, and the AS counted no call setup. |
-| Control: the two calls through our AS at the start of the proof, by subscribers without a rule for the next service | The check of the chain must fail with "the next service did not get the call". |
+| Control: the two calls through our AS at the start of the run, by subscribers without a rule for the next service | The check of the chain must fail with "the next service did not get the call". |
 | Control: the call by `chained`, checked as if our AS had no part | The check must fail, because our AS is on the way. |
 
 The controls make no call of their own. They show that the check notices a chain that ends after our server.
 
 The lines that start with `Recorded, not judged` list the `Via` entries of the INVITE at the phone and count its `P-Served-User` headers. In the runs of 2026-12-17 there were two of them after two services: this core adds one each time that it asks a service, and keeps the earlier one. In these calls our AS was asked first and saw one header. It sees two when both people have a rule for it, as in the call from `originating` to `terminating`, and it passes that call on.
 
-How the chain continues on this core: the S-CSCF puts two `Route` entries on the call, first the service and then itself. The second one has the fixed user part `iscmark`, and its parameters keep the position: `s` is the number of the next rule to look at, `h` the handling when the service fails, `d` the direction and `a` the subscriber. A service removes its own entry and leaves the other one alone. When the call comes back with it, the core goes on at rule `s`. On 2026-12-17 a packet trace showed this in both directions: our AS sent the second entry back exactly as it got it. The trace was taken by hand and is not part of the proof.
+How the chain continues on this core: the S-CSCF puts two `Route` entries on the call, first the service and then itself. The second one has the fixed user part `iscmark`, and its parameters keep the position: `s` is the number of the next rule to look at, `h` the handling when the service fails, `d` the direction and `a` the subscriber. A service removes its own entry and leaves the other one alone. When the call comes back with it, the core goes on at rule `s`. On 2026-12-17 a packet trace showed this in both directions: our AS sent the second entry back exactly as it got it. The trace was taken by hand and is not part of the tests.
 
 This shows our lab core with one release of Kamailio and a next service that we wrote for the test. It says nothing about the core or the services of an operator. Not tested: more than two services, a failure of one of the two, an answered call, and a call where both people have such a chain.
 
 ## Rules
 
-The rules are in [robotelos_ims_lab_proof.py](../../robotelos_ims_lab_proof.py). What a run writes into its [result file](../../../deploy/ims-lab/README.md#grade-a-run) is in [robotelos_ims_lab_result.py](../../robotelos_ims_lab_result.py), with the IDs of the cases. [telephony-run.json](telephony-run.json) is the file of a full run with invented commits and digests. A Python test makes exactly this file, and a Go test compares it with the [catalog](../../../ims/compat/catalog/catalog.json). So a new case needs a change in all three. The pinned configuration of the S-CSCF does not continue a call by itself when the AS fails. The [lab README](../../../deploy/ims-lab/README.md#what-the-lab-changes-in-the-core) says what the lab changes there.
+The rules are in [`ims/lab`](../../../ims/lab), each with its tests. The order of the cases is in [layout.go](../../../ims/lab/layout.go). What a run writes into its [result file](../../../deploy/ims-lab/README.md#grade-a-run) is in [results.go](../../../ims/lab/results.go). [telephony-run.json](telephony-run.json) is the file of a complete run with invented commits and digests. A test makes exactly this file: `go test ./ims/lab -update` writes it again. Another test compares it with the [catalog](../../../ims/compat/catalog/catalog.json). So a new case needs a change in the order, in this file and in the catalog. The pinned configuration of the S-CSCF does not continue a call by itself when the AS fails. The [lab README](../../../deploy/ims-lab/README.md#what-the-lab-changes-in-the-core) says what the lab changes there.
 
 Qualification of the Robotelos AS, conference control, decoded media, the second IMS core and operator acceptance is tracked in [Epic #449](https://github.com/robotelos/robotelos/issues/449).

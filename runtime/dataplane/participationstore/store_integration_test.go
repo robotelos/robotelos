@@ -8,6 +8,7 @@ package participationstore
 import (
 	"database/sql"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -108,6 +109,7 @@ func TestRenewKeepsOnlyARunningLease(t *testing.T) {
 	if later != own {
 		t.Fatalf("renew: %+v, want %+v", later, own)
 	}
+	reserved.ValidUntil = time.Time{} // only the Reserve that stored it tells it
 	if len(open) != 1 || open[0] != reserved {
 		t.Fatalf("a renewal changes no activation, also not its permission: %+v", open)
 	}
@@ -153,6 +155,8 @@ func TestAStaleOwnerIsRefused(t *testing.T) {
 		w.want(name+": renew", err, ErrLost)
 		_, _, err = w.store.Reserve(w.ctx, own, testRequest("two"))
 		w.want(name+": reserve", err, ErrLost)
+		_, err = w.store.RenewPermission(w.ctx, own, "one", time.Hour)
+		w.want(name+": renew the permission", err, ErrLost)
 		w.want(name+": close", w.store.Close(w.ctx, own, "one"), ErrLost)
 		_, err = w.store.Begin(w.ctx, own, "one", Create)
 		w.want(name+": begin", err, ErrLost)
@@ -224,18 +228,22 @@ func TestReserveStoresTheRequestAndAnswersARepeat(t *testing.T) {
 		ConsentRevision: 3, PermissionUntil: a.PermissionUntil, Provider: r.Provider, Resource: r.Resource,
 		State: StateReserved, Wanted: Present, Observed: None, digest: r.digest(testKey),
 	}
+	if a.ValidUntil.IsZero() {
+		t.Fatal("the owner does not learn until when the permission holds")
+	}
+	a.ValidUntil = time.Time{}
 	if a != want || w.receipt("one") != want {
 		t.Fatalf("got  %+v\nwant %+v", a, want)
 	}
 	var permitted bool
 	if err := w.admin.QueryRowContext(w.ctx, `
-		SELECT permission_until BETWEEN created_at + interval '1 minute' AND clock_timestamp() + interval '1 minute'
+		SELECT permission_until BETWEEN created_at + interval '2 minutes' AND clock_timestamp() + interval '2 minutes'
 		  FROM robotelos_participations`).Scan(&permitted); err != nil || !permitted {
-		t.Fatalf("the permission is not one minute from the request: %v", err)
+		t.Fatalf("the permission is not two minutes from the request: %v", err)
 	}
 	// A new try brings a new resource name and a new duration. What was stored first counts.
 	repeat := r
-	repeat.Resource, repeat.Provider, repeat.Permission = "rbt-test-again", "other", time.Second
+	repeat.Resource, repeat.Provider, repeat.Permission = "rbt-test-again", "other", 90*time.Second
 	rows := w.rows()
 	if again, fresh, err := w.store.Reserve(w.ctx, own, repeat); err != nil || fresh || again != want {
 		t.Fatalf("repeat: %+v, fresh %v, %v", again, fresh, err)
@@ -426,6 +434,8 @@ func TestAnAccountSeesAndChangesNothingOfAnother(t *testing.T) {
 	_, _, err := w.store.Renew(w.ctx, foreign)
 	w.want("renew", err, ErrLost)
 	w.want("release", w.store.Release(w.ctx, foreign), ErrLost)
+	_, err = w.store.RenewPermission(w.ctx, foreign, "one", time.Hour)
+	w.want("renew the permission", err, ErrLost)
 	w.want("close", w.store.Close(w.ctx, foreign, "one"), ErrLost)
 	_, err = w.store.Begin(w.ctx, foreign, "one", Create)
 	w.want("begin", err, ErrLost)
@@ -461,16 +471,18 @@ func TestAPooledConnectionKeepsNoAccount(t *testing.T) {
 	}
 	look := func() (pid int) {
 		t.Helper()
-		var account, user, timeout string
+		var account, user, timeout, idle string
 		var rows int
 		if err := db.QueryRowContext(w.ctx, `
 			SELECT pg_backend_pid(), COALESCE(current_setting('robotelos.account_id', true), ''), current_user::text,
-			       current_setting('lock_timeout'), (SELECT count(*) FROM robotelos_participation_calls)`).
-			Scan(&pid, &account, &user, &timeout, &rows); err != nil {
+			       current_setting('lock_timeout'), (SELECT count(*) FROM robotelos_participation_calls),
+			       (SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout')`).
+			Scan(&pid, &account, &user, &timeout, &rows, &idle); err != nil {
 			t.Fatal(err)
 		}
-		if account != "" || user != "robotelos_participation" || timeout != "0" || rows != 0 {
-			t.Fatalf("after the transaction: account %q, user %q, lock timeout %q, %d rows", account, user, timeout, rows)
+		if account != "" || user != "robotelos_participation" || timeout != "0" || rows != 0 || idle != "0" {
+			t.Fatalf("after the transaction: account %q, user %q, lock timeout %q, %d rows, idle limit %q ms",
+				account, user, timeout, rows, idle)
 		}
 		return pid
 	}
@@ -484,6 +496,21 @@ func TestAPooledConnectionKeepsNoAccount(t *testing.T) {
 		if look() != pid {
 			t.Fatal("the pool used another connection, so this shows nothing")
 		}
+		// Inside a transaction of the store an idle wait is limited to half the lease, in milliseconds.
+		if err := s.inCall(w.ctx, key, ErrLost, func(tx *sql.Tx, _ call) error {
+			var idle string
+			if err := tx.QueryRowContext(w.ctx,
+				`SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'`).Scan(&idle); err != nil {
+				return err
+			}
+			if want := strconv.FormatInt((testTiming.Lease / 2).Milliseconds(), 10); idle != want {
+				t.Errorf("inside the transaction the idle limit is %q ms, want %s", idle, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		look()
 		_, err := s.Receipt(w.ctx, key, "none") // a transaction that is rolled back
 		w.want("receipt", err, ErrNotFound)
 		look()

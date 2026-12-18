@@ -33,6 +33,9 @@ type config struct {
 	// dataDatabaseURL, read from a file, is a data database that receives the releases instead of a
 	// directory (ADR 0013). Its login must be able to act as robotelos_release_writer.
 	dataDatabaseURL string
+	// usageDatabaseURL, read from a file, is the data database as robotelos_usage_reader. When set, the agent reports the usage rows
+	// of the model calls to the control plane (ADR 0041); when empty it reports none.
+	usageDatabaseURL string
 	// revokerDatabaseURL, read from ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE, is the fleet's data database as a login
 	// that is a member of robotelos_secret_revoker and nothing more (plan-secrets-3b.md, D5 and D8). It is independent of
 	// the release writer's. Empty: the agent writes no revocation and reports every one UNRESOLVED.
@@ -128,6 +131,16 @@ func parseConfig(getenv func(string) string, readFile func(string) ([]byte, erro
 		}
 		if !strings.HasPrefix(cfg.revokerDatabaseURL, "postgres://") && !strings.HasPrefix(cfg.revokerDatabaseURL, "postgresql://") {
 			return config{}, errors.New("ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE must hold a postgres:// URL")
+		}
+	}
+	if usageFile := value("ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE"); usageFile != "" {
+		raw, err := readFile(usageFile)
+		if err != nil {
+			return config{}, fmt.Errorf("read ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE: %w", err)
+		}
+		cfg.usageDatabaseURL = string(bytes.TrimSpace(raw))
+		if !strings.HasPrefix(cfg.usageDatabaseURL, "postgres://") && !strings.HasPrefix(cfg.usageDatabaseURL, "postgresql://") {
+			return config{}, errors.New("ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE must hold a postgres:// URL")
 		}
 	}
 	raw, err := readFile(file)

@@ -4,6 +4,7 @@
 package lab
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -89,7 +90,7 @@ func TestTheReturnedProfileMustBeTheWrittenOne(t *testing.T) {
 }
 
 func TestNoPriorityOccursTwiceInAProfile(t *testing.T) {
-	for _, p := range profiles {
+	for _, p := range slices.Concat(profiles, speechProfiles) {
 		seen := make(map[int]bool)
 		for _, r := range p.rules {
 			if seen[r.priority] {

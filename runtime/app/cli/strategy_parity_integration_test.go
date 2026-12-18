@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/mcpapi"
+	"github.com/robotelos/robotelos/mcpserver/mcpapi"
 )
 
 // A create retried through the MCP tool with the same command id creates one agent, stored with the strategy it named.

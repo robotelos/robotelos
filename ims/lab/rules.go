@@ -49,6 +49,14 @@ var profiles = []profile{
 	}},
 }
 
+// speechProfiles are the two people of the spoken call and the room that both call. The core asks our server about the calls
+// of both people.
+var speechProfiles = []profile{
+	{name: "user", rules: []rule{{side: originating, server: serverURI}}},
+	{name: "other", rules: []rule{{side: originating, server: serverURI}}},
+	{name: "room"},
+}
+
 // userData is the profile in the form of the Cx interface, as the subscriber database sends it to the core.
 type userData struct {
 	XMLName   xml.Name         `xml:"IMSSubscription"`

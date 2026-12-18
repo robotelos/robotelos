@@ -18,8 +18,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/mcpserver/mcpapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
-	"github.com/robotelos/robotelos/runtime/internal/mcpapi"
 )
 
 // secretToolsAs opens an MCP session as user to an MCP endpoint whose secret tools call the real Secrets API.

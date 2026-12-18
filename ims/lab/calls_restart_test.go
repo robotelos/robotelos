@@ -32,7 +32,8 @@ func placeRestartCall(g *runningGroup) {
 			return placed.ringing(), err
 		})
 		if err != nil {
-			return fmt.Errorf("the call with the Call-ID %s-1: %w", running.token, err)
+			placed, _ := running.soFar() // it says what the phones received until now
+			return fmt.Errorf("%w (%v)", err, placed)
 		}
 		second, seen, err := first.restart(c.ctx)
 		if err != nil {

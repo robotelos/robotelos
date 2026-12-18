@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -496,23 +497,23 @@ func TestALost200IsTakenFromTheRepeat(t *testing.T) {
 func TestARepeated401IsIgnoredAndTheSameNonceAgainIsRefused(t *testing.T) {
 	p := newSIPPeer(t)
 	aka := &fakeAKA{replies: []akaReply{resReply(t)}}
-	var reg *registrar
-	reg = newRegistrar(t, p, func(m message) (string, bool) {
+	var reg atomic.Pointer[registrar] // read by the goroutine below, so set through an atomic
+	reg.Store(newRegistrar(t, p, func(m message) (string, bool) {
 		answer, _ := challenge(testNonce(1))(m)
 		go func() { // the same 401 three times, the last after the answer went out
 			p.send(answer)
-			reg.await(2)
+			reg.Load().await(2)
 			p.send(answer)
 		}()
 		return answer, false
-	}, challenge(testNonce(1)))
+	}, challenge(testNonce(1))))
 	phone, _ := registeredPhone(t, p, aka)
 	err := phone.Register(t.Context())
 	if re := asRegisterError(t, err); re.Status != 401 {
 		t.Errorf("Register: %#v, want the repeated nonce refused", re)
 	}
 	time.Sleep(100 * time.Millisecond)
-	if n := len(reg.received()); n != 2 || aka.calls() != 1 {
+	if n := len(reg.Load().received()); n != 2 || aka.calls() != 1 {
 		t.Errorf("%d REGISTER and %d AKA calls, want 2 and 1", n, aka.calls())
 	}
 }

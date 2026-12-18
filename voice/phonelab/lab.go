@@ -73,7 +73,14 @@ type Config struct {
 	NewRoom                               func() (Room, error)
 	NewPhone                              func(PhoneConfig) Telephone
 	OpenConversation                      func(ctx context.Context, r gateway.StartRequest) (voice.Conversation, io.Closer, error)
-	Log                                   *slog.Logger
+	// MediaTimeout is PhoneConfig.MediaTimeout of every phone of a call: it counts from the answer, so it must be longer than the
+	// silence of the setup. A phone that ends its call for it makes the setup or Stop fail with an error that wraps ErrMediaInactive.
+	// Zero: never.
+	MediaTimeout time.Duration
+	// AuthorityStopsAfter is for a proof only. This long after the assistant came in, the authority that renews its permission stops
+	// answering, so the assistant has to leave by itself. It can only go earlier with it. Zero means never.
+	AuthorityStopsAfter time.Duration
+	Log                 *slog.Logger
 }
 
 // Lab is a line with a second person: it calls the room with two phones, lets the assistant in when both have heard the notice, and
@@ -103,17 +110,20 @@ var errNoCall = errors.New("phonelab: there is no such call")
 
 const (
 	defaultOtherVoice = "am_michael"
-	// assistantLease bounds how long the assistant may stay in one call.
-	assistantLease = 15 * time.Minute
-	arriveLimit    = 10 * time.Second // of a person who was answered, in the room
-	endLimit       = 60 * time.Second // of the whole clean-up
+	// callLimit is the longest call. The assistant is there only while its permission is renewed (docs/architecture/design-durable-participation.md,
+	// section 6).
+	callLimit   = 15 * time.Minute
+	permission  = 10 * time.Second
+	renewal     = 3 * time.Second
+	arriveLimit = 10 * time.Second // of a person who was answered, in the room
+	endLimit    = 60 * time.Second // of the whole clean-up
 	// loud is the level above which a sample counts as sound, as for the simulated person on LiveKit. noticeFrames of it are 200 ms.
 	loud         = 1500
 	hangover     = 700 * time.Millisecond
 	noticeFrames = 10
 )
 
-// NewLab returns a lab. ctx is the context of the process: when it ends, the assistant loses its lease and a setup stops.
+// NewLab returns a lab. ctx is the context of the process: when it ends, the assistant loses its permission and a setup stops.
 func NewLab(ctx context.Context, cfg Config) *Lab {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
@@ -125,7 +135,7 @@ func NewLab(ctx context.Context, cfg Config) *Lab {
 		cfg: cfg, ctx: ctx, gap: 400 * time.Millisecond, settle: 500 * time.Millisecond,
 		quiet: 1500 * time.Millisecond, quietLimit: 30 * time.Second, noticeLimit: 2 * time.Second,
 		commands:  participation.Timing{Command: 2 * time.Second, Settle: 100 * time.Millisecond},
-		callLimit: assistantLease, removeLimit: 30 * time.Second,
+		callLimit: callLimit, removeLimit: 30 * time.Second,
 	}
 }
 
@@ -152,13 +162,16 @@ type sharedCall struct {
 	consents      *participation.Session
 	scope         participation.Scope
 	activation    *participation.Activation
-	conversation  io.Closer   // until the assistant's session owns it
-	limit         *time.Timer // ends a call that nobody ends
+	kept          chan struct{} // closed when keep has returned
+	keepErr       error         // why the assistant is not proven gone, after kept
+	conversation  io.Closer     // until the assistant's session owns it
+	limit         *time.Timer   // ends a call that nobody ends
 
 	mu          sync.Mutex
 	steps       []step
 	session     string // of the assistant
 	assistantIn bool
+	silentFrom  time.Time // when the authority stops answering, or zero
 	sink        func(at time.Time, pcm []int16)
 }
 
@@ -335,7 +348,7 @@ func (c *sharedCall) connect() error {
 	phones := c.lab.cfg.Phones
 	newPhone := func(who string, line Line, said, heard int) Telephone {
 		return c.lab.cfg.NewPhone(PhoneConfig{
-			Proxy: phones.Proxy, Room: phones.Room, Line: line, Log: c.log.With("phone", who),
+			Proxy: phones.Proxy, Room: phones.Room, Line: line, MediaTimeout: c.lab.cfg.MediaTimeout, Log: c.log.With("phone", who),
 			Sent:  func(at time.Time, pcm []int16) { rec.add(said, at, pcm) },
 			Heard: func(at time.Time, pcm []int16) { rec.add(heard, at, pcm); c.hear(who, at, pcm) },
 		})
@@ -417,7 +430,7 @@ func (c *sharedCall) reserve() error {
 		Call: c.bridge, Owner: participation.Subject{Tenant: "phone-lab", Principal: "user"}, Other: participation.Subject{Tenant: "phone-lab", Principal: "other"},
 		Agent: "assistant", Audience: "shared-call",
 	}
-	if c.consents, err = participation.New(c.lab.ctx, c.scope, record, "phonelab", assistantLease, 2); err != nil {
+	if c.consents, err = participation.New(c.lab.ctx, c.scope, record, "phonelab", permission, 2); err != nil {
 		return fmt.Errorf("phonelab: the participation: %w", err)
 	}
 	request := participation.Request{ID: c.id, Scope: c.scope, Grant: "phone-lab"}
@@ -434,8 +447,66 @@ func (c *sharedCall) reserve() error {
 	if c.activation, _, err = c.consents.Reserve(c.scope.Owner, request); err != nil {
 		return fmt.Errorf("phonelab: reserve the assistant: %w", err)
 	}
+	c.kept = make(chan struct{})
+	go c.keep() // from now on, because the notice and the attach can take longer than one permission
 	c.at("both consents")
 	return nil
+}
+
+// keep renews the permission of the assistant until a consent is taken back, the authority gives no yes any more or the call ends.
+// Then it takes the assistant out.
+func (c *sharedCall) keep() {
+	defer close(c.kept)
+	noted := make(chan struct{})
+	context.AfterFunc(c.activation.Lifetime(), func() {
+		defer close(noted)
+		c.mu.Lock()
+		c.assistantIn = false
+		c.mu.Unlock()
+		c.at("permission ended")
+	})
+	c.keepErr = participation.Keep(c.ctx, c.activation, participation.KeepConfig{
+		Authority: c.authority, Inventory: sessionFirst{c.room, c}, Renew: renewal, RemoveLimit: c.lab.removeLimit,
+	})
+	<-noted
+	if c.keepErr == nil {
+		c.at("absence confirmed")
+	}
+}
+
+// authority stands in for the one that checks the grant. The lab has no grant, so it checks nothing and always says yes. For a proof
+// it can stop answering.
+func (c *sharedCall) authority(ctx context.Context, _ participation.Request) error {
+	c.mu.Lock()
+	silent := !c.silentFrom.IsZero() && !time.Now().Before(c.silentFrom)
+	c.mu.Unlock()
+	if !silent {
+		return nil
+	}
+	<-ctx.Done()
+	return fmt.Errorf("phonelab: the authority does not answer: %w", ctx.Err())
+}
+
+// sessionFirst stops the voice session before the leg goes, as the product does. The audio is closed already.
+type sessionFirst struct {
+	Room
+	call *sharedCall
+}
+
+func (r sessionFirst) Remove(ctx context.Context, id string) error {
+	r.call.stopSession()
+	return r.Room.Remove(ctx, id) //nolint:wrapcheck // the removal adds the context
+}
+
+// stopSession stops the voice session of the assistant once, if there is one.
+func (c *sharedCall) stopSession() {
+	c.mu.Lock()
+	session := c.session
+	c.session = ""
+	c.mu.Unlock()
+	if session != "" {
+		c.lab.cfg.Assistant.Stop(session)
+	}
 }
 
 // giveNotice speaks the notice on a leg of its own, and confirms it when both phones have received sound of it. That is a level, not words.
@@ -537,39 +608,46 @@ func (c *sharedCall) letAssistantIn() error {
 	}
 	c.conversation = nil // the session closes it
 	c.mu.Lock()
-	c.session, c.assistantIn = session, true
+	c.session, c.assistantIn = session, media.Err() == nil
+	in := c.assistantIn
+	if after := c.lab.cfg.AuthorityStopsAfter; after > 0 {
+		c.silentFrom = time.Now().Add(after)
+	}
 	c.mu.Unlock()
+	if !in {
+		return errors.New("phonelab: the permission of the assistant ended while it was starting")
+	}
 	c.at("assistant in")
 	return sleep(c.ctx, c.lab.settle) // until it listens
 }
 
-// takeAssistantOut uses the order of the product: the consent ends the lease and with it the audio, then the session, then the leg.
+// takeAssistantOut uses the order of the product: the consent ends the permission and with it the audio, then the session goes, then the
+// leg. keep does the last two, also when the assistant has left by itself before.
 func (c *sharedCall) takeAssistantOut() error {
-	c.mu.Lock()
-	session, wasIn := c.session, c.assistantIn
-	c.session, c.assistantIn = "", false
-	c.mu.Unlock()
 	if c.activation == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), c.lab.removeLimit)
-	defer cancel()
 	_, err := c.consents.Consent(c.scope.Other, false)
-	if session != "" {
-		c.lab.cfg.Assistant.Stop(session)
-	}
 	if c.conversation != nil {
 		_ = c.conversation.Close()
 		c.conversation = nil
 	}
-	if err = errors.Join(err, c.activation.Remove(ctx, c.room)); err != nil {
+	var limit <-chan time.Time
+	if !c.over { // keep goes on after the limit. When the call is over, it gives up by itself.
+		limit = time.After(c.lab.removeLimit)
+	}
+	select {
+	case <-c.kept:
+		err = errors.Join(err, c.keepErr)
+	case <-limit:
+		err = errors.Join(err, participation.ErrCleanupUnconfirmed)
+	}
+	c.stopSession() // one that started after its permission had ended
+	if err != nil {
 		c.log.Error("phone lab: the assistant was not taken out", "error", err)
 		return fmt.Errorf("phonelab: take the assistant out: %w", err)
 	}
 	c.activation = nil
-	if wasIn {
-		c.at("assistant out")
-	}
 	return nil
 }
 
