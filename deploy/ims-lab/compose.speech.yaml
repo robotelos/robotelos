@@ -75,6 +75,8 @@ services:
     environment:
       # Only passed on, so that "down" and "logs" work without it. Without it the program ends with status 2.
       ROBOTELOS_PHONE_TOKEN:
+      # Only for a proof, see the README. Empty means never.
+      ROBOTELOS_PHONE_AUTHORITY_STOPS_AFTER:
       ROBOTELOS_PHONE_LISTEN: 0.0.0.0:8095
       ROBOTELOS_PHONE_SPEACHES_URL: "${ROBOTELOS_PHONE_SPEACHES_URL:-http://host.docker.internal:8000/v1}"
       ROBOTELOS_PHONE_ALLOWED_URL: "${ROBOTELOS_PHONE_ALLOWED_URL:-ws://host.docker.internal:8787/v1/ws}"
