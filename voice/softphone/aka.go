@@ -25,7 +25,8 @@ type AKA interface {
 }
 
 // AKAResult is the answer to a challenge the network proved. Exactly one field is set: RES when the sequence number was fresh, AUTS
-// to ask the network to resynchronise when it was not.
+// to ask the network to resynchronise when it was not. The phone overwrites RES once it has used it, so an AKA returns a slice of
+// its own each time.
 type AKAResult struct {
 	RES  []byte
 	AUTS []byte

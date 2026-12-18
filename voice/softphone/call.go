@@ -496,8 +496,9 @@ func (c *Call) request(method sip.RequestMethod, seq uint32, branch string, d *d
 	req.AppendHeader(sip.NewHeader("To", d.to))
 	req.AppendHeader(&callID)
 	req.AppendHeader(&sip.CSeqHeader{SeqNo: seq, MethodName: method})
-	// The user part of the Contact is the one that the lab registers; the core routes by the address.
-	req.AppendHeader(sip.NewHeader("Contact", "<sip:lab@"+c.link.local.String()+">"))
+	// The user part of the Contact is the one that was registered: the token of a phone that registers itself, "lab" for the
+	// registration of the lab; the core routes by the address.
+	req.AppendHeader(sip.NewHeader("Contact", "<sip:"+c.phone.contactUser+"@"+c.link.local.String()+">"))
 	if method == sip.INVITE {
 		req.AppendHeader(sip.NewHeader("P-Preferred-Identity", "<"+c.cfg.Identity+">"))
 		req.AppendHeader(sip.NewHeader("Content-Type", "application/sdp"))

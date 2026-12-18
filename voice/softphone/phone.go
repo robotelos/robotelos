@@ -3,7 +3,11 @@
 
 // Package softphone is a SIP phone in pure Go. It places outgoing calls over UDP, one at a time, and talks PCMU at 8 kHz.
 //
-// The phone does not register. The address it binds and the Service-Route it uses come from a registration made elsewhere, for
+// A phone either registers itself or is handed a registration made elsewhere. With Config.Subscriber it registers with IMS AKA
+// over UDP (Register, Unregister; TS 24.229 5.1.1.2, RFC 3310), calls over the Service-Route of its registration and keeps the SIP
+// socket of the registration until Unregister or Close. It does not refresh a registration yet: once the granted time has passed,
+// Dial fails with ErrNotRegistered. It sets up no IPsec security association (sec-agree), so a P-CSCF that requires one refuses
+// it. Without a Subscriber the address it binds and the Service-Route it uses come from a registration made elsewhere, for
 // example by SIPp in the IMS lab. A call goes like this:
 //
 //	phone, err := softphone.New(softphone.Config{Bind: contact, Proxy: pcscf, Identity: "sip:alice@ims.example", Route: route})
@@ -31,6 +35,7 @@ package softphone
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -120,26 +125,44 @@ type Config struct {
 	Bind netip.AddrPort
 	// Proxy is the outbound proxy, the P-CSCF in IMS. Every SIP request goes there, and SIP is taken only from its IP.
 	Proxy netip.AddrPort
-	// Identity is the SIP URI of the caller, sent in From and P-Preferred-Identity.
+	// Identity is the SIP URI of the caller, sent in From and P-Preferred-Identity. With a Subscriber it is the IMPU: empty
+	// means the IMPU, and any other value is refused.
 	Identity string
-	// Route is the Service-Route of the registration, its entries in order and each as received, for example
-	// "<sip:orig@pcscf.ims.example;lr>". The INVITE carries it as its Route. It is handed in, never discovered.
+	// Route is the Service-Route of a registration made elsewhere, its entries in order and each as received, for example
+	// "<sip:orig@pcscf.ims.example;lr>". The INVITE carries it as its Route. It is handed in, never discovered. With a
+	// Subscriber it must be empty: the route is the Service-Route of the phone's own registration.
 	Route []string
 	// MediaTimeout ends a call when no RTP packet of the far end was accepted for so long, counted from the answer. Repeated and
 	// late packets do not count. Zero: never.
 	MediaTimeout time.Duration
-	Log          *slog.Logger // nil: nothing is logged
-	Listener     Listener     // nil: NopListener
+	// Subscriber makes the phone register itself (Register, Unregister): Dial then needs a live registration. Nil: the
+	// registration is made elsewhere and handed in with Bind, Identity and Route.
+	Subscriber *Subscriber
+	Log        *slog.Logger // nil: nothing is logged
+	Listener   Listener     // nil: NopListener
 }
 
-// Phone places calls with one Config, one call at a time and any number in a row. It holds no socket between calls.
+// Phone places calls with one Config, one call at a time and any number in a row. Without a Subscriber it holds no socket
+// between calls; with one, the registration holds the SIP socket from the first Register until Unregister succeeds or Close.
 type Phone struct {
 	cfg  Config
 	busy atomic.Bool // true from the start of a Dial until its call has ended
 	mu   sync.Mutex  // guards link and the count of its holders
-	link *link       // the SIP socket while somebody holds it; a call holds it while it lasts
+	link *link       // the SIP socket while somebody holds it; a call and a registration hold it
 
-	inviteLimit, byeLimit time.Duration // how long a call rings and a BYE is repeated; tests shorten them
+	// Fixed by New: the home domain, and the Call-ID, From tag and Contact user of every REGISTER and INVITE contact.
+	domain, regCallID, fromTag, contactUser string
+
+	regMu       sync.Mutex // guards what follows; Dial and Unregister decide under it
+	reg         Registration
+	registering bool   // a Register, Unregister or Close is under way
+	regLink     *link  // the link that the registration holds
+	cseq        uint32 // the CSeq of the last REGISTER
+	realm       string // the realm of the last challenge
+
+	inviteLimit, byeLimit time.Duration    // how long a call rings and a BYE is repeated; tests shorten them
+	closeLimit            time.Duration    // how long Close waits for the de-REGISTER
+	now                   func() time.Time // the clock of Expires; tests replace it
 }
 
 // New checks cfg and returns a phone that has not dialed.
@@ -152,6 +175,24 @@ func New(cfg Config) (*Phone, error) {
 		return nil, fmt.Errorf("softphone: Proxy %v is not an address with a port", cfg.Proxy)
 	case cfg.MediaTimeout < 0:
 		return nil, fmt.Errorf("softphone: MediaTimeout %v is negative", cfg.MediaTimeout)
+	}
+	p := &Phone{inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second, closeLimit: 5 * time.Second, now: time.Now, contactUser: "lab"}
+	if cfg.Subscriber != nil {
+		sub := *cfg.Subscriber
+		domain, err := checkSubscriber(sub)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case len(cfg.Route) > 0:
+			return nil, errors.New("softphone: a phone with a Subscriber takes the Service-Route of its registration, not a Route")
+		case cfg.Identity == "":
+			cfg.Identity = sub.IMPU
+		case cfg.Identity != sub.IMPU:
+			return nil, fmt.Errorf("softphone: Identity %q is not the IMPU of the Subscriber", cfg.Identity)
+		}
+		cfg.Subscriber = &sub
+		p.domain, p.regCallID, p.fromTag, p.contactUser = domain, rand.Text()+"@robotelos-softphone", rand.Text(), rand.Text()
 	}
 	if err := checkURI("Identity", cfg.Identity); err != nil {
 		return nil, err
@@ -168,7 +209,30 @@ func New(cfg Config) (*Phone, error) {
 	if cfg.Listener == nil {
 		cfg.Listener = NopListener{}
 	}
-	return &Phone{cfg: cfg, inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second}, nil
+	p.cfg = cfg
+	return p, nil
+}
+
+// checkSubscriber checks what goes into REGISTER and returns the home domain, the host of the IMPU.
+func checkSubscriber(sub Subscriber) (string, error) {
+	if sub.IMPI == "" || strings.ContainsFunc(sub.IMPI, func(r rune) bool { return isControl(r) || r == '"' || r == '\\' }) {
+		return "", fmt.Errorf("softphone: IMPI %q is empty or holds a character that a quoted digest username may not hold", sub.IMPI)
+	}
+	if err := checkURI("IMPU", sub.IMPU); err != nil {
+		return "", err
+	}
+	var uri sip.Uri
+	scheme, _, _ := strings.Cut(strings.ToLower(sub.IMPU), ":")
+	if err := sip.ParseUri(sub.IMPU, &uri); err != nil || (scheme != "sip" && scheme != "sips") || uri.Host == "" {
+		return "", fmt.Errorf("softphone: IMPU %q is not a sip: or sips: URI with a host", sub.IMPU)
+	}
+	switch {
+	case sub.AKA == nil:
+		return "", errors.New("softphone: the Subscriber has no AKA")
+	case sub.ExpiresSeconds < 0:
+		return "", fmt.Errorf("softphone: ExpiresSeconds %d is negative", sub.ExpiresSeconds)
+	}
+	return uri.Host, nil
 }
 
 // Dial calls target, a SIP URI such as "sip:room@ims.example", and returns the call once the far end has answered and audio flows.
@@ -176,8 +240,9 @@ func New(cfg Config) (*Phone, error) {
 // When it fails, Dial has cleaned up before it returns: a call that the far end answered while ctx ended is acknowledged and hung
 // up, within a limit of its own. It then returns a nil Call and a *DialError with the Call-ID, which wraps why: *RefusedError when
 // the far end refused, the error of ctx, ErrRemoteHangup when the far end hung up before it answered (the call is cancelled), or
-// what else went wrong. ErrBusy and an invalid target fail at once, start nothing and are not wrapped; every other Dial ends with
-// Listener.Ended.
+// what else went wrong. ErrBusy and an invalid target fail at once, start nothing and are not wrapped, and so do, for a phone with a
+// Subscriber, ErrNotRegistered (no registration, or one past its Expires) and ErrRegistering (an Unregister runs); every other
+// Dial ends with Listener.Ended.
 func (p *Phone) Dial(ctx context.Context, target string) (*Call, error) {
 	if err := checkURI("target", target); err != nil {
 		return nil, err
@@ -186,10 +251,12 @@ func (p *Phone) Dial(ctx context.Context, target string) (*Call, error) {
 	if err := sip.ParseUri(target, &uri); err != nil {
 		return nil, fmt.Errorf("softphone: target %q is not a SIP URI: %w", target, err)
 	}
-	if !p.busy.CompareAndSwap(false, true) {
-		return nil, ErrBusy
+	route, err := p.claim()
+	if err != nil {
+		return nil, err
 	}
 	c := newCall(p, target)
+	c.cfg.Route = route
 	if err := c.dial(ctx); err != nil {
 		c.finish(err)
 		c.teardown()
