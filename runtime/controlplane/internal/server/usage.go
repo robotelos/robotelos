@@ -82,7 +82,8 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// meterTimeout bounds every call to the meter. The usage worker derives the claim of a batch from it (worker.WithMeterTimeout).
+// meterTimeout bounds every call to the meter. The usage worker derives the claim of a batch from it (worker.WithMeterTimeout),
+// and the usage service and worker derive the deadline and claim of an allowance from it (usage.WithMeterTimeout).
 const meterTimeout = 15 * time.Second
 
 func newMeterClient(cfg usageConfig) (*openmeter.Client, error) {

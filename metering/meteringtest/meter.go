@@ -32,6 +32,9 @@ type Meter struct {
 	counted         map[string][]metering.Event // customer key -> the events that counted for it
 	countedVoice    map[string][]metering.Event // customer key -> the voice events that counted for it
 	nextID          int
+
+	hookMu sync.Mutex // guards hook only: the hook runs outside mu
+	hook   Before
 }
 
 type fakeGrant struct {
@@ -51,6 +54,29 @@ type customer struct {
 // NewMeter returns an empty fake of metering.Meter.
 func NewMeter() *Meter {
 	return &Meter{seen: map[string]bool{}, customers: map[string]*customer{}, subjects: map[string]string{}, Calls: map[string]int{}}
+}
+
+// Before runs at the start of every call that reaches a customer, an entitlement, a grant, a value or the events, outside the
+// fake's lock: a hook that blocks holds up its own call and no other, and the test can inspect the fake meanwhile. op is the name
+// that Calls counts. An error from the hook is the call's answer; the call then changes nothing and is not counted. Set it with
+// SetBefore.
+type Before func(ctx context.Context, op string) error
+
+// SetBefore sets the hook that runs before each call; nil removes it.
+func (m *Meter) SetBefore(f Before) {
+	m.hookMu.Lock()
+	defer m.hookMu.Unlock()
+	m.hook = f
+}
+
+func (m *Meter) before(ctx context.Context, op string) error {
+	m.hookMu.Lock()
+	f := m.hook
+	m.hookMu.Unlock()
+	if f == nil {
+		return nil
+	}
+	return f(ctx, op)
 }
 
 func (m *Meter) enter(op string) error {
@@ -85,7 +111,10 @@ func (m *Meter) SetDefinition(def metering.MeterDef) {
 }
 
 // Definition implements metering.Meter.
-func (m *Meter) Definition(_ context.Context, slug string) (metering.MeterDef, error) {
+func (m *Meter) Definition(ctx context.Context, slug string) (metering.MeterDef, error) {
+	if err := m.before(ctx, "Definition"); err != nil {
+		return metering.MeterDef{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("Definition"); err != nil {
@@ -106,7 +135,10 @@ func (m *Meter) EnsureFeature(context.Context, metering.FeatureDef) error {
 }
 
 // EnsureCustomer implements metering.Meter.
-func (m *Meter) EnsureCustomer(_ context.Context, key, _ string, subjectKeys []string) (string, error) {
+func (m *Meter) EnsureCustomer(ctx context.Context, key, _ string, subjectKeys []string) (string, error) {
+	if err := m.before(ctx, "EnsureCustomer"); err != nil {
+		return "", err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("EnsureCustomer"); err != nil {
@@ -130,7 +162,10 @@ func (m *Meter) EnsureCustomer(_ context.Context, key, _ string, subjectKeys []s
 }
 
 // EnsureEntitlement implements metering.Meter.
-func (m *Meter) EnsureEntitlement(_ context.Context, customerKey, featureKey string) error {
+func (m *Meter) EnsureEntitlement(ctx context.Context, customerKey, featureKey string) error {
+	if err := m.before(ctx, "EnsureEntitlement"); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("EnsureEntitlement"); err != nil {
@@ -145,7 +180,10 @@ func (m *Meter) EnsureEntitlement(_ context.Context, customerKey, featureKey str
 }
 
 // CreateGrant implements metering.Meter.
-func (m *Meter) CreateGrant(_ context.Context, customerKey, featureKey string, g metering.Grant) (string, error) {
+func (m *Meter) CreateGrant(ctx context.Context, customerKey, featureKey string, g metering.Grant) (string, error) {
+	if err := m.before(ctx, "CreateGrant"); err != nil {
+		return "", err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("CreateGrant"); err != nil {
@@ -169,7 +207,10 @@ func (m *Meter) CreateGrant(_ context.Context, customerKey, featureKey string, g
 }
 
 // ListGrants implements metering.Meter.
-func (m *Meter) ListGrants(_ context.Context, customerKey, featureKey string) ([]metering.GrantInfo, error) {
+func (m *Meter) ListGrants(ctx context.Context, customerKey, featureKey string) ([]metering.GrantInfo, error) {
+	if err := m.before(ctx, "ListGrants"); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("ListGrants"); err != nil {
@@ -187,7 +228,10 @@ func (m *Meter) ListGrants(_ context.Context, customerKey, featureKey string) ([
 }
 
 // VoidGrant implements metering.Meter.
-func (m *Meter) VoidGrant(_ context.Context, grantID string) error {
+func (m *Meter) VoidGrant(ctx context.Context, grantID string) error {
+	if err := m.before(ctx, "VoidGrant"); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("VoidGrant"); err != nil {
@@ -209,7 +253,10 @@ func (m *Meter) VoidGrant(_ context.Context, grantID string) error {
 }
 
 // Value implements metering.Meter.
-func (m *Meter) Value(_ context.Context, customerKey, featureKey string) (metering.Value, error) {
+func (m *Meter) Value(ctx context.Context, customerKey, featureKey string) (metering.Value, error) {
+	if err := m.before(ctx, "Value"); err != nil {
+		return metering.Value{}, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("Value"); err != nil {
@@ -244,7 +291,10 @@ func (m *Meter) Query(ctx context.Context, subject string, from, to time.Time, g
 }
 
 // QueryMeter implements metering.Meter. The voice meter sums the minutes of the voice events that counted; the credit meter the credits.
-func (m *Meter) QueryMeter(_ context.Context, slug, subject string, _, _ time.Time, groupBy []string) ([]metering.Slice, error) {
+func (m *Meter) QueryMeter(ctx context.Context, slug, subject string, _, _ time.Time, groupBy []string) ([]metering.Slice, error) {
+	if err := m.before(ctx, "Query"); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("Query"); err != nil {
@@ -287,7 +337,10 @@ func (m *Meter) QueryMeter(_ context.Context, slug, subject string, _, _ time.Ti
 }
 
 // Ingest implements metering.Meter. Events dedup on their id, for ever (the real window is a setting).
-func (m *Meter) Ingest(_ context.Context, events []metering.Event) error {
+func (m *Meter) Ingest(ctx context.Context, events []metering.Event) error {
+	if err := m.before(ctx, "Ingest"); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.enter("Ingest"); err != nil {
