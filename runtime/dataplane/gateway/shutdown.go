@@ -160,8 +160,8 @@ func (s gatewayStop) run(logger *slog.Logger) error {
 //  1. server bound: the profiler and the listeners (until half of it), then the protocol server, which stops the turn
 //     workers, waits for its wait group and unregisters the presence (until the whole server bound);
 //  2. close bound, counted from the actual end of the server phases: the live-frame bus and the conversation store,
-//     which both use the notifier (until half of it), then the notifier and the database pools (until the whole close
-//     bound). The worst case stays server bound plus close bound.
+//     which both use the notifier (until half of it), then the notifier, the database pools, and the usage gate followed by the usage pool
+//     (until the whole close bound). The worst case stays server bound plus close bound.
 func (g *Gateway) stop() (gatewayStop, *closeErrors) {
 	server, closing := g.shutdownServer, g.shutdownClose
 	if server <= 0 {
@@ -200,6 +200,18 @@ func (g *Gateway) stop() (gatewayStop, *closeErrors) {
 	}
 	if g.dataPool != nil {
 		last = append(last, shutdown.Step{Name: "data database pool", Run: g.dataPool.Close})
+	}
+	// The usage writers are the turn workers, which the protocol server stopped in an earlier phase. The gate's loader
+	// reads through the usage pool, so it stops first, in the same step, before the pool closes.
+	if g.stopGate != nil || g.usagePool != nil {
+		last = append(last, shutdown.Step{Name: "usage gate and usage database pool", Run: func() {
+			if g.stopGate != nil {
+				g.stopGate()
+			}
+			if g.usagePool != nil {
+				g.usagePool.Close()
+			}
+		}})
 	}
 	s.phases = closePhases(server, closing, listeners, serverSteps, services, last)
 	return s, closeErrs

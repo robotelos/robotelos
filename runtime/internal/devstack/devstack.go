@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,8 +60,29 @@ type Options struct {
 	// Grace is how long a child gets to stop after the stop signal before it is killed; default 10s.
 	Grace time.Duration
 
+	// IssuerURL is the OIDC identity provider of the control plane's accounts role. dev up refuses to start without it.
+	IssuerURL string
+	// OIDCClientID is the client of the accounts role at the issuer; default robotelos-web.
+	OIDCClientID string
+	// OIDCClientSecret is that client's secret. It reaches the control plane only through its environment and its config file
+	// (both owner-only), never through a command line, a log or the output.
+	OIDCClientSecret string
+	WebAddr          string   // accounts role HTTP: sign-in, web API, /healthz; 127.0.0.1 or localhost only
+	FleetGRPCAddr    string   // fleet coordinator gRPC without TLS; loopback only
+	ControlAPIAddr   string   // native Control API gRPC without TLS; loopback only; "off" disables it
+	PlatformAdmins   []string // Robotelos user ids (UUIDs) that administer the platform; none: a random id no user has, so no administrator
+
+	// ControlDatabaseURL is an existing PostgreSQL for the control plane (owner URL, from --control-database-url-file or
+	// ROBOTELOS_DEV_CONTROL_DATABASE_URL). It must be another server than the data database. Empty means the control container.
+	ControlDatabaseURL   string
+	ControlPostgresPort  int    // host port of the control container on 127.0.0.1; default 5434
+	ControlContainerName string // Docker container of the control database; default robotelos-dev-control-postgres
+	ControlVolumeName    string // its volume; default robotelos-dev-control-pgdata
+
 	// waitDatabase waits until PostgreSQL accepts connections at addr; a test replaces it.
 	waitDatabase func(ctx context.Context, addr string) error
+	// probeIssuer checks that the issuer answers with its discovery document; a test replaces it.
+	probeIssuer func(ctx context.Context, issuer string) error
 }
 
 func (o Options) withDefaults() Options {
@@ -105,6 +127,30 @@ func (o Options) withDefaults() Options {
 	if o.waitDatabase == nil {
 		o.waitDatabase = waitForTCP
 	}
+	if o.OIDCClientID == "" {
+		o.OIDCClientID = defaultOIDCClientID
+	}
+	if o.WebAddr == "" {
+		o.WebAddr = defaultWebAddr
+	}
+	if o.FleetGRPCAddr == "" {
+		o.FleetGRPCAddr = defaultFleetGRPCAddr
+	}
+	if o.ControlAPIAddr == "" {
+		o.ControlAPIAddr = defaultControlAPIAddr
+	}
+	if o.ControlPostgresPort == 0 {
+		o.ControlPostgresPort = 5434
+	}
+	if o.ControlContainerName == "" {
+		o.ControlContainerName = "robotelos-dev-control-postgres"
+	}
+	if o.ControlVolumeName == "" {
+		o.ControlVolumeName = "robotelos-dev-control-pgdata"
+	}
+	if o.probeIssuer == nil {
+		o.probeIssuer = fetchIssuer
+	}
 	return o
 }
 
@@ -128,10 +174,45 @@ func (o Options) stopFile() string   { return filepath.Join(o.runDir(), "stop") 
 // roleDir holds one password file per login role, for "robotelos-migrate roles --password-dir".
 func (o Options) roleDir() string { return filepath.Join(o.StateDir, "credentials", "roles") }
 
-// roleURL builds a connection URL on the loopback interface. Passwords are lowercase hex, so no escaping is needed.
-func roleURL(port int, user, pw string) string {
-	return fmt.Sprintf("postgres://%s:%s@127.0.0.1:%d/%s?sslmode=disable", user, pw, port, dbName)
+// controlRoleDir holds the password files of the control plane's logins: the control server's roles call reads only these.
+func (o Options) controlRoleDir() string {
+	return filepath.Join(o.StateDir, "credentials", "control-roles")
 }
+
+// controlDBName is the database in the control plane's own container.
+const controlDBName = "robotelos_control"
+
+// pgContainer is one PostgreSQL container of the stack: the data database's, or the control plane's own.
+type pgContainer struct {
+	name, volume, envFile, image, db string
+	port                             int
+	control                          bool // its owner password is State.ControlPostgresPassword
+}
+
+func (o Options) dataContainer() pgContainer {
+	return pgContainer{name: o.ContainerName, volume: o.VolumeName, envFile: o.envFile(), image: o.Image, db: dbName, port: o.PostgresPort}
+}
+
+func (o Options) controlContainer() pgContainer {
+	return pgContainer{
+		name: o.ControlContainerName, volume: o.ControlVolumeName, envFile: filepath.Join(o.StateDir, "control-postgres.env"),
+		image: o.Image, db: controlDBName, port: o.ControlPostgresPort, control: true,
+	}
+}
+
+func (c pgContainer) password(st State) string {
+	if c.control {
+		return st.ControlPostgresPassword
+	}
+	return st.PostgresPassword
+}
+
+// ownerURL is the owner's URL of the container on the loopback interface. Passwords are lowercase hex, so no escaping is needed.
+func (c pgContainer) ownerURL(st State) string {
+	return fmt.Sprintf("postgres://postgres:%s@127.0.0.1:%d/%s?sslmode=disable", c.password(st), c.port, c.db)
+}
+
+func (c pgContainer) addr() string { return fmt.Sprintf("127.0.0.1:%d", c.port) }
 
 // loginURL derives the URL of a login role from the owner's URL: same host, database and options, other user.
 func loginURL(owner, user, pw string) (string, error) {
@@ -149,18 +230,34 @@ const (
 	dataPlaneBinary = "robotelos-data-plane"
 )
 
-// Up checks the server binaries, starts PostgreSQL in Docker (or uses Options.DatabaseURL), applies the migrations and creates
-// the login roles with robotelos-migrate, registers the context, and supervises the data plane until ctx is cancelled or a
-// child stops with an error. The CLI links no server code: every server part is a released binary that must match its version.
-// Cancelling stops only the processes: the database keeps running for the next start.
+// Up checks the settings, the server binaries and the identity provider, starts PostgreSQL in Docker (or uses Options.DatabaseURL),
+// applies the migrations and creates the login roles with robotelos-migrate, registers the context, and supervises the data plane
+// and the control plane until ctx is cancelled or a child stops with an error. The CLI links no server code: every server part is a
+// released binary that must match its version. Cancelling stops only the processes: the database keeps running for the next start.
 func Up(ctx context.Context, o Options, logger *slog.Logger, stdout io.Writer) error {
+	// Before the defaults: a control plane setting the person gave without an issuer is refused, not silently ignored.
+	if err := refuseControlWithoutIssuer(o); err != nil {
+		return err
+	}
 	o = o.withDefaults()
 	if err := requireSandboxBuild(); err != nil {
 		return err
 	}
-	bins, err := resolveBinaries(ctx, o, migrateBinary, dataPlaneBinary)
+	names := []string{migrateBinary, dataPlaneBinary}
+	if o.controlPlane() {
+		if err := validateControlPlane(o); err != nil {
+			return err
+		}
+		names = append(names, controlPlaneBinary)
+	}
+	bins, err := resolveBinaries(ctx, o, names...)
 	if err != nil {
 		return err
+	}
+	if o.controlPlane() {
+		if err := checkIssuer(ctx, o.IssuerURL, o.probeIssuer); err != nil {
+			return err
+		}
 	}
 	// The claim comes first and is atomic: a second dev up is refused before it touches anything of the first one.
 	sup := newSupervisor(o, logger)
@@ -181,7 +278,9 @@ func Up(ctx context.Context, o Options, logger *slog.Logger, stdout io.Writer) e
 // upClaimed is the rest of Up, after the claim.
 func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supervisor, logger *slog.Logger, stdout io.Writer) error {
 	if o.DatabaseURL == "" {
-		if err := preflight(ctx, o, DefaultProbes()); err != nil {
+		probes := DefaultProbes()
+		probes.Issuer = o.probeIssuer // the one probe of these options, so that a test replaces it here too
+		if err := preflight(ctx, o, probes); err != nil {
 			return err
 		}
 	}
@@ -193,25 +292,36 @@ func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supe
 	if err != nil {
 		return err
 	}
+	var controlOwner, controlAddr string
+	if o.controlPlane() {
+		// Before any migration: a foreign container or volume of the control name is refused before the record is written.
+		if controlOwner, controlAddr, err = ensureControlDatabase(ctx, o, &st, logger); err != nil {
+			return err
+		}
+	}
 	logger.Info("waiting for PostgreSQL", "address", dbAddr)
 	if err := o.waitDatabase(ctx, dbAddr); err != nil {
 		return err
 	}
-
-	logins, err := prepareRoles(o, st)
+	logins, err := prepareRoles(o.roleDir(), dataLogins(st))
 	if err != nil {
 		return err
 	}
-	migrateEnv := map[string]string{"ROBOTELOS_DATABASE_URL": owner}
-	if err := sup.runOnce(ctx, "migrate", bins[migrateBinary], []string{"up"}, migrateEnv); err != nil {
+	if err := migrateServer(ctx, sup, bins[migrateBinary], "", owner, o.roleDir(), logins); err != nil {
 		return err
 	}
-	roleArgs := []string{"roles", "--password-dir", o.roleDir(), "--wait", "90s"}
-	for _, l := range logins {
-		roleArgs = append(roleArgs, "--role", l.login+"="+l.group)
-	}
-	if err := sup.runOnce(ctx, "roles", bins[migrateBinary], roleArgs, migrateEnv); err != nil {
-		return err
+	if o.controlPlane() {
+		logger.Info("waiting for the control plane's PostgreSQL", "address", controlAddr)
+		if err := o.waitDatabase(ctx, controlAddr); err != nil {
+			return err
+		}
+		controlLogins, err := prepareRoles(o.controlRoleDir(), controlLogins(st))
+		if err != nil {
+			return err
+		}
+		if err := migrateServer(ctx, sup, bins[migrateBinary], "control", controlOwner, o.controlRoleDir(), controlLogins); err != nil {
+			return err
+		}
 	}
 
 	for _, w := range []struct {
@@ -243,11 +353,14 @@ func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supe
 	if err != nil {
 		return err
 	}
+	if err := secureDir(o.configDir()); err != nil {
+		return err
+	}
 	confPath := filepath.Join(o.configDir(), "data-plane.env")
 	if err := writeSecret(confPath, envFileBody(env)); err != nil {
 		return err
 	}
-	spec := Spec{Name: "data-plane", Path: bins[dataPlaneBinary], Env: env, LogPath: filepath.Join(o.logDir(), "data-plane.log")}
+	specs := []Spec{{Name: "data-plane", Path: bins[dataPlaneBinary], Env: env, LogPath: filepath.Join(o.logDir(), "data-plane.log")}}
 
 	_, _ = fmt.Fprintf(stdout, "\nRobotelos local stack is starting.\n")
 	_, _ = fmt.Fprintf(stdout, "  HTTP (SSE, WebSocket) http://%s\n", o.HTTPAddr)
@@ -255,48 +368,170 @@ func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supe
 		_, _ = fmt.Fprintf(stdout, "  gRPC                  %s\n", o.GRPCAddr)
 	}
 	_, _ = fmt.Fprintf(stdout, "  PostgreSQL            %s\n", dbAddr)
-	_, _ = fmt.Fprintf(stdout, "  data plane            %s (config %s, log %s)\n", spec.Path, confPath, spec.LogPath)
+	_, _ = fmt.Fprintf(stdout, "  data plane            %s (config %s, log %s)\n", specs[0].Path, confPath, specs[0].LogPath)
+	if o.controlPlane() {
+		admins := o.PlatformAdmins
+		if len(admins) == 0 {
+			// The two settings go together, so without an administrator the control plane gets an id that no user can have.
+			id, err := randomUUID()
+			if err != nil {
+				return err
+			}
+			admins = []string{id}
+		}
+		cpSpec, cpConf, err := prepareControlPlane(o, bins[controlPlaneBinary], controlOwner, st, admins)
+		if err != nil {
+			return err
+		}
+		specs = append(specs, cpSpec)
+		_, _ = fmt.Fprintf(stdout, "  control plane         %s (config %s, log %s)\n", cpSpec.Path, cpConf, cpSpec.LogPath)
+		_, _ = fmt.Fprintf(stdout, "  control PostgreSQL    %s\n", controlAddr)
+		_, _ = fmt.Fprintf(stdout, "  web (sign-in, API)    http://%s\n", o.WebAddr)
+		_, _ = fmt.Fprintf(stdout, "  fleet gRPC            %s\n", o.FleetGRPCAddr)
+		if !off(o.ControlAPIAddr) {
+			_, _ = fmt.Fprintf(stdout, "  Control API gRPC      %s\n", o.ControlAPIAddr)
+		}
+		_, _ = fmt.Fprintf(stdout, "  identity provider     %s\n", o.IssuerURL)
+		if len(o.PlatformAdmins) == 0 {
+			_, _ = fmt.Fprintf(stdout, "  platform admin        none (name one with --platform-admin <Robotelos user id>)\n")
+		} else {
+			_, _ = fmt.Fprintf(stdout, "  platform admin        %s\n", strings.Join(o.PlatformAdmins, ","))
+		}
+	}
 	_, _ = fmt.Fprintf(stdout, "  context               %s (current; token in %s)\n", o.ContextName, o.tokenFile())
 	_, _ = fmt.Fprintf(stdout, "\nTry it:  robotelos context current   (then any client with the token)\n")
 	_, _ = fmt.Fprintf(stdout, "Stop the stack with Ctrl-C or, from another terminal, robotelos dev down. The database keeps running until dev down.\n\n")
-	return sup.run(ctx, []Spec{spec})
+	return sup.run(ctx, specs)
 }
+
+// migrateServer applies a chain ("" is the chain set of one database: engine and control) as the owner and creates the logins.
+func migrateServer(ctx context.Context, sup *supervisor, migrate, chain, owner, roleDir string, logins []loginRole) error {
+	env := map[string]string{"ROBOTELOS_DATABASE_URL": owner}
+	name, upArgs := "migrate", []string{"up"}
+	if chain != "" {
+		name, upArgs = "migrate-"+chain, append(upArgs, chain)
+	}
+	if err := sup.runOnce(ctx, name, migrate, upArgs, env); err != nil {
+		return err
+	}
+	roleArgs := []string{"roles", "--password-dir", roleDir, "--wait", "90s"}
+	for _, l := range logins {
+		roleArgs = append(roleArgs, "--role", l.login+"="+l.group)
+	}
+	rolesName := "roles"
+	if chain != "" {
+		rolesName = "roles-" + chain
+	}
+	return sup.runOnce(ctx, rolesName, migrate, roleArgs, env)
+}
+
+// externalURL checks an owner URL of an existing PostgreSQL and returns the address to wait for.
+func externalURL(raw, source string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		return "", fmt.Errorf("the database URL (%s) must be a postgres:// URL with a host", source)
+	}
+	if u.Port() == "" {
+		return net.JoinHostPort(u.Hostname(), "5432"), nil
+	}
+	return u.Host, nil
+}
+
+const (
+	dataURLSource    = "--database-url-file or ROBOTELOS_DEV_DATABASE_URL"
+	controlURLSource = "--control-database-url-file or ROBOTELOS_DEV_CONTROL_DATABASE_URL"
+)
 
 // ensureDatabase returns the owner's URL and the address to wait for: the given database, or the container's.
 func ensureDatabase(ctx context.Context, o Options, st State, logger *slog.Logger) (owner, addr string, err error) {
 	if o.DatabaseURL != "" {
-		u, err := url.Parse(o.DatabaseURL)
-		if err != nil || u.Host == "" {
-			return "", "", errors.New("the database URL (--database-url-file or ROBOTELOS_DEV_DATABASE_URL) must be a postgres:// URL with a host")
+		addr, err := externalURL(o.DatabaseURL, dataURLSource)
+		if err != nil {
+			return "", "", err
 		}
-		host := u.Host
-		if u.Port() == "" {
-			host = net.JoinHostPort(u.Hostname(), "5432")
-		}
-		return o.DatabaseURL, host, nil
+		return o.DatabaseURL, addr, nil
 	}
-	if err := writeEnvFile(o, st); err != nil {
+	c := o.dataContainer()
+	if err := writeEnvFile(c, st); err != nil {
 		return "", "", err
 	}
-	if err := ensureContainer(ctx, o); err != nil {
+	if err := ensureContainer(ctx, c, "--postgres-port"); err != nil {
 		return "", "", err
 	}
-	logger.Info("PostgreSQL container ready", "container", o.ContainerName)
-	return roleURL(o.PostgresPort, "postgres", st.PostgresPassword), fmt.Sprintf("127.0.0.1:%d", o.PostgresPort), nil
+	logger.Info("PostgreSQL container ready", "container", c.name)
+	return c.ownerURL(st), c.addr(), nil
+}
+
+// ensureControlDatabase returns the owner's URL and address of the control plane's own PostgreSQL. With an external one it writes no
+// record (an earlier record stays for dev down). With the container it refuses a container or volume of that name that the state does not
+// record, then records the names in the state, and only then creates the container.
+func ensureControlDatabase(ctx context.Context, o Options, st *State, logger *slog.Logger) (owner, addr string, err error) {
+	if o.ControlDatabaseURL != "" {
+		addr, err := externalURL(o.ControlDatabaseURL, controlURLSource)
+		if err != nil {
+			return "", "", err
+		}
+		return o.ControlDatabaseURL, addr, nil
+	}
+	c := o.controlContainer()
+	want := ContainerRecord{Container: c.name, Volume: c.volume}
+	if st.ControlContainer != want {
+		if !st.ControlContainer.zero() {
+			return "", "", fmt.Errorf("the state records the control database container %s (volume %s) of an earlier start; remove them with robotelos dev down --volumes first",
+				st.ControlContainer.Container, st.ControlContainer.Volume)
+		}
+		status, err := containerStatus(ctx, c.name)
+		if err != nil {
+			return "", "", err
+		}
+		if status != "" {
+			return "", "", fmt.Errorf("a container named %s exists that this stack did not create; remove or rename it, or give the control plane another PostgreSQL with %s", c.name, controlURLSource)
+		}
+		exists, err := volumeExists(ctx, c.volume)
+		if err != nil {
+			return "", "", err
+		}
+		if exists {
+			return "", "", fmt.Errorf("a volume named %s exists that this stack did not create; dev down --volumes would delete it, so it is not used", c.volume)
+		}
+		st.ControlContainer = want
+		if err := saveState(o.StateDir, *st); err != nil {
+			return "", "", err
+		}
+	}
+	if err := writeEnvFile(c, *st); err != nil {
+		return "", "", err
+	}
+	if err := ensureContainer(ctx, c, "--control-postgres-port"); err != nil {
+		return "", "", err
+	}
+	logger.Info("PostgreSQL container of the control plane ready", "container", c.name)
+	return c.ownerURL(*st), c.addr(), nil
 }
 
 type loginRole struct{ login, group, password string }
 
-// prepareRoles writes the password of each login role to credentials/roles (mode 0600), where robotelos-migrate reads it, so that the
-// passwords stay out of the command line and the environment of the process list.
-func prepareRoles(o Options, st State) ([]loginRole, error) {
-	logins := []loginRole{
+func dataLogins(st State) []loginRole {
+	return []loginRole{
 		{appRole, "robotelos_app", st.AppPassword},
 		{workerRole, "robotelos_worker", st.WorkerPassword},
 		{engineRole, "robotelos_engine", st.EnginePassword},
 	}
+}
+
+func controlLogins(st State) []loginRole {
+	return []loginRole{
+		{webRole, "robotelos_app", st.WebPassword},
+		{controlRole, "robotelos_control", st.ControlPassword},
+		{fleetRole, "robotelos_fleet", st.FleetPassword},
+	}
+}
+
+// prepareRoles writes the password of each login role to dir (owner-only), where robotelos-migrate reads it, so that the passwords stay
+// out of the command line and the environment of the process list.
+func prepareRoles(dir string, logins []loginRole) ([]loginRole, error) {
 	for _, l := range logins {
-		if err := writeSecret(filepath.Join(o.roleDir(), l.login), []byte(l.password+"\n")); err != nil {
+		if err := writeSecret(filepath.Join(dir, l.login), []byte(l.password+"\n")); err != nil {
 			return nil, err
 		}
 	}
@@ -393,64 +628,107 @@ func StopProcesses(ctx context.Context, o Options, stdout io.Writer) error {
 	return stopFromPidFile(ctx, o, stdout)
 }
 
-// Down stops the processes and then stops and removes the PostgreSQL container. With removeData the volume with the
-// data is removed too. The state directory and the context stay, so the next Up reuses them.
+// Down stops the processes and then stops and removes the PostgreSQL containers. With removeData their volumes are removed too. For
+// the control plane's container it uses only the names the state records (it needs no issuer, so it works from a second terminal), and
+// it reads the state without creating it. The state directory and the context stay, so the next Up reuses them.
 func Down(ctx context.Context, o Options, removeData bool, stdout io.Writer) error {
 	o = o.withDefaults()
 	external := o.externalDatabase()
 	if err := stopFromPidFile(ctx, o, stdout); err != nil {
 		return err
 	}
+	st, hasState, err := readState(o.StateDir)
+	if err != nil {
+		return fmt.Errorf("read the state to find the control database container: %w", err)
+	}
+	rec := st.ControlContainer
 	if external {
+		// An external data database implies an external control database, so nothing here is ours to remove: no Docker at all.
 		_, _ = fmt.Fprintln(stdout, "the database is external (--database-url-file or ROBOTELOS_DEV_DATABASE_URL): nothing to remove")
+		if !rec.zero() {
+			_, _ = fmt.Fprintf(stdout, "the control database container %s and volume %s of an earlier start remain; remove them with docker rm -f %s and docker volume rm %s\n",
+				rec.Container, rec.Volume, rec.Container, rec.Volume)
+		}
 		return nil
 	}
 	if err := requireDocker(ctx); err != nil {
 		return err
 	}
-	status, err := containerStatus(ctx, o.ContainerName)
-	if err != nil {
+	if err := removeContainer(ctx, o.ContainerName, o.VolumeName, removeData, stdout); err != nil {
 		return err
 	}
-	if status != "" {
-		if _, err := docker(ctx, "rm", "-f", o.ContainerName); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintf(stdout, "removed container %s\n", o.ContainerName)
-	} else {
-		_, _ = fmt.Fprintf(stdout, "container %s does not exist\n", o.ContainerName)
+	if !hasState || rec.zero() {
+		return nil
+	}
+	if err := removeContainer(ctx, rec.Container, rec.Volume, removeData, stdout); err != nil {
+		return err
 	}
 	if removeData {
-		if _, err := docker(ctx, "volume", "rm", "-f", o.VolumeName); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintf(stdout, "removed volume %s\n", o.VolumeName)
+		st.ControlContainer = ContainerRecord{}
+		return saveState(o.StateDir, st)
 	}
 	return nil
 }
 
-// Status reports the container state, the processes and the context the stack registers.
+// removeContainer removes a container and, with removeData, its volume.
+func removeContainer(ctx context.Context, name, volume string, removeData bool, stdout io.Writer) error {
+	status, err := containerStatus(ctx, name)
+	if err != nil {
+		return err
+	}
+	if status != "" {
+		if _, err := docker(ctx, "rm", "-f", name); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "removed container %s\n", name)
+	} else {
+		_, _ = fmt.Fprintf(stdout, "container %s does not exist\n", name)
+	}
+	if removeData {
+		if _, err := docker(ctx, "volume", "rm", "-f", volume); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "removed volume %s\n", volume)
+	}
+	return nil
+}
+
+// Status reports the container states, the processes and the addresses of the stack.
 func Status(ctx context.Context, o Options, stdout io.Writer) error {
 	o = o.withDefaults()
+	st, _, err := readState(o.StateDir)
+	if err != nil {
+		return err
+	}
 	if o.externalDatabase() {
 		_, _ = fmt.Fprintln(stdout, "PostgreSQL: external (--database-url-file or ROBOTELOS_DEV_DATABASE_URL), not managed by dev")
 	} else {
 		if err := requireDocker(ctx); err != nil {
 			return err
 		}
-		status, err := containerStatus(ctx, o.ContainerName)
-		if err != nil {
-			return err
+		for _, c := range []struct{ label, name string }{{"PostgreSQL container", o.ContainerName}, {"control plane PostgreSQL container", st.ControlContainer.Container}} {
+			if c.name == "" {
+				continue
+			}
+			status, err := containerStatus(ctx, c.name)
+			if err != nil {
+				return err
+			}
+			if status == "" {
+				status = "not created (run robotelos dev up)"
+			}
+			_, _ = fmt.Fprintf(stdout, "%s %s: %s\n", c.label, c.name, status)
 		}
-		if status == "" {
-			status = "not created (run robotelos dev up)"
-		}
-		_, _ = fmt.Fprintf(stdout, "PostgreSQL container %s: %s\n", o.ContainerName, status)
 	}
-	for _, line := range processLines(o) {
+	lines := processLines(o)
+	for _, line := range lines {
 		_, _ = fmt.Fprintln(stdout, line)
 	}
 	_, _ = fmt.Fprintf(stdout, "gateway HTTP %s, gRPC %s (only while robotelos dev up is running)\n", o.HTTPAddr, o.GRPCAddr)
+	if o.controlPlane() || slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "process control-plane ") }) {
+		_, _ = fmt.Fprintf(stdout, "control plane web http://%s, fleet gRPC %s, Control API %s (only while robotelos dev up is running)\n",
+			o.WebAddr, o.FleetGRPCAddr, o.ControlAPIAddr)
+	}
 	return nil
 }
 
@@ -473,42 +751,53 @@ func containerStatus(ctx context.Context, name string) (string, error) {
 	return out, nil
 }
 
+// volumeExists reports whether a Docker volume of this name exists.
+func volumeExists(ctx context.Context, name string) (bool, error) {
+	if _, err := docker(ctx, "volume", "inspect", "--format", "{{.Name}}", name); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "no such") {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // ensureContainer makes sure the PostgreSQL container runs on the requested port.
-func ensureContainer(ctx context.Context, o Options) error {
-	status, err := containerStatus(ctx, o.ContainerName)
+func ensureContainer(ctx context.Context, c pgContainer, portFlag string) error {
+	status, err := containerStatus(ctx, c.name)
 	if err != nil {
 		return err
 	}
 	switch status {
 	case "":
-		_, err := docker(ctx, dockerRunArgs(o)...)
+		_, err := docker(ctx, dockerRunArgs(c)...)
 		return err
 	case "running":
-		port, err := publishedPort(ctx, o.ContainerName)
+		port, err := publishedPort(ctx, c.name)
 		if err != nil {
 			return err
 		}
-		if port != o.PostgresPort {
-			return fmt.Errorf("container %s already publishes port %d, not %d; run robotelos dev down, or pass --postgres-port %d",
-				o.ContainerName, port, o.PostgresPort, port)
+		if port != c.port {
+			return fmt.Errorf("container %s already publishes port %d, not %d; run robotelos dev down, or pass %s %d",
+				c.name, port, c.port, portFlag, port)
 		}
 		return nil
 	default: // exited, created, paused: start it again
-		_, err := docker(ctx, "start", o.ContainerName)
+		_, err := docker(ctx, "start", c.name)
 		return err
 	}
 }
 
 // dockerRunArgs builds the command that creates the container. The password is read from
 // the env file, so it does not appear in the process list or in the Docker command history.
-func dockerRunArgs(o Options) []string {
+func dockerRunArgs(c pgContainer) []string {
 	return []string{
 		"run", "-d",
-		"--name", o.ContainerName,
-		"--env-file", o.envFile(),
-		"-p", fmt.Sprintf("127.0.0.1:%d:5432", o.PostgresPort),
-		"-v", o.VolumeName + ":/var/lib/postgresql/data",
-		o.Image,
+		"--name", c.name,
+		"--env-file", c.envFile,
+		"-p", fmt.Sprintf("127.0.0.1:%d:5432", c.port),
+		"-v", c.volume + ":/var/lib/postgresql/data",
+		c.image,
 	}
 }
 
@@ -539,9 +828,9 @@ func parsePublishedPort(out string) (int, error) {
 	return port, nil
 }
 
-func writeEnvFile(o Options, st State) error {
-	body := fmt.Sprintf("POSTGRES_PASSWORD=%s\nPOSTGRES_DB=%s\n", st.PostgresPassword, dbName)
-	return writeSecret(o.envFile(), []byte(body))
+func writeEnvFile(c pgContainer, st State) error {
+	body := fmt.Sprintf("POSTGRES_PASSWORD=%s\nPOSTGRES_DB=%s\n", c.password(st), c.db)
+	return writeSecret(c.envFile, []byte(body))
 }
 
 // DevUser is a development identity besides the developer: a person with an account of their own,
@@ -606,8 +895,11 @@ func DefaultStateDir(configPath string) string {
 	return filepath.Join(filepath.Dir(configPath), "dev")
 }
 
-// docker runs the Docker CLI and returns its trimmed stdout. A failure includes stderr.
-func docker(ctx context.Context, args ...string) (string, error) {
+// docker runs every Docker command of the package; a test replaces it, for all calls at once.
+var docker = runDocker
+
+// runDocker runs the Docker CLI and returns its trimmed stdout. A failure includes stderr.
+func runDocker(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out

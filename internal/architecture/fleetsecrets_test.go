@@ -13,10 +13,15 @@ import (
 	"testing"
 )
 
-// TestFleetSecretsIsNeutral keeps the envelope store importable by the control plane, the data plane and the
-// fleet intake alike: it imports nothing from either side, no Kubernetes type and no Substrate type.
+// fleetSecretsTree is the envelope store and its test key provider (robotelos/robotelos#690, step 2: it lies below the data
+// plane). stale_paths_test.go requires that it exists.
+const fleetSecretsTree = "runtime/dataplane/fleetsecrets/"
+
+// TestFleetSecretsIsNeutral keeps the envelope store a leaf below the data plane: it imports nothing of the control plane, no
+// other package of the data plane (only its own tree), no Kubernetes type and no Substrate type. Who may import it is
+// TestOnlyNamedPackagesImportTheGuardedPackages.
 func TestFleetSecretsIsNeutral(t *testing.T) {
-	dir := filepath.Join("..", "..", "runtime", "internal", "fleetsecrets")
+	dir := filepath.Join(repoRoot(t), filepath.FromSlash(fleetSecretsTree))
 	banned := []string{
 		modulePath + "runtime/internal/controlplane",
 		modulePath + "runtime/controlplane",
@@ -44,10 +49,8 @@ func TestFleetSecretsIsNeutral(t *testing.T) {
 			if err != nil {
 				continue
 			}
-			for _, b := range banned {
-				if p == strings.TrimSuffix(b, "/") || strings.HasPrefix(p, b) {
-					t.Errorf("%s imports %s: fleetsecrets must stay neutral", filepath.ToSlash(path), p)
-				}
+			if fleetSecretsImportBanned(p, banned) {
+				t.Errorf("%s imports %s: fleetsecrets must stay neutral", filepath.ToSlash(path), p)
 			}
 		}
 		return nil
@@ -57,5 +60,35 @@ func TestFleetSecretsIsNeutral(t *testing.T) {
 	}
 	if checked < 3 {
 		t.Fatalf("only %d Go files were checked in %s", checked, dir)
+	}
+}
+
+// fleetSecretsImportBanned reports whether an import of the store's tree hits a banned prefix. The store's own tree (its
+// test package keyprovidertest) is the one exemption from the ban on runtime/dataplane.
+func fleetSecretsImportBanned(p string, banned []string) bool {
+	own := modulePath + strings.TrimSuffix(fleetSecretsTree, "/")
+	if p == own || strings.HasPrefix(p, own+"/") {
+		return false
+	}
+	for _, b := range banned {
+		if p == strings.TrimSuffix(b, "/") || strings.HasPrefix(p, b) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestFleetSecretsBanExemptsOnlyItsOwnTree(t *testing.T) {
+	banned, store := []string{modulePath + "runtime/dataplane"}, modulePath+"runtime/dataplane/fleetsecrets"
+	for p, want := range map[string]bool{
+		store: false,
+		modulePath + "runtime/dataplane/fleetsecrets/keyprovidertest": false,
+		store + "x": true,
+		modulePath + "runtime/dataplane/internal/intake": true,
+		modulePath + "runtime/dataplane":                 true,
+	} {
+		if got := fleetSecretsImportBanned(p, banned); got != want {
+			t.Errorf("%s: banned %v, want %v", p, got, want)
+		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
+	"github.com/robotelos/robotelos/runtime/internal/devstack"
 )
 
 func TestOutputFlagAcceptsTextAndJSONOnly(t *testing.T) {
@@ -71,7 +72,11 @@ func TestContextListJSON(t *testing.T) {
 
 func TestDevStatusJSON(t *testing.T) {
 	var out bytes.Buffer
-	if err := writeDevStatusJSON(&out, "running", "127.0.0.1:8787", "127.0.0.1:8788", 5433); err != nil {
+	o := devstack.Options{
+		HTTPAddr: "127.0.0.1:8787", GRPCAddr: "127.0.0.1:8788", PostgresPort: 5433,
+		WebAddr: "127.0.0.1:8090", FleetGRPCAddr: "127.0.0.1:8443", ControlAPIAddr: "off",
+	}
+	if err := writeDevStatusJSON(&out, "running", o); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), `"container": "running"`) && !strings.Contains(out.String(), `"container":"running"`) {
@@ -83,5 +88,12 @@ func TestDevStatusJSON(t *testing.T) {
 	}
 	if got["postgres_port"].(float64) != 5433 {
 		t.Fatalf("%v", got)
+	}
+	for k, want := range map[string]string{
+		"http": "127.0.0.1:8787", "grpc": "127.0.0.1:8788", "web": "127.0.0.1:8090", "fleet_grpc": "127.0.0.1:8443", "control_api": "off",
+	} {
+		if got[k] != want {
+			t.Errorf("%s = %v, want %s", k, got[k], want)
+		}
 	}
 }

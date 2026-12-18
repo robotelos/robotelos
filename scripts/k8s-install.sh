@@ -587,7 +587,10 @@ up)
   ui_ctx="$(mktemp -d)"; git -C "${ui_source}" archive HEAD | tar -x -C "${ui_ctx}"
   # Named as the chart names it: the release publishes no UI image, and the chart renders one only with ui.enabled.
   ui_image="${registry}/robotelos-ui:${tag}"
-  docker build -q --provenance=false --sbom=false -f "${root}/ui/Dockerfile" --build-arg "NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS=${playground_agents}" -t "${ui_image}" "${ui_ctx}" >/dev/null; rm -rf "${ui_ctx}"
+  # ui/Dockerfile requires all three; the page's footer shows VERSION, the labels carry REVISION and CREATED.
+  ui_revision="$(git -C "${ui_source}" rev-parse HEAD)"
+  ui_created="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  docker build -q --provenance=false --sbom=false -f "${root}/ui/Dockerfile" --build-arg "VERSION=${tag}" --build-arg "REVISION=${ui_revision}" --build-arg "CREATED=${ui_created}" --build-arg "NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS=${playground_agents}" -t "${ui_image}" "${ui_ctx}" >/dev/null; rm -rf "${ui_ctx}"
   kind load docker-image "${owned_images[@]}" "${ui_image}" --name "${nonprod}" >/dev/null
   kind load docker-image "${owned_images[@]}" --name "${prod}" >/dev/null
   fi

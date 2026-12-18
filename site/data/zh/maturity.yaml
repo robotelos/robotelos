@@ -69,7 +69,7 @@ items:
     name: "作为 MCP 服务器的 Control API"
     level: available
     note: "经过认证的 MCP 服务器，覆盖部分 Control API 服务。"
-    evidence: "runtime/internal/mcpapi, cmd/robotelos-mcp-server"
+    evidence: "mcpserver/mcpapi, cmd/robotelos-mcp-server"
   opentelemetry:
     name: "OpenTelemetry 链路追踪和指标"
     level: available

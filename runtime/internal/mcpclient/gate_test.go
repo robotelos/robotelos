@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/mcpegress"
+	"github.com/robotelos/robotelos/runtime/dataplane/mcpegress"
 	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 

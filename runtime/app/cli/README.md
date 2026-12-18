@@ -72,11 +72,12 @@ The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repa
 
 ## Local stack (`dev`)
 
-`robotelos dev` runs a complete Robotelos instance on this machine, for testing. It needs Docker for PostgreSQL (or an existing PostgreSQL, given by `--database-url-file` or `ROBOTELOS_DEV_DATABASE_URL`) and the released `robotelos-data-plane` and `robotelos-migrate`, found next to `robotelos` or on `PATH`; a binary whose `--version` differs from the CLI is refused. The CLI links no server code.
+`robotelos dev` runs a complete Robotelos instance on this machine, for testing. It needs Docker for PostgreSQL (or an existing PostgreSQL, given by `--database-url-file` or `ROBOTELOS_DEV_DATABASE_URL`) and the released `robotelos-data-plane` and `robotelos-migrate` (and, with `--issuer-url`, `robotelos-control-plane`), found next to `robotelos` or on `PATH`; a binary whose `--version` differs from the CLI is refused. The CLI links no server code.
 
 ```bash
 robotelos dev up        # PostgreSQL in Docker, robotelos-migrate, robotelos-data-plane (Ctrl-C stops it)
-robotelos dev status    # container state
+robotelos dev up --issuer-url URL --oidc-client-secret-file FILE   # the same, plus robotelos-control-plane with its own PostgreSQL
+robotelos dev status    # container state, processes, addresses
 robotelos dev down      # stop the processes (from any terminal), remove the PostgreSQL container; add --volumes to delete its data
 ```
 
@@ -86,6 +87,8 @@ robotelos dev down      # stop the processes (from any terminal), remove the Pos
 - runs `robotelos-migrate up`, so no checkout is needed;
 - creates three login roles, `robotelos_dev_app` (bound by row level security), `robotelos_dev_worker` and `robotelos_dev_engine`, and runs the data plane (gateway) as them, the same way a deployment does. It never receives the owner URL. Its config, log, pid file and credentials are in `~/.robotelos/dev/{config,logs,run,credentials}`;
 - runs the gateway on `127.0.0.1:8787` (HTTP with SSE and WebSocket) and `127.0.0.1:8788` (gRPC), with the built-in mock agent;
+- only with `--issuer-url`: checks the issuer first (`<issuer>/.well-known/openid-configuration` must answer 200 and name the same issuer; plain http only on `localhost`, `127.0.0.1` or `::1`), then starts the control plane's own PostgreSQL in the container `robotelos-dev-control-postgres` on `127.0.0.1:5434` (volume `robotelos-dev-control-pgdata`, database `robotelos_control`; `--control-postgres-port` changes the port), records that container in `state.json` before it creates it, runs `robotelos-migrate up control` there and creates `robotelos_dev_web` (member of `robotelos_app`), `robotelos_dev_control` (`robotelos_control`) and `robotelos_dev_fleet` (`robotelos_fleet`) on that server only. With `--database-url-file` the control plane needs an existing PostgreSQL of its own too (`--control-database-url-file FILE` or `ROBOTELOS_DEV_CONTROL_DATABASE_URL`), never the same server as the data database. `up` refuses a container or volume of the control name that it did not record. The data plane never gets a URL of the control server, and the control plane never one of the data server;
+- only with `--issuer-url`: runs `robotelos-control-plane` with the roles `accounts,reconciler,fleets`: web (sign-in, web API, `/healthz`) on `127.0.0.1:8090`, fleet coordinator gRPC on `127.0.0.1:8443` and the native Control API on `127.0.0.1:8444`, all on loopback without TLS, with stop bounds that fit the 10 second grace period of `dev down`. Its whole environment, the client secret included, is in `~/.robotelos/dev/config/control-plane.env` (owner-only), its log in `logs/control-plane.log`. It gets a credential key in `credentials/credential-key` (made once, never rewritten) and a file secret store in `secret-store/`, which neither `up` nor `down` (also not `down --volumes`) deletes. Without `--platform-admin` there is no platform administrator: the control plane gets a random id that no user has;
 - writes the context `dev` into the config file and makes it current, with the token in `~/.robotelos/dev/token`.
 - writes `~/.robotelos/dev/users.json` with two more development identities, Alice and Bob, each with an account of their own (their tokens are derived from the stack secret, so they stay the same on every start); the console signs in with them.
 
@@ -99,10 +102,14 @@ robotelos-chat --transport sse --url http://127.0.0.1:8787
 
 Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`, `--database-url-file FILE` (a file holding the owner URL of an existing PostgreSQL; or set `ROBOTELOS_DEV_DATABASE_URL`, the file takes precedence; `ROBOTELOS_DATABASE_URL` is never used), and (devtools build only, with `ROBOTELOS_GATEWAY_AGENT=goal`) `--sandbox`. If the volume was created with another superuser password, run `robotelos dev down --volumes` and start again. The former `--database-url URL` flag is removed, because its value was visible in process lists and shell history: every `dev` command refuses it with exit status 2 and starts nothing.
 
+Flags of the control plane, each refused without `--issuer-url`: `--oidc-client-id` (default `robotelos-web`), `--oidc-client-secret-file` (or `ROBOTELOS_DEV_OIDC_CLIENT_SECRET`; no flag takes the value), `--web`, `--fleet-grpc`, `--control-api` (`off` disables it), `--platform-admin ID[,ID...]`, `--control-postgres-port` and `--control-database-url-file`. `dev down` and `dev status` need none of them: `down` removes the control plane's container (and with `--volumes` its volume) by the names recorded in `state.json`, and calls no Docker at all when the data database is external. Files with secrets are owner-only: mode 0600 (directories 0700) on Linux and macOS, an access list with only your user and no inheritance on Windows.
+
+The Docker test of these paths is opt-in: `ROBOTELOS_DEVSTACK_DOCKER=1 go test -tags integration -run TestTheDefaultContainerPathWithRealDocker ./runtime/internal/devstack/` (it uses random names and removes only what it created).
+
 ## Checks, scripting and dry runs
 
 ```bash
-robotelos dev doctor                    # Docker, config file, state directory and ports; exit 1 if any check fails
+robotelos dev doctor --issuer-url URL   # Docker, config file, state directory, ports and the identity provider; exit 1 if any check fails
 robotelos dev up                        # runs the same checks first and lists every failure before starting
 robotelos context list -o json          # machine-readable output for scripts and CI
 robotelos dev status -o json

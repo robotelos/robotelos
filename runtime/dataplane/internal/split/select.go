@@ -19,7 +19,7 @@ import (
 	"strings"
 
 	"github.com/robotelos/robotelos/releasestore"
-	"github.com/robotelos/robotelos/runtime/internal/selector"
+	"github.com/robotelos/robotelos/runtime/internal/domain/selector"
 )
 
 // Variant says which of the two releases a conversation runs.

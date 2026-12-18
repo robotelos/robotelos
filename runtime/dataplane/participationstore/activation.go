@@ -46,14 +46,15 @@ type Request struct {
 	Audience        string
 	Grant           string
 	ConsentRevision int64
-	// Permission is how long the permission holds from now on.
+	// Permission is how long the permission holds from now on. It is longer than the margin.
 	Permission time.Duration
 	// Provider and Resource name the assistant on the media server. A repeated request gets the names that were stored first.
 	Provider string
 	Resource string
 }
 
-// Activation is one assistant that was asked for, and the receipt for the request. Its times are of the clock of the database.
+// Activation is one assistant that was asked for, and the receipt for the request. Its times are of the clock of the
+// database, except ValidUntil.
 type Activation struct {
 	ID string
 	// OwnerEpoch is the epoch of the owner that reserved it. Only that owner can bring the assistant in.
@@ -74,6 +75,11 @@ type Activation struct {
 	OperationEpoch    int64
 	OperationDeadline time.Time // zero when no command is on its way
 	SettleAfter       time.Time // zero when no create or attach was ever begun
+
+	// ValidUntil is the end of the permission on the local clock: counted from before the request, less the
+	// margin. Only the Reserve that stored the activation sets it. For everyone else it is zero, and [Store.RenewPermission] gives a
+	// new one.
+	ValidUntil time.Time
 
 	digest string
 }
@@ -101,9 +107,6 @@ func (r Request) check() error {
 	}
 	if name, ours := strings.CutPrefix(r.Resource, "rbt-"); !ours || name == "" {
 		return fmt.Errorf("%w: the resource name starts with rbt-", ErrInvalid)
-	}
-	if r.Permission <= 0 || r.Permission > maxAhead {
-		return fmt.Errorf("%w: the permission is more than zero and at most %v", ErrInvalid, maxAhead)
 	}
 	return nil
 }
@@ -207,6 +210,9 @@ func (s *Store) Reserve(ctx context.Context, own Ownership, r Request) (a Activa
 	if err := r.check(); err != nil {
 		return Activation{}, false, err
 	}
+	if err := s.timing.checkPermission(r.Permission); err != nil {
+		return Activation{}, false, err
+	}
 	digest := r.digest(own.Key)
 	err = s.inCall(ctx, own.Key, ErrLost, func(tx *sql.Tx, c call) error {
 		var err error
@@ -220,9 +226,11 @@ func (s *Store) Reserve(ctx context.Context, own Ownership, r Request) (a Activa
 		if err := s.mayReserve(ctx, tx, own, c); err != nil {
 			return err
 		}
-		a, err = insert(ctx, tx, own, r, digest)
-		fresh = err == nil
-		return err
+		if a, err = insert(ctx, tx, own, r, digest); err != nil {
+			return err
+		}
+		a.ValidUntil, fresh = s.permitted(c, r.Permission), true
+		return nil
 	})
 	if err != nil {
 		return Activation{}, false, err
