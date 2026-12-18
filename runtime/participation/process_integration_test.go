@@ -49,6 +49,7 @@ const (
 	modeAfterCreate  = "after-create"  // the create has succeeded
 	modeInRemoval    = "in-removal"    // the assistant is active, and its removal is on its way
 	modeHold         = "hold"          // between the create and the attach, with no store call open
+	modeInRenewal    = "in-renewal"    // between the create and the attach, with the renewals of the lease running
 
 	childActivation = "child"
 	childCaller     = "child"
@@ -96,7 +97,7 @@ func TestHelperParticipationProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	permission := labPermission
-	if mode == modeHold {
+	if mode == modeHold || mode == modeInRenewal {
 		permission = heldPermission
 	}
 	scope := testScope(key)
@@ -143,15 +144,21 @@ func TestHelperParticipationProcess(t *testing.T) {
 		defer stop()
 		_ = a.Remove(removal, media) // the media server holds the removal, and the child is killed here
 		select {}
-	case modeHold:
-		gated.hold()
-		if call.AudioAllowed(time.Now()) { // sampled in the same step: no store call is open
-			fmt.Println("HOLDING")
+	case modeHold, modeInRenewal:
+		if mode == modeHold {
+			gated.hold()
+			if call.AudioAllowed(time.Now()) { // sampled in the same step: no store call is open
+				fmt.Println("HOLDING")
+			} else {
+				fmt.Println("HOLDING-WITHOUT-AUDIO")
+			}
 		} else {
-			fmt.Println("HOLDING-WITHOUT-AUDIO")
+			fmt.Println("RENEWING")
 		}
 		awaitLine(t, in, "try")
-		gated.release()
+		if mode == modeHold {
+			gated.release()
+		}
 		_, err := a.AttachMedia(cleanup, mediaBridge, media)
 		err = firstOf(err) // the error of the attach, not the one of the removal after it
 		fmt.Fprintf(os.Stderr, "the attach after the hold: %s: %v\n", layer(err), err)
@@ -800,6 +807,33 @@ func TestAnOwnerProcessThatStops(t *testing.T) {
 		frozen := time.Now()
 		replacement := c.replace()
 		// The lease of the replacement runs while the child wakes up, so the child cannot claim the call again.
+		if err := c.child.Continue(); err != nil {
+			t.Fatal(err)
+		}
+		c.send("try")
+		c.child.Expect(t, "ATTACH refused", processWait)
+		c.child.Expect(t, "RESERVE refused", processWait)
+		c.child.Expect(t, "AUDIO false", processWait)
+		c.check(resource, c.invite(replacement), frozen)
+	})
+	t.Run("frozen inside a transaction of the store that holds the lock on the call", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows has no SIGSTOP and SIGCONT")
+		}
+		c := newStoppedCall(t, modeInRenewal)
+		c.child.Expect(t, "RENEWING", processWait)
+		resource := c.old().Resource
+		session := c.lockActivations()
+		frozen := c.freezeInsideARenewal(session)
+		replacement := c.replace()
+		// The lease of the child, the idle limit of half the lease, and one claim.
+		if took, most := time.Since(frozen), labTiming.Lease+labTiming.Lease/2+requestLimit; took > most {
+			t.Fatalf("the replacement took the call over %v after the freeze, want at most %v", took, most)
+		}
+		if state := c.sessionState(session); state != "" {
+			t.Fatalf("the session of the frozen child is still there: %q", state)
+		}
 		if err := c.child.Continue(); err != nil {
 			t.Fatal(err)
 		}

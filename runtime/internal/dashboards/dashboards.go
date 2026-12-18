@@ -67,4 +67,5 @@ var E2EMetrics = []string{
 	"robotelos_usage_write_failures_total", "robotelos_usage_unattributed_total", "robotelos_usage_report_failures_total",
 	"robotelos_usage_report_gaps_total", "robotelos_usage_report_refused_total", "robotelos_usage_forward_failures_total",
 	"robotelos_usage_provision_failures_total", "robotelos_usage_quarantined_total", "robotelos_usage_gate_state_age_seconds",
+	"robotelos_usage_forward_claims_lost_total",
 }
