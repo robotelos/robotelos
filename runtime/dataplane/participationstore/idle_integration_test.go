@@ -17,8 +17,9 @@ import (
 // that stays idle for half the lease, so that the next owner gets the lock.
 
 // idleTiming has a lease of two seconds, so an idle transaction ends after one second.
-var idleTiming = Timing{Lease: 2 * time.Second, Margin: time.Second, Command: 5 * time.Second, Settle: 5 * time.Second,
-	LockTimeout: 30 * time.Second}
+var idleTiming = Timing{
+	Lease: 2 * time.Second, Margin: time.Second, Command: 5 * time.Second, Settle: 5 * time.Second, LockTimeout: 30 * time.Second,
+}
 
 // idleStore has one connection, so the call after a session that PostgreSQL ended shows that the pool recovered.
 func (w *world) idleStore() *Store {
