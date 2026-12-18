@@ -1,6 +1,6 @@
 # Study: harness and proactivity patterns from Codex and OpenClaw
 
-> Status: PROPOSED | 2026-12-18 | STUDY, decides nothing. Input to epic https://github.com/robotelos/robotelos/issues/592. Evidence: two read-only passes over shallow clones of `openai/codex` (`codex-rs`) and `openclaw/openclaw` (docs release about 2026.12) made on 2026-12-18 by delegated agents; only the cited paths were spot-checked to exist (16 of 16), function bodies were mostly not read, nothing was run. A third pass read the OpenClaw proactivity code (section 4.6); it corrected the first pass in six places, all fixed below. Robotelos facts were read from `main` at `b414737` on 2026-12-18, not run.
+> Status: PROPOSED | 2026-12-18 | STUDY, decides nothing. Input to epic https://github.com/robotelos/robotelos/issues/592. Evidence: two read-only passes over shallow clones of `openai/codex` (`codex-rs`) and `openclaw/openclaw` (docs release about 2026.12) made on 2026-12-18 by delegated agents; only the cited paths were spot-checked to exist (16 of 16), function bodies were mostly not read, nothing was run. A third pass read the OpenClaw proactivity code (section 4.6); it corrected the first pass in six places, all fixed below. A fourth pass, an independent review against the Goal Manager, Task Planner and Behavior Tree and against robotics practice, changed several verdicts; section 4.7 sorts every pattern into a `react` track, a `goal_task` track and a track both share, and it wins over the "fit" columns of sections 4.1 to 4.5 where they differ. Robotelos facts were read from `main` at `b414737` on 2026-12-18, not run.
 
 ## 1. Question
 
@@ -138,7 +138,100 @@ Skipped runs are written to the run history and receipts, add no error backoff, 
 
 **Not verified in code:** the automatic disabling of a job after the requester's access ended (the docs say it disables; the code showed a terminal refusal), the carry-over fields of an isolated run, the exact watchdog values, the IMAP sender gating.
 
-### 4.7 Skip
+### 4.7 Three tracks: `react`, `goal_task`, and what both share
+
+Sorted after an independent review (2026-12-18) that read the design documents and the engine code. Rules that bind the sort (`docs/architecture/robotelos-agent/README.md`, section 3; ADR 0020): the two strategies are separate and comparable; they share no provider, policy or binding type; what they share lies **below** them (engine, Operation ledger, release, approvals, protocol, observability); and a change to one must not change the measured behaviour of the other. A "both" item is therefore a platform service that starts a run of either strategy. It is not a shared type that either strategy imports.
+
+Verdicts: **NOW** (needed for the first proactive slice), **LATER**, **ADAPT**, **REJECT**. Numbers are the rows of sections 4.1 to 4.5. Where the review disagrees with those tables, this section is the current view.
+
+#### Track A: shared platform, below both strategies
+
+| Item | Verdict | Why, and where it lands |
+|---|---|---|
+| 1 Schedule and occurrence | ADAPT, LATER | A schedule is one trigger source of a Responsibility (track B). A firing is a `Submit` whose slot is the trigger event id; `RunID` already hashes account, conversation and trigger, so a duplicate slot is idempotent (`runtime/dataplane/engine/submit.go`, `RunID`). No job-payload kinds. |
+| 2 Gates before a run | NOW, as a rule | A gated occurrence creates **no run**; the skip is recorded on the occurrence, because an Operation outcome needs a run to hang on. Idle-only is rejected (runs are isolated). Order: authority first, not fifth. |
+| 4 Isolated runs | NOW | Own run, own Goal or own loop. Open decision: `MaxOpenGoals` counts per conversation, so a background run either takes the person's five slots or escapes the cap. |
+| 5 Requester revalidation | NOW, extended | At admission **and at every effect dispatch**, because a run can outlive a revocation. |
+| 10 Event ingress | LATER (S34) | Observation intake with a machine principal. The fact and the wake-up in one transaction is what the engine already does. Adopt now as an invariant: an event cannot choose the session, agent, tools or credentials. |
+| 11, 12 Slack adapter, routing | LATER | Adapters, not architecture. Routing never grants access; no match fails closed. |
+| 13 Delivery | ADAPT | `conversation.post` is already an Operation with `MaxReportAttempts` and an evidence lookup. New work: an external notification provider and a failure destination. |
+| 15 Brokered egress and secret substitution | LATER | Matters more unattended. For `react` it meets ADR 0024 decisions 6 and 7 and ADR 0025; for `goal_task` it is the capability providers. |
+| 18 Explain effective policy | LATER | Recast as "explain why this Responsibility may or may not act". |
+| 19, 20 Rules as data, config layers | ADAPT, LATER | The shape for an authority scope (data plus examples that run as tests), and a tenant cap on the maximum autonomy level. |
+| 23, 24 Memory provenance, no memory from unattended runs | NOW | An origin class on facts is the prerequisite for observation facts. |
+| 25, 27 Memory tiers, consolidation | LATER | "Prospective memory" is the Responsibility table, not memory. Memory (#596) is not a prerequisite of proactivity. |
+| 28, 29 Fairness, provider backoff | ADAPT, LATER | `RunOnce` claims `ORDER BY r.wake_at LIMIT 1` with no class (`engine/engine.go:147`), so background work can starve interactive runs. Adopt the fairness part only; a background class yields first under a rate limit. |
+| 32 Trace lineage | NOW | `traceparent` is already on the run; add the trigger lineage. |
+| Budgets, e-stop, `UNKNOWN` circuit breaker | NOW | Firings per period, a per-run model-call and wall-clock budget, an account-level e-stop checked in the claim, and a rule that an `UNKNOWN` effect in an unattended run suspends the Responsibility. Exhaustion gets its own terminal reason, never ACHIEVED. |
+| Default job created disabled | ADOPT | Opt-in principle. |
+| 3 Typed result | ADAPT | See tracks B and C; the two strategies derive it differently. |
+
+Rejected for both because the ledger and fencing already do it, and do it better: receipts as a running-run index (keep only an overlap policy: skip while the previous occurrence's run is open), restart recovery, the delivery fence, wake on completion, turn suspension (14 partly, 16 partly, 22), the dedupe cache (8), stream and on-exit schedules, and OpenClaw's standing orders as prose in the prompt (keep only their four fields, scope, triggers, approval gates and escalation, as typed data).
+
+#### Track B: `goal_task` only (Goal Manager, Task Planner, Behavior Tree)
+
+| Item | Verdict | Why |
+|---|---|---|
+| Responsibility as a **maintain goal** that spawns finite achieve Goals | design input for the S34 ADR (#294) | Do not reopen an achieved Goal: a Goal is one to one with a run, `Achieve` is final, the achievement report was already sent, and the revision cap is per run. A successor Goal linked to the old one keeps history true. Answer to decision 2 of #294: "new linked goal". |
+| Code-derived `valid_until` on an achieved Goal registers a system Responsibility | design input | One mechanism covers "the table was cancelled" and "every Friday"; a violation spawns a successor seeded with the old plan and its invalidation (`taskplanner.Invalidate`). |
+| A frozen plan per Responsibility, re-run without a planner call | design input | A quiet tick makes zero model calls. The planner runs only to create or change the Responsibility. |
+| Condition watcher as a read-only `QUERY` step | design input | Rung 1 of the PI-14 ladder: re-run the query, keep the plan, make no model call. |
+| A `CONDITION` node over recorded facts, three-valued (UNKNOWN does not pass), latched by its leaf's outcome | LATER, only when S34 needs it (PI-13) | `Next(tree, outcomes, facts)` with a fact snapshot read under `fact_seq` keeps it pure. No clock, no model, no monitor or repeat decorators, no blackboard. |
+| Time wait | NOW as an Operation | A platform timer capability; the engine sets `wake_at` and records the outcome when due. `Next` still reads outcomes only. |
+| Typed result | REJECT `record_result` and scratch | `goals.Evaluate` over the criteria is already the typed result; silence means "no fact changed", decided by code. A model self-report is rejected by owner decision N6, and scratch is the blackboard N3 rejects. |
+| 7 Goal continuation on idle, 30 loop guard | REJECT | A plan is finite and `behavior.Next` already says what is next; the real loop is effect, then observation, then trigger, then effect. |
+| 9 Standing-intent prefilter | REJECT the prefilter, keep cooldown, fire budget and expiry | A cheap prefilter over user text is word matching in code, which O12 forbids. |
+| 31 Untrusted content | ADAPT | The matcher reads typed fields only; untrusted text must never ground an ACTION input. |
+| Pacing | ADAPT, LATER | Code derives the cadence from a typed horizon; the model does not propose it. |
+| 21 Model guardian | REJECT | The judge model of N6. Unattended escalation is a deferred approval or a denial. |
+
+Defects on this path, read in the code and to be fixed before proactivity multiplies them: `step` compares the input deadline with process time (`engine/engine.go:470`) while claims use the database clock; `factPayload.Words()` builds English sentences in Go (`engine/factchange.go:45`, an O12 deviation); `RequestFactChange` targets the newest running run by a free-text fact name, where perception needs typed, resource-keyed observations. The review also reported that `usagegate` fails open and should fail closed for unattended work; this was not verified (a search for it found nothing). `DefaultInputTTL` is 30 minutes (`engine/waits.go:23`), so a question asked at 03:00 ends an unattended run.
+
+#### Track C: `react` only (the model loop of ADR 0020, 0021, 0024)
+
+The review judged the patterns against `goal_task`. This track is this study's own reading of ADR 0024 and `REACT-STRATEGY-PLAN.md`; it has **not** had an independent review. Treat it as the weaker half.
+
+| Item | Verdict | Why |
+|---|---|---|
+| 17, 26 Compaction as a recorded step, flush before compaction | ADAPT, likely NOW for long-lived assistants | A `react` run replays its transcript from the ledger, and ADR 0002 lists compaction as open. `goal_task` has no transcript to compact. |
+| 30 Tool-loop guard (nudge at the 3rd identical call, block at the 20th) | ADOPT | The model loop is unbounded in principle; `maxSteps` bounds length, not repetition. Keys `m<k>/t<i>` make the check cheap. |
+| 3 Typed final disposition | ADAPT | A `react` run has no code-derived criteria, so its answer needs a typed disposition (`no_change`, `needs_attention`, and so on) that code validates and that decides delivery. Check it against N6 before building; do not use a magic string. |
+| Parallel tool calls by a per-tool flag (Codex `supports_parallel_tool_calls`) | LATER | Read-only calls may run in parallel; the ledger keys already allow several tool calls per model response. |
+| Deferred tool discovery (Codex `ToolExposure`, tool search) | LATER | Large MCP catalogs: expose a search first. `goal_task` has its own selection (PI-10). |
+| Tool policy stored per Responsibility | ADOPT | The tool set of a proactive run is a subset of the release's pins, narrower than the person's. |
+| Condition probe | ADAPT | A pinned read-only tool call made by code before any model call, the analogue of the `QUERY` step in track B. |
+| 14, 16, 17 Brain and hands, typed command and event stream | ADOPT when ADR 0021's stream is built | Confirms the `Model`, `Invoke`, `Emit`, `Yield` design; no `goal_task` use, since it has no harness loop. |
+| 31 Reader agent for untrusted content | ADOPT | A tool-less step that summarises a tool result or an event, so the acting step never reads it raw. |
+| Steering a running loop (queue mode `steer`) | ADAPT | A person's new message joins the loop between steps. |
+| Instruction layers (tenant, workspace, user) and skill precedence | LATER | Phase G skills exist in the plan; add layering with the tenant constraints of track A. |
+| Prompt cache lifetime per submission | LATER | A cost control for a loop that repeats a long prefix. |
+| 21 Guardian, 33 Subagents, agent-authored skills | REJECT for now | Same reasons as above; `AGENTS.md` forbids multi-agent work unasked. |
+
+#### Autonomy and the goal lifecycle (both tracks)
+
+- **Autonomy level per Responsibility and capability class:** 0 record, 1 notify, 2 propose and ask (the default, the epic's "read-only default"), 3 act within a scoped grant and then inform. Never "act unless vetoed": a lapsed approval is a failure.
+- **Scoped grant:** a typed object with capability, pinned version, input bounds, audience, count and expiry. It generalises the exact-input approval fingerprint. It is data, never prose.
+- **Supervisor outside the planner and outside the model:** checks at admission and at every effect dispatch (principal still authorised, grant not revoked, budget left, e-stop off).
+- **Three stops, kept distinct:** pause the Responsibility; abandon the run (exists); revoke the grant.
+- **Names:** "concern" is used for two things. PRD rule 3 means a standing caution that is never promoted to a hard constraint; issue #294 means a trigger plus a goal template. Use **Responsibility** for the second.
+
+#### What the review says about the three components
+
+The Behavior Tree already shows state growth: `evalRoot`, `AfterRefusal`, `Declined`, `Skipped` and `RootFailed` are special-case flags inside the evaluator (`runtime/dataplane/internal/planning/behavior/behavior.go`). Every proactive feature added to the tree compounds it, so the rule is one node (`CONDITION`) and only when S34 needs it. From robotics practice (recalled from memory, not re-checked): three layers with no model in the loop, a monitor that reads typed facts with a freshness bound, maintain goals separate from achieve goals, a safety supervisor outside the planner, hysteresis on monitors, and a slow reconciliation read behind every event source. The planner stays the deliberator that the executive calls, never the loop itself.
+
+#### Order of work, by track
+
+1. **S34 ADR (track B and the shared Responsibility):** maintain goal, successor Goal, autonomy levels, the three stops. Accept the named scenarios S34a to S34c, Q1 and Q2 as skipped deterministic scenarios first.
+2. **Bounds (track A):** the PI-4 retry limit and a per-run model-call budget with its own stop reason.
+3. **Timer Operation, trigger kind and parent on a run (track A, tested in track B first):** a scripted clock, an engine restart during the wait, exactly one post after the time, none before, and zero model calls while waiting.
+4. **Observation intake and a no-model matcher at autonomy level 1 (track A):** a duplicate event gives one notification; another account's token is refused by row level security; an event after the horizon gives zero runs and zero model calls.
+5. **Responsibility with a schedule trigger and a scoped grant, then the successor Goal (track B).** In parallel, once ADR 0021's stream exists: the loop guard, compaction and the reader step (track C).
+
+Three risks: feedback loops and storms (own effects retrigger monitors, `UNKNOWN` outcomes repeat every slot, background load starves interactive claims); authority creep (a bounded grant replaces an exact-input approval, and an observation is an injection channel); and architecture drift (a scheduler becoming a second progression authority) on top of a small-model hypothesis that is still unmeasured.
+
+**Cut from the first draft of this study:** patterns 7, 8, 21, 22, 30 for `goal_task`, 33, scratch, idle-only, stream schedules and the standing-intent prefilter. **Cut from the epic's order:** memory (#596) as a dependency of proactivity, and the reopen option of S34.
+
+### 4.8 Skip
 
 Local nodes, devices and canvas, voice and meeting extensions, code mode (V8), in-process trusted plugins, JSONL or SQLite as state, the default of cross-session visibility, public transcript links.
 
