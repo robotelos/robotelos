@@ -14,6 +14,8 @@
 #                                     against a running stack, to measure its failure rate
 #   voice/scripts/chain-e2e.sh unheard [--k 10]  run only the unheard-answer specs (chain-specs-unheard) against a running
 #                                     stack, by voice with ROBOTELOS_VOICE_BARGE_IN=off; extra arguments go to the runner
+#   voice/scripts/chain-e2e.sh addressed   run only the specs of a call of two people (chain-specs-addressed, see
+#                                     addressed_must_fail) against a running stack; part of run in the verbatim profile
 #
 # The barge-in specs (chain-specs-bargein) run in the verbatim profile only: by text, by voice with ROBOTELOS_VOICE_BARGE_IN=on
 # (must pass) and by voice with ROBOTELOS_VOICE_BARGE_IN=off (interrupt and typed must fail on agent_quiet_within_ms only, stop and
@@ -140,6 +142,58 @@ bargein_off_must_fail() {
   return 1
 }
 
+# The specs of robotelos/robotelos#712 (chain-specs-addressed) by voice over a real call of two people: the voice caller lets the
+# other person join the room (caller.RoomCall). Today every line on the call is the agent's, so the result must be the takes-all world
+# of addressedTable in evalkit/e2e/addressed_test.go (a test there holds the lines of want below equal to it): every
+# negative fails on exactly those criteria and on nothing else, alone passes. A wrong verdict, another finding, a missing or unknown
+# spec, an error line (a line of the other person that was not heard is one), a criterion not checked or a run that could not be made
+# fails the chain.
+addressed_must_fail() {
+  local out code=0
+  out="$(e2e "${common[@]}" --channel voice --caller-url "http://127.0.0.1:$p8091" --voice-robotelos-url ws://robotelos-chain:8788/v1/ws \
+    --listen 10s --specs "$here/chain-specs-addressed" --out "$tmp/robotelos-chain-addressed.json")" || code=$?
+  printf '%s\n' "$out"
+  if printf '%s\n' "$out" | tr -d '\r' | awk '
+    BEGIN {
+      want["side-talk"] = "agent_messages_at_most user_messages"
+      want["other-person"] = "agent_messages_at_most answers_recorded obligation_open user_messages"
+      want["follow-up"] = "agent_messages_at_most user_messages"
+      want["near-miss"] = "agent_messages_at_most user_messages"
+      want["alone"] = ""
+    }
+    /^        / {
+      if (!(spec in want)) { bad = 1; next }
+      line = substr($0, 9); kind = line; sub(/:.*/, "", kind)
+      if (kind == "error" || kind == "note" || kind ~ / /) { bad = 1; next }
+      if (!((spec, kind) in got)) { got[spec, kind] = 1; kinds[spec] = kinds[spec] " " kind }
+      next
+    }
+    / runs passed, / {
+      spec = $2
+      if (!(spec in want) || (spec in seen)) { bad = 1; spec = ""; next }
+      verdict = (want[spec] == "") ? "PASS" : "FAIL"
+      passed = (want[spec] == "") ? 1 : 0
+      if ($1 != verdict || $0 !~ (" " passed " of 1 runs passed, 0 criteria not checked, ")) bad = 1
+      seen[spec] = 1
+      next
+    }
+    { spec = "" }
+    END {
+      for (s in want) {
+        if (!(s in seen)) { bad = 1; continue }
+        n = split(kinds[s], k, " "); m = split(want[s], w, " ")
+        if (n != m) bad = 1
+        for (i = 1; i <= m; i++) if (!((s, w[i]) in got)) bad = 1
+      }
+      exit bad
+    }'; then
+    echo 'as expected: alone passed, every other addressed spec failed on exactly the criteria of the takes-all world'
+    return 0
+  fi
+  echo "the addressed specs must give the takes-all world of addressedTable: alone passes, the others fail on exactly their criteria (exit $code)" >&2
+  return 1
+}
+
 run() {
   local voice=(--channel voice --caller-url "http://127.0.0.1:$p8091" --voice-robotelos-url ws://robotelos-chain:8788/v1/ws --listen 10s)
   # The thresholds of the environment (CHAIN_ENV, default local) are in budgets.json: a run over a ceiling fails. local is a laptop on a CPU
@@ -164,6 +218,8 @@ run() {
     bargein_off_must_fail || status=1
     echo '--- unheard answers: voice with ROBOTELOS_VOICE_BARGE_IN=off, every spec must pass'
     unheard_voice || status=1
+    echo '--- addressed speech: a call of two people by voice, the takes-all world of today'
+    addressed_must_fail || status=1
   fi
   return $status
 }
@@ -196,5 +252,6 @@ case "${1:-all}" in
   all) trap down EXIT; up; run ;;
   stop-repeat) stop_repeat "${2:-30}" ;;
   unheard) shift; unheard_voice "$@" ;;
-  *) echo "usage: $0 [up|run|down|all|stop-repeat [K]|unheard [runner arguments]]" >&2; exit 2 ;;
+  addressed) addressed_must_fail ;;
+  *) echo "usage: $0 [up|run|down|all|stop-repeat [K]|unheard [runner arguments]|addressed]" >&2; exit 2 ;;
 esac

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package worker is the control plane's usage role (ADR 0041, plan Q7). It does three jobs, each safe to repeat and to run in
+// Package worker is the control plane's usage role (ADR 0041, plan Q7). It does four jobs, each safe to repeat and to run in
 // several replicas:
 //
 //   - Provision gives every account its customer in the meter. An account without one is a pending row that is retried with a
@@ -10,6 +10,8 @@
 //     once. It sends only rows of an account whose customer is ready, because the meter accepts an event for an unmapped subject
 //     and counts it for nobody. It claims rows, rates them, sends them and records the result in four steps (forward.go); no
 //     transaction is open while the meter is called.
+//   - ApplyAllowances applies the allowances that wait for the meter: a save or a re-apply whose meter call failed or found
+//     another caller's claim (allowances.go). No transaction is open while the meter is called.
 //   - Sweep deletes inbox rows that were forwarded more than the retention ago (the recorded exception of db/AGENTS.md).
 //
 // It connects as robotelos_control. It never reads the data database.
@@ -71,6 +73,8 @@ type Worker struct {
 	claims  claimer
 	sends   sender
 	records recorder
+	// The allowances that wait for the meter (robotelos/robotelos#764).
+	allowances allowancePass
 }
 
 // Option configures a Worker.
@@ -117,6 +121,15 @@ func New(pool *pgxpool.Pool, m usage.Meter, catalog *usage.Catalog, opts ...Opti
 	w.claims = claimer{pool: w.pool, batch: w.batch, duration: claimDuration(w.batch, w.parallelism, w.meterTimeout)}
 	w.sends = sender{ingest: w.meter.Ingest, parallelism: w.parallelism}
 	w.records = recorder{pool: w.pool, now: w.now, maxWait: w.maxWait, logger: w.logger}
+	store, err := usage.NewAllowanceStore(w.pool)
+	if err != nil {
+		return nil, err
+	}
+	applier, err := usage.NewAllowanceApplier(w.meter, w.meterTimeout)
+	if err != nil {
+		return nil, err
+	}
+	w.allowances = allowancePass{store: store, applier: applier, now: w.now, logger: w.logger}
 	return w, nil
 }
 
@@ -306,6 +319,9 @@ func (w *Worker) Provision(ctx context.Context) (int, error) {
 	return ready, nil
 }
 
+// ApplyAllowances applies the allowances that wait for the meter, one at a time, and returns how many it recorded as applied.
+func (w *Worker) ApplyAllowances(ctx context.Context) (int, error) { return w.allowances.run(ctx) }
+
 // Sweep deletes forwarded rows older than the retention, in batches.
 func (w *Worker) Sweep(ctx context.Context) (int64, error) {
 	var total int64
@@ -334,6 +350,9 @@ func (w *Worker) Once(ctx context.Context) error {
 		return errors.Join(err, w.PublishLimits(ctx))
 	}
 	if _, err := w.Provision(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	if _, err := w.ApplyAllowances(ctx); err != nil {
 		errs = append(errs, err)
 	}
 	for {

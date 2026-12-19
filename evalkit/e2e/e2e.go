@@ -132,6 +132,22 @@ type Options struct {
 	OnConversation func(conversationID string) error
 	// Judge asks a model about the specs with a judge criterion; nil: none, and such a criterion is NOT_JUDGED. Its answer is advisory.
 	Judge *Judge
+	// IgnoredListen is how long the agent is listened to after a line it is meant not to take (the other person's, or one not addressed
+	// to it): a fixed bound of its own, cut short by the quiet time once the agent answers; silence is the expected outcome and no
+	// error. Zero: DefaultIgnoredListen.
+	IgnoredListen time.Duration
+	// Pause waits out a pause of the spec; nil waits on the clock. It is a seam for tests, which give the time to a fake call instead.
+	Pause func(ctx context.Context, d time.Duration) error
+}
+
+// DefaultIgnoredListen is the bound of Options.IgnoredListen.
+const DefaultIgnoredListen = 20 * time.Second
+
+func (o Options) ignoredListen() time.Duration {
+	if o.IgnoredListen > 0 {
+		return o.IgnoredListen
+	}
+	return DefaultIgnoredListen
 }
 
 // Seeder makes fixtures exist for one run. The function it returns takes them away again and is called once, whatever the run did; its
@@ -614,6 +630,9 @@ func preflight(t Target, s evals.Spec, o Options) string {
 	case t.InspectURL == "" && waitsForState(s):
 		return "the spec has a branch that waits for a state of the system, but the target has no InspectURL"
 	}
+	if o.Channel == nil && s.HasIgnoredLines() {
+		return "the scenario has a line of the other person or one not addressed to the agent, which only a call of two people can tell apart: run it with --channel voice"
+	}
 	if o.Channel == nil {
 		steps := []evals.Utterance{s.Start}
 		for _, b := range s.Branches {
@@ -802,6 +821,8 @@ func runOnce(parent context.Context, t Target, s evals.Spec, o Options) (res Run
 	// system took from the user's speech comes back as the user's own message.
 	agent := make(chan string, 64)
 	heard := make(chan string, 64)
+	// mine counts every message of the user the conversation sent back; heard may drop one, the count does not.
+	var mine atomic.Int64
 	go func() {
 		defer close(agent)
 		for {
@@ -813,6 +834,7 @@ func runOnce(parent context.Context, t Target, s evals.Spec, o Options) (res Run
 				agent <- m.Text
 				continue
 			}
+			mine.Add(1)
 			select {
 			case heard <- m.Text:
 			default:
@@ -869,7 +891,7 @@ func runOnce(parent context.Context, t Target, s evals.Spec, o Options) (res Run
 	}
 	var taps []evals.Finding // what the user could not do: findings about the system under test
 	firedBranches := map[string]bool{}
-	doer := &stepper{ctx: ctx, conv: conv, side: side, choiceWait: choiceWait, cannotRender: !rendersWidgets, looked: func() { onScreen.look(conv.Projection()) }}
+	doer := &stepper{ctx: ctx, conv: conv, side: side, choiceWait: choiceWait, cannotRender: !rendersWidgets, looked: func() { onScreen.look(conv.Projection()) }, pause: o.Pause}
 	// The scripted user is kept for what only it can say: which state of the system it waits for.
 	scripted := evals.NewScriptedUser(s)
 	scripted.Speaks(persona)
@@ -950,7 +972,10 @@ turns:
 			firedBranches[branch] = true
 		}
 		taps = append(taps, out.findings...)
-		if voice != nil && out.heardFor != "" {
+		// A line the agent is meant not to take is not compared with what was heard: it is out of the word error rate, the entities
+		// and the attribution, and what came back of it is drained below so that it is not matched with the next line.
+		ignored := utt.Ignored()
+		if voice != nil && out.heardFor != "" && !ignored {
 			voice.pending = append(voice.pending, pendingUtterance{said: out.heardFor, entities: out.entities, metrics: out.said.Metrics, over: utt.Over != nil})
 		}
 		if voice != nil && out.atMS != nil {
@@ -967,6 +992,9 @@ turns:
 		if utt.Intent == evals.IntentSilent || act == evals.ActTap || act == evals.ActPause || act == evals.ActHangup || act == evals.ActRejoin || act == evals.ActNoise {
 			wait = quiet
 		}
+		if ignored {
+			wait = o.ignoredListen() // a bound of its own: an answer is not expected
+		}
 		sentAt, replied := time.Now(), false
 		waitCtx, stopWait := ctx, context.CancelFunc(func() {})
 		if rules != nil { // neither the first wait nor the quiet after it outlasts the time of the run
@@ -976,7 +1004,7 @@ turns:
 		heardAt := sentAt
 		take := func(text string) {
 			heardAt = time.Now()
-			if !replied && (act == evals.ActSay || act == evals.ActType) {
+			if !replied && !ignored && (act == evals.ActSay || act == evals.ActType) {
 				replied = true
 				res.ReplyMS = append(res.ReplyMS, time.Since(sentAt).Milliseconds())
 			}
@@ -1017,6 +1045,9 @@ turns:
 				})
 			}
 			voice.pending = nil
+			if ignored {
+				drainHeard(heard)
+			}
 		}
 		noteRaised()
 		if rules != nil {
@@ -1078,6 +1109,8 @@ turns:
 		res.Voice = voice
 	}
 	facts := factsOf(conv.Projection(), &onScreen)
+	userMessages := int(mine.Load())
+	facts.UserMessages = &userMessages
 	if voice != nil {
 		for _, u := range voice.Utterances {
 			fact := evals.SpokenFact{Said: u.Said, Heard: u.Heard, Entities: u.Entities, Over: u.over, Typed: u.Typed}
@@ -1439,6 +1472,17 @@ func collect(ctx context.Context, in <-chan string, first, quiet time.Duration, 
 		case <-time.After(wait):
 			return
 		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// drainHeard takes what is waiting of the system's versions of what was said, without waiting.
+func drainHeard(heard <-chan string) {
+	for {
+		select {
+		case <-heard:
+		default:
 			return
 		}
 	}

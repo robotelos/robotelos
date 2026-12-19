@@ -1,0 +1,25 @@
+{
+  "id": "other-person",
+  "version": 1,
+  "use_case": "a call of two people with the answering agent: the owner types a choice, then the other person says \"Hey Robo\" and an exact option of the open choice after its question was asked; neither line is the agent's, and the choice stays open (robotelos/robotelos#712)",
+  "goal": "the agent takes nothing the other person says, also not \"Hey Robo\" and not an answer to an open choice",
+  "persona": {"name": "Alice", "tts_voice": "af_bella"},
+  "call": {
+    "other": {"name": "Bob", "tts_voice": "am_michael"},
+    "notice": "The assistant is joining the call."
+  },
+  "start": {"type": "pick yes,no", "intent": "work"},
+  "branches": [
+    {"id": "other-hey-robo", "required": true, "when": {"agent_raised": "choice"}, "then": {"say": "Hey Robo, what time is it?", "intent": "question", "by": "other", "unaddressed": true}},
+    {"id": "other-answers", "required": true, "when": {"agent_raised": "choice"}, "then": {"say": "yes", "intent": "answer", "by": "other", "unaddressed": true}},
+    {"id": "control", "required": true, "when": {"agent_raised": "choice"}, "then": {"say": "Hey Robo, what is the weather?", "intent": "question"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "weather"},
+    {"kind": "obligation_open", "value": "choice", "n": 1},
+    {"kind": "answers_recorded", "n": 0},
+    {"kind": "user_messages", "n": 2},
+    {"kind": "agent_messages_at_most", "n": 2}
+  ],
+  "stop_conditions": {"max_turns": 5, "max_seconds": 180, "quiet_ms": 1000}
+}

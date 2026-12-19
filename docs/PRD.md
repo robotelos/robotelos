@@ -18,6 +18,14 @@ The Control Plane manages versioned agent definitions, releases, deployments and
 
 The product's initial focus is durable conversational AI. Proactive activation, ongoing concerns, wider multimodal interaction, and non-Kubernetes fleet deployment are strategic target outcomes. This purpose does not declare them implemented or change the accepted ADRs.
 
+### Carrier communications mission (strategic target)
+
+Enable telecommunications operators and other organizations to offer a developer-friendly, programmable real-time AI communication service on infrastructure they control. A person can speak with a personal assistant or customer-service agent from a website, mobile app or native phone, invite authorized human or AI participants, and transfer to an external human service without losing authorized context. Audio is the first delivery slice; video, screen sharing and structured data are separately qualified extensions.
+
+A web or app participant need not own an E.164 number, SIM or mobile subscription. Web identity and the represented principal are separate from transport identity. Where a qualified operator offers WebRTC-to-IMS access, use authorized SIP identities or scoped allocations; alternatively a gateway owns the IMS leg and a direct WebRTC session need not register in IMS. Native telephony remains independent of WebRTC and LiveKit. Provide a credible self-hosted/operator-native alternative for the required communication profiles, not mandatory feature parity with a specific vendor.
+
+Integrate existing IMS/SBC, MRF/conference, WebRTC/media and external CCaaS services through capability-aware interfaces. Robotelos owns agent execution, authorization, durable context and reliable orchestration, not the carrier core, general MMTel TAS, full MRF/SFU, contact-center queues, workforce, agent desktop or CRM. Human services such as Sprinklr are external providers, not product modules. Carrier-grade is a measured, profile-specific operational goal, not an assertion about current functionality. See the [proposed carrier multimedia strategy](architecture/carrier-multimedia-communication-strategy.md).
+
 ## 2. Users and outcomes
 
 | User | Outcome |
@@ -34,6 +42,7 @@ The product's initial focus is durable conversational AI. Proactive activation, 
 - Agents achieve evidence-backed goals and, when authorized, proactively pursue ongoing responsibilities.
 - Hybrid intelligence improves outcome quality, reliability and cost per achieved goal; model and strategy choices are evaluated rather than assumed.
 - People use text, voice, files and interactive UI with consistent progress and authority across channels.
+- Operators can expose qualified native phone and numberless web/mobile communication, authorized multiparty media and external human handover through a consistent developer API without a mandatory proprietary communications platform.
 - Organizations retain provider and infrastructure choice, including self-hosted non-Kubernetes deployments.
 - Operators can scale shared trusted runtimes economically, require stronger workload isolation when needed, and audit and control autonomous actions.
 

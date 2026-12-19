@@ -299,6 +299,7 @@ FUZZ_TARGETS = \
 	.:runtime/controlplane/internal/secretstore:FuzzPutGet \
 	.:runtime/controlplane/core/page:FuzzBeginNeverPanicsAndRefusesWithAnInvalidArgument \
 	.:ims/isc:FuzzHandlePacket \
+	.:voice/softphone:FuzzReadReginfo \
 	.:client/promptpatch:FuzzMerge \
 	.:client/skillpatch:FuzzMerge \
 	.:runtime/controlplane/internal/entityname:FuzzDuplicate \
@@ -513,7 +514,7 @@ bench-compare:
 .PHONY: voice-check voice-up voice-run voice-down
 voice-check:
 	go -C voice test -count=1 -race . ./agent/... ./caller ./gateway ./inference/...
-	go test -count=1 ./evalkit/evals ./evalkit/e2e ./evalkit/e2ecli ./evalkit/cmd/robotelos-e2e ./protocol/cmd/robotelos-mockserver
+	go test -count=1 ./evalkit/evals ./evalkit/e2e ./evalkit/e2ecli ./evalkit/cmd/robotelos-e2e ./protocol/cmd/robotelos-mockserver ./protocol/answeringagent
 	voice/scripts/chain-e2e.sh all
 voice-up:
 	voice/scripts/chain-e2e.sh up

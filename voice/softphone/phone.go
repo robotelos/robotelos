@@ -3,8 +3,23 @@
 
 // Package softphone is a SIP phone in pure Go. It places outgoing calls over UDP, one at a time, and talks PCMU at 8 kHz.
 //
-// The phone does not register. The address it binds and the Service-Route it uses come from a registration made elsewhere, for
-// example by SIPp in the IMS lab. A call goes like this:
+// A phone either registers itself or is handed a registration made elsewhere. With Config.Subscriber it registers with IMS AKA
+// over UDP (Register, Unregister; TS 24.229 5.1.1.2, RFC 3310), calls over the Service-Route of its registration and keeps the SIP
+// socket of the registration until Unregister or Close. A goroutine of the registration refreshes it before it ends (TS 24.229
+// 5.1.1.4.1) and, after a refresh that failed in a way that may pass, sends it again after a backoff (RFC 5626 4.5) as
+// Recovering; Listener.RegistrationChanged hears of each change. Calls go on during a refresh.
+//
+// Once registered, the phone subscribes to the reg event package of its default public identity (RFC 3680, TS 24.229 5.1.1.3)
+// and refreshes the subscription before it ends. What the NOTIFY requests say of its own contact counts: a shortened binding
+// brings the refresh forward (5.1.1.5A); a contact deactivated, or on probation after its retry-after, registers again as
+// Recovering; a registration that the network ended otherwise is Failed, and a rejected one also ends the call (5.1.1.7). In each
+// case Registration.Err is a *NetworkDeregistered, and a Failed one has released the SIP socket: Unregister and Close then succeed
+// without sending anything. A SUBSCRIBE that fails never fails the registration: the phone logs it once and then learns of the
+// registration only at its next refresh, as before. Unregister and Close end the subscription locally, without a SUBSCRIBE of
+// Expires 0. The phone sends no keep-alive. It sets up no IPsec security association (sec-agree), so a P-CSCF that requires one
+// refuses it. Without a
+// Subscriber the address it binds and the Service-Route it uses come from a registration made elsewhere, for example by SIPp in
+// the IMS lab. A call goes like this:
 //
 //	phone, err := softphone.New(softphone.Config{Bind: contact, Proxy: pcscf, Identity: "sip:alice@ims.example", Route: route})
 //	call, err := phone.Dial(ctx, "sip:room@ims.example") // returns once the far end has answered
@@ -31,11 +46,14 @@ package softphone
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
+	mrand "math/rand/v2"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -87,20 +105,27 @@ func (e *DialError) Error() string { return e.Err.Error() }
 
 func (e *DialError) Unwrap() error { return e.Err }
 
-// Listener gets what happens in a call. The phone calls it from its own goroutines: Ringing and Answered from the one of Dial, Audio
-// and Digit from the one that receives, Sent from the one that sends. Ended comes last, once per Dial that started, after every other
-// callback of that call has returned; a Dial that failed ends without Answered.
+// Listener gets what happens in a call and to the registration. The phone calls it from its own goroutines: Ringing and Answered
+// from the one of Dial, Audio and Digit from the one that receives, Sent from the one that sends. Ended comes last, once per Dial
+// that started, after every other callback of that call has returned; a Dial that failed ends without Answered.
 //
-// Each method must return quickly, since it holds up the audio of the call. It may call End and Write of a Call that Dial has
+// Each call method must return quickly, since it holds up the audio of the call. It may call End and Write of a Call that Dial has
 // returned. It must not call Hangup, Play or SendDTMF, which wait for the call. The Call exists only once Dial has returned it: a
 // call that still rings is cancelled with the ctx of Dial, not with End.
+//
+// RegistrationChanged comes from a goroutine of the registration's own, one call at a time, which a phone with a Subscriber
+// starts with its first Register. It gets the latest registration only: when the registration changes again while the method
+// still runs, the states between may be skipped, and the latest is always told. After Unregister or Close it gets the final state
+// (Unregistered, or Failed when the de-REGISTER failed), and then the goroutine ends. It may call Register, Unregister, Close
+// and Dial; a slow method delays only the next RegistrationChanged.
 type Listener interface {
-	Ringing()                         // the far end rings (180)
-	Answered()                        // the far end answered; Dial is about to return the call
-	Audio(at time.Time, pcm []int16)  // one frame of 20 ms from the far end
-	Sent(at time.Time, pcm []int16)   // one frame of 20 ms that went out, silence included, key presses not
-	Digit(at time.Time, digit string) // the far end pressed a key (0-9, *, #, A-D); once per press, never given to Audio
-	Ended(err error)                  // the call is over and torn down; err is what Call.Err reports
+	Ringing()                           // the far end rings (180)
+	Answered()                          // the far end answered; Dial is about to return the call
+	Audio(at time.Time, pcm []int16)    // one frame of 20 ms from the far end
+	Sent(at time.Time, pcm []int16)     // one frame of 20 ms that went out, silence included, key presses not
+	Digit(at time.Time, digit string)   // the far end pressed a key (0-9, *, #, A-D); once per press, never given to Audio
+	Ended(err error)                    // the call is over and torn down; err is what Call.Err reports
+	RegistrationChanged(r Registration) // the registration of a phone with a Subscriber changed; r is a copy
 }
 
 // NopListener does nothing. Embed it to implement only some of Listener.
@@ -113,30 +138,67 @@ func (NopListener) Sent(time.Time, []int16)  {}
 func (NopListener) Digit(time.Time, string)  {}
 func (NopListener) Ended(error)              {}
 
+func (NopListener) RegistrationChanged(Registration) {}
+
 // Config is what a phone needs to call.
 type Config struct {
 	// Bind is the local SIP address, the contact that was registered. IPv4 only. The audio binds a free port on the same IP.
 	Bind netip.AddrPort
 	// Proxy is the outbound proxy, the P-CSCF in IMS. Every SIP request goes there, and SIP is taken only from its IP.
 	Proxy netip.AddrPort
-	// Identity is the SIP URI of the caller, sent in From and P-Preferred-Identity.
+	// Identity is the SIP URI of the caller, sent in From and P-Preferred-Identity. With a Subscriber it is the IMPU: empty
+	// means the IMPU, and any other value is refused.
 	Identity string
-	// Route is the Service-Route of the registration, its entries in order and each as received, for example
-	// "<sip:orig@pcscf.ims.example;lr>". The INVITE carries it as its Route. It is handed in, never discovered.
+	// Route is the Service-Route of a registration made elsewhere, its entries in order and each as received, for example
+	// "<sip:orig@pcscf.ims.example;lr>". The INVITE carries it as its Route. It is handed in, never discovered. With a
+	// Subscriber it must be empty: the route is the Service-Route of the phone's own registration.
 	Route []string
 	// MediaTimeout ends a call when no RTP packet of the far end was accepted for so long, counted from the answer. Repeated and
 	// late packets do not count. Zero: never.
 	MediaTimeout time.Duration
-	Log          *slog.Logger // nil: nothing is logged
-	Listener     Listener     // nil: NopListener
+	// Subscriber makes the phone register itself (Register, Unregister): Dial then needs a live registration. Nil: the
+	// registration is made elsewhere and handed in with Bind, Identity and Route.
+	Subscriber *Subscriber
+	Log        *slog.Logger // nil: nothing is logged
+	Listener   Listener     // nil: NopListener
 }
 
-// Phone places calls with one Config, one call at a time and any number in a row. It holds no socket between calls.
+// Phone places calls with one Config, one call at a time and any number in a row. Without a Subscriber it holds no socket
+// between calls; with one, the registration holds the SIP socket from the first Register until Unregister succeeds or Close.
 type Phone struct {
 	cfg  Config
 	busy atomic.Bool // true from the start of a Dial until its call has ended
+	mu   sync.Mutex  // guards link and the count of its holders
+	link *link       // the SIP socket while somebody holds it; a call and a registration hold it
 
-	inviteLimit, byeLimit time.Duration // how long a call rings and a BYE is repeated; tests shorten them
+	// Fixed by New: the home domain, and the Call-ID, From tag and Contact user of every REGISTER and INVITE contact.
+	domain, regCallID, fromTag, contactUser string
+
+	regMu        sync.Mutex // guards what follows; Dial and Unregister decide under it
+	reg          Registration
+	registering  bool               // a Register, Unregister or Close is under way
+	regLink      *link              // the link that the registration holds
+	minExpires   int                // the Min-Expires of a 423 to this registration; 0 until one came, and again at Register
+	cseq         uint32             // the CSeq of the last REGISTER
+	realm        string             // the realm of the last challenge
+	granted      time.Duration      // the time of the last grant
+	grantWall    time.Time          // the wall clock at the last grant
+	grantMono    time.Duration      // the monotonic clock at the last grant
+	refreshBy    time.Duration      // the monotonic clock by which a shortened binding is refreshed; 0: not shortened since the grant
+	upkeepCancel context.CancelFunc // ends the upkeep of the registration; nil when none was started
+	upkeepDone   chan struct{}      // closed when that upkeep has ended
+
+	note notifier // tells the Listener of each registration
+
+	inviteLimit, byeLimit time.Duration                                    // how long a call rings and a BYE is repeated; tests shorten them
+	closeLimit            time.Duration                                    // how long Close waits for the de-REGISTER
+	now                   func() time.Time                                 // the wall clock, without a monotonic reading; tests replace it
+	mono                  func() time.Duration                             // the monotonic clock: the time since New; tests replace it
+	wait                  func(ctx context.Context, d time.Duration) error // the waits of the upkeep; tests replace it
+	random                func() float64                                   // in [0, 1), for the backoff; tests replace it
+	subWait               func(ctx context.Context, d time.Duration) error // the waits of the reg event subscription; tests replace it
+	// sendRegister starts the client transaction of a REGISTER, which writes it for the first time; tests replace it.
+	sendRegister func(ctx context.Context, l *link, req *sip.Request) (*sip.ClientTx, error)
 }
 
 // New checks cfg and returns a phone that has not dialed.
@@ -149,6 +211,34 @@ func New(cfg Config) (*Phone, error) {
 		return nil, fmt.Errorf("softphone: Proxy %v is not an address with a port", cfg.Proxy)
 	case cfg.MediaTimeout < 0:
 		return nil, fmt.Errorf("softphone: MediaTimeout %v is negative", cfg.MediaTimeout)
+	}
+	start := time.Now()
+	p := &Phone{
+		inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second, closeLimit: 5 * time.Second, contactUser: "lab",
+		now:  func() time.Time { return time.Now().Round(0) }, // Round(0) drops the monotonic reading: Sub then counts the wall clock
+		mono: func() time.Duration { return time.Since(start) },
+		wait: sleep, subWait: sleep, random: mrand.Float64, //nolint:gosec // the spread of a backoff, not a secret
+		sendRegister: func(ctx context.Context, l *link, req *sip.Request) (*sip.ClientTx, error) {
+			return l.transactions.Request(ctx, req)
+		},
+	}
+	p.note.wake = make(chan struct{}, 1)
+	if cfg.Subscriber != nil {
+		sub := *cfg.Subscriber
+		domain, err := checkSubscriber(sub)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case len(cfg.Route) > 0:
+			return nil, errors.New("softphone: a phone with a Subscriber takes the Service-Route of its registration, not a Route")
+		case cfg.Identity == "":
+			cfg.Identity = sub.IMPU
+		case cfg.Identity != sub.IMPU:
+			return nil, fmt.Errorf("softphone: Identity %q is not the IMPU of the Subscriber", cfg.Identity)
+		}
+		cfg.Subscriber = &sub
+		p.domain, p.regCallID, p.fromTag, p.contactUser = domain, rand.Text()+"@robotelos-softphone", rand.Text(), rand.Text()
 	}
 	if err := checkURI("Identity", cfg.Identity); err != nil {
 		return nil, err
@@ -165,7 +255,30 @@ func New(cfg Config) (*Phone, error) {
 	if cfg.Listener == nil {
 		cfg.Listener = NopListener{}
 	}
-	return &Phone{cfg: cfg, inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second}, nil
+	p.cfg = cfg
+	return p, nil
+}
+
+// checkSubscriber checks what goes into REGISTER and returns the home domain, the host of the IMPU.
+func checkSubscriber(sub Subscriber) (string, error) {
+	if sub.IMPI == "" || strings.ContainsFunc(sub.IMPI, func(r rune) bool { return isControl(r) || r == '"' || r == '\\' }) {
+		return "", fmt.Errorf("softphone: IMPI %q is empty or holds a character that a quoted digest username may not hold", sub.IMPI)
+	}
+	if err := checkURI("IMPU", sub.IMPU); err != nil {
+		return "", err
+	}
+	var uri sip.Uri
+	scheme, _, _ := strings.Cut(strings.ToLower(sub.IMPU), ":")
+	if err := sip.ParseUri(sub.IMPU, &uri); err != nil || (scheme != "sip" && scheme != "sips") || uri.Host == "" {
+		return "", fmt.Errorf("softphone: IMPU %q is not a sip: or sips: URI with a host", sub.IMPU)
+	}
+	switch {
+	case sub.AKA == nil:
+		return "", errors.New("softphone: the Subscriber has no AKA")
+	case sub.ExpiresSeconds < 0:
+		return "", fmt.Errorf("softphone: ExpiresSeconds %d is negative", sub.ExpiresSeconds)
+	}
+	return uri.Host, nil
 }
 
 // Dial calls target, a SIP URI such as "sip:room@ims.example", and returns the call once the far end has answered and audio flows.
@@ -173,8 +286,9 @@ func New(cfg Config) (*Phone, error) {
 // When it fails, Dial has cleaned up before it returns: a call that the far end answered while ctx ended is acknowledged and hung
 // up, within a limit of its own. It then returns a nil Call and a *DialError with the Call-ID, which wraps why: *RefusedError when
 // the far end refused, the error of ctx, ErrRemoteHangup when the far end hung up before it answered (the call is cancelled), or
-// what else went wrong. ErrBusy and an invalid target fail at once, start nothing and are not wrapped; every other Dial ends with
-// Listener.Ended.
+// what else went wrong. ErrBusy and an invalid target fail at once, start nothing and are not wrapped, and so do, for a phone with a
+// Subscriber, ErrNotRegistered (no registration, or one past its Expires) and ErrRegistering (an Unregister runs); every other
+// Dial ends with Listener.Ended.
 func (p *Phone) Dial(ctx context.Context, target string) (*Call, error) {
 	if err := checkURI("target", target); err != nil {
 		return nil, err
@@ -183,10 +297,12 @@ func (p *Phone) Dial(ctx context.Context, target string) (*Call, error) {
 	if err := sip.ParseUri(target, &uri); err != nil {
 		return nil, fmt.Errorf("softphone: target %q is not a SIP URI: %w", target, err)
 	}
-	if !p.busy.CompareAndSwap(false, true) {
-		return nil, ErrBusy
+	route, err := p.claim()
+	if err != nil {
+		return nil, err
 	}
 	c := newCall(p, target)
+	c.cfg.Route = route
 	if err := c.dial(ctx); err != nil {
 		c.finish(err)
 		c.teardown()

@@ -49,6 +49,7 @@ A complete run takes about two minutes and does this:
 2. It registers the phones of the subscribers through the P-CSCF. SIPp answers the AKA challenge, and PyHSS must know the S-CSCF of every phone.
 3. It places 20 calls. Some are refused as busy, some are answered, and one is cancelled. In other calls our server is stopped, is paused or answers 500, or a second service gets the call after ours. Two calls are only recorded, and their lines start with `OPEN`. The [scenario README](../../scripts/testdata/ims-lab/README.md) lists the cases.
 4. It registers one more phone directly at the I-CSCF. This phone names the visited network itself, which the P-CSCF does for the others. Its profile is checked over Cx too.
+5. It registers one more phone through the P-CSCF that speaks only UDP. The phone subscribes to its own registration event and must receive the first NOTIFY over UDP, although it is larger than the limit of the P-CSCF (`TestRegistrationEventOverUDP`, see [below](#what-the-lab-changes-in-the-core)).
 
 A complete run stops at its first failure. To run one case alone, give its name:
 
@@ -187,6 +188,23 @@ What this lab core does after the change:
 - **No answer from the server:** it waits 5 seconds and then calls the phone. The time is the default of `isc_fr_timeout` in the module `ims_isc` (5000 ms). The configuration does not set it. Its `fr_timer` of 10 seconds does not count here.
 - **The phone answers 5xx through the server:** the core takes this for a failure of the server and calls the phone a second time, in both directions. When both people are subscribers, each side could do that; this is not tested. See the [open case](../../scripts/testdata/ims-lab/README.md#calls-that-ring).
 - **The phone rings for a long time:** after 30 seconds of ringing the call was connected as usual. After 120 seconds (`fr_inv_timer`) the core takes the silence for a failure of the server and tries to call the phone again. In the one call to a subscriber that was measured, the cancel of the first call came at the same moment and stopped that: the caller received 408 and the phone a CANCEL. So after 120 seconds a second call is possible. The module has a limit of its own, `isc_fr_inv_timeout` with 20 seconds, but it has no effect: the module puts the old value back directly after sending, and the first provisional answer starts the timer with that one. This was measured by hand on 2026-12-17, with one call for each time and direction, and is not part of the tests.
+
+### Large requests to a UDP-only phone (P-CSCF)
+
+The pinned `kamailio_pcscf.cfg` sets `udp_mtu = 1300` and `udp_mtu_try_proto = TCP`. With that the P-CSCF sends every request over 1300 bytes to a phone over TCP (RFC 3261, 18.1.1). The first NOTIFY of the registration event is about 1.4 KB. A phone that speaks only UDP refuses the TCP connection, the P-CSCF answers the S-CSCF with 477, and the phone never learns its registration state (robotelos/robotelos#759).
+
+The patch changes `kamailio_pcscf.cfg` in two places:
+
+| Place | Change |
+| --- | --- |
+| Global setting | `udp_mtu_try_proto = UDP`. Without a TCP flag Kamailio checks no size, so requests in a dialog, such as the NOTIFY, stay on UDP. `udp_mtu = 1300` stays. |
+| After `route(WITHINDLG)` | `udp_mtu_try_proto(TCP);`. That route ends every request with a To tag, so only initial requests reach this line. A large INVITE still goes over TCP, which the callees of the calls need: they listen on TCP only. |
+
+A per-message `udp_mtu_try_proto(UDP)` would not help: Kamailio adds the flags of a message to the global one and cannot take TCP away. The I-CSCF and the S-CSCF are unchanged.
+
+`TestRegistrationEventOverUDP` checks this. A new subscriber registers through the P-CSCF and subscribes to `reg` with SIPp over UDP. The test passes only when no process listens on TCP at the address of the phone (a weak look: SIPp may already have ended, so the evidence is the NOTIFY over UDP and the negative control), the SUBSCRIBE received 200, and the first NOTIFY came over UDP, is larger than 1300 bytes, has the event `reg` and the body `application/reginfo+xml`, and names the identity of the phone as active with an active contact. Negative control: on the core without this change the same test must fail with "the phone received no NOTIFY". This control is run by hand and is not part of a run. The scenario expects the 200 of the SUBSCRIBE before the NOTIFY, as every live run saw it (about 1 ms apart); a NOTIFY first would end the scenario, and that order was never run.
+
+Known gap: an initial request over 1300 bytes, for example a large INVITE to a UDP-only phone, is still switched to TCP and fails there. Criterion 2 of robotelos/robotelos#759 stays open.
 
 ## Two labs beside each other
 

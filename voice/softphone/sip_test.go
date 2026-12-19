@@ -36,10 +36,12 @@ type sipPeer struct {
 	t          *testing.T
 	sip, media *net.UDPConn
 
-	mu       sync.Mutex
-	behavior behavior
-	from     netip.AddrPort
-	requests []message
+	mu        sync.Mutex
+	behavior  behavior
+	from      netip.AddrPort
+	requests  []message
+	registrar *registrar   // answers REGISTER when set; nil: REGISTER gets no answer
+	notifier  *regNotifier // answers SUBSCRIBE and hears the answers to NOTIFY when set; nil: SUBSCRIBE gets no answer
 }
 
 // behavior is how the far end answers.
@@ -108,7 +110,7 @@ func (p *sipPeer) serve() {
 		}
 		p.mu.Lock()
 		p.from = from
-		now := p.behavior
+		now, reg, notifier := p.behavior, p.registrar, p.notifier
 		p.requests = append(p.requests, m)
 		byes := 0
 		for _, r := range p.requests {
@@ -133,6 +135,18 @@ func (p *sipPeer) serve() {
 		case "BYE":
 			if byes > now.byeLost {
 				p.answer(m, "200 OK")
+			}
+		case "REGISTER":
+			if reg != nil {
+				reg.handle(p, m)
+			}
+		case "SUBSCRIBE":
+			if notifier != nil {
+				notifier.handle(p, m)
+			}
+		case "":
+			if notifier != nil {
+				notifier.answered(m)
 			}
 		}
 	}
@@ -270,6 +284,8 @@ func (r *recorder) Ended(err error) {
 	defer r.mu.Unlock()
 	r.ended = append(r.ended, err)
 }
+
+func (r *recorder) RegistrationChanged(Registration) {}
 
 func (r *recorder) pressed() []string {
 	r.mu.Lock()

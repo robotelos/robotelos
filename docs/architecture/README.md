@@ -8,9 +8,12 @@ The entry point for work on the agent platform is [robotelos-agent/README.md](ro
 
 ## 1. Current work
 
+Strategic carrier communications extension (proposed, not a prerequisite for the current IMS epic): [carrier multimedia communication strategy](carrier-multimedia-communication-strategy.md). Existing native IMS and principal-aware concierge decisions remain in force.
+
 | Line of work | Start at |
 |---|---|
 | Agent platform: the strategies `goal_task` and `react`, capabilities, planning, measurement | [robotelos-agent/README.md](robotelos-agent/README.md) |
+| Principal-aware shared concierge definitions | [principal-aware-concierge-plan.md](principal-aware-concierge-plan.md) |
 | Web UI status and open tasks | [web-ui-status.md](web-ui-status.md) |
 | Conversation protocol backlog | [protocol-slices.md](protocol-slices.md) |
 | Releases, snapshots, published images and charts, local installation | [release-and-publishing-plan.md](release-and-publishing-plan.md) |

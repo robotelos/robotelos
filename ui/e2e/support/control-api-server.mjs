@@ -100,7 +100,10 @@ function allowanceWrite(name, path, body) {
   if (path.endsWith("/usage-allowance")) {
     const based = Number(body.basedOnVersion ?? 0);
     if ((cur?.version ? Number(cur.version) : 0) !== based) return { status: 409, body: { code: 10, message: `the allowance is at version ${cur?.version ?? 0}, not ${based}; read it again` } };
-    const next = { accountId: ACCOUNT, credits: String(body.credits ?? "0"), version: String(based + 1), suspended: false };
+    // The save stands whether or not the meter answers. The stand-in meter answers for up to a million credits; above that it does
+    // not, and the allowance waits for the meter, as the service says when its meter is down.
+    const meterState = Number(body.credits ?? 0) > 1_000_000 ? "USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER" : "USAGE_ALLOWANCE_METER_STATE_APPLIED";
+    const next = { accountId: ACCOUNT, credits: String(body.credits ?? "0"), version: String(based + 1), suspended: false, meterState };
     allowances.set(name, next);
     return { status: 200, body: next };
   }

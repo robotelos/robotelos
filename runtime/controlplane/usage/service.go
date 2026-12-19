@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -26,14 +25,37 @@ type Service struct {
 	meter   Meter
 	isAdmin func(userID string) bool
 	now     func() time.Time
+
+	// An allowance is saved, applied to the meter and recorded in three steps (SetAllowance).
+	allowances   *AllowanceStore
+	applier      *AllowanceApplier
+	meterTimeout time.Duration
 }
 
+// ServiceOption configures a Service.
+type ServiceOption func(*Service)
+
+// WithMeterTimeout is the bound of one call to the meter (the HTTP client's timeout; default DefaultMeterTimeout). The deadline of
+// an apply and the claim of an allowance are derived from it, so it must be the client's real bound.
+func WithMeterTimeout(d time.Duration) ServiceOption { return func(s *Service) { s.meterTimeout = d } }
+
 // NewService returns a service. isAdmin says who is a platform administrator.
-func NewService(app, control *pgxpool.Pool, meter Meter, isAdmin func(string) bool) (*Service, error) {
+func NewService(app, control *pgxpool.Pool, meter Meter, isAdmin func(string) bool, opts ...ServiceOption) (*Service, error) {
 	if app == nil || control == nil || meter == nil || isAdmin == nil {
 		return nil, errors.New("usage service: app and control pools, a meter and an administrator check are required")
 	}
-	return &Service{app: app, control: control, meter: meter, isAdmin: isAdmin, now: time.Now}, nil
+	s := &Service{app: app, control: control, meter: meter, isAdmin: isAdmin, now: time.Now, meterTimeout: DefaultMeterTimeout}
+	for _, o := range opts {
+		o(s)
+	}
+	var err error
+	if s.applier, err = NewAllowanceApplier(meter, s.meterTimeout); err != nil {
+		return nil, fmt.Errorf("usage service: %w", err)
+	}
+	if s.allowances, err = NewAllowanceStore(control); err != nil {
+		return nil, fmt.Errorf("usage service: %w", err)
+	}
+	return s, nil
 }
 
 // Report is what the Usage page shows.
@@ -160,6 +182,8 @@ type Allowance struct {
 	Suspended       bool
 	SuspendedReason string
 	UpdatedAt       time.Time
+	// MeterState says whether the meter holds these credits; empty when no allowance is set (a suspension alone).
+	MeterState AllowanceState
 }
 
 func (s *Service) requireAdmin(userID string) error {
@@ -178,8 +202,10 @@ func (s *Service) GetAllowance(ctx context.Context, adminUserID, accountID strin
 		return Allowance{}, core.Errorf(core.ErrInvalid, "the account id is not valid")
 	}
 	a := Allowance{AccountID: accountID}
-	err := s.control.QueryRow(ctx, `SELECT credits, version, updated_at FROM usage_allowances WHERE account_id = $1`, accountID).
-		Scan(&a.Credits, &a.Version, &a.UpdatedAt)
+	var state string
+	err := s.control.QueryRow(ctx, `SELECT credits, version, updated_at, `+allowanceStateSQL+` FROM usage_allowances WHERE account_id = $1`, accountID).
+		Scan(&a.Credits, &a.Version, &a.UpdatedAt, &state)
+	a.MeterState = AllowanceState(state)
 	hasAllowance := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Allowance{}, fmt.Errorf("read the allowance: %w", err)
@@ -212,10 +238,18 @@ func (s *Service) suspension(ctx context.Context, accountID string) (bool, strin
 // decrease voids the account's grants and issues one grant of the new amount: the meter keeps what was already used, so the balance
 // becomes the new amount less the usage of the period. A zero allowance is an allowance of zero, not the absence of one.
 //
-// The row and the meter are not one transaction. The row is changed first inside a transaction that stays open while the meter
-// is asked; when the meter refuses, the row is rolled back. Every grant carries a key made of the account, the new version and the amount; the amount to issue is taken against the grants the meter holds. When
-// the outcome of a call to the meter is unknown (a timeout, or a commit that failed after the meter accepted) the row is rolled
-// back and the administrator repeats the call: it computes the same key, finds the grant that exists and issues no second one.
+// The row and the meter are not one transaction, and no transaction or lock is held while the meter is called
+// (robotelos/robotelos#764):
+//
+//  1. save: a short transaction checks the version, writes the row under a new apply sequence and claims it for this request,
+//     unless another caller holds an unended claim;
+//  2. apply: with no transaction open, the meter's grants are brought to the new amount (AllowanceApplier), bounded by a deadline
+//     that ends before the claim;
+//  3. record: a short, fenced statement writes what the meter answered.
+//
+// The answer carries the state the database holds afterwards: applied, or waiting for the meter when it is down, did not answer
+// or another caller held the claim (the usage role applies it then). When a plan manages the account's grants the previous row is
+// restored (or removed when there was none) and the call fails with FailedPrecondition, as before.
 func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID string, credits, expectedVersion int64) (Allowance, error) {
 	if err := s.requireAdmin(adminUserID); err != nil {
 		return Allowance{}, err
@@ -226,31 +260,85 @@ func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID strin
 	if credits < 0 {
 		return Allowance{}, core.Errorf(core.ErrInvalid, "the allowance cannot be negative")
 	}
-	var out Allowance
+	// The suspension only decorates the answer. It is read before the save, so nothing can fail between the commit of the save
+	// and the apply: every path after the commit records or restores, and so ends the claim.
+	suspended, reason, err := s.suspension(ctx, accountID)
+	if err != nil {
+		return Allowance{}, err
+	}
+	// The apply's deadline starts before the transaction whose now() starts the claim, so the apply ends before the claim.
+	applyCtx, cancel := context.WithTimeout(ctx, s.applier.Deadline())
+	defer cancel()
+	out, prev, c, claimed, err := s.saveAllowance(ctx, adminUserID, accountID, credits, expectedVersion)
+	if err != nil {
+		return Allowance{}, err
+	}
+	out.Suspended, out.SuspendedReason = suspended, reason
+	if !claimed {
+		// Another caller is changing the account's grants. Its record cannot confirm this value (the fence names the apply
+		// sequence), so the row waits and the usage role applies it.
+		out.MeterState = AllowanceWaiting
+		return out, nil
+	}
+	applyErr := s.applier.Apply(applyCtx, c, s.now().UTC())
+	// What the meter did is recorded even when the request was cancelled meanwhile.
+	recordCtx, cancelRecord := context.WithTimeout(context.WithoutCancel(ctx), AllowanceRecordTimeout)
+	defer cancelRecord()
+	switch {
+	case applyErr == nil:
+		out.MeterState, err = s.allowances.RecordApplied(recordCtx, c)
+	case errors.Is(applyErr, ErrManagedByPlan):
+		refused := core.Errorf(core.ErrFailedPrecondition, "the account's allowance comes from its plan; change the plan instead")
+		if rerr := s.allowances.restorePrevious(recordCtx, c, prev); rerr != nil {
+			return Allowance{}, errors.Join(refused, rerr)
+		}
+		return Allowance{}, refused
+	default:
+		// The meter is down, did not answer in time, or refused for another reason: the save stands and waits.
+		out.MeterState, err = s.allowances.RecordFailed(recordCtx, c, applyErr.Error())
+	}
+	if err != nil {
+		return Allowance{}, err
+	}
+	return out, nil
+}
+
+// saveAllowance is step 1 of SetAllowance: one short transaction that writes the row under a new apply sequence and claims it.
+// It returns the row as it was before (nil when there was none) for the restore after a refusal by the plan.
+func (s *Service) saveAllowance(ctx context.Context, adminUserID, accountID string, credits, expectedVersion int64) (Allowance, *previousAllowance, AllowanceClaim, bool, error) {
+	fail := func(err error) (Allowance, *previousAllowance, AllowanceClaim, bool, error) {
+		return Allowance{}, nil, AllowanceClaim{}, false, err
+	}
 	tx, err := s.control.Begin(ctx)
 	if err != nil {
-		return Allowance{}, fmt.Errorf("begin: %w", err)
+		return fail(fmt.Errorf("begin: %w", err))
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var state string
 	if err := tx.QueryRow(ctx, `SELECT state FROM usage_customers WHERE account_id = $1 FOR SHARE`, accountID).Scan(&state); errors.Is(err, pgx.ErrNoRows) || (err == nil && state != "ready") {
-		return Allowance{}, core.Errorf(core.ErrFailedPrecondition, "the account's customer is not yet set up in the meter; try again shortly")
+		return fail(core.Errorf(core.ErrFailedPrecondition, "the account's customer is not yet set up in the meter; try again shortly"))
 	} else if err != nil {
-		return Allowance{}, fmt.Errorf("read the customer: %w", err)
+		return fail(fmt.Errorf("read the customer: %w", err))
 	}
-	var current, version int64
-	err = tx.QueryRow(ctx, `SELECT credits, version FROM usage_allowances WHERE account_id = $1 FOR UPDATE`, accountID).Scan(&current, &version)
-	exists := err == nil
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return Allowance{}, fmt.Errorf("read the allowance: %w", err)
+	var prev *previousAllowance
+	var p previousAllowance
+	err = tx.QueryRow(ctx, `SELECT credits, version, updated_at, updated_by::text FROM usage_allowances WHERE account_id = $1 FOR UPDATE`, accountID).
+		Scan(&p.credits, &p.version, &p.updatedAt, &p.updatedBy)
+	switch {
+	case err == nil:
+		prev = &p
+	case !errors.Is(err, pgx.ErrNoRows):
+		return fail(fmt.Errorf("read the allowance: %w", err))
 	}
-	if expectedVersion != version {
-		return Allowance{}, core.Errorf(core.ErrConflict, "the allowance is at version %d, not %d; read it again", version, expectedVersion)
+	if expectedVersion != p.version {
+		return fail(core.Errorf(core.ErrConflict, "the allowance is at version %d, not %d; read it again", p.version, expectedVersion))
 	}
+	var out Allowance
 	now := s.now().UTC()
-	if exists {
-		err = tx.QueryRow(ctx, `UPDATE usage_allowances SET credits = $2, version = version + 1, updated_at = $3, updated_by = $4 WHERE account_id = $1
-			RETURNING credits, version, updated_at`, accountID, credits, now, adminUserID).
+	if prev != nil {
+		err = tx.QueryRow(ctx, `UPDATE usage_allowances SET credits = $2, version = version + 1, updated_at = $3, updated_by = $4,
+				apply_seq = apply_seq + 1, next_attempt_at = now(), attempts = 0, last_error = ''
+			WHERE account_id = $1 RETURNING credits, version, updated_at`, accountID, credits, now, adminUserID).
 			Scan(&out.Credits, &out.Version, &out.UpdatedAt)
 	} else {
 		err = tx.QueryRow(ctx, `INSERT INTO usage_allowances (account_id, credits, updated_by, updated_at, created_at) VALUES ($1, $2, $3, $4, $4)
@@ -259,26 +347,20 @@ func (s *Service) SetAllowance(ctx context.Context, adminUserID, accountID strin
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return Allowance{}, core.Errorf(core.ErrConflict, "the allowance was set at the same time; read it again")
+		return fail(core.Errorf(core.ErrConflict, "the allowance was set at the same time; read it again"))
 	}
 	if err != nil {
-		return Allowance{}, fmt.Errorf("write the allowance: %w", err)
+		return fail(fmt.Errorf("write the allowance: %w", err))
 	}
 	out.AccountID = accountID
-	if out.Suspended, out.SuspendedReason, err = s.suspension(ctx, accountID); err != nil {
-		return Allowance{}, err
-	}
-	// The key names the amount too: a retry with another amount after a lost answer must not find the grant of the first.
-	if err := s.applyToMeter(ctx, accountID, credits, fmt.Sprintf("%s:v%d:c%d", accountID, out.Version, credits), now); err != nil {
-		if errors.Is(err, ErrManagedByPlan) {
-			return Allowance{}, core.Errorf(core.ErrFailedPrecondition, "the account's allowance comes from its plan; change the plan instead")
-		}
-		return Allowance{}, err
+	c, claimed, err := s.allowances.claim(ctx, tx, accountID, s.applier.ClaimDuration())
+	if err != nil {
+		return fail(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return Allowance{}, fmt.Errorf("commit the allowance: %w", err)
+		return fail(fmt.Errorf("commit the allowance: %w", err))
 	}
-	return out, nil
+	return out, prev, c, claimed, nil
 }
 
 // Suspend marks the account suspended, with a reason, or lifts the suspension. It is a state of the platform and does not change the
@@ -346,74 +428,38 @@ func (s *Service) ClearAllowance(ctx context.Context, accountID string) error {
 
 // ReapplyAllowance issues the account's allowance in the meter again, for an entitlement that was recreated without its grants. It
 // finds the grant if it exists and issues none twice. An account without an allowance is left alone.
+//
+// It first marks the row as waiting under a new apply sequence, in one short statement: from then on the usage role applies it
+// if this call cannot. It then claims the row, applies it with no transaction open and records the result, as SetAllowance does.
+// When another caller holds the claim, or the meter is down or does not answer, it returns without an error: the row waits and
+// the usage role applies it. When a plan manages the account's grants the row is marked refused and the call fails.
 func (s *Service) ReapplyAllowance(ctx context.Context, accountID string) error {
 	if !core.IsUUID(accountID) {
 		return core.Errorf(core.ErrInvalid, "the account id is not valid")
 	}
-	var credits, version int64
-	err := s.control.QueryRow(ctx, `SELECT credits, version FROM usage_allowances WHERE account_id = $1`, accountID).Scan(&credits, &version)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+	// The apply's deadline starts before the statement whose now() starts the claim.
+	applyCtx, cancel := context.WithTimeout(ctx, s.applier.Deadline())
+	defer cancel()
+	exists, err := s.allowances.markPending(ctx, accountID)
+	if err != nil || !exists {
+		return err
 	}
-	if err != nil {
-		return fmt.Errorf("read the allowance: %w", err)
+	c, claimed, err := s.allowances.claim(ctx, s.control, accountID, s.applier.ClaimDuration())
+	if err != nil || !claimed {
+		return err
 	}
-	return s.applyToMeter(ctx, accountID, credits, fmt.Sprintf("%s:v%d:c%d", accountID, version, credits), s.now().UTC())
-}
-
-// applyToMeter makes the account's live grants in the meter add up to credits. key marks the grant it issues, so that a repeated
-// call whose first attempt had an unknown outcome finds that grant instead of issuing another. The difference is taken against
-// the grants the meter really holds, not against the row: a grant that a rolled-back call left behind is counted, and a retry with
-// another amount neither doubles it nor leaves it standing.
-func (s *Service) applyToMeter(ctx context.Context, accountID string, credits int64, key string, now time.Time) error {
-	customer := CustomerKey(accountID)
-	grants, err := s.meter.ListGrants(ctx, customer, FeatureCredits)
-	if errors.Is(err, ErrNotFound) {
-		// The entitlement is missing (a subscription ended): make it again, then there are no grants yet.
-		if herr := s.meter.EnsureEntitlement(ctx, customer, FeatureCredits); herr != nil {
-			return fmt.Errorf("make the entitlement in the meter: %w", herr)
+	applyErr := s.applier.Apply(applyCtx, c, s.now().UTC())
+	recordCtx, cancelRecord := context.WithTimeout(context.WithoutCancel(ctx), AllowanceRecordTimeout)
+	defer cancelRecord()
+	switch {
+	case applyErr == nil:
+		_, err = s.allowances.RecordApplied(recordCtx, c)
+	case errors.Is(applyErr, ErrManagedByPlan):
+		if _, err = s.allowances.RecordRefused(recordCtx, c, applyErr.Error()); err == nil {
+			err = core.Errorf(core.ErrFailedPrecondition, "the account's allowance comes from its plan; change the plan instead")
 		}
-		grants, err = s.meter.ListGrants(ctx, customer, FeatureCredits)
+	default:
+		_, err = s.allowances.RecordFailed(recordCtx, c, applyErr.Error())
 	}
-	if err != nil {
-		return fmt.Errorf("read the grants in the meter: %w", err)
-	}
-	// Only the grants this service issued count: they carry a key that starts with the account. A grant of the plan, or one an
-	// operator added, is not ours to add up, to void or to replace; the meter refuses us where a plan manages the entitlement.
-	var own []GrantInfo
-	var live float64
-	topUp := false
-	for _, g := range grants {
-		if g.Voided || !strings.HasPrefix(g.Key, accountID+":") {
-			continue
-		}
-		own = append(own, g)
-		live += g.Amount
-		if g.Key == key {
-			topUp = true // the grant of this call exists but does not make up the amount: a partly failed decrease left it
-		}
-	}
-	if live == float64(credits) {
-		return nil
-	}
-	amount := float64(credits) - live
-	if live > float64(credits) {
-		// A decrease: end every grant of ours, then issue the new total.
-		for _, g := range own {
-			if err := s.meter.VoidGrant(ctx, g.ID); err != nil {
-				return fmt.Errorf("void a grant in the meter: %w", err)
-			}
-		}
-		amount, topUp = float64(credits), false
-	}
-	if amount <= 0 {
-		return nil
-	}
-	if topUp {
-		key += ":top"
-	}
-	if _, err := s.meter.CreateGrant(ctx, customer, FeatureCredits, Grant{Amount: amount, EffectiveAt: now, Priority: 1, Monthly: true, Key: key}); err != nil {
-		return fmt.Errorf("grant the credits in the meter: %w", err)
-	}
-	return nil
+	return err
 }

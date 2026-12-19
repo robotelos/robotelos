@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+// Package answeringagent is the mock agent of the voice chain that answers its own choices. It is a test double, served by
+// robotelos-mockserver and used as the target of the runner's tests of the chain specs; it is not part of the product.
+package answeringagent
 
 import (
 	"context"
@@ -14,8 +16,8 @@ import (
 	"github.com/robotelos/robotelos/protocol/server"
 )
 
-// answeringAgent is the mock agent with answers to its own choices, for the voice specs of an answer given before the
-// question was heard (ADR 0038 M8, M9; issue #207). It lives here and not in mockagent, because it reads the open and the
+// Agent is the mock agent with answers to its own choices, for the voice specs of an answer given before the
+// question was heard (ADR 0038 M8, M9; issue #207). It is a package of its own and not part of mockagent, because it reads the open and the
 // unheard choices from the server, and mockagent must not import the server. Embedding keeps every other method of the
 // mock agent (Resume).
 //
@@ -26,10 +28,10 @@ import (
 //
 // The server decides whether a binding applies. When it refuses a spoken answer to an unheard question, it calls Reply
 // again with no open choices and the unheard ones, so the second rule asks again.
-type answeringAgent struct{ mockagent.Agent }
+type Agent struct{ mockagent.Agent }
 
 // Reply implements the server's Agent port.
-func (a answeringAgent) Reply(ctx context.Context, history []protocol.Event) (protocol.AgentTurn, error) {
+func (a Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.AgentTurn, error) {
 	said := spokenWords(history)
 	for _, c := range server.OpenChoices(ctx) {
 		if o, ok := matchOption(c.Options, said); ok {
@@ -48,7 +50,7 @@ func (a answeringAgent) Reply(ctx context.Context, history []protocol.Event) (pr
 }
 
 // Acknowledge implements server.Acknowledger: it says which option the server applied.
-func (a answeringAgent) Acknowledge(_ context.Context, history []protocol.Event, effect protocol.AnswerEffect) (protocol.AgentTurn, error) {
+func (a Agent) Acknowledge(_ context.Context, history []protocol.Event, effect protocol.AnswerEffect) (protocol.AgentTurn, error) {
 	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart("You chose: " + optionLabel(history, effect.OptionID))}}, nil
 }
 

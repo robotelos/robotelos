@@ -28,6 +28,62 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// UsageAllowanceMeterState is whether the metering service holds the allowance saved last.
+type UsageAllowanceMeterState int32
+
+const (
+	UsageAllowanceMeterState_USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED UsageAllowanceMeterState = 0
+	// The meter holds the credits saved last.
+	UsageAllowanceMeterState_USAGE_ALLOWANCE_METER_STATE_APPLIED UsageAllowanceMeterState = 1
+	// The credits are saved and the meter does not hold them yet; the usage role applies them when the meter answers.
+	UsageAllowanceMeterState_USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER UsageAllowanceMeterState = 2
+	// The meter refused the credits because a plan manages the account's allowance; nobody retries them. Change the plan instead.
+	UsageAllowanceMeterState_USAGE_ALLOWANCE_METER_STATE_REFUSED_BY_PLAN UsageAllowanceMeterState = 3
+)
+
+// Enum value maps for UsageAllowanceMeterState.
+var (
+	UsageAllowanceMeterState_name = map[int32]string{
+		0: "USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED",
+		1: "USAGE_ALLOWANCE_METER_STATE_APPLIED",
+		2: "USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER",
+		3: "USAGE_ALLOWANCE_METER_STATE_REFUSED_BY_PLAN",
+	}
+	UsageAllowanceMeterState_value = map[string]int32{
+		"USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED":       0,
+		"USAGE_ALLOWANCE_METER_STATE_APPLIED":           1,
+		"USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER": 2,
+		"USAGE_ALLOWANCE_METER_STATE_REFUSED_BY_PLAN":   3,
+	}
+)
+
+func (x UsageAllowanceMeterState) Enum() *UsageAllowanceMeterState {
+	p := new(UsageAllowanceMeterState)
+	*p = x
+	return p
+}
+
+func (x UsageAllowanceMeterState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UsageAllowanceMeterState) Descriptor() protoreflect.EnumDescriptor {
+	return file_robotelos_controlplane_v1_usage_proto_enumTypes[0].Descriptor()
+}
+
+func (UsageAllowanceMeterState) Type() protoreflect.EnumType {
+	return &file_robotelos_controlplane_v1_usage_proto_enumTypes[0]
+}
+
+func (x UsageAllowanceMeterState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UsageAllowanceMeterState.Descriptor instead.
+func (UsageAllowanceMeterState) EnumDescriptor() ([]byte, []int) {
+	return file_robotelos_controlplane_v1_usage_proto_rawDescGZIP(), []int{0}
+}
+
 type GetUsageRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
@@ -838,8 +894,11 @@ type UsageAllowance struct {
 	Suspended       bool                   `protobuf:"varint,4,opt,name=suspended,proto3" json:"suspended,omitempty"`
 	SuspendedReason string                 `protobuf:"bytes,5,opt,name=suspended_reason,json=suspendedReason,proto3" json:"suspended_reason,omitempty"`
 	UpdateTime      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// meter_state says whether the metering service holds the credits saved last. A save stands even when the meter is down or
+	// does not answer: it then waits, and the usage role applies it. Unspecified when no allowance is set (a suspension alone).
+	MeterState    UsageAllowanceMeterState `protobuf:"varint,7,opt,name=meter_state,json=meterState,proto3,enum=robotelos.controlplane.v1.UsageAllowanceMeterState" json:"meter_state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UsageAllowance) Reset() {
@@ -914,6 +973,13 @@ func (x *UsageAllowance) GetUpdateTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *UsageAllowance) GetMeterState() UsageAllowanceMeterState {
+	if x != nil {
+		return x.MeterState
+	}
+	return UsageAllowanceMeterState_USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED
+}
+
 var File_robotelos_controlplane_v1_usage_proto protoreflect.FileDescriptor
 
 const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
@@ -986,7 +1052,7 @@ const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\taccountId\x12\x1c\n" +
 	"\tsuspended\x18\x02 \x01(\bR\tsuspended\x12 \n" +
-	"\x06reason\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xf4\x03R\x06reason\"\xe9\x01\n" +
+	"\x06reason\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xf4\x03R\x06reason\"\xbf\x02\n" +
 	"\x0eUsageAllowance\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x18\n" +
@@ -995,7 +1061,14 @@ const file_robotelos_controlplane_v1_usage_proto_rawDesc = "" +
 	"\tsuspended\x18\x04 \x01(\bR\tsuspended\x12)\n" +
 	"\x10suspended_reason\x18\x05 \x01(\tR\x0fsuspendedReason\x12;\n" +
 	"\vupdate_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime2\xb2\x05\n" +
+	"updateTime\x12T\n" +
+	"\vmeter_state\x18\a \x01(\x0e23.robotelos.controlplane.v1.UsageAllowanceMeterStateR\n" +
+	"meterState*\xd4\x01\n" +
+	"\x18UsageAllowanceMeterState\x12+\n" +
+	"'USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED\x10\x00\x12'\n" +
+	"#USAGE_ALLOWANCE_METER_STATE_APPLIED\x10\x01\x121\n" +
+	"-USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER\x10\x02\x12/\n" +
+	"+USAGE_ALLOWANCE_METER_STATE_REFUSED_BY_PLAN\x10\x032\xb2\x05\n" +
 	"\x05Usage\x12\x8b\x01\n" +
 	"\bGetUsage\x12*.robotelos.controlplane.v1.GetUsageRequest\x1a&.robotelos.controlplane.v1.UsageReport\"+\x82\xd3\xe4\x93\x02%\x12#/api/v1/accounts/{account_id}/usage\x12\xba\x01\n" +
 	"\x11ListMemberBudgets\x123.robotelos.controlplane.v1.ListMemberBudgetsRequest\x1a4.robotelos.controlplane.v1.ListMemberBudgetsResponse\":\x82\xd3\xe4\x93\x024\x122/api/v1/accounts/{account_id}/usage/member-budgets\x12\xb5\x01\n" +
@@ -1019,51 +1092,54 @@ func file_robotelos_controlplane_v1_usage_proto_rawDescGZIP() []byte {
 	return file_robotelos_controlplane_v1_usage_proto_rawDescData
 }
 
+var file_robotelos_controlplane_v1_usage_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_robotelos_controlplane_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_robotelos_controlplane_v1_usage_proto_goTypes = []any{
-	(*GetUsageRequest)(nil),              // 0: robotelos.controlplane.v1.GetUsageRequest
-	(*UsageReport)(nil),                  // 1: robotelos.controlplane.v1.UsageReport
-	(*UsageSplitRow)(nil),                // 2: robotelos.controlplane.v1.UsageSplitRow
-	(*MemberBudget)(nil),                 // 3: robotelos.controlplane.v1.MemberBudget
-	(*ListMemberBudgetsRequest)(nil),     // 4: robotelos.controlplane.v1.ListMemberBudgetsRequest
-	(*ListMemberBudgetsResponse)(nil),    // 5: robotelos.controlplane.v1.ListMemberBudgetsResponse
-	(*SetMemberBudgetRequest)(nil),       // 6: robotelos.controlplane.v1.SetMemberBudgetRequest
-	(*ClearMemberBudgetRequest)(nil),     // 7: robotelos.controlplane.v1.ClearMemberBudgetRequest
-	(*UsageBreakdownRow)(nil),            // 8: robotelos.controlplane.v1.UsageBreakdownRow
-	(*GetUsageAllowanceRequest)(nil),     // 9: robotelos.controlplane.v1.GetUsageAllowanceRequest
-	(*SetUsageAllowanceRequest)(nil),     // 10: robotelos.controlplane.v1.SetUsageAllowanceRequest
-	(*SuspendUsageAllowanceRequest)(nil), // 11: robotelos.controlplane.v1.SuspendUsageAllowanceRequest
-	(*UsageAllowance)(nil),               // 12: robotelos.controlplane.v1.UsageAllowance
-	(*timestamppb.Timestamp)(nil),        // 13: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                // 14: google.protobuf.Empty
+	(UsageAllowanceMeterState)(0),        // 0: robotelos.controlplane.v1.UsageAllowanceMeterState
+	(*GetUsageRequest)(nil),              // 1: robotelos.controlplane.v1.GetUsageRequest
+	(*UsageReport)(nil),                  // 2: robotelos.controlplane.v1.UsageReport
+	(*UsageSplitRow)(nil),                // 3: robotelos.controlplane.v1.UsageSplitRow
+	(*MemberBudget)(nil),                 // 4: robotelos.controlplane.v1.MemberBudget
+	(*ListMemberBudgetsRequest)(nil),     // 5: robotelos.controlplane.v1.ListMemberBudgetsRequest
+	(*ListMemberBudgetsResponse)(nil),    // 6: robotelos.controlplane.v1.ListMemberBudgetsResponse
+	(*SetMemberBudgetRequest)(nil),       // 7: robotelos.controlplane.v1.SetMemberBudgetRequest
+	(*ClearMemberBudgetRequest)(nil),     // 8: robotelos.controlplane.v1.ClearMemberBudgetRequest
+	(*UsageBreakdownRow)(nil),            // 9: robotelos.controlplane.v1.UsageBreakdownRow
+	(*GetUsageAllowanceRequest)(nil),     // 10: robotelos.controlplane.v1.GetUsageAllowanceRequest
+	(*SetUsageAllowanceRequest)(nil),     // 11: robotelos.controlplane.v1.SetUsageAllowanceRequest
+	(*SuspendUsageAllowanceRequest)(nil), // 12: robotelos.controlplane.v1.SuspendUsageAllowanceRequest
+	(*UsageAllowance)(nil),               // 13: robotelos.controlplane.v1.UsageAllowance
+	(*timestamppb.Timestamp)(nil),        // 14: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                // 15: google.protobuf.Empty
 }
 var file_robotelos_controlplane_v1_usage_proto_depIdxs = []int32{
-	8,  // 0: robotelos.controlplane.v1.UsageReport.breakdown:type_name -> robotelos.controlplane.v1.UsageBreakdownRow
-	3,  // 1: robotelos.controlplane.v1.UsageReport.member_budgets:type_name -> robotelos.controlplane.v1.MemberBudget
-	2,  // 2: robotelos.controlplane.v1.UsageReport.by_environment:type_name -> robotelos.controlplane.v1.UsageSplitRow
-	2,  // 3: robotelos.controlplane.v1.UsageReport.by_fleet:type_name -> robotelos.controlplane.v1.UsageSplitRow
-	13, // 4: robotelos.controlplane.v1.MemberBudget.update_time:type_name -> google.protobuf.Timestamp
-	3,  // 5: robotelos.controlplane.v1.ListMemberBudgetsResponse.budgets:type_name -> robotelos.controlplane.v1.MemberBudget
-	13, // 6: robotelos.controlplane.v1.UsageAllowance.update_time:type_name -> google.protobuf.Timestamp
-	0,  // 7: robotelos.controlplane.v1.Usage.GetUsage:input_type -> robotelos.controlplane.v1.GetUsageRequest
-	4,  // 8: robotelos.controlplane.v1.Usage.ListMemberBudgets:input_type -> robotelos.controlplane.v1.ListMemberBudgetsRequest
-	6,  // 9: robotelos.controlplane.v1.Usage.SetMemberBudget:input_type -> robotelos.controlplane.v1.SetMemberBudgetRequest
-	7,  // 10: robotelos.controlplane.v1.Usage.ClearMemberBudget:input_type -> robotelos.controlplane.v1.ClearMemberBudgetRequest
-	9,  // 11: robotelos.controlplane.v1.UsageAdmin.GetUsageAllowance:input_type -> robotelos.controlplane.v1.GetUsageAllowanceRequest
-	10, // 12: robotelos.controlplane.v1.UsageAdmin.SetUsageAllowance:input_type -> robotelos.controlplane.v1.SetUsageAllowanceRequest
-	11, // 13: robotelos.controlplane.v1.UsageAdmin.SuspendUsageAllowance:input_type -> robotelos.controlplane.v1.SuspendUsageAllowanceRequest
-	1,  // 14: robotelos.controlplane.v1.Usage.GetUsage:output_type -> robotelos.controlplane.v1.UsageReport
-	5,  // 15: robotelos.controlplane.v1.Usage.ListMemberBudgets:output_type -> robotelos.controlplane.v1.ListMemberBudgetsResponse
-	3,  // 16: robotelos.controlplane.v1.Usage.SetMemberBudget:output_type -> robotelos.controlplane.v1.MemberBudget
-	14, // 17: robotelos.controlplane.v1.Usage.ClearMemberBudget:output_type -> google.protobuf.Empty
-	12, // 18: robotelos.controlplane.v1.UsageAdmin.GetUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
-	12, // 19: robotelos.controlplane.v1.UsageAdmin.SetUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
-	12, // 20: robotelos.controlplane.v1.UsageAdmin.SuspendUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
-	14, // [14:21] is the sub-list for method output_type
-	7,  // [7:14] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	9,  // 0: robotelos.controlplane.v1.UsageReport.breakdown:type_name -> robotelos.controlplane.v1.UsageBreakdownRow
+	4,  // 1: robotelos.controlplane.v1.UsageReport.member_budgets:type_name -> robotelos.controlplane.v1.MemberBudget
+	3,  // 2: robotelos.controlplane.v1.UsageReport.by_environment:type_name -> robotelos.controlplane.v1.UsageSplitRow
+	3,  // 3: robotelos.controlplane.v1.UsageReport.by_fleet:type_name -> robotelos.controlplane.v1.UsageSplitRow
+	14, // 4: robotelos.controlplane.v1.MemberBudget.update_time:type_name -> google.protobuf.Timestamp
+	4,  // 5: robotelos.controlplane.v1.ListMemberBudgetsResponse.budgets:type_name -> robotelos.controlplane.v1.MemberBudget
+	14, // 6: robotelos.controlplane.v1.UsageAllowance.update_time:type_name -> google.protobuf.Timestamp
+	0,  // 7: robotelos.controlplane.v1.UsageAllowance.meter_state:type_name -> robotelos.controlplane.v1.UsageAllowanceMeterState
+	1,  // 8: robotelos.controlplane.v1.Usage.GetUsage:input_type -> robotelos.controlplane.v1.GetUsageRequest
+	5,  // 9: robotelos.controlplane.v1.Usage.ListMemberBudgets:input_type -> robotelos.controlplane.v1.ListMemberBudgetsRequest
+	7,  // 10: robotelos.controlplane.v1.Usage.SetMemberBudget:input_type -> robotelos.controlplane.v1.SetMemberBudgetRequest
+	8,  // 11: robotelos.controlplane.v1.Usage.ClearMemberBudget:input_type -> robotelos.controlplane.v1.ClearMemberBudgetRequest
+	10, // 12: robotelos.controlplane.v1.UsageAdmin.GetUsageAllowance:input_type -> robotelos.controlplane.v1.GetUsageAllowanceRequest
+	11, // 13: robotelos.controlplane.v1.UsageAdmin.SetUsageAllowance:input_type -> robotelos.controlplane.v1.SetUsageAllowanceRequest
+	12, // 14: robotelos.controlplane.v1.UsageAdmin.SuspendUsageAllowance:input_type -> robotelos.controlplane.v1.SuspendUsageAllowanceRequest
+	2,  // 15: robotelos.controlplane.v1.Usage.GetUsage:output_type -> robotelos.controlplane.v1.UsageReport
+	6,  // 16: robotelos.controlplane.v1.Usage.ListMemberBudgets:output_type -> robotelos.controlplane.v1.ListMemberBudgetsResponse
+	4,  // 17: robotelos.controlplane.v1.Usage.SetMemberBudget:output_type -> robotelos.controlplane.v1.MemberBudget
+	15, // 18: robotelos.controlplane.v1.Usage.ClearMemberBudget:output_type -> google.protobuf.Empty
+	13, // 19: robotelos.controlplane.v1.UsageAdmin.GetUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
+	13, // 20: robotelos.controlplane.v1.UsageAdmin.SetUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
+	13, // 21: robotelos.controlplane.v1.UsageAdmin.SuspendUsageAllowance:output_type -> robotelos.controlplane.v1.UsageAllowance
+	15, // [15:22] is the sub-list for method output_type
+	8,  // [8:15] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_robotelos_controlplane_v1_usage_proto_init() }
@@ -1076,13 +1152,14 @@ func file_robotelos_controlplane_v1_usage_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_robotelos_controlplane_v1_usage_proto_rawDesc), len(file_robotelos_controlplane_v1_usage_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   2,
 		},
 		GoTypes:           file_robotelos_controlplane_v1_usage_proto_goTypes,
 		DependencyIndexes: file_robotelos_controlplane_v1_usage_proto_depIdxs,
+		EnumInfos:         file_robotelos_controlplane_v1_usage_proto_enumTypes,
 		MessageInfos:      file_robotelos_controlplane_v1_usage_proto_msgTypes,
 	}.Build()
 	File_robotelos_controlplane_v1_usage_proto = out.File

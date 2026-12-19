@@ -65,6 +65,8 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 		"voice/scripts/chain-specs-unheard": 2,
 		// a spoken yes over the approval or guessed-value question of the real goal agent (repeat-approval, repeat-guess).
 		"voice/scripts/chain-specs-approval-repeat": 2,
+		// a call of two people in which only the owner's "Hey Robo" is the agent's (robotelos/robotelos#712); expected verdicts in addressed_test.go.
+		"voice/scripts/chain-specs-addressed": 5,
 	}
 	flagged := map[string]bool{}
 	files := 0

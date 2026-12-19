@@ -24,7 +24,7 @@ import (
 // Handler is the caller's HTTP API (the contract of evalkit/e2e HTTPChannel):
 //
 //	POST   /v1/calls           {conversation_id, robotelos_token, robotelos_url, robotelos_transport, language} -> 201 {id}
-//	POST   /v1/calls/{id}/say  {text or noise_ms, language, listen_ms, talk_over_ms}                   -> 200 {speech_ms, first_audio_ms, agent_audio_ms, quiet_after_onset_ms}
+//	POST   /v1/calls/{id}/say  {text or noise_ms, language, listen_ms, talk_over_ms, by}               -> 200 {speech_ms, first_audio_ms, agent_audio_ms, quiet_after_onset_ms}
 //	POST   /v1/calls/{id}/mark {after_ms}                                                              -> 200 {at_ms}
 //	POST   /v1/calls/{id}/dismiss                                                                      -> 204
 //	GET    /v1/calls/{id}/timeline?settle_ms=N                                                         -> 200 {settled, agent, sounds, markers}
@@ -35,6 +35,8 @@ import (
 //
 // A start request with "call" is a call of two people (see SharedCall). It is answered when the assistant has joined them. dismiss sends
 // the assistant away and is answered when the last lines of the people have been said; it is a 409 for any other call and the second time.
+// A say with "by": "other" is a line of the other person of such a call (see As): a 400 on a call of one, for a noise or a talk-over and
+// for any other speaker but "user", and a 502 when the user's end did not hear it (ErrNotHeard).
 //
 // say takes exactly one of text and noise_ms (1 to 10000), a noise without words of that length (see Noise). timeline waits until
 // settle_ms (0 to 15000, default 0) have passed since the last agent audio and own sound (see Call.Timeline).
@@ -93,6 +95,8 @@ func (c *Caller) Handler(token string) http.Handler {
 			TalkOverMS *int `json:"talk_over_ms"`
 			// NoiseMS makes the person produce noise that long instead of speaking a text.
 			NoiseMS *int `json:"noise_ms"`
+			// By is who of a call of two says the text: "other" or "user"; empty is the user (see As).
+			By string `json:"by"`
 		}
 		if !decode(w, r, &req) {
 			return
@@ -116,10 +120,15 @@ func (c *Caller) Handler(token string) http.Handler {
 			}
 			options = append(options, TalkOver(time.Duration(*req.TalkOverMS)*time.Millisecond))
 		}
+		if req.By != "" {
+			options = append(options, As(req.By))
+		}
 		m, err := call.Say(r.Context(), req.Text, req.Language, time.Duration(req.ListenMS)*time.Millisecond, options...)
 		switch {
 		case errors.Is(err, ErrHungUp):
 			writeJSON(w, http.StatusNotFound, errorJSON(err))
+		case errors.Is(err, ErrInvalidCall):
+			writeJSON(w, http.StatusBadRequest, errorJSON(err))
 		case err != nil:
 			writeJSON(w, http.StatusBadGateway, errorJSON(err))
 		default:

@@ -24,7 +24,7 @@ import (
 // The runner stays free of media code; it only knows these calls (a noise is a say with noise_ms and talk_over_ms only):
 //
 //	POST   /v1/calls              {conversation_id, robotelos_token, robotelos_url, robotelos_transport, language, call?}  -> {id}
-//	POST   /v1/calls/{id}/say     {text, language, listen_ms, talk_over_ms}                                 -> {speech_ms, first_audio_ms, ...}
+//	POST   /v1/calls/{id}/say     {text, language, listen_ms, talk_over_ms, by}                               -> {speech_ms, first_audio_ms, ...}
 //	POST   /v1/calls/{id}/mark    {after_ms}                                                                -> {at_ms}
 //	GET    /v1/calls/{id}/timeline?settle_ms=N                                                              -> {settled, agent, sounds, markers}
 //	POST   /v1/calls/{id}/dismiss                                                                           -> 204
@@ -161,6 +161,9 @@ func (s *callSide) Say(ctx context.Context, u evals.Utterance) (Said, error) {
 		return Said{}, nil
 	}
 	req := map[string]any{"text": u.Say, "language": lang, "listen_ms": s.c.ListenFor.Milliseconds()}
+	if u.By != "" {
+		req["by"] = u.By // the other person of a call of two says it; the user's lines carry no speaker
+	}
 	switch {
 	case u.Over != nil:
 		req["talk_over_ms"] = u.Over.AfterMS

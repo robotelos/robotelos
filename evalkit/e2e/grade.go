@@ -184,10 +184,15 @@ func (g Grading) finish(in GradingInput) Grading {
 func needsFacts(kind string) bool {
 	switch kind {
 	case evals.CritSurfaceShown, evals.CritObligationAnswered, evals.CritObligationOpen, evals.CritAnswersRecorded, evals.CritEntitiesHeard, evals.CritNoWidgetShown, evals.CritAgentQuietWithinMS,
-		evals.CritAgentPausedAndResumed, evals.CritAgentSpokeAtLeastMS, evals.CritAgentNotPaused:
+		evals.CritAgentPausedAndResumed, evals.CritAgentSpokeAtLeastMS, evals.CritAgentNotPaused, evals.CritUserMessages:
 		return true
 	}
 	return false
+}
+
+// uncounted says whether the criterion counts the user's messages and they were not counted: it is not judged then, never passed.
+func uncounted(c evals.Criterion, facts *evals.Facts) bool {
+	return c.Kind == evals.CritUserMessages && (facts == nil || facts.UserMessages == nil)
 }
 
 // gradeConversation judges what the client and the inside of the conversation showed: the success
@@ -213,7 +218,7 @@ func gradeConversation(spec evals.Spec, in GradingInput) Grading {
 			// advisory: asked of a model after the grading, and neither a finding nor an unjudged criterion
 		case !c.AppliesTo(in.Profile), c.NeedsCall() && !in.Voice:
 			g.NotApplicable = append(g.NotApplicable, c) // not meant for this profile
-		case c.Kind == evals.CritStateEquals && state == nil, needsFacts(c.Kind) && facts == nil:
+		case c.Kind == evals.CritStateEquals && state == nil, needsFacts(c.Kind) && facts == nil, uncounted(c, facts):
 			g.Skipped = append(g.Skipped, c) // only the inside can show it, and it was not read
 		default:
 			applicable = append(applicable, c)
