@@ -147,9 +147,14 @@ menu:
       weight: 5
     - name: "Architecture and requirements"
       parent: developers
-      url: "https://arc.robotelos.dev/"
-      pre: "Goals, requirements and decisions, linked"
+      url: "/goals/"
+      pre: "Goals and requirements with direct traceability"
       weight: 6
+    - name: "Functional requirements"
+      parent: developers
+      url: "/req42/functional-requirements/"
+      pre: "Goal coverage, hierarchy and requirement details"
+      weight: 7
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"

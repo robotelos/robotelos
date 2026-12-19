@@ -33,6 +33,8 @@ if [[ ! -d $openapi_dir ]]; then
   openapi_dir_created=1
 fi
 openapi_staged=1
+content_stage=
+generated_stage=
 cleanup() {
   rm -f -- go.mod go.sum
   if [[ $openapi_staged -eq 1 ]]; then
@@ -40,6 +42,12 @@ cleanup() {
   fi
   if [[ $openapi_dir_created -eq 1 ]]; then
     rmdir -- "$openapi_dir" 2>/dev/null || true
+  fi
+  if [[ -n $content_stage ]]; then
+    rm -rf -- "$content_stage"
+  fi
+  if [[ -n $generated_stage ]]; then
+    rm -rf -- "$generated_stage"
   fi
   rmdir .hugo-module-lock
 }
@@ -50,4 +58,10 @@ mkdir -p -- "$openapi_dir"
 cp -- "$openapi_source" "$openapi_target"
 cp -- hugo-go.mod go.mod
 cp -- hugo-go.sum go.sum
-GOWORK=off hugo "$@"
+content_stage=$(mktemp -d .hugo-content.XXXXXX)
+generated_stage=$(mktemp -d .robotelos-arc.XXXXXX)
+rmdir -- "$generated_stage"
+cp -a -- content/. "$content_stage/"
+(cd .. && GOWORK=off go run ./cmd/robotelos-arc --root . generate --output "site/$generated_stage")
+cp -a -- "$generated_stage"/. "$content_stage/"
+GOWORK=off hugo --contentDir "$content_stage" "$@"

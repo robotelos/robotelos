@@ -93,6 +93,32 @@ func TestLintCommandValidatesAndCountsModelPages(t *testing.T) {
 	}
 }
 
+func TestGenerateCommandWritesHugoViewsToNewDirectory(t *testing.T) {
+	root := t.TempDir()
+	writeCommandFixture(t, root, "architecture/arc/wiki/goals/GOAL-1.md", []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\nstatus: draft\nparent: []\n---\n# Goal\n"))
+	writeCommandFixture(t, root, "architecture/arc/wiki/functional-requirements/FR-1.md", []byte("---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\nstatus: draft\ngoal: ['[[GOAL-1]]']\nparent: []\n---\n# Requirement\n"))
+	outputDir := filepath.Join(root, "generated")
+	cmd := newRootCommand()
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"--root", root, "generate", "--output", outputDir})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := output.String(), "generated 4 Hugo architecture views\n"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(outputDir, "req42", "functional-requirements", "_index.md")); err != nil {
+		t.Fatalf("traceability view not written: %v", err)
+	}
+
+	cmd = newRootCommand()
+	cmd.SetArgs([]string{"--root", root, "generate", "--output", outputDir})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("second generation error = %v, want output collision", err)
+	}
+}
+
 func writeCommandFixture(t *testing.T, root, name string, content []byte) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(name))

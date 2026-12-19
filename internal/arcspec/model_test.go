@@ -63,6 +63,23 @@ func TestLoadModelResolvesSlugLinksAndRejectsDuplicateIDs(t *testing.T) {
 	}
 }
 
+func TestLoadModelIndexesMarkdownBacklinksOutsideCode(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/G-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\nSee [[FR-1]] and `[[FR-2]]`.\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1-feature.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\n---\n")
+	graph, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backlinks := graph.Backlinks["FR-1"]
+	if len(backlinks) != 1 || backlinks[0].FromID != "GOAL-1" || backlinks[0].Kind != "body" || backlinks[0].Line != 1 {
+		t.Fatalf("FR-1 backlinks = %#v", backlinks)
+	}
+	if _, ok := graph.Backlinks["FR-2"]; ok {
+		t.Fatalf("inline code link created a backlink: %#v", graph.Backlinks["FR-2"])
+	}
+}
+
 func TestValidateModelRejectsUnresolvedTypedLinksAndCycles(t *testing.T) {
 	t.Run("unresolved goal", func(t *testing.T) {
 		root := t.TempDir()

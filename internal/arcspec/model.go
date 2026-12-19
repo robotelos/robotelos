@@ -30,19 +30,36 @@ const (
 // Entity is the architecture data needed by the first deterministic Go projections.
 // Parent and goal order is preserved from the source frontmatter.
 type Entity struct {
-	ID          string
-	Type        string
-	Title       string
-	Path        string
-	Parents     []string
-	Goals       []string
-	ParentState RelationState
-	GoalState   RelationState
+	ID              string
+	Type            string
+	Title           string
+	Status          string
+	Stereotype      string
+	Level           string
+	Delivery        string
+	DeliveryChecked string
+	Path            string
+	Body            string
+	Parents         []string
+	Goals           []string
+	Sources         []string
+	Links           []WikiLink
+	ParentState     RelationState
+	GoalState       RelationState
+	SourcesState    RelationState
+}
+
+// Backlink records an inbound body or typed relationship edge.
+type Backlink struct {
+	FromID string
+	Kind   string
+	Line   int
 }
 
 // Model is the canonical in-memory index for imported architecture pages.
 type Model struct {
 	Entities   map[string]*Entity
+	Backlinks  map[string][]Backlink
 	aliases    map[string]string
 	aliasPaths map[string]string
 }
@@ -64,7 +81,7 @@ func LoadModel(root string) (*Model, error) {
 		return nil, fmt.Errorf("architecture wiki root: %w", err)
 	}
 	root = absoluteRoot
-	model := &Model{Entities: make(map[string]*Entity), aliases: make(map[string]string), aliasPaths: make(map[string]string)}
+	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string)}
 	for _, folder := range []string{"wiki/goals", "wiki/functional-requirements"} {
 		base := filepath.Join(absoluteRoot, filepath.FromSlash(folder))
 		if err := requireRealDirectory(base); err != nil {
@@ -88,7 +105,7 @@ func LoadModel(root string) (*Model, error) {
 			if err != nil {
 				return fmt.Errorf("relative path %s: %w", filePath, err)
 			}
-			entity, _, err := parseModelPage(filepath.ToSlash(relative), data)
+			entity, _, _, err := parseModelPage(filepath.ToSlash(relative), data)
 			if err != nil {
 				return err
 			}
@@ -126,7 +143,7 @@ func LoadModel(root string) (*Model, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", entity.Path, err)
 		}
-		_, node, err := parseModelPage(entity.Path, data)
+		_, node, body, err := parseModelPage(entity.Path, data)
 		if err != nil {
 			return nil, err
 		}
@@ -138,8 +155,42 @@ func LoadModel(root string) (*Model, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", entity.Path, err)
 		}
+		entity.SourcesState, entity.Sources, err = relation(node, "sources", model.aliases)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", entity.Path, err)
+		}
+		entity.Body = string(body)
+		entity.Links = ParseWikiLinks(body)
+		for _, targetID := range entity.Goals {
+			model.addBacklink(targetID, Backlink{FromID: entity.ID, Kind: "goal"})
+		}
+		for _, targetID := range entity.Parents {
+			model.addBacklink(targetID, Backlink{FromID: entity.ID, Kind: "parent"})
+		}
+		for _, link := range entity.Links {
+			if targetID, ok := model.aliases[link.Target]; ok {
+				model.addBacklink(targetID, Backlink{FromID: entity.ID, Kind: "body", Line: link.Line})
+			}
+		}
+	}
+	for targetID := range model.Backlinks {
+		backlinks := model.Backlinks[targetID]
+		sort.SliceStable(backlinks, func(i, j int) bool {
+			if backlinks[i].FromID != backlinks[j].FromID {
+				return backlinks[i].FromID < backlinks[j].FromID
+			}
+			if backlinks[i].Kind != backlinks[j].Kind {
+				return backlinks[i].Kind < backlinks[j].Kind
+			}
+			return backlinks[i].Line < backlinks[j].Line
+		})
+		model.Backlinks[targetID] = backlinks
 	}
 	return model, nil
+}
+
+func (model *Model) addBacklink(targetID string, backlink Backlink) {
+	model.Backlinks[targetID] = append(model.Backlinks[targetID], backlink)
 }
 
 func requireRealDirectory(directory string) error {
@@ -228,21 +279,21 @@ func (model *Model) Validate() error {
 	return nil
 }
 
-func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, error) {
-	frontmatter, _, ok := splitFrontmatter(data)
+func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, error) {
+	frontmatter, body, ok := splitFrontmatter(data)
 	if !ok {
-		return nil, nil, fmt.Errorf("%s: missing YAML frontmatter", name)
+		return nil, nil, nil, fmt.Errorf("%s: missing YAML frontmatter", name)
 	}
 	var document yaml.Node
 	if err := yaml.Unmarshal(frontmatter, &document); err != nil {
-		return nil, nil, fmt.Errorf("%s: malformed frontmatter: %w", name, err)
+		return nil, nil, nil, fmt.Errorf("%s: malformed frontmatter: %w", name, err)
 	}
 	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
-		return nil, nil, fmt.Errorf("%s: frontmatter must be a mapping", name)
+		return nil, nil, nil, fmt.Errorf("%s: frontmatter must be a mapping", name)
 	}
 	fields := document.Content[0]
 	if err := rejectDuplicateYAMLKeys(fields); err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", name, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", name, err)
 	}
 	value := func(key string) (*yaml.Node, bool) {
 		for i := 0; i+1 < len(fields.Content); i += 2 {
@@ -259,14 +310,18 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, error) {
 		}
 		return strings.TrimSpace(node.Value)
 	}
-	entity := &Entity{ID: text("id"), Type: text("type"), Title: text("title"), Path: name}
+	entity := &Entity{
+		ID: text("id"), Type: text("type"), Title: text("title"), Status: text("status"),
+		Stereotype: text("stereotype"), Level: text("level"), Delivery: text("delivery"),
+		DeliveryChecked: text("delivery-checked"), Path: name,
+	}
 	if entity.ID == "" {
-		return nil, nil, fmt.Errorf("%s: missing id", name)
+		return nil, nil, nil, fmt.Errorf("%s: missing id", name)
 	}
 	if entity.Type == "" {
-		return nil, nil, fmt.Errorf("%s: missing type", name)
+		return nil, nil, nil, fmt.Errorf("%s: missing type", name)
 	}
-	return entity, &document, nil
+	return entity, &document, body, nil
 }
 
 func rejectDuplicateYAMLKeys(node *yaml.Node) error {

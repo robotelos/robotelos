@@ -8,13 +8,21 @@ on:
   pull_request:
     paths:
       - 'site/**'
+      - 'architecture/arc/wiki/**'
+      - 'cmd/robotelos-arc/**'
+      - 'internal/arcspec/**'
       - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/site.yaml'
   push:
     branches: [main]
     paths:
       - 'site/**'
+      - 'architecture/arc/wiki/**'
+      - 'cmd/robotelos-arc/**'
+      - 'internal/arcspec/**'
       - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/site.yaml'
   workflow_dispatch:
 permissions:
@@ -64,6 +72,11 @@ jobs:
     - name: Lint documentation structure
       working-directory: site
       run: node scripts/docs-lint.mjs
+    - name: Verify architecture navigation under a Pages path
+      working-directory: site
+      run: |
+        bash build.sh build --environment production --minify --gc --baseURL https://example.github.io/robotelos/
+        bash scripts/assert-architecture-navigation.sh /robotelos/
     - name: Configure Pages
       id: pages
       if: github.event_name != 'pull_request'

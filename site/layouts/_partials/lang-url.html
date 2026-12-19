@@ -13,6 +13,13 @@ SPDX-License-Identifier: Apache-2.0
 {{- end -}}
 {{- $parts := split $raw "#" -}}
 {{- $path := strings.Trim (index $parts 0) "/" -}}
+{{- /* Menu URLs may already contain the configured baseURL path. Remove it
+     before relURL adds the deployment prefix, avoiding duplicated GitHub Pages
+     paths such as /robotelos/robotelos/goals/. */ -}}
+{{- $basePath := strings.Trim (urls.Parse site.BaseURL).Path "/" -}}
+{{- if and (ne $basePath "") (hasPrefix $path (printf "%s/" $basePath)) -}}
+  {{- $path = strings.TrimPrefix (printf "%s/" $basePath) $path -}}
+{{- end -}}
 {{- $frag := "" -}}
 {{- if gt (len $parts) 1 }}{{ $frag = printf "#%s" (index $parts 1) }}{{ end -}}
 {{- /* Pages end in a slash; files such as llms.txt do not. */ -}}

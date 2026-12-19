@@ -27,6 +27,7 @@ func newRootCommand() *cobra.Command {
 	root.PersistentFlags().StringVar(&manifestPath, "manifest", manifestPath, "import manifest path, relative to --root")
 	root.AddCommand(newInventoryCommand(&rootDir, &manifestPath))
 	root.AddCommand(newLintCommand(&rootDir))
+	root.AddCommand(newGenerateCommand(&rootDir))
 	root.AddCommand(&cobra.Command{
 		Use:   "verify-import",
 		Short: "Verify the imported corpus against its pinned per-file manifest",
@@ -50,6 +51,35 @@ func newRootCommand() *cobra.Command {
 		},
 	})
 	return root
+}
+
+func newGenerateCommand(rootDir *string) *cobra.Command {
+	var outputDir string
+	cmd := &cobra.Command{
+		Use:   "generate",
+		Short: "Generate deterministic Hugo architecture views",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(outputDir) == "" {
+				return fmt.Errorf("--output is required")
+			}
+			model, err := arcspec.LoadModel(filepath.Join(*rootDir, "architecture", "arc"))
+			if err != nil {
+				return err
+			}
+			views, err := arcspec.RenderViews(model)
+			if err != nil {
+				return err
+			}
+			if err := arcspec.WriteViews(outputDir, views); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "generated %d Hugo architecture views\n", len(views))
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&outputDir, "output", "", "new output directory for generated Hugo content")
+	return cmd
 }
 
 func newLintCommand(rootDir *string) *cobra.Command {
