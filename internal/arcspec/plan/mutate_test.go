@@ -131,3 +131,58 @@ func TestDependencyChangeCannotBlockAlreadyInProgressTask(t *testing.T) {
 		t.Fatalf("dependency change while active error = %v", err)
 	}
 }
+
+func TestEvidenceReferenceCanBeShortenedWithoutChangingVerification(t *testing.T) {
+	payload := validPayload()
+	payload.Evidence = []Evidence{{
+		ID: "E-01", Kind: "test", Reference: "A long test and result description that links to the source report.",
+		Result: "passed", CheckID: "verify-import", AcceptanceIDs: []string{"AC-01"},
+		CodeRevision: strings.Repeat("d", 40), ObservedAt: "2026-12-19T12:00:00Z",
+	}}
+	if err := applyMutation(&payload, Mutation{Kind: "evidence.reference", TargetID: "E-01", Value: "https://github.com/robotelos/robotelos/pull/796#issuecomment-1"}); err != nil {
+		t.Fatalf("shorten evidence reference: %v", err)
+	}
+	got := payload.Evidence[0]
+	if got.Reference != "https://github.com/robotelos/robotelos/pull/796#issuecomment-1" || got.Result != "passed" || got.CheckID != "verify-import" || got.CodeRevision != strings.Repeat("d", 40) || len(got.AcceptanceIDs) != 1 || got.AcceptanceIDs[0] != "AC-01" {
+		t.Fatalf("evidence changed beyond its reference: %+v", got)
+	}
+	if err := applyMutation(&payload, Mutation{Kind: "evidence.reference", TargetID: "E-01", Value: "  "}); err == nil {
+		t.Fatal("empty evidence reference was accepted")
+	}
+}
+
+func TestEvidenceReferenceShorteningRecoversCommentSizeBudget(t *testing.T) {
+	payload := validPayload()
+	payload.Evidence = []Evidence{{ID: "E-01", Kind: "test", Reference: strings.Repeat("x", MaxCommentBytes), Result: "passed", ObservedAt: "2026-12-19T12:00:00Z"}}
+	if _, err := Render(payload); err == nil || !strings.Contains(err.Error(), "maximum is") {
+		t.Fatalf("oversized reference render error = %v", err)
+	}
+	if err := applyMutation(&payload, Mutation{Kind: "evidence.reference", TargetID: "E-01", Value: "https://example.test/record"}); err != nil {
+		t.Fatalf("shorten reference: %v", err)
+	}
+	if _, err := Render(payload); err != nil {
+		t.Fatalf("render after shortening evidence reference: %v", err)
+	}
+}
+
+func TestUpdateCanonicalPersistsEvidenceReferenceOnlyMutation(t *testing.T) {
+	store, payload, _ := mutationFixture(t)
+	payload.Evidence = []Evidence{{ID: "E-01", Kind: "test", Reference: "old locator", Result: "passed", CheckID: "verify-import", AcceptanceIDs: []string{"AC-01"}, CodeRevision: strings.Repeat("d", 40), ObservedAt: "2026-12-19T12:00:00Z"}}
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	digest, err := PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, Mutation{OperationID: "op-evidence-reference", Kind: "evidence.reference", TargetID: "E-01", Value: "https://example.test/report"}, time.Date(2026, 12, 19, 13, 0, 0, 0, time.UTC))
+	if err != nil || !result.Applied || result.Payload.Revision != payload.Revision+1 {
+		t.Fatalf("canonical evidence update = %+v, %v", result, err)
+	}
+	got := result.Payload.Evidence[0]
+	if got.Reference != "https://example.test/report" || got.Result != "passed" || got.CheckID != "verify-import" || got.CodeRevision != strings.Repeat("d", 40) {
+		t.Fatalf("canonical update changed immutable evidence fields: %+v", got)
+	}
+}

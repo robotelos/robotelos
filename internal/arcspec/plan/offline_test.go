@@ -31,6 +31,31 @@ func TestOfflineQueueAndReconcileReplaysOnUnchangedTarget(t *testing.T) {
 	}
 }
 
+func TestOfflineEvidenceReferenceUpdateIsBoundToCurrentEvidence(t *testing.T) {
+	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
+	base := validPayload()
+	base.Evidence = []Evidence{{ID: "E-01", Kind: "test", Reference: "long reference", Result: "passed", ObservedAt: now.Format(time.RFC3339)}}
+	cache, err := NewOfflineCache(base, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, Mutation{OperationID: "offline-compact-evidence", Kind: "evidence.reference", TargetID: "E-01", Value: "https://example.test/report"}, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	statuses, projected, err := PreviewOfflineReconcile(cache, base)
+	if err != nil || len(statuses) != 1 || statuses[0].Status != "replayable" || projected.Evidence[0].Reference != "https://example.test/report" {
+		t.Fatalf("evidence reference reconcile statuses=%+v evidence=%+v error=%v", statuses, projected.Evidence, err)
+	}
+	changed := base
+	changed.Evidence = append([]Evidence(nil), base.Evidence...)
+	changed.Evidence[0].Reference = "changed after snapshot"
+	statuses, _, err = PreviewOfflineReconcile(cache, changed)
+	if err != nil || len(statuses) != 1 || statuses[0].Status != "conflict" {
+		t.Fatalf("changed evidence reference statuses=%+v error=%v", statuses, err)
+	}
+}
+
 func TestOfflineReconcileAllowsUnrelatedChangeAndRejectsChangedTarget(t *testing.T) {
 	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
 	base := validPayload()

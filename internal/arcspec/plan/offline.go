@@ -408,6 +408,13 @@ func targetFingerprint(payload Payload, mutation Mutation) (string, error) {
 				ID     string
 			}{Exists: false, ID: mutation.Evidence.ID}
 		}
+	case "evidence.reference":
+		for _, item := range payload.Evidence {
+			if item.ID == mutation.TargetID {
+				target = item
+				break
+			}
+		}
 	default:
 		return "", fmt.Errorf("unsupported offline mutation kind %q", mutation.Kind)
 	}

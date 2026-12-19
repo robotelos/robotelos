@@ -213,6 +213,18 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 		}
 		payload.Evidence = append(payload.Evidence, *mutation.Evidence)
 		return Validate(*payload)
+	case "evidence.reference":
+		reference := strings.TrimSpace(mutation.Value)
+		if reference == "" {
+			return fmt.Errorf("evidence.reference requires a non-empty reference")
+		}
+		for i := range payload.Evidence {
+			if payload.Evidence[i].ID == mutation.TargetID {
+				payload.Evidence[i].Reference = reference
+				return Validate(*payload)
+			}
+		}
+		return fmt.Errorf("unknown evidence %q", mutation.TargetID)
 	case "acceptance.state":
 		for i := range payload.Acceptance {
 			criterion := &payload.Acceptance[i]
