@@ -38,7 +38,7 @@ We write no media server, no mixer and no second RTP transport in Go.
 | --- | --- | --- | --- |
 | `pion/rtp` v1.10.6 | by `voice/rtp` | none | keep |
 | `pion/sdp/v3` v3.0.20 | only inside LiveKit and WebRTC | RTPengine describes ports and formats in SDP, and our native code has no SDP reader | candidate for the NG adapter (robotelos/robotelos#619) and for offer and answer (robotelos/robotelos#600) |
-| `pion/rtcp` v1.2.20 | only inside LiveKit and WebRTC | `voice/rtp` neither sends nor reads RTCP, so it reports no loss or jitter and cannot learn the loss of what it sends | open: first see whether the numbers of RTPengine and Asterisk are enough |
+| `pion/rtcp` v1.2.20 | only inside LiveKit and WebRTC | the `voice/rtp` Transport neither sends nor reads RTCP, so it reports no loss or jitter and cannot learn the loss of what it sends. `voice/rtp/rtcp` (robotelos/robotelos#748, adapted from xphone-go) now builds and parses SR, RR, SDES, BYE, PLI and FIR and keeps RFC 3550 receiver statistics, and `voice/rtp/jitter` and A-law exist beside it; all three are unit-tested only and not wired into the Transport | not added: wiring the own package into the Transport is a follow-up; first see whether the numbers of RTPengine and Asterisk are enough |
 | `pion/srtp/v3` v3.1.3 | only inside LiveKit and WebRTC | the native leg is not encrypted | belongs to robotelos/robotelos#613. Needs `pion/transport` and `pion/logging`, but not WebRTC, ICE or DTLS. |
 | `pion/webrtc/v4` v4.2.29, ICE, DTLS | imported directly by `voice/livekit` only | none for native audio | not used by `voice/rtp`, `voice/asterisk` and `voice/participation`; a test that keeps it so is still to be added |
 
