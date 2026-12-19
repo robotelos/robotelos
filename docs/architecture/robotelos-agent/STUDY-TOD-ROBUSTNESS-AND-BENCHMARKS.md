@@ -470,7 +470,7 @@ Two places where a paper's idea conflicts with Robotelos on purpose:
 | Utterance kinds (tap, type, race, hangup, rejoin, pause), per-utterance language, criteria on surfaces and obligations | `evals`, `voice-quality-test-plan.md` Q1 | built |
 | Entities, `entities_heard`, recognizer-or-agent attribution | Q3 | built |
 | pass@1, pass^k (no interval), verdicts, evidence levels, cassettes | `evals` | built |
-| Component evals with dev and held sets, baselines, graders | `runtime/internal/evalkit`, `cmd/robotelos-eval` | built (interpreter about 110 cases, 47 held; planner; narrator) |
+| Component evals with dev and held sets, baselines, graders | `evalkit`, `cmd/robotelos-eval` | built (interpreter about 110 cases, 47 held; planner; narrator) |
 | End-to-end runner over the network, inspection, effect read-back, report store, catalog tiers | `runtime/internal/e2e`, `cmd/robotelos-e2e`, Q12, Q13 | built in part |
 | Fixture lane, and live lanes on Ollama (`TestLive*`, `TestLiveEdge` with 26 cases, 24 answer-value turns) | `runtime/internal/scenarios`, `models` | built |
 | The same specs over text and voice | `dataplane` `TestLiveGoalSpecsOverTextAndVoice` | built (opt-in) |
@@ -733,4 +733,4 @@ Repository documents and code read in this repository:
   - `models/live_interpreter_test.go`;
   - `dataplane/live_voice_integration_test.go`;
   - the package comments of `engine`, `planning/behavior`, `narrator`, `goalagent`.
-- `runtime/cmd/robotelos-eval`.
+- `evalkit/cmd/robotelos-eval`.

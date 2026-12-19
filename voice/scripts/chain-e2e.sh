@@ -84,7 +84,7 @@ down() {
   docker network rm "$net" >/dev/null 2>&1 || true
 }
 
-e2e() { (cd "$root" && go run ./runtime/cmd/robotelos-e2e "$@"); }
+e2e() { (cd "$root" && go run ./evalkit/cmd/robotelos-e2e "$@"); }
 
 # The barge-in specs by voice against one of the extra pairs: bargein_voice <caller port> <report file>.
 bargein_voice() {
@@ -144,7 +144,7 @@ bargein_off_must_fail() {
 
 # The specs of robotelos/robotelos#712 (chain-specs-addressed) by voice over a real call of two people: the voice caller lets the
 # other person join the room (caller.RoomCall). Today every line on the call is the agent's, so the result must be the takes-all world
-# of addressedTable in runtime/internal/evalkit/e2e/addressed_test.go (a test there holds the lines of want below equal to it): every
+# of addressedTable in evalkit/e2e/addressed_test.go (a test there holds the lines of want below equal to it): every
 # negative fails on exactly those criteria and on nothing else, alone passes. A wrong verdict, another finding, a missing or unknown
 # spec, an error line (a line of the other person that was not heard is one), a criterion not checked or a run that could not be made
 # fails the chain.

@@ -40,7 +40,7 @@ The interpreter does not retry because a date is wrong. It runs at temperature 0
 ## 3. Change
 
 1. Replace the `<date_fields>` part of `runtime/dataplane/prompts/files/interpreter.md` with the measured text (appendix) and raise `version: 17` to `18`. Since the fix (3.1) the `@17` text is also kept, as `<date_fields_mixed>`.
-2. Add the 20 English sentences of the new set to `runtime/internal/evalkit/testdata/interpreter.json`, set `held`. They have been seen, so they guard against regressions and are not new evidence. The "14th of December" one is included although the new text fails it.
+2. Add the 20 English sentences of the new set to `evalkit/testdata/interpreter.json`, set `held`. They have been seen, so they guard against regressions and are not new evidence. The "14th of December" one is included although the new text fails it.
 3. Record the two baselines (`interpreter-qwen3-8b-dev.json`, `-held.json`) again. The committed ones are separate runs, not the runs of section 8: `interaction-interpreter@18#5f1dc7070a65`, k=3, attempts 1 (dev 92 cases, 252 of 276 runs exact; held 99 cases, 267 of 297).
 
 No change to the answer schema, engine, API or storage. Go code changes only for the fix (3.1): the choice of the prompt part and one evalkit case field. The experiment code was never committed; its measurements are in [ledger row E27](robotelos-agent/ROBOTELOS-AGENT-PROGRESS.md).

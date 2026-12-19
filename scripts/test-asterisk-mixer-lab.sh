@@ -63,4 +63,4 @@ for name in TestExternalMediaMixerWithNativeTransport TestParticipationOnExterna
     exit 1
   fi
 done
-go run ./runtime/cmd/robotelos-e2e telephony --require-admission "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE" | tee "${ROBOTELOS_TEST_TELEPHONY_GRADE:-$RUNNER_TEMP/telephony-grade.json}"
+go run ./evalkit/cmd/robotelos-e2e telephony --require-admission "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE" | tee "${ROBOTELOS_TEST_TELEPHONY_GRADE:-$RUNNER_TEMP/telephony-grade.json}"

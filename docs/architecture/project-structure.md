@@ -86,7 +86,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | `cmd/robotelos-fleet-agent` | Synchronizes releases and optionally projects pool intent. |
 | `cmd/robotelos-operator` | Reconciles pool resources in Kubernetes. |
 | `cmd/robotelos-ims-as` | The IMS Application Server (logic in `ims/`): takes call setups from the IMS core, checks them and hands them back over UDP. No assistant joins a call yet, and it has not run against an IMS core yet. |
-| `runtime/cmd/robotelos-e2e` | Drives scenario specs against a deployed Robotelos over a network transport. |
+| `evalkit/cmd/robotelos-e2e` | Drives scenario specs against a deployed Robotelos over a network transport. |
 | `robotelos-eval` | Measures the interpreter against labelled cases on a live model. |
 | `mcpmock` | A small real MCP server with deterministic tools, for tests and local development. |
 | `migrate` | Applies SQL migrations. |

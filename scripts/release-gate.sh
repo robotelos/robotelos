@@ -20,7 +20,7 @@ is_gate_file() {
     .goreleaser.yaml | Makefile | go.mod | go.sum | LICENSE | .github/workflows/ci.yml | .github/workflows/release.yml) return 0 ;;
     deploy/release/* | scripts/buildversion/* | scripts/release-*) return 0 ;;
     deploy/helm/* | scripts/snapshot-charts.sh) return 0 ;; # the release charts (issue 659; release-charts.sh is a release-*)
-    cmd/* | runtime/cmd/* | protocol/cmd/* | internal/version/*) return 0 ;;
+    cmd/* | runtime/cmd/* | evalkit/cmd/* | protocol/cmd/* | internal/version/*) return 0 ;;
     db/migrations/* | db/control/migrations/* | db/data/migrations/*) return 0 ;;
   esac
   return 1

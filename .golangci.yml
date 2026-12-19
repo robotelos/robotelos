@@ -135,6 +135,8 @@ linters:
               desc: public contracts and clients cannot import runtime implementation
             - pkg: github.com/robotelos/robotelos/mcpserver
               desc: public contracts and clients cannot import the MCP server deployment unit
+            - pkg: github.com/robotelos/robotelos/evalkit
+              desc: public contracts and clients cannot import the evaluation kit
         kubernetes-adapters:
           files:
             - '$all'

@@ -249,7 +249,7 @@ A spec with a `call` block is a call of two people: the user and the other perso
 person; the runner sends `by` in `/say` and nothing else about the line (its label `unaddressed` stays in the runner). The specs of
 `scripts/chain-specs-addressed` run by voice only (over text they are unrunnable) in the step `addressed_must_fail` of
 `scripts/chain-e2e.sh` (`chain-e2e.sh addressed` against a running stack). Today the gateway takes every line on the call, so the step
-expects the takes-all world of `addressedTable` in `runtime/internal/evalkit/e2e/addressed_test.go`: each negative fails on exactly its
+expects the takes-all world of `addressedTable` in `evalkit/e2e/addressed_test.go`: each negative fails on exactly its
 criteria, `alone` passes. `chain-e2e.ps1` does not run these specs.
 
 On WebRTC the voice caller (`caller.RoomCall`) starts the gateway session as for one person and lets the other person join the same

@@ -44,7 +44,7 @@ Commands (PowerShell, repository root; once per shell `$env:DOCKER_HOST='npipe:/
 - integration: `go test -tags=integration ./runtime/internal/scenarios/ -run '<Test>' -count=1`
 - coverage: `go test -tags=integration -covermode=atomic -coverprofile="$env:TEMP\cover.out" ./<pkg>/; go tool cover -func "$env:TEMP\cover.out"`
 - database tests (pgTAP runs inside the integration target): `make test-integration`
-- a component evaluation (needs a model host): `go run ./runtime/cmd/robotelos-eval planner --url $env:ROBOTELOS_EVAL_OLLAMA_URL --model qwen3:8b --set held --k 5 --out "$env:TEMP\planner.json"`
+- a component evaluation (needs a model host): `go run ./evalkit/cmd/robotelos-eval planner --url $env:ROBOTELOS_EVAL_OLLAMA_URL --model qwen3:8b --set held --k 5 --out "$env:TEMP\planner.json"`
 
 ---
 
@@ -110,7 +110,7 @@ Question numbers refer to the design, section 9.
 - [ ] **5. Prompt-size ceilings (baseline B6)**: new `tp/render_size_test.go`. Needs: none. Test only. Parallel with 1.
   - [ ] `TestThePlanningPromptStaysUnderItsCeiling` and `TestTheSelectionPromptStaysUnderItsCeiling` at 5, 31 and 200 capabilities (fillers built in the test, as `bigCatalog` does in `ri/scenarios/bindings_test.go:117`); ceilings = the measured size plus 5 per cent, written into the test with the date
   - [ ] gate, headers, review, commit
-- [ ] **6. Evaluation reports carry tokens, p95 and a digest of the structure**: `ri/evalkit/evalkit.go`, `ri/evalkit/planner.go`, `ri/evalkit/report.go`, `tp/plan.go`, `runtime/cmd/robotelos-eval`. Needs: 1.
+- [ ] **6. Evaluation reports carry tokens, p95 and a digest of the structure**: `ri/evalkit/evalkit.go`, `ri/evalkit/planner.go`, `ri/evalkit/report.go`, `tp/plan.go`, `evalkit/cmd/robotelos-eval`. Needs: 1.
   - Interface: `func StructureDigest(p Plan) string` in `tp`: the hash of steps (key, capability, input, dependsOn, bindings, open), alternatives and pins, **without** `Goal.Statement` and without `Digest`. Report fields: `input_tokens`, `output_tokens` per run (absent when unknown), `latency_p95_ms`, `runs_with_failure`, `structure_digest` per run, `deterministic_cases` per report. The planner path gets a warm-up call before timing, as the interpreter path has.
   - [ ] red `TestTwoPlansThatDifferOnlyInTheGoalStatementHaveTheSameStructureDigest`, `TestAChangedInputChangesTheStructureDigest` (`tp/plan_test.go`); `TestThePlannerReportCarriesTokensAndP95` (`ri/evalkit/report_test.go`)
   - [ ] green; old baseline files still load; gate, headers, review, commit
@@ -239,7 +239,7 @@ Question numbers refer to the design, section 9.
   - [ ] red DET-ACK-1 `TestAWorkTurnIsAcknowledgedByTheInterpretationCallAndTheNarratorIsNotAsked`, `TestAnAcknowledgementThatClaimsSomethingFallsBackToTheNarrator`, `TestWithTheSwitchOffTheNarratorAcknowledgesAsBefore`
   - [ ] red telemetry: `robotelos.agent.turn.model_calls{role=narrator}` records 0 for the first test
   - [ ] green with the switch off by default; gate, headers, review, commit
-- [ ] **25. Repair measurements (PI-11)**: `runtime/cmd/robotelos-eval` and `ri/evalkit/planner.go` (two options of the planner evaluation: repair `feedback` or `resample`; a second model for the repair calls). Needs: 9. No product change.
+- [ ] **25. Repair measurements (PI-11)**: `evalkit/cmd/robotelos-eval` and `ri/evalkit/planner.go` (two options of the planner evaluation: repair `feedback` or `resample`; a second model for the repair calls). Needs: 9. No product change.
   - [ ] run both arms on the planner set, qwen3:8b, k = 5; record valid-after-repair within three calls and failed checks; ledger rows
 - [ ] **26. Gate runs and decisions**: Needs: the prototype's task and 9.
   - [ ] G-7 (task 22), G-8 (task 23), G-9 (task 24), G-10 (tasks 19, 20), G-11 (task 25): run as the roadmap section 4 says; one ledger row each with the verdict ADOPT, REJECT, REDESIGN or INCONCLUSIVE
