@@ -62,6 +62,9 @@ const (
 	StateRefused     = "REFUSED"
 )
 
+// decidedRetry says that the claim found its row taken by another notifier; nothing was decided.
+const decidedRetry = "RETRY"
+
 // Notifications plans and sends the notifications of messages that were appended while nobody was connected. It reads
 // the clock of the database only.
 type Notifications struct {
@@ -90,8 +93,14 @@ func NotificationKey(eventID, destinationID string) string {
 // Plan stores the intent to notify each destination that the given people opted in to and did not revoke, about one
 // message. It is idempotent: the same message and destination store one row.
 func (n *Notifications) Plan(ctx context.Context, account, conversation, eventID string, principals []string) error {
+	// One transaction for all the rows of the message: a channel that comes after another never finds its row before the earlier one exists.
+	tx, err := n.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("proactive: begin the plan of %s: %w", eventID, err)
+	}
+	defer func() { _ = tx.Rollback() }()
 	for _, p := range principals {
-		rows, err := n.DB.QueryContext(ctx, `
+		rows, err := tx.QueryContext(ctx, `
 			SELECT destination_id FROM robotelos_notification_destinations
 			 WHERE account_id = $1 AND principal_id = $2 AND opted_in_at IS NOT NULL AND revoked_at IS NULL`, account, p)
 		if err != nil {
@@ -110,7 +119,7 @@ func (n *Notifications) Plan(ctx context.Context, account, conversation, eventID
 			return err
 		}
 		for _, id := range ids {
-			if _, err := n.DB.ExecContext(ctx, `
+			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO robotelos_notifications (notification_id, account_id, conversation_id, event_id, destination_id)
 				VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id, destination_id) DO NOTHING`,
 				NotificationKey(eventID, id), account, conversation, eventID, id); err != nil {
@@ -118,12 +127,12 @@ func (n *Notifications) Plan(ctx context.Context, account, conversation, eventID
 			}
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // NotifyResult counts what one Tick did, by the state the notifications reached.
 type NotifyResult struct {
-	Sent, Retry, Unknown, Failed, Suppressed, Refused int
+	Sent, Retry, Unknown, Failed, Suppressed, Refused, Held int
 }
 
 type claimed struct {
@@ -131,6 +140,7 @@ type claimed struct {
 	attempts                                                        int
 	stale                                                           bool // the row was DISPATCHING or UNKNOWN: a send may have happened
 	live                                                            bool
+	decided                                                         string // set when the claim settled the row itself: refused, held or suppressed
 }
 
 func (n *Notifications) defaults() (maxAttempts int, backoff, lease time.Duration, batch int) {
@@ -182,17 +192,35 @@ func (n *Notifications) claim(ctx context.Context, lease time.Duration) (claimed
 	var c claimed
 	var state string
 	var optedIn, revoked bool
+	// The destination is locked before its row, so that the claims of one destination are one after the other: a limit counts what the
+	// claim before it did, and two notifiers never hold rows of one destination that wait for each other. The candidate is read without
+	// a lock, the destination locked, and the row then taken (it may be gone by then: nothing is lost, the next claim finds the next).
+	var candidate, candidateDest string
+	err = tx.QueryRowContext(ctx, `
+		SELECT n.notification_id, n.destination_id FROM robotelos_notifications n
+		 WHERE (n.state = 'PENDING' AND n.next_attempt_at <= now())
+		    OR (n.state IN ('DISPATCHING', 'UNKNOWN') AND n.updated_at <= now() - make_interval(secs => $1))
+		 ORDER BY n.next_attempt_at, n.notification_id LIMIT 1`, lease.Seconds()).Scan(&candidate, &candidateDest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return claimed{}, false, nil
+	}
+	if err != nil {
+		return claimed{}, false, fmt.Errorf("proactive: find a notification to claim: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('notify/' || $1))`, candidateDest); err != nil {
+		return claimed{}, false, fmt.Errorf("proactive: lock the destination %s: %w", candidateDest, err)
+	}
 	err = tx.QueryRowContext(ctx, `
 		SELECT n.notification_id, n.account_id, n.conversation_id, n.event_id, n.destination_id, n.state, n.attempts,
 		       d.channel, d.address, d.opted_in_at IS NOT NULL, d.revoked_at IS NOT NULL
 		  FROM robotelos_notifications n JOIN robotelos_notification_destinations d USING (destination_id)
 		 WHERE (n.state = 'PENDING' AND n.next_attempt_at <= now())
 		    OR (n.state IN ('DISPATCHING', 'UNKNOWN') AND n.updated_at <= now() - make_interval(secs => $1))
-		 ORDER BY n.next_attempt_at, n.notification_id
-		 LIMIT 1 FOR UPDATE OF n SKIP LOCKED`, lease.Seconds()).
+		   AND n.notification_id = $2
+		 FOR UPDATE OF n SKIP LOCKED`, lease.Seconds(), candidate).
 		Scan(&c.id, &c.account, &c.conversation, &c.event, &c.destination, &state, &c.attempts, &c.channel, &c.address, &optedIn, &revoked)
 	if errors.Is(err, sql.ErrNoRows) {
-		return claimed{}, false, nil
+		return claimed{decided: decidedRetry}, true, nil // taken by another notifier meanwhile
 	}
 	if err != nil {
 		return claimed{}, false, fmt.Errorf("proactive: claim a notification: %w", err)
@@ -205,8 +233,19 @@ func (n *Notifications) claim(ctx context.Context, lease time.Duration) (claimed
 	case n.Channels[c.channel] == nil:
 		err = setTx(ctx, tx, c.id, StateRefused, "no_channel", "")
 	default:
-		_, err = tx.ExecContext(ctx, `UPDATE robotelos_notifications SET state = 'DISPATCHING', attempts = attempts + 1, updated_at = now() WHERE notification_id = $1`, c.id)
-		c.attempts++
+		var verdict gateVerdict
+		if !c.stale {
+			verdict, err = n.gate(ctx, tx, c)
+		}
+		switch {
+		case err != nil:
+		case verdict.state != "":
+			c.decided = verdict.state
+			err = holdTx(ctx, tx, c.id, verdict)
+		default:
+			_, err = tx.ExecContext(ctx, `UPDATE robotelos_notifications SET state = 'DISPATCHING', attempts = attempts + 1, updated_at = now(), dispatched_at = COALESCE(dispatched_at, now()) WHERE notification_id = $1`, c.id)
+			c.attempts++
+		}
 	}
 	if err != nil {
 		return claimed{}, false, fmt.Errorf("proactive: claim %s: %w", c.id, err)
@@ -216,6 +255,9 @@ func (n *Notifications) claim(ctx context.Context, lease time.Duration) (claimed
 	}
 	if !optedIn || revoked || n.Channels[c.channel] == nil {
 		return claimed{id: ""}, true, nil // decided: refused
+	}
+	if c.decided != "" {
+		return claimed{id: "", decided: c.decided}, true, nil
 	}
 	return c, true, nil
 }
@@ -242,7 +284,15 @@ func (n *Notifications) set(ctx context.Context, id, state, reason, receipt stri
 
 func (n *Notifications) handle(ctx context.Context, c claimed, maxAttempts int, backoff time.Duration, res *NotifyResult) error {
 	if c.id == "" {
-		res.Refused++
+		switch c.decided {
+		case decidedRetry:
+		case StatePending:
+			res.Held++
+		case StateSuppressed:
+			res.Suppressed++
+		default:
+			res.Refused++
+		}
 		return nil
 	}
 	ch := n.Channels[c.channel]
@@ -265,11 +315,23 @@ func (n *Notifications) handle(ctx context.Context, c claimed, maxAttempts int, 
 		res.Suppressed++
 		return n.set(ctx, c.id, StateSuppressed, "live", "", 0)
 	}
+	// A consent that was revoked after the claim is seen here, before the provider is asked: nothing is sent to a person who withdrew it.
+	var consent bool
+	if err := n.DB.QueryRowContext(ctx, `SELECT opted_in_at IS NOT NULL AND revoked_at IS NULL FROM robotelos_notification_destinations WHERE destination_id = $1`, c.destination).Scan(&consent); err != nil {
+		return fmt.Errorf("proactive: read the consent of %s: %w", c.destination, err)
+	}
+	if !consent {
+		res.Refused++
+		return n.set(ctx, c.id, StateRefused, "destination", "", 0)
+	}
 	receipt, err := ch.Send(ctx, note)
 	switch {
 	case err == nil:
 		res.Sent++
-		return n.set(ctx, c.id, StateSent, "", receipt, 0)
+		if err := n.set(ctx, c.id, StateSent, "", receipt, 0); err != nil {
+			return err
+		}
+		return n.foldHeld(ctx, c)
 	case errors.Is(err, ErrNotSent):
 		if c.attempts >= maxAttempts {
 			res.Failed++
