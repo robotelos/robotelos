@@ -56,7 +56,8 @@ func TestRenderViewsPreservesUnresolvedWikiAndSourceDestinations(t *testing.T) {
 	writeModelFixture(t, root, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purposeful work\nstatus: draft\nparent: []\n---\nSee [[raw/sources/SRC-1-origin|the evidence]], [[CTX-1-context]], and [[QR-1-quality]].\n")
 	writeModelFixture(t, root, "wiki/functional-requirements/FR-1-feature.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Durable work\nstatus: draft\ngoal: ['[[GOAL-1-purpose]]']\nparent: []\nsources: ['[[raw/sources/SRC-1-origin]]']\ndelivery: null\ndelivery-checked: null\n---\n")
 	writeModelFixture(t, root, "wiki/context/CTX-1-context.md", "---\nid: CTX-1\ntype: context\ntitle: Context\n---\n")
-	writeModelFixture(t, root, "raw/sources/SRC-1-origin.md", "---\nid: SRC-1\ntype: source\ntitle: Origin\n---\nPrivate evidence.\n")
+	writeModelFixture(t, root, "_system/metamodel/relations/relation.ingested-pages.md", "---\ntype: metamodel\nconstruct: relation\nname: ingested-pages\nfield: ingested-pages\nedges:\n  - {from: source, to: any, cardinality: \"0..*\"}\n---\n")
+	writeModelFixture(t, root, "raw/sources/SRC-1-origin.md", "---\nid: SRC-1\ntype: source\ntitle: Origin\ningested-pages: ['[[GOAL-1-purpose]]']\n---\nPrivate evidence.\n")
 	model, err := LoadModel(root)
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +71,9 @@ func TestRenderViewsPreservesUnresolvedWikiAndSourceDestinations(t *testing.T) {
 		if !strings.Contains(goal, want) {
 			t.Errorf("goal page omitted unresolved wiki-link destination %q: %s", want, goal)
 		}
+	}
+	if strings.Contains(goal, "Origin") || strings.Contains(goal, "/functional-requirements/SRC-1-origin/") {
+		t.Fatalf("raw source backlink metadata leaked into a public goal page: %s", goal)
 	}
 	if strings.Contains(goal, "/functional-requirements/CTX-1-context/") {
 		t.Fatalf("unpublished context was linked to a nonexistent FR route: %s", goal)

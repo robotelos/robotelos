@@ -226,6 +226,9 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		content.WriteString("## Referenced by\n\n")
 		for _, backlink := range backlinks {
 			if source, ok := model.Entities[backlink.FromID]; ok {
+				if source.Type != "goal" && source.Type != "functional-requirement" {
+					continue
+				}
 				content.WriteString("- [")
 				content.WriteString(source.ID)
 				content.WriteString("](")

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,6 +61,7 @@ type Entity struct {
 	Parents                 []string
 	Goals                   []string
 	Sources                 []string
+	TypedEdges              []TypedEdge
 	Links                   []WikiLink
 	ParentState             RelationState
 	GoalState               RelationState
@@ -73,12 +75,33 @@ type Backlink struct {
 	Line   int
 }
 
+// TypedEdge is a resolved wiki link held in a field declared by the Systems42
+// relation metamodel.
+type TypedEdge struct {
+	Relation string
+	TargetID string
+	Kind     string
+}
+
+type relationDefinition struct {
+	Name  string         `yaml:"name"`
+	Field string         `yaml:"field"`
+	Edges []relationRule `yaml:"edges"`
+}
+
+type relationRule struct {
+	From        string `yaml:"from"`
+	To          string `yaml:"to"`
+	Cardinality string `yaml:"cardinality"`
+}
+
 // Model is the canonical in-memory index for imported architecture pages.
 type Model struct {
 	Entities   map[string]*Entity
 	Backlinks  map[string][]Backlink
 	aliases    map[string]string
 	aliasPaths map[string]string
+	relations  map[string]relationDefinition
 }
 
 var relationWikiLinkPattern = regexp.MustCompile(`^\s*\[\[([^\]]+)\]\]\s*$`)
@@ -90,6 +113,9 @@ func LoadModel(root string) (*Model, error) {
 	absoluteRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, fmt.Errorf("resolve architecture root: %w", err)
+	}
+	if err := rejectSymlinkAncestors(absoluteRoot); err != nil {
+		return nil, fmt.Errorf("architecture root: %w", err)
 	}
 	if err := requireRealDirectory(absoluteRoot); err != nil {
 		return nil, fmt.Errorf("architecture root: %w", err)
@@ -103,8 +129,12 @@ func LoadModel(root string) (*Model, error) {
 	if err := requireRealDirectory(filepath.Join(absoluteRoot, "raw", "sources")); err != nil {
 		return nil, fmt.Errorf("architecture source root: %w", err)
 	}
+	relations, err := loadRelationDefinitions(absoluteRoot)
+	if err != nil {
+		return nil, err
+	}
 	root = absoluteRoot
-	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string)}
+	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string), relations: relations}
 	for _, folder := range []string{"wiki", "raw/sources"} {
 		base := filepath.Join(absoluteRoot, filepath.FromSlash(folder))
 		err = filepath.WalkDir(base, func(filePath string, entry fs.DirEntry, walkErr error) error {
@@ -176,6 +206,10 @@ func LoadModel(root string) (*Model, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", entity.Path, err)
 		}
+		entity.TypedEdges, err = relationEdges(node, model.relations, model.aliases)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", entity.Path, err)
+		}
 		if !strings.HasPrefix(entity.Path, "raw/sources/") {
 			entity.Body = string(body)
 			entity.Links = ParseWikiLinks(body)
@@ -188,6 +222,9 @@ func LoadModel(root string) (*Model, error) {
 		}
 		for _, targetID := range entity.Sources {
 			model.addBacklink(targetID, Backlink{FromID: entity.ID, Kind: "sources"})
+		}
+		for _, edge := range entity.TypedEdges {
+			model.addBacklink(edge.TargetID, Backlink{FromID: entity.ID, Kind: edge.Relation})
 		}
 		for _, link := range entity.Links {
 			if targetID, ok := model.aliases[link.Target]; ok {
@@ -213,6 +250,15 @@ func LoadModel(root string) (*Model, error) {
 
 func (model *Model) addBacklink(targetID string, backlink Backlink) {
 	model.Backlinks[targetID] = append(model.Backlinks[targetID], backlink)
+}
+
+func (model *Model) relationsByName(name string) (relationDefinition, bool) {
+	for _, definition := range model.relations {
+		if definition.Name == name {
+			return definition, true
+		}
+	}
+	return relationDefinition{}, false
 }
 
 func requireRealDirectory(directory string) error {
@@ -293,6 +339,71 @@ func (model *Model) Validate() error {
 				return fmt.Errorf("%s: source target %s has type %q, want source", entity.Path, targetID, target.Type)
 			}
 		}
+		checkedRelations := make(map[string]bool)
+		for _, edge := range entity.TypedEdges {
+			target, ok := model.Entities[edge.TargetID]
+			if !ok {
+				return fmt.Errorf("%s: unresolved %s target %s", entity.Path, edge.Relation, edge.TargetID)
+			}
+			definition, ok := model.relationsByName(edge.Relation)
+			if !ok {
+				return fmt.Errorf("%s: relation %s has no metamodel definition", entity.Path, edge.Relation)
+			}
+			allowed := false
+			for _, rule := range definition.Edges {
+				if (rule.From == "any" || rule.From == entity.Type) && (rule.To == "any" || rule.To == target.Type) {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return fmt.Errorf("%s: %s target %s has type %q, disallowed by relation metamodel", entity.Path, edge.Relation, edge.TargetID, target.Type)
+			}
+			if edge.Relation == "relationships" && target.Stereotype == "" {
+				return fmt.Errorf("%s: relationship target must resolve to a structured domain term", entity.Path)
+			}
+			if edge.Relation == "relationships" && entity.ID == target.ID && edge.Kind == "generalization" {
+				return fmt.Errorf("%s: a term cannot generalize itself", entity.Path)
+			}
+			if checkedRelations[edge.Relation] {
+				continue
+			}
+			checkedRelations[edge.Relation] = true
+			maximum := -1
+			for _, rule := range definition.Edges {
+				if rule.From == "any" || rule.From == entity.Type {
+					if limit, ok := relationMaximum(rule.Cardinality); ok && (maximum < 0 || limit < maximum) {
+						maximum = limit
+					}
+				}
+			}
+			count := 0
+			for _, candidate := range entity.TypedEdges {
+				if candidate.Relation == edge.Relation {
+					count++
+				}
+			}
+			if maximum >= 0 && count > maximum {
+				return fmt.Errorf("%s: relation %s allows at most %d targets", entity.Path, edge.Relation, maximum)
+			}
+		}
+		if entity.Type == "functional-requirement" && entity.Stereotype == "use-case" {
+			for _, required := range []struct{ relation, field string }{
+				{relation: "primary-actor", field: "primary-actor"},
+				{relation: "scope-building-block", field: "scope-building-block"},
+			} {
+				found := false
+				for _, edge := range entity.TypedEdges {
+					if edge.Relation == required.relation {
+						found = true
+						break
+					}
+				}
+				if !found {
+					return fmt.Errorf("%s: required field %s is missing or empty", entity.Path, required.field)
+				}
+			}
+		}
 	}
 	state := make(map[string]uint8, len(model.Entities))
 	var visit func(string) error
@@ -338,6 +449,241 @@ func parentRelationTargets(entityType string) (int, map[string]struct{}) {
 		targets[targetType] = struct{}{}
 	}
 	return limit, targets
+}
+
+func loadRelationDefinitions(root string) (map[string]relationDefinition, error) {
+	systemRoot := filepath.Join(root, "_system")
+	metamodelRoot := filepath.Join(systemRoot, "metamodel")
+	base := filepath.Join(metamodelRoot, "relations")
+	for _, directory := range []string{systemRoot, metamodelRoot, base} {
+		present, err := requireOptionalRealDirectory(directory)
+		if err != nil {
+			return nil, fmt.Errorf("relation metamodel: %w", err)
+		}
+		if !present {
+			return map[string]relationDefinition{}, nil
+		}
+	}
+	definitions := make(map[string]relationDefinition)
+	names := make(map[string]string)
+	err := filepath.WalkDir(base, func(filePath string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s: symlink entries are not allowed in the relation metamodel", filePath)
+		}
+		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".md") {
+			return nil
+		}
+		data, err := os.ReadFile(filePath)
+		if err != nil {
+			return fmt.Errorf("read relation definition %s: %w", filePath, err)
+		}
+		frontmatter, _, ok := splitFrontmatter(data)
+		if !ok {
+			return fmt.Errorf("%s: relation definition is missing YAML frontmatter", filePath)
+		}
+		var definition relationDefinition
+		if err := yaml.Unmarshal(frontmatter, &definition); err != nil {
+			return fmt.Errorf("%s: decode relation definition: %w", filePath, err)
+		}
+		if definition.Name == "" || definition.Field == "" || len(definition.Edges) == 0 {
+			return fmt.Errorf("%s: relation definition needs name, field, and edges", filePath)
+		}
+		if existing, exists := names[definition.Name]; exists {
+			return fmt.Errorf("%s: duplicate relation name %q also defined in %s", filePath, definition.Name, existing)
+		}
+		if _, exists := definitions[definition.Field]; exists {
+			return fmt.Errorf("%s: duplicate relation field %q", filePath, definition.Field)
+		}
+		for _, rule := range definition.Edges {
+			if rule.From == "" || rule.To == "" {
+				return fmt.Errorf("%s: relation edge needs from and to types", filePath)
+			}
+			if _, ok := relationMaximum(rule.Cardinality); !ok && rule.Cardinality != "0..*" {
+				return fmt.Errorf("%s: invalid relation cardinality %q", filePath, rule.Cardinality)
+			}
+		}
+		names[definition.Name] = filePath
+		definitions[definition.Field] = definition
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("load relation metamodel: %w", err)
+	}
+	return definitions, nil
+}
+
+func requireOptionalRealDirectory(directory string) (bool, error) {
+	info, err := os.Lstat(directory)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("stat %s: %w", directory, err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return false, fmt.Errorf("%s is not a real directory (symlink paths are not allowed)", directory)
+	}
+	return true, nil
+}
+
+func relationEdges(document *yaml.Node, definitions map[string]relationDefinition, aliases map[string]string) ([]TypedEdge, error) {
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return nil, nil
+	}
+	fields := document.Content[0]
+	edges := make([]TypedEdge, 0)
+	fieldNames := make([]string, 0, len(definitions))
+	for field := range definitions {
+		fieldNames = append(fieldNames, field)
+	}
+	sort.Strings(fieldNames)
+	for _, fieldName := range fieldNames {
+		definition := definitions[fieldName]
+		if definition.Field == "goal" || definition.Field == "parent" || definition.Field == "sources" {
+			continue
+		}
+		var value *yaml.Node
+		for i := 0; i+1 < len(fields.Content); i += 2 {
+			if fields.Content[i].Value == definition.Field {
+				value = fields.Content[i+1]
+				break
+			}
+		}
+		if value == nil || value.Tag == "!!null" {
+			continue
+		}
+		if err := validateStructuredRelation(definition.Name, value); err != nil {
+			return nil, fmt.Errorf("%s: %w", definition.Field, err)
+		}
+		var collect func(*yaml.Node, string) error
+		collect = func(node *yaml.Node, edgeKind string) error {
+			switch node.Kind {
+			case yaml.ScalarNode:
+				if node.Tag == "!!null" {
+					return nil
+				}
+				if node.Tag != "!!str" {
+					return fmt.Errorf("%s relation value must be a wiki link string", definition.Field)
+				}
+				match := relationWikiLinkPattern.FindStringSubmatch(node.Value)
+				if len(match) != 2 {
+					if definition.Field == "raised-by" && strings.TrimSpace(node.Value) == "agent" {
+						return nil
+					}
+					return fmt.Errorf("%s relation value must be a wiki link", definition.Field)
+				}
+				target := strings.TrimSpace(strings.SplitN(match[1], "|", 2)[0])
+				target = strings.SplitN(target, "#", 2)[0]
+				if target == "" {
+					return fmt.Errorf("%s relation has an empty target", definition.Field)
+				}
+				if id, ok := aliases[target]; ok {
+					target = id
+				}
+				edges = append(edges, TypedEdge{Relation: definition.Name, TargetID: target, Kind: edgeKind})
+				return nil
+			case yaml.SequenceNode:
+				for _, child := range node.Content {
+					if err := collect(child, edgeKind); err != nil {
+						return err
+					}
+				}
+				return nil
+			case yaml.MappingNode:
+				kind := edgeKind
+				for i := 0; i+1 < len(node.Content); i += 2 {
+					if node.Content[i].Value == "kind" && node.Content[i+1].Kind == yaml.ScalarNode {
+						kind = node.Content[i+1].Value
+					}
+				}
+				for i := 0; i+1 < len(node.Content); i += 2 {
+					key := node.Content[i].Value
+					if key != "from" && key != "to" {
+						continue
+					}
+					if err := collect(node.Content[i+1], kind); err != nil {
+						return err
+					}
+				}
+				return nil
+			default:
+				return fmt.Errorf("%s relation has an invalid YAML shape", definition.Field)
+			}
+		}
+		if err := collect(value, ""); err != nil {
+			return nil, err
+		}
+	}
+	return edges, nil
+}
+
+func validateStructuredRelation(name string, node *yaml.Node) error {
+	if name != "steps" && name != "connects" && name != "relationships" {
+		return nil
+	}
+	if node.Kind != yaml.SequenceNode {
+		return fmt.Errorf("%s relation must be a sequence of structured entries", name)
+	}
+	for index, entry := range node.Content {
+		if entry.Kind != yaml.MappingNode {
+			return fmt.Errorf("%s entry %d must be a mapping", name, index+1)
+		}
+		values := make(map[string]*yaml.Node)
+		for i := 0; i+1 < len(entry.Content); i += 2 {
+			values[entry.Content[i].Value] = entry.Content[i+1]
+		}
+		required := []string{"to"}
+		switch name {
+		case "steps":
+			required = []string{"from", "to", "message"}
+		case "relationships":
+			required = []string{"to", "kind"}
+		}
+		for _, key := range required {
+			if values[key] == nil || values[key].Tag == "!!null" || values[key].Value == "" {
+				return fmt.Errorf("%s entry %d requires non-empty %s", name, index+1, key)
+			}
+		}
+		for _, key := range []string{"from", "to"} {
+			if value := values[key]; value != nil {
+				if value.Kind != yaml.ScalarNode || value.Tag != "!!str" || len(relationWikiLinkPattern.FindStringSubmatch(value.Value)) != 2 {
+					return fmt.Errorf("%s entry %d %s must be a wiki link", name, index+1, key)
+				}
+			}
+		}
+		if name == "steps" && values["message"].Tag != "!!str" {
+			return fmt.Errorf("steps entry %d message must be a string", index+1)
+		}
+		if name == "relationships" {
+			if values["kind"].Kind != yaml.ScalarNode || values["kind"].Tag != "!!str" {
+				return fmt.Errorf("relationships entry %d kind must be a string", index+1)
+			}
+			switch values["kind"].Value {
+			case "association", "aggregation", "composition", "generalization":
+			default:
+				return fmt.Errorf("relationships entry %d kind %q is invalid", index+1, values["kind"].Value)
+			}
+		}
+	}
+	return nil
+}
+
+func relationMaximum(cardinality string) (int, bool) {
+	if cardinality == "1" {
+		return 1, true
+	}
+	if strings.HasPrefix(cardinality, "0..") {
+		maximum := strings.TrimPrefix(cardinality, "0..")
+		if maximum == "*" {
+			return 0, false
+		}
+		value, err := strconv.Atoi(maximum)
+		return value, err == nil
+	}
+	return 0, false
 }
 
 func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, error) {

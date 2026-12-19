@@ -49,6 +49,25 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	if err := model.Validate(); err != nil {
 		t.Fatalf("validate imported corpus: %v", err)
 	}
+	if got, want := len(model.relations), 26; got != want {
+		t.Fatalf("loaded %d relation definitions, want %d", got, want)
+	}
+	var typedEdgeCount int
+	var strategyDriver, sourceIngestedPage bool
+	for _, entity := range model.Entities {
+		typedEdgeCount += len(entity.TypedEdges)
+		for _, edge := range entity.TypedEdges {
+			if entity.ID == "SOL-013" && edge.Relation == "drivers" && edge.TargetID == "FR-107" {
+				strategyDriver = true
+			}
+			if entity.ID == "SRC-005" && edge.Relation == "ingested-pages" && edge.TargetID == "BB-010" {
+				sourceIngestedPage = true
+			}
+		}
+	}
+	if typedEdgeCount != 1434 || !strategyDriver || !sourceIngestedPage {
+		t.Fatalf("whole relation graph coverage: typed edges=%d want 1434, strategy driver=%t, source reverse edge=%t", typedEdgeCount, strategyDriver, sourceIngestedPage)
+	}
 	views, err := RenderViews(model)
 	if err != nil {
 		t.Fatalf("render public projections: %v", err)
@@ -265,6 +284,28 @@ func TestLoadModelRejectsSymlinkedCorpusEntries(t *testing.T) {
 			t.Fatalf("load error = %v", err)
 		}
 	})
+	t.Run("relation metamodel symlink ancestor without relations directory", func(t *testing.T) {
+		root := modelCorpusDirs(t)
+		external := t.TempDir()
+		if err := os.Symlink(external, filepath.Join(root, "_system")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
+	t.Run("architecture root symlink ancestor", func(t *testing.T) {
+		realParent := t.TempDir()
+		root := filepath.Join(realParent, "arc")
+		writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")
+		linkParent := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(realParent, linkParent); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadModel(filepath.Join(linkParent, "arc")); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
 }
 
 func TestLoadModelRejectsDuplicateFrontmatterKeysAndInvalidRelationShapes(t *testing.T) {
@@ -372,6 +413,104 @@ func TestValidateModelEnforcesRelationSourcesAndCardinality(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "parent must resolve to another domain term with stereotype sum-type") {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
+}
+
+func TestValidateModelUsesWholeRelationMetamodel(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "_system/metamodel/relations/relation.drivers.md", "---\ntype: metamodel\nconstruct: relation\nname: drivers\nfield: drivers\nedges:\n  - {from: decision-record, to: goal, cardinality: \"0..*\"}\n---\n")
+	writeModelFixture(t, root, "wiki/decisions/DR-1.md", "---\nid: DR-1\ntype: decision-record\ntitle: Decision\ndrivers: ['[[FR-1]]']\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\n---\n")
+	graph, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(graph.Entities["DR-1"].TypedEdges); got != 1 {
+		t.Fatalf("typed relation edges = %d, want 1", got)
+	}
+	if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "drivers target FR-1 has type \"functional-requirement\", disallowed by relation metamodel") {
+		t.Fatalf("validation error = %v", err)
+	}
+}
+
+func TestValidateModelEnforcesRequiredUseCaseRelations(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "_system/metamodel/relations/relation.primary-actor.md", "---\ntype: metamodel\nconstruct: relation\nname: primary-actor\nfield: primary-actor\nedges:\n  - {from: functional-requirement, to: stakeholder, cardinality: \"1\"}\n---\n")
+	writeModelFixture(t, root, "_system/metamodel/relations/relation.scope-building-block.md", "---\ntype: metamodel\nconstruct: relation\nname: scope-building-block\nfield: scope-building-block\nedges:\n  - {from: functional-requirement, to: building-block, cardinality: \"0..1\"}\n  - {from: functional-requirement, to: context, cardinality: \"0..1\"}\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Use case\nstereotype: use-case\n---\n")
+	graph, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "required field primary-actor is missing or empty") {
+		t.Fatalf("validation error = %v", err)
+	}
+}
+
+func TestLoadModelRejectsMalformedStructuredRelationEntries(t *testing.T) {
+	tests := []struct {
+		name, spec, page, want string
+	}{
+		{
+			name: "steps require both endpoints and a message",
+			spec: "name: steps\nfield: steps\nedges:\n  - {from: runtime-scenario, to: building-block, cardinality: \"0..*\"}",
+			page: "id: RS-1\ntype: runtime-scenario\ntitle: Scenario\nsteps: [{from: '[[BB-1]]'}]\n",
+			want: "steps entry 1 requires non-empty to",
+		},
+		{
+			name: "connects require a target",
+			spec: "name: connects\nfield: connects\nedges:\n  - {from: deployment-node, to: external-interface, cardinality: \"0..*\"}",
+			page: "id: DN-1\ntype: deployment-node\ntitle: Node\nconnects: [{protocol: https}]\n",
+			want: "connects entry 1 requires non-empty to",
+		},
+		{
+			name: "relationships require target and kind",
+			spec: "name: relationships\nfield: relationships\nedges:\n  - {from: domain-term, to: domain-term, cardinality: \"0..*\"}",
+			page: "id: DT-1\ntype: domain-term\ntitle: Term\nstereotype: entity\nrelationships: [{to: '[[DT-2]]'}]\n",
+			want: "relationships entry 1 requires non-empty kind",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			spec := "---\ntype: metamodel\nconstruct: relation\n" + test.spec + "\n---\n"
+			field := strings.SplitN(test.spec, "\n", 2)[0]
+			name := strings.TrimPrefix(field, "name: ")
+			writeModelFixture(t, root, "_system/metamodel/relations/relation."+name+".md", spec)
+			writeModelFixture(t, root, "wiki/test/page.md", "---\n"+test.page+"---\n")
+			if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("load error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestValidateModelEnforcesStructuredDomainRelationships(t *testing.T) {
+	definition := "---\ntype: metamodel\nconstruct: relation\nname: relationships\nfield: relationships\nedges:\n  - {from: domain-term, to: domain-term, cardinality: \"0..*\"}\n---\n"
+	t.Run("target must be structured", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "_system/metamodel/relations/relation.relationships.md", definition)
+		writeModelFixture(t, root, "wiki/domain-terms/DT-1-source.md", "---\nid: DT-1\ntype: domain-term\ntitle: Source\nstereotype: entity\nrelationships: [{to: '[[DT-2]]', kind: association}]\n---\n")
+		writeModelFixture(t, root, "wiki/domain-terms/DT-2-plain.md", "---\nid: DT-2\ntype: domain-term\ntitle: Plain\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "relationship target must resolve to a structured domain term") {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
+	t.Run("term cannot generalize itself", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "_system/metamodel/relations/relation.relationships.md", definition)
+		writeModelFixture(t, root, "wiki/domain-terms/DT-1-self.md", "---\nid: DT-1\ntype: domain-term\ntitle: Entity\nstereotype: entity\nrelationships: [{to: '[[DT-1]]', kind: generalization}]\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "a term cannot generalize itself") {
 			t.Fatalf("validation error = %v", err)
 		}
 	})

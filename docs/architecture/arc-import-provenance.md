@@ -14,13 +14,16 @@ The architecture source tree was imported verbatim in commit
 [`robotelos/robotelos-arc` revision `e764f6decd15fd374111867e5f877e4dae504421`](https://github.com/robotelos/robotelos-arc/tree/e764f6decd15fd374111867e5f877e4dae504421).
 Its source Git tree is `cfde883b2ae664b95565804c280fa0cd1d80cb70`. The imported
 tree in that commit matched that object exactly: 714 tracked entries, including
-600 Markdown files and seven symbolic links. Four reviewed follow-up
+600 Markdown files and seven symbolic links. Six reviewed follow-up
 adaptations are recorded in the manifest. The AGENTS.md adaptation corrects a
 stale example link to the current FR-001 filename. Three frontmatter fixes
 restore the missing `sources` key in GOAL-012, GOAL-013 and CTX-001 so their
 preserved references form valid YAML metadata. Each adapted page has a comment
 identifying the change. The AGENTS.md note also records the CC BY-SA 4.0
-attribution. The parallel
+attribution. The `drivers` metamodel and solution-strategy type now explicitly
+allow functional requirements, matching the preserved FR links already used by
+SOL-013 through SOL-018; this clarifies existing corpus semantics without
+changing those links or IDs. The parallel
 [`arc-import-manifest.tsv`](../../architecture/arc-import-manifest.tsv) records
 each original and destination path, source and imported Git modes/blob IDs/byte
 sizes, file kind, source-stated license/ownership scope where present, and an
@@ -76,6 +79,15 @@ requirements preserve the explicit YAML `null` values of both `delivery` and
 strings; check timestamps must be ISO 8601 with time and timezone, and their
 YAML scalar tags are preserved in generated metadata. The renderer does not
 infer a delivery state from issue or code status.
+
+The Go linter reads all 26 relation definitions from the imported metamodel and
+resolves 1,434 additional typed edges, including each raw source's reverse
+`ingested-pages` references. The existing relation specs produced 21 findings
+because solution-strategy pages already linked FRs in `drivers` while the
+metamodel omitted that edge. The imported relation and type definitions now
+allow the existing SOL-013..018 links; the adaptation is recorded per file in
+the import manifest. The upstream Python metamodel linter and Go corpus
+validation both pass with that clarification.
 
 ## Ownership and license scope
 
