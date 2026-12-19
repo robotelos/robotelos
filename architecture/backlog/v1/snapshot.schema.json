@@ -27,7 +27,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["number", "title", "bodyDigest", "state", "updatedAt", "url", "labels", "trace"],
+        "required": ["number", "title", "bodyDigest", "state", "updatedAt", "url", "labels", "parentRelation", "trace"],
         "properties": {
           "number": { "type": "integer", "minimum": 1 },
           "title": { "type": "string" },
@@ -39,6 +39,7 @@
           "priority": { "type": ["string", "null"] },
           "labels": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
           "parentIssue": { "type": ["integer", "null"], "minimum": 1 },
+          "parentRelation": { "enum": ["native", "fallback", "none", "unsupported", "unknown", "conflict", "outOfScope"] },
           "trace": {
             "oneOf": [
               { "$ref": "https://robotelos.dev/schemas/backlog/v1/trace-payload.schema.json" },

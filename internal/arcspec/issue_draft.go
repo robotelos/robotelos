@@ -99,24 +99,8 @@ func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (
 	if title == "" || strings.IndexFunc(title, unicode.IsControl) >= 0 || strings.Contains(title, "{{") || strings.Contains(title, "}}") {
 		return IssueDraft{}, fmt.Errorf("title must be a non-empty single line without Hugo shortcode delimiters")
 	}
-	file, err := openRegularFileNoSymlinks(catalogPath)
+	catalog, err := loadIssueTemplateCatalog(catalogPath)
 	if err != nil {
-		return IssueDraft{}, fmt.Errorf("open issue template catalog: %w", err)
-	}
-	var catalog issueTemplateCatalog
-	decoder := yaml.NewDecoder(file)
-	decoder.KnownFields(true)
-	decodeErr := decoder.Decode(&catalog)
-	if closeErr := file.Close(); closeErr != nil {
-		return IssueDraft{}, fmt.Errorf("close issue template catalog: %w", closeErr)
-	}
-	if decodeErr != nil {
-		return IssueDraft{}, fmt.Errorf("decode issue template catalog: %w", decodeErr)
-	}
-	if catalog.SchemaVersion != 1 || catalog.TraceSchema == "" || !catalog.Rendering.TraceBlock || !catalog.Rendering.TitleExplicitInput || !catalog.Rendering.SectionsFromOrder || !catalog.Rendering.EscapeTitleAndTrace || catalog.Rendering.IncludeEmpty || catalog.Criteria.IDPattern == "" || len(catalog.Criteria.Fields) != 2 || catalog.Criteria.Fields[0] != "id" || catalog.Criteria.Fields[1] != "text" || !catalog.Criteria.RequireUnique || !catalog.Criteria.PreserveScope || !catalog.Criteria.RequireCurrent || len(catalog.Rendering.Markers) != 2 || catalog.Rendering.Markers[0] != "<!-- robotelos-backlog:v1:begin -->" || catalog.Rendering.Markers[1] != "<!-- robotelos-backlog:v1:end -->" {
-		return IssueDraft{}, fmt.Errorf("issue template catalog has unsupported or incomplete versioned contracts")
-	}
-	if err := validateIssueTemplateCatalog(catalog); err != nil {
 		return IssueDraft{}, err
 	}
 	kind, exists := catalog.IssueKinds[input.Kind]
@@ -189,6 +173,31 @@ func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (
 	return IssueDraft{Kind: input.Kind, Title: title, Body: body.String(), Trace: trace}, nil
 }
 
+func loadIssueTemplateCatalog(catalogPath string) (issueTemplateCatalog, error) {
+	file, err := openRegularFileNoSymlinks(catalogPath)
+	if err != nil {
+		return issueTemplateCatalog{}, fmt.Errorf("open issue template catalog: %w", err)
+	}
+	var catalog issueTemplateCatalog
+	decoder := yaml.NewDecoder(file)
+	decoder.KnownFields(true)
+	decodeErr := decoder.Decode(&catalog)
+	closeErr := file.Close()
+	if closeErr != nil {
+		return issueTemplateCatalog{}, fmt.Errorf("close issue template catalog: %w", closeErr)
+	}
+	if decodeErr != nil {
+		return issueTemplateCatalog{}, fmt.Errorf("decode issue template catalog: %w", decodeErr)
+	}
+	if catalog.SchemaVersion != 1 || catalog.TraceSchema == "" || !catalog.Rendering.TraceBlock || !catalog.Rendering.TitleExplicitInput || !catalog.Rendering.SectionsFromOrder || !catalog.Rendering.EscapeTitleAndTrace || catalog.Rendering.IncludeEmpty || catalog.Criteria.IDPattern == "" || len(catalog.Criteria.Fields) != 2 || catalog.Criteria.Fields[0] != "id" || catalog.Criteria.Fields[1] != "text" || !catalog.Criteria.RequireUnique || !catalog.Criteria.PreserveScope || !catalog.Criteria.RequireCurrent || len(catalog.Rendering.Markers) != 2 || catalog.Rendering.Markers[0] != "<!-- robotelos-backlog:v1:begin -->" || catalog.Rendering.Markers[1] != "<!-- robotelos-backlog:v1:end -->" {
+		return issueTemplateCatalog{}, fmt.Errorf("issue template catalog has unsupported or incomplete versioned contracts")
+	}
+	if err := validateIssueTemplateCatalog(catalog); err != nil {
+		return issueTemplateCatalog{}, err
+	}
+	return catalog, nil
+}
+
 func validateIssueTemplateCatalog(catalog issueTemplateCatalog) error {
 	validKinds := map[string]bool{"epic": true, "feature": true, "story": true, "task": true, "bug": true, "spike": true, "e2e-scenario": true}
 	validSections := map[string]bool{
@@ -255,54 +264,78 @@ func validateIssueTemplateCatalog(catalog issueTemplateCatalog) error {
 }
 
 func validateIssueTraceSchema(catalogDirectory, schemaName string, payload []byte) error {
+	schema, err := loadIssueTraceSchema(catalogDirectory, schemaName)
+	if err != nil {
+		return err
+	}
+	return validateIssueTraceAgainstSchema(schema, payload)
+}
+
+func loadIssueTraceSchema(catalogDirectory, schemaName string) (*jsonschema.Schema, error) {
 	if !filepath.IsLocal(schemaName) || filepath.Base(schemaName) != schemaName {
-		return fmt.Errorf("trace schema path must be a local file name")
+		return nil, fmt.Errorf("trace schema path must be a local file name")
 	}
 	schemaPath := filepath.Join(catalogDirectory, schemaName)
 	file, err := openRegularFileNoSymlinks(schemaPath)
 	if err != nil {
-		return fmt.Errorf("open trace payload schema: %w", err)
+		return nil, fmt.Errorf("open trace payload schema: %w", err)
 	}
 	const maxSchemaBytes = 1 << 20
 	info, err := file.Stat()
 	if err != nil {
 		_ = file.Close()
-		return fmt.Errorf("stat trace payload schema: %w", err)
+		return nil, fmt.Errorf("stat trace payload schema: %w", err)
 	}
 	if info.Size() > maxSchemaBytes {
 		_ = file.Close()
-		return fmt.Errorf("trace payload schema exceeds %d bytes", maxSchemaBytes)
+		return nil, fmt.Errorf("trace payload schema exceeds %d bytes", maxSchemaBytes)
 	}
 	schemaBytes, err := io.ReadAll(io.LimitReader(file, maxSchemaBytes+1))
 	closeErr := file.Close()
 	if err != nil {
-		return fmt.Errorf("read trace payload schema: %w", err)
+		return nil, fmt.Errorf("read trace payload schema: %w", err)
 	}
 	if closeErr != nil {
-		return fmt.Errorf("close trace payload schema: %w", closeErr)
+		return nil, fmt.Errorf("close trace payload schema: %w", closeErr)
 	}
 	if len(schemaBytes) > maxSchemaBytes {
-		return fmt.Errorf("trace payload schema exceeds %d bytes", maxSchemaBytes)
+		return nil, fmt.Errorf("trace payload schema exceeds %d bytes", maxSchemaBytes)
 	}
 	var document map[string]any
 	if err := json.Unmarshal(schemaBytes, &document); err != nil {
-		return fmt.Errorf("decode trace payload schema: %w", err)
+		return nil, fmt.Errorf("decode trace payload schema: %w", err)
 	}
 	if err := requireLocalSchemaReferences(document); err != nil {
-		return err
+		return nil, err
 	}
 	schemaID, ok := document["$id"].(string)
 	if !ok || schemaID == "" {
-		return fmt.Errorf("trace payload schema has no $id")
+		return nil, fmt.Errorf("trace payload schema has no $id")
 	}
-	compiler := jsonschema.NewCompiler()
+	compiler := newLocalSchemaCompiler()
 	if err := compiler.AddResource(schemaID, document); err != nil {
-		return fmt.Errorf("register trace payload schema: %w", err)
+		return nil, fmt.Errorf("register trace payload schema: %w", err)
 	}
 	schema, err := compiler.Compile(schemaID)
 	if err != nil {
-		return fmt.Errorf("compile trace payload schema: %w", err)
+		return nil, fmt.Errorf("compile trace payload schema: %w", err)
 	}
+	return schema, nil
+}
+
+type denyExternalSchemaLoader struct{}
+
+func (denyExternalSchemaLoader) Load(reference string) (any, error) {
+	return nil, fmt.Errorf("external schema resource %q is not registered", reference)
+}
+
+func newLocalSchemaCompiler() *jsonschema.Compiler {
+	compiler := jsonschema.NewCompiler()
+	compiler.UseLoader(denyExternalSchemaLoader{})
+	return compiler
+}
+
+func validateIssueTraceAgainstSchema(schema *jsonschema.Schema, payload []byte) error {
 	var value any
 	if err := json.Unmarshal(payload, &value); err != nil {
 		return fmt.Errorf("decode normalized trace payload: %w", err)

@@ -32,12 +32,19 @@ var backlogRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]{
 var issueRequestMarkerLinePattern = regexp.MustCompile(`^<!-- robotelos-arc:create:v1:([a-z0-9][a-z0-9._-]{0,62}) sha256=([0-9a-f]{64}) -->$`)
 
 type backlogIssue struct {
-	ID          int64  `json:"id"`
-	Number      int    `json:"number"`
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	URL         string `json:"html_url"`
-	State       string `json:"state,omitempty"`
+	ID        int64  `json:"id"`
+	Number    int    `json:"number"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	URL       string `json:"html_url"`
+	State     string `json:"state,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+	Labels    []struct {
+		Name string `json:"name"`
+	} `json:"labels,omitempty"`
+	Type *struct {
+		Name string `json:"name"`
+	} `json:"type,omitempty"`
 	PullRequest *struct {
 		URL string `json:"url"`
 	} `json:"pull_request,omitempty"`
@@ -403,6 +410,10 @@ func (store ghBacklogIssueStore) listIssuePage(ctx context.Context, repository, 
 		}
 	}
 	return issues, nil
+}
+
+func (store ghBacklogIssueStore) ListIssuePage(ctx context.Context, repository string, page int) ([]backlogIssue, error) {
+	return store.listIssuePage(ctx, repository, "issues?state=all", page)
 }
 
 func findIssueRequestMarker(body, requestID string) (string, bool, error) {
