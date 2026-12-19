@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const scripts = dirname(fileURLToPath(import.meta.url));
+const checker = join(scripts, "search-index-check.mjs");
+
+test("search index checker rejects duplicate and encoded-alias routes that hide missing pages", () => {
+  const root = mkdtempSync(join(tmpdir(), "robotelos-search-index-"));
+  try {
+    const goalRefs = Array.from({ length: 25 }, (_, i) => `/page/goals/GOAL-${String(i + 1).padStart(3, "0")}/`);
+    const requirementRefs = Array.from({ length: 150 }, (_, i) => `/functional-requirements/FR-${String(i + 1).padStart(3, "0")}/`);
+    const uniqueEntries = [...goalRefs, ...requirementRefs].map((ref) => ({ ref }));
+    for (const ref of [...goalRefs, ...requirementRefs]) {
+      const page = join(root, ref.slice(1));
+      mkdirSync(page, { recursive: true });
+      writeFileSync(join(page, "index.html"), "<html></html>");
+    }
+    writeFileSync(join(root, "index.html"), '<link rel=canonical href="https://docs.example.test/"><input data-offline-search-index-json-src="/offline-search-index.test.json">');
+    const index = join(root, "offline-search-index.test.json");
+    writeFileSync(index, JSON.stringify(uniqueEntries));
+
+    const valid = spawnSync(process.execPath, [checker, root], { encoding: "utf8" });
+    assert.equal(valid.status, 0, valid.stderr || valid.stdout);
+
+    const duplicateEntries = [
+      ...Array.from({ length: 25 }, () => ({ ref: goalRefs[0] })),
+      ...Array.from({ length: 150 }, () => ({ ref: requirementRefs[0] })),
+    ];
+    writeFileSync(index, JSON.stringify(duplicateEntries));
+    const duplicate = spawnSync(process.execPath, [checker, root], { encoding: "utf8" });
+    assert.notEqual(duplicate.status, 0, "duplicate-only architecture entries must fail");
+    assert.match(duplicate.stderr, /1 unique goals, 1 unique functional requirements/);
+
+    const encodedAliases = [
+      ...goalRefs.slice(0, 24).map((ref) => ({ ref })),
+      { ref: goalRefs[0].replace("GOAL-001", "G%4fAL-001") },
+      ...requirementRefs.slice(0, 149).map((ref) => ({ ref })),
+      { ref: requirementRefs[0].replace("FR-001", "F%52-001") },
+    ];
+    writeFileSync(index, JSON.stringify(encodedAliases));
+    const encoded = spawnSync(process.execPath, [checker, root], { encoding: "utf8" });
+    assert.notEqual(encoded.status, 0, "percent-encoded aliases must not satisfy unique route counts");
+    assert.match(encoded.stderr, /24 unique goals, 149 unique functional requirements/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -81,6 +81,8 @@ jobs:
         bash scripts/assert-architecture-navigation.sh /robotelos/
         node scripts/docs-redirect-check.mjs public
         node scripts/link-check.mjs public
+        node scripts/search-index-check.test.mjs
+        node scripts/search-index-check.mjs public
     - name: Configure Pages
       id: pages
       if: github.event_name != 'pull_request'
@@ -99,8 +101,10 @@ jobs:
       working-directory: site
       run: |
         node scripts/lib/base-path.test.mjs
+        node scripts/search-index-check.test.mjs
         node scripts/docs-redirect-check.mjs public
         node scripts/link-check.mjs public
+        node scripts/search-index-check.mjs public
     - name: Verify published OpenAPI document
       working-directory: site
       run: test -s public/openapi/controlplane.v1.json

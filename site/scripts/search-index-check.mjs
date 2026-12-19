@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Verify the generated Docsy search index is present, route-correct, and
+// contains the public architecture projections without publishing raw sources.
+
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, posix, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { inferBasePath, stripBasePath } from "./lib/base-path.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(process.argv[2] || join(here, "..", "public"));
+if (!existsSync(join(root, "index.html"))) {
+  console.error(`Hugo output root is missing index.html: ${root}`);
+  process.exit(1);
+}
+
+const basePath = inferBasePath(readFileSync(join(root, "index.html"), "utf8"));
+const normalizePublicPath = (pathname) => {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    throw new Error(`invalid percent-encoding in route: ${pathname}`);
+  }
+  if (!decoded.startsWith("/")) throw new Error(`route is not site-absolute: ${pathname}`);
+  const normalized = posix.normalize(decoded);
+  return normalized === "/" ? "/" : normalized.replace(/\/+$/, "");
+};
+const localFileFor = (pathname) => {
+  const normalized = normalizePublicPath(pathname);
+  const file = resolve(root, `.${normalized}`);
+  const relativePath = relative(root, file);
+  if (relativePath === ".." || relativePath.startsWith(`..${sep}`) || relativePath.startsWith(sep)) {
+    throw new Error(`route escapes the Hugo output directory: ${pathname}`);
+  }
+  return file;
+};
+const htmlFiles = [];
+function walk(directory) {
+  for (const name of readdirSync(directory)) {
+    const path = join(directory, name);
+    if (statSync(path).isDirectory()) walk(path);
+    else if (name.endsWith(".html")) htmlFiles.push(path);
+  }
+}
+walk(root);
+
+const indexURLs = new Set();
+for (const file of htmlFiles) {
+  const html = readFileSync(file, "utf8");
+  for (const match of html.matchAll(/data-offline-search-index-json-src=["']?([^\s"'>]+)/g)) {
+    indexURLs.add(match[1]);
+  }
+}
+if (indexURLs.size === 0) {
+  console.error("no offline search index is linked from the built site");
+  process.exit(1);
+}
+
+const indexedFiles = new Set();
+let indexedPages = 0;
+const goalRoutes = new Set();
+const requirementRoutes = new Set();
+for (const indexURL of indexURLs) {
+  let pathname;
+  try {
+    const url = new URL(indexURL, "https://robotelos.invalid");
+    if (url.origin !== "https://robotelos.invalid") throw new Error("external URL");
+    pathname = url.pathname;
+  } catch {
+    console.error(`invalid offline search index URL: ${indexURL}`);
+    process.exitCode = 1;
+    continue;
+  }
+  let indexPathname;
+  let indexFile;
+  try {
+    indexPathname = normalizePublicPath(stripBasePath(pathname, basePath));
+    indexFile = localFileFor(indexPathname);
+  } catch (error) {
+    console.error(`invalid offline search index URL ${indexURL}: ${error.message}`);
+    process.exitCode = 1;
+    continue;
+  }
+  if (!existsSync(indexFile) || !statSync(indexFile).isFile()) {
+    console.error(`offline search index does not exist: ${indexURL}`);
+    process.exitCode = 1;
+    continue;
+  }
+  if (indexedFiles.has(indexFile)) continue;
+  indexedFiles.add(indexFile);
+
+  let entries;
+  try {
+    entries = JSON.parse(readFileSync(indexFile, "utf8"));
+  } catch (error) {
+    console.error(`invalid offline search index ${indexURL}: ${error.message}`);
+    process.exitCode = 1;
+    continue;
+  }
+  if (!Array.isArray(entries)) {
+    console.error(`offline search index must contain a JSON array: ${indexURL}`);
+    process.exitCode = 1;
+    continue;
+  }
+
+  const indexGoals = new Set();
+  const indexRequirements = new Set();
+  for (const entry of entries) {
+    if (entry === null || typeof entry !== "object" || typeof entry.ref !== "string" || entry.ref === "") {
+      console.error(`search entry in ${indexURL} has no route`);
+      process.exitCode = 1;
+      continue;
+    }
+    let route;
+    try {
+      const url = new URL(entry.ref, "https://robotelos.invalid");
+      if (url.origin !== "https://robotelos.invalid") throw new Error("external route");
+      route = normalizePublicPath(stripBasePath(url.pathname, basePath));
+    } catch {
+      console.error(`invalid search route: ${entry.ref}`);
+      process.exitCode = 1;
+      continue;
+    }
+    if (route.startsWith("/page/goals/")) {
+      goalRoutes.add(route);
+      indexGoals.add(route);
+    }
+    if (route.startsWith("/functional-requirements/")) {
+      requirementRoutes.add(route);
+      indexRequirements.add(route);
+    }
+    if (/\/SRC-[0-9]{3}(?:-|\/|\.|$)/i.test(route) || route.toLowerCase().includes("/raw/sources/")) {
+      console.error(`raw source route appeared in search: ${entry.ref}`);
+      process.exitCode = 1;
+      continue;
+    }
+
+    let target;
+    try {
+      target = localFileFor(route);
+    } catch (error) {
+      console.error(`invalid search route ${entry.ref}: ${error.message}`);
+      process.exitCode = 1;
+      continue;
+    }
+    if (existsSync(target) && statSync(target).isDirectory()) target = join(target, "index.html");
+    if (!existsSync(target) || !statSync(target).isFile()) {
+      console.error(`search route has no published page: ${entry.ref}`);
+      process.exitCode = 1;
+      continue;
+    }
+    indexedPages++;
+  }
+  if (indexGoals.size < 25 || indexRequirements.size < 150) {
+    console.error(`offline search index ${indexURL} is missing architecture routes: ${indexGoals.size} unique goals, ${indexRequirements.size} unique functional requirements`);
+    process.exitCode = 1;
+  }
+}
+
+if (process.exitCode) process.exit(1);
+console.log(`${indexedFiles.size} search indexes, ${indexedPages} indexed pages, ${goalRoutes.size} unique goals, ${requirementRoutes.size} unique functional requirements; all routes resolve`);
