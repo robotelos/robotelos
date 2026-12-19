@@ -149,3 +149,20 @@ func TestValidateRejectsMalformedOpenDecisionIDsBeforeProjection(t *testing.T) {
 		t.Fatalf("malformed decision ID error = %v", err)
 	}
 }
+
+func TestValidateRejectsInProgressTaskWithUnfinishedDependency(t *testing.T) {
+	payload := validPayload()
+	payload.Tasks = append(payload.Tasks, Task{ID: "T-002", Title: "Dependent", State: TaskInProgress, DependsOn: []string{"T-001"}, AcceptanceIDs: []string{"AC-01"}})
+	payload.Acceptance[0].TaskIDs = []string{"T-001", "T-002"}
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "cannot be active before dependency T-001 is done") {
+		t.Fatalf("active task dependency error = %v", err)
+	}
+}
+
+func TestValidateRejectsDotSegmentsInRepositoryIdentity(t *testing.T) {
+	payload := validPayload()
+	payload.Repository = "owner/.."
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "owner/name") {
+		t.Fatalf("dot-segment repository error = %v", err)
+	}
+}

@@ -164,7 +164,10 @@ func Validate(payload Payload) error {
 	if payload.Revision < 1 {
 		return fmt.Errorf("plan revision must be positive")
 	}
-	if !repositoryPattern.MatchString(payload.Repository) || payload.IssueNumber < 1 {
+	if err := validateRepository(payload.Repository); err != nil {
+		return err
+	}
+	if payload.IssueNumber < 1 {
 		return fmt.Errorf("repository-qualified issue identity is invalid")
 	}
 	if strings.TrimSpace(payload.Objective) == "" {
@@ -273,8 +276,12 @@ func Validate(payload Payload) error {
 	}
 	for _, task := range payload.Tasks {
 		for _, dependency := range task.DependsOn {
-			if _, exists := tasks[dependency]; !exists {
+			dependencyTask, exists := tasks[dependency]
+			if !exists {
 				return fmt.Errorf("task %s depends on unknown task %s", task.ID, dependency)
+			}
+			if (task.State == TaskInProgress || task.State == TaskDone) && dependencyTask.State != TaskDone {
+				return fmt.Errorf("task %s cannot be active before dependency %s is done", task.ID, dependency)
 			}
 		}
 		for _, acceptanceID := range task.AcceptanceIDs {
