@@ -36,6 +36,8 @@ type stepper struct {
 	cannotRender bool
 	// looked is called each time the customer looks at the conversation to decide.
 	looked func()
+	// pause waits out a pause; nil waits on the clock (Options.Pause).
+	pause func(ctx context.Context, d time.Duration) error
 }
 
 // stepOut is what a step did.
@@ -76,8 +78,15 @@ func (st *stepper) do(u evals.Utterance) (stepOut, error) {
 		}
 		return stepOut{text: "[call again]"}, nil
 	case evals.ActPause:
+		d := time.Duration(u.PauseMS) * time.Millisecond
+		if st.pause != nil {
+			if err := st.pause(st.ctx, d); err != nil {
+				return stepOut{}, fmt.Errorf("pause: %w", err)
+			}
+			return stepOut{text: fmt.Sprintf("[pause %d ms]", u.PauseMS)}, nil
+		}
 		select {
-		case <-time.After(time.Duration(u.PauseMS) * time.Millisecond):
+		case <-time.After(d):
 		case <-st.ctx.Done():
 			return stepOut{}, fmt.Errorf("pause: %w", st.ctx.Err())
 		}
@@ -104,7 +113,8 @@ func (st *stepper) one(act, say, typed string, tap *evals.Tap, language string, 
 			}
 			return stepOut{text: say}, nil
 		}
-		said, err := st.side.Say(st.ctx, evals.Utterance{Say: say, Language: language, Intent: u.Intent, Over: u.Over, NoListen: u.NoListen})
+		// Who speaks goes to the call; whether the line is meant for the agent (Unaddressed) does not: the system must tell it itself.
+		said, err := st.side.Say(st.ctx, evals.Utterance{Say: say, Language: language, Intent: u.Intent, Over: u.Over, NoListen: u.NoListen, By: u.By})
 		if err != nil {
 			return stepOut{}, fmt.Errorf("speak: %w", err)
 		}

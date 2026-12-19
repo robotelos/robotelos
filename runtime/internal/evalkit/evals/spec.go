@@ -90,6 +90,9 @@ const (
 	// CritAgentNotPaused: on a call, at every sound over the agent it went on speaking for at least N ms after the sound began. A pause
 	// shorter than the caller's 700 ms hangover cannot be seen: the timeline joins what is on both sides of it into one stretch.
 	CritAgentNotPaused = "agent_not_paused"
+	// CritUserMessages: the conversation holds exactly N messages of the user, whatever reached it (typed or taken from the call). A
+	// silent agent passes it, so it is not positive; without a count of the messages it is not judged.
+	CritUserMessages = "user_messages"
 	// CritJudge asks a model the question the rubric in Value names. It is advisory: it is never required and never makes a finding.
 	CritJudge = "judge"
 )
@@ -346,8 +349,23 @@ type Utterance struct {
 	Entities []string `json:"entities,omitempty"`
 	// Over makes something said or typed, or a noise, talk over the agent; only in the then of a branch. It is no action; a noise needs it.
 	Over *TalkOver `json:"over,omitempty"`
+	// By is who says it on a call of two people (a spec with a call block): empty is the user, LineByOther the other person. Only
+	// something said has a speaker.
+	By string `json:"by,omitempty"`
+	// Unaddressed marks something the user says on a call of two people that is not meant for the agent (no wake phrase, no
+	// follow-up). Only in the then of a branch, only something said, and not over the agent. It is the spec's label of the line: the
+	// runner does not pass it to the call, and a system under test cannot read it.
+	Unaddressed bool `json:"unaddressed,omitempty"`
 	// NoListen is set by the runner, never by a spec: a call does not listen for the spoken answer to this utterance.
 	NoListen bool `json:"-"`
+}
+
+// Ignored says whether the agent is meant not to take the line: the other person says it, or it is not addressed to the agent.
+func (u Utterance) Ignored() bool { return u.By == LineByOther || u.Unaddressed }
+
+// HasIgnoredLines says whether a step of the spec is a line the agent is meant not to take; such a spec needs a call to run.
+func (s Spec) HasIgnoredLines() bool {
+	return s.Start.Ignored() || slices.ContainsFunc(s.Branches, func(b Branch) bool { return b.Then.Ignored() })
 }
 
 // TalkOver says when the person starts to talk over the agent: AfterMS into its speech.
@@ -542,6 +560,18 @@ func (s Spec) Validate() error {
 				}
 			}
 		}
+		if u.By != "" || u.Unaddressed {
+			switch {
+			case u.By != "" && u.By != LineByOther:
+				return bad("%s: by is empty (the user) or %q, not %q", where, LineByOther, u.By)
+			case s.Call == nil:
+				return bad("%s: by and unaddressed need a call block: they are about a call of two people", where)
+			case kind != ActSay:
+				return bad("%s: by and unaddressed belong to something said (say)", where)
+			case u.Over != nil:
+				return bad("%s: a line by the other person or not for the agent is not said over the agent", where)
+			}
+		}
 		if u.Over != nil && ((kind != ActSay && kind != ActType && kind != ActNoise) || u.Over.AfterMS < 0) {
 			return bad("%s: over belongs to something said, typed or a noise, with an after_ms that is not negative", where)
 		}
@@ -589,6 +619,9 @@ func (s Spec) Validate() error {
 	}
 	if s.Start.Over != nil {
 		return bad("start: over belongs to a branch, nothing is being said yet")
+	}
+	if s.Start.Unaddressed {
+		return bad("start: unaddressed belongs to a branch: the start is what the agent is first asked")
 	}
 	seen := map[string]bool{}
 	for _, b := range s.Branches {
@@ -718,9 +751,9 @@ func (s Spec) Validate() error {
 			if c.Required != nil && *c.Required {
 				return bad("judge is advisory and cannot be required")
 			}
-		case CritAnswersRecorded:
+		case CritAnswersRecorded, CritUserMessages:
 			if c.N < 0 {
-				return bad("answers_recorded needs a count that is not negative")
+				return bad("%s needs a count that is not negative", c.Kind)
 			}
 		default:
 			return bad("unknown criterion %q", c.Kind)

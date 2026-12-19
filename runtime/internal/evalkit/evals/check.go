@@ -30,6 +30,9 @@ type Facts struct {
 	Spoken      []SpokenFact     `json:"spoken,omitempty"`
 	// Timeline is when the agent and the sounds of the person were heard on the call; nil when it was not read.
 	Timeline *Timeline `json:"timeline,omitempty"`
+	// UserMessages is how many messages of the user the conversation sent back during the run, typed or taken from a call; nil when
+	// they were not counted.
+	UserMessages *int `json:"user_messages,omitempty"`
 }
 
 // ObligationFact is an approval or a choice of the conversation.
@@ -115,7 +118,7 @@ func Evaluate(spec Spec, res Result) []Finding {
 				f.Detail = fmt.Sprintf("state %s is %q, want %q", c.Key, got, c.Value)
 			}
 		case CritSurfaceShown, CritObligationAnswered, CritObligationOpen, CritAnswersRecorded, CritEntitiesHeard, CritNoWidgetShown, CritAgentQuietWithinMS,
-			CritAgentPausedAndResumed, CritAgentSpokeAtLeastMS, CritAgentNotPaused:
+			CritAgentPausedAndResumed, CritAgentSpokeAtLeastMS, CritAgentNotPaused, CritUserMessages:
 			f.Pass, f.Detail = judgeFacts(c, res.Facts)
 		case CritMinAgentMessages:
 			f.Pass = len(agent) >= c.N
@@ -148,6 +151,15 @@ func judgeFacts(c Criterion, f *Facts) (bool, string) {
 		}
 		if !spokenAny {
 			return true, "nothing was spoken"
+		}
+		return true, ""
+	}
+	if c.Kind == CritUserMessages {
+		if f.UserMessages == nil {
+			return false, "the user's messages were not counted"
+		}
+		if got := *f.UserMessages; got != c.N {
+			return false, fmt.Sprintf("the conversation holds %d messages of the user, want %d", got, c.N)
 		}
 		return true, ""
 	}

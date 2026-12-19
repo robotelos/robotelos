@@ -13,6 +13,8 @@
 # The unheard-answer specs (chain-specs-unheard: unheard and its control heard) run by voice with ROBOTELOS_VOICE_BARGE_IN=off against the
 # same late mock server, verbatim profile only, and must all pass: an answer spoken while the question still plays is
 # not taken, the agent asks again, and the answer after the question was heard is taken.
+# The specs of a call of two people (chain-specs-addressed, robotelos/robotelos#712) are not run here: only chain-e2e.sh runs them, in
+# its step addressed_must_fail, which compares every finding of each spec with the takes-all world of addressedTable.
 # Needs Docker and Go. The tokens are fixed test values of this closed setup.
 $ErrorActionPreference = 'Stop'
 

@@ -514,7 +514,7 @@ bench-compare:
 .PHONY: voice-check voice-up voice-run voice-down
 voice-check:
 	go -C voice test -count=1 -race . ./agent/... ./caller ./gateway ./inference/...
-	go test -count=1 ./runtime/internal/evalkit/evals ./runtime/internal/evalkit/e2e ./runtime/internal/evalkit/e2ecli ./runtime/cmd/robotelos-e2e ./protocol/cmd/robotelos-mockserver
+	go test -count=1 ./runtime/internal/evalkit/evals ./runtime/internal/evalkit/e2e ./runtime/internal/evalkit/e2ecli ./runtime/cmd/robotelos-e2e ./protocol/cmd/robotelos-mockserver ./protocol/answeringagent
 	voice/scripts/chain-e2e.sh all
 voice-up:
 	voice/scripts/chain-e2e.sh up
