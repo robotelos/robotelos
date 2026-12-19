@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://robotelos.dev/schemas/backlog/v1/snapshot.schema.json",
+  "title": "Robotelos GitHub backlog snapshot v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "repository", "retrievedAt", "query", "sourceRevision", "completeness", "issues"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+    "retrievedAt": { "type": "string", "format": "date-time" },
+    "query": { "type": "string", "minLength": 1 },
+    "sourceRevision": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "completeness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "pageCount", "issueCount", "errors"],
+      "properties": {
+        "complete": { "type": "boolean" },
+        "pageCount": { "type": "integer", "minimum": 0 },
+        "issueCount": { "type": "integer", "minimum": 0 },
+        "errors": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["number", "title", "bodyDigest", "state", "updatedAt", "url", "labels", "trace"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string" },
+          "bodyDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "state": { "enum": ["open", "closed"] },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "url": { "type": "string", "format": "uri" },
+          "type": { "type": ["string", "null"] },
+          "priority": { "type": ["string", "null"] },
+          "labels": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+          "parentIssue": { "type": ["integer", "null"], "minimum": 1 },
+          "trace": {
+            "oneOf": [
+              { "$ref": "https://robotelos.dev/schemas/backlog/v1/trace-payload.schema.json" },
+              { "type": "null" }
+            ]
+          },
+          "traceError": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

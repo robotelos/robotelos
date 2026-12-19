@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+schemaVersion: 1
+traceSchema: trace-payload.schema.json
+issueKinds:
+  epic:
+    description: A user-visible outcome that spans independently reviewable feature work.
+    requiredSections: [outcome, scope, acceptanceCriteria]
+    sectionOrder: [outcome, why, scope, nonGoals, acceptanceCriteria, traceability, risks]
+    requiredTrace: [goals]
+    allowedTrace: [goals, functionalRequirements, qualityRequirements, constraints, strategies, decisionRecords, acceptanceScenarios, dependsOnIssues, parentIssue]
+  feature:
+    description: A bounded capability that contributes to an epic or product outcome.
+    requiredSections: [outcome, scope, acceptanceCriteria]
+    sectionOrder: [outcome, scope, nonGoals, acceptanceCriteria, dependencies, risks, traceability]
+    requiredTrace: []
+    allowedTrace: [goals, functionalRequirements, qualityRequirements, constraints, strategies, decisionRecords, acceptanceScenarios, dependsOnIssues, parentIssue]
+  story:
+    description: A user-observable behavior with verifiable acceptance criteria.
+    requiredSections: [userStory, acceptanceCriteria]
+    sectionOrder: [userStory, context, nonGoals, acceptanceCriteria, dependencies, risks, traceability]
+    requiredTrace: [functionalRequirements]
+    allowedTrace: [goals, functionalRequirements, qualityRequirements, constraints, strategies, decisionRecords, acceptanceScenarios, dependsOnIssues, parentIssue]
+  task:
+    description: A technical work item with a bounded result and verification method.
+    requiredSections: [objective, work, verification]
+    sectionOrder: [objective, work, verification, dependencies, traceability]
+    requiredTrace: []
+    allowedTrace: [goals, functionalRequirements, qualityRequirements, constraints, strategies, decisionRecords, acceptanceScenarios, dependsOnIssues, parentIssue]
+  bug:
+    description: A reproducible difference between expected and observed behavior.
+    requiredSections: [observed, expected, reproduction, acceptanceCriteria]
+    sectionOrder: [observed, expected, reproduction, environment, acceptanceCriteria, risks, traceability]
+    requiredTrace: []
+    allowedTrace: [goals, functionalRequirements, qualityRequirements, constraints, strategies, decisionRecords, acceptanceScenarios, dependsOnIssues, parentIssue]
+  spike:
+    description: A time-bounded investigation whose output is a decision or evidence, not an unreviewed implementation.
+    requiredSections: [question, timebox, decisionOutput]
+    sectionOrder: [question, context, options, timebox, decisionOutput, acceptanceCriteria, traceability]
+    requiredTrace: []
+    allowedTrace: [goals, functionalRequirements, qualityRequirements, constraints, strategies, decisionRecords, acceptanceScenarios, dependsOnIssues, parentIssue]
+  e2e-scenario:
+    description: A versioned end-to-end journey or fixture contract; execution results are separate evidence.
+    requiredSections: [scenarioId, journey, fixture, assertions]
+    sectionOrder: [scenarioId, journey, fixture, assertions, negativeCases, evidencePolicy, traceability]
+    requiredTrace: [acceptanceScenarios]
+    allowedTrace: [goals, functionalRequirements, qualityRequirements, constraints, strategies, decisionRecords, acceptanceScenarios, dependsOnIssues, parentIssue]
+
+acceptanceCriteria:
+  fields: [id, text]
+  requireUniqueIDs: true
+  idPattern: "^AC-[0-9]{2,3}$"
+  preserveIssueScope: true
+  passingRequiresCurrentEvidence: true
+
+rendering:
+  titleIsExplicitInput: true
+  bodySectionsComeFromSectionOrder: true
+  tracePayloadIsManagedBlock: true
+  hiddenTraceBlockMarkers: ["<!-- robotelos-backlog:v1:begin -->", "<!-- robotelos-backlog:v1:end -->"]
+  escapeUntrustedMarkdown: true
+  includeEmptyOptionalSections: false

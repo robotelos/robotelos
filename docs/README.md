@@ -143,6 +143,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | Document | Class | Role |
 |---|---|---|
 | [architecture/issue-plan-state.md](architecture/issue-plan-state.md) | TARGET | Canonical issue-comment state, revisions, evidence and recovery rules |
+| [architecture/github-backlog-traceability.md](architecture/github-backlog-traceability.md) | TARGET | One typed issue-to-spec trace block, backlog templates and offline snapshot contract |
 | [monorepo-migration.md](architecture/monorepo-migration.md) | PLAN | Application entry points, module consolidation, and dependency enforcement |
 | [repository-structure-plan.md](architecture/repository-structure-plan.md) | PLAN | Component layout by deployment unit and architecture rules in one place |
 | [arc-import-provenance.md](architecture/arc-import-provenance.md) | IMPLEMENTED | Pinned source revision, exact imported tree, historical ID index, ownership and license scopes, and unresolved review rows |

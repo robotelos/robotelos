@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://robotelos.dev/schemas/backlog/v1/trace-payload.schema.json",
+  "title": "Robotelos GitHub backlog trace payload v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "kind", "trace"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": {
+      "enum": ["epic", "feature", "story", "task", "bug", "spike", "e2e-scenario"]
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "goals": { "$ref": "#/$defs/idList", "items": { "pattern": "^GOAL-[0-9]{3}$" } },
+        "functionalRequirements": { "$ref": "#/$defs/idList", "items": { "pattern": "^FR-[0-9]{3}$" } },
+        "qualityRequirements": { "$ref": "#/$defs/idList", "items": { "pattern": "^QR-[0-9]{3}$" } },
+        "constraints": { "$ref": "#/$defs/idList", "items": { "pattern": "^CON-[0-9]{3}$" } },
+        "strategies": { "$ref": "#/$defs/idList", "items": { "pattern": "^SOL-[0-9]{3}$" } },
+        "decisionRecords": { "$ref": "#/$defs/idList", "items": { "pattern": "^(ADR-[0-9]{4}|ADR-MA-[0-9]{3}|DR-[0-9]{3,4})$" } },
+        "acceptanceScenarios": { "$ref": "#/$defs/idList", "items": { "pattern": "^PA-J[0-9]{2}$" } },
+        "dependsOnIssues": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1 }
+        },
+        "parentIssue": { "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "idList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "epic" } } },
+      "then": { "properties": { "trace": { "required": ["goals"] } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "story" } } },
+      "then": { "properties": { "trace": { "required": ["functionalRequirements"] } } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "e2e-scenario" } } },
+      "then": { "properties": { "trace": { "required": ["acceptanceScenarios"] } } }
+    }
+  ]
+}
