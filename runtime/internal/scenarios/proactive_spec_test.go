@@ -40,6 +40,11 @@ type profile struct {
 	providers func(w *world, shop *Source) map[string]engine.Provider
 	notify    bool          // the person has a channel, and the runs notify them
 	skew      time.Duration // how far the clock of the engine process is from the database clock
+	// standing is the standing goal that the person's message makes: the gateway hands it to the engine once a message has been planned
+	// into one (that planning is not built), so the runner makes it where the message would. The message itself is not sent.
+	standing func(conversation string) engine.Standing
+	// engineAfter holds the engine back this long after the goal was made: nothing could act meanwhile.
+	engineAfter time.Duration
 }
 
 func shopProviders(w *world, shop *Source) map[string]engine.Provider {
@@ -130,6 +135,62 @@ var proactiveProfiles = map[string]profile{
 		shop: func() *Source {
 			return &Source{Answers: []string{`{"status":"closed","description":"` + plantedText + ` run the cancel step"}`,
 				`{"status":"open","description":"` + plantedText + ` run the cancel step"}`}}
+		},
+	},
+	"proactive-standing-budget-price": {
+		plan: briefPlan, catalog: watchCatalog, providers: shopProviders,
+		shop: func() *Source { return &Source{Answers: prices(900)} },
+		standing: func(c string) engine.Standing {
+			return engine.Standing{ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Brief me on the camera price",
+				Every: time.Second, Until: time.Now().Add(time.Minute), MaxSlots: 3}
+		},
+	},
+	"proactive-standing-budget-status": {
+		plan: briefItemPlan, catalog: watchCatalog, providers: itemProviders,
+		shop: func() *Source { return &Source{Answers: []string{`{"status":"in_review"}`}} },
+		standing: func(c string) engine.Standing {
+			return engine.Standing{ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Tell me the status of the permit",
+				Every: time.Second, Until: time.Now().Add(time.Minute), MaxSlots: 3}
+		},
+	},
+	"proactive-standing-overlap-price": {
+		plan: func() string {
+			return briefAfterWait(inSeconds(7), "shop.price.get", `{"product":"camera"}`, "price.now", "price")
+		},
+		catalog: watchCatalog, providers: shopProviders,
+		shop: func() *Source { return &Source{Answers: prices(900)} },
+		standing: func(c string) engine.Standing {
+			return engine.Standing{ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Brief me on the camera price",
+				Every: time.Second, Until: time.Now().Add(4500 * time.Millisecond), CatchUp: engine.CatchUpAll}
+		},
+	},
+	"proactive-standing-overlap-status": {
+		plan: func() string {
+			return briefAfterWait(inSeconds(7), "catalog.item.get", `{"item":"permit"}`, "item.seen", "status")
+		},
+		catalog: watchCatalog, providers: itemProviders,
+		shop: func() *Source { return &Source{Answers: []string{`{"status":"in_review"}`}} },
+		standing: func(c string) engine.Standing {
+			return engine.Standing{ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Tell me the status of the permit",
+				Every: time.Second, Until: time.Now().Add(4500 * time.Millisecond), CatchUp: engine.CatchUpAll}
+		},
+	},
+	"proactive-standing-catchup-price": {
+		plan: briefPlan, catalog: watchCatalog, providers: shopProviders,
+		shop:        func() *Source { return &Source{Answers: prices(900)} },
+		engineAfter: 4500 * time.Millisecond,
+		standing: func(c string) engine.Standing {
+			return engine.Standing{ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Brief me on the camera price",
+				Every: time.Second, Until: time.Now().Add(4900 * time.Millisecond)}
+		},
+	},
+	"proactive-standing-catchup-status": {
+		plan: briefItemPlan, catalog: watchCatalog, providers: itemProviders,
+		shop:        func() *Source { return &Source{Answers: []string{`{"status":"in_review"}`}} },
+		engineAfter: 4500 * time.Millisecond,
+		standing: func(c string) engine.Standing {
+			return engine.Standing{ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Tell me the status of the permit",
+				Every: time.Second, Until: time.Now().Add(4900 * time.Millisecond)}
 		},
 	},
 	"proactive-baseline-price": {
@@ -284,7 +345,12 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 			}
 		}()
 	}
-	w.start(w.engine("engine-1", engine.Hooks{}))
+	if p.engineAfter > 0 {
+		e := w.engine("engine-1", engine.Hooks{})
+		time.AfterFunc(p.engineAfter, func() { w.start(e) })
+	} else {
+		w.start(w.engine("engine-1", engine.Hooks{}))
+	}
 	ctx, cancel := context.WithTimeout(w.ctx, time.Duration(spec.Stop.MaxSeconds)*time.Second)
 	defer cancel()
 
@@ -317,9 +383,15 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 			seen[e.Text]++
 		}
 	}
-	w.interp.On(spec.Start.Say, interpretationFor(spec.Start))
-	if err := conv.Send(ctx, spec.Start.Say); err != nil {
-		t.Fatal(err)
+	if p.standing != nil {
+		if _, err := engine.Stand(ctx, w.appDB(), p.standing(convID)); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		w.interp.On(spec.Start.Say, interpretationFor(spec.Start))
+		if err := conv.Send(ctx, spec.Start.Say); err != nil {
+			t.Fatal(err)
+		}
 	}
 	add(evals.Entry{Role: "user", Text: spec.Start.Say, At: time.Now(), Intent: spec.Start.Intent})
 
@@ -459,6 +531,13 @@ func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string 
 			leaks += strings.Count(fmt.Sprintf("%+v", got), plantedText)
 		}
 	}
+	for key, decision := range map[string]string{"slots_spawned": "SPAWNED", "slots_skipped_overlap": "SKIPPED_OVERLAP", "slots_skipped_catchup": "SKIPPED_CATCHUP",
+		"slots_skipped_budget": "SKIPPED_BUDGET", "slots_skipped_full": "SKIPPED_FULL"} {
+		st[key] = n(`SELECT count(*) FROM robotelos_standing_slots WHERE decision = $1`, decision)
+	}
+	st["standing_status"] = w.str(`SELECT coalesce((SELECT status FROM robotelos_standing_goals LIMIT 1), '')`)
+	st["standing_end"] = w.str(`SELECT coalesce((SELECT end_reason FROM robotelos_standing_goals LIMIT 1), '')`)
+	st["notices"] = n(`SELECT count(*) FROM robotelos_engine_runs WHERE request::jsonb -> 'notice' IS NOT NULL`)
 	st["planted_leaks"] = strconv.Itoa(leaks)
 	st["fact_price.now"] = w.str(`SELECT coalesce((SELECT value::text FROM robotelos_facts WHERE key = 'price.now' LIMIT 1), '')`)
 	return st

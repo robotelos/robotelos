@@ -1,0 +1,349 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
+)
+
+// A standing goal is a goal that is kept, not achieved once: every period, one slot falls due, and the slot asks for the same piece of
+// work again. The slot's work is an ordinary run, planned and admitted like any other, so nothing of what a run needs is special here.
+// What is new is only the schedule and the decision about each slot, and both are one transaction: the row of the standing goal is
+// locked, every slot that fell due is decided once (the pair standing/slot is the key, so no slot has two decisions), the runs are
+// made and the schedule moves on. A crash leaves nothing half done; two engines cannot make two runs for one slot.
+
+// SlotRef says which slot of which standing goal a run is the work of.
+type SlotRef struct {
+	Standing string `json:"standing"`
+	Slot     int64  `json:"slot"`
+}
+
+// Notice is a run that tells the person something about their standing goal and does nothing else. It has no plan: the engine posts
+// the report and ends the run. Reason is a stop reason of the narrator, and the words are written from it.
+type Notice struct {
+	Reason string `json:"reason"`
+}
+
+// The decisions about a slot.
+const (
+	slotSpawned        = "SPAWNED"
+	slotSkippedCatchUp = "SKIPPED_CATCHUP"
+	slotSkippedOverlap = "SKIPPED_OVERLAP"
+	slotSkippedFull    = "SKIPPED_FULL"
+	slotSkippedBudget  = "SKIPPED_BUDGET"
+)
+
+// The policies of a standing goal.
+const (
+	CatchUpLatest = "latest" // slots that came due while nothing could act are skipped but the latest, which is made
+	CatchUpAll    = "all"    // every slot that came due is made
+	OverlapSkip   = "skip"   // a slot that falls due while the one before it still works is skipped, and the person is told once
+	OverlapQueue  = "queue"  // it is made all the same
+)
+
+// maxSlotsPerPass bounds the slots one pass decides; the rest are decided by the next pass.
+const maxSlotsPerPass = 64
+
+// Standing is a request for a goal that is kept.
+type Standing struct {
+	ID             string
+	AccountID      string
+	ConversationID string
+	AgentID        string
+	// Text is what each slot asks for, as the person said it.
+	Text   string
+	Origin Origin
+	// Every is the period; the first slot falls due one period after the goal was made. Until is the end, a time in the future.
+	Every time.Duration
+	Until time.Time
+	// MaxSlots is the budget: how many runs may be made in all. Zero sets none.
+	MaxSlots int
+	// CatchUp and Overlap are the policies; empty is CatchUpLatest and OverlapSkip.
+	CatchUp string
+	Overlap string
+}
+
+// Stand records a standing goal. It connects as the application role, bound to the account by row level security, and is safe to call
+// again: created is false when the goal exists.
+func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error) {
+	if s.ID == "" || s.AccountID == "" || s.ConversationID == "" || s.Text == "" {
+		return false, errors.New("engine: a standing goal needs an id, an account, a conversation and a text")
+	}
+	if s.Every < time.Second || s.Every > 400*24*time.Hour {
+		return false, errors.New("engine: the period of a standing goal is from one second to 400 days")
+	}
+	if !s.Until.After(time.Now()) || s.Until.Sub(time.Now()) > MaxStandingHorizon {
+		return false, errors.New("engine: the end of a standing goal is in the future and within the horizon")
+	}
+	if s.MaxSlots < 0 {
+		return false, errors.New("engine: the budget of a standing goal is not negative")
+	}
+	if s.CatchUp == "" {
+		s.CatchUp = CatchUpLatest
+	}
+	if s.Overlap == "" {
+		s.Overlap = OverlapSkip
+	}
+	if (s.CatchUp != CatchUpLatest && s.CatchUp != CatchUpAll) || (s.Overlap != OverlapSkip && s.Overlap != OverlapQueue) {
+		return false, errors.New("engine: a standing goal has a catch-up and an overlap policy that does not exist")
+	}
+	body, err := json.Marshal(Request{AccountID: s.AccountID, ConversationID: s.ConversationID, AgentID: s.AgentID, Text: s.Text, Origin: s.Origin})
+	if err != nil {
+		return false, fmt.Errorf("engine: encode the request of %s: %w", s.ID, err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("engine: begin stand: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, s.AccountID); err != nil {
+		return false, fmt.Errorf("engine: set account: %w", err)
+	}
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, next_slot_at, until_at, max_slots, catch_up, overlap)
+		VALUES ($1, $2, $3, $4, $5, $6::integer, now() + make_interval(secs => $6::double precision), $7, $8, $9, $10)
+		ON CONFLICT (standing_id) DO NOTHING`,
+		s.ID, s.AccountID, s.ConversationID, s.AgentID, string(body), int(s.Every/time.Second), s.Until.UTC(), s.MaxSlots, s.CatchUp, s.Overlap)
+	if err != nil {
+		return false, fmt.Errorf("engine: stand %s: %w", s.ID, pglock.Classify(err))
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("engine: commit stand: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// MaxStandingHorizon bounds how far ahead a standing goal may end.
+const MaxStandingHorizon = 400 * 24 * time.Hour
+
+// slotDue is one slot that has fallen due.
+type slotDue struct {
+	N   int64
+	Due time.Time
+}
+
+// dueSlots lists the slots that have fallen due at now, from the first that is still undecided (due at next, numbered n), at most
+// max of them and none after until. A pure function of its arguments: the clock is the one that is passed in.
+func dueSlots(next time.Time, n int64, every time.Duration, now, until time.Time, max int) []slotDue {
+	var out []slotDue
+	for t := next; !t.After(now) && !t.After(until) && len(out) < max; t = t.Add(every) {
+		out = append(out, slotDue{N: n + int64(len(out)), Due: t})
+	}
+	return out
+}
+
+// dueSlotsLatest is dueSlots for the policy "latest": the last due slot is always the true latest, however long the absence was, and up
+// to max-1 slots just before it come with it, to be recorded as skipped. Slots before those are not recorded; the schedule jumps over them.
+func dueSlotsLatest(next time.Time, n int64, every time.Duration, now, until time.Time, max int) []slotDue {
+	end := now
+	if until.Before(end) {
+		end = until
+	}
+	if end.Before(next) || every <= 0 || max < 1 {
+		return nil
+	}
+	k := int64(end.Sub(next)/every) + 1 // slots due, numbered n .. n+k-1
+	first := int64(0)
+	if k > int64(max) {
+		first = k - int64(max)
+	}
+	out := make([]slotDue, 0, k-first)
+	for i := first; i < k; i++ {
+		out = append(out, slotDue{N: n + i, Due: next.Add(time.Duration(i) * every)})
+	}
+	return out
+}
+
+// SpawnDue decides the slots that have fallen due of one standing goal and makes their runs. It reports whether there was a standing
+// goal with something due.
+func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
+	tx, err := e.cfg.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("engine: begin spawn: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var (
+		id, account, conversation, agent, catchUp, overlap string
+		raw                                                []byte
+		every, maxSlots                                    int
+		next, until, now                                   time.Time
+		nextN                                              int64
+	)
+	err = tx.QueryRowContext(ctx, `
+		SELECT standing_id, account_id, conversation_id, agent_id, request, every_seconds, next_slot_at, next_slot, until_at, max_slots, catch_up, overlap, now()
+		  FROM robotelos_standing_goals
+		 WHERE status = 'ACTIVE' AND (next_slot_at <= now() OR until_at <= now())
+		 ORDER BY next_slot_at LIMIT 1 FOR UPDATE SKIP LOCKED`).
+		Scan(&id, &account, &conversation, &agent, &raw, &every, &next, &nextN, &until, &maxSlots, &catchUp, &overlap, &now)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("engine: claim a standing goal: %w", pglock.Classify(err))
+	}
+	var tmpl Request
+	if err := json.Unmarshal(raw, &tmpl); err != nil {
+		return false, fmt.Errorf("engine: the request of standing goal %s cannot be read: %w", id, err)
+	}
+	due := dueSlots(next, nextN, time.Duration(every)*time.Second, now, until, maxSlotsPerPass)
+	if catchUp == CatchUpLatest {
+		due = dueSlotsLatest(next, nextN, time.Duration(every)*time.Second, now, until, maxSlotsPerPass)
+	}
+	if len(due) == 0 { // the end has come
+		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_standing_goals SET status = 'ENDED', end_reason = 'until', updated_at = now() WHERE standing_id = $1`, id); err != nil {
+			return false, fmt.Errorf("engine: end standing goal %s: %w", id, err)
+		}
+		return true, tx.Commit()
+	}
+	var spawned int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM robotelos_standing_slots WHERE standing_id = $1 AND decision = $2`, id, slotSpawned).Scan(&spawned); err != nil {
+		return false, fmt.Errorf("engine: count the slots of %s: %w", id, err)
+	}
+	var before string // the decision about the slot before the one being decided: a notice is made once per streak of the same skip
+	_ = tx.QueryRowContext(ctx, `SELECT decision FROM robotelos_standing_slots WHERE standing_id = $1 AND decision <> 'SKIPPED_CATCHUP' ORDER BY slot DESC LIMIT 1`, id).Scan(&before)
+
+	paused := false
+	last := due[len(due)-1]
+	for _, d := range due {
+		decision := slotSpawned
+		switch {
+		case catchUp == CatchUpLatest && d.N != last.N:
+			decision = slotSkippedCatchUp
+		case maxSlots > 0 && spawned >= maxSlots:
+			decision, paused = slotSkippedBudget, true
+		case overlap == OverlapSkip && slotWorking(ctx, tx, id, &err):
+			decision = slotSkippedOverlap
+		default:
+			full, err := e.conversationFull(ctx, tx, conversation)
+			if err != nil {
+				return false, err
+			}
+			if full {
+				decision = slotSkippedFull
+			}
+		}
+		runID := ""
+		if decision == slotSpawned {
+			r := tmpl
+			r.AccountID, r.ConversationID, r.AgentID = account, conversation, agent
+			r.TriggerEventID = fmt.Sprintf("standing/%s/%d", id, d.N)
+			r.Slot = &SlotRef{Standing: id, Slot: d.N}
+			if runID, err = e.insertRun(ctx, tx, r); err != nil {
+				return false, err
+			}
+			spawned++
+		} else if reason := noticeFor(decision); reason != "" && before != decision {
+			r := tmpl
+			r.AccountID, r.ConversationID, r.AgentID = account, conversation, agent
+			r.TriggerEventID = fmt.Sprintf("standing/%s/%d/notice", id, d.N)
+			r.Notice = &Notice{Reason: reason}
+			if _, err = e.insertRun(ctx, tx, r); err != nil {
+				return false, err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, run_id)
+			VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')) ON CONFLICT (standing_id, slot) DO NOTHING`, id, d.N, account, d.Due, decision, runID); err != nil {
+			return false, fmt.Errorf("engine: decide slot %d of %s: %w", d.N, id, pglock.Classify(err))
+		}
+		if decision != slotSkippedCatchUp { // a silent skip does not break a streak
+			before = decision
+		}
+		if paused {
+			break
+		}
+	}
+	status, reason := "ACTIVE", ""
+	if paused {
+		status, reason = "PAUSED", "budget"
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE robotelos_standing_goals SET next_slot_at = $2, next_slot = $3, status = $4, end_reason = $5, updated_at = now() WHERE standing_id = $1`,
+		id, last.Due.Add(time.Duration(every)*time.Second), last.N+1, status, reason); err != nil {
+		return false, fmt.Errorf("engine: advance standing goal %s: %w", id, pglock.Classify(err))
+	}
+	return true, tx.Commit()
+}
+
+// noticeFor is the reason a skip is told with, empty for a skip that is silent: a catch-up skips slots nobody was waiting for.
+func noticeFor(decision string) string {
+	switch decision {
+	case slotSkippedOverlap:
+		return "STANDING_OVERLAP"
+	case slotSkippedFull:
+		return "STANDING_FULL"
+	case slotSkippedBudget:
+		return "STANDING_BUDGET"
+	}
+	return ""
+}
+
+// slotWorking says that a run of an earlier slot of the standing goal is still running or paused. A run that was cancelled or completed
+// does not count. A database error is put into *errp and counts as working, so that nothing is spawned on a guess.
+func slotWorking(ctx context.Context, tx *sql.Tx, standing string, errp *error) bool {
+	var open int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT count(*) FROM robotelos_standing_slots s JOIN robotelos_engine_runs r ON r.run_id = s.run_id
+		 WHERE s.standing_id = $1 AND s.decision = 'SPAWNED' AND r.status IN ('RUNNING', 'PAUSED')`, standing).Scan(&open); err != nil {
+		*errp = fmt.Errorf("engine: look for working slots of %s: %w", standing, err)
+		return true
+	}
+	return open > 0
+}
+
+// conversationFull says that the conversation has as much open work as it may.
+func (e *Engine) conversationFull(ctx context.Context, tx *sql.Tx, conversation string) (bool, error) {
+	if err := lockConversation(ctx, tx, conversation); err != nil {
+		return false, err
+	}
+	var open int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT count(*) FROM robotelos_engine_runs r LEFT JOIN robotelos_goals g ON g.goal_id = r.goal_id
+		 WHERE r.conversation_id = $1 AND r.status IN ('RUNNING', 'PAUSED')
+		   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED'))`, conversation).Scan(&open); err != nil {
+		return false, fmt.Errorf("engine: count the open work of %s: %w", conversation, err)
+	}
+	return open >= MaxOpenGoals, nil
+}
+
+// lockConversation takes the lock Submit takes, so that counting the open work of a conversation and adding a run is one decision.
+func lockConversation(ctx context.Context, tx *sql.Tx, conversation string) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "goals/"+conversation); err != nil {
+		return fmt.Errorf("engine: lock conversation %s: %w", conversation, pglock.Classify(err))
+	}
+	return nil
+}
+
+// insertRun stores a run in the caller's transaction, once: the run id is derived from the trigger event.
+func (e *Engine) insertRun(ctx context.Context, tx *sql.Tx, r Request) (string, error) {
+	body, err := json.Marshal(r)
+	if err != nil {
+		return "", fmt.Errorf("engine: encode request: %w", err)
+	}
+	if err := lockConversation(ctx, tx, r.ConversationID); err != nil {
+		return "", err
+	}
+	root, found, err := lineageRootTx(ctx, tx, r.AccountID, r.ConversationID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		root = r.ConversationID
+	}
+	runID := RunID(r)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at)
+		VALUES ($1, $2, $3, $4, $5, now()) ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body)); err != nil {
+		return "", fmt.Errorf("engine: make run %s: %w", runID, pglock.Classify(err))
+	}
+	return runID, nil
+}

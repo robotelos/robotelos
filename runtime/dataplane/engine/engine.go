@@ -97,6 +97,13 @@ func New(cfg Config) (*Engine, error) {
 func (e *Engine) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
 		worked, err := e.RunOnce(ctx)
+		if !errors.Is(err, ErrCrash) { // a crashed engine does no more work
+			if spawned, serr := e.SpawnDue(ctx); serr != nil && ctx.Err() == nil {
+				e.log.Error("engine standing pass failed", "owner", e.cfg.Owner, "error", serr)
+			} else if spawned {
+				worked = true
+			}
+		}
 		switch {
 		case errors.Is(err, ErrCrash):
 			return err
