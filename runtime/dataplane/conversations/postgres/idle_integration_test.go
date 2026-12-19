@@ -69,9 +69,10 @@ func TestAFrozenTransactionLosesTheConversationLockAtTheIdleBound(t *testing.T) 
 
 	locked, waiterDone := make(chan struct{}), make(chan struct{})
 	frozenErr := make(chan error, 1)
+	msg := idleMessage(t, conv, "evt_frozen")
 	go func() {
 		frozenErr <- frozen.Update(ctx, conv, func(tx store.Tx) error {
-			if _, err := tx.Append("par_owner", "cmd_frozen", idleMessage(t, conv, "evt_frozen")); err != nil {
+			if _, err := tx.Append("par_owner", "cmd_frozen", msg); err != nil {
 				return err
 			}
 			close(locked)
