@@ -97,6 +97,7 @@ func TestVerifyImportCommandReturnsCorruptSnapshotError(t *testing.T) {
 
 func TestLintCommandValidatesAndCountsModelPages(t *testing.T) {
 	root := t.TempDir()
+	writeCommandFixture(t, root, "architecture/arc/raw/sources/.gitkeep", nil)
 	writeCommandFixture(t, root, "architecture/arc/wiki/goals/GOAL-1.md", []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n"))
 	writeCommandFixture(t, root, "architecture/arc/wiki/functional-requirements/FR-1.md", []byte("---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\ngoal: ['[[GOAL-1]]']\n---\n"))
 	cmd := newRootCommand()
@@ -106,13 +107,14 @@ func TestLintCommandValidatesAndCountsModelPages(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := output.String(), "validated 2 goal and functional-requirement pages\n"; got != want {
+	if got, want := output.String(), "validated 2 architecture wiki and source entities\n"; got != want {
 		t.Fatalf("output = %q, want %q", got, want)
 	}
 }
 
 func TestGenerateCommandWritesHugoViewsToNewDirectory(t *testing.T) {
 	root := t.TempDir()
+	writeCommandFixture(t, root, "architecture/arc/raw/sources/.gitkeep", nil)
 	writeCommandFixture(t, root, "architecture/arc/wiki/goals/GOAL-1.md", []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\nstatus: draft\nparent: []\n---\n# Goal\n"))
 	writeCommandFixture(t, root, "architecture/arc/wiki/functional-requirements/FR-1.md", []byte("---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\nstatus: draft\ngoal: ['[[GOAL-1]]']\nparent: []\n---\n# Requirement\n"))
 	outputDir := filepath.Join(root, "generated")

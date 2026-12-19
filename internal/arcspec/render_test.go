@@ -53,8 +53,10 @@ func TestRenderViewsCreatesLegacyGoalAndRequirementRoutes(t *testing.T) {
 
 func TestRenderViewsPreservesUnresolvedWikiAndSourceDestinations(t *testing.T) {
 	root := t.TempDir()
-	writeModelFixture(t, root, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purposeful work\nstatus: draft\nparent: []\n---\nSee [[raw/sources/SRC-1-origin|the evidence]] and [[QR-1-quality]].\n")
+	writeModelFixture(t, root, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purposeful work\nstatus: draft\nparent: []\n---\nSee [[raw/sources/SRC-1-origin|the evidence]], [[CTX-1-context]], and [[QR-1-quality]].\n")
 	writeModelFixture(t, root, "wiki/functional-requirements/FR-1-feature.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Durable work\nstatus: draft\ngoal: ['[[GOAL-1-purpose]]']\nparent: []\nsources: ['[[raw/sources/SRC-1-origin]]']\n---\n")
+	writeModelFixture(t, root, "wiki/context/CTX-1-context.md", "---\nid: CTX-1\ntype: context\ntitle: Context\n---\n")
+	writeModelFixture(t, root, "raw/sources/SRC-1-origin.md", "---\nid: SRC-1\ntype: source\ntitle: Origin\n---\nPrivate evidence.\n")
 	model, err := LoadModel(root)
 	if err != nil {
 		t.Fatal(err)
@@ -64,10 +66,13 @@ func TestRenderViewsPreservesUnresolvedWikiAndSourceDestinations(t *testing.T) {
 		t.Fatal(err)
 	}
 	goal := string(views["page/goals/GOAL-1-purpose.md"])
-	for _, want := range []string{"the evidence", "raw/sources/SRC-1-origin", "QR-1-quality"} {
+	for _, want := range []string{"the evidence", "raw/sources/SRC-1-origin", "CTX-1-context", "QR-1-quality"} {
 		if !strings.Contains(goal, want) {
 			t.Errorf("goal page omitted unresolved wiki-link destination %q: %s", want, goal)
 		}
+	}
+	if strings.Contains(goal, "/functional-requirements/CTX-1-context/") {
+		t.Fatalf("unpublished context was linked to a nonexistent FR route: %s", goal)
 	}
 	fr := string(views["functional-requirements/FR-1-feature.md"])
 	if !strings.Contains(fr, "**Sources:** `raw/sources/SRC-1-origin`") {

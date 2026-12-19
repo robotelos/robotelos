@@ -66,9 +66,9 @@ type Model struct {
 
 var relationWikiLinkPattern = regexp.MustCompile(`^\s*\[\[([^\]]+)\]\]\s*$`)
 
-// LoadModel reads goal and functional-requirement metadata from the source tree.
-// It indexes IDs and filenames before resolving links, so input traversal order
-// cannot change graph results.
+// LoadModel reads every wiki entity and raw source metadata from the source tree.
+// Raw source bodies remain outside the projection model. It indexes IDs and
+// filenames before resolving links, so traversal order cannot change results.
 func LoadModel(root string) (*Model, error) {
 	absoluteRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -80,13 +80,16 @@ func LoadModel(root string) (*Model, error) {
 	if err := requireRealDirectory(filepath.Join(absoluteRoot, "wiki")); err != nil {
 		return nil, fmt.Errorf("architecture wiki root: %w", err)
 	}
+	if err := requireRealDirectory(filepath.Join(absoluteRoot, "raw")); err != nil {
+		return nil, fmt.Errorf("architecture raw root: %w", err)
+	}
+	if err := requireRealDirectory(filepath.Join(absoluteRoot, "raw", "sources")); err != nil {
+		return nil, fmt.Errorf("architecture source root: %w", err)
+	}
 	root = absoluteRoot
 	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string)}
-	for _, folder := range []string{"wiki/goals", "wiki/functional-requirements"} {
+	for _, folder := range []string{"wiki", "raw/sources"} {
 		base := filepath.Join(absoluteRoot, filepath.FromSlash(folder))
-		if err := requireRealDirectory(base); err != nil {
-			return nil, fmt.Errorf("architecture folder %s: %w", base, err)
-		}
 		err = filepath.WalkDir(base, func(filePath string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
@@ -118,11 +121,8 @@ func LoadModel(root string) (*Model, error) {
 					return err
 				}
 			}
-			if folder == "wiki/goals" && entity.Type != "goal" {
-				return fmt.Errorf("%s: type %q in goals directory must be goal", entity.Path, entity.Type)
-			}
-			if folder == "wiki/functional-requirements" && entity.Type != "functional-requirement" {
-				return fmt.Errorf("%s: type %q in functional-requirements directory must be functional-requirement", entity.Path, entity.Type)
+			if strings.HasPrefix(folder, "raw/") && entity.Type != "source" {
+				return fmt.Errorf("%s: type %q in raw/sources must be source", entity.Path, entity.Type)
 			}
 			return nil
 		})
@@ -151,7 +151,7 @@ func LoadModel(root string) (*Model, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", entity.Path, err)
 		}
-		entity.ParentState, entity.Parents, err = relation(node, "parent", model.aliases)
+		entity.ParentState, entity.Parents, err = relationAllowScalar(node, "parent", model.aliases)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", entity.Path, err)
 		}
@@ -159,13 +159,18 @@ func LoadModel(root string) (*Model, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", entity.Path, err)
 		}
-		entity.Body = string(body)
-		entity.Links = ParseWikiLinks(body)
+		if !strings.HasPrefix(entity.Path, "raw/sources/") {
+			entity.Body = string(body)
+			entity.Links = ParseWikiLinks(body)
+		}
 		for _, targetID := range entity.Goals {
 			model.addBacklink(targetID, Backlink{FromID: entity.ID, Kind: "goal"})
 		}
 		for _, targetID := range entity.Parents {
 			model.addBacklink(targetID, Backlink{FromID: entity.ID, Kind: "parent"})
+		}
+		for _, targetID := range entity.Sources {
+			model.addBacklink(targetID, Backlink{FromID: entity.ID, Kind: "sources"})
 		}
 		for _, link := range entity.Links {
 			if targetID, ok := model.aliases[link.Target]; ok {
@@ -231,8 +236,15 @@ func (model *Model) Validate() error {
 		if entity.ParentState == RelationUnresolved && len(entity.Parents) == 0 {
 			return fmt.Errorf("%s: parent relation is not a list of resolvable wiki links", entity.Path)
 		}
-		if entity.Type == "goal" && len(entity.Parents) > 1 {
-			return fmt.Errorf("%s: goal parent relation allows at most one target", entity.Path)
+		if entity.SourcesState == RelationUnresolved && len(entity.Sources) == 0 {
+			return fmt.Errorf("%s: sources relation is not a list of resolvable wiki links", entity.Path)
+		}
+		parentLimit, parentTypes := parentRelationTargets(entity.Type)
+		if len(entity.Parents) > parentLimit {
+			if parentLimit == 1 {
+				return fmt.Errorf("%s: %s parent relation allows at most one target", entity.Path, entity.Type)
+			}
+			return fmt.Errorf("%s: %s parent relation does not allow targets", entity.Path, entity.Type)
 		}
 		for _, targetID := range entity.Goals {
 			target, ok := model.Entities[targetID]
@@ -248,8 +260,20 @@ func (model *Model) Validate() error {
 			if !ok {
 				return fmt.Errorf("%s: unresolved parent target %s", entity.Path, targetID)
 			}
-			if target.Type != entity.Type {
-				return fmt.Errorf("%s: parent target %s has type %q, want %q", entity.Path, targetID, target.Type, entity.Type)
+			if _, ok := parentTypes[target.Type]; !ok {
+				return fmt.Errorf("%s: parent target %s has type %q, invalid for %q", entity.Path, targetID, target.Type, entity.Type)
+			}
+			if entity.Type == "domain-term" && target.Stereotype != "sum-type" {
+				return fmt.Errorf("%s: parent must resolve to another domain term with stereotype sum-type", entity.Path)
+			}
+		}
+		for _, targetID := range entity.Sources {
+			target, ok := model.Entities[targetID]
+			if !ok {
+				return fmt.Errorf("%s: unresolved source target %s", entity.Path, targetID)
+			}
+			if target.Type != "source" {
+				return fmt.Errorf("%s: source target %s has type %q, want source", entity.Path, targetID, target.Type)
 			}
 		}
 	}
@@ -277,6 +301,26 @@ func (model *Model) Validate() error {
 		}
 	}
 	return nil
+}
+
+func parentRelationTargets(entityType string) (int, map[string]struct{}) {
+	var limit int
+	types := []string{}
+	switch entityType {
+	case "functional-requirement":
+		limit, types = int(^uint(0)>>1), []string{"functional-requirement"}
+	case "goal", "domain-term", "deployment-node":
+		limit, types = 1, []string{entityType}
+	case "building-block":
+		limit, types = 1, []string{"building-block", "context"}
+	default:
+		limit = 0
+	}
+	targets := make(map[string]struct{}, len(types))
+	for _, targetType := range types {
+		targets[targetType] = struct{}{}
+	}
+	return limit, targets
 }
 
 func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, error) {
@@ -366,6 +410,14 @@ func splitFrontmatter(data []byte) ([]byte, []byte, bool) {
 }
 
 func relation(document *yaml.Node, key string, aliases map[string]string) (RelationState, []string, error) {
+	return relationValues(document, key, aliases, false)
+}
+
+func relationAllowScalar(document *yaml.Node, key string, aliases map[string]string) (RelationState, []string, error) {
+	return relationValues(document, key, aliases, true)
+}
+
+func relationValues(document *yaml.Node, key string, aliases map[string]string, allowScalar bool) (RelationState, []string, error) {
 	if len(document.Content) != 1 {
 		return RelationAbsent, nil, nil
 	}
@@ -382,6 +434,9 @@ func relation(document *yaml.Node, key string, aliases map[string]string) (Relat
 	}
 	if node.Tag == "!!null" {
 		return RelationNull, nil, nil
+	}
+	if allowScalar && node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
+		node = &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{node}}
 	}
 	if node.Kind != yaml.SequenceNode {
 		return RelationUnresolved, nil, fmt.Errorf("%s relation must be a sequence or null", key)

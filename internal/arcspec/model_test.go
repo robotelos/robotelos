@@ -21,6 +21,32 @@ func BenchmarkLoadModel(b *testing.B) {
 	}
 }
 
+func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture", "arc")
+	model, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(model.Entities), 428; got != want {
+		t.Fatalf("indexed %d wiki and source entities, want %d", got, want)
+	}
+	if err := model.Validate(); err != nil {
+		t.Fatalf("validate imported corpus: %v", err)
+	}
+	views, err := RenderViews(model)
+	if err != nil {
+		t.Fatalf("render public projections: %v", err)
+	}
+	if got, want := len(views), 177; got != want {
+		t.Fatalf("rendered %d public files, want %d goal/FR projections", got, want)
+	}
+	for name := range views {
+		if strings.Contains(name, "SRC-") || strings.Contains(name, "raw/sources") {
+			t.Errorf("raw source was promoted to a public page: %s", name)
+		}
+	}
+}
+
 func TestLoadModelPreservesGoalFieldStateAndOrderedParents(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/G-1.md", "---\nid: G-1\ntype: goal\ntitle: Goal\n---\n# Goal\n")
@@ -60,6 +86,35 @@ func TestLoadModelResolvesSlugLinksAndRejectsDuplicateIDs(t *testing.T) {
 	writeModelFixture(t, root, "wiki/goals/duplicate.md", "---\nid: GOAL-1\ntype: goal\ntitle: Duplicate\n---\n")
 	if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "duplicate id GOAL-1") {
 		t.Fatalf("duplicate id error = %v", err)
+	}
+}
+
+func TestLoadModelIndexesAllWikiTypesAndRawSourceTargets(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\ngoal: ['[[GOAL-1]]']\nsources: ['[[raw/sources/SRC-1-origin]]']\n---\n")
+	writeModelFixture(t, root, "wiki/context/CTX-1.md", "---\nid: CTX-1\ntype: context\ntitle: Context\n---\n")
+	writeModelFixture(t, root, "wiki/building-blocks/BB-1.md", "---\nid: BB-1\ntype: building-block\ntitle: Block\nparent: ['[[CTX-1]]']\n---\n")
+	writeModelFixture(t, root, "raw/sources/SRC-1-origin.md", "---\nid: SRC-1\ntype: source\ntitle: Origin\n---\nPrivate source body.\n")
+
+	graph, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(graph.Entities) != 5 {
+		t.Fatalf("loaded %d entities, want all 5 wiki and source entities", len(graph.Entities))
+	}
+	if graph.Entities["BB-1"] == nil || graph.Entities["CTX-1"] == nil || graph.Entities["SRC-1"] == nil {
+		t.Fatalf("model did not index every entity type: %#v", graph.Entities)
+	}
+	if got := strings.Join(graph.Entities["FR-1"].Sources, ","); got != "SRC-1" {
+		t.Fatalf("resolved sources = %q, want SRC-1", got)
+	}
+	if got := graph.Entities["SRC-1"].Body; got != "" {
+		t.Fatalf("raw source body was loaded into the projection model: %q", got)
+	}
+	if err := graph.Validate(); err != nil {
+		t.Fatalf("validate full typed graph: %v", err)
 	}
 }
 
@@ -175,6 +230,25 @@ func TestLoadModelRejectsSymlinkedCorpusEntries(t *testing.T) {
 			t.Fatalf("load error = %v", err)
 		}
 	})
+	t.Run("raw source root", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "wiki", "goals"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(root, "wiki", "functional-requirements"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(root, "raw"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		external := t.TempDir()
+		if err := os.Symlink(external, filepath.Join(root, "raw", "sources")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
 }
 
 func TestLoadModelRejectsDuplicateFrontmatterKeysAndInvalidRelationShapes(t *testing.T) {
@@ -224,6 +298,41 @@ func TestValidateModelEnforcesRelationSourcesAndCardinality(t *testing.T) {
 			t.Fatalf("validation error = %v", err)
 		}
 	})
+	t.Run("unresolved source", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\nsources: ['[[SRC-MISSING]]']\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "unresolved source target SRC-MISSING") {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
+	t.Run("source must target source type", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\nsources: ['[[FR-2]]']\n---\n")
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-2.md", "---\nid: FR-2\ntype: functional-requirement\ntitle: Two\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), `source target FR-2 has type "functional-requirement"`) {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
+	t.Run("domain term parent must be a sum type", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/domain-terms/DT-1-variant.md", "---\nid: DT-1\ntype: domain-term\ntitle: Variant\nstereotype: entity\nparent: ['[[DT-2]]']\n---\n")
+		writeModelFixture(t, root, "wiki/domain-terms/DT-2-entity.md", "---\nid: DT-2\ntype: domain-term\ntitle: Parent\nstereotype: entity\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "parent must resolve to another domain term with stereotype sum-type") {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
 }
 
 func TestLoadModelRejectsAmbiguousFilenameAliases(t *testing.T) {
@@ -248,7 +357,7 @@ func TestLoadModelReportsRelationErrorsInStableIDOrder(t *testing.T) {
 
 func writeModelFixture(t *testing.T, root, name, content string) {
 	t.Helper()
-	for _, folder := range []string{"wiki/goals", "wiki/functional-requirements"} {
+	for _, folder := range []string{"wiki/goals", "wiki/functional-requirements", "raw/sources"} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(folder)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -265,7 +374,7 @@ func writeModelFixture(t *testing.T, root, name, content string) {
 func modelCorpusDirs(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, folder := range []string{"wiki/goals", "wiki/functional-requirements"} {
+	for _, folder := range []string{"wiki/goals", "wiki/functional-requirements", "raw/sources"} {
 		if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
 			t.Fatal(err)
 		}

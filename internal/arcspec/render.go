@@ -207,7 +207,11 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		content.WriteString("**Sources:** ")
 		sources := make([]string, 0, len(entity.Sources))
 		for _, source := range entity.Sources {
-			sources = append(sources, inlineCode(source))
+			label := source
+			if target, ok := model.Entities[source]; ok && strings.HasPrefix(target.Path, "raw/sources/") {
+				label = strings.TrimSuffix(target.Path, filepath.Ext(target.Path))
+			}
+			sources = append(sources, inlineCode(label))
 		}
 		content.WriteString(strings.Join(sources, ", "))
 		content.WriteString("\n\n")
@@ -251,7 +255,22 @@ func rewriteWikiLinks(entity *Entity, model *Model) string {
 		if label == "" {
 			label = link.Target
 		}
-		if !ok || target == nil {
+		if ok && target != nil && strings.HasPrefix(target.Path, "raw/sources/") {
+			// Raw evidence is deliberately not published as a Hugo page. Keep its
+			// canonical repository path visible without creating a public route.
+			output.WriteString(escapeMarkdown(label))
+			output.WriteString(" (source: ")
+			output.WriteString(inlineCode(link.Target))
+			output.WriteByte(')')
+		} else if ok && target != nil && target.Type != "goal" && target.Type != "functional-requirement" {
+			// The current site publishes goals and FRs only. Keep other typed
+			// destinations visible without linking them to a route that does not
+			// exist yet.
+			output.WriteString(escapeMarkdown(label))
+			output.WriteString(" (unpublished target: ")
+			output.WriteString(inlineCode(link.Target))
+			output.WriteByte(')')
+		} else if !ok || target == nil {
 			output.WriteString(escapeMarkdown(label))
 			output.WriteString(" (unresolved target: ")
 			output.WriteString(inlineCode(link.Target))

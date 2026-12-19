@@ -133,7 +133,7 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 func newLintCommand(rootDir *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "lint",
-		Short: "Validate architecture goal and functional-requirement metadata",
+		Short: "Validate architecture wiki entities and source metadata",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			model, err := arcspec.LoadModel(filepath.Join(*rootDir, "architecture", "arc"))
@@ -143,7 +143,7 @@ func newLintCommand(rootDir *string) *cobra.Command {
 			if err := model.Validate(); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "validated %d goal and functional-requirement pages\n", len(model.Entities))
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "validated %d architecture wiki and source entities\n", len(model.Entities))
 			return err
 		},
 	}

@@ -65,6 +65,13 @@ the generated TSV is byte-identical to the checked-in 428-row index. Site builds
 run `verify-history` before publishing generated pages. The current workflow
 tracks changes to both the corpus and this registry.
 
+The Go architecture model indexes all 411 wiki entities and all 17 raw source
+records before resolving relationships. Raw source frontmatter participates in
+ID and provenance validation, but raw source bodies are not loaded into the
+public projection model. The current Hugo projection still publishes only
+goals and functional requirements; the model expansion does not create routes
+for drafts, internal architecture pages, or raw evidence.
+
 ## Ownership and license scope
 
 The source README assigns `wiki/`, `raw/`, `brand/`, `custom/`, and its own
