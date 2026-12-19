@@ -9,6 +9,7 @@ on:
     paths:
       - 'site/**'
       - 'architecture/arc/wiki/**'
+      - 'architecture/arc-history-index.tsv'
       - 'cmd/robotelos-arc/**'
       - 'internal/arcspec/**'
       - 'go.mod'
@@ -19,6 +20,7 @@ on:
     paths:
       - 'site/**'
       - 'architecture/arc/wiki/**'
+      - 'architecture/arc-history-index.tsv'
       - 'cmd/robotelos-arc/**'
       - 'internal/arcspec/**'
       - 'go.mod'

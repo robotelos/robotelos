@@ -161,6 +161,7 @@ SPDX-License-Identifier = "LicenseRef-Review-Required"
 [[annotations]]
 path = [
   "architecture/arc-import-manifest.tsv",
+  "architecture/arc-history-index.tsv",
   "architecture/legacy-public-inventory.tsv",
 ]
 SPDX-FileCopyrightText = "2026 Robotelos contributors"

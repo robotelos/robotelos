@@ -40,6 +40,29 @@ available and its publishing workflow remains active. History-derived delivery
 and ID checks must resolve against the pinned origin graph until a compliant
 history import is reviewed.
 
+## Historical ID index
+
+[`arc-history-index.tsv`](../../architecture/arc-history-index.tsv) records all
+411 IDs with a YAML `id` field found across the source wiki's 36-commit
+first-parent history, ending at the pinned source revision above. The scan
+reports 411 active IDs, zero IDs retired from the source head, no duplicate IDs
+in any inspected tree, and no reuse after retirement. Each row records the
+first source path and commit containing the ID and its path at the pinned head.
+The scanner reads `id:` directly from frontmatter so the three historically
+malformed `sources` entries do not hide otherwise valid ID records.
+
+The index is factual migration evidence rather than a second source of page
+content. Run `go run ./cmd/robotelos-arc --root . verify-history` to require
+every source-active ID to remain present at its reviewed imported path, reject
+duplicates, and prevent reuse of any entry later recorded as retired. Reviewed
+renames and retirements must update the index explicitly. The source Git graph
+remains available as the authority for creation and retirement commits.
+Regenerate the index from the pinned source checkout with
+`go run ./cmd/robotelos-arc --root . history-index --source <origin-checkout> --ref e764f6decd15fd374111867e5f877e4dae504421`;
+the generated TSV is byte-identical to the checked-in 411-row index. Site builds
+run `verify-history` before publishing generated pages. The current workflow
+tracks changes to both the corpus and this registry.
+
 ## Ownership and license scope
 
 The source README assigns `wiki/`, `raw/`, `brand/`, `custom/`, and its own

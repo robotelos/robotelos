@@ -144,7 +144,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [monorepo-migration.md](architecture/monorepo-migration.md) | PLAN | Application entry points, module consolidation, and dependency enforcement |
 | [repository-structure-plan.md](architecture/repository-structure-plan.md) | PLAN | Component layout by deployment unit and architecture rules in one place |
 | [architecture-repository-consolidation-plan.md](architecture/architecture-repository-consolidation-plan.md) | PLAN | Import the Systems42 vault, replace legacy tooling with Go, and publish the verified views through Hugo (issue #794) |
-| [arc-import-provenance.md](architecture/arc-import-provenance.md) | IMPLEMENTED | Pinned source revision, exact imported tree, ownership and license scopes, and unresolved review rows |
+| [arc-import-provenance.md](architecture/arc-import-provenance.md) | IMPLEMENTED | Pinned source revision, exact imported tree, historical ID index, ownership and license scopes, and unresolved review rows |
 | [monorepo-handover.md](architecture/monorepo-handover.md) | IMPLEMENTED | Coding-agent handover and outstanding verification |
 | [engine-and-harness.md](architecture/engine-and-harness.md) | TARGET | The line between engine and harness; how the goal path runs in the processes (section 6 is built) |
 | [planner-design.md](architecture/planner-design.md) | TARGET | Planner prompt, proposal contract, repair loop (work items 1 to 5 built; section 3 superseded) |

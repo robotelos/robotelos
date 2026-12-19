@@ -53,6 +53,24 @@ func TestVerifyImportCommandReportsVerifiedEntryCount(t *testing.T) {
 	}
 }
 
+func TestVerifyHistoryCommandChecksPinnedIDs(t *testing.T) {
+	root := t.TempDir()
+	writeCommandFixture(t, root, "architecture/arc/wiki/goals/GOAL-1-purpose.md", []byte("---\nid: GOAL-1\ntype: goal\ntitle: Purpose\n---\n"))
+	history := "id\tstate\torigin_path\tcreated_commit\tcurrent_path\tretired_commit\n" +
+		"GOAL-1\tactive\twiki/goals/GOAL-1-purpose.md\t0123456789012345678901234567890123456789\twiki/goals/GOAL-1-purpose.md\t<none>\n"
+	writeCommandFixture(t, root, "architecture/arc-history-index.tsv", []byte(history))
+	cmd := newRootCommand()
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"--root", root, "verify-history"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := output.String(), "verified historical architecture IDs against the pinned origin index\n"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
 func TestVerifyImportCommandReturnsCorruptSnapshotError(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "architecture", "arc"), 0o755); err != nil {
@@ -171,6 +189,37 @@ func TestInventoryCommandWritesReproducibleManifest(t *testing.T) {
 	}
 	if err := arcspec.VerifyImport(root, entries); err != nil {
 		t.Fatalf("VerifyImport() error = %v", err)
+	}
+}
+
+func TestHistoryIndexCommandWritesPinnedSourceHistory(t *testing.T) {
+	source := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "Fixture"}, {"config", "user.email", "fixture@example.test"}} {
+		runGit(t, source, args...)
+	}
+	writeCommandFixture(t, source, "wiki/goals/GOAL-1-purpose.md", []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n"))
+	runGit(t, source, "add", "--all")
+	runGit(t, source, "commit", "-q", "-m", "fixture")
+
+	root := t.TempDir()
+	cmd := newRootCommand()
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"--root", root, "history-index", "--source", source, "--ref", "HEAD"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := output.String(), "indexed 1 historical architecture IDs through HEAD\n"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+	index, err := os.Open(filepath.Join(root, "architecture", "arc-history-index.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := arcspec.ReadHistoricalIDIndex(index)
+	_ = index.Close()
+	if err != nil || len(records) != 1 || records[0].ID != "GOAL-1" {
+		t.Fatalf("history index = %+v, error = %v", records, err)
 	}
 }
 

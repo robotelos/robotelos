@@ -62,6 +62,7 @@ content_stage=$(mktemp -d .hugo-content.XXXXXX)
 generated_stage=$(mktemp -d .robotelos-arc.XXXXXX)
 rmdir -- "$generated_stage"
 cp -a -- content/. "$content_stage/"
+(cd .. && GOWORK=off go run ./cmd/robotelos-arc --root . verify-history)
 (cd .. && GOWORK=off go run ./cmd/robotelos-arc --root . generate --output "site/$generated_stage")
 cp -a -- "$generated_stage"/. "$content_stage/"
 GOWORK=off hugo --contentDir "$content_stage" "$@"
