@@ -20,7 +20,8 @@ Persisted planning state and code availability are separate facts. The canonical
 - The plan has a schema version, stable plan ID, positive revision, repository and issue identity, exact issue-body SHA-256 digest, creation/update timestamps, and a digest of its initialization draft.
 - Each acceptance criterion has an explicit stable ID, its mapped text, the exact unique source fragment from the issue body, and the task IDs and checks that cover it. Initializing against a different issue body is a stale-plan conflict. Never infer identity from display order or repeated numbering.
 - Task-to-criterion links are bidirectional and must agree. Dependencies must point to existing tasks and be acyclic.
-- A task marked done needs completion proof or evidence. That state does not mark its criteria passed. A criterion marked passed needs evidence that references the same criterion and records a passing result. Not-applicable needs a rationale.
+- Initialization requires every acceptance criterion to map to a task. Structurally valid saved plans with an uncovered criterion remain readable for recovery; `plan next` reports the gap and `plan validate` fails the completeness check.
+- A task marked done needs completion proof or evidence. That state does not mark its criteria passed. A criterion marked passed needs current passing evidence for every declared check, linked to the same criterion and code revision. Partial evidence leaves checks outstanding; not-applicable remains open until an authorized waiver is recorded, even when it has a rationale.
 - Evidence stores references and observation time, not copied CI logs or source material. Keep the underlying artifact in its normal system (CI, commit, PR, or document).
 
 ## GitHub persistence and recovery
@@ -28,6 +29,8 @@ Persisted planning state and code availability are separate facts. The canonical
 The authenticated `gh` CLI is the transport. Commands require an explicit repository and issue for writes, pass structured data without shell interpolation, store no credential, and perform no implicit issue, project, close, merge or organization mutations. The managed comment has unique begin/end and payload/projection markers. A parser rejects duplicate or malformed markers, unknown schema fields, edited projections, and payloads above the supported comment size.
 
 Initialization is idempotent for a stable draft and issue body. It refuses multiple managed comments, malformed state, a foreign owner, changed issue scope/body, or a different draft. Before create, it reads the issue and comments; after create it reads back and validates the unique canonical comment. If a create response is ambiguous, it searches for the deterministic plan ID before the caller can retry. It never blindly creates a duplicate.
+
+Read-only recovery (`show`, `validate`, `next`) is available to any identity that can read the issue and managed comment. Comment authorship is checked for edits and explicit reconciliation writes; a reader must not be forced to become the plan owner to inspect or resume work.
 
 Every mutation names a stable operation ID and the revision plus payload digest the caller read. A duplicate operation ID with the same digest is a successful replay; reusing it for different input is a conflict. After a successful or ambiguous edit, the CLI reads back the comment and validates the persisted operation. Revision checks detect stale readers but the GitHub comment API has no compare-and-swap. Writers for one issue therefore run serially; the implementation must not claim atomic multi-writer protection.
 
@@ -45,4 +48,4 @@ Issue #798 skill profiles use versioned Codex, Claude and Copilot assets. Instal
 
 ## Implementation record
 
-The Go implementation is in `internal/arcspec/plan` and the `robotelos-arc plan` commands. The CLI currently supports canonical initialization, display, validation, revision-checked online operations, local snapshots and queuing, reconciliation preview, and explicit safe replay. Remaining plan lifecycle commands and the agent skill installer stay in Issues #797/#798 and the live #794 issue comment after migration.
+The Go implementation is in `internal/arcspec/plan` and the `robotelos-arc plan` commands. The CLI currently supports canonical initialization, display, ready-task/acceptance-gap reporting with `plan next`, validation, revision-checked online operations, local snapshots and queuing, reconciliation preview, and explicit safe replay. `plan next` reports outstanding required checks independently of task completion, missing verification methods, uncovered criteria and not-yet-authorized not-applicable waivers. Remaining plan lifecycle commands and the agent skill installer stay in Issues #797/#798 and the live #794 issue comment after migration.

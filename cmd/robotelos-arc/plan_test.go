@@ -75,7 +75,7 @@ func TestReadPlanDraftRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
 	}
 }
 
-func TestPlanShowAndValidateRejectForeignManagedCommentAuthor(t *testing.T) {
+func TestPlanShowAndValidateAllowReadOnlyRecoveryByAnotherIdentity(t *testing.T) {
 	issue := plan.GitHubIssue{Repository: "robotelos/robotelos", Number: 794, Body: "Preserve all source records."}
 	draft := plan.Draft{
 		Objective:  "Import the source",
@@ -94,8 +94,13 @@ func TestPlanShowAndValidateRejectForeignManagedCommentAuthor(t *testing.T) {
 	for _, validateOnly := range []bool{false, true} {
 		command := newPlanShowCommandWithStore(validateOnly, func() plan.Store { return store })
 		command.SetArgs([]string{"--repo", "robotelos/robotelos", "--issue", "794"})
-		if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "owned by") {
-			t.Fatalf("validateOnly=%t foreign owner error = %v", validateOnly, err)
+		var output bytes.Buffer
+		command.SetOut(&output)
+		if err := command.Execute(); err != nil {
+			t.Fatalf("validateOnly=%t read-only recovery failed for another reader: %v", validateOnly, err)
+		}
+		if output.Len() == 0 || store.createCount != 0 || store.editCount != 0 {
+			t.Fatalf("validateOnly=%t recovery output=%q writes=%d/%d", validateOnly, output.String(), store.createCount, store.editCount)
 		}
 	}
 }

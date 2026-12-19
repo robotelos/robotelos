@@ -27,7 +27,9 @@ this skill sets the order and where a second opinion goes.
    (see `architecture-context`). Run independent reads in parallel.
 4. **Read the canonical plan.** For a GitHub issue, use its versioned managed plan comment as the
    authority for tasks, dependencies, progress, acceptance status, evidence, blockers and
-   checkpoints. Use `robotelos-arc plan show/validate/init` when available. Persist online state
+   checkpoints. Use `robotelos-arc plan show/next/validate/init` when available. `plan next` is a
+   read-only recovery command for any issue reader; plan mutations still require the managed
+   comment's authorized owner. Persist online state
    changes through the authenticated CLI and verify the read-back. Keep explicit offline changes
    in an untracked cache and reconcile them deliberately. Never commit an issue-specific plan or
    progress checklist by default. For work without an issue, keep a few planning notes in the

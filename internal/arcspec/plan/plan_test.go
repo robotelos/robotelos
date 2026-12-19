@@ -71,10 +71,13 @@ func TestParseManagedCommentDetectsEditedProjectionAndDuplicateMarkers(t *testin
 	}
 }
 
-func TestValidateRejectsUncoveredCriteriaAndDependencyCycles(t *testing.T) {
+func TestValidateCoverageRejectsUncoveredCriteriaAndValidateRejectsDependencyCycles(t *testing.T) {
 	payload := validPayload()
 	payload.Acceptance = append(payload.Acceptance, Criterion{ID: "AC-02", Text: "Preserve publishing compatibility.", State: CriterionNotVerified})
-	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "uncovered acceptance criterion AC-02") {
+	if err := Validate(payload); err != nil {
+		t.Fatalf("structurally valid partial plan rejected: %v", err)
+	}
+	if err := ValidateCoverage(payload); err == nil || !strings.Contains(err.Error(), "uncovered acceptance criterion AC-02") {
 		t.Fatalf("uncovered criterion error = %v", err)
 	}
 	payload = validPayload()
@@ -83,6 +86,22 @@ func TestValidateRejectsUncoveredCriteriaAndDependencyCycles(t *testing.T) {
 	payload.Acceptance[0].TaskIDs = []string{"T-001", "T-002"}
 	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "task dependency cycle") {
 		t.Fatalf("dependency cycle error = %v", err)
+	}
+}
+
+func TestValidateRejectsBlankAndDuplicateCheckIDs(t *testing.T) {
+	payload := validPayload()
+	payload.Acceptance[0].Checks = []string{" "}
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "empty check") {
+		t.Fatalf("blank check ID error = %v", err)
+	}
+	payload.Acceptance[0].Checks = []string{"verify-import", "verify-import"}
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "duplicate check") {
+		t.Fatalf("duplicate check ID error = %v", err)
+	}
+	payload.Acceptance[0].Checks = []string{" verify-import"}
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "surrounding whitespace") {
+		t.Fatalf("whitespace check ID error = %v", err)
 	}
 }
 
@@ -122,6 +141,10 @@ func TestValidateRequiresCurrentEvidenceForPassedAcceptanceAndRemoteCheckpoint(t
 	payload.Checkpoint.RemoteAccessEvidenceID = "E-REMOTE"
 	if err := Validate(payload); err != nil {
 		t.Fatalf("remote checkpoint with evidence rejected: %v", err)
+	}
+	payload.Acceptance[0].Checks = append(payload.Acceptance[0].Checks, "site-build")
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "missing current passing evidence for check site-build") {
+		t.Fatalf("partial passing evidence was accepted: %v", err)
 	}
 }
 

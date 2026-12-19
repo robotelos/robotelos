@@ -193,6 +193,19 @@ func Validate(payload Payload) error {
 		if criterion.State == CriterionPassed && len(criterion.EvidenceIDs) == 0 {
 			return fmt.Errorf("passed acceptance criterion %s requires verified evidence", criterion.ID)
 		}
+		seenChecks := make(map[string]bool, len(criterion.Checks))
+		for _, check := range criterion.Checks {
+			if strings.TrimSpace(check) == "" {
+				return fmt.Errorf("acceptance criterion %s has an empty check ID", criterion.ID)
+			}
+			if check != strings.TrimSpace(check) {
+				return fmt.Errorf("acceptance criterion %s check ID %q has surrounding whitespace", criterion.ID, check)
+			}
+			if seenChecks[check] {
+				return fmt.Errorf("acceptance criterion %s has duplicate check ID %q", criterion.ID, check)
+			}
+			seenChecks[check] = true
+		}
 		criteria[criterion.ID] = criterion
 	}
 	if len(criteria) == 0 {
@@ -295,9 +308,6 @@ func Validate(payload Payload) error {
 		}
 	}
 	for id, criterion := range criteria {
-		if len(criterion.TaskIDs) == 0 {
-			return fmt.Errorf("uncovered acceptance criterion %s", id)
-		}
 		for _, taskID := range criterion.TaskIDs {
 			if _, exists := tasks[taskID]; !exists {
 				return fmt.Errorf("acceptance criterion %s maps unknown task %s", id, taskID)
@@ -318,6 +328,7 @@ func Validate(payload Payload) error {
 		}
 	}
 	for _, criterion := range payload.Acceptance {
+		passedChecks := make(map[string]bool)
 		for _, evidenceID := range criterion.EvidenceIDs {
 			item, exists := evidenceByID[evidenceID]
 			if !exists {
@@ -325,6 +336,16 @@ func Validate(payload Payload) error {
 			}
 			if criterion.State == CriterionPassed && (item.Result != "passed" || !contains(item.AcceptanceIDs, criterion.ID) || item.CheckID == "" || !contains(criterion.Checks, item.CheckID) || payload.Checkpoint.Commit == "" || item.CodeRevision != payload.Checkpoint.Commit) {
 				return fmt.Errorf("passed acceptance criterion %s requires current passing check evidence for that criterion and code revision", criterion.ID)
+			}
+			if item.Result == "passed" && contains(item.AcceptanceIDs, criterion.ID) && contains(criterion.Checks, item.CheckID) && isCommitID(payload.Checkpoint.Commit) && item.CodeRevision == payload.Checkpoint.Commit {
+				passedChecks[item.CheckID] = true
+			}
+		}
+		if criterion.State == CriterionPassed {
+			for _, check := range criterion.Checks {
+				if !passedChecks[check] {
+					return fmt.Errorf("passed acceptance criterion %s is missing current passing evidence for check %s", criterion.ID, check)
+				}
 			}
 		}
 	}
@@ -346,6 +367,22 @@ func Validate(payload Payload) error {
 	}
 	if err := validateTaskDependencies(tasks); err != nil {
 		return err
+	}
+	return nil
+}
+
+// ValidateCoverage checks the plan's completeness in addition to its
+// structural integrity. Read-only recovery commands can use Validate to show
+// uncovered criteria; initialization and explicit validation use this stricter
+// check before claiming a complete task map.
+func ValidateCoverage(payload Payload) error {
+	if err := Validate(payload); err != nil {
+		return err
+	}
+	for _, criterion := range payload.Acceptance {
+		if len(criterion.TaskIDs) == 0 {
+			return fmt.Errorf("uncovered acceptance criterion %s", criterion.ID)
+		}
 	}
 	return nil
 }

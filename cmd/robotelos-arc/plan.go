@@ -24,6 +24,7 @@ func newPlanCommand(rootDir *string) *cobra.Command {
 	command.AddCommand(newPlanInitCommand())
 	command.AddCommand(newPlanShowCommand(false))
 	command.AddCommand(newPlanShowCommand(true))
+	command.AddCommand(newPlanNextCommand())
 	command.AddCommand(newPlanApplyCommand())
 	command.AddCommand(newPlanSnapshotCommand(rootDir))
 	command.AddCommand(newPlanOfflineCommand(rootDir))
@@ -119,13 +120,6 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 			if comment == nil {
 				return fmt.Errorf("no canonical managed plan comment found")
 			}
-			user, err := store.AuthenticatedUser(cmd.Context())
-			if err != nil {
-				return err
-			}
-			if comment.Author != user {
-				return fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
-			}
 			payload, err := plan.ParseComment(comment.Body)
 			if err != nil {
 				return err
@@ -144,6 +138,9 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 				return fmt.Errorf("issue body changed while reading canonical plan; it is stale")
 			}
 			if validateOnly {
+				if err := plan.ValidateCoverage(payload); err != nil {
+					return fmt.Errorf("canonical plan is structurally valid but incomplete: %w", err)
+				}
 				digest, err := plan.PayloadDigest(payload)
 				if err != nil {
 					return err

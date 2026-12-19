@@ -187,43 +187,41 @@ func newPlanReconcileCommandWithStore(rootDir *string, newStore func() plan.Stor
 }
 
 func readCanonicalPlan(cmd *cobra.Command, store plan.Store, repository string, issueNumber int) (plan.Payload, error) {
+	payload, _, err := readCanonicalPlanWithComment(cmd, store, repository, issueNumber)
+	return payload, err
+}
+
+func readCanonicalPlanWithComment(cmd *cobra.Command, store plan.Store, repository string, issueNumber int) (plan.Payload, plan.GitHubComment, error) {
 	issue, err := store.GetIssue(cmd.Context(), repository, issueNumber)
 	if err != nil {
-		return plan.Payload{}, err
-	}
-	user, err := store.AuthenticatedUser(cmd.Context())
-	if err != nil {
-		return plan.Payload{}, err
+		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	comments, err := store.ListIssueComments(cmd.Context(), repository, issueNumber)
 	if err != nil {
-		return plan.Payload{}, err
+		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	comment, err := plan.FindCanonical(comments)
 	if err != nil {
-		return plan.Payload{}, err
+		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	if comment == nil {
-		return plan.Payload{}, fmt.Errorf("no canonical managed plan comment found")
-	}
-	if comment.Author != user {
-		return plan.Payload{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
+		return plan.Payload{}, plan.GitHubComment{}, fmt.Errorf("no canonical managed plan comment found")
 	}
 	payload, err := plan.ParseComment(comment.Body)
 	if err != nil {
-		return plan.Payload{}, err
+		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	if payload.Repository != repository || payload.IssueNumber != issueNumber || payload.IssueDigest != plan.IssueBodyDigest(issue.Body) {
-		return plan.Payload{}, fmt.Errorf("canonical plan scope is stale or does not match the selected issue")
+		return plan.Payload{}, plan.GitHubComment{}, fmt.Errorf("canonical plan scope is stale or does not match the selected issue")
 	}
 	latestIssue, err := store.GetIssue(cmd.Context(), repository, issueNumber)
 	if err != nil {
-		return plan.Payload{}, err
+		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	if payload.IssueDigest != plan.IssueBodyDigest(latestIssue.Body) {
-		return plan.Payload{}, fmt.Errorf("issue body changed while reading canonical plan; it is stale")
+		return plan.Payload{}, plan.GitHubComment{}, fmt.Errorf("issue body changed while reading canonical plan; it is stale")
 	}
-	return payload, nil
+	return payload, *comment, nil
 }
 
 func noConflicts(statuses []plan.ReconcileStatus) bool {

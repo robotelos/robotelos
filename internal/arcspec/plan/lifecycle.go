@@ -71,7 +71,7 @@ func BuildPayload(issue GitHubIssue, draft Draft, now time.Time) (Payload, error
 		References: draft.References, Acceptance: draft.Acceptance, Tasks: draft.Tasks,
 		Evidence: draft.Evidence, Blockers: draft.Blockers, OpenDecisions: draft.OpenDecisions, Checkpoint: draft.Checkpoint,
 	}
-	if err := Validate(payload); err != nil {
+	if err := ValidateCoverage(payload); err != nil {
 		return Payload{}, err
 	}
 	return payload, nil

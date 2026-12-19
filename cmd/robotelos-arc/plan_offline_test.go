@@ -222,3 +222,45 @@ func TestPlanReconcileAppliesSafeOperationAndPersistsCacheAfterReadback(t *testi
 		t.Fatalf("apply output = %s", output.String())
 	}
 }
+
+func TestPlanNextReportsReadyTaskAndOpenAcceptanceAsJSONWithoutWrites(t *testing.T) {
+	store, payload := offlineCommandFixture(t)
+	store.comments[0].Author = "another-writer"
+	command := newPlanNextCommandWithStore(func() plan.Store { return store })
+	command.SetArgs([]string{"--repo", payload.Repository, "--issue", "794", "--json"})
+	var output bytes.Buffer
+	command.SetOut(&output)
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), `"readyTasks"`) || !strings.Contains(output.String(), `"id": "T-01"`) || !strings.Contains(output.String(), `"remainingAcceptance": [`) || store.editCount != 0 || store.createCount != 0 {
+		t.Fatalf("next output omitted ready work or mutated GitHub: writes=%d/%d output=%s", store.createCount, store.editCount, output.String())
+	}
+}
+
+func TestPlanNextSurfacesUncoveredAcceptanceThatPlanValidateRejects(t *testing.T) {
+	store, payload := offlineCommandFixture(t)
+	payload.Acceptance[0].TaskIDs = nil
+	payload.Tasks[0].AcceptanceIDs = nil
+	body, err := plan.Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comments[0].Body = body
+	command := newPlanNextCommandWithStore(func() plan.Store { return store })
+	command.SetArgs([]string{"--repo", payload.Repository, "--issue", "794", "--json"})
+	var output bytes.Buffer
+	command.SetOut(&output)
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), `"uncoveredAcceptance": [
+    "AC-01"`) {
+		t.Fatalf("next did not surface uncovered criterion: %s", output.String())
+	}
+	validate := newPlanShowCommandWithStore(true, func() plan.Store { return store })
+	validate.SetArgs([]string{"--repo", payload.Repository, "--issue", "794"})
+	if err := validate.Execute(); err == nil || !strings.Contains(err.Error(), "uncovered acceptance criterion AC-01") {
+		t.Fatalf("validate should reject incomplete mapping: %v", err)
+	}
+}
