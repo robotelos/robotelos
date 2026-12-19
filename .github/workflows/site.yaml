@@ -88,6 +88,11 @@ jobs:
       env:
         BASE_URL: ${{ steps.pages.outputs.base_url }}
       run: bash build.sh build --environment production --minify --gc ${BASE_URL:+--baseURL "${BASE_URL}/"}
+    - name: Verify architecture publication allowlist
+      working-directory: site
+      run: |
+        bash scripts/test-architecture-publication.sh
+        bash scripts/assert-architecture-publication.sh public
     - name: Verify published OpenAPI document
       working-directory: site
       run: test -s public/openapi/controlplane.v1.json

@@ -104,7 +104,15 @@ root-level workflow, editor setting, helper, theme, or third-party asset. Those
 manifest rows are marked `review required; retain source bytes and notices`.
 They must be classified before copying them into generated public output or
 adapting them. This unresolved classification does not change the license of
-the source files.
+the source files. The 29 rows remain in the architecture source tree and are
+outside the Hugo publication allowlist. `site/scripts/assert-architecture-publication.sh`
+scans every emitted artifact path, rejects a symlinked output root and all
+emitted symlinks, and rejects `raw`,
+`_system`, `.agents`, `.claude`, `architecture/arc`, or `AGENTS.md` anywhere
+in the output. It also rejects paths containing source-record IDs matching
+`SRC-NNN` and requires generated goal and functional-requirement pages. Go
+projection tests restrict generated architecture files to goal and
+functional-requirement routes.
 
 ## Legacy public output baseline
 

@@ -79,6 +79,13 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 		if strings.Contains(name, "SRC-") || strings.Contains(name, "raw/sources") {
 			t.Errorf("raw source was promoted to a public page: %s", name)
 		}
+		switch {
+		case name == "goals/_index.md", name == "req42/functional-requirements/_index.md":
+		case strings.HasPrefix(name, "page/goals/") && strings.HasSuffix(name, ".md"):
+		case strings.HasPrefix(name, "functional-requirements/") && strings.HasSuffix(name, ".md"):
+		default:
+			t.Errorf("generated view %q is outside the public architecture allowlist", name)
+		}
 	}
 }
 
