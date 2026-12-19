@@ -27,7 +27,7 @@ Persisted planning state and code availability are separate facts. The canonical
 
 ## GitHub persistence and recovery
 
-The authenticated `gh` CLI is the transport. Commands require an explicit repository and issue for writes, pass structured data without shell interpolation, store no credential, and perform no implicit issue, project, close, merge or organization mutations. The managed comment has unique begin/end and payload/projection markers. A parser rejects duplicate or malformed markers, unknown schema fields, edited projections, and payloads above the supported comment size. Keep useful headroom below GitHub's 65,536-byte comment limit; the implementation currently caps the rendered payload at 60 KiB.
+The authenticated `gh` CLI is the transport. Commands require an explicit repository and issue for writes, pass structured data without shell interpolation, store no credential, and perform no implicit issue, project, close, merge or organization mutations. The managed comment has unique begin/end and payload/projection markers. A parser rejects duplicate or malformed markers, unknown schema fields, edited projections, and payloads above the supported comment size. Keep headroom below GitHub's 65,536-byte comment limit; the implementation currently caps the rendered payload at 63 KiB.
 
 Initialization is idempotent for a stable draft and issue body. It refuses multiple managed comments, malformed state, a foreign owner, changed issue scope/body, or a different draft. Before create, it reads the issue and comments; after create it reads back and validates the unique canonical comment. If a create response is ambiguous, it searches for the deterministic plan ID before the caller can retry. It never blindly creates a duplicate.
 

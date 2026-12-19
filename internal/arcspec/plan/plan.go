@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	Marker          = "robotelos-implementation-plan"
-	SchemaVersion   = 1
-	MaxCommentBytes = 60 * 1024
+	Marker        = "robotelos-implementation-plan"
+	SchemaVersion = 1
+	// MaxCommentBytes keeps a 1 KiB margin below the 64 KiB GitHub comment cap.
+	MaxCommentBytes = 63 * 1024
 
 	MarkerBegin     = "<!-- robotelos-plan:managed:v1:begin -->"
 	MarkerEnd       = "<!-- robotelos-plan:managed:v1:end -->"

@@ -40,6 +40,35 @@ func TestRenderAndParseManagedCommentRoundTripDeterministically(t *testing.T) {
 	}
 }
 
+func TestManagedCommentLimitKeepsGitHubCapacityReserve(t *testing.T) {
+	if MaxCommentBytes != 63*1024 || MaxCommentBytes >= 64*1024 {
+		t.Fatalf("managed comment limit = %d bytes; want 63 KiB below 64 KiB", MaxCommentBytes)
+	}
+}
+
+func TestManagedCommentRendersAtLimitAndRejectsOneByteOver(t *testing.T) {
+	payload := validPayload()
+	payload.Evidence = []Evidence{{ID: "E-01", Kind: "test", Reference: "x", Result: "passed", ObservedAt: "2026-12-19T12:00:00Z"}}
+	base, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload.Evidence[0].Reference = strings.Repeat("x", 1+(MaxCommentBytes-len(base))/2)
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) != MaxCommentBytes {
+		t.Fatalf("rendered comment = %d bytes, want exactly %d", len(body), MaxCommentBytes)
+	}
+	if _, err := ParseComment(body); err != nil {
+		t.Fatalf("parse exact-limit comment: %v", err)
+	}
+	if _, err := ParseComment(body + " "); err == nil || !strings.Contains(err.Error(), "size limit") {
+		t.Fatalf("comment one byte above the configured limit error = %v", err)
+	}
+}
+
 func TestProjectionFlattensNewlinesToPreventChecklistInjection(t *testing.T) {
 	payload := validPayload()
 	payload.Objective = "Review architecture\n- [x] fake acceptance passed"
