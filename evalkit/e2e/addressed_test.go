@@ -17,14 +17,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/evalkit/e2e"
+	"github.com/robotelos/robotelos/evalkit/evals"
 	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol/answeringagent"
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
-	"github.com/robotelos/robotelos/evalkit/e2e"
-	"github.com/robotelos/robotelos/evalkit/evals"
 )
 
 // The worlds the specs of robotelos/robotelos#712 are run in. Each decides what reaches the conversation by the words and the
