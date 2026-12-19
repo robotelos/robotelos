@@ -30,15 +30,20 @@ const (
 type Check string
 
 const (
-	BeforeAToB       Check = "before-human-a-to-b"
-	BeforeBToA       Check = "before-human-b-to-a"
-	DuringAToB       Check = "during-human-a-to-b"
-	DuringBToA       Check = "during-human-b-to-a"
-	AssistantToA     Check = "assistant-to-a"
-	AssistantToB     Check = "assistant-to-b"
-	AfterAToB        Check = "after-human-a-to-b"
-	AfterBToA        Check = "after-human-b-to-a"
-	AssistantRemoved Check = "assistant-resource-removed"
+	BeforeAToB          Check = "before-human-a-to-b"
+	BeforeBToA          Check = "before-human-b-to-a"
+	DuringAToB          Check = "during-human-a-to-b"
+	DuringBToA          Check = "during-human-b-to-a"
+	AssistantToA        Check = "assistant-to-a"
+	AssistantToB        Check = "assistant-to-b"
+	AfterAToB           Check = "after-human-a-to-b"
+	AfterBToA           Check = "after-human-b-to-a"
+	AssistantRemoved    Check = "assistant-resource-removed"
+	DeniedBeforeConsent Check = "no-resource-before-both-consent"
+	NoticeToA           Check = "announcement-to-a"
+	NoticeToB           Check = "announcement-to-b"
+	DuplicateSuppressed Check = "duplicate-uses-same-reservation"
+	LeaseRevoked        Check = "media-lease-revoked"
 )
 
 var required = []Check{
@@ -46,12 +51,15 @@ var required = []Check{
 	AfterAToB, AfterBToA, AssistantRemoved,
 }
 
+var admissionChecks = []Check{DeniedBeforeConsent, NoticeToA, NoticeToB, DuplicateSuppressed, LeaseRevoked}
+
 // Evidence holds the results of one journey. A missing check represents an
 // observation that the driver did not make. False means it observed a failure.
 type Evidence struct {
 	Version int            `json:"version"`
 	Profile Profile        `json:"profile"`
 	Checks  map[Check]bool `json:"checks"`
+	IMSRun  *IMSRun        `json:"ims_run,omitempty"`
 }
 
 func NewEvidence(profile Profile) Evidence {
@@ -95,7 +103,7 @@ func Read(r io.Reader) (Evidence, error) {
 		return Evidence{}, errors.New("unknown telephony evidence profile")
 	}
 	for check := range record.Checks {
-		if !slices.Contains(required, check) {
+		if !slices.Contains(required, check) && !slices.Contains(admissionChecks, check) && !slices.Contains(imsChecks, check) {
 			return Evidence{}, fmt.Errorf("unknown telephony check %q", check)
 		}
 	}
@@ -113,8 +121,18 @@ type Verdict struct {
 }
 
 func (e Evidence) Grade() Verdict {
-	result := Verdict{Profile: e.Profile, Criterion: "native-sip-participation"}
-	for _, check := range required {
+	return e.grade("native-sip-participation", required)
+}
+
+// GradeAdmission adds scoped consent, announcement, retry and revocation
+// results to the native SIP media and cleanup checks.
+func (e Evidence) GradeAdmission() Verdict {
+	return e.grade("native-sip-admission", slices.Concat(required, admissionChecks))
+}
+
+func (e Evidence) grade(criterion string, expected []Check) Verdict {
+	result := Verdict{Profile: e.Profile, Criterion: criterion}
+	for _, check := range expected {
 		passed, present := e.Checks[check]
 		switch {
 		case !present:
