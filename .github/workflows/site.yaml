@@ -79,6 +79,8 @@ jobs:
       run: |
         bash build.sh build --environment production --minify --gc --baseURL https://example.github.io/robotelos/
         bash scripts/assert-architecture-navigation.sh /robotelos/
+        node scripts/docs-redirect-check.mjs public
+        node scripts/link-check.mjs public
     - name: Configure Pages
       id: pages
       if: github.event_name != 'pull_request'
@@ -93,6 +95,12 @@ jobs:
       run: |
         bash scripts/test-architecture-publication.sh
         bash scripts/assert-architecture-publication.sh public
+    - name: Verify legacy routes and internal links
+      working-directory: site
+      run: |
+        node scripts/lib/base-path.test.mjs
+        node scripts/docs-redirect-check.mjs public
+        node scripts/link-check.mjs public
     - name: Verify published OpenAPI document
       working-directory: site
       run: test -s public/openapi/controlplane.v1.json

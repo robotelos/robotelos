@@ -10,9 +10,12 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inferBasePath, stripBasePath } from "./lib/base-path.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(process.argv[2] || join(here, "..", "public"));
+const rootHTML = existsSync(join(root, "index.html")) ? readFileSync(join(root, "index.html"), "utf8") : "";
+const basePath = inferBasePath(rootHTML);
 
 const htmlFiles = [];
 (function walk(dir) {
@@ -43,7 +46,7 @@ for (const [file, html] of pages) {
     const [pathPart, frag] = href.split("#");
     let target = file;
     if (pathPart) {
-      const url = new URL(pathPart, "https://x.invalid" + rel).pathname;
+      const url = stripBasePath(new URL(pathPart, "https://x.invalid" + rel).pathname, basePath);
       let t = join(root, decodeURIComponent(url));
       if (existsSync(t) && statSync(t).isDirectory()) t = join(t, "index.html");
       if (!existsSync(t)) {

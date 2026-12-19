@@ -76,6 +76,7 @@ Run these from `site/` before you open a pull request:
 ```bash
 node scripts/docs-lint.mjs                            # structure of the sources
 hugo --environment production -d /tmp/docs-build      # build
+node scripts/lib/base-path.test.mjs                   # root and mounted-site URL mapping
 node scripts/docs-redirect-check.mjs /tmp/docs-build  # every old URL still resolves
 node scripts/link-check.mjs /tmp/docs-build           # no broken link or anchor
 BASE_URL=http://127.0.0.1:1313 node scripts/diagram-check.mjs   # with `hugo server` running: no clipped or dangling diagram
