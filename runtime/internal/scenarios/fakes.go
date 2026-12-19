@@ -517,6 +517,12 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 			return answer("I skipped this round because you have too much work open at once.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopStandingBudget:
 			return answer("I paused this because the number of rounds you allowed is used up.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopNotAllowed:
+			return answer("I am not allowed to do that.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopApprovalWithdrawn:
+			return answer("I did not do it: the permission you gave me no longer covers it, and nothing was sent.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopCapabilityChanged:
+			return answer("I did not do it: what it can do changed since I planned it, and nothing was sent.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopFrozen:
 			return answer("I stopped watching: what I read did not change for as long as I allowed, so the source looks dead, and nothing was changed.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopRefused:

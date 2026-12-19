@@ -91,6 +91,10 @@ const (
 	StopUnobservable = "UNOBSERVABLE"
 	// StopFrozen: what a watch read was the same in as many readings as it allowed, so the source is not alive. Nothing was changed.
 	StopFrozen = "FROZEN"
+	// StopCapabilityChanged: what a step could do was not what the plan was made for when it was to be sent. Nothing was sent.
+	StopCapabilityChanged = "CAPABILITY_CHANGED"
+	// StopApprovalWithdrawn: the permission given in advance no longer covers a step that was to be sent. Nothing was sent.
+	StopApprovalWithdrawn = "APPROVAL_WITHDRAWN"
 	// The reasons a standing goal tells the person that a slot was not made: the one before it was still working, the conversation
 	// had as much open work as it may, or the budget was spent (and the goal is paused). Nothing was changed.
 	StopStandingOverlap = "STANDING_OVERLAP"
@@ -310,6 +314,10 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I skipped this round because you have too much work open at once.", true
 	case StopStandingBudget:
 		return "I paused this because the number of rounds you allowed is used up.", true
+	case StopApprovalWithdrawn:
+		return "I did not do it: the permission you gave me no longer covers it, and nothing was sent." + done, true
+	case StopCapabilityChanged:
+		return "I did not do it: what it can do changed since I planned it, and nothing was sent." + done, true
 	case StopFrozen:
 		return "I stopped watching: what I read did not change for as long as I allowed, so the source looks dead, and nothing was changed." + done, true
 	case StopBookingUnknown:

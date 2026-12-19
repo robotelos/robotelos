@@ -43,6 +43,10 @@ const (
 	stopHeldByOther = "HELD_BY_OTHER"
 	// stopChanged: a fact the work rested on changed and the rest could not be planned again without leaving out part of the goal.
 	stopChanged = "CHANGED"
+	// stopCapabilityChanged: a capability was no longer what the plan was made for when its step was to be sent (fire.go).
+	stopCapabilityChanged = "CAPABILITY_CHANGED"
+	// stopApprovalWithdrawn: the allowance that approved a step was revoked, is over, or does not cover what is to be sent (allowance.go).
+	stopApprovalWithdrawn = "APPROVAL_WITHDRAWN"
 	// stopUnmet: the steps of the plan were carried out and the goal's criteria were not met (robotelos/robotelos#293).
 	stopUnmet = "UNMET"
 )

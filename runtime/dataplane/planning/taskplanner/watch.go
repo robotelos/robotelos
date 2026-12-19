@@ -370,3 +370,29 @@ func (w Watch) Reading(result json.RawMessage) (json.RawMessage, bool, error) {
 
 // SameReading says whether two values read from the field of a watch mean the same.
 func (w Watch) SameReading(a, b json.RawMessage) bool { return equalJSON(a, b) }
+
+// ValidateConds says whether a list of conditions can be evaluated on a document: a known operator, a value of the right kind, and no
+// operator that needs an earlier reading.
+func ValidateConds(conds []Cond) error {
+	if len(conds) > MaxWatchCount {
+		return fmt.Errorf("taskplanner: more than %d conditions", MaxWatchCount)
+	}
+	for i, c := range conds {
+		if c.Field == "" || c.Op == WatchChanged || len(c.issues(nil)) != 0 {
+			return fmt.Errorf("taskplanner: condition %d cannot be evaluated", i+1)
+		}
+	}
+	return nil
+}
+
+// CondsHold says whether every condition holds on the document. A document that cannot be read, or a path that is not there for an
+// operator that needs it, does not hold.
+func CondsHold(conds []Cond, doc json.RawMessage) (bool, error) {
+	for _, c := range conds {
+		ok, err := c.holds(doc, nil)
+		if err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}

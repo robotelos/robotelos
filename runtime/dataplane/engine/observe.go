@@ -126,6 +126,11 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 			return ob
 		}
 	case steps.StateFailed:
+		if last.OutcomeCode == codeNotAllowed || last.OutcomeCode == codeCapabilityChanged || last.OutcomeCode == codeApprovalWithdrawn {
+			// Refused at the moment it was to be sent (fire.go): not a failed read to be tried again, but the end of what may be done.
+			ob.Set, ob.Outcome = true, behavior.Failed
+			return ob
+		}
 		if failuresInARow(st.Ops, base, cycle, w) >= maxObserveFailures {
 			ob.Set, ob.Outcome, ob.End = true, behavior.Failed, watchUnobservable
 			return ob

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -48,6 +49,59 @@ type profile struct {
 	engineAfter time.Duration
 	// events are what the world says while the spec runs: an ingress delivers each after its time since the message was sent.
 	events []scriptedEvent
+	// fire is what changes about the authority or the definitions while the work waits, After the first reading of the source.
+	fire []scriptedFire
+	// allow is the allowance that the person gave before the message: the gateway hands it to the engine once their yes has been verified.
+	allow func(conversation string) engine.Allowance
+	// writers are the providers that change the world, by capability: the spec counts what they did.
+	writers map[string]*Writer
+}
+
+// scriptedFire is a change of what the engine may do: the policy stops allowing a capability (Kind "deny"), or the definition of a
+// capability is no longer the version that the plan was made for (Kind "change") or is not offered any more (Kind "remove").
+type scriptedFire struct {
+	After      time.Duration
+	Kind       string
+	Capability string
+}
+
+// driftCatalog is a catalog whose definitions can change while a run waits.
+type driftCatalog struct {
+	taskplanner.Catalog
+	mu      sync.Mutex
+	version map[string]string
+	removed map[string]bool
+}
+
+func (d *driftCatalog) Lookup(id string) (taskplanner.CapabilityDef, bool) {
+	def, ok := d.Catalog.Lookup(id)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.removed[id] {
+		return def, false
+	}
+	if v := d.version[id]; v != "" {
+		def.Version = v
+	}
+	return def, ok
+}
+
+func (d *driftCatalog) change(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.version == nil {
+		d.version = map[string]string{}
+	}
+	d.version[id] = "2"
+}
+
+func (d *driftCatalog) remove(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.removed == nil {
+		d.removed = map[string]bool{}
+	}
+	d.removed[id] = true
 }
 
 // scriptedEvent is one event about a key that arrives After the message.
@@ -239,6 +293,102 @@ var proactiveProfiles = map[string]profile{
 			{After: 1200 * time.Millisecond, Obs: engine.Observation{Key: "permit/42", Version: 4}},
 		},
 	},
+	// What a watch does when what it may do changes while it waits: nothing more is sent, and the person is told why, once.
+	"proactive-fire-denied-price": {
+		plan:    func() string { return priceWatchWith(inSeconds(120), `"confirm":1`) },
+		catalog: watchCatalog, shop: func() *Source { return &Source{Answers: prices(900)} }, providers: shopProviders,
+		fire: []scriptedFire{{After: 2500 * time.Millisecond, Kind: "deny", Capability: "shop.price.get"}},
+	},
+	"proactive-fire-denied-status": {
+		plan: func() string {
+			return itemWatch("permit", `"field":"status","op":"eq","value":"approved"`, inSeconds(120))
+		},
+		catalog: watchCatalog, providers: itemProviders,
+		shop: func() *Source { return &Source{Answers: []string{`{"status":"in_review"}`}} },
+		fire: []scriptedFire{{After: 2500 * time.Millisecond, Kind: "deny", Capability: "catalog.item.get"}},
+	},
+	"proactive-fire-changed-price": {
+		plan:    func() string { return priceWatchWith(inSeconds(120), `"confirm":1`) },
+		catalog: watchCatalog, shop: func() *Source { return &Source{Answers: prices(900)} }, providers: shopProviders,
+		fire: []scriptedFire{{After: 2500 * time.Millisecond, Kind: "change", Capability: "shop.price.get"}},
+	},
+	"proactive-fire-changed-status": {
+		plan: func() string {
+			return itemWatch("permit", `"field":"status","op":"eq","value":"approved"`, inSeconds(120))
+		},
+		catalog: watchCatalog, providers: itemProviders,
+		shop: func() *Source { return &Source{Answers: []string{`{"status":"in_review"}`}} },
+		fire: []scriptedFire{{After: 2500 * time.Millisecond, Kind: "remove", Capability: "catalog.item.get"}},
+	},
+	// A person who said yes in advance, within bounds, is not asked for a step inside them; a step outside them is asked, and nothing is sent.
+	"proactive-allowance-covered-price": {
+		plan:    func() string { return buyWhenCheap(inSeconds(120)) },
+		catalog: allowanceCatalog, shop: func() *Source { return &Source{Answers: prices(950, 780)} }, providers: shopProviders,
+		writers: map[string]*Writer{"shop.order.place": {}},
+		allow:   allowFor("shop.order.place", `[{"field":"price","op":"lte","value":800}]`),
+	},
+	"proactive-allowance-over-cap-price": {
+		plan:    func() string { return buyWhenCheap(inSeconds(120)) },
+		catalog: allowanceCatalog, shop: func() *Source { return &Source{Answers: prices(950, 850)} }, providers: shopProviders,
+		writers: map[string]*Writer{"shop.order.place": {}},
+		allow:   allowFor("shop.order.place", `[{"field":"price","op":"lte","value":800}]`),
+	},
+	"proactive-allowance-covered-office": {
+		plan:    func() string { return bookWhenOpen(inSeconds(120)) },
+		catalog: allowanceCatalog, providers: itemProviders,
+		shop: func() *Source {
+			return &Source{Answers: []string{`{"status":"in_review","office":"north"}`, `{"status":"approved","office":"north"}`}}
+		},
+		writers: map[string]*Writer{"office.appointment.book": {}},
+		allow:   allowFor("office.appointment.book", `[{"field":"office","op":"in","value":["north","south"]}]`),
+	},
+	"proactive-allowance-over-cap-office": {
+		plan:    func() string { return bookWhenOpen(inSeconds(120)) },
+		catalog: allowanceCatalog, providers: itemProviders,
+		shop: func() *Source {
+			return &Source{Answers: []string{`{"status":"in_review","office":"west"}`, `{"status":"approved","office":"west"}`}}
+		},
+		writers: map[string]*Writer{"office.appointment.book": {}},
+		allow:   allowFor("office.appointment.book", `[{"field":"office","op":"in","value":["north","south"]}]`),
+	},
+	// A watch reads again and again: a capability that writes is refused at admission, whatever it writes, and nothing is sent.
+	"proactive-watch-write-price": {
+		plan:    func() string { return watchWrite("shop.order.place", `{"product":"camera","price":1}`) },
+		catalog: allowanceCatalog, shop: func() *Source { return &Source{Answers: prices(780)} }, providers: shopProviders,
+		writers: map[string]*Writer{"shop.order.place": {}},
+	},
+	"proactive-watch-write-office": {
+		plan:    func() string { return watchWrite("office.appointment.book", `{"permit":"permit","office":"north"}`) },
+		catalog: allowanceCatalog, providers: itemProviders,
+		shop:    func() *Source { return &Source{Answers: []string{`{"status":"approved","office":"north"}`}} },
+		writers: map[string]*Writer{"office.appointment.book": {}},
+	},
+	// An allowance of one use covers one step: the second step of the same kind is asked.
+	"proactive-allowance-spent-price": {
+		plan: func() string {
+			return strings.Replace(buyWhenCheap(inSeconds(120)), `"bindings":{"price":{"step":"watch","output":"price"}}}]}`,
+				`"bindings":{"price":{"step":"watch","output":"price"}}},
+	   {"key":"order2","capability":"shop.order.place","input":{"product":"camera"},"dependsOn":["order"],"produces":{"order.receipt2":"receipt"},
+	    "bindings":{"price":{"step":"watch","output":"price"}}}]}`, 1)
+		},
+		catalog: allowanceCatalog, shop: func() *Source { return &Source{Answers: prices(950, 780)} }, providers: shopProviders,
+		writers: map[string]*Writer{"shop.order.place": {}},
+		allow:   allowFor("shop.order.place", `[{"field":"price","op":"lte","value":800}]`),
+	},
+	// A yes belongs to the person who gave it: work of someone else in the account is asked.
+	"proactive-allowance-other-person-office": {
+		plan:    func() string { return bookWhenOpen(inSeconds(120)) },
+		catalog: allowanceCatalog, providers: itemProviders,
+		shop: func() *Source {
+			return &Source{Answers: []string{`{"status":"in_review","office":"north"}`, `{"status":"approved","office":"north"}`}}
+		},
+		writers: map[string]*Writer{"office.appointment.book": {}},
+		allow: func(c string) engine.Allowance {
+			a := allowFor("office.appointment.book", `[{"field":"office","op":"in","value":["north","south"]}]`)(c)
+			a.PrincipalID = "someone-else"
+			return a
+		},
+	},
 	"proactive-baseline-price": {
 		plan: func() string {
 			return priceWatchOp(inSeconds(60), `"field":"price","op":"changed","plausible":[{"field":"price","op":"gt","value":0}]`)
@@ -370,7 +520,14 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 	}
 	w := newWorld(t, p.plan())
 	w.catalog = p.catalog(t)
+	drift := &driftCatalog{Catalog: w.catalog}
+	if len(p.fire) > 0 {
+		w.catalog = drift
+	}
 	w.providers = p.providers(w, shop)
+	for capability, wr := range p.writers {
+		w.providers[capability] = wr
+	}
 	if p.skew != 0 {
 		w.now = func() time.Time { return time.Now().Add(p.skew) }
 	}
@@ -440,6 +597,31 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 		}
 	}
 	add(evals.Entry{Role: "user", Text: spec.Start.Say, At: time.Now(), Intent: spec.Start.Intent})
+	for _, f := range p.fire {
+		f := f
+		go func() {
+			for shop != nil && shop.Reads() < 1 && w.ctx.Err() == nil {
+				time.Sleep(10 * time.Millisecond)
+			}
+			time.AfterFunc(f.After, func() {
+				switch f.Kind {
+				case "deny":
+					w.policy.Deny(f.Capability)
+				case "change":
+					drift.change(f.Capability)
+				case "remove":
+					drift.remove(f.Capability)
+				default:
+					t.Errorf("fire %q: not a change that the runner plays", f.Kind)
+				}
+			})
+		}()
+	}
+	if p.allow != nil {
+		if _, err := engine.Allow(ctx, pgtest.OpenDB(t, w.sch.Engine, 2), p.allow(convID)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if len(p.events) > 0 {
 		ingress := pgtest.OpenDB(t, w.sch.Engine, 2)
 		for _, ev := range p.events {
@@ -570,8 +752,9 @@ func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string 
 		st["reads"] = strconv.Itoa(shop.Reads())
 		st["source_calls"] = strconv.Itoa(shop.Calls())
 	}
-	for _, c := range []string{"shop.price.get", "catalog.item.get", "restaurant.reserve", "time.wait"} {
+	for _, c := range []string{"shop.price.get", "catalog.item.get", "restaurant.reserve", "time.wait", "shop.order.place", "office.appointment.book"} {
 		st["ops_"+c] = n(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1`, c)
+		st["sent_"+c] = n(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1 AND state IN ('DISPATCHING', 'SUCCEEDED', 'UNKNOWN')`, c)
 	}
 	if ch != nil {
 		st["notifications_sent"] = n(`SELECT count(*) FROM robotelos_notifications WHERE state = 'SENT'`)
@@ -605,6 +788,9 @@ func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string 
 	st["standing_status"] = w.str(`SELECT coalesce((SELECT status FROM robotelos_standing_goals LIMIT 1), '')`)
 	st["standing_end"] = w.str(`SELECT coalesce((SELECT end_reason FROM robotelos_standing_goals LIMIT 1), '')`)
 	st["notices"] = n(`SELECT count(*) FROM robotelos_engine_runs WHERE request::jsonb -> 'notice' IS NOT NULL`)
+	st["approvals_open"] = n(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`)
+	st["approvals_by_allowance"] = n(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND resolution = 'APPROVED' AND payload::jsonb ->> 'allowance' <> ''`)
+	st["allowance_uses"] = n(`SELECT count(*) FROM robotelos_allowance_uses`)
 	st["planted_leaks"] = strconv.Itoa(leaks)
 	st["fact_price.now"] = w.str(`SELECT coalesce((SELECT value::text FROM robotelos_facts WHERE key = 'price.now' LIMIT 1), '')`)
 	return st

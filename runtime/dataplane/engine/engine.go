@@ -650,6 +650,14 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			}
 			return e.stopWith(ctx, st, code, failedSteps(st), why, nil)
 		}
+		switch refusedAtFire(st) {
+		case codeNotAllowed:
+			return e.stopWith(ctx, st, "not_authorized", failedSteps(st), stopNotAllowed, nil)
+		case codeCapabilityChanged:
+			return e.stopWith(ctx, st, "capability_changed", failedSteps(st), stopCapabilityChanged, nil)
+		case codeApprovalWithdrawn:
+			return e.stopWith(ctx, st, "approval_withdrawn", failedSteps(st), stopApprovalWithdrawn, nil)
+		}
 		switch declined(st) {
 		case "REJECTED":
 			code, why = "approval_declined", stopDeclined
@@ -1073,8 +1081,23 @@ func (e *Engine) retryOrFail(ctx context.Context, st *runState, o op) error {
 // fenced by the epoch, so a process that lost the run cannot send. It returns the attempt. An
 // Operation that is no longer AUTHORIZED was sent or settled since it was read: errStale.
 func (e *Engine) markDispatching(ctx context.Context, st *runState, o op) (int, error) {
+	return e.markDispatchingGated(ctx, st, o, nil)
+}
+
+// markDispatchingGated is markDispatching with a last check inside the same commit: when gate answers a code, nothing is marked and the
+// code is returned as a refusal. A check made here is serialised with whatever it locks, so a change that commits first is seen.
+func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, gate func(tx *sql.Tx) (string, error)) (int, error) {
 	attempt := o.Attempt + 1
 	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
+		if gate != nil {
+			code, gerr := gate(tx)
+			if gerr != nil {
+				return gerr
+			}
+			if code != "" {
+				return &refusal{code: code}
+			}
+		}
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_operations
 			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, updated_at = now()
@@ -1101,7 +1124,18 @@ func (e *Engine) markDispatching(ctx context.Context, st *runState, o op) (int, 
 // attempt is counted before the call, in a commit fenced by the epoch, so a process
 // that lost the run cannot send; the result is recorded after the call.
 func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
-	attempt, err := e.markDispatching(ctx, st, o)
+	code, err := e.fireGate(ctx, st, o)
+	if err != nil {
+		return err
+	}
+	if code != "" {
+		return e.refuseUnsent(ctx, st, o, code)
+	}
+	attempt, err := e.markDispatchingGated(ctx, st, o, e.lastGate(st, o))
+	var refused *refusal
+	if errors.As(err, &refused) {
+		return e.refuseUnsent(ctx, st, o, refused.code)
+	}
 	if err != nil {
 		return err
 	}

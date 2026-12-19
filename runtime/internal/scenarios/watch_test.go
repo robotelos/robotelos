@@ -33,6 +33,8 @@ type Source struct {
 	// Broken makes the next reads fail with an error that does not say whether anything happened (a lost answer), so that the
 	// Operation is UNKNOWN and not FAILED.
 	Broken int
+	// Delay is how long a read takes.
+	Delay time.Duration
 }
 
 // prices scripts a source whose answers are a price each.
@@ -49,6 +51,9 @@ func (p *Source) Calls() int { p.mu.Lock(); defer p.mu.Unlock(); return p.calls 
 func (p *Source) Reads() int { p.mu.Lock(); defer p.mu.Unlock(); return p.reads }
 
 func (p *Source) Invoke(_ context.Context, c engine.Call) (json.RawMessage, error) {
+	if p.Delay > 0 {
+		time.Sleep(p.Delay)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.calls++
