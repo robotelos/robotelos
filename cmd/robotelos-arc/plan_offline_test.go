@@ -1,0 +1,224 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/internal/arcspec/plan"
+)
+
+func offlineCommandFixture(t *testing.T) (*commandPlanStore, plan.Payload) {
+	t.Helper()
+	issue := plan.GitHubIssue{Repository: "robotelos/robotelos", Number: 794, Body: "Preserve all source records.", UpdatedAt: "2026-12-19T12:00:00Z"}
+	draft := plan.Draft{
+		Objective:  "Import the source",
+		Acceptance: []plan.Criterion{{ID: "AC-01", Text: "Preserve IDs", IssueText: "Preserve all source records.", State: plan.CriterionNotVerified, TaskIDs: []string{"T-01"}}},
+		Tasks:      []plan.Task{{ID: "T-01", Title: "Import", State: plan.TaskPending, AcceptanceIDs: []string{"AC-01"}}},
+	}
+	payload, err := plan.BuildPayload(issue, draft, time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := plan.Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &commandPlanStore{issue: issue, comments: []plan.GitHubComment{{ID: 47, Body: body, Author: "RobWin", URL: "https://github.com/robotelos/robotelos/issues/794#issuecomment-47"}}}, payload
+}
+
+func TestPlanSnapshotCreatesIgnoredLocalCacheWithoutRemoteMutation(t *testing.T) {
+	root := t.TempDir()
+	store, payload := offlineCommandFixture(t)
+	clock := func() time.Time { return time.Date(2026, 12, 19, 13, 0, 0, 0, time.UTC) }
+	command := newPlanSnapshotCommandWithStore(&root, func() plan.Store { return store }, clock)
+	command.SetArgs([]string{"--repo", payload.Repository, "--issue", "794"})
+	var output bytes.Buffer
+	command.SetOut(&output)
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	path, err := plan.DefaultOfflineCachePath(root, payload.Repository, payload.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := plan.ReadOfflineCache(root, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cache.BaseRevision != payload.Revision || store.createCount != 0 || store.editCount != 0 || !strings.Contains(output.String(), "GitHub plan was not changed") {
+		t.Fatalf("snapshot cache=%+v writes create=%d edit=%d output=%q", cache, store.createCount, store.editCount, output.String())
+	}
+}
+
+func TestPlanSnapshotRefusesToReplaceExistingOfflineWork(t *testing.T) {
+	root := t.TempDir()
+	store, payload := offlineCommandFixture(t)
+	cache, err := plan.NewOfflineCache(payload, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = plan.QueueOfflineOperation(cache, plan.Mutation{OperationID: "offline-start", Kind: "task.state", TargetID: "T-01", State: plan.TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := plan.DefaultOfflineCachePath(root, payload.Repository, payload.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.WriteOfflineCache(root, path, cache); err != nil {
+		t.Fatal(err)
+	}
+	command := newPlanSnapshotCommandWithStore(&root, func() plan.Store { return store }, time.Now)
+	command.SetArgs([]string{"--repo", payload.Repository, "--issue", "794"})
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "will not overwrite local work") {
+		t.Fatalf("snapshot overwrite error = %v", err)
+	}
+	after, err := plan.ReadOfflineCache(root, path)
+	if err != nil || len(after.Operations) != 1 || store.createCount != 0 || store.editCount != 0 {
+		t.Fatalf("snapshot lost offline work: cache=%+v err=%v writes=%d/%d", after, err, store.createCount, store.editCount)
+	}
+	if _, err := os.Stat(path + ".lock"); !os.IsNotExist(err) {
+		t.Fatalf("snapshot left cache lock behind: %v", err)
+	}
+}
+
+func TestPlanOfflineApplyQueuesLocallyAndDryRunReconcileDoesNotWrite(t *testing.T) {
+	root := t.TempDir()
+	store, payload := offlineCommandFixture(t)
+	cache, err := plan.NewOfflineCache(payload, time.Date(2026, 12, 19, 13, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachePath, err := plan.DefaultOfflineCachePath(root, payload.Repository, payload.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.WriteOfflineCache(root, cachePath, cache); err != nil {
+		t.Fatal(err)
+	}
+	operation := `{"operationId":"offline-start","kind":"task.state","targetId":"T-01","state":"in_progress"}`
+	queue := newPlanOfflineApplyCommand(&root)
+	queue.SetArgs([]string{"--cache", cachePath, "--input", "-"})
+	queue.SetIn(strings.NewReader(operation))
+	if err := queue.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := plan.ReadOfflineCache(root, cachePath)
+	if err != nil || len(queued.Operations) != 1 {
+		t.Fatalf("queued cache = %+v, %v", queued, err)
+	}
+
+	command := newPlanReconcileCommandWithStore(&root, func() plan.Store { return store }, time.Now)
+	command.SetArgs([]string{"--repo", payload.Repository, "--issue", "794", "--cache", cachePath})
+	var output bytes.Buffer
+	command.SetOut(&output)
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if store.editCount != 0 || !strings.Contains(output.String(), `"status": "replayable"`) || !strings.Contains(output.String(), `"applied": false`) {
+		t.Fatalf("dry-run wrote remotely or omitted preview: edits=%d output=%s", store.editCount, output.String())
+	}
+}
+
+type blockingPlanReader struct {
+	entered chan struct{}
+	release chan struct{}
+	data    []byte
+	done    bool
+	offset  int
+}
+
+func (r *blockingPlanReader) Read(buffer []byte) (int, error) {
+	if !r.done {
+		close(r.entered)
+		<-r.release
+		r.done = true
+	}
+	if r.offset >= len(r.data) {
+		return 0, io.EOF
+	}
+	n := copy(buffer, r.data[r.offset:])
+	r.offset += n
+	return n, nil
+}
+
+func TestPlanOfflineApplyReadsInputBeforeTakingCacheLock(t *testing.T) {
+	root := t.TempDir()
+	_, payload := offlineCommandFixture(t)
+	cache, err := plan.NewOfflineCache(payload, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachePath, err := plan.DefaultOfflineCachePath(root, payload.Repository, payload.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.WriteOfflineCache(root, cachePath, cache); err != nil {
+		t.Fatal(err)
+	}
+	reader := &blockingPlanReader{entered: make(chan struct{}), release: make(chan struct{}), data: []byte(`{"operationId":"offline-start","kind":"task.state","targetId":"T-01","state":"in_progress"}`)}
+	command := newPlanOfflineApplyCommand(&root)
+	command.SetArgs([]string{"--cache", cachePath, "--input", "-"})
+	command.SetIn(reader)
+	finished := make(chan error, 1)
+	go func() { finished <- command.Execute() }()
+	<-reader.entered
+	release, err := plan.LockOfflineCache(root, cachePath)
+	if err != nil {
+		close(reader.release)
+		t.Fatalf("stdin wait held cache lock: %v", err)
+	}
+	release()
+	close(reader.release)
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPlanReconcileAppliesSafeOperationAndPersistsCacheAfterReadback(t *testing.T) {
+	root := t.TempDir()
+	store, payload := offlineCommandFixture(t)
+	cache, err := plan.NewOfflineCache(payload, time.Date(2026, 12, 19, 13, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = plan.QueueOfflineOperation(cache, plan.Mutation{OperationID: "offline-start", Kind: "task.state", TargetID: "T-01", State: plan.TaskInProgress}, time.Date(2026, 12, 19, 13, 1, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachePath, err := plan.DefaultOfflineCachePath(root, payload.Repository, payload.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.WriteOfflineCache(root, cachePath, cache); err != nil {
+		t.Fatal(err)
+	}
+	command := newPlanReconcileCommandWithStore(&root, func() plan.Store { return store }, time.Now)
+	command.SetArgs([]string{"--repo", payload.Repository, "--issue", "794", "--cache", cachePath, "--apply"})
+	var output bytes.Buffer
+	command.SetOut(&output)
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := plan.ParseComment(store.comments[0].Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := plan.ReadOfflineCache(root, cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Revision != 2 || updated.Tasks[0].State != plan.TaskInProgress || len(local.Operations) != 0 || local.BaseDigest == cache.BaseDigest || store.editCount != 1 {
+		t.Fatalf("online=%+v local=%+v edits=%d output=%s", updated, local, store.editCount, output.String())
+	}
+	if !strings.Contains(output.String(), `"status": "applied"`) || !strings.Contains(output.String(), `"complete": true`) {
+		t.Fatalf("apply output = %s", output.String())
+	}
+}

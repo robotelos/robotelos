@@ -16,7 +16,7 @@ import (
 	"github.com/robotelos/robotelos/internal/arcspec/plan"
 )
 
-func newPlanCommand() *cobra.Command {
+func newPlanCommand(rootDir *string) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "plan",
 		Short: "Manage the canonical GitHub issue plan",
@@ -25,6 +25,9 @@ func newPlanCommand() *cobra.Command {
 	command.AddCommand(newPlanShowCommand(false))
 	command.AddCommand(newPlanShowCommand(true))
 	command.AddCommand(newPlanApplyCommand())
+	command.AddCommand(newPlanSnapshotCommand(rootDir))
+	command.AddCommand(newPlanOfflineCommand(rootDir))
+	command.AddCommand(newPlanReconcileCommand(rootDir))
 	return command
 }
 

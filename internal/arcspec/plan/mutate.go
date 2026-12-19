@@ -42,12 +42,10 @@ func UpdateCanonical(ctx context.Context, store Store, repository string, number
 	if !identifierPattern.MatchString(mutation.OperationID) {
 		return MutationResult{}, fmt.Errorf("operation ID is invalid")
 	}
-	operationData, err := json.Marshal(mutation)
+	operationDigest, err := MutationDigest(mutation)
 	if err != nil {
-		return MutationResult{}, fmt.Errorf("encode plan operation: %w", err)
+		return MutationResult{}, err
 	}
-	operationSum := sha256.Sum256(operationData)
-	operationDigest := hex.EncodeToString(operationSum[:])
 	issue, err := store.GetIssue(ctx, repository, number)
 	if err != nil {
 		return MutationResult{}, err
@@ -152,6 +150,16 @@ func UpdateCanonical(ctx context.Context, store Store, repository string, number
 		return MutationResult{}, fmt.Errorf("update plan comment; operation was not found after reconciliation: %w", updateErr)
 	}
 	return MutationResult{}, fmt.Errorf("GitHub update did not persist the expected plan operation")
+}
+
+// MutationDigest returns a stable SHA-256 digest for operation replay checks.
+func MutationDigest(mutation Mutation) (string, error) {
+	operationData, err := json.Marshal(mutation)
+	if err != nil {
+		return "", fmt.Errorf("encode plan operation: %w", err)
+	}
+	operationSum := sha256.Sum256(operationData)
+	return hex.EncodeToString(operationSum[:]), nil
 }
 
 func applyMutation(payload *Payload, mutation Mutation) error {

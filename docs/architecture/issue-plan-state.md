@@ -33,7 +33,7 @@ Every mutation names a stable operation ID and the revision plus payload digest 
 
 ## Offline work and session recovery
 
-Online state transitions persist to GitHub before they are reported successful. Offline work is an explicit mode that records operations in an untracked local cache with the base plan revision/digest, stable operation IDs, and timestamps. It does not update the canonical state or imply remote persistence. Reconciliation first fetches canonical state and previews each operation against it, classifies applied/replayable/conflicting work, applies only nonconflicting operations, then reads back and verifies. Conflicts remain visible for explicit resolution; reconciliation never overwrites newer human edits.
+Online state transitions persist to GitHub before they are reported successful. Offline work is an explicit mode that records operations in an untracked local cache with the base plan revision/digest, stable operation IDs, and timestamps. It does not update the canonical state or imply remote persistence. Reconciliation first fetches canonical state and previews each operation against it, classifies applied/replayable/conflicting work, applies only nonconflicting operations, then reads back and verifies. Conflicts remain visible for explicit resolution; reconciliation never overwrites newer human edits. Local cache read/modify/write commands take an exclusive sibling lock directory so concurrent processes cannot drop each other's queued operations. A process crash can leave that lock behind; after confirming no writer is active, remove the sibling `.lock` directory and retry. Snapshot initialization refuses to replace an existing cache, which may contain unpublished work.
 
 A fresh checkout or agent session recovers by reading and validating the issue comment, then checking each recorded code checkpoint separately. A remote plan and a remote code checkpoint are reported independently.
 
@@ -45,4 +45,4 @@ Issue #798 skill profiles use versioned Codex, Claude and Copilot assets. Instal
 
 ## Implementation record
 
-The Go implementation is in `internal/arcspec/plan` and the `robotelos-arc plan` commands. Current commands and validation are intentionally described by the implemented code and tests; remaining lifecycle, offline reconciliation and installer work stays in Issues #797/#798 and the live #794 issue comment after migration.
+The Go implementation is in `internal/arcspec/plan` and the `robotelos-arc plan` commands. The CLI currently supports canonical initialization, display, validation, revision-checked online operations, local snapshots and queuing, reconciliation preview, and explicit safe replay. Remaining plan lifecycle commands and the agent skill installer stay in Issues #797/#798 and the live #794 issue comment after migration.

@@ -18,6 +18,7 @@ type commandPlanStore struct {
 	issue       plan.GitHubIssue
 	comments    []plan.GitHubComment
 	createCount int
+	editCount   int
 }
 
 func (store *commandPlanStore) AuthenticatedUser(context.Context) (string, error) {
@@ -35,8 +36,15 @@ func (store *commandPlanStore) CreateIssueComment(context.Context, string, int, 
 	store.createCount++
 	return plan.GitHubComment{}, errors.New("dry-run must not write")
 }
-func (*commandPlanStore) EditIssueComment(context.Context, string, int64, string) (plan.GitHubComment, error) {
-	return plan.GitHubComment{}, errors.New("unexpected edit")
+func (store *commandPlanStore) EditIssueComment(_ context.Context, _ string, commentID int64, body string) (plan.GitHubComment, error) {
+	store.editCount++
+	for i := range store.comments {
+		if store.comments[i].ID == commentID {
+			store.comments[i].Body = body
+			return store.comments[i], nil
+		}
+	}
+	return plan.GitHubComment{}, errors.New("comment not found")
 }
 
 func TestPlanInitDryRunShowsExactPreviewWithoutWriting(t *testing.T) {

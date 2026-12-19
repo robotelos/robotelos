@@ -1,0 +1,460 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package plan
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+const OfflineCacheVersion = 1
+
+// OfflineCache stores an explicit local snapshot and queued operations. It is
+// an unpublished cache, never an alternate authority for issue state.
+type OfflineCache struct {
+	Version      int               `json:"version"`
+	Repository   string            `json:"repository"`
+	IssueNumber  int               `json:"issueNumber"`
+	IssueDigest  string            `json:"issueDigest"`
+	BaseRevision int               `json:"baseRevision"`
+	BaseDigest   string            `json:"baseDigest"`
+	BasePayload  Payload           `json:"basePayload"`
+	UpdatedAt    string            `json:"updatedAt"`
+	Operations   []QueuedOperation `json:"operations,omitempty"`
+}
+
+type QueuedOperation struct {
+	Mutation           Mutation `json:"mutation"`
+	Digest             string   `json:"digest"`
+	TargetBeforeDigest string   `json:"targetBeforeDigest"`
+	QueuedAt           string   `json:"queuedAt"`
+}
+
+type ReconcileStatus struct {
+	OperationID string `json:"operationId"`
+	Status      string `json:"status"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+type OfflineReconcileResult struct {
+	Statuses []ReconcileStatus `json:"statuses"`
+	Payload  Payload           `json:"payload"`
+	Cache    OfflineCache      `json:"cache"`
+	Complete bool              `json:"complete"`
+}
+
+// NewOfflineCache captures a validated canonical snapshot for explicit offline
+// work. Callers must verify the live issue body before creating it.
+func NewOfflineCache(payload Payload, now time.Time) (OfflineCache, error) {
+	if err := Validate(payload); err != nil {
+		return OfflineCache{}, err
+	}
+	base, err := clonePayload(payload)
+	if err != nil {
+		return OfflineCache{}, err
+	}
+	digest, err := PayloadDigest(base)
+	if err != nil {
+		return OfflineCache{}, err
+	}
+	return OfflineCache{
+		Version: OfflineCacheVersion, Repository: payload.Repository, IssueNumber: payload.IssueNumber,
+		IssueDigest: base.IssueDigest, BaseRevision: base.Revision, BaseDigest: digest,
+		BasePayload: base, UpdatedAt: now.UTC().Format(time.RFC3339),
+	}, nil
+}
+
+// QueueOfflineOperation applies an operation to the local snapshot and records
+// its base-state precondition. The canonical GitHub comment is untouched.
+func QueueOfflineOperation(cache OfflineCache, mutation Mutation, now time.Time) (OfflineCache, error) {
+	if err := ValidateOfflineCache(cache); err != nil {
+		return OfflineCache{}, err
+	}
+	working, err := clonePayload(cache.BasePayload)
+	if err != nil {
+		return OfflineCache{}, err
+	}
+	seen := make(map[string]bool, len(cache.Operations)+len(cache.BasePayload.Operations))
+	for _, operation := range cache.BasePayload.Operations {
+		seen[operation.ID] = true
+	}
+	for _, queued := range cache.Operations {
+		if seen[queued.Mutation.OperationID] {
+			return OfflineCache{}, fmt.Errorf("offline cache repeats operation ID %q", queued.Mutation.OperationID)
+		}
+		seen[queued.Mutation.OperationID] = true
+		if err := applyMutation(&working, queued.Mutation); err != nil {
+			return OfflineCache{}, fmt.Errorf("replay queued operation %s: %w", queued.Mutation.OperationID, err)
+		}
+	}
+	if seen[mutation.OperationID] {
+		return OfflineCache{}, fmt.Errorf("operation ID %q already exists in the offline cache", mutation.OperationID)
+	}
+	mutation, err = cloneMutation(mutation)
+	if err != nil {
+		return OfflineCache{}, err
+	}
+	operationDigest, err := MutationDigest(mutation)
+	if err != nil {
+		return OfflineCache{}, err
+	}
+	beforeDigest, err := targetFingerprint(working, mutation)
+	if err != nil {
+		return OfflineCache{}, err
+	}
+	if err := applyMutation(&working, mutation); err != nil {
+		return OfflineCache{}, err
+	}
+	cache.Operations = append(append([]QueuedOperation(nil), cache.Operations...), QueuedOperation{
+		Mutation: mutation, Digest: operationDigest, TargetBeforeDigest: beforeDigest,
+		QueuedAt: now.UTC().Format(time.RFC3339),
+	})
+	cache.UpdatedAt = now.UTC().Format(time.RFC3339)
+	if err := ValidateOfflineCache(cache); err != nil {
+		return OfflineCache{}, err
+	}
+	return cache, nil
+}
+
+// PreviewOfflineReconcile classifies queued operations against the currently
+// fetched canonical state. It applies only to a copy and never writes GitHub.
+func PreviewOfflineReconcile(cache OfflineCache, current Payload) ([]ReconcileStatus, Payload, error) {
+	if err := ValidateOfflineCache(cache); err != nil {
+		return nil, Payload{}, err
+	}
+	if err := Validate(current); err != nil {
+		return nil, Payload{}, err
+	}
+	if cache.Repository != current.Repository || cache.IssueNumber != current.IssueNumber || cache.IssueDigest != current.IssueDigest {
+		return nil, Payload{}, fmt.Errorf("offline cache and canonical plan have different issue scope")
+	}
+	shadow, err := clonePayload(current)
+	if err != nil {
+		return nil, Payload{}, err
+	}
+	statuses := make([]ReconcileStatus, 0, len(cache.Operations))
+	for _, queued := range cache.Operations {
+		if !identifierPattern.MatchString(queued.Mutation.OperationID) {
+			return nil, Payload{}, fmt.Errorf("offline cache has invalid operation ID %q", queued.Mutation.OperationID)
+		}
+		digest, err := MutationDigest(queued.Mutation)
+		if err != nil {
+			return nil, Payload{}, err
+		}
+		if digest != queued.Digest {
+			return nil, Payload{}, fmt.Errorf("offline operation %s digest does not match its content", queued.Mutation.OperationID)
+		}
+		if found, err := findOperation(shadow, queued.Mutation.OperationID, queued.Digest); err != nil {
+			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: err.Error()})
+			break
+		} else if found {
+			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "already_applied"})
+			continue
+		}
+		before, err := targetFingerprint(shadow, queued.Mutation)
+		if err != nil || before != queued.TargetBeforeDigest {
+			reason := "target state changed since the offline snapshot"
+			if err != nil {
+				reason = err.Error()
+			}
+			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: reason})
+			break
+		}
+		if err := applyMutation(&shadow, queued.Mutation); err != nil {
+			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: err.Error()})
+			break
+		}
+		statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "replayable"})
+	}
+	return statuses, shadow, nil
+}
+
+// ReconcileOffline applies queued work serially and saves the cache after every
+// acknowledged operation. A nil persist callback is rejected so a command
+// cannot silently discard unresolved local work.
+func ReconcileOffline(ctx context.Context, store Store, repository string, number int, cache OfflineCache, now time.Time, persist func(OfflineCache) error) (OfflineReconcileResult, error) {
+	if persist == nil {
+		return OfflineReconcileResult{}, fmt.Errorf("offline reconcile requires a durable cache writer")
+	}
+	if err := ValidateOfflineCache(cache); err != nil {
+		return OfflineReconcileResult{}, err
+	}
+	issue, err := store.GetIssue(ctx, repository, number)
+	if err != nil {
+		return OfflineReconcileResult{}, err
+	}
+	user, err := store.AuthenticatedUser(ctx)
+	if err != nil {
+		return OfflineReconcileResult{}, err
+	}
+	comments, err := store.ListIssueComments(ctx, repository, number)
+	if err != nil {
+		return OfflineReconcileResult{}, err
+	}
+	comment, err := findCanonicalComment(comments)
+	if err != nil {
+		return OfflineReconcileResult{}, err
+	}
+	if comment == nil {
+		return OfflineReconcileResult{}, fmt.Errorf("no canonical managed plan comment found")
+	}
+	if comment.Author != user {
+		return OfflineReconcileResult{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
+	}
+	payload, err := ParseComment(comment.Body)
+	if err != nil {
+		return OfflineReconcileResult{}, err
+	}
+	if payload.Repository != repository || payload.IssueNumber != number || payload.IssueDigest != IssueBodyDigest(issue.Body) || cache.Repository != repository || cache.IssueNumber != number || cache.IssueDigest != payload.IssueDigest {
+		return OfflineReconcileResult{}, fmt.Errorf("offline cache is stale or belongs to a different issue scope")
+	}
+	result := OfflineReconcileResult{Payload: payload, Cache: cache, Complete: true}
+	for len(result.Cache.Operations) > 0 {
+		queued := result.Cache.Operations[0]
+		operationExists, err := findOperation(result.Payload, queued.Mutation.OperationID, queued.Digest)
+		if err != nil {
+			result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: err.Error()})
+			result.Complete = false
+			break
+		}
+		if operationExists {
+			result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "already_applied"})
+			previousCache := result.Cache
+			result.Cache, err = rebaseOfflineCache(result.Cache, result.Payload, now)
+			if err != nil {
+				return result, err
+			}
+			if err := persist(result.Cache); err != nil {
+				result.Cache = previousCache
+				result.Complete = false
+				return result, fmt.Errorf("persist reconciled offline cache: %w", err)
+			}
+			continue
+		}
+		before, err := targetFingerprint(result.Payload, queued.Mutation)
+		if err != nil || before != queued.TargetBeforeDigest {
+			reason := "target state changed since the offline snapshot"
+			if err != nil {
+				reason = err.Error()
+			}
+			result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: reason})
+			result.Complete = false
+			break
+		}
+		baseDigest, err := PayloadDigest(result.Payload)
+		if err != nil {
+			return result, err
+		}
+		updated, err := UpdateCanonical(ctx, store, repository, number, result.Payload.Revision, baseDigest, queued.Mutation, now)
+		if err != nil {
+			result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "unknown", Reason: err.Error()})
+			result.Complete = false
+			return result, err
+		}
+		result.Payload = updated.Payload
+		status := "applied"
+		if updated.Recovered {
+			status = "already_applied"
+		}
+		result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: status})
+		result.Cache, err = rebaseOfflineCache(result.Cache, result.Payload, now)
+		if err != nil {
+			return result, err
+		}
+		if err := persist(result.Cache); err != nil {
+			result.Complete = false
+			return result, fmt.Errorf("plan persisted online but local offline cache update failed: %w", err)
+		}
+	}
+	return result, nil
+}
+
+func rebaseOfflineCache(cache OfflineCache, payload Payload, now time.Time) (OfflineCache, error) {
+	cache.Operations = append([]QueuedOperation(nil), cache.Operations[1:]...)
+	copyPayload, err := clonePayload(payload)
+	if err != nil {
+		return OfflineCache{}, err
+	}
+	cache.BasePayload = copyPayload
+	cache.BaseRevision = copyPayload.Revision
+	cache.IssueDigest = copyPayload.IssueDigest
+	cache.BaseDigest, err = PayloadDigest(copyPayload)
+	if err != nil {
+		return OfflineCache{}, err
+	}
+	cache.UpdatedAt = now.UTC().Format(time.RFC3339)
+	return cache, nil
+}
+
+func ValidateOfflineCache(cache OfflineCache) error {
+	if cache.Version != OfflineCacheVersion {
+		return fmt.Errorf("unsupported offline cache version %d", cache.Version)
+	}
+	if cache.Repository != cache.BasePayload.Repository || cache.IssueNumber != cache.BasePayload.IssueNumber || cache.IssueDigest != cache.BasePayload.IssueDigest || cache.BaseRevision != cache.BasePayload.Revision {
+		return fmt.Errorf("offline cache identity does not match its base payload")
+	}
+	if err := Validate(cache.BasePayload); err != nil {
+		return fmt.Errorf("invalid offline base payload: %w", err)
+	}
+	digest, err := PayloadDigest(cache.BasePayload)
+	if err != nil {
+		return err
+	}
+	if cache.BaseDigest != digest {
+		return fmt.Errorf("offline cache base digest does not match its payload")
+	}
+	if _, err := time.Parse(time.RFC3339, cache.UpdatedAt); err != nil {
+		return fmt.Errorf("offline cache has invalid updatedAt timestamp")
+	}
+	if len(cache.BasePayload.Operations)+len(cache.Operations) > MaxRecordedOperations {
+		return fmt.Errorf("offline cache exceeds the supported operation history")
+	}
+	working, err := clonePayload(cache.BasePayload)
+	if err != nil {
+		return err
+	}
+	seenOperations := make(map[string]bool, len(cache.Operations)+len(cache.BasePayload.Operations))
+	for _, operation := range cache.BasePayload.Operations {
+		seenOperations[operation.ID] = true
+	}
+	for _, operation := range cache.Operations {
+		if seenOperations[operation.Mutation.OperationID] {
+			return fmt.Errorf("offline cache repeats operation ID %q", operation.Mutation.OperationID)
+		}
+		seenOperations[operation.Mutation.OperationID] = true
+		if _, err := time.Parse(time.RFC3339, operation.QueuedAt); err != nil {
+			return fmt.Errorf("offline operation %s has invalid queuedAt timestamp", operation.Mutation.OperationID)
+		}
+		if !sha256Pattern.MatchString(operation.TargetBeforeDigest) {
+			return fmt.Errorf("offline operation %s has invalid target precondition", operation.Mutation.OperationID)
+		}
+		if !identifierPattern.MatchString(operation.Mutation.OperationID) {
+			return fmt.Errorf("offline operation ID %q is invalid", operation.Mutation.OperationID)
+		}
+		digest, err := MutationDigest(operation.Mutation)
+		if err != nil || digest != operation.Digest {
+			return fmt.Errorf("offline operation %s digest does not match its content", operation.Mutation.OperationID)
+		}
+		before, err := targetFingerprint(working, operation.Mutation)
+		if err != nil || before != operation.TargetBeforeDigest {
+			return fmt.Errorf("offline operation %s target precondition does not match the cached base state", operation.Mutation.OperationID)
+		}
+		if err := applyMutation(&working, operation.Mutation); err != nil {
+			return fmt.Errorf("offline operation %s is invalid against its cached base: %w", operation.Mutation.OperationID, err)
+		}
+	}
+	return nil
+}
+
+func targetFingerprint(payload Payload, mutation Mutation) (string, error) {
+	var target any
+	switch mutation.Kind {
+	case "task.state", "task.dependencies":
+		for _, task := range payload.Tasks {
+			if task.ID != mutation.TargetID {
+				continue
+			}
+			dependencies := make([]struct{ ID, State string }, 0, len(task.DependsOn))
+			for _, dependencyID := range task.DependsOn {
+				for _, dependency := range payload.Tasks {
+					if dependency.ID == dependencyID {
+						dependencies = append(dependencies, struct{ ID, State string }{ID: dependency.ID, State: dependency.State})
+					}
+				}
+			}
+			target = struct {
+				State           string
+				Blockers        []string
+				CompletionProof string
+				EvidenceIDs     []string
+				DependsOn       []string
+				Dependencies    any
+			}{task.State, task.Blockers, task.CompletionProof, task.EvidenceIDs, task.DependsOn, dependencies}
+			break
+		}
+	case "acceptance.state":
+		for _, criterion := range payload.Acceptance {
+			if criterion.ID == mutation.TargetID {
+				target = struct {
+					State       string
+					Rationale   string
+					EvidenceIDs []string
+				}{criterion.State, criterion.Rationale, criterion.EvidenceIDs}
+				break
+			}
+		}
+	case "checkpoint.set":
+		target = payload.Checkpoint
+	case "evidence.add":
+		if mutation.Evidence == nil {
+			return "", fmt.Errorf("evidence.add requires an evidence record")
+		}
+		var found bool
+		for _, item := range payload.Evidence {
+			if item.ID == mutation.Evidence.ID {
+				target = item
+				found = true
+				break
+			}
+		}
+		if !found {
+			target = struct {
+				Exists bool
+				ID     string
+			}{Exists: false, ID: mutation.Evidence.ID}
+		}
+	default:
+		return "", fmt.Errorf("unsupported offline mutation kind %q", mutation.Kind)
+	}
+	if target == nil {
+		return "", fmt.Errorf("offline operation target %q was not found", mutation.TargetID)
+	}
+	encoded, err := json.Marshal(target)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+func clonePayload(payload Payload) (Payload, error) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return Payload{}, err
+	}
+	var copy Payload
+	if err := json.Unmarshal(encoded, &copy); err != nil {
+		return Payload{}, err
+	}
+	return copy, nil
+}
+
+func cloneMutation(mutation Mutation) (Mutation, error) {
+	encoded, err := json.Marshal(mutation)
+	if err != nil {
+		return Mutation{}, err
+	}
+	var copy Mutation
+	if err := json.Unmarshal(encoded, &copy); err != nil {
+		return Mutation{}, err
+	}
+	return copy, nil
+}
+
+func findOperation(payload Payload, id, digest string) (bool, error) {
+	for _, operation := range payload.Operations {
+		if operation.ID != id {
+			continue
+		}
+		if operation.Digest != digest {
+			return false, fmt.Errorf("operation ID %q already exists with different content", id)
+		}
+		return true, nil
+	}
+	return false, nil
+}
