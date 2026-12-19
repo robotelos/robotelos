@@ -46,6 +46,12 @@ func TestManagedCommentLimitKeepsGitHubCapacityReserve(t *testing.T) {
 	}
 }
 
+func TestManagedPlanOperationHistoryAllows128Entries(t *testing.T) {
+	if MaxRecordedOperations != 128 {
+		t.Fatalf("managed plan operation history limit = %d, want 128", MaxRecordedOperations)
+	}
+}
+
 func TestManagedCommentRendersAtLimitAndRejectsOneByteOver(t *testing.T) {
 	payload := validPayload()
 	payload.Evidence = []Evidence{{ID: "E-01", Kind: "test", Reference: "x", Result: "passed", ObservedAt: "2026-12-19T12:00:00Z"}}

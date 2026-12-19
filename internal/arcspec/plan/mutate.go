@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const MaxRecordedOperations = 100
+const MaxRecordedOperations = 128
 
 // Mutation is one explicit, replayable user operation. OperationID must be
 // stable across retries of the same requested transition.

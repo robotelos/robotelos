@@ -6,6 +6,7 @@ package plan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +68,43 @@ func TestUpdateCanonicalRevisionChecksAndIdempotentOperationRecovery(t *testing.
 	second, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, mutation, now.Add(time.Hour))
 	if err != nil || !second.Recovered || second.Payload.Revision != 2 || store.edits != 1 {
 		t.Fatalf("retry = %+v, %v; edits=%d", second, err, store.edits)
+	}
+}
+
+func TestUpdateCanonicalAllows128thOperationAndKeepsRetriesIdempotentAtLimit(t *testing.T) {
+	store, payload, _ := mutationFixture(t)
+	payload.Revision = MaxRecordedOperations
+	payload.Operations = make([]Operation, MaxRecordedOperations-1)
+	for i := range payload.Operations {
+		payload.Operations[i] = Operation{ID: fmt.Sprintf("history-%03d", i), Digest: strings.Repeat("a", 64), Revision: i + 2, AppliedAt: "2026-12-19T12:00:00Z"}
+	}
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	baseDigest, err := PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutation := Mutation{OperationID: "at-cap", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}
+	result, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, mutation, time.Now())
+	if err != nil || len(result.Payload.Operations) != MaxRecordedOperations || store.edits != 1 {
+		t.Fatalf("128th operation = %d, %v; edits=%d", len(result.Payload.Operations), err, store.edits)
+	}
+	retry, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, mutation, time.Now())
+	if err != nil || !retry.Recovered || len(retry.Payload.Operations) != MaxRecordedOperations || store.edits != 1 {
+		t.Fatalf("retry at operation limit = %+v, %v; edits=%d", retry, err, store.edits)
+	}
+	newDigest, err := PayloadDigest(result.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, result.Payload.Revision, newDigest, Mutation{OperationID: "over-cap", Kind: "task.state", TargetID: "T-001", State: TaskBlocked, Value: "waiting"}, time.Now()); err == nil || !strings.Contains(err.Error(), "history reached 128") {
+		t.Fatalf("129th operation error = %v", err)
+	}
+	if store.edits != 1 {
+		t.Fatalf("operation above the limit performed a remote write: %d edits", store.edits)
 	}
 }
 
