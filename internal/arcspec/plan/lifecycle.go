@@ -1,0 +1,226 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package plan
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Draft contains the reviewed plan mapping before it becomes persistent state.
+// IssueText must be an exact, unique fragment of the current issue body.
+type Draft struct {
+	Objective     string      `json:"objective"`
+	Scope         []string    `json:"scope,omitempty"`
+	NonGoals      []string    `json:"nonGoals,omitempty"`
+	References    []string    `json:"references,omitempty"`
+	Blockers      []string    `json:"blockers,omitempty"`
+	OpenDecisions []Decision  `json:"openDecisions,omitempty"`
+	Acceptance    []Criterion `json:"acceptanceCriteria"`
+	Tasks         []Task      `json:"tasks"`
+	Evidence      []Evidence  `json:"evidence,omitempty"`
+	Checkpoint    Checkpoint  `json:"checkpoint,omitempty"`
+}
+
+// Initialization is the canonical issue comment and whether a write occurred.
+type Initialization struct {
+	Payload Payload
+	Comment GitHubComment
+	Created bool
+	Preview string
+	issue   GitHubIssue
+	user    string
+}
+
+// BuildPayload binds a draft to the exact issue body and derives a stable
+// identifier so an uncertain create can be reconciled without a duplicate.
+func BuildPayload(issue GitHubIssue, draft Draft, now time.Time) (Payload, error) {
+	if err := validateRepository(issue.Repository); err != nil {
+		return Payload{}, err
+	}
+	if issue.Number < 1 || strings.TrimSpace(issue.Body) == "" {
+		return Payload{}, fmt.Errorf("issue identity and body are required")
+	}
+	for _, criterion := range draft.Acceptance {
+		if criterion.State != CriterionNotVerified && criterion.State != CriterionNotApplicable {
+			return Payload{}, fmt.Errorf("initialization cannot import acceptance state %q for %s; verify it after plan creation", criterion.State, criterion.ID)
+		}
+		if strings.TrimSpace(criterion.IssueText) == "" || !strings.Contains(issue.Body, criterion.IssueText) || strings.Count(issue.Body, criterion.IssueText) != 1 {
+			return Payload{}, fmt.Errorf("acceptance criterion %s must map to one exact, unique fragment of the current issue body", criterion.ID)
+		}
+	}
+	draftData, err := json.Marshal(draft)
+	if err != nil {
+		return Payload{}, fmt.Errorf("encode plan draft: %w", err)
+	}
+	draftSum := sha256.Sum256(draftData)
+	issueDigest := IssueBodyDigest(issue.Body)
+	identity := issue.Repository + "#" + fmt.Sprint(issue.Number) + "\x00" + issueDigest + "\x00" + hex.EncodeToString(draftSum[:])
+	planSum := sha256.Sum256([]byte(identity))
+	stamp := now.UTC().Format(time.RFC3339)
+	payload := Payload{
+		Marker: Marker, SchemaVersion: SchemaVersion, PlanID: hex.EncodeToString(planSum[:]), DraftDigest: hex.EncodeToString(draftSum[:]), Revision: 1,
+		Repository: issue.Repository, IssueNumber: issue.Number, IssueDigest: issueDigest, IssueUpdatedAt: issue.UpdatedAt,
+		CreatedAt: stamp, UpdatedAt: stamp, Objective: draft.Objective, Scope: draft.Scope, NonGoals: draft.NonGoals,
+		References: draft.References, Acceptance: draft.Acceptance, Tasks: draft.Tasks,
+		Evidence: draft.Evidence, Blockers: draft.Blockers, OpenDecisions: draft.OpenDecisions, Checkpoint: draft.Checkpoint,
+	}
+	if err := Validate(payload); err != nil {
+		return Payload{}, err
+	}
+	return payload, nil
+}
+
+// PreviewInitialization builds the exact comment body without writing it.
+func PreviewInitialization(issue GitHubIssue, draft Draft, now time.Time) (Payload, string, error) {
+	payload, err := BuildPayload(issue, draft, now)
+	if err != nil {
+		return Payload{}, "", err
+	}
+	body, err := Render(payload)
+	if err != nil {
+		return Payload{}, "", err
+	}
+	return payload, body, nil
+}
+
+// Initialize creates one managed comment, safely reconciles ambiguous writes,
+// and verifies the canonical comment with a read-after-write.
+func Initialize(ctx context.Context, store Store, repository string, number int, draft Draft, now time.Time) (Initialization, error) {
+	prepared, err := PrepareInitialization(ctx, store, repository, number, draft, now)
+	if err != nil {
+		return Initialization{}, err
+	}
+	if prepared.Comment.ID != 0 {
+		return prepared, nil
+	}
+	created, createErr := store.CreateIssueComment(ctx, repository, number, prepared.Preview)
+	// An error from POST is ambiguous: GitHub may have committed the comment
+	// before the connection failed. Re-read before returning or retrying.
+	comments, readErr := store.ListIssueComments(ctx, repository, number)
+	if readErr != nil {
+		if createErr != nil {
+			return Initialization{}, fmt.Errorf("create outcome is unknown and comment reconciliation failed: %w", readErr)
+		}
+		return Initialization{}, fmt.Errorf("comment may have been created but read-after-write failed: %w", readErr)
+	}
+	existing, findErr := findCanonicalComment(comments)
+	if findErr != nil {
+		return Initialization{}, findErr
+	}
+	if existing == nil {
+		if createErr != nil {
+			return Initialization{}, fmt.Errorf("create managed plan comment; no matching comment found after reconciliation: %w", createErr)
+		}
+		return Initialization{}, fmt.Errorf("GitHub created no canonical plan comment")
+	}
+	if existing.Body != prepared.Preview {
+		return Initialization{}, fmt.Errorf("created plan comment does not match the reviewed preview")
+	}
+	result, err := verifyExisting(prepared.issue, *existing, prepared.user, prepared.Payload)
+	if err != nil {
+		return Initialization{}, err
+	}
+	currentIssue, err := store.GetIssue(ctx, repository, number)
+	if err != nil {
+		return Initialization{}, fmt.Errorf("comment may exist but issue-body recheck failed: %w", err)
+	}
+	if IssueBodyDigest(currentIssue.Body) != prepared.Payload.IssueDigest {
+		return Initialization{}, fmt.Errorf("issue body changed during plan initialization; the created plan comment is stale and must be reconciled")
+	}
+	if createErr != nil && result.Comment.Author == prepared.user {
+		result.Created = true
+	} else if created.ID == result.Comment.ID {
+		result.Created = true
+	}
+	return result, nil
+}
+
+// PrepareInitialization performs all reads and validation for init, returning
+// an exact preview while guaranteeing that it makes no remote writes.
+func PrepareInitialization(ctx context.Context, store Store, repository string, number int, draft Draft, now time.Time) (Initialization, error) {
+	issue, err := store.GetIssue(ctx, repository, number)
+	if err != nil {
+		return Initialization{}, err
+	}
+	user, err := store.AuthenticatedUser(ctx)
+	if err != nil {
+		return Initialization{}, err
+	}
+	payload, body, err := PreviewInitialization(issue, draft, now)
+	if err != nil {
+		return Initialization{}, err
+	}
+	comments, err := store.ListIssueComments(ctx, repository, number)
+	if err != nil {
+		return Initialization{}, err
+	}
+	existing, err := findCanonicalComment(comments)
+	if err != nil {
+		return Initialization{}, err
+	}
+	latestIssue, err := store.GetIssue(ctx, repository, number)
+	if err != nil {
+		return Initialization{}, fmt.Errorf("read issue again to validate plan preview: %w", err)
+	}
+	if IssueBodyDigest(latestIssue.Body) != payload.IssueDigest {
+		return Initialization{}, fmt.Errorf("issue body changed while reading canonical plan; preview is stale")
+	}
+	issue = latestIssue
+	if existing != nil {
+		result, err := verifyExisting(issue, *existing, user, payload)
+		if err != nil {
+			return Initialization{}, err
+		}
+		result.issue, result.user = latestIssue, user
+		return result, nil
+	}
+	return Initialization{Payload: payload, Preview: body, issue: issue, user: user}, nil
+}
+
+func verifyExisting(issue GitHubIssue, comment GitHubComment, user string, desired Payload) (Initialization, error) {
+	actual, err := ParseComment(comment.Body)
+	if err != nil {
+		return Initialization{}, fmt.Errorf("managed plan comment is malformed: %w", err)
+	}
+	if comment.Author != user {
+		return Initialization{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
+	}
+	if actual.Repository != issue.Repository || actual.IssueNumber != issue.Number {
+		return Initialization{}, fmt.Errorf("managed plan comment is bound to a different issue")
+	}
+	if actual.IssueDigest != IssueBodyDigest(issue.Body) {
+		return Initialization{}, fmt.Errorf("managed plan is stale because the issue body changed")
+	}
+	if actual.PlanID != desired.PlanID || actual.DraftDigest != desired.DraftDigest {
+		return Initialization{}, fmt.Errorf("a managed plan already exists with different content; explicit plan update is required")
+	}
+	return Initialization{Payload: actual, Comment: comment, Preview: comment.Body}, nil
+}
+
+func findCanonicalComment(comments []GitHubComment) (*GitHubComment, error) {
+	var result *GitHubComment
+	for index := range comments {
+		body := comments[index].Body
+		if !strings.Contains(body, MarkerBegin) && !strings.Contains(body, MarkerEnd) && !strings.Contains(body, "<!-- robotelos-plan:payload:") {
+			continue
+		}
+		if result != nil {
+			return nil, fmt.Errorf("multiple managed plan comments found; refusing to choose a canonical revision")
+		}
+		result = &comments[index]
+	}
+	return result, nil
+}
+
+// FindCanonical returns the unique managed comment, rejecting malformed or
+// duplicate managed markers. Human comments are ignored.
+func FindCanonical(comments []GitHubComment) (*GitHubComment, error) {
+	return findCanonicalComment(comments)
+}

@@ -1,0 +1,151 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package plan
+
+import (
+	"strings"
+	"testing"
+)
+
+func validPayload() Payload {
+	return Payload{
+		Marker: Marker, SchemaVersion: SchemaVersion, PlanID: strings.Repeat("a", 64), DraftDigest: strings.Repeat("c", 64), Revision: 1,
+		Repository: "robotelos/robotelos", IssueNumber: 794, IssueDigest: strings.Repeat("b", 64),
+		Objective:  "Consolidate the architecture repository.",
+		Acceptance: []Criterion{{ID: "AC-01", Text: "Preserve the complete source.", IssueText: "Preserve the complete source.", State: CriterionNotVerified, TaskIDs: []string{"T-001"}, Checks: []string{"verify-import"}}},
+		Tasks:      []Task{{ID: "T-001", Title: "Import the source corpus", State: TaskPending, AcceptanceIDs: []string{"AC-01"}}},
+	}
+}
+
+func TestRenderAndParseManagedCommentRoundTripDeterministically(t *testing.T) {
+	payload := validPayload()
+	first, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatal("rendered comment is not deterministic")
+	}
+	got, err := ParseComment(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PlanID != payload.PlanID || got.IssueDigest != payload.IssueDigest || got.Tasks[0].ID != "T-001" {
+		t.Fatalf("round trip payload = %+v", got)
+	}
+}
+
+func TestProjectionFlattensNewlinesToPreventChecklistInjection(t *testing.T) {
+	payload := validPayload()
+	payload.Objective = "Review architecture\n- [x] fake acceptance passed"
+	payload.Tasks[0].Title = "Import data\n## Fake heading"
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(body, "Review architecture\n- [x] fake") || strings.Contains(body, "Import data\n## Fake") {
+		t.Fatalf("untrusted newline changed projection structure:\n%s", body)
+	}
+	if _, err := ParseComment(body); err != nil {
+		t.Fatalf("safe flattened projection rejected: %v", err)
+	}
+}
+
+func TestParseManagedCommentDetectsEditedProjectionAndDuplicateMarkers(t *testing.T) {
+	body, err := Render(validPayload())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manualEdit := strings.Replace(body, "Import the source corpus", "Overwrite the source", 1)
+	if _, err := ParseComment(manualEdit); err == nil || !strings.Contains(err.Error(), "managed projection was edited") {
+		t.Fatalf("edited projection error = %v", err)
+	}
+	duplicate := body + "\n" + MarkerBegin + "\n"
+	if _, err := ParseComment(duplicate); err == nil || !strings.Contains(err.Error(), "duplicate or missing") {
+		t.Fatalf("duplicate marker error = %v", err)
+	}
+}
+
+func TestValidateRejectsUncoveredCriteriaAndDependencyCycles(t *testing.T) {
+	payload := validPayload()
+	payload.Acceptance = append(payload.Acceptance, Criterion{ID: "AC-02", Text: "Preserve publishing compatibility.", State: CriterionNotVerified})
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "uncovered acceptance criterion AC-02") {
+		t.Fatalf("uncovered criterion error = %v", err)
+	}
+	payload = validPayload()
+	payload.Tasks = append(payload.Tasks, Task{ID: "T-002", Title: "Verify it", State: TaskPending, DependsOn: []string{"T-001"}, AcceptanceIDs: []string{"AC-01"}})
+	payload.Tasks[0].DependsOn = []string{"T-002"}
+	payload.Acceptance[0].TaskIDs = []string{"T-001", "T-002"}
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "task dependency cycle") {
+		t.Fatalf("dependency cycle error = %v", err)
+	}
+}
+
+func TestValidateSeparatesTaskCompletionFromAcceptanceEvidence(t *testing.T) {
+	payload := validPayload()
+	payload.Tasks[0].State = TaskDone
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "requires evidence or completion proof") {
+		t.Fatalf("done task without evidence error = %v", err)
+	}
+	payload.Tasks[0].CompletionProof = "Implemented by a documentation change."
+	if err := Validate(payload); err != nil {
+		t.Fatalf("valid task completion proof rejected: %v", err)
+	}
+	if payload.Acceptance[0].State != CriterionNotVerified {
+		t.Fatalf("task completion implicitly changed AC state to %q", payload.Acceptance[0].State)
+	}
+}
+
+func TestValidateRequiresCurrentEvidenceForPassedAcceptanceAndRemoteCheckpoint(t *testing.T) {
+	payload := validPayload()
+	payload.Acceptance[0].State = CriterionPassed
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "passed acceptance criterion AC-01 requires verified evidence") {
+		t.Fatalf("passed criterion without evidence error = %v", err)
+	}
+	payload.Checkpoint.Commit = strings.Repeat("d", 40)
+	payload.Checkpoint.ObservedAt = "2026-12-19T12:00:00Z"
+	payload.Evidence = []Evidence{{ID: "E-01", Kind: "test", Reference: "CI run 42", Result: "passed", CheckID: "verify-import", AcceptanceIDs: []string{"AC-01"}, CodeRevision: payload.Checkpoint.Commit, ObservedAt: "2026-12-19T12:00:00Z"}}
+	payload.Acceptance[0].EvidenceIDs = []string{"E-01"}
+	if err := Validate(payload); err != nil {
+		t.Fatalf("passed criterion with evidence rejected: %v", err)
+	}
+	payload.Checkpoint.CommitRemotelyAccessible = true
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "requires remote access evidence") {
+		t.Fatalf("remote checkpoint without evidence error = %v", err)
+	}
+	payload.Evidence = append(payload.Evidence, Evidence{ID: "E-REMOTE", Kind: "remote_commit_access", Reference: "origin/feature#" + payload.Checkpoint.Commit, Result: "verified", CodeRevision: payload.Checkpoint.Commit, ObservedAt: "2026-12-19T12:00:00Z"})
+	payload.Checkpoint.RemoteAccessEvidenceID = "E-REMOTE"
+	if err := Validate(payload); err != nil {
+		t.Fatalf("remote checkpoint with evidence rejected: %v", err)
+	}
+}
+
+func TestValidateRequiresSymmetricTaskAcceptanceMappingsAndUniqueEvidence(t *testing.T) {
+	payload := validPayload()
+	payload.Tasks = append(payload.Tasks, Task{ID: "T-002", Title: "Another mapped task", State: TaskPending})
+	payload.Acceptance[0].TaskIDs = []string{"T-002"}
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "task/acceptance mappings disagree") {
+		t.Fatalf("asymmetric task mapping error = %v", err)
+	}
+	payload = validPayload()
+	payload.Evidence = []Evidence{
+		{ID: "E-01", Kind: "test", Reference: "run 1", Result: "passed", ObservedAt: "2026-12-19T12:00:00Z"},
+		{ID: "E-01", Kind: "test", Reference: "run 2", Result: "passed", ObservedAt: "2026-12-19T12:00:00Z"},
+	}
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "duplicate evidence ID") {
+		t.Fatalf("duplicate evidence error = %v", err)
+	}
+}
+
+func TestValidateRejectsMalformedOpenDecisionIDsBeforeProjection(t *testing.T) {
+	payload := validPayload()
+	payload.OpenDecisions = []Decision{{ID: "D-01\n- [x] forged", State: "open", Text: "A decision"}}
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "valid ID") {
+		t.Fatalf("malformed decision ID error = %v", err)
+	}
+}

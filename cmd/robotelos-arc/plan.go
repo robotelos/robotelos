@@ -1,0 +1,257 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/robotelos/robotelos/internal/arcspec/plan"
+)
+
+func newPlanCommand() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "plan",
+		Short: "Manage the canonical GitHub issue plan",
+	}
+	command.AddCommand(newPlanInitCommand())
+	command.AddCommand(newPlanShowCommand(false))
+	command.AddCommand(newPlanShowCommand(true))
+	command.AddCommand(newPlanApplyCommand())
+	return command
+}
+
+func newPlanInitCommand() *cobra.Command {
+	return newPlanInitCommandWithStore(func() plan.Store { return plan.NewGHStore() }, time.Now)
+}
+
+func newPlanInitCommandWithStore(newStore func() plan.Store, clock func() time.Time) *cobra.Command {
+	var repository, inputPath string
+	var issueNumber int
+	var dryRun bool
+	command := &cobra.Command{
+		Use:   "init",
+		Short: "Preview or initialize the canonical managed issue-plan comment",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(repository) == "" || issueNumber < 1 {
+				return fmt.Errorf("--repo and a positive --issue are required")
+			}
+			draft, err := readPlanDraft(inputPath, cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			store := newStore()
+			if dryRun {
+				prepared, err := plan.PrepareInitialization(cmd.Context(), store, repository, issueNumber, draft, clock().UTC())
+				if err != nil {
+					return err
+				}
+				if prepared.Comment.ID == 0 {
+					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "DRY RUN: no issue comment was written; proposed comment follows")
+				} else {
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "DRY RUN: existing canonical comment %s; no write performed\n", prepared.Comment.URL)
+				}
+				_, err = io.WriteString(cmd.OutOrStdout(), prepared.Preview)
+				return err
+			}
+			result, err := plan.Initialize(cmd.Context(), store, repository, issueNumber, draft, clock().UTC())
+			if err != nil {
+				return err
+			}
+			verb := "verified existing"
+			if result.Created {
+				verb = "created and verified"
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s canonical plan revision %d at %s\n", verb, result.Payload.Revision, result.Comment.URL)
+			return err
+		},
+	}
+	command.Flags().StringVar(&repository, "repo", "", "explicit GitHub repository in owner/name form")
+	command.Flags().IntVar(&issueNumber, "issue", 0, "issue number")
+	command.Flags().StringVar(&inputPath, "input", "-", "JSON plan draft file, or - for stdin")
+	command.Flags().BoolVar(&dryRun, "dry-run", false, "show the exact proposed comment without writing")
+	return command
+}
+
+func newPlanShowCommand(validateOnly bool) *cobra.Command {
+	return newPlanShowCommandWithStore(validateOnly, func() plan.Store { return plan.NewGHStore() })
+}
+
+func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) *cobra.Command {
+	use, short := "show", "Read the canonical managed issue plan"
+	if validateOnly {
+		use, short = "validate", "Validate the canonical managed issue plan against the live issue body"
+	}
+	var repository string
+	var issueNumber int
+	command := &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(repository) == "" || issueNumber < 1 {
+				return fmt.Errorf("--repo and a positive --issue are required")
+			}
+			store := newStore()
+			issue, err := store.GetIssue(cmd.Context(), repository, issueNumber)
+			if err != nil {
+				return err
+			}
+			comments, err := store.ListIssueComments(cmd.Context(), repository, issueNumber)
+			if err != nil {
+				return err
+			}
+			comment, err := plan.FindCanonical(comments)
+			if err != nil {
+				return err
+			}
+			if comment == nil {
+				return fmt.Errorf("no canonical managed plan comment found")
+			}
+			user, err := store.AuthenticatedUser(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if comment.Author != user {
+				return fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
+			}
+			payload, err := plan.ParseComment(comment.Body)
+			if err != nil {
+				return err
+			}
+			if payload.Repository != repository || payload.IssueNumber != issueNumber {
+				return fmt.Errorf("managed plan belongs to a different repository or issue")
+			}
+			if payload.IssueDigest != plan.IssueBodyDigest(issue.Body) {
+				return fmt.Errorf("managed plan is stale because the issue body changed")
+			}
+			latestIssue, err := store.GetIssue(cmd.Context(), repository, issueNumber)
+			if err != nil {
+				return err
+			}
+			if payload.IssueDigest != plan.IssueBodyDigest(latestIssue.Body) {
+				return fmt.Errorf("issue body changed while reading canonical plan; it is stale")
+			}
+			if validateOnly {
+				digest, err := plan.PayloadDigest(payload)
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "valid canonical plan revision %d for %s#%d at %s\nPayload digest: %s\n", payload.Revision, repository, issueNumber, comment.URL, digest)
+				return err
+			}
+			encoded, err := json.MarshalIndent(payload, "", "  ")
+			if err != nil {
+				return err
+			}
+			digest, err := plan.PayloadDigest(payload)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Canonical comment: %s\nRevision digest: %s\n%s\n", comment.URL, digest, encoded)
+			return err
+		},
+	}
+	command.Flags().StringVar(&repository, "repo", "", "explicit GitHub repository in owner/name form")
+	command.Flags().IntVar(&issueNumber, "issue", 0, "issue number")
+	return command
+}
+
+func newPlanApplyCommand() *cobra.Command {
+	return newPlanApplyCommandWithStore(func() plan.Store { return plan.NewGHStore() }, time.Now)
+}
+
+func newPlanApplyCommandWithStore(newStore func() plan.Store, clock func() time.Time) *cobra.Command {
+	var repository, inputPath, expectedDigest string
+	var issueNumber, expectedRevision int
+	command := &cobra.Command{
+		Use:   "apply",
+		Short: "Apply one revision-checked structured issue-plan operation",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(repository) == "" || issueNumber < 1 || expectedRevision < 1 || strings.TrimSpace(expectedDigest) == "" {
+				return fmt.Errorf("--repo, positive --issue, --expect-revision, and --expect-digest are required")
+			}
+			mutation, err := readPlanMutation(inputPath, cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			result, err := plan.UpdateCanonical(cmd.Context(), newStore(), repository, issueNumber, expectedRevision, expectedDigest, mutation, clock().UTC())
+			if err != nil {
+				return err
+			}
+			digest, err := plan.PayloadDigest(result.Payload)
+			if err != nil {
+				return err
+			}
+			status := "applied"
+			if result.Recovered {
+				status = "already applied; recovered by operation ID"
+			} else if !result.Applied {
+				status = "already applied"
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s plan revision %d at %s\nPayload digest: %s\n", status, result.Payload.Revision, result.Comment.URL, digest)
+			return err
+		},
+	}
+	command.Flags().StringVar(&repository, "repo", "", "explicit GitHub repository in owner/name form")
+	command.Flags().IntVar(&issueNumber, "issue", 0, "issue number")
+	command.Flags().IntVar(&expectedRevision, "expect-revision", 0, "revision read by the caller")
+	command.Flags().StringVar(&expectedDigest, "expect-digest", "", "payload digest read by the caller")
+	command.Flags().StringVar(&inputPath, "input", "-", "JSON operation file, or - for stdin")
+	return command
+}
+
+func readPlanMutation(path string, stdin io.Reader) (plan.Mutation, error) {
+	input := stdin
+	if path != "-" {
+		file, err := os.Open(path)
+		if err != nil {
+			return plan.Mutation{}, fmt.Errorf("open plan operation: %w", err)
+		}
+		defer file.Close()
+		input = file
+	}
+	decoder := json.NewDecoder(io.LimitReader(input, 1<<20))
+	decoder.DisallowUnknownFields()
+	var mutation plan.Mutation
+	if err := decoder.Decode(&mutation); err != nil {
+		return plan.Mutation{}, fmt.Errorf("decode plan operation JSON: %w", err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return plan.Mutation{}, fmt.Errorf("plan operation must contain one JSON value")
+	}
+	return mutation, nil
+}
+
+func readPlanDraft(path string, stdin io.Reader) (plan.Draft, error) {
+	var input io.Reader = stdin
+	if path != "-" {
+		file, err := os.Open(path)
+		if err != nil {
+			return plan.Draft{}, fmt.Errorf("open plan draft: %w", err)
+		}
+		defer file.Close()
+		input = file
+	}
+	decoder := json.NewDecoder(io.LimitReader(input, 1<<20))
+	decoder.DisallowUnknownFields()
+	var draft plan.Draft
+	if err := decoder.Decode(&draft); err != nil {
+		return plan.Draft{}, fmt.Errorf("decode plan draft JSON: %w", err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return plan.Draft{}, fmt.Errorf("plan draft must contain one JSON value")
+	}
+	return draft, nil
+}

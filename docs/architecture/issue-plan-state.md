@@ -1,0 +1,48 @@
+<!--
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# GitHub issue plan state
+
+> Status: TARGET | 2026-12-19 | Authority and persistence rules for Issues #797 and #798; implementation is partial and tracked by the issues.
+
+## Decision
+
+The issue body is authoritative for its scope and acceptance criteria. One versioned, CLI-managed comment on the same repository-qualified issue is authoritative for the implementation plan and its operational state: stable criterion and task IDs, dependencies, task lifecycle, evidence references, blockers, open decisions, and branch/commit/PR checkpoints. A human-readable Markdown checklist is generated from that comment's structured payload. It is not a second editable copy.
+
+Git contains long-lived specifications, architecture decisions, templates, skills, source code and tests. An implementation plan for a specific issue, its progress, and a local plan cache are not committed by default. Local plan caches must be ignored and are never evidence of remote persistence.
+
+Persisted planning state and code availability are separate facts. The canonical plan can be recovered from GitHub even if a referenced branch or commit is not remotely accessible. A checkpoint says a commit is remotely accessible only when an authorized remote check was observed and cited as evidence.
+
+## Identity and binding
+
+- The plan has a schema version, stable plan ID, positive revision, repository and issue identity, exact issue-body SHA-256 digest, creation/update timestamps, and a digest of its initialization draft.
+- Each acceptance criterion has an explicit stable ID, its mapped text, the exact unique source fragment from the issue body, and the task IDs and checks that cover it. Initializing against a different issue body is a stale-plan conflict. Never infer identity from display order or repeated numbering.
+- Task-to-criterion links are bidirectional and must agree. Dependencies must point to existing tasks and be acyclic.
+- A task marked done needs completion proof or evidence. That state does not mark its criteria passed. A criterion marked passed needs evidence that references the same criterion and records a passing result. Not-applicable needs a rationale.
+- Evidence stores references and observation time, not copied CI logs or source material. Keep the underlying artifact in its normal system (CI, commit, PR, or document).
+
+## GitHub persistence and recovery
+
+The authenticated `gh` CLI is the transport. Commands require an explicit repository and issue for writes, pass structured data without shell interpolation, store no credential, and perform no implicit issue, project, close, merge or organization mutations. The managed comment has unique begin/end and payload/projection markers. A parser rejects duplicate or malformed markers, unknown schema fields, edited projections, and payloads above the supported comment size.
+
+Initialization is idempotent for a stable draft and issue body. It refuses multiple managed comments, malformed state, a foreign owner, changed issue scope/body, or a different draft. Before create, it reads the issue and comments; after create it reads back and validates the unique canonical comment. If a create response is ambiguous, it searches for the deterministic plan ID before the caller can retry. It never blindly creates a duplicate.
+
+Every mutation names a stable operation ID and the revision plus payload digest the caller read. A duplicate operation ID with the same digest is a successful replay; reusing it for different input is a conflict. After a successful or ambiguous edit, the CLI reads back the comment and validates the persisted operation. Revision checks detect stale readers but the GitHub comment API has no compare-and-swap. Writers for one issue therefore run serially; the implementation must not claim atomic multi-writer protection.
+
+## Offline work and session recovery
+
+Online state transitions persist to GitHub before they are reported successful. Offline work is an explicit mode that records operations in an untracked local cache with the base plan revision/digest, stable operation IDs, and timestamps. It does not update the canonical state or imply remote persistence. Reconciliation first fetches canonical state and previews each operation against it, classifies applied/replayable/conflicting work, applies only nonconflicting operations, then reads back and verifies. Conflicts remain visible for explicit resolution; reconciliation never overwrites newer human edits.
+
+A fresh checkout or agent session recovers by reading and validating the issue comment, then checking each recorded code checkpoint separately. A remote plan and a remote code checkpoint are reported independently.
+
+## Adoption and retention
+
+Initialization supports exact dry-run preview. Migration from an existing checklist requires a reviewed mapping to the issue's exact acceptance text, tasks, dependencies, evidence references and progress. Publish one canonical comment, verify it from a fresh checkout, then remove the tracked operational plan. If migration is blocked, retain the input only as temporary uncommitted migration data and report the blocker; do not make it the authority again.
+
+Issue #798 skill profiles use versioned Codex, Claude and Copilot assets. Install/update is idempotent and previewable, respects managed-file ownership, preserves user edits, and does not create symlinks or write outside the selected workspace. Skill recovery uses the same canonical issue state and its CLI.
+
+## Implementation record
+
+The Go implementation is in `internal/arcspec/plan` and the `robotelos-arc plan` commands. Current commands and validation are intentionally described by the implemented code and tests; remaining lifecycle, offline reconciliation and installer work stays in Issues #797/#798 and the live #794 issue comment after migration.

@@ -38,6 +38,7 @@ One authority per concept. Other documents link to the authority and do not rest
 | Harness, execution providers, sandboxes, WebAssembly | [ADR 0022](adr/0022-execution-providers-sandboxes-and-webassembly.md) | Boundary of Runtime, Harness and host: [ADR 0001](adr/0001-runtime-harness-host-and-durability.md). Study behind it: [EXECUTION-INFRASTRUCTURE-STUDY.md](architecture/robotelos-agent/EXECUTION-INFRASTRUCTURE-STUDY.md) |
 | Agent authoring contract (AgentSpec, manifest, Control API, CLI) | [architecture/robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md](architecture/robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md) | |
 | Protocol SDKs (client, server, test, conformance) | [architecture/sdk-strategy.md](architecture/sdk-strategy.md) | |
+| GitHub-authoritative operational plans, evidence references, offline reconciliation and agent recovery | [architecture/issue-plan-state.md](architecture/issue-plan-state.md) | Implementation slices and progress: Issues #794, #797 and #798 |
 | Two servers and their roles | [ADR 0011](adr/0011-two-servers-control-and-data-plane.md) | |
 | Databases and the compiled release | [ADR 0013](adr/0013-separate-control-plane-and-data-plane-databases.md) | Requirements: [architecture/hybrid-control-plane-prd.md](architecture/hybrid-control-plane-prd.md) |
 | Fleet sync; runtime pools; rollouts and promotions; control plane background work | [ADR 0015](adr/0015-fleet-sync-watch-manifest-and-observation-streams.md); [ADR 0014](adr/0014-shared-runtime-pools-no-workload-per-agent.md); [ADR 0018](adr/0018-agent-rollouts-and-promotions-as-desired-state-resources.md); [ADR 0017](adr/0017-control-plane-background-work-on-postgres-rows.md) | Canary: [architecture/canary-and-blue-green-plan.md](architecture/canary-and-blue-green-plan.md) |
@@ -141,9 +142,9 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 
 | Document | Class | Role |
 |---|---|---|
+| [architecture/issue-plan-state.md](architecture/issue-plan-state.md) | TARGET | Canonical issue-comment state, revisions, evidence and recovery rules |
 | [monorepo-migration.md](architecture/monorepo-migration.md) | PLAN | Application entry points, module consolidation, and dependency enforcement |
 | [repository-structure-plan.md](architecture/repository-structure-plan.md) | PLAN | Component layout by deployment unit and architecture rules in one place |
-| [architecture-repository-consolidation-plan.md](architecture/architecture-repository-consolidation-plan.md) | PLAN | Import the Systems42 vault, replace legacy tooling with Go, and publish the verified views through Hugo (issue #794) |
 | [arc-import-provenance.md](architecture/arc-import-provenance.md) | IMPLEMENTED | Pinned source revision, exact imported tree, historical ID index, ownership and license scopes, and unresolved review rows |
 | [monorepo-handover.md](architecture/monorepo-handover.md) | IMPLEMENTED | Coding-agent handover and outstanding verification |
 | [engine-and-harness.md](architecture/engine-and-harness.md) | TARGET | The line between engine and harness; how the goal path runs in the processes (section 6 is built) |

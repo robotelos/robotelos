@@ -1,0 +1,265 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package plan
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+const MaxRecordedOperations = 100
+
+// Mutation is one explicit, replayable user operation. OperationID must be
+// stable across retries of the same requested transition.
+type Mutation struct {
+	OperationID string      `json:"operationId"`
+	Kind        string      `json:"kind"`
+	TargetID    string      `json:"targetId,omitempty"`
+	State       string      `json:"state,omitempty"`
+	Value       string      `json:"value,omitempty"`
+	Evidence    *Evidence   `json:"evidence,omitempty"`
+	Checkpoint  *Checkpoint `json:"checkpoint,omitempty"`
+	DependsOn   []string    `json:"dependsOn,omitempty"`
+}
+
+type MutationResult struct {
+	Payload   Payload
+	Comment   GitHubComment
+	Applied   bool
+	Recovered bool
+}
+
+// UpdateCanonical applies a single-writer, revision-checked state transition.
+// GitHub comments have no compare-and-swap API, so callers must not run
+// concurrent writers for one issue. Every write is followed by a fresh read.
+func UpdateCanonical(ctx context.Context, store Store, repository string, number, expectedRevision int, expectedDigest string, mutation Mutation, now time.Time) (MutationResult, error) {
+	if !identifierPattern.MatchString(mutation.OperationID) {
+		return MutationResult{}, fmt.Errorf("operation ID is invalid")
+	}
+	operationData, err := json.Marshal(mutation)
+	if err != nil {
+		return MutationResult{}, fmt.Errorf("encode plan operation: %w", err)
+	}
+	operationSum := sha256.Sum256(operationData)
+	operationDigest := hex.EncodeToString(operationSum[:])
+	issue, err := store.GetIssue(ctx, repository, number)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	user, err := store.AuthenticatedUser(ctx)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	comments, err := store.ListIssueComments(ctx, repository, number)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	comment, err := findCanonicalComment(comments)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	if comment == nil {
+		return MutationResult{}, fmt.Errorf("no canonical managed plan comment found")
+	}
+	payload, err := ParseComment(comment.Body)
+	if err != nil {
+		return MutationResult{}, fmt.Errorf("parse canonical plan comment: %w", err)
+	}
+	if comment.Author != user {
+		return MutationResult{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
+	}
+	if payload.Repository != repository || payload.IssueNumber != number || payload.IssueDigest != IssueBodyDigest(issue.Body) {
+		return MutationResult{}, fmt.Errorf("managed plan is not bound to the current issue scope")
+	}
+	for _, operation := range payload.Operations {
+		if operation.ID != mutation.OperationID {
+			continue
+		}
+		if operation.Digest != operationDigest {
+			return MutationResult{}, fmt.Errorf("operation ID %q was already used for different content", mutation.OperationID)
+		}
+		return MutationResult{Payload: payload, Comment: *comment, Recovered: true}, nil
+	}
+	if expectedRevision != payload.Revision {
+		return MutationResult{}, fmt.Errorf("plan revision conflict: expected %d, current revision is %d", expectedRevision, payload.Revision)
+	}
+	baseDigest, err := PayloadDigest(payload)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	if expectedDigest == "" || expectedDigest != baseDigest {
+		return MutationResult{}, fmt.Errorf("plan payload conflict: expected digest does not match current revision")
+	}
+	if len(payload.Operations) >= MaxRecordedOperations {
+		return MutationResult{}, fmt.Errorf("plan operation history reached %d entries; compact it with an explicit migration", MaxRecordedOperations)
+	}
+	if err := applyMutation(&payload, mutation); err != nil {
+		return MutationResult{}, err
+	}
+	payload.Revision++
+	payload.UpdatedAt = now.UTC().Format(time.RFC3339)
+	payload.Operations = append(payload.Operations, Operation{ID: mutation.OperationID, Digest: operationDigest, Revision: payload.Revision, AppliedAt: payload.UpdatedAt})
+	newBody, err := Render(payload)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	updated, updateErr := store.EditIssueComment(ctx, repository, comment.ID, newBody)
+	// The PATCH may have committed even if the request timed out. Read the
+	// canonical state before deciding whether the caller should retry.
+	comments, readErr := store.ListIssueComments(ctx, repository, number)
+	if readErr != nil {
+		if updateErr != nil {
+			return MutationResult{}, fmt.Errorf("plan update outcome is unknown and reconciliation failed: %w", readErr)
+		}
+		return MutationResult{}, fmt.Errorf("plan update may have committed but read-after-write failed: %w", readErr)
+	}
+	verified, err := findCanonicalComment(comments)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	if verified == nil {
+		return MutationResult{}, fmt.Errorf("canonical plan comment disappeared after update")
+	}
+	actual, err := ParseComment(verified.Body)
+	if err != nil {
+		return MutationResult{}, fmt.Errorf("parse plan after update: %w", err)
+	}
+	if verified.Author != user || actual.Repository != repository || actual.IssueNumber != number || actual.IssueDigest != IssueBodyDigest(issue.Body) {
+		return MutationResult{}, fmt.Errorf("plan scope or ownership changed during update")
+	}
+	refetchedIssue, err := store.GetIssue(ctx, repository, number)
+	if err != nil {
+		return MutationResult{}, fmt.Errorf("verify issue after plan update: %w", err)
+	}
+	if actual.IssueDigest != IssueBodyDigest(refetchedIssue.Body) {
+		return MutationResult{}, fmt.Errorf("issue body changed during plan update; the new revision is stale")
+	}
+	for _, operation := range actual.Operations {
+		if operation.ID == mutation.OperationID && operation.Digest == operationDigest {
+			if verified.Body != newBody {
+				return MutationResult{}, fmt.Errorf("plan changed again after this operation; refresh before retrying")
+			}
+			return MutationResult{Payload: actual, Comment: *verified, Applied: updateErr == nil && updated.ID == verified.ID, Recovered: updateErr != nil}, nil
+		}
+	}
+	if updateErr != nil {
+		return MutationResult{}, fmt.Errorf("update plan comment; operation was not found after reconciliation: %w", updateErr)
+	}
+	return MutationResult{}, fmt.Errorf("GitHub update did not persist the expected plan operation")
+}
+
+func applyMutation(payload *Payload, mutation Mutation) error {
+	switch mutation.Kind {
+	case "task.state":
+		for i := range payload.Tasks {
+			task := &payload.Tasks[i]
+			if task.ID != mutation.TargetID {
+				continue
+			}
+			if !validTaskState(mutation.State) || !validTaskTransition(task.State, mutation.State) {
+				return fmt.Errorf("invalid task state transition %s -> %s", task.State, mutation.State)
+			}
+			if mutation.State == TaskInProgress {
+				for _, dependencyID := range task.DependsOn {
+					for _, dependency := range payload.Tasks {
+						if dependency.ID == dependencyID && dependency.State != TaskDone {
+							return fmt.Errorf("task %s cannot start before dependency %s is done", task.ID, dependencyID)
+						}
+					}
+				}
+			}
+			if mutation.State == TaskBlocked || mutation.State == TaskCancelled {
+				if strings.TrimSpace(mutation.Value) == "" {
+					return fmt.Errorf("task state %s requires a reason", mutation.State)
+				}
+				task.Blockers = []string{strings.TrimSpace(mutation.Value)}
+			} else {
+				task.Blockers = nil
+			}
+			if mutation.State == TaskDone {
+				if strings.TrimSpace(mutation.Value) != "" {
+					task.CompletionProof = strings.TrimSpace(mutation.Value)
+				}
+				if len(task.EvidenceIDs) == 0 && strings.TrimSpace(task.CompletionProof) == "" {
+					return fmt.Errorf("done task requires task evidence or a completion proof")
+				}
+			}
+			task.State = mutation.State
+			return nil
+		}
+		return fmt.Errorf("unknown task %q", mutation.TargetID)
+	case "evidence.add":
+		if mutation.Evidence == nil {
+			return fmt.Errorf("evidence.add requires an evidence record")
+		}
+		for _, current := range payload.Evidence {
+			if current.ID == mutation.Evidence.ID {
+				return fmt.Errorf("evidence %s already exists", current.ID)
+			}
+		}
+		payload.Evidence = append(payload.Evidence, *mutation.Evidence)
+		return Validate(*payload)
+	case "acceptance.state":
+		for i := range payload.Acceptance {
+			criterion := &payload.Acceptance[i]
+			if criterion.ID != mutation.TargetID {
+				continue
+			}
+			if !validCriterionState(mutation.State) {
+				return fmt.Errorf("invalid acceptance state %q", mutation.State)
+			}
+			criterion.State = mutation.State
+			if mutation.State == CriterionNotApplicable {
+				criterion.Rationale = strings.TrimSpace(mutation.Value)
+			}
+			if mutation.State == CriterionPassed {
+				criterion.EvidenceIDs = append([]string(nil), strings.Fields(mutation.Value)...)
+			}
+			return Validate(*payload)
+		}
+		return fmt.Errorf("unknown acceptance criterion %q", mutation.TargetID)
+	case "task.dependencies":
+		for i := range payload.Tasks {
+			if payload.Tasks[i].ID != mutation.TargetID {
+				continue
+			}
+			payload.Tasks[i].DependsOn = append([]string(nil), mutation.DependsOn...)
+			return Validate(*payload)
+		}
+		return fmt.Errorf("unknown task %q", mutation.TargetID)
+	case "checkpoint.set":
+		if mutation.Checkpoint == nil {
+			return fmt.Errorf("checkpoint.set requires a checkpoint")
+		}
+		payload.Checkpoint = *mutation.Checkpoint
+		return Validate(*payload)
+	default:
+		return fmt.Errorf("unsupported plan mutation kind %q", mutation.Kind)
+	}
+}
+
+func validTaskTransition(current, next string) bool {
+	if current == next {
+		return true
+	}
+	switch current {
+	case TaskPending:
+		return next == TaskInProgress || next == TaskBlocked || next == TaskCancelled
+	case TaskInProgress:
+		return next == TaskPending || next == TaskBlocked || next == TaskDone || next == TaskCancelled
+	case TaskBlocked:
+		return next == TaskPending || next == TaskInProgress || next == TaskCancelled
+	case TaskDone:
+		return next == TaskInProgress || next == TaskCancelled
+	case TaskCancelled:
+		return next == TaskPending || next == TaskInProgress
+	default:
+		return false
+	}
+}

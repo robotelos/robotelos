@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robotelos/robotelos/internal/arcspec/plan"
+)
+
+type commandPlanStore struct {
+	issue       plan.GitHubIssue
+	comments    []plan.GitHubComment
+	createCount int
+}
+
+func (store *commandPlanStore) AuthenticatedUser(context.Context) (string, error) {
+	return "RobWin", nil
+}
+func (store *commandPlanStore) GetIssue(_ context.Context, repository string, number int) (plan.GitHubIssue, error) {
+	issue := store.issue
+	issue.Repository, issue.Number = repository, number
+	return issue, nil
+}
+func (store *commandPlanStore) ListIssueComments(context.Context, string, int) ([]plan.GitHubComment, error) {
+	return store.comments, nil
+}
+func (store *commandPlanStore) CreateIssueComment(context.Context, string, int, string) (plan.GitHubComment, error) {
+	store.createCount++
+	return plan.GitHubComment{}, errors.New("dry-run must not write")
+}
+func (*commandPlanStore) EditIssueComment(context.Context, string, int64, string) (plan.GitHubComment, error) {
+	return plan.GitHubComment{}, errors.New("unexpected edit")
+}
+
+func TestPlanInitDryRunShowsExactPreviewWithoutWriting(t *testing.T) {
+	store := &commandPlanStore{issue: plan.GitHubIssue{Body: "Preserve all source records."}}
+	clock := func() time.Time { return time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC) }
+	command := newPlanInitCommandWithStore(func() plan.Store { return store }, clock)
+	command.SetArgs([]string{"--repo", "robotelos/robotelos", "--issue", "794", "--input", "-", "--dry-run"})
+	command.SetIn(strings.NewReader(`{"objective":"Import the source","acceptanceCriteria":[{"id":"AC-01","text":"Keep source IDs","issueText":"Preserve all source records.","state":"not_verified","taskIds":["T-01"]}],"tasks":[{"id":"T-01","title":"Import","state":"pending","acceptanceIds":["AC-01"]}]}`))
+	var output bytes.Buffer
+	command.SetOut(&output)
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if store.createCount != 0 {
+		t.Fatalf("dry-run performed %d writes", store.createCount)
+	}
+	if !strings.Contains(output.String(), "DRY RUN: no issue comment was written") || !strings.Contains(output.String(), plan.MarkerBegin) {
+		t.Fatalf("dry-run output did not include exact comment preview: %s", output.String())
+	}
+}
+
+func TestReadPlanDraftRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
+	if _, err := readPlanDraft("-", strings.NewReader(`{"unknown":true}`)); err == nil || !strings.Contains(err.Error(), "unknown field") {
+		t.Fatalf("unknown field error = %v", err)
+	}
+	if _, err := readPlanDraft("-", strings.NewReader(`{} {}`)); err == nil || !strings.Contains(err.Error(), "one JSON value") {
+		t.Fatalf("trailing JSON error = %v", err)
+	}
+}
+
+func TestPlanShowAndValidateRejectForeignManagedCommentAuthor(t *testing.T) {
+	issue := plan.GitHubIssue{Repository: "robotelos/robotelos", Number: 794, Body: "Preserve all source records."}
+	draft := plan.Draft{
+		Objective:  "Import the source",
+		Acceptance: []plan.Criterion{{ID: "AC-01", Text: "Preserve IDs", IssueText: "Preserve all source records.", State: plan.CriterionNotVerified, TaskIDs: []string{"T-01"}}},
+		Tasks:      []plan.Task{{ID: "T-01", Title: "Import", State: plan.TaskPending, AcceptanceIDs: []string{"AC-01"}}},
+	}
+	payload, err := plan.BuildPayload(issue, draft, time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := plan.Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &commandPlanStore{issue: issue, comments: []plan.GitHubComment{{ID: 1, Body: body, Author: "someone-else"}}}
+	for _, validateOnly := range []bool{false, true} {
+		command := newPlanShowCommandWithStore(validateOnly, func() plan.Store { return store })
+		command.SetArgs([]string{"--repo", "robotelos/robotelos", "--issue", "794"})
+		if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "owned by") {
+			t.Fatalf("validateOnly=%t foreign owner error = %v", validateOnly, err)
+		}
+	}
+}

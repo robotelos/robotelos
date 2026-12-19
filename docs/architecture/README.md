@@ -16,6 +16,7 @@ Strategic carrier communications extension (proposed, not a prerequisite for the
 | Principal-aware shared concierge definitions | [principal-aware-concierge-plan.md](principal-aware-concierge-plan.md) |
 | Web UI status and open tasks | [web-ui-status.md](web-ui-status.md) |
 | Conversation protocol backlog | [protocol-slices.md](protocol-slices.md) |
+| GitHub-authoritative issue plans and resumable agent workflows | [issue-plan-state.md](issue-plan-state.md) |
 | Releases, snapshots, published images and charts, local installation | [release-and-publishing-plan.md](release-and-publishing-plan.md) |
 
 ## 2. Glossary
