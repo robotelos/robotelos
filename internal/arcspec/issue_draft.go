@@ -128,7 +128,7 @@ func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (
 		if !containsString(kind.Order, section) || section == "traceability" {
 			return IssueDraft{}, fmt.Errorf("unknown or managed section %q for %s", section, input.Kind)
 		}
-		if strings.Contains(input.Sections[section], "<!-- robotelos-backlog:v1:") {
+		if strings.Contains(input.Sections[section], "<!-- robotelos-backlog:v1:") || strings.Contains(input.Sections[section], "<!-- robotelos-arc:create:v1:") {
 			return IssueDraft{}, fmt.Errorf("section %s contains a managed trace marker", section)
 		}
 		if strings.IndexFunc(input.Sections[section], func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' }) >= 0 {

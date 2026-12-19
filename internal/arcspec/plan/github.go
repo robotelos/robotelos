@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // GitHubIssue is the scope snapshot used to bind a plan to one issue body.
@@ -48,22 +49,65 @@ type GHRunner interface {
 
 type execGHRunner struct{}
 
+// BoundedGHRunner permits callers with tighter response envelopes to stop
+// buffering at their own limit instead of relying on the runner default.
+type BoundedGHRunner interface {
+	RunBounded(context.Context, []string, []byte, int) ([]byte, error)
+}
+
+const (
+	maxGHStdoutBytes = 32 << 20
+	maxGHStderrBytes = 64 << 10
+	maxGHCommandTime = 60 * time.Second
+	maxGHWaitDelay   = 2 * time.Second
+)
+
+type boundedBuffer struct {
+	buffer bytes.Buffer
+	limit  int
+}
+
+func (buffer *boundedBuffer) Write(value []byte) (int, error) {
+	remaining := buffer.limit - buffer.buffer.Len()
+	if remaining <= 0 {
+		return 0, fmt.Errorf("command output exceeds %d bytes", buffer.limit)
+	}
+	if len(value) > remaining {
+		_, _ = buffer.buffer.Write(value[:remaining])
+		return remaining, fmt.Errorf("command output exceeds %d bytes", buffer.limit)
+	}
+	return buffer.buffer.Write(value)
+}
+
 func (execGHRunner) Run(ctx context.Context, args []string, input []byte) ([]byte, error) {
-	command := exec.CommandContext(ctx, "gh", args...)
+	return (execGHRunner{}).RunBounded(ctx, args, input, maxGHStdoutBytes)
+}
+
+func (execGHRunner) RunBounded(ctx context.Context, args []string, input []byte, maxOutputBytes int) ([]byte, error) {
+	if maxOutputBytes < 1 || maxOutputBytes > maxGHStdoutBytes {
+		return nil, fmt.Errorf("GitHub command output limit must be between 1 and %d bytes", maxGHStdoutBytes)
+	}
+	boundedContext, cancel := context.WithTimeout(ctx, maxGHCommandTime)
+	defer cancel()
+	command := exec.CommandContext(boundedContext, "gh", args...)
+	command.WaitDelay = maxGHWaitDelay
 	if input != nil {
 		command.Stdin = bytes.NewReader(input)
 	}
-	output, err := command.Output()
+	var output, stderr boundedBuffer
+	output.limit = maxOutputBytes
+	stderr.limit = maxGHStderrBytes
+	command.Stdout = &output
+	command.Stderr = &stderr
+	err := command.Run()
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			message := strings.TrimSpace(string(exitErr.Stderr))
-			if message != "" {
-				return nil, fmt.Errorf("gh command failed: %s", message)
-			}
+		message := strings.TrimSpace(stderr.buffer.String())
+		if message != "" {
+			return nil, fmt.Errorf("gh command failed: %s", message)
 		}
 		return nil, fmt.Errorf("gh command failed: %w", err)
 	}
-	return output, nil
+	return output.buffer.Bytes(), nil
 }
 
 // GHStore uses the authenticated GitHub CLI and does not create or store credentials.

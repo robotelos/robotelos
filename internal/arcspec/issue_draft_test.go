@@ -80,6 +80,11 @@ func TestRenderIssueDraftRejectsUntrustedManagedMarkersAndShortcodes(t *testing.
 	if _, err := RenderIssueDraft("../../architecture/backlog/v1/template-catalog.yaml", model, input); err == nil {
 		t.Fatal("untrusted title/managed marker was accepted")
 	}
+	input.Title = "Safe title"
+	input.Sections["scope"] = "<!-- robotelos-arc:create:v1:story-1 sha256=" + strings.Repeat("a", 64) + " -->"
+	if _, err := RenderIssueDraft("../../architecture/backlog/v1/template-catalog.yaml", model, input); err == nil {
+		t.Fatal("contributor-authored reserved create marker was accepted")
+	}
 }
 
 func TestRenderIssueDraftRejectsWrongTypeAndUnrecognizedPermanentDecisionAlias(t *testing.T) {

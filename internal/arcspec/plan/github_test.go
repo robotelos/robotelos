@@ -6,9 +6,49 @@ package plan
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestBoundedBufferRejectsOutputBeforeUnboundedAccumulation(t *testing.T) {
+	var output boundedBuffer
+	output.limit = 4
+	if n, err := output.Write([]byte("123")); err != nil || n != 3 {
+		t.Fatalf("first write = %d, %v", n, err)
+	}
+	if n, err := output.Write([]byte("456")); n != 1 || err == nil || !strings.Contains(err.Error(), "exceeds 4 bytes") {
+		t.Fatalf("overflow write = %d, %v", n, err)
+	}
+	if output.buffer.String() != "1234" {
+		t.Fatalf("bounded output retained %q", output.buffer.String())
+	}
+	var stderr boundedBuffer
+	stderr.limit = 1
+	_, err := stderr.Write([]byte("ab"))
+	if err == nil || errors.Is(err, context.Canceled) {
+		t.Fatalf("stderr overflow was not rejected: %v", err)
+	}
+}
+
+func TestExecGHRunnerEnforcesPerCallOutputLimit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX test executable")
+	}
+	binDir := t.TempDir()
+	program := filepath.Join(binDir, "gh")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nprintf 123456789\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	output, err := (execGHRunner{}).RunBounded(context.Background(), []string{"api"}, nil, 4)
+	if err == nil || len(output) != 0 || !strings.Contains(err.Error(), "exceeds 4 bytes") {
+		t.Fatalf("bounded GitHub command = %q, %v", output, err)
+	}
+}
 
 type queuedGHRunner struct {
 	responses [][]byte

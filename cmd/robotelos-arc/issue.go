@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,8 @@ func newIssueCommand(rootDir *string) *cobra.Command {
 	command := &cobra.Command{Use: "issue", Short: "Preview and explicitly manage versioned GitHub issues"}
 	command.AddCommand(newIssueDraftCommand(rootDir))
 	command.AddCommand(newIssueCreateCommand(rootDir))
-	command.AddCommand(newIssueReconcileCommand())
+	command.AddCommand(newIssueReconcileCommand(rootDir))
+	command.AddCommand(newIssueResetRequestCommand(rootDir))
 	return command
 }
 
@@ -30,6 +32,7 @@ func newIssueCreateCommand(rootDir *string) *cobra.Command {
 func newIssueCreateCommandWithStore(rootDir *string, newStore func() backlogIssueStore) *cobra.Command {
 	var repository, requestID, kind, title, traceJSON string
 	var parentIssue int
+	var dryRun bool
 	var sectionInputs []string
 	command := &cobra.Command{
 		Use:   "create",
@@ -39,6 +42,7 @@ func newIssueCreateCommandWithStore(rootDir *string, newStore func() backlogIssu
 			if strings.TrimSpace(repository) == "" || strings.TrimSpace(requestID) == "" || strings.TrimSpace(kind) == "" || strings.TrimSpace(title) == "" {
 				return fmt.Errorf("--repo, --request-id, --type and --title are required")
 			}
+			repository = normalizeBacklogRepository(repository)
 			if !validBacklogRepository(repository) || !issueRequestIDPattern.MatchString(requestID) {
 				return fmt.Errorf("--repo or --request-id has an invalid format")
 			}
@@ -56,16 +60,40 @@ func newIssueCreateCommandWithStore(rootDir *string, newStore func() backlogIssu
 			if err != nil {
 				return err
 			}
-			if err := validateParentIssueSelection(parentIssue, draft.Trace.Trace.ParentIssue); err != nil {
+			normalizedTrace, normalizedParent, err := normalizeCreateTraceParent(parentIssue, draft.Trace)
+			if err != nil {
 				return err
 			}
-			lockName := strings.ReplaceAll(repository, "/", "--") + "--" + requestID + ".json"
+			if draft.Trace.Trace.ParentIssue != nil {
+				traceBytes, err := json.Marshal(normalizedTrace)
+				if err != nil {
+					return fmt.Errorf("encode normalized trace payload: %w", err)
+				}
+				draft, err = arcspec.RenderIssueDraft(catalog, model, arcspec.IssueDraftInput{Kind: kind, Title: title, Sections: sections, TraceJSON: string(traceBytes)})
+				if err != nil {
+					return err
+				}
+			}
+			parentIssue = normalizedParent
+			input := issueCreateInput{Repository: repository, RequestID: requestID, ParentIssue: parentIssue, Draft: draft}
+			if dryRun {
+				marker, _ := prepareIssueCreate(input)
+				preview := issueCreatePreview{DryRun: true, Repository: repository, RequestID: requestID, Kind: draft.Kind, Title: draft.Title, ParentIssue: parentIssue, Body: issueCreateBody(draft.Body, marker)}
+				encoder := json.NewEncoder(cmd.OutOrStdout())
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(preview)
+			}
+			ledger, err := newFileIssueRequestLedger(*rootDir, repository, requestID)
+			if err != nil {
+				return err
+			}
+			lockName := issueRequestFileName(repository, requestID) + ".lock"
 			unlock, err := plan.LockOfflineCache(*rootDir, filepath.Join(".cache", "robotelos-arc", "plans", "issue-requests", lockName))
 			if err != nil {
 				return fmt.Errorf("lock issue request locally: %w", err)
 			}
 			defer unlock()
-			result, err := createBacklogIssue(cmd.Context(), newStore(), issueCreateInput{Repository: repository, RequestID: requestID, ParentIssue: parentIssue, Draft: draft})
+			result, err := createBacklogIssue(cmd.Context(), newStore(), input, ledger)
 			if err != nil {
 				return err
 			}
@@ -84,22 +112,41 @@ func newIssueCreateCommandWithStore(rootDir *string, newStore func() backlogIssu
 	command.Flags().IntVar(&parentIssue, "parent-issue", 0, "optional parent issue number for GitHub sub-issue linking")
 	command.Flags().StringArrayVar(&sectionInputs, "section", nil, "section content as name=text (repeatable; multiline values supported)")
 	command.Flags().StringVar(&traceJSON, "trace", "", "typed trace payload JSON matching the issue kind")
+	command.Flags().BoolVar(&dryRun, "dry-run", false, "show the exact target, parent, marker and body without network or local state writes")
 	return command
 }
 
-func newIssueReconcileCommand() *cobra.Command {
-	return newIssueReconcileCommandWithStore(func() backlogIssueStore { return newGHBacklogIssueStore() })
+func normalizeCreateTraceParent(nativeParent int, payload arcspec.IssueTracePayload) (arcspec.IssueTracePayload, int, error) {
+	if nativeParent < 0 {
+		return arcspec.IssueTracePayload{}, 0, errors.New("parent issue must be positive when supplied")
+	}
+	if nativeParent > 0 && payload.Trace.ParentIssue != nil {
+		return arcspec.IssueTracePayload{}, 0, errors.New("select one parent: --parent-issue is canonical and cannot be combined with trace.parentIssue")
+	}
+	if nativeParent == 0 && payload.Trace.ParentIssue != nil {
+		nativeParent = *payload.Trace.ParentIssue
+		if nativeParent < 1 {
+			return arcspec.IssueTracePayload{}, 0, errors.New("trace parent issue must be positive")
+		}
+	}
+	payload.Trace.ParentIssue = nil
+	return payload, nativeParent, nil
 }
 
-func newIssueReconcileCommandWithStore(newStore func() backlogIssueStore) *cobra.Command {
+func newIssueReconcileCommand(rootDir *string) *cobra.Command {
+	return newIssueReconcileCommandWithStore(rootDir, func() backlogIssueStore { return newGHBacklogIssueStore() })
+}
+
+func newIssueReconcileCommandWithStore(rootDir *string, newStore func() backlogIssueStore) *cobra.Command {
 	var repository, requestID string
 	command := &cobra.Command{
 		Use:   "reconcile",
 		Short: "Read-only lookup for an issue request with an uncertain create outcome",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			repository = normalizeBacklogRepository(repository)
 			if !validBacklogRepository(repository) || !issueRequestIDPattern.MatchString(requestID) {
-				return fmt.Errorf("valid --repo and --request-id are required")
+				return errors.New("valid --repo and --request-id are required")
 			}
 			issues, err := newStore().FindByRequestID(cmd.Context(), repository, requestID)
 			if err != nil {
@@ -108,17 +155,38 @@ func newIssueReconcileCommandWithStore(newStore func() backlogIssueStore) *cobra
 			if len(issues) > 1 {
 				return fmt.Errorf("request ID %q matches %d issues; inspect them manually before proceeding", requestID, len(issues))
 			}
+			ledger, err := newFileIssueRequestLedger(*rootDir, repository, requestID)
+			if err != nil {
+				return err
+			}
+			receipt, receiptExists, err := ledger.Load()
+			if err != nil {
+				return err
+			}
 			response := struct {
-				RequestID string `json:"requestId"`
-				Found     bool   `json:"found"`
-				Issue     *struct {
+				RequestID    string `json:"requestId"`
+				Found        bool   `json:"found"`
+				ReceiptState string `json:"receiptState"`
+				ReceiptIssue int    `json:"receiptIssue,omitempty"`
+				Issue        *struct {
 					Number int    `json:"number"`
 					Title  string `json:"title"`
 					URL    string `json:"url"`
 					State  string `json:"state,omitempty"`
 				} `json:"issue,omitempty"`
-			}{RequestID: requestID, Found: len(issues) == 1}
+			}{RequestID: requestID, Found: len(issues) == 1, ReceiptState: "unrecorded"}
+			if receiptExists {
+				response.ReceiptState = receipt.State
+				response.ReceiptIssue = receipt.IssueNumber
+			}
 			if len(issues) == 1 {
+				if receiptExists && receipt.IssueID > 0 && (receipt.IssueID != issues[0].ID || receipt.IssueNumber != issues[0].Number) {
+					return fmt.Errorf("remote marker resolves to issue %d (%d), but local receipt records issue %d (%d)", issues[0].Number, issues[0].ID, receipt.IssueNumber, receipt.IssueID)
+				}
+				markerDigest, found, err := findIssueRequestMarker(issues[0].Body, requestID)
+				if err != nil || !found || (receiptExists && receipt.RequestDigest != markerDigest) {
+					return errors.New("remote issue marker does not match the durable request receipt")
+				}
 				response.Issue = &struct {
 					Number int    `json:"number"`
 					Title  string `json:"title"`
@@ -133,6 +201,67 @@ func newIssueReconcileCommandWithStore(newStore func() backlogIssueStore) *cobra
 	}
 	command.Flags().StringVar(&repository, "repo", "", "target GitHub repository in owner/name form")
 	command.Flags().StringVar(&requestID, "request-id", "", "stable lowercase request ID used by issue create")
+	return command
+}
+
+func newIssueResetRequestCommand(rootDir *string) *cobra.Command {
+	return newIssueResetRequestCommandWithStore(rootDir, func() backlogIssueStore { return newGHBacklogIssueStore() })
+}
+
+func newIssueResetRequestCommandWithStore(rootDir *string, newStore func() backlogIssueStore) *cobra.Command {
+	var repository, requestID string
+	var confirmNoIssue bool
+	command := &cobra.Command{
+		Use:   "reset-request",
+		Short: "Explicitly clear an unresolved local issue request receipt after remote reconciliation",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			repository = normalizeBacklogRepository(repository)
+			if !validBacklogRepository(repository) || !issueRequestIDPattern.MatchString(requestID) {
+				return errors.New("valid --repo and --request-id are required")
+			}
+			ledger, err := newFileIssueRequestLedger(*rootDir, repository, requestID)
+			if err != nil {
+				return err
+			}
+			lockName := issueRequestFileName(repository, requestID) + ".lock"
+			unlock, err := plan.LockOfflineCache(*rootDir, filepath.Join(".cache", "robotelos-arc", "plans", "issue-requests", lockName))
+			if err != nil {
+				return fmt.Errorf("lock issue request locally: %w", err)
+			}
+			defer unlock()
+			receipt, exists, err := ledger.Load()
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return fmt.Errorf("no local receipt exists for request %q", requestID)
+			}
+			if receipt.State != issueRequestPending {
+				return fmt.Errorf("request receipt is %q; only unresolved pending receipts can be reset", receipt.State)
+			}
+			issues, err := newStore().FindByRequestID(cmd.Context(), repository, requestID)
+			if err != nil {
+				return fmt.Errorf("remote lookup before receipt reset: %w", err)
+			}
+			if len(issues) != 0 {
+				return fmt.Errorf("remote issue exists for request %q; reconcile it instead of resetting", requestID)
+			}
+			if !confirmNoIssue {
+				return errors.New("remote issue was not found; rerun with --confirm-no-issue after reviewing the remote lookup")
+			}
+			if err := ledger.Delete(); err != nil {
+				return err
+			}
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(struct {
+				RequestID string `json:"requestId"`
+				Reset     bool   `json:"reset"`
+			}{RequestID: requestID, Reset: true})
+		},
+	}
+	command.Flags().StringVar(&repository, "repo", "", "target GitHub repository in owner/name form")
+	command.Flags().StringVar(&requestID, "request-id", "", "stable lowercase request ID used by issue create")
+	command.Flags().BoolVar(&confirmNoIssue, "confirm-no-issue", false, "confirm the reviewed remote lookup found no issue")
 	return command
 }
 

@@ -19,14 +19,43 @@ import (
 )
 
 type fakeIssueStore struct {
-	mu          sync.Mutex
-	issues      []backlogIssue
-	creates     int
-	links       int
-	createErr   error
-	linkErr     error
-	lookupErr   error
-	parentLinks map[string]bool
+	mu           sync.Mutex
+	issues       []backlogIssue
+	creates      int
+	links        int
+	createErr    error
+	linkErr      error
+	lookupErr    error
+	parentErr    error
+	parentChecks int
+	parentLinks  map[string]bool
+}
+
+type memoryIssueRequestLedger struct {
+	mu      sync.Mutex
+	receipt issueRequestReceipt
+	exists  bool
+}
+
+func (ledger *memoryIssueRequestLedger) Load() (issueRequestReceipt, bool, error) {
+	ledger.mu.Lock()
+	defer ledger.mu.Unlock()
+	return ledger.receipt, ledger.exists, nil
+}
+
+func (ledger *memoryIssueRequestLedger) Save(receipt issueRequestReceipt) error {
+	ledger.mu.Lock()
+	defer ledger.mu.Unlock()
+	ledger.receipt = receipt
+	ledger.exists = true
+	return nil
+}
+
+func (ledger *memoryIssueRequestLedger) Delete() error {
+	ledger.mu.Lock()
+	defer ledger.mu.Unlock()
+	ledger.exists = false
+	return nil
 }
 
 type scriptedGHRunner struct {
@@ -81,15 +110,92 @@ func TestIssueCreateCommandRequiresExplicitWriteAndReturnsJSON(t *testing.T) {
 	if result.Number != 101 || !result.Created || result.URL == "" || store.creates != 1 {
 		t.Fatalf("issue create result = %+v; creates=%d", result, store.creates)
 	}
-	lockPath := filepath.Join(root, ".cache", "robotelos-arc", "plans", "issue-requests", "acme--repo--epic-17.json.lock")
+	lockPath := filepath.Join(root, ".cache", "robotelos-arc", "plans", "issue-requests", issueRequestFileName("acme/repo", "epic-17")+".lock")
 	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
 		t.Fatalf("issue request lock was not released: %v", err)
 	}
 }
 
+func TestIssueCreateDryRunShowsExactBodyAndParentWithoutWrites(t *testing.T) {
+	root := writeSpecCommandFixture(t)
+	catalog, err := os.ReadFile(filepath.Join("..", "..", "architecture", "backlog", "v1", "template-catalog.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := os.ReadFile(filepath.Join("..", "..", "architecture", "backlog", "v1", "trace-payload.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCommandFixture(t, root, "architecture/backlog/v1/template-catalog.yaml", catalog)
+	writeCommandFixture(t, root, "architecture/backlog/v1/trace-payload.schema.json", schema)
+	store := &fakeIssueStore{}
+	command := newIssueCreateCommandWithStore(&root, func() backlogIssueStore { return store })
+	var output bytes.Buffer
+	command.SetOut(&output)
+	command.SetArgs([]string{
+		"--repo", "ACME/Repo", "--request-id", "epic-preview-1", "--type", "epic", "--title", "Consolidate architecture", "--dry-run",
+		"--section", "outcome=One source of truth.", "--section", "scope=In: tooling. Out: runtime.",
+		"--section", "acceptanceCriteria=AC-01: no hidden side effects",
+		"--trace", `{"schemaVersion":1,"kind":"epic","trace":{"goals":["GOAL-001"],"parentIssue":9}}`,
+	})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var preview struct {
+		DryRun      bool   `json:"dryRun"`
+		Repository  string `json:"repository"`
+		RequestID   string `json:"requestId"`
+		Title       string `json:"title"`
+		ParentIssue int    `json:"parentIssue"`
+		Body        string `json:"body"`
+	}
+	if err := json.Unmarshal(output.Bytes(), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if !preview.DryRun || preview.Repository != "acme/repo" || preview.RequestID != "epic-preview-1" || preview.ParentIssue != 9 || !strings.Contains(preview.Body, issueRequestMarkerPrefix+"epic-preview-1 sha256=") {
+		t.Fatalf("create preview = %+v", preview)
+	}
+	if strings.Contains(preview.Body, `"parentIssue"`) || store.creates != 0 || store.parentChecks != 0 {
+		t.Fatalf("preview had duplicate parent metadata or GitHub calls: body=%s creates=%d parentChecks=%d", preview.Body, store.creates, store.parentChecks)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".cache")); !os.IsNotExist(err) {
+		t.Fatalf("dry run created local state: %v", err)
+	}
+}
+
+func TestIssueCreateValidatesOriginalTraceBeforeParentNormalization(t *testing.T) {
+	root := writeSpecCommandFixture(t)
+	catalog, err := os.ReadFile(filepath.Join("..", "..", "architecture", "backlog", "v1", "template-catalog.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := os.ReadFile(filepath.Join("..", "..", "architecture", "backlog", "v1", "trace-payload.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCommandFixture(t, root, "architecture/backlog/v1/template-catalog.yaml", catalog)
+	writeCommandFixture(t, root, "architecture/backlog/v1/trace-payload.schema.json", schema)
+	for _, trace := range []string{
+		`{"schemaVersion":1,"kind":"epic","trace":{"goals":["GOAL-001"],"parentIssue":9,"typo":true}}`,
+		`{"schemaVersion":1,"kind":"epic","trace":{"goals":["GOAL-001"],"parentIssue":9,"parentIssue":10}}`,
+		`{"schemaVersion":1,"kind":"epic","trace":{"goals":["GOAL-001"],"parentIssue":"9"}}`,
+	} {
+		command := newIssueCreateCommandWithStore(&root, func() backlogIssueStore { return &fakeIssueStore{} })
+		command.SetArgs([]string{
+			"--repo", "acme/repo", "--request-id", "trace-validation", "--type", "epic", "--title", "Validate original trace", "--dry-run",
+			"--section", "outcome=One source of truth.", "--section", "scope=In: tooling. Out: runtime.",
+			"--section", "acceptanceCriteria=AC-01: no hidden side effects", "--trace", trace,
+		})
+		if err := command.Execute(); err == nil {
+			t.Errorf("invalid original trace accepted after parent normalization: %s", trace)
+		}
+	}
+}
+
 func TestIssueReconcileCommandIsReadOnlyAndReturnsJSON(t *testing.T) {
-	store := &fakeIssueStore{issues: []backlogIssue{{ID: 55, Number: 17, Title: "Known", URL: "https://github.com/acme/repo/issues/17", Body: issueRequestMarkerPrefix + "epic-17 sha256=abcd -->"}}}
-	command := newIssueReconcileCommandWithStore(func() backlogIssueStore { return store })
+	root := t.TempDir()
+	store := &fakeIssueStore{issues: []backlogIssue{{ID: 55, Number: 17, Title: "Known", URL: "https://github.com/acme/repo/issues/17", Body: issueRequestMarkerPrefix + "epic-17 sha256=" + strings.Repeat("a", 64) + " -->"}}}
+	command := newIssueReconcileCommandWithStore(&root, func() backlogIssueStore { return store })
 	var output bytes.Buffer
 	command.SetOut(&output)
 	command.SetArgs([]string{"--repo", "acme/repo", "--request-id", "epic-17"})
@@ -97,14 +203,46 @@ func TestIssueReconcileCommandIsReadOnlyAndReturnsJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	var response struct {
-		Found bool         `json:"found"`
-		Issue backlogIssue `json:"issue"`
+		Found        bool         `json:"found"`
+		ReceiptState string       `json:"receiptState"`
+		Issue        backlogIssue `json:"issue"`
 	}
 	if err := json.Unmarshal(output.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if !response.Found || response.Issue.Number != 17 || store.creates != 0 || store.links != 0 {
+	if !response.Found || response.ReceiptState != "unrecorded" || response.Issue.Number != 17 || store.creates != 0 || store.links != 0 {
 		t.Fatalf("reconcile response = %+v; creates=%d links=%d", response, store.creates, store.links)
+	}
+}
+
+func TestIssueResetRequestRequiresReviewedRemoteAbsenceAndPendingReceipt(t *testing.T) {
+	root := t.TempDir()
+	ledger, err := newFileIssueRequestLedger(root, "acme/repo", "story-reset")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ledger.Save(issueRequestReceipt{SchemaVersion: 1, Repository: "acme/repo", RequestID: "story-reset", RequestDigest: strings.Repeat("a", 64), State: issueRequestPending}); err != nil {
+		t.Fatal(err)
+	}
+	store := &fakeIssueStore{}
+	command := newIssueResetRequestCommandWithStore(&root, func() backlogIssueStore { return store })
+	var output bytes.Buffer
+	command.SetOut(&output)
+	command.SetArgs([]string{"--repo", "ACME/Repo", "--request-id", "story-reset"})
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "rerun with --confirm-no-issue") {
+		t.Fatalf("unconfirmed reset = %v", err)
+	}
+	if _, exists, err := ledger.Load(); err != nil || !exists {
+		t.Fatalf("receipt removed before confirmation: exists=%v err=%v", exists, err)
+	}
+
+	command = newIssueResetRequestCommandWithStore(&root, func() backlogIssueStore { return store })
+	command.SetArgs([]string{"--repo", "acme/repo", "--request-id", "story-reset", "--confirm-no-issue"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists, err := ledger.Load(); err != nil || exists {
+		t.Fatalf("confirmed pending receipt remains: exists=%v err=%v", exists, err)
 	}
 }
 
@@ -157,10 +295,16 @@ func (store *fakeIssueStore) FindByRequestID(_ context.Context, _, requestID str
 	if store.lookupErr != nil {
 		return nil, store.lookupErr
 	}
-	marker := issueRequestMarkerPrefix + requestID + " "
 	var found []backlogIssue
 	for _, issue := range store.issues {
-		if strings.Contains(issue.Body, marker) {
+		if issue.PullRequest != nil {
+			continue
+		}
+		_, matches, err := findIssueRequestMarker(issue.Body, requestID)
+		if err != nil {
+			return nil, err
+		}
+		if matches {
 			found = append(found, issue)
 		}
 	}
@@ -189,15 +333,26 @@ func (store *fakeIssueStore) EnsureParentLink(_ context.Context, _ string, _ int
 	return store.linkErr
 }
 
+func (store *fakeIssueStore) ValidateParentIssue(_ context.Context, _ string, parentNumber int) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.parentChecks++
+	if parentNumber < 1 {
+		return errors.New("invalid parent")
+	}
+	return store.parentErr
+}
+
 var errCreateCommitted = errors.New("response lost after server committed create")
 
 func TestCreateBacklogIssuePersistsMarkerAndRecoversByRequestID(t *testing.T) {
 	store := &fakeIssueStore{}
+	ledger := &memoryIssueRequestLedger{}
 	input := issueCreateInput{
 		Repository: "acme/repo", RequestID: "story-42", ParentIssue: 10,
 		Draft: arcspec.IssueDraft{Kind: "story", Title: "Add safe retries", Body: "# Add safe retries\n"},
 	}
-	first, err := createBacklogIssue(context.Background(), store, input)
+	first, err := createBacklogIssue(context.Background(), store, input, ledger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +362,7 @@ func TestCreateBacklogIssuePersistsMarkerAndRecoversByRequestID(t *testing.T) {
 	if !strings.Contains(store.issues[0].Body, "<!-- robotelos-arc:create:v1:story-42 ") {
 		t.Fatalf("create request marker missing from body: %q", store.issues[0].Body)
 	}
-	second, err := createBacklogIssue(context.Background(), store, input)
+	second, err := createBacklogIssue(context.Background(), store, input, ledger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,12 +373,13 @@ func TestCreateBacklogIssuePersistsMarkerAndRecoversByRequestID(t *testing.T) {
 
 func TestCreateBacklogIssueRefusesChangedContentForSameRequestID(t *testing.T) {
 	store := &fakeIssueStore{}
+	ledger := &memoryIssueRequestLedger{}
 	input := issueCreateInput{Repository: "acme/repo", RequestID: "feature-1", Draft: arcspec.IssueDraft{Kind: "feature", Title: "Original", Body: "# Original\n"}}
-	if _, err := createBacklogIssue(context.Background(), store, input); err != nil {
+	if _, err := createBacklogIssue(context.Background(), store, input, ledger); err != nil {
 		t.Fatal(err)
 	}
 	input.Draft.Title = "Changed"
-	if _, err := createBacklogIssue(context.Background(), store, input); err == nil || !strings.Contains(err.Error(), "different content") {
+	if _, err := createBacklogIssue(context.Background(), store, input, ledger); err == nil || !strings.Contains(err.Error(), "different content") {
 		t.Fatalf("changed request error = %v", err)
 	}
 	if store.creates != 1 {
@@ -234,15 +390,16 @@ func TestCreateBacklogIssueRefusesChangedContentForSameRequestID(t *testing.T) {
 func TestCreateBacklogIssueRefusesDuplicateMarkersAndInvalidRepositories(t *testing.T) {
 	input := issueCreateInput{Repository: "acme/repo", RequestID: "story-9", Draft: arcspec.IssueDraft{Kind: "story", Title: "One story", Body: "# One story\n"}}
 	store := &fakeIssueStore{}
-	if _, err := createBacklogIssue(context.Background(), store, input); err != nil {
+	ledger := &memoryIssueRequestLedger{}
+	if _, err := createBacklogIssue(context.Background(), store, input, ledger); err != nil {
 		t.Fatal(err)
 	}
 	store.issues = append(store.issues, store.issues[0])
-	if _, err := createBacklogIssue(context.Background(), store, input); err == nil || !strings.Contains(err.Error(), "matches 2 issues") {
+	if _, err := createBacklogIssue(context.Background(), store, input, ledger); err == nil || !strings.Contains(err.Error(), "matches 2 issues") {
 		t.Fatalf("duplicate marker error = %v", err)
 	}
 	input.Repository = "../acme/repo"
-	if _, err := createBacklogIssue(context.Background(), store, input); err == nil || !strings.Contains(err.Error(), "repository") {
+	if _, err := createBacklogIssue(context.Background(), store, input, ledger); err == nil || !strings.Contains(err.Error(), "repository") {
 		t.Fatalf("unsafe repository accepted: %v", err)
 	}
 	if store.creates != 1 {
@@ -250,53 +407,115 @@ func TestCreateBacklogIssueRefusesDuplicateMarkersAndInvalidRepositories(t *test
 	}
 }
 
-func TestParentIssueSelectionRejectsDuplicateRepresentations(t *testing.T) {
-	for _, value := range []int{17, 18} {
-		if err := validateParentIssueSelection(17, &value); err == nil || !strings.Contains(err.Error(), "select one parent representation") {
-			t.Errorf("native parent plus trace parent %d error = %v", value, err)
-		}
+func TestParentIssueTraceNormalizesToNativeRelation(t *testing.T) {
+	parent := 17
+	payload := arcspec.IssueTracePayload{SchemaVersion: 1, Kind: "epic", Trace: arcspec.IssueTraceFields{ParentIssue: &parent}}
+	normalized, number, err := normalizeCreateTraceParent(0, payload)
+	if err != nil || number != parent || normalized.Trace.ParentIssue != nil {
+		t.Fatalf("normalized trace parent = %+v, number=%d, error=%v", normalized, number, err)
 	}
-	traceParent := 17
-	if err := validateParentIssueSelection(0, &traceParent); err != nil {
-		t.Fatalf("trace fallback rejected: %v", err)
-	}
-	if err := validateParentIssueSelection(17, nil); err != nil {
-		t.Fatalf("native parent link rejected: %v", err)
+	if _, _, err := normalizeCreateTraceParent(17, payload); err == nil || !strings.Contains(err.Error(), "select one parent") {
+		t.Fatalf("duplicate parent representations error = %v", err)
 	}
 }
 
 func TestCreateBacklogIssueRecoversAmbiguousCreateAndFailsClosedWhenNotVisible(t *testing.T) {
 	input := issueCreateInput{Repository: "acme/repo", RequestID: "epic-17", Draft: arcspec.IssueDraft{Kind: "epic", Title: "Consolidate tooling", Body: "# Consolidate tooling\n"}}
 	store := &fakeIssueStore{createErr: errCreateCommitted}
-	result, err := createBacklogIssue(context.Background(), store, input)
+	ledger := &memoryIssueRequestLedger{}
+	result, err := createBacklogIssue(context.Background(), store, input, ledger)
 	if err != nil || !result.Recovered || result.Number != 101 || store.creates != 1 {
 		t.Fatalf("ambiguous create recovery = %+v, %v; creates=%d", result, err, store.creates)
 	}
-	store = &fakeIssueStore{createErr: errors.New("network timeout")}
-	if _, err := createBacklogIssue(context.Background(), store, input); err == nil || !strings.Contains(err.Error(), "outcome is unknown") {
-		t.Fatalf("unresolved create error = %v", err)
+}
+
+func TestCreateBacklogIssueDoesNotRepeatPostAfterPendingReceiptAcrossInvocations(t *testing.T) {
+	input := issueCreateInput{Repository: "ACME/Repo", RequestID: "story-88", Draft: arcspec.IssueDraft{Kind: "story", Title: "Persist request intent", Body: "# Persist request intent\n"}}
+	store := &fakeIssueStore{createErr: errors.New("connection dropped")}
+	ledger := &memoryIssueRequestLedger{}
+	if _, err := createBacklogIssue(context.Background(), store, input, ledger); err == nil || !strings.Contains(err.Error(), "outcome is unknown") {
+		t.Fatalf("first uncertain create error = %v", err)
+	}
+	if store.creates != 1 || !ledger.exists || ledger.receipt.State != issueRequestPending {
+		t.Fatalf("pending receipt = %+v, exists=%v, creates=%d", ledger.receipt, ledger.exists, store.creates)
+	}
+	store.createErr = nil
+	if _, err := createBacklogIssue(context.Background(), store, input, ledger); err == nil || !strings.Contains(err.Error(), "pending request receipt") {
+		t.Fatalf("retry without visible issue = %v", err)
 	}
 	if store.creates != 1 {
-		t.Fatalf("ambiguous create retried %d times", store.creates)
+		t.Fatalf("pending retry posted again; creates=%d", store.creates)
+	}
+
+	body := strings.TrimRight(input.Draft.Body, "\n") + "\n\n" + issueRequestMarker(input)
+	store.mu.Lock()
+	store.issues = append(store.issues, backlogIssue{ID: 901, Number: 88, Title: input.Draft.Title, Body: body, URL: "https://github.com/acme/repo/issues/88"})
+	store.mu.Unlock()
+	result, err := createBacklogIssue(context.Background(), store, input, ledger)
+	if err != nil || !result.Recovered || result.Number != 88 || store.creates != 1 {
+		t.Fatalf("visible pending issue recovery = %+v, %v; creates=%d", result, err, store.creates)
+	}
+	if ledger.receipt.Repository != "acme/repo" {
+		t.Fatalf("repository identity was not normalized in receipt: %+v", ledger.receipt)
+	}
+}
+
+func TestCreateBacklogIssuePendingIntentSurvivesProcessStyleLedgerReopen(t *testing.T) {
+	root := t.TempDir()
+	input := issueCreateInput{Repository: "acme/repo", RequestID: "story-durable", Draft: arcspec.IssueDraft{Kind: "story", Title: "Persist across restarts", Body: "# Persist across restarts\n"}}
+	firstLedger, err := newFileIssueRequestLedger(root, input.Repository, input.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &fakeIssueStore{createErr: errors.New("connection interrupted")}
+	if _, err := createBacklogIssue(context.Background(), store, input, firstLedger); err == nil {
+		t.Fatal("interrupted create did not report unknown outcome")
+	}
+	secondLedger, err := newFileIssueRequestLedger(root, input.Repository, input.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.createErr = nil
+	if _, err := createBacklogIssue(context.Background(), store, input, secondLedger); err == nil || !strings.Contains(err.Error(), "pending request receipt") {
+		t.Fatalf("reopened receipt allowed another create: %v", err)
+	}
+	if store.creates != 1 {
+		t.Fatalf("reopened receipt allowed %d create calls", store.creates)
+	}
+}
+
+func TestCreateBacklogIssueValidatesParentBeforeCreate(t *testing.T) {
+	store := &fakeIssueStore{parentErr: errors.New("parent unavailable")}
+	input := issueCreateInput{Repository: "acme/repo", RequestID: "task-1", ParentIssue: 18, Draft: arcspec.IssueDraft{Kind: "task", Title: "Child", Body: "# Child\n"}}
+	ledger := &memoryIssueRequestLedger{}
+	if _, err := createBacklogIssue(context.Background(), store, input, ledger); err == nil || !strings.Contains(err.Error(), "parent unavailable") {
+		t.Fatalf("invalid parent error = %v", err)
+	}
+	if store.creates != 0 || ledger.exists {
+		t.Fatalf("invalid parent caused side effects: creates=%d receipt=%v", store.creates, ledger.exists)
 	}
 }
 
 func TestCreateBacklogIssueReturnsCreatedIssueWhenParentLinkFails(t *testing.T) {
 	store := &fakeIssueStore{linkErr: errors.New("link endpoint unavailable")}
+	ledger := &memoryIssueRequestLedger{}
 	input := issueCreateInput{Repository: "acme/repo", RequestID: "task-5", ParentIssue: 4, Draft: arcspec.IssueDraft{Kind: "task", Title: "Verify output", Body: "# Verify output\n"}}
-	first, err := createBacklogIssue(context.Background(), store, input)
+	first, err := createBacklogIssue(context.Background(), store, input, ledger)
 	if err != nil || !first.Created || first.ParentLinked || !strings.Contains(first.LinkError, "link endpoint unavailable") || first.Number == 0 || first.URL == "" {
 		t.Fatalf("link failure result = %+v, %v", first, err)
 	}
+	if ledger.receipt.State != issueRequestCreated || ledger.receipt.IssueID < 1 || ledger.receipt.IssueNumber != first.Number {
+		t.Fatalf("known issue identity was not persisted before parent linking: %+v", ledger.receipt)
+	}
 	store.linkErr = nil
-	second, err := createBacklogIssue(context.Background(), store, input)
+	second, err := createBacklogIssue(context.Background(), store, input, ledger)
 	if err != nil || !second.Recovered || !second.ParentLinked || store.creates != 1 || store.links != 2 {
 		t.Fatalf("link retry = %+v, %v; creates=%d links=%d", second, err, store.creates, store.links)
 	}
 }
 
 func TestGHBacklogIssueStorePaginatesAndFiltersExactRequestMarker(t *testing.T) {
-	marker := issueRequestMarkerPrefix + "epic-17 sha256=abcd -->"
+	marker := issueRequestMarkerPrefix + "epic-17 sha256=" + strings.Repeat("a", 64) + " -->"
 	firstPage := make([]backlogIssue, issueSearchPageSize)
 	for i := range firstPage {
 		firstPage[i] = backlogIssue{ID: int64(i + 1), Number: i + 1, Body: "unrelated"}
@@ -335,6 +554,52 @@ func TestGHBacklogIssueStoreFailsClosedAtBoundedScanLimit(t *testing.T) {
 	}
 	if len(runner.args) != issueSearchMaxPages+1 {
 		t.Fatalf("bounded scan made %d calls, want %d", len(runner.args), issueSearchMaxPages+1)
+	}
+}
+
+func TestGHBacklogIssueStoreRequiresExactReservedMarkerAndIgnoresPullRequests(t *testing.T) {
+	input := issueCreateInput{Repository: "acme/repo", RequestID: "story-88", Draft: arcspec.IssueDraft{Kind: "story", Title: "Persist request intent", Body: "# Persist request intent\n"}}
+	marker := issueRequestMarker(input)
+	issueJSON, err := json.Marshal([]backlogIssue{{ID: 1, Number: 1, Title: "Quoted", Body: "Example marker: " + marker}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := ghBacklogIssueStore{runner: &scriptedGHRunner{outputs: [][]byte{issueJSON}}}
+	if _, err := store.FindByRequestID(context.Background(), "acme/repo", input.RequestID); err == nil || !strings.Contains(err.Error(), "malformed") {
+		t.Fatalf("quoted marker error = %v", err)
+	}
+
+	pullRequestJSON, err := json.Marshal([]backlogIssue{{ID: 2, Number: 2, Title: "PR", Body: marker, PullRequest: &struct {
+		URL string `json:"url"`
+	}{URL: "https://github.com/acme/repo/pull/2"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store = ghBacklogIssueStore{runner: &scriptedGHRunner{outputs: [][]byte{pullRequestJSON}}}
+	matches, err := store.FindByRequestID(context.Background(), "acme/repo", input.RequestID)
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("pull request marker matches = %+v, error=%v", matches, err)
+	}
+}
+
+func TestIssueRequestMarkerIDsUseExactTokenBoundaries(t *testing.T) {
+	validLongID := issueRequestMarkerPrefix + "story-12 sha256=" + strings.Repeat("a", 64) + " -->"
+	if _, found, err := findIssueRequestMarker(validLongID, "story-1"); err != nil || found {
+		t.Fatalf("prefix request ID matched longer ID: found=%v err=%v", found, err)
+	}
+	if _, found, err := findIssueRequestMarker(validLongID, "story-12"); err != nil || !found {
+		t.Fatalf("exact request ID did not match: found=%v err=%v", found, err)
+	}
+	malformedExactID := issueRequestMarkerPrefix + "story-1 sha256=abcd -->"
+	if _, _, err := findIssueRequestMarker(malformedExactID, "story-1"); err == nil {
+		t.Fatal("malformed exact request marker was ignored")
+	}
+}
+
+func TestGHBacklogIssueStoreRejectsNullPageResponse(t *testing.T) {
+	store := ghBacklogIssueStore{runner: &scriptedGHRunner{outputs: [][]byte{[]byte("null")}}}
+	if _, err := store.FindByRequestID(context.Background(), "acme/repo", "epic-17"); err == nil || !strings.Contains(err.Error(), "must be a JSON array") {
+		t.Fatalf("null page error = %v", err)
 	}
 }
 
