@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,6 +34,40 @@ func TestVerifyHistoricalIDsProtectsActiveAndRetiredIDs(t *testing.T) {
 	err := VerifyHistoricalIDs(root, index)
 	if err == nil || !strings.Contains(err.Error(), "retired ID GOAL-1 was reused") {
 		t.Fatalf("reused retired ID error = %v", err)
+	}
+}
+
+func TestVerifyHistoricalIDsIncludesRawSourceIDsAndRejectsCrossTreeDuplicates(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purpose\n---\n")
+	writeFixture(t, filepath.Join(root, "raw", "sources", "SRC-001-record.md"), []byte("---\nid: SRC-001\ntype: source\ntitle: Source\n---\n"))
+	index := filepath.Join(t.TempDir(), "history.tsv")
+	contents := historyHeader +
+		"GOAL-1\tactive\twiki/goals/GOAL-1-purpose.md\t0123456789012345678901234567890123456789\twiki/goals/GOAL-1-purpose.md\t<none>\n" +
+		"SRC-001\tactive\traw/sources/SRC-001-record.md\t0123456789012345678901234567890123456789\traw/sources/SRC-001-record.md\t<none>\n"
+	if err := os.WriteFile(index, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyHistoricalIDs(root, index); err != nil {
+		t.Fatalf("valid wiki and raw source IDs rejected: %v", err)
+	}
+	writeFixture(t, filepath.Join(root, "raw", "sources", "SRC-002-duplicate.md"), []byte("---\nid: GOAL-1\ntype: source\ntitle: Duplicate\n---\n"))
+	if err := VerifyHistoricalIDs(root, index); err == nil || !strings.Contains(err.Error(), "duplicate current ID GOAL-1") {
+		t.Fatalf("cross-tree duplicate error = %v", err)
+	}
+}
+
+func TestVerifyHistoricalIDsRequiresEveryCurrentIDToBeRegistered(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purpose\n---\n")
+	writeFixture(t, filepath.Join(root, "raw", "sources", "SRC-001-record.md"), []byte("---\nid: SRC-001\ntype: source\ntitle: Source\n---\n"))
+	index := filepath.Join(t.TempDir(), "history.tsv")
+	active := historyHeader + "GOAL-1\tactive\twiki/goals/GOAL-1-purpose.md\t0123456789012345678901234567890123456789\twiki/goals/GOAL-1-purpose.md\t<none>\n"
+	if err := os.WriteFile(index, []byte(active), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyHistoricalIDs(root, index); err == nil || !strings.Contains(err.Error(), "current ID SRC-001 has no historical record") {
+		t.Fatalf("unregistered current source ID error = %v", err)
 	}
 }
 
@@ -73,6 +108,43 @@ func TestVerifyHistoricalIDsRejectsSymlinkedAncestors(t *testing.T) {
 	err := VerifyHistoricalIDs(filepath.Join(repository, "architecture", "arc"), index)
 	if err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("symlinked ancestor error = %v", err)
+	}
+}
+
+func TestVerifyHistoricalIDsRejectsSymlinkedRawSourceAncestor(t *testing.T) {
+	repository := t.TempDir()
+	outside := t.TempDir()
+	writeFixture(t, filepath.Join(outside, "sources", "SRC-001-record.md"), []byte("---\nid: SRC-001\ntype: source\ntitle: Source\n---\n"))
+	writeModelFixture(t, repository, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purpose\n---\n")
+	if err := os.Symlink(outside, filepath.Join(repository, "raw")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	index := filepath.Join(t.TempDir(), "history.tsv")
+	contents := historyHeader +
+		"GOAL-1\tactive\twiki/goals/GOAL-1-purpose.md\t0123456789012345678901234567890123456789\twiki/goals/GOAL-1-purpose.md\t<none>\n" +
+		"SRC-001\tactive\traw/sources/SRC-001-record.md\t0123456789012345678901234567890123456789\traw/sources/SRC-001-record.md\t<none>\n"
+	if err := os.WriteFile(index, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyHistoricalIDs(repository, index); err == nil || !strings.Contains(err.Error(), "symlink path") {
+		t.Fatalf("symlinked raw source ancestor error = %v", err)
+	}
+}
+
+func TestVerifyHistoricalIDsRejectsRawSymlinkWhenSourceChildIsMissing(t *testing.T) {
+	repository := t.TempDir()
+	outside := t.TempDir()
+	writeModelFixture(t, repository, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purpose\n---\n")
+	if err := os.Symlink(outside, filepath.Join(repository, "raw")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	index := filepath.Join(t.TempDir(), "history.tsv")
+	active := historyHeader + "GOAL-1\tactive\twiki/goals/GOAL-1-purpose.md\t0123456789012345678901234567890123456789\twiki/goals/GOAL-1-purpose.md\t<none>\n"
+	if err := os.WriteFile(index, []byte(active), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyHistoricalIDs(repository, index); err == nil || !strings.Contains(err.Error(), "symlink path") {
+		t.Fatalf("empty-target raw symlink error = %v", err)
 	}
 }
 
@@ -126,6 +198,39 @@ func TestGenerateHistoricalIDIndexTracksCreationAndRename(t *testing.T) {
 	parsed, err := ReadHistoricalIDIndex(&output)
 	if err != nil || len(parsed) != len(records) {
 		t.Fatalf("serialized index failed round-trip: count=%d, error=%v", len(parsed), err)
+	}
+}
+
+func TestGenerateHistoricalIDIndexIncludesRawSourceRecords(t *testing.T) {
+	root := gitFixture(t, map[string][]byte{
+		"wiki/goals/GOAL-1-purpose.md":  []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n"),
+		"raw/sources/SRC-001-record.md": []byte("---\nid: SRC-001\ntype: source\ntitle: Captured source\n---\n"),
+	})
+	records, err := GenerateHistoricalIDIndex(context.Background(), root, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[0].ID != "GOAL-1" || records[1].ID != "SRC-001" || records[1].CurrentPath != "raw/sources/SRC-001-record.md" {
+		t.Fatalf("history index did not include both wiki and raw source IDs: %+v", records)
+	}
+}
+
+func TestGenerateHistoricalIDIndexRejectsRawSourceSymlinks(t *testing.T) {
+	root := gitFixture(t, map[string][]byte{
+		"wiki/goals/GOAL-1-purpose.md": []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n"),
+	})
+	if err := os.MkdirAll(filepath.Join(root, "raw"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../wiki", filepath.Join(root, "raw", "sources")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := exec.Command("git", "-C", root, "add", "-A").Run(); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAll(t, root)
+	if _, err := GenerateHistoricalIDIndex(context.Background(), root, "HEAD"); err == nil || !strings.Contains(err.Error(), "not a Git tree") {
+		t.Fatalf("symlinked raw source history error = %v", err)
 	}
 }
 

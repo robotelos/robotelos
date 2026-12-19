@@ -119,9 +119,9 @@ func GenerateHistoricalIDIndex(ctx context.Context, sourceRepo, ref string) ([]H
 	trees := make([]historicalTree, 0, len(commits))
 	blobSet := make(map[string]struct{})
 	for _, commit := range commits {
-		listing, err := runGit(ctx, sourceRepo, "ls-tree", "-r", "-z", commit, "--", "wiki")
+		listing, err := runGit(ctx, sourceRepo, "ls-tree", "-r", "-z", commit, "--", "wiki", "raw")
 		if err != nil {
-			return nil, fmt.Errorf("list wiki at %s: %w", commit, err)
+			return nil, fmt.Errorf("list architecture ID sources at %s: %w", commit, err)
 		}
 		tree := make(map[string]string)
 		for _, entry := range bytesSplitNUL(listing) {
@@ -130,22 +130,31 @@ func GenerateHistoricalIDIndex(ctx context.Context, sourceRepo, ref string) ([]H
 			}
 			metadata, pathBytes, found := bytes.Cut(entry, []byte{'\t'})
 			if !found {
-				return nil, fmt.Errorf("parse wiki tree at %s: entry has no path separator", commit)
+				return nil, fmt.Errorf("parse architecture ID tree at %s: entry has no path separator", commit)
 			}
 			parts := strings.Fields(string(metadata))
 			if len(parts) != 3 {
-				return nil, fmt.Errorf("parse wiki tree at %s: malformed entry %q", commit, entry)
+				return nil, fmt.Errorf("parse architecture ID tree at %s: malformed entry %q", commit, entry)
 			}
 			mode, objectType, oid := parts[0], parts[1], parts[2]
 			path := string(pathBytes)
+			if path == "wiki" || path == "raw" || path == "raw/sources" {
+				if objectType != "tree" {
+					return nil, fmt.Errorf("architecture ID source root %s at %s is not a Git tree", path, commit)
+				}
+				continue
+			}
+			if path != "wiki" && !strings.HasPrefix(path, "wiki/") && !strings.HasPrefix(path, "raw/sources/") {
+				continue
+			}
 			if !strings.HasSuffix(strings.ToLower(path), ".md") || strings.EqualFold(filepath.Base(path), "README.md") {
 				continue
 			}
 			if !isLocalSlashPath(path) {
-				return nil, fmt.Errorf("unsafe source wiki path %q", path)
+				return nil, fmt.Errorf("unsafe architecture ID source path %q", path)
 			}
 			if objectType != "blob" || mode == "120000" {
-				return nil, fmt.Errorf("wiki page %s at %s is not a regular Git blob", path, commit)
+				return nil, fmt.Errorf("ID source %s at %s is not a regular Git blob", path, commit)
 			}
 			tree[path] = oid
 			blobSet[oid] = struct{}{}
@@ -221,9 +230,9 @@ func readHistoricalBlobs(ctx context.Context, sourceRepo string, objectIDs []str
 	output, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
-			return nil, fmt.Errorf("read source wiki blobs: %w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+			return nil, fmt.Errorf("read source ID blobs: %w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
 		}
-		return nil, fmt.Errorf("read source wiki blobs: %w", err)
+		return nil, fmt.Errorf("read source ID blobs: %w", err)
 	}
 	ids := make(map[string]string, len(objectIDs))
 	position := 0
@@ -307,7 +316,7 @@ func WriteHistoricalIDIndex(writer io.Writer, records []HistoricalID) error {
 }
 
 // VerifyHistoricalIDs checks that origin-active records remain in their reviewed paths,
-// retired IDs have not been reused, and all current wiki IDs are unique.
+// retired IDs have not been reused, and all current wiki/raw source IDs are unique.
 func VerifyHistoricalIDs(root, indexPath string) error {
 	indexFile, err := os.Open(indexPath)
 	if err != nil {
@@ -322,7 +331,9 @@ func VerifyHistoricalIDs(root, indexPath string) error {
 	if err != nil {
 		return err
 	}
+	registered := make(map[string]bool, len(records))
 	for _, record := range records {
+		registered[record.ID] = true
 		path, exists := current[record.ID]
 		if record.State == "retired" {
 			if exists {
@@ -331,10 +342,20 @@ func VerifyHistoricalIDs(root, indexPath string) error {
 			continue
 		}
 		if !exists {
-			return fmt.Errorf("historical active ID %s is missing from the current wiki", record.ID)
+			return fmt.Errorf("historical active ID %s is missing from the current architecture source tree", record.ID)
 		}
 		if path != record.CurrentPath {
 			return fmt.Errorf("historical ID %s current path changed from %s to %s; update the reviewed history index", record.ID, record.CurrentPath, path)
+		}
+	}
+	currentIDs := make([]string, 0, len(current))
+	for id := range current {
+		currentIDs = append(currentIDs, id)
+	}
+	sort.Strings(currentIDs)
+	for _, id := range currentIDs {
+		if !registered[id] {
+			return fmt.Errorf("current ID %s has no historical record; regenerate the reviewed history index", id)
 		}
 	}
 	return nil
@@ -351,41 +372,78 @@ func scanCurrentIDs(root string) (map[string]string, error) {
 	if err := requireRealDirectory(absoluteRoot); err != nil {
 		return nil, fmt.Errorf("architecture root: %w", err)
 	}
-	wikiRoot := filepath.Join(absoluteRoot, "wiki")
-	if err := requireRealDirectory(wikiRoot); err != nil {
-		return nil, fmt.Errorf("architecture wiki root: %w", err)
-	}
 	current := make(map[string]string)
-	err = filepath.WalkDir(wikiRoot, func(filePath string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+	for _, source := range []struct {
+		path      string
+		rawSource bool
+	}{{path: "wiki"}, {path: filepath.Join("raw", "sources"), rawSource: true}} {
+		sourceRoot := filepath.Join(absoluteRoot, source.path)
+		if source.rawSource {
+			rawRoot := filepath.Join(absoluteRoot, "raw")
+			if _, err := os.Lstat(rawRoot); os.IsNotExist(err) {
+				continue
+			} else if err != nil {
+				return nil, fmt.Errorf("inspect architecture source root raw: %w", err)
+			}
+			if err := rejectSymlinkAncestors(rawRoot); err != nil {
+				return nil, fmt.Errorf("architecture source root raw: %w", err)
+			}
+			if err := requireRealDirectory(rawRoot); err != nil {
+				return nil, fmt.Errorf("architecture source root raw: %w", err)
+			}
+			if _, err := os.Lstat(sourceRoot); os.IsNotExist(err) {
+				continue
+			} else if err != nil {
+				return nil, fmt.Errorf("inspect architecture source root %s: %w", source.path, err)
+			}
 		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s: symlink entries are not allowed in the architecture source tree", filePath)
+		if err := rejectSymlinkAncestors(sourceRoot); err != nil {
+			return nil, fmt.Errorf("architecture ID source root %s: %w", source.path, err)
 		}
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".md") || strings.EqualFold(entry.Name(), "README.md") {
+		if err := requireRealDirectory(sourceRoot); err != nil {
+			return nil, fmt.Errorf("architecture ID source root %s: %w", source.path, err)
+		}
+		err = filepath.WalkDir(sourceRoot, func(filePath string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("%s: symlink entries are not allowed in the architecture source tree", filePath)
+			}
+			if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".md") || strings.EqualFold(entry.Name(), "README.md") {
+				return nil
+			}
+			data, err := os.ReadFile(filePath)
+			if err != nil {
+				return fmt.Errorf("read %s: %w", filePath, err)
+			}
+			relative, err := filepath.Rel(absoluteRoot, filePath)
+			if err != nil {
+				return fmt.Errorf("relative path %s: %w", filePath, err)
+			}
+			relative = filepath.ToSlash(relative)
+			id := ""
+			if source.rawSource {
+				id, err = historyIDFromMarkdown(data)
+			} else {
+				var entity *Entity
+				entity, _, _, err = parseModelPage(relative, data)
+				if entity != nil {
+					id = entity.ID
+				}
+			}
+			if err != nil {
+				return err
+			}
+			if previous, exists := current[id]; exists {
+				return fmt.Errorf("duplicate current ID %s in %s and %s", id, previous, relative)
+			}
+			current[id] = relative
 			return nil
-		}
-		data, err := os.ReadFile(filePath)
+		})
 		if err != nil {
-			return fmt.Errorf("read %s: %w", filePath, err)
+			return nil, err
 		}
-		relative, err := filepath.Rel(absoluteRoot, filePath)
-		if err != nil {
-			return fmt.Errorf("relative path %s: %w", filePath, err)
-		}
-		entity, _, _, err := parseModelPage(filepath.ToSlash(relative), data)
-		if err != nil {
-			return err
-		}
-		if previous, exists := current[entity.ID]; exists {
-			return fmt.Errorf("duplicate current ID %s in %s and %s", entity.ID, previous, filepath.ToSlash(relative))
-		}
-		current[entity.ID] = filepath.ToSlash(relative)
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 	return current, nil
 }
