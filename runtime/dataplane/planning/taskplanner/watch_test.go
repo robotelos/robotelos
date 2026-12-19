@@ -5,6 +5,8 @@ package taskplanner
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -245,6 +247,19 @@ func TestTheGuardsOfAWatchAreValidated(t *testing.T) {
 		{"plausible on a declared field", func(w *Watch) { w.Plausible = []Cond{{Field: "price", Op: WatchGT, Value: json.RawMessage(`0`)}} }, true},
 		{"plausible on an undeclared field", func(w *Watch) { w.Plausible = []Cond{{Field: "cost", Op: WatchGT, Value: json.RawMessage(`0`)}} }, false},
 		{"plausible with a bad operator", func(w *Watch) { w.Plausible = []Cond{{Field: "price", Op: "near", Value: json.RawMessage(`0`)}} }, false},
+		{"one key", func(w *Watch) { w.Keys = []string{"price/camera"} }, true},
+		{"keys and a gap", func(w *Watch) { w.Keys, w.GapSeconds = []string{"a", "b"}, 5 }, true},
+		{"an empty key", func(w *Watch) { w.Keys = []string{""} }, false},
+		{"a key with a NUL", func(w *Watch) { w.Keys = []string{"a\x00b"} }, false},
+		{"a key twice", func(w *Watch) { w.Keys = []string{"a", "a"} }, false},
+		{"a key that is too long", func(w *Watch) { w.Keys = []string{strings.Repeat("k", MaxKeyLength+1)} }, false},
+		{"too many keys", func(w *Watch) {
+			for i := 0; i <= MaxWatchKeys; i++ {
+				w.Keys = append(w.Keys, fmt.Sprintf("k%d", i))
+			}
+		}, false},
+		{"a negative gap", func(w *Watch) { w.GapSeconds = -1 }, false},
+		{"a gap beyond an hour", func(w *Watch) { w.GapSeconds = 3601 }, false},
 		{"plausible with changed, which needs a first reading", func(w *Watch) { w.Plausible = []Cond{{Field: "price", Op: WatchChanged}} }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -258,6 +273,9 @@ func TestTheGuardsOfAWatchAreValidated(t *testing.T) {
 	wait := Watch{Until: "2030-01-01T00:00:00Z", Confirm: 2}
 	if len(wait.issues(nil, now)) == 0 {
 		t.Fatal("a pure wait with a guard was accepted")
+	}
+	if len((Watch{Until: "2030-01-01T00:00:00Z", Keys: []string{"a"}}).issues(nil, now)) == 0 {
+		t.Fatal("a pure wait with keys was accepted: it reads nothing that an event could bring forward")
 	}
 }
 

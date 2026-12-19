@@ -42,6 +42,11 @@ type Watch struct {
 	Confirm int `json:"confirm,omitempty"`
 	// FrozenAfter ends the watch as frozen when the value at Field is the same in this many readings in a row. Zero never does.
 	FrozenAfter int `json:"frozenAfter,omitempty"`
+	// Keys are observation keys: an event about one of them calls the capability before the period is up. The event only brings the
+	// next reading forward; the reading decides, never the event.
+	Keys []string `json:"keys,omitempty"`
+	// GapSeconds is the least time between a reading and the next one that an event may bring forward. Zero is MinWakeGap.
+	GapSeconds int `json:"gapSeconds,omitempty"`
 }
 
 // Cond is one condition on a result: Field Op Value, with the path and operators of Watch.
@@ -83,10 +88,23 @@ const (
 	MaxWatchHorizon = 400 * 24 * time.Hour
 	// MaxWatchCount bounds Confirm, FrozenAfter and the number of Plausible conditions.
 	MaxWatchCount = 100
+	// MaxWatchKeys bounds the keys of a watch; MaxKeyLength the length of one.
+	MaxWatchKeys = 8
+	MaxKeyLength = 200
+	// MinWakeGap is the least time between two readings that events cause, so that a storm of events is one reading per window.
+	MinWakeGap = time.Second
 )
 
 // PureWait says that the watch only waits for its time.
 func (w Watch) PureWait() bool { return w.Field == "" }
+
+// WakeGap is the least time between a reading and the next that an event may bring forward.
+func (w Watch) WakeGap() time.Duration {
+	if w.GapSeconds <= 0 {
+		return MinWakeGap
+	}
+	return time.Duration(w.GapSeconds) * time.Second
+}
 
 // Horizon is the parsed Until.
 func (w Watch) Horizon() (time.Time, error) {
@@ -118,7 +136,8 @@ func (w Watch) issues(def *CapabilityDef, now time.Time) []Code {
 		out = append(out, CodeWatch)
 	}
 	if w.PureWait() {
-		if w.EverySeconds != 0 || w.Op != "" || len(w.Value) != 0 || len(w.Plausible) != 0 || w.Confirm != 0 || w.FrozenAfter != 0 {
+		if w.EverySeconds != 0 || w.Op != "" || len(w.Value) != 0 || len(w.Plausible) != 0 || w.Confirm != 0 || w.FrozenAfter != 0 ||
+			len(w.Keys) != 0 || w.GapSeconds != 0 {
 			out = append(out, CodeWatch)
 		}
 		return out
@@ -130,6 +149,16 @@ func (w Watch) issues(def *CapabilityDef, now time.Time) []Code {
 		out = append(out, CodeWatch)
 	}
 	out = append(out, Cond{Field: w.Field, Op: w.Op, Value: w.Value}.issues(def)...)
+	if len(w.Keys) > MaxWatchKeys || w.GapSeconds < 0 || w.GapSeconds > 3600 {
+		out = append(out, CodeWatch)
+	}
+	seen := map[string]bool{}
+	for _, k := range w.Keys {
+		if k == "" || len(k) > MaxKeyLength || seen[k] || strings.ContainsRune(k, 0) {
+			out = append(out, CodeWatch)
+		}
+		seen[k] = true
+	}
 	if w.FrozenAfter != 0 && w.Confirm > w.FrozenAfter { // a watch that gives up before it could be sure would never achieve
 		out = append(out, CodeWatch)
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
+	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
 // Goals that are achieved over time, written as specs of the evaluation SDK (package evals) and played on the real composition: the
@@ -45,6 +46,14 @@ type profile struct {
 	standing func(conversation string) engine.Standing
 	// engineAfter holds the engine back this long after the goal was made: nothing could act meanwhile.
 	engineAfter time.Duration
+	// events are what the world says while the spec runs: an ingress delivers each after its time since the message was sent.
+	events []scriptedEvent
+}
+
+// scriptedEvent is one event about a key that arrives After the message.
+type scriptedEvent struct {
+	After time.Duration
+	Obs   engine.Observation
 }
 
 func shopProviders(w *world, shop *Source) map[string]engine.Provider {
@@ -191,6 +200,43 @@ var proactiveProfiles = map[string]profile{
 		standing: func(c string) engine.Standing {
 			return engine.Standing{ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Tell me the status of the permit",
 				Every: time.Second, Until: time.Now().Add(4900 * time.Millisecond)}
+		},
+	},
+	"proactive-observe-wake-price": {
+		plan:    func() string { return slowly(priceWatchWith(inSeconds(120), `"keys":["price/camera"]`), 60) },
+		catalog: watchCatalog, shop: func() *Source { return &Source{Answers: prices(900, 780)} }, providers: shopProviders,
+		events: []scriptedEvent{{After: 1500 * time.Millisecond, Obs: engine.Observation{Key: "price/camera", Version: 1, Source: "shop-webhook"}}},
+	},
+	"proactive-observe-wake-status": {
+		plan: func() string {
+			return slowly(itemWatch("permit", `"field":"status","op":"eq","value":"approved","keys":["permit/42"]`, inSeconds(120)), 60)
+		},
+		catalog: watchCatalog, providers: itemProviders,
+		shop:   func() *Source { return &Source{Answers: []string{`{"status":"in_review"}`, `{"status":"approved"}`}} },
+		events: []scriptedEvent{{After: 1500 * time.Millisecond, Obs: engine.Observation{Key: "permit/42", Version: 7, Source: "office-feed"}}},
+	},
+	// A push and a poll about one fact end in the same reading: the goal is achieved once and told once, however they interleave.
+	"proactive-observe-converge-price": {
+		plan:    func() string { return slowly(priceWatchWith(inSeconds(120), `"keys":["price/camera"]`), 3) },
+		catalog: watchCatalog, shop: func() *Source { return &Source{Answers: prices(900, 900, 780)} }, providers: shopProviders,
+		events: []scriptedEvent{
+			{After: time.Second, Obs: engine.Observation{Key: "price/camera", Version: 1}},
+			{After: 1100 * time.Millisecond, Obs: engine.Observation{Key: "price/camera", Version: 2}},
+			{After: 1200 * time.Millisecond, Obs: engine.Observation{Key: "price/camera", Version: 2}},
+		},
+	},
+	"proactive-observe-converge-status": {
+		plan: func() string {
+			return slowly(itemWatch("permit", `"field":"status","op":"eq","value":"approved","keys":["permit/42"]`, inSeconds(120)), 3)
+		},
+		catalog: watchCatalog, providers: itemProviders,
+		shop: func() *Source {
+			return &Source{Answers: []string{`{"status":"in_review"}`, `{"status":"in_review"}`, `{"status":"approved"}`}}
+		},
+		events: []scriptedEvent{
+			{After: time.Second, Obs: engine.Observation{Key: "permit/42", Version: 3}},
+			{After: 1100 * time.Millisecond, Obs: engine.Observation{Key: "permit/42", Version: 4}},
+			{After: 1200 * time.Millisecond, Obs: engine.Observation{Key: "permit/42", Version: 4}},
 		},
 	},
 	"proactive-baseline-price": {
@@ -394,6 +440,27 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 		}
 	}
 	add(evals.Entry{Role: "user", Text: spec.Start.Say, At: time.Now(), Intent: spec.Start.Intent})
+	if len(p.events) > 0 {
+		ingress := pgtest.OpenDB(t, w.sch.Engine, 2)
+		for _, ev := range p.events {
+			ev := ev
+			if ev.Obs.AccountID == "" {
+				ev.Obs.AccountID = alice.Account
+			}
+			// The world speaks once the watched source has been read for the first time: an event before that is of no use to a run that
+			// has not started to look, and a slow machine must not change what the spec says.
+			go func() {
+				for shop != nil && shop.Reads() < 1 && w.ctx.Err() == nil {
+					time.Sleep(10 * time.Millisecond)
+				}
+				time.AfterFunc(ev.After, func() {
+					if _, err := engine.Observe(w.ctx, ingress, ev.Obs); err != nil && w.ctx.Err() == nil {
+						t.Errorf("event %s: %v", ev.Obs.Key, err)
+					}
+				})
+			}()
+		}
+	}
 
 	fired := map[string]bool{}
 	act := func(b evals.Branch) {

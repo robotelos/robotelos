@@ -185,6 +185,8 @@ type op struct {
 	OutcomeCode string
 	// UpdatedAt is when the Operation last changed, by the clock of the database.
 	UpdatedAt time.Time
+	// CreatedAt is when the Operation was stored, which is before it was sent.
+	CreatedAt time.Time
 }
 
 // The closed set of outcome codes of an Operation (migration 20261210120000).
@@ -221,6 +223,8 @@ type runState struct {
 	// PlanRevision the revision of the plan the run follows (the first is 1).
 	Replan       *replanCmd
 	PlanRevision int
+	// Observed is when an event last came for each key that a watch of the plan names (observation.go).
+	Observed map[string]time.Time
 	// Revisable is the mark of a PAUSED run that stopped for a business reason (revisableStop): a change of the person takes it up again.
 	Revisable bool
 	// OpenInputs are the steps of the plan that wait for the person's input: a step with an open obligation is not sent.
@@ -263,7 +267,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		st.Plan = &p
 	}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, ''), updated_at
+		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, ''), updated_at, created_at
 		FROM robotelos_engine_operations WHERE run_id = $1`, runID)
 	if err != nil {
 		return st, fmt.Errorf("engine: load operations of %s: %w", runID, err)
@@ -273,7 +277,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		var o op
 		var input, result []byte
 		var resultDigest sql.NullString
-		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode, &o.UpdatedAt); err != nil {
+		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode, &o.UpdatedAt, &o.CreatedAt); err != nil {
 			return st, fmt.Errorf("engine: scan operation: %w", err)
 		}
 		o.Input, o.Result, o.ResultDigest = input, result, resultDigest.String
@@ -288,6 +292,9 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	if hasWatch(&st) {
 		if err := e.cfg.DB.QueryRowContext(ctx, `SELECT now()`).Scan(&st.Now); err != nil {
 			return st, fmt.Errorf("engine: read the time of %s: %w", runID, err)
+		}
+		if err := e.loadObserved(ctx, &st); err != nil {
+			return st, err
 		}
 	}
 	// Everything below is read for the goal path only: step takes a ReAct run to its strategy before it looks at any of it.

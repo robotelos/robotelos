@@ -136,6 +136,17 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 	}
 	// The condition does not hold yet: the next call is due one period after the last one ended, unless that is past the horizon.
 	due := last.UpdatedAt.Add(w.Every())
+	// An event about a key of the watch brings the next call forward, but never closer than the gap after the last one: a storm of
+	// events is one call per window. An event counts when it came after the last call was made (its Operation was stored), so one that
+	// came while the call was under way is not lost; the call may have seen it, and one more call costs little.
+	if at, ok := eventAfter(st, w, last.CreatedAt); ok {
+		if soonest := last.UpdatedAt.Add(w.WakeGap()); at.Before(soonest) {
+			at = soonest
+		}
+		if at.Before(due) {
+			due = at
+		}
+	}
 	if due.After(horizon) {
 		due = horizon
 	}
@@ -269,7 +280,8 @@ func (e *Engine) parkObservations(ctx context.Context, st *runState) error {
 			_, err := tx.ExecContext(ctx, `
 				INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, status, request, payload, asked, expires_at)
 				VALUES ($1, $2, $3, $4, 'TIMER', 'OPEN', '', '{}', 1, $5)
-				ON CONFLICT (wait_id) DO NOTHING`, id, st.Account, st.Conversation, st.ID, ob.Due)
+				ON CONFLICT (wait_id) DO UPDATE SET expires_at = LEAST(robotelos_engine_waits.expires_at, EXCLUDED.expires_at), updated_at = now()
+				 WHERE robotelos_engine_waits.status = 'OPEN' AND robotelos_engine_waits.expires_at > EXCLUDED.expires_at`, id, st.Account, st.Conversation, st.ID, ob.Due)
 			return err
 		})
 		if err != nil {
@@ -279,12 +291,22 @@ func (e *Engine) parkObservations(ctx context.Context, st *runState) error {
 	return nil
 }
 
-// resolveDueTimers closes the TIMER waits whose time has come, so that the release of the run does not wake it again for them.
+// resolveDueTimers closes the TIMER waits that the run no longer waits on: those whose time has come, and those of a cycle that an event
+// brought forward or that the watch has outlived. What stays open is exactly the wait of each watch that is waiting now.
 func (e *Engine) resolveDueTimers(ctx context.Context, st *runState) error {
+	keep := []string{}
+	for _, k := range sortedKeys(observations(st)) {
+		if ob := observations(st)[k]; ob.Waiting {
+			_, cycle, _ := lastCycleOp(st.Ops, opKeyFor(st.Plan, ob.Node))
+			keep = append(keep, timerWaitID(st.ID, ob.Node, cycle))
+		}
+	}
+	kj, _ := json.Marshal(keep)
 	return e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = 'due', updated_at = now()
-			 WHERE run_id = $1 AND kind = 'TIMER' AND status = 'OPEN' AND expires_at <= now()`, st.ID)
+			 WHERE run_id = $1 AND kind = 'TIMER' AND status = 'OPEN'
+			   AND (expires_at <= now() OR wait_id NOT IN (SELECT jsonb_array_elements_text($2::jsonb)))`, st.ID, string(kj))
 		return err
 	})
 }
