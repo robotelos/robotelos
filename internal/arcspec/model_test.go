@@ -30,6 +30,22 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	if got, want := len(model.Entities), 428; got != want {
 		t.Fatalf("indexed %d wiki and source entities, want %d", got, want)
 	}
+	frCount, nullDeliveryCount, nullDeliveryCheckedCount := 0, 0, 0
+	for _, entity := range model.Entities {
+		if entity.Type != "functional-requirement" {
+			continue
+		}
+		frCount++
+		if entity.DeliveryState == ScalarFieldNull {
+			nullDeliveryCount++
+		}
+		if entity.DeliveryCheckedState == ScalarFieldNull {
+			nullDeliveryCheckedCount++
+		}
+	}
+	if frCount != 150 || nullDeliveryCount != frCount || nullDeliveryCheckedCount != frCount {
+		t.Fatalf("delivery field coverage: FR=%d, null delivery=%d, null delivery-checked=%d", frCount, nullDeliveryCount, nullDeliveryCheckedCount)
+	}
 	if err := model.Validate(); err != nil {
 		t.Fatalf("validate imported corpus: %v", err)
 	}
@@ -270,6 +286,32 @@ func TestLoadModelRejectsDuplicateFrontmatterKeysAndInvalidRelationShapes(t *tes
 			}
 		})
 	}
+}
+
+func TestLoadModelRejectsNonscalarDeliveryFields(t *testing.T) {
+	for _, field := range []string{"delivery", "delivery-checked"} {
+		t.Run(field, func(t *testing.T) {
+			root := t.TempDir()
+			writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\n"+field+": []\n---\n")
+			if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), field+" must be a scalar or null") {
+				t.Fatalf("load error = %v", err)
+			}
+		})
+	}
+	t.Run("delivery boolean", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\ndelivery: false\n---\n")
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "delivery must be a string or null") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
+	t.Run("date without time or timezone", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\ndelivery-checked: 2026-12-19\n---\n")
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "delivery-checked must be an ISO 8601 timestamp with time and timezone") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
 }
 
 func TestValidateModelEnforcesRelationSourcesAndCardinality(t *testing.T) {

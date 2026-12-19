@@ -162,11 +162,17 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	if entity.Level != "" {
 		metadata["level"] = entity.Level
 	}
-	if entity.Delivery != "" {
-		metadata["delivery"] = entity.Delivery
+	switch entity.DeliveryState {
+	case ScalarFieldNull:
+		metadata["delivery"] = nil
+	case ScalarFieldValue:
+		metadata["delivery"] = scalarYAMLNode(entity.DeliveryTag, entity.DeliveryRawValue)
 	}
-	if entity.DeliveryChecked != "" {
-		metadata["delivery-checked"] = entity.DeliveryChecked
+	switch entity.DeliveryCheckedState {
+	case ScalarFieldNull:
+		metadata["delivery-checked"] = nil
+	case ScalarFieldValue:
+		metadata["delivery-checked"] = scalarYAMLNode(entity.DeliveryCheckedTag, entity.DeliveryCheckedRawValue)
 	}
 	setRelationMetadata(metadata, "parent", entity.ParentState, entity.Parents)
 	if entity.Type == "functional-requirement" {
@@ -363,6 +369,10 @@ func frontmatter(metadata map[string]any, body string) []byte {
 	output.WriteString("---\n\n")
 	output.WriteString(body)
 	return output.Bytes()
+}
+
+func scalarYAMLNode(tag, value string) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}
 }
 
 func entityURL(entity *Entity) string {

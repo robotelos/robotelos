@@ -70,7 +70,12 @@ records before resolving relationships. Raw source frontmatter participates in
 ID and provenance validation, but raw source bodies are not loaded into the
 public projection model. The current Hugo projection still publishes only
 goals and functional requirements; the model expansion does not create routes
-for drafts, internal architecture pages, or raw evidence.
+for drafts, internal architecture pages, or raw evidence. The 150 functional
+requirements preserve the explicit YAML `null` values of both `delivery` and
+`delivery-checked` in generated page metadata. Non-null delivery values must be
+strings; check timestamps must be ISO 8601 with time and timezone, and their
+YAML scalar tags are preserved in generated metadata. The renderer does not
+infer a delivery state from issue or code status.
 
 ## Ownership and license scope
 

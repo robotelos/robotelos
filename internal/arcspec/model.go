@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -27,26 +28,42 @@ const (
 	RelationUnresolved RelationState = "unresolved"
 )
 
+// ScalarFieldState preserves the difference between an omitted scalar field
+// and a field explicitly set to YAML null.
+type ScalarFieldState string
+
+const (
+	ScalarFieldAbsent ScalarFieldState = ""
+	ScalarFieldNull   ScalarFieldState = "null"
+	ScalarFieldValue  ScalarFieldState = "value"
+)
+
 // Entity is the architecture data needed by the first deterministic Go projections.
 // Parent and goal order is preserved from the source frontmatter.
 type Entity struct {
-	ID              string
-	Type            string
-	Title           string
-	Status          string
-	Stereotype      string
-	Level           string
-	Delivery        string
-	DeliveryChecked string
-	Path            string
-	Body            string
-	Parents         []string
-	Goals           []string
-	Sources         []string
-	Links           []WikiLink
-	ParentState     RelationState
-	GoalState       RelationState
-	SourcesState    RelationState
+	ID                      string
+	Type                    string
+	Title                   string
+	Status                  string
+	Stereotype              string
+	Level                   string
+	Delivery                string
+	DeliveryChecked         string
+	DeliveryState           ScalarFieldState
+	DeliveryCheckedState    ScalarFieldState
+	DeliveryTag             string
+	DeliveryRawValue        string
+	DeliveryCheckedTag      string
+	DeliveryCheckedRawValue string
+	Path                    string
+	Body                    string
+	Parents                 []string
+	Goals                   []string
+	Sources                 []string
+	Links                   []WikiLink
+	ParentState             RelationState
+	GoalState               RelationState
+	SourcesState            RelationState
 }
 
 // Backlink records an inbound body or typed relationship edge.
@@ -354,10 +371,45 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		}
 		return strings.TrimSpace(node.Value)
 	}
+	scalarField := func(key string) (ScalarFieldState, string, string, error) {
+		node, exists := value(key)
+		if !exists {
+			return ScalarFieldAbsent, "", "", nil
+		}
+		if node.Tag == "!!null" {
+			return ScalarFieldNull, node.Tag, node.Value, nil
+		}
+		if node.Kind != yaml.ScalarNode {
+			return ScalarFieldAbsent, "", "", fmt.Errorf("%s must be a scalar or null", key)
+		}
+		if key == "delivery" && node.Tag != "!!str" {
+			return ScalarFieldAbsent, "", "", fmt.Errorf("delivery must be a string or null")
+		}
+		if key == "delivery-checked" {
+			if node.Tag != "!!str" && node.Tag != "!!timestamp" {
+				return ScalarFieldAbsent, "", "", fmt.Errorf("delivery-checked must be an ISO 8601 timestamp or null")
+			}
+			if _, err := time.Parse(time.RFC3339Nano, node.Value); err != nil {
+				return ScalarFieldAbsent, "", "", fmt.Errorf("delivery-checked must be an ISO 8601 timestamp with time and timezone")
+			}
+		}
+		return ScalarFieldValue, node.Tag, node.Value, nil
+	}
+	deliveryState, deliveryTag, deliveryRawValue, err := scalarField("delivery")
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%s: %w", name, err)
+	}
+	deliveryCheckedState, deliveryCheckedTag, deliveryCheckedRawValue, err := scalarField("delivery-checked")
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%s: %w", name, err)
+	}
 	entity := &Entity{
 		ID: text("id"), Type: text("type"), Title: text("title"), Status: text("status"),
 		Stereotype: text("stereotype"), Level: text("level"), Delivery: text("delivery"),
-		DeliveryChecked: text("delivery-checked"), Path: name,
+		DeliveryChecked: text("delivery-checked"), DeliveryState: deliveryState,
+		DeliveryCheckedState: deliveryCheckedState, DeliveryTag: deliveryTag,
+		DeliveryRawValue: deliveryRawValue, DeliveryCheckedTag: deliveryCheckedTag,
+		DeliveryCheckedRawValue: deliveryCheckedRawValue, Path: name,
 	}
 	if entity.ID == "" {
 		return nil, nil, nil, fmt.Errorf("%s: missing id", name)
