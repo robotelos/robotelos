@@ -1,0 +1,89 @@
+<!--
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Robotelos-arc import provenance
+
+> Status: IMPLEMENTED | 2026-12-19 | Source snapshot, per-path import manifest, and legacy custom-domain artifact inventory were checked against pinned revisions.
+
+## Source snapshot
+
+The architecture source tree was imported verbatim in commit
+[`0d892199`](https://github.com/robotelos/robotelos/commit/0d892199) from
+[`robotelos/robotelos-arc` revision `e764f6decd15fd374111867e5f877e4dae504421`](https://github.com/robotelos/robotelos-arc/tree/e764f6decd15fd374111867e5f877e4dae504421).
+Its source Git tree is `cfde883b2ae664b95565804c280fa0cd1d80cb70`. The imported
+tree in that commit matched that object exactly: 714 tracked entries, including
+600 Markdown files and seven symbolic links. Four reviewed follow-up
+adaptations are recorded in the manifest. The AGENTS.md adaptation corrects a
+stale example link to the current FR-001 filename. Three frontmatter fixes
+restore the missing `sources` key in GOAL-012, GOAL-013 and CTX-001 so their
+preserved references form valid YAML metadata. Each adapted page has a comment
+identifying the change. The AGENTS.md note also records the CC BY-SA 4.0
+attribution. The parallel
+[`arc-import-manifest.tsv`](../../architecture/arc-import-manifest.tsv) records
+each original and destination path, source and imported Git modes/blob IDs/byte
+sizes, file kind, source-stated license/ownership scope where present, and an
+explicit review-needed marker where the source does not define the scope. Any
+difference between source and imported content requires an adaptation note.
+Empty manifest cells use the visible `<empty>` token so the final TSV column
+does not rely on trailing whitespace; a literal token value is escaped as
+`\\<empty>`.
+
+The snapshot keeps all source paths, file bytes, executable bits, symlinks, and
+embedded copyright and attribution notices. It does not import the source Git
+commit graph into this repository. Three non-merge commits in the origin have a
+sign-off email that differs from the original author (`3a7dd4b9`, `5cda30ca`,
+`364475af`), while this repository requires every commit in a pull request to
+carry the author's matching DCO sign-off. The upstream repository remains
+available and its publishing workflow remains active. History-derived delivery
+and ID checks must resolve against the pinned origin graph until a compliant
+history import is reviewed.
+
+## Ownership and license scope
+
+The source README assigns `wiki/`, `raw/`, `brand/`, `custom/`, and its own
+content to Robotelos contributors under Apache-2.0. `ABOUT-SYSTEMS42.md` assigns
+`_system/`, `docs/`, `.agents/skills/`, and `AGENTS.md` to Systems42 contributors
+under CC BY-SA 4.0, with req42 and arc42 attribution. The `.claude/skills/`
+entries are symlinks to the skill files and retain those notices. The snapshot
+preserves both root license documents and the scope descriptions verbatim.
+
+The source README does not define the ownership and license scope for every
+root-level workflow, editor setting, helper, theme, or third-party asset. Those
+manifest rows are marked `review required; retain source bytes and notices`.
+They must be classified before copying them into generated public output or
+adapting them. This unresolved classification does not change the license of
+the source files.
+
+## Legacy public output baseline
+
+The v0.24.0 exporter built 411 Robotelos wiki pages and 458 page views. The
+arc `pages.yml` workflow then moved the `demo/` output to the Pages root, applied
+the CNAME path rewrite, and appended the Robotelos theme. That public-artifact
+shape is inventoried in
+[`legacy-public-inventory.tsv`](../../architecture/legacy-public-inventory.tsv):
+491 files, including 458 HTML pages, each with a SHA-256 digest; HTML entries
+also include titles and fragment IDs. Its custom-domain URL mapping was checked
+against all 20,614 internal `href` links in the published HTML: zero routes or
+fragments were missing. The inventory is the pre-migration URL and fragment
+baseline; it does not yet assert that every route has a new Hugo equivalent.
+Empty inventory cells use `<empty>` explicitly.
+
+## Verification
+
+At the pinned source revision, compare `git rev-parse HEAD^{tree}` with the
+tree object at `0d892199:architecture/arc`. The equality proves the initial
+snapshot commit preserved the source paths, bytes, modes, and symlink targets.
+Run `go run ./cmd/robotelos-arc verify-import` from the monorepo root to verify
+the current files against the imported blob IDs, modes, and symlink targets.
+The source blob IDs retain the origin's per-file evidence. Re-run both checks
+after any source update. To rebuild the manifest from an origin checkout, run
+`go run ./cmd/robotelos-arc --root . inventory --source <origin-checkout> --ref e764f6decd15fd374111867e5f877e4dae504421`.
+Inventory fails if a source file is missing, an adaptation has no note, a
+symlink escapes the imported tree, or the destination differs from the
+manifest. For an intentional new adaptation, add a reviewed
+`--adaptation-note source/path=explanation`; an old note is reused only while
+both source and imported content remain the same. Manifest updates use a
+temporary file and atomic rename. Do not edit the imported snapshot without a
+recorded adaptation, origin revision, and updated manifest.

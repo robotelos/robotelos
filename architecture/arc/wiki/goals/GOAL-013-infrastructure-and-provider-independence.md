@@ -1,11 +1,12 @@
 ---
+# Import adaptation (2026-12-19): restored the missing `sources:` key so the pinned source references remain typed metadata.
 id: GOAL-013
 type: goal
 title: "Portable agents across infrastructure and AI providers"
 status: draft
 created: 2026-12-15
 updated: 2026-12-17
-["[[raw/sources/SRC-011-purposeful-autonomy-platform-vision]]","[[raw/sources/SRC-012-goal-readability-and-architecture-review]]","[[raw/sources/SRC-016-carrier-multimedia-communications]]"]
+sources: ["[[raw/sources/SRC-011-purposeful-autonomy-platform-vision]]","[[raw/sources/SRC-012-goal-readability-and-architecture-review]]","[[raw/sources/SRC-016-carrier-multimedia-communications]]"]
 related: ["[[GOAL-005-install-and-run-fully-self-hosted]]","[[FR-006-run-robotelos-self-hosted]]","[[SOL-013-workload-specific-isolation-and-trusted-capability-enforcement]]"]
 tags: [goal]
 stereotype: objective

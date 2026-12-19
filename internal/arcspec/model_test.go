@@ -1,0 +1,257 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package arcspec
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func BenchmarkLoadModel(b *testing.B) {
+	root := filepath.Join("..", "..", "architecture", "arc")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := LoadModel(root); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestLoadModelPreservesGoalFieldStateAndOrderedParents(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/G-1.md", "---\nid: G-1\ntype: goal\ntitle: Goal\n---\n# Goal\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\ngoal: []\nparent: ['[[FR-2]]', '[[FR-3]]']\n---\n# One\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-2.md", "---\nid: FR-2\ntype: functional-requirement\ntitle: Two\ngoal: null\n---\n# Two\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-3.md", "---\nid: FR-3\ntype: functional-requirement\ntitle: Three\n---\n# Three\n")
+	graph, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr1 := graph.Entities["FR-1"]
+	if got := fr1.GoalState; got != RelationEmpty {
+		t.Fatalf("FR-1 goal state = %q, want %q", got, RelationEmpty)
+	}
+	if got := graph.Entities["FR-2"].GoalState; got != RelationNull {
+		t.Fatalf("FR-2 goal state = %q, want %q", got, RelationNull)
+	}
+	if got := graph.Entities["FR-3"].GoalState; got != RelationAbsent {
+		t.Fatalf("FR-3 goal state = %q, want %q", got, RelationAbsent)
+	}
+	if got := strings.Join(fr1.Parents, ","); got != "FR-2,FR-3" {
+		t.Fatalf("FR-1 parent order = %q", got)
+	}
+}
+
+func TestLoadModelResolvesSlugLinksAndRejectsDuplicateIDs(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\ngoal: ['[[GOAL-1-purpose|the goal]]']\n---\n")
+	graph, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(graph.Entities["FR-1"].Goals, ","); got != "GOAL-1" {
+		t.Fatalf("resolved goals = %q", got)
+	}
+	writeModelFixture(t, root, "wiki/goals/duplicate.md", "---\nid: GOAL-1\ntype: goal\ntitle: Duplicate\n---\n")
+	if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "duplicate id GOAL-1") {
+		t.Fatalf("duplicate id error = %v", err)
+	}
+}
+
+func TestValidateModelRejectsUnresolvedTypedLinksAndCycles(t *testing.T) {
+	t.Run("unresolved goal", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\ngoal: ['[[GOAL-MISSING]]']\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "unresolved goal target GOAL-MISSING") {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
+	t.Run("wrong goal target type", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\ngoal: ['[[FR-2]]']\n---\n")
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-2.md", "---\nid: FR-2\ntype: functional-requirement\ntitle: Two\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), `goal target FR-2 has type "functional-requirement"`) {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
+	t.Run("malformed relation value", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\ngoal: missing-wiki-link\n---\n")
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "goal relation must be a sequence") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
+	t.Run("parent cycle", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\nparent: ['[[FR-2]]']\n---\n")
+		writeModelFixture(t, root, "wiki/functional-requirements/FR-2.md", "---\nid: FR-2\ntype: functional-requirement\ntitle: Two\nparent: ['[[FR-1]]']\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "parent cycle") {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
+}
+
+func TestLoadModelRejectsMalformedFrontmatter(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/G-1.md", "---\nid: [unterminated\n---\n")
+	if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "G-1.md") {
+		t.Fatalf("load error = %v", err)
+	}
+}
+
+func TestLoadModelRejectsMissingArchitectureFolders(t *testing.T) {
+	if _, err := LoadModel(t.TempDir()); err == nil || !strings.Contains(err.Error(), "stat") {
+		t.Fatalf("load error = %v", err)
+	}
+}
+
+func TestLoadModelRejectsSymlinkedCorpusEntries(t *testing.T) {
+	t.Run("markdown file", func(t *testing.T) {
+		root := modelCorpusDirs(t)
+		external := filepath.Join(t.TempDir(), "outside.md")
+		if err := os.WriteFile(external, []byte("---\nid: GOAL-1\ntype: goal\ntitle: Outside\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(external, filepath.Join(root, "wiki", "goals", "GOAL-1.md")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
+	t.Run("directory", func(t *testing.T) {
+		root := modelCorpusDirs(t)
+		external := t.TempDir()
+		if err := os.Symlink(external, filepath.Join(root, "wiki", "goals", "linked")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
+	t.Run("ancestor directory", func(t *testing.T) {
+		root := t.TempDir()
+		external := t.TempDir()
+		writeModelFixture(t, external, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Outside\n---\n")
+		writeModelFixture(t, external, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Outside\n---\n")
+		if err := os.Symlink(filepath.Join(external, "wiki"), filepath.Join(root, "wiki")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
+}
+
+func TestLoadModelRejectsDuplicateFrontmatterKeysAndInvalidRelationShapes(t *testing.T) {
+	tests := []struct {
+		name, frontmatter, want string
+	}{
+		{"duplicate id", "id: FR-1\nid: FR-2\ntype: functional-requirement\ntitle: One", "duplicate frontmatter key \"id\""},
+		{"duplicate goal", "id: FR-1\ntype: functional-requirement\ntitle: One\ngoal: []\ngoal: []", "duplicate frontmatter key \"goal\""},
+		{"scalar relation", "id: FR-1\ntype: functional-requirement\ntitle: One\ngoal: '[[GOAL-1]]'", "goal relation must be a sequence"},
+		{"mapping relation", "id: FR-1\ntype: functional-requirement\ntitle: One\ngoal:\n  target: '[[GOAL-1]]'", "goal relation must be a sequence"},
+		{"nonlink sequence item", "id: FR-1\ntype: functional-requirement\ntitle: One\ngoal: [GOAL-1]", "goal relation item must be a wiki link"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\n"+test.frontmatter+"\n---\n")
+			if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("load error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestValidateModelEnforcesRelationSourcesAndCardinality(t *testing.T) {
+	t.Run("goal cannot serve a goal", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: One\ngoal: ['[[GOAL-2]]']\n---\n")
+		writeModelFixture(t, root, "wiki/goals/GOAL-2.md", "---\nid: GOAL-2\ntype: goal\ntitle: Two\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "goal relation is only allowed on functional-requirement pages") {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
+	t.Run("goal has at most one parent", func(t *testing.T) {
+		root := t.TempDir()
+		writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: One\nparent: ['[[GOAL-2]]', '[[GOAL-3]]']\n---\n")
+		writeModelFixture(t, root, "wiki/goals/GOAL-2.md", "---\nid: GOAL-2\ntype: goal\ntitle: Two\n---\n")
+		writeModelFixture(t, root, "wiki/goals/GOAL-3.md", "---\nid: GOAL-3\ntype: goal\ntitle: Three\n---\n")
+		graph, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := graph.Validate(); err == nil || !strings.Contains(err.Error(), "goal parent relation allows at most one target") {
+			t.Fatalf("validation error = %v", err)
+		}
+	})
+}
+
+func TestLoadModelRejectsAmbiguousFilenameAliases(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/shared.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/shared.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\n---\n")
+	if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "ambiguous link alias \"shared\"") {
+		t.Fatalf("load error = %v", err)
+	}
+}
+
+func TestLoadModelReportsRelationErrorsInStableIDOrder(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\ngoal: invalid\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-2.md", "---\nid: FR-2\ntype: functional-requirement\ntitle: Two\ngoal: invalid\n---\n")
+	for i := 0; i < 20; i++ {
+		if _, err := LoadModel(root); err == nil || !strings.HasPrefix(err.Error(), "wiki/functional-requirements/FR-1.md:") {
+			t.Fatalf("load error = %v, want stable FR-1 error", err)
+		}
+	}
+}
+
+func writeModelFixture(t *testing.T, root, name, content string) {
+	t.Helper()
+	for _, folder := range []string{"wiki/goals", "wiki/functional-requirements"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(folder)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func modelCorpusDirs(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, folder := range []string{"wiki/goals", "wiki/functional-requirements"} {
+		if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}

@@ -1,11 +1,12 @@
 ---
+# Import adaptation (2026-12-19): restored the missing `sources:` key so the pinned source references remain typed metadata.
 id: GOAL-012
 type: goal
 title: "Seamless multimodal interaction across channels"
 status: draft
 created: 2026-12-15
 updated: 2026-12-17
-["[[raw/sources/SRC-011-purposeful-autonomy-platform-vision]]","[[raw/sources/SRC-012-goal-readability-and-architecture-review]]","[[raw/sources/SRC-016-carrier-multimedia-communications]]"]
+sources: ["[[raw/sources/SRC-011-purposeful-autonomy-platform-vision]]","[[raw/sources/SRC-012-goal-readability-and-architecture-review]]","[[raw/sources/SRC-016-carrier-multimedia-communications]]"]
 related: ["[[GOAL-003-continue-any-conversation-on-any-client]]","[[GOAL-006-voice-conversations-as-reliable-as-text]]","[[FR-002-converse-with-agents-from-any-client]]","[[FR-065-expose-execution-artifacts-and-evidence-in-a-secure-workspac]]","[[FR-112-invite-a-personal-agent-into-an-ongoing-call]]"]
 tags: [goal]
 stereotype: objective

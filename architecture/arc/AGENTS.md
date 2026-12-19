@@ -1,5 +1,7 @@
 # Requirements Wiki — Agent Schema
 
+> Import adaptation (2026-12-19): the illustrative FR-001 link below was updated to the existing requirement filename and made clickable. Source snapshot: [robotelos/robotelos-arc at e764f6decd15fd374111867e5f877e4dae504421](https://github.com/robotelos/robotelos-arc/tree/e764f6decd15fd374111867e5f877e4dae504421). This adaptation is shared under CC BY-SA 4.0; see [ABOUT-SYSTEMS42.md](ABOUT-SYSTEMS42.md).
+
 You maintain a **software systems requirements wiki**. This file defines what the
 wiki is, how it is structured, and the conventions you must follow. The detailed
 *procedures* for operating it live in `_system/workflows/`. Read those before
@@ -105,7 +107,7 @@ never block or silently rewrite. The human decides.
   is a clickable link, never just a bare ID. The reader should never have
   to look something up by hand.
   - **Wiki pages**: link the page file, with the ID as the link text, e.g.
-    `[FR-001](wiki/functional-requirements/FR-001-checkout.md)`. Do the same
+    [FR-001](wiki/functional-requirements/FR-001-manage-agents-and-releases-declaratively.md). Do the same
     for anchors, templates, workflows and other repo files. In chat, use
     the file-link form your client opens (a path relative to the repo root,
     or an absolute path where the client needs one). In text that GitHub

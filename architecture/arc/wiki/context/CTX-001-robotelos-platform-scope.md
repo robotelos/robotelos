@@ -1,11 +1,12 @@
 ---
+# Import adaptation (2026-12-19): restored the missing `sources:` key so the pinned source references remain typed metadata.
 id: CTX-001
 type: context
 title: Robotelos platform scope
 status: draft
 created: 2026-12-08
 updated: 2026-12-17
-["[[raw/sources/SRC-001-robotelos-prd-2026-12-02]]","[[raw/sources/SRC-007-robotelos-external-integrations-2026-12-08]]","[[raw/sources/SRC-010-vendor-neutral-ims-assistant-issue-449]]","[[raw/sources/SRC-011-purposeful-autonomy-platform-vision]]","[[raw/sources/SRC-016-carrier-multimedia-communications]]"]
+sources: ["[[raw/sources/SRC-001-robotelos-prd-2026-12-02]]","[[raw/sources/SRC-007-robotelos-external-integrations-2026-12-08]]","[[raw/sources/SRC-010-vendor-neutral-ims-assistant-issue-449]]","[[raw/sources/SRC-011-purposeful-autonomy-platform-vision]]","[[raw/sources/SRC-016-carrier-multimedia-communications]]"]
 related: []
 tags: [context]
 kind: business
