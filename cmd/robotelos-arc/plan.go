@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -210,19 +211,22 @@ func newPlanApplyCommandWithStore(newStore func() plan.Store, clock func() time.
 	return command
 }
 
-func readPlanMutation(path string, stdin io.Reader) (plan.Mutation, error) {
+func readPlanMutation(path string, stdin io.Reader) (mutation plan.Mutation, retErr error) {
 	input := stdin
 	if path != "-" {
 		file, err := os.Open(path)
 		if err != nil {
 			return plan.Mutation{}, fmt.Errorf("open plan operation: %w", err)
 		}
-		defer file.Close()
+		defer func() {
+			if err := file.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("close plan operation: %w", err))
+			}
+		}()
 		input = file
 	}
 	decoder := json.NewDecoder(io.LimitReader(input, 1<<20))
 	decoder.DisallowUnknownFields()
-	var mutation plan.Mutation
 	if err := decoder.Decode(&mutation); err != nil {
 		return plan.Mutation{}, fmt.Errorf("decode plan operation JSON: %w", err)
 	}
@@ -233,19 +237,22 @@ func readPlanMutation(path string, stdin io.Reader) (plan.Mutation, error) {
 	return mutation, nil
 }
 
-func readPlanDraft(path string, stdin io.Reader) (plan.Draft, error) {
+func readPlanDraft(path string, stdin io.Reader) (draft plan.Draft, retErr error) {
 	var input io.Reader = stdin
 	if path != "-" {
 		file, err := os.Open(path)
 		if err != nil {
 			return plan.Draft{}, fmt.Errorf("open plan draft: %w", err)
 		}
-		defer file.Close()
+		defer func() {
+			if err := file.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("close plan draft: %w", err))
+			}
+		}()
 		input = file
 	}
 	decoder := json.NewDecoder(io.LimitReader(input, 1<<20))
 	decoder.DisallowUnknownFields()
-	var draft plan.Draft
 	if err := decoder.Decode(&draft); err != nil {
 		return plan.Draft{}, fmt.Errorf("decode plan draft JSON: %w", err)
 	}

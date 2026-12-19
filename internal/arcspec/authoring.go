@@ -6,6 +6,7 @@ package arcspec
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -102,18 +103,23 @@ func GenerateDraft(architectureRoot, historyIndex string, input DraftInput) (Dra
 	if err != nil {
 		return Draft{}, fmt.Errorf("read %s template: %w", input.Kind, err)
 	}
-	defer templateFile.Close()
 	const maxTemplateBytes = 1 << 20
 	info, err := templateFile.Stat()
 	if err != nil {
+		_ = templateFile.Close()
 		return Draft{}, fmt.Errorf("stat %s template: %w", input.Kind, err)
 	}
 	if info.Size() > maxTemplateBytes {
+		_ = templateFile.Close()
 		return Draft{}, fmt.Errorf("%s template exceeds %d bytes", input.Kind, maxTemplateBytes)
 	}
 	template, err := io.ReadAll(io.LimitReader(templateFile, maxTemplateBytes+1))
+	closeErr := templateFile.Close()
 	if err != nil {
 		return Draft{}, fmt.Errorf("read %s template: %w", input.Kind, err)
+	}
+	if closeErr != nil {
+		return Draft{}, fmt.Errorf("close %s template: %w", input.Kind, closeErr)
 	}
 	if len(template) > maxTemplateBytes {
 		return Draft{}, fmt.Errorf("%s template exceeds %d bytes", input.Kind, maxTemplateBytes)
@@ -147,7 +153,7 @@ func GenerateDraft(architectureRoot, historyIndex string, input DraftInput) (Dra
 }
 
 // WriteDraft writes a previously validated draft without replacing an existing page.
-func WriteDraft(architectureRoot, historyIndex string, draft Draft) (string, error) {
+func WriteDraft(architectureRoot, historyIndex string, draft Draft) (outputPath string, retErr error) {
 	if !filepath.IsLocal(filepath.FromSlash(draft.Path)) || len(draft.Content) == 0 {
 		return "", fmt.Errorf("draft has an invalid path or empty content")
 	}
@@ -209,7 +215,11 @@ func WriteDraft(architectureRoot, historyIndex string, draft Draft) (string, err
 		return "", fmt.Errorf("create draft temporary file: %w", err)
 	}
 	temporaryPath := temporary.Name()
-	defer os.Remove(temporaryPath)
+	defer func() {
+		if err := os.Remove(temporaryPath); err != nil && !os.IsNotExist(err) {
+			retErr = errors.Join(retErr, fmt.Errorf("remove draft temporary file: %w", err))
+		}
+	}()
 	if err := temporary.Chmod(0o644); err != nil {
 		_ = temporary.Close()
 		return "", fmt.Errorf("set draft permissions: %w", err)
@@ -244,10 +254,13 @@ func nextSpecID(prefix string, model *Model, historyIndex string) (string, error
 	if err != nil {
 		return "", fmt.Errorf("open historical ID index: %w", err)
 	}
-	defer index.Close()
 	records, err := ReadHistoricalIDIndex(index)
+	closeErr := index.Close()
 	if err != nil {
 		return "", fmt.Errorf("read historical ID index: %w", err)
+	}
+	if closeErr != nil {
+		return "", fmt.Errorf("close historical ID index: %w", closeErr)
 	}
 	for _, record := range records {
 		parts := specIDPattern.FindStringSubmatch(record.ID)
@@ -348,12 +361,15 @@ func readWikiLanguage(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("open architecture language configuration: %w", err)
 	}
-	defer file.Close()
 	var config struct {
 		Language string `yaml:"language"`
 	}
-	if err := yaml.NewDecoder(file).Decode(&config); err != nil {
-		return "", fmt.Errorf("decode architecture language configuration: %w", err)
+	decodeErr := yaml.NewDecoder(file).Decode(&config)
+	if closeErr := file.Close(); closeErr != nil {
+		return "", fmt.Errorf("close architecture language configuration: %w", closeErr)
+	}
+	if decodeErr != nil {
+		return "", fmt.Errorf("decode architecture language configuration: %w", decodeErr)
 	}
 	if language := strings.TrimSpace(config.Language); language != "" {
 		if !safeLanguagePattern.MatchString(language) {

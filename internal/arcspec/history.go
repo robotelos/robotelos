@@ -322,10 +322,13 @@ func VerifyHistoricalIDs(root, indexPath string) error {
 	if err != nil {
 		return fmt.Errorf("open historical ID index: %w", err)
 	}
-	defer indexFile.Close()
 	records, err := ReadHistoricalIDIndex(indexFile)
 	if err != nil {
+		_ = indexFile.Close()
 		return err
+	}
+	if err := indexFile.Close(); err != nil {
+		return fmt.Errorf("close historical ID index: %w", err)
 	}
 	current, err := scanCurrentIDs(root)
 	if err != nil {

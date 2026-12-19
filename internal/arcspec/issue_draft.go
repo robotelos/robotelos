@@ -34,6 +34,7 @@ type IssueDraft struct {
 	Kind  string
 	Title string
 	Body  string
+	Trace IssueTracePayload
 }
 
 type issueTemplateCatalog struct {
@@ -102,12 +103,15 @@ func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (
 	if err != nil {
 		return IssueDraft{}, fmt.Errorf("open issue template catalog: %w", err)
 	}
-	defer file.Close()
 	var catalog issueTemplateCatalog
 	decoder := yaml.NewDecoder(file)
 	decoder.KnownFields(true)
-	if err := decoder.Decode(&catalog); err != nil {
-		return IssueDraft{}, fmt.Errorf("decode issue template catalog: %w", err)
+	decodeErr := decoder.Decode(&catalog)
+	if closeErr := file.Close(); closeErr != nil {
+		return IssueDraft{}, fmt.Errorf("close issue template catalog: %w", closeErr)
+	}
+	if decodeErr != nil {
+		return IssueDraft{}, fmt.Errorf("decode issue template catalog: %w", decodeErr)
 	}
 	if catalog.SchemaVersion != 1 || catalog.TraceSchema == "" || !catalog.Rendering.TraceBlock || !catalog.Rendering.TitleExplicitInput || !catalog.Rendering.SectionsFromOrder || !catalog.Rendering.EscapeTitleAndTrace || catalog.Rendering.IncludeEmpty || catalog.Criteria.IDPattern == "" || len(catalog.Criteria.Fields) != 2 || catalog.Criteria.Fields[0] != "id" || catalog.Criteria.Fields[1] != "text" || !catalog.Criteria.RequireUnique || !catalog.Criteria.PreserveScope || !catalog.Criteria.RequireCurrent || len(catalog.Rendering.Markers) != 2 || catalog.Rendering.Markers[0] != "<!-- robotelos-backlog:v1:begin -->" || catalog.Rendering.Markers[1] != "<!-- robotelos-backlog:v1:end -->" {
 		return IssueDraft{}, fmt.Errorf("issue template catalog has unsupported or incomplete versioned contracts")
@@ -182,7 +186,7 @@ func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (
 	if body.Len() > maxIssueDraftBytes {
 		return IssueDraft{}, fmt.Errorf("rendered issue body exceeds %d bytes", maxIssueDraftBytes)
 	}
-	return IssueDraft{Kind: input.Kind, Title: title, Body: body.String()}, nil
+	return IssueDraft{Kind: input.Kind, Title: title, Body: body.String(), Trace: trace}, nil
 }
 
 func validateIssueTemplateCatalog(catalog issueTemplateCatalog) error {
@@ -259,18 +263,23 @@ func validateIssueTraceSchema(catalogDirectory, schemaName string, payload []byt
 	if err != nil {
 		return fmt.Errorf("open trace payload schema: %w", err)
 	}
-	defer file.Close()
 	const maxSchemaBytes = 1 << 20
 	info, err := file.Stat()
 	if err != nil {
+		_ = file.Close()
 		return fmt.Errorf("stat trace payload schema: %w", err)
 	}
 	if info.Size() > maxSchemaBytes {
+		_ = file.Close()
 		return fmt.Errorf("trace payload schema exceeds %d bytes", maxSchemaBytes)
 	}
 	schemaBytes, err := io.ReadAll(io.LimitReader(file, maxSchemaBytes+1))
+	closeErr := file.Close()
 	if err != nil {
 		return fmt.Errorf("read trace payload schema: %w", err)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close trace payload schema: %w", closeErr)
 	}
 	if len(schemaBytes) > maxSchemaBytes {
 		return fmt.Errorf("trace payload schema exceeds %d bytes", maxSchemaBytes)

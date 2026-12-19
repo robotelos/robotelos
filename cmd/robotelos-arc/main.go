@@ -43,10 +43,13 @@ func newRootCommand() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("open manifest: %w", err)
 			}
-			defer file.Close()
 			entries, err := arcspec.ReadManifest(file)
+			closeErr := file.Close()
 			if err != nil {
 				return err
+			}
+			if closeErr != nil {
+				return fmt.Errorf("close manifest: %w", closeErr)
 			}
 			if err := arcspec.VerifyImport(rootDir, entries); err != nil {
 				return err
