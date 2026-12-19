@@ -275,9 +275,9 @@ func schemaURLs(t testing.TB, base, name string) Schema {
 		Control:   WithParams(t, base, "search_path", name, "options", "-c role=robotelos_control"),
 		Fleet:     WithParams(t, base, "search_path", name, "options", "-c role=robotelos_fleet"),
 	}
-	// Like production, every application role carries the default lock bound as a connection parameter.
+	// Like production, every application role carries the default lock and idle-in-transaction bounds as connection parameters.
 	for _, u := range []*string{&s.App, &s.Worker, &s.Retention, &s.Engine, &s.Control, &s.Fleet} {
-		b, err := pgdsn.WithLockTimeoutDSN(*u, pgdsn.DefaultBound)
+		b, err := pgdsn.WithBoundsDSN(*u, pgdsn.DefaultBound, pgdsn.DefaultIdleInTransactionTimeout)
 		if err != nil {
 			t.Fatal(err)
 		}

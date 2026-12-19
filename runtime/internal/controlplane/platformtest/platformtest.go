@@ -409,11 +409,11 @@ func ErrorCode(err error) string {
 	return ""
 }
 
-// Bounded opens a pool on url whose connections carry the lock bound as a startup parameter, the way a
+// Bounded opens a pool on url whose connections carry the lock bound (and the default idle-in-transaction bound) as startup parameters, the way a
 // production process does with ROBOTELOS_DB_LOCK_TIMEOUT. Use it to shorten the wait of one test.
 func (e *Env) Bounded(url string, bound time.Duration) *pgxpool.Pool {
 	e.T.Helper()
-	dsn, err := pgdsn.WithLockTimeoutDSN(url, bound)
+	dsn, err := pgdsn.WithBoundsDSN(url, bound, pgdsn.DefaultIdleInTransactionTimeout)
 	if err != nil {
 		e.T.Fatal(err)
 	}
