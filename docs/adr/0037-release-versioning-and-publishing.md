@@ -95,7 +95,7 @@ What exists on `main` (read at `418aca1`):
     | Image `robotelos-ui` | the Next.js standalone server, the licence texts of its production packages under `/licenses`; no image optimizer (sharp bundles LGPL-3.0 libvips, so `images.unoptimized` and pnpm `ignoredOptionalDependencies: sharp`; amended 2026-12-17, issue 660) | `docker/build-push-action` (a Node build, not GoReleaser) | `ghcr.io/robotelos/robotelos-ui` |
     | Chart `robotelos-control` | | `helm package`, `helm push` | `oci://ghcr.io/robotelos/charts/robotelos-control`, and the `.tgz` on the GitHub Release |
     | Chart `robotelos-data` | | the same | `oci://ghcr.io/robotelos/charts/robotelos-data` |
-    | Quickstart Compose file | | copied from `deploy/` | GitHub Release |
+    | Quickstart Compose file (amended 2026-12-16 with the owner's OK: not on `v0.1.0-rc.1`; on releases from after it, and required by `v0.1.0`) | | copied from `deploy/` | GitHub Release |
 
     Not released in `v0.1.0`: the harness image (`deploy/harness`, "Not built or run in CI yet" by its own header), the voice gateway (`voice/Dockerfile`, built with cgo, so it cannot follow rule 6 without a cross toolchain), the console (`apps/console`), the chart `robotelos-observability-dev` (development only), and a CLI image.
 
