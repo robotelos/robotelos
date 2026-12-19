@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 Robotelos contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The built-in Keycloak of robotelos dev up against real Docker on Linux, where Keycloak sees a request through the published port
+# from the Docker bridge address, not from loopback. Outside the merge gate (ci.yml), like the IMS core lab.
+name: Dev stack Keycloak
+
+on:
+  pull_request:
+    paths:
+      - 'runtime/internal/devstack/**'
+      - 'runtime/internal/cliconfig/**'
+      - 'runtime/app/migratecmd/**'
+      - 'internal/filelock/**'
+      - 'internal/netaddr/**'
+      - 'internal/version/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/devstack-keycloak.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'runtime/internal/devstack/**'
+      - 'runtime/internal/cliconfig/**'
+      - 'runtime/app/migratecmd/**'
+      - 'internal/filelock/**'
+      - 'internal/netaddr/**'
+      - 'internal/version/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/devstack-keycloak.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devstack-keycloak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  keycloak:
+    name: Built-in Keycloak with real Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # The test names its container and port at random and removes the container. A skip or a filter that selects nothing
+      # must not pass, so the step needs the test's own PASS line.
+      - name: Run the real-Docker Keycloak test
+        timeout-minutes: 15
+        env:
+          ROBOTELOS_DEVSTACK_DOCKER: '1'
+        run: |
+          set -euo pipefail
+          go test -v -count=1 -tags=integration,devtools -run '^TestTheBuiltInKeycloakWithRealDocker$' ./runtime/internal/devstack/ | tee "$RUNNER_TEMP/devstack-keycloak.txt"
+          grep -q '^--- PASS: TestTheBuiltInKeycloakWithRealDocker ' "$RUNNER_TEMP/devstack-keycloak.txt"

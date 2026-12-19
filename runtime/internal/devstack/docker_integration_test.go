@@ -28,6 +28,7 @@ func TestTheDefaultContainerPathWithRealDocker(t *testing.T) {
 	if err := exec.CommandContext(t.Context(), "docker", "version", "--format", "{{.Server.Version}}").Run(); err != nil {
 		t.Skipf("Docker is not available: %v", err)
 	}
+	realDocker(t)
 	dir := t.TempDir()
 	record := fakeServer(t, dir)
 	o := containerOptions(t, dir)
@@ -88,4 +89,12 @@ func TestTheDefaultContainerPathWithRealDocker(t *testing.T) {
 			t.Fatal("a command line holds a password")
 		}
 	}
+}
+
+// realDocker installs the real Docker for this test; TestMain puts a refusing one in place for all others.
+func realDocker(t *testing.T) {
+	t.Helper()
+	prevD, prevI := docker, dockerInput
+	docker, dockerInput = runDocker, runDockerInput
+	t.Cleanup(func() { docker, dockerInput = prevD, prevI })
 }

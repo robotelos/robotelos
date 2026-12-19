@@ -11,9 +11,9 @@ weight: 3
 | Command | What it does |
 |---|---|
 | `robotelos dev doctor` | Checks Docker, the config file, the state folder, the ports and the identity provider. Lists every failure. Exit code 1 if anything fails. |
-| `robotelos dev up` | Starts PostgreSQL in Docker, applies the migrations and runs the data plane (gateway). With `--issuer-url` it also runs the control plane, with a PostgreSQL container of its own. Ctrl-C stops the processes and keeps the databases. A control plane flag without `--issuer-url` is refused. |
-| `robotelos dev status` | Shows the state of the database container, the processes and their addresses. |
-| `robotelos dev down` | Stops the processes and removes the database containers (the control plane's by the name recorded in `state.json`). Add `--volumes` to delete their data too. The credential key and the secret store of the control plane stay. |
+| `robotelos dev up` | Starts PostgreSQL in Docker, applies the migrations and runs the data plane (gateway) and the control plane, with a PostgreSQL container of its own. Without `--issuer-url` it also starts a Keycloak container (`robotelos-dev-keycloak`, `127.0.0.1:8081` only) with one user, `dev`, whose password is in `~/.robotelos/dev/credentials/dev-user-password`; that user is platform administrator. The container is made again at each start, so sign in again after a restart. With `--no-control-plane` it runs the data plane alone; with `--database-url-file` and neither `--issuer-url` nor `--control-database-url-file` too. Ctrl-C stops the processes and keeps the databases. |
+| `robotelos dev status` | Shows the state of the database containers, the built-in Keycloak container with its address, the processes and their addresses. |
+| `robotelos dev down` | Stops the processes and removes the database containers (the control plane's by the name recorded in `state.json`). Add `--volumes` to delete their data too. It also removes the built-in Keycloak container. The credential key and the secret store of the control plane stay. |
 
 `dev up` accepts these flags:
 
@@ -23,7 +23,9 @@ weight: 3
 | `--grpc` | `127.0.0.1:8788` | gRPC address; `off` disables it |
 | `--postgres-port` | `5433` | Host port for PostgreSQL |
 | `--context-name` | `dev` | Name of the context that `dev up` registers and makes current |
-| `--issuer-url` | none | OIDC identity provider; with it `dev up` also runs the control plane. Its discovery document must answer and name the same issuer. Plain `http` only on `localhost`, `127.0.0.1` or `::1` |
+| `--no-control-plane` | off | Run the data plane alone: no control plane, no identity provider |
+| `--keycloak-port` | `8081` | Host port of the built-in Keycloak on `127.0.0.1`; not with `--issuer-url` |
+| `--issuer-url` | none (built-in Keycloak) | An OIDC identity provider of your own instead of the built-in Keycloak; no container is started and no user is seeded. Its discovery document must answer and name the same issuer. Plain `http` only on `localhost`, `127.0.0.1` or `::1` |
 | `--oidc-client-id` | `robotelos-web` | OIDC client of the control plane |
 | `--oidc-client-secret-file` | none | File with the client secret; else the environment variable `ROBOTELOS_DEV_OIDC_CLIENT_SECRET`. No flag takes the value itself |
 | `--web` | `127.0.0.1:8090` | Sign-in, web API and `/healthz` of the control plane; `127.0.0.1` or `localhost` only |

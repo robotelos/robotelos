@@ -58,3 +58,15 @@ func TestWriteSecretTightensAFileThatWasReadableByOthers(t *testing.T) {
 		t.Fatalf("mode %v, %v; want 0600", info.Mode().Perm(), err)
 	}
 }
+
+// assertOwnerOnly checks that only the owner may read or write the file.
+func assertOwnerOnly(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("%s has mode %v, want owner-only", path, info.Mode().Perm())
+	}
+}

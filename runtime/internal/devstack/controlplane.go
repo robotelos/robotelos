@@ -50,12 +50,37 @@ func (o Options) credentialsDir() string { return filepath.Join(o.StateDir, "cre
 
 func off(addr string) bool { return strings.EqualFold(addr, "off") }
 
-// controlPlane reports whether dev up runs the control plane: only with an identity provider.
-func (o Options) controlPlane() bool { return o.IssuerURL != "" }
+// controlPlane reports whether dev up runs the control plane: always with --issuer-url; never with --no-control-plane; otherwise unless the
+// data database is external and no control database is given, as before the control plane joined dev up.
+func (o Options) controlPlane() bool {
+	if o.IssuerURL != "" {
+		return true
+	}
+	if o.NoControlPlane {
+		return false
+	}
+	return o.DatabaseURL == "" || o.ControlDatabaseURL != ""
+}
 
 // refuseControlWithoutIssuer refuses a control plane setting given without --issuer-url. It looks at the options before the defaults,
 // so only what the person set counts. The message never holds a value.
 func refuseControlWithoutIssuer(o Options) error {
+	if o.NoControlPlane && o.IssuerURL != "" {
+		return errors.New("--no-control-plane and --issuer-url exclude each other; nothing was started")
+	}
+	if o.IssuerURL != "" && o.KeycloakPort != 0 {
+		return errors.New("--keycloak-port belongs to the built-in Keycloak, which does not start with --issuer-url; nothing was started")
+	}
+	if o.builtinKeycloak() {
+		for _, s := range []struct {
+			flag string
+			set  bool
+		}{{"--oidc-client-id", o.OIDCClientID != ""}, {"--oidc-client-secret-file", o.OIDCClientSecret != ""}} {
+			if s.set {
+				return fmt.Errorf("%s belongs to an identity provider given with --issuer-url; the built-in Keycloak makes its own client; nothing was started", s.flag)
+			}
+		}
+	}
 	if o.controlPlane() {
 		return nil
 	}
@@ -71,9 +96,11 @@ func refuseControlWithoutIssuer(o Options) error {
 		{"--platform-admin", len(o.PlatformAdmins) != 0},
 		{"--control-database-url-file", o.ControlDatabaseURL != ""},
 		{"--control-postgres-port", o.ControlPostgresPort != 0},
+		{"--keycloak-port", o.KeycloakPort != 0},
 	} {
 		if s.set {
-			return fmt.Errorf("%s belongs to the control plane, which starts only with --issuer-url; nothing was started", s.flag)
+			return fmt.Errorf("%s belongs to the control plane, which does not start here (--no-control-plane, or an external data database "+
+				"without --issuer-url and without --control-database-url-file); nothing was started", s.flag)
 		}
 	}
 	return nil
@@ -86,13 +113,13 @@ var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[
 
 // validateControlPlane checks the settings of the control plane before anything starts. It never names the client secret.
 func validateControlPlane(o Options) error {
-	if o.IssuerURL == "" {
-		return errNoIssuer
-	}
-	if err := checkIssuerURL(o.IssuerURL); err != nil {
+	if o.builtinKeycloak() {
+		if o.KeycloakPort < 1 || o.KeycloakPort > 65535 {
+			return fmt.Errorf("--keycloak-port %d is not a port; nothing was started", o.KeycloakPort)
+		}
+	} else if err := checkIssuerURL(o.IssuerURL); err != nil {
 		return err
-	}
-	if o.OIDCClientSecret == "" {
+	} else if o.OIDCClientSecret == "" {
 		return errors.New("the control plane needs the client secret of " + o.OIDCClientID +
 			": put it in a file and pass --oidc-client-secret-file FILE, or set ROBOTELOS_DEV_OIDC_CLIENT_SECRET; nothing was started")
 	}
@@ -204,6 +231,9 @@ func loopbackAddr(addr string) bool {
 func checkDistinctAddrs(o Options) error {
 	addrs := []struct{ flag, addr string }{
 		{"--http", o.HTTPAddr}, {"--grpc", o.GRPCAddr}, {"--web", o.WebAddr}, {"--fleet-grpc", o.FleetGRPCAddr}, {"--control-api", o.ControlAPIAddr},
+	}
+	if o.builtinKeycloak() {
+		addrs = append(addrs, struct{ flag, addr string }{"--keycloak-port", fmt.Sprintf("127.0.0.1:%d", o.KeycloakPort)})
 	}
 	for i, a := range addrs {
 		if off(a.addr) || a.addr == "" {

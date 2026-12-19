@@ -298,7 +298,13 @@ func TestAStrayArgumentOfDevIsNotRepeated(t *testing.T) {
 // A control plane file flag without --issuer-url is refused unread, and nothing starts.
 func TestControlPlaneFilesWithoutAnIssuerAreRefusedUnread(t *testing.T) {
 	for _, sub := range []string{"up", "doctor"} {
-		for _, flag := range []string{"--oidc-client-secret-file", "--control-database-url-file"} {
+		// The client secret belongs to --issuer-url; the control database file is read without an issuer (built-in Keycloak) but
+		// refused unread with --no-control-plane.
+		for _, c := range []struct{ flag, extra, want string }{
+			{"--oidc-client-secret-file", "", "--issuer-url"},
+			{"--control-database-url-file", "--no-control-plane", "--no-control-plane"},
+		} {
+			flag := c.flag
 			dir := t.TempDir()
 			env := func(k string) string {
 				if k == "ROBOTELOS_CONFIG" {
@@ -307,9 +313,13 @@ func TestControlPlaneFilesWithoutAnIssuerAreRefusedUnread(t *testing.T) {
 				return ""
 			}
 			var out, errOut bytes.Buffer
-			err := run(t.Context(), []string{"dev", sub, flag, filepath.Join(dir, "missing")}, &out, &errOut, env)
-			if err == nil || !strings.Contains(err.Error()+errOut.String(), "--issuer-url") || strings.Contains(err.Error(), "read ") {
-				t.Errorf("dev %s %s: must be refused naming --issuer-url without reading the file: %v %s", sub, flag, err, errOut.String())
+			args := []string{"dev", sub, flag, filepath.Join(dir, "missing")}
+			if c.extra != "" {
+				args = append(args, c.extra)
+			}
+			err := run(t.Context(), args, &out, &errOut, env)
+			if err == nil || !strings.Contains(err.Error()+errOut.String(), c.want) || strings.Contains(err.Error(), "read ") {
+				t.Errorf("dev %s %s: must be refused naming %s without reading the file: %v %s", sub, flag, c.want, err, errOut.String())
 			}
 			if _, statErr := os.Stat(filepath.Join(dir, "dev")); !os.IsNotExist(statErr) {
 				t.Errorf("dev %s %s: nothing may be created: %v", sub, flag, statErr)

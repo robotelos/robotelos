@@ -4,6 +4,7 @@
 package devstack
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,6 +28,13 @@ func TestMain(m *testing.M) {
 	if strings.HasPrefix(name, "robotelos-") {
 		fakeMain(name)
 		return
+	}
+	// No test reaches the real Docker by accident: a test that needs it installs the fake, and the opt-in Docker test the real one.
+	docker = func(_ context.Context, args ...string) (string, error) {
+		return "", fmt.Errorf("docker %v: the tests call no real Docker unless they install it", args)
+	}
+	dockerInput = func(_ context.Context, _ []byte, args ...string) (string, error) {
+		return "", fmt.Errorf("docker %v: the tests call no real Docker unless they install it", args)
 	}
 	os.Exit(m.Run())
 }
