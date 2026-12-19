@@ -206,6 +206,47 @@ func TestSpecDraftCommandRejectsUnresolvedLinkWithoutWriting(t *testing.T) {
 	}
 }
 
+func TestIssueDraftCommandRendersCatalogPreviewWithoutMutation(t *testing.T) {
+	root := writeSpecCommandFixture(t)
+	catalog, err := os.ReadFile(filepath.Join("..", "..", "architecture", "backlog", "v1", "template-catalog.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	traceSchema, err := os.ReadFile(filepath.Join("..", "..", "architecture", "backlog", "v1", "trace-payload.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCommandFixture(t, root, "architecture/backlog/v1/template-catalog.yaml", catalog)
+	writeCommandFixture(t, root, "architecture/backlog/v1/trace-payload.schema.json", traceSchema)
+	cmd := newRootCommand()
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{
+		"--root", root, "issue", "draft", "--type", "epic", "--title", "Improve operations",
+		"--section", "outcome=Operators finish work safely.",
+		"--section", "scope=In: tooling. Out: runtime.",
+		"--section", "acceptanceCriteria=AC-01: no hidden write\nAC-02: links are checked",
+		"--trace", `{"schemaVersion":1,"kind":"epic","trace":{"goals":["GOAL-001"]}}`, "--json",
+	})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Kind  string `json:"kind"`
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Kind != "epic" || result.Title != "Improve operations" || !strings.Contains(result.Body, "<!-- robotelos-backlog:v1:begin -->") || !strings.Contains(result.Body, "- **AC-02** links are checked") {
+		t.Fatalf("issue draft response = %+v", result)
+	}
+	if _, err := os.Stat(filepath.Join(root, "architecture", "backlog", "issues")); !os.IsNotExist(err) {
+		t.Fatalf("issue preview created a file: %v", err)
+	}
+}
+
 func writeSpecCommandFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
