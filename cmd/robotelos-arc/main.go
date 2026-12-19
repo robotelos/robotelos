@@ -31,6 +31,7 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newVerifyHistoryCommand(&rootDir))
 	root.AddCommand(newHistoryIndexCommand(&rootDir))
 	root.AddCommand(newPlanCommand(&rootDir))
+	root.AddCommand(newSpecCommand(&rootDir))
 	root.AddCommand(&cobra.Command{
 		Use:   "verify-import",
 		Short: "Verify the imported corpus against its pinned per-file manifest",

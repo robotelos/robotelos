@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha1"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -137,6 +138,95 @@ func TestGenerateCommandWritesHugoViewsToNewDirectory(t *testing.T) {
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("second generation error = %v, want output collision", err)
 	}
+}
+
+func TestSpecDraftCommandPreviewsThenWritesExplicitly(t *testing.T) {
+	root := writeSpecCommandFixture(t)
+	cmd := newRootCommand()
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"--root", root, "spec", "draft", "--type", "functional-requirement", "--title", "Preserve useful context", "--date", "2026-12-19", "--link", "goal=GOAL-001", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var preview struct {
+		ID      string `json:"id"`
+		Path    string `json:"path"`
+		Written bool   `json:"written"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(output.Bytes(), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if preview.ID != "FR-002" || preview.Written || !strings.Contains(preview.Content, `goal: ["[[GOAL-001]]"]`) {
+		t.Fatalf("preview = %+v", preview)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(preview.Path))); !os.IsNotExist(err) {
+		t.Fatalf("preview wrote file: %v", err)
+	}
+
+	cmd = newRootCommand()
+	output.Reset()
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"--root", root, "spec", "draft", "--type", "functional-requirement", "--title", "Preserve useful context", "--date", "2026-12-19", "--link", "goal=GOAL-001", "--write", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(output.Bytes(), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if !preview.Written {
+		t.Fatalf("write response = %+v", preview)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(preview.Path))); err != nil {
+		t.Fatalf("explicit write did not create %s: %v", preview.Path, err)
+	}
+	for _, args := range [][]string{{"--root", root, "lint"}, {"--root", root, "verify-history"}} {
+		cmd = newRootCommand()
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("command %v rejected generated draft: %v", args, err)
+		}
+	}
+}
+
+func TestSpecDraftCommandRejectsUnresolvedLinkWithoutWriting(t *testing.T) {
+	root := writeSpecCommandFixture(t)
+	cmd := newRootCommand()
+	cmd.SetArgs([]string{"--root", root, "spec", "draft", "--type", "functional-requirement", "--title", "Invalid reference", "--date", "2026-12-19", "--link", "goal=GOAL-999", "--write"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "unresolved goal target") {
+		t.Fatalf("unresolved link error = %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "architecture", "arc", "wiki", "functional-requirements"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("failed command left partial output: %v", entries)
+	}
+}
+
+func writeSpecCommandFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	files := map[string]string{
+		"architecture/arc/wiki/goals/GOAL-001-purpose.md":                          "---\nid: GOAL-001\ntype: goal\ntitle: Purpose\nstatus: draft\n---\n",
+		"architecture/arc/raw/sources/.gitkeep":                                    "",
+		"architecture/arc/_system/wiki.yaml":                                       "language: en\n",
+		"architecture/arc/_system/templates/en/template.functional-requirement.md": "---\nid: {{id}}\ntype: functional-requirement\ntitle: {{title}}\nstatus: draft\ncreated: {{date}}\nupdated: {{date}}\nsources: []\nrelated: []\ntags: [functional-requirement]\nstereotype: agile\nlevel: story\nparent: []\nbuilding-blocks: []\npriority: Should\nlane: backbone\norder:\ngoal: []\ndelivery:\ndelivery-checked:\n---\n# {{title}}\n",
+		"architecture/arc-history-index.tsv": "id\tstate\torigin_path\tcreated_commit\tcurrent_path\tretired_commit\n" +
+			"GOAL-001\tactive\twiki/goals/GOAL-001-purpose.md\t0123456789012345678901234567890123456789\twiki/goals/GOAL-001-purpose.md\t<none>\n" +
+			"FR-001\tretired\twiki/functional-requirements/FR-001-old.md\t0123456789012345678901234567890123456789\t<none>\tabcdefabcdefabcdefabcdefabcdefabcdefabcd\n",
+	}
+	for name, content := range files {
+		writeCommandFixture(t, root, name, []byte(content))
+	}
+	for _, directory := range []string{"architecture/arc/wiki/functional-requirements", "architecture/arc/_system/metamodel/relations"} {
+		if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
 }
 
 func writeCommandFixture(t *testing.T, root, name string, content []byte) {

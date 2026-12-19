@@ -46,6 +46,7 @@ type Entity struct {
 	Type                    string
 	Title                   string
 	Status                  string
+	LocalAuthoring          bool
 	Stereotype              string
 	Level                   string
 	Delivery                string
@@ -756,6 +757,12 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		DeliveryCheckedState: deliveryCheckedState, DeliveryTag: deliveryTag,
 		DeliveryRawValue: deliveryRawValue, DeliveryCheckedTag: deliveryCheckedTag,
 		DeliveryCheckedRawValue: deliveryCheckedRawValue, Path: name,
+	}
+	if node, exists := value("local-authoring"); exists {
+		if node.Kind != yaml.ScalarNode || node.Tag != "!!bool" {
+			return nil, nil, nil, fmt.Errorf("%s: local-authoring must be a boolean", name)
+		}
+		entity.LocalAuthoring = node.Value == "true"
 	}
 	if entity.ID == "" {
 		return nil, nil, nil, fmt.Errorf("%s: missing id", name)

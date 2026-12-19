@@ -318,7 +318,7 @@ func WriteHistoricalIDIndex(writer io.Writer, records []HistoricalID) error {
 // VerifyHistoricalIDs checks that origin-active records remain in their reviewed paths,
 // retired IDs have not been reused, and all current wiki/raw source IDs are unique.
 func VerifyHistoricalIDs(root, indexPath string) error {
-	indexFile, err := os.Open(indexPath)
+	indexFile, err := openRegularFileNoSymlinks(indexPath)
 	if err != nil {
 		return fmt.Errorf("open historical ID index: %w", err)
 	}
@@ -334,18 +334,18 @@ func VerifyHistoricalIDs(root, indexPath string) error {
 	registered := make(map[string]bool, len(records))
 	for _, record := range records {
 		registered[record.ID] = true
-		path, exists := current[record.ID]
+		currentID, exists := current[record.ID]
 		if record.State == "retired" {
 			if exists {
-				return fmt.Errorf("retired ID %s was reused at %s", record.ID, path)
+				return fmt.Errorf("retired ID %s was reused at %s", record.ID, currentID.Path)
 			}
 			continue
 		}
 		if !exists {
 			return fmt.Errorf("historical active ID %s is missing from the current architecture source tree", record.ID)
 		}
-		if path != record.CurrentPath {
-			return fmt.Errorf("historical ID %s current path changed from %s to %s; update the reviewed history index", record.ID, record.CurrentPath, path)
+		if currentID.Path != record.CurrentPath {
+			return fmt.Errorf("historical ID %s current path changed from %s to %s; update the reviewed history index", record.ID, record.CurrentPath, currentID.Path)
 		}
 	}
 	currentIDs := make([]string, 0, len(current))
@@ -355,13 +355,43 @@ func VerifyHistoricalIDs(root, indexPath string) error {
 	sort.Strings(currentIDs)
 	for _, id := range currentIDs {
 		if !registered[id] {
-			return fmt.Errorf("current ID %s has no historical record; regenerate the reviewed history index", id)
+			currentID := current[id]
+			if currentID.LocalAuthoring && currentID.Status == "draft" {
+				if validLocalAuthoringID(currentID.Type, id) {
+					continue
+				}
+				return fmt.Errorf("unregistered local draft ID %s does not match locally authored type %s", id, currentID.Type)
+			}
+			return fmt.Errorf("current ID %s has no historical record; only locally authored drafts may be unregistered", id)
 		}
 	}
 	return nil
 }
 
-func scanCurrentIDs(root string) (map[string]string, error) {
+type currentHistoricalID struct {
+	Path           string
+	Type           string
+	Status         string
+	LocalAuthoring bool
+}
+
+func validLocalAuthoringID(entityType, id string) bool {
+	prefixByType := map[string]string{
+		"goal": "GOAL", "functional-requirement": "FR", "quality-requirement": "QR", "constraint": "CON", "solution-strategy": "SOL",
+	}
+	prefix, ok := prefixByType[entityType]
+	if !ok {
+		return false
+	}
+	parts := specIDPattern.FindStringSubmatch(id)
+	if len(parts) != 3 || parts[1] != prefix {
+		return false
+	}
+	value, err := strconv.Atoi(parts[2])
+	return err == nil && value > 0 && value < 1_000_000 && id == fmt.Sprintf("%s-%03d", prefix, value)
+}
+
+func scanCurrentIDs(root string) (map[string]currentHistoricalID, error) {
 	absoluteRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, fmt.Errorf("resolve architecture root: %w", err)
@@ -372,7 +402,7 @@ func scanCurrentIDs(root string) (map[string]string, error) {
 	if err := requireRealDirectory(absoluteRoot); err != nil {
 		return nil, fmt.Errorf("architecture root: %w", err)
 	}
-	current := make(map[string]string)
+	current := make(map[string]currentHistoricalID)
 	for _, source := range []struct {
 		path      string
 		rawSource bool
@@ -423,6 +453,7 @@ func scanCurrentIDs(root string) (map[string]string, error) {
 			}
 			relative = filepath.ToSlash(relative)
 			id := ""
+			currentID := currentHistoricalID{Path: relative}
 			if source.rawSource {
 				id, err = historyIDFromMarkdown(data)
 			} else {
@@ -430,15 +461,18 @@ func scanCurrentIDs(root string) (map[string]string, error) {
 				entity, _, _, err = parseModelPage(relative, data)
 				if entity != nil {
 					id = entity.ID
+					currentID.Type = entity.Type
+					currentID.Status = entity.Status
+					currentID.LocalAuthoring = entity.LocalAuthoring
 				}
 			}
 			if err != nil {
 				return err
 			}
 			if previous, exists := current[id]; exists {
-				return fmt.Errorf("duplicate current ID %s in %s and %s", id, previous, relative)
+				return fmt.Errorf("duplicate current ID %s in %s and %s", id, previous.Path, relative)
 			}
-			current[id] = relative
+			current[id] = currentID
 			return nil
 		})
 		if err != nil {

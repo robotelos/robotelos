@@ -59,10 +59,13 @@ hide otherwise valid ID records.
 The index is factual migration evidence rather than a second source of page
 content. Run `go run ./cmd/robotelos-arc --root . verify-history` to require
 every source-active ID to remain present at its reviewed imported path, require
-every current wiki/raw source ID to be registered, reject duplicates across
-both trees, and prevent reuse of any entry later recorded as retired. Reviewed
-renames and retirements must update the index explicitly. The source Git graph
-remains available as the authority for creation and retirement commits.
+every imported wiki/raw source ID to be registered, reject duplicates across
+both trees, and prevent reuse of any entry later recorded as retired. New
+locally authored pages may be outside the origin index only while they carry
+`local-authoring: true` and `status: draft`; promotion requires a reviewed
+history entry. Reviewed renames and retirements must update the index
+explicitly. The source Git graph remains available as the authority for
+creation and retirement commits.
 Regenerate the index from the pinned source checkout with
 `go run ./cmd/robotelos-arc --root . history-index --source <origin-checkout> --ref e764f6decd15fd374111867e5f877e4dae504421`;
 the generated TSV is byte-identical to the checked-in 428-row index. Site builds

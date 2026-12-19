@@ -71,6 +71,59 @@ func TestVerifyHistoricalIDsRequiresEveryCurrentIDToBeRegistered(t *testing.T) {
 	}
 }
 
+func TestVerifyHistoricalIDsAllowsOnlyLocallyAuthoredDraftsOutsideOriginIndex(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/GOAL-001-purpose.md", "---\nid: GOAL-001\ntype: goal\ntitle: Purpose\nstatus: draft\nlocal-authoring: true\n---\n")
+	index := filepath.Join(t.TempDir(), "history.tsv")
+	retired := historyHeader + "GOAL-2\tretired\twiki/goals/GOAL-2-old.md\t0123456789012345678901234567890123456789\t<none>\tabcdefabcdefabcdefabcdefabcdefabcdefabcd\n"
+	if err := os.WriteFile(index, []byte(retired), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyHistoricalIDs(root, index); err != nil {
+		t.Fatalf("locally authored draft rejected: %v", err)
+	}
+	writeModelFixture(t, root, "wiki/goals/GOAL-001-purpose.md", "---\nid: GOAL-001\ntype: goal\ntitle: Purpose\nstatus: accepted\nlocal-authoring: true\n---\n")
+	if err := VerifyHistoricalIDs(root, index); err == nil || !strings.Contains(err.Error(), "only locally authored drafts may be unregistered") {
+		t.Fatalf("promoted local page without historical entry error = %v", err)
+	}
+}
+
+func TestVerifyHistoricalIDsRejectsUnregisteredLocalDraftWithWrongTypePrefix(t *testing.T) {
+	root := t.TempDir()
+	index := filepath.Join(t.TempDir(), "history.tsv")
+	retired := historyHeader + "GOAL-2\tretired\twiki/goals/GOAL-2-old.md\t0123456789012345678901234567890123456789\t<none>\tabcdefabcdefabcdefabcdefabcdefabcdefabcd\n"
+	if err := os.WriteFile(index, []byte(retired), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"FOO-001", "GOAL-000", "GOAL-0001", "GOAL-1000000"} {
+		page := "---\nid: " + id + "\ntype: goal\ntitle: Purpose\nstatus: draft\nlocal-authoring: true\n---\n"
+		writeModelFixture(t, root, "wiki/goals/"+id+"-purpose.md", page)
+		if err := VerifyHistoricalIDs(root, index); err == nil || !strings.Contains(err.Error(), "does not match locally authored type") {
+			t.Errorf("noncanonical local ID %s accepted: %v", id, err)
+		}
+		if err := os.Remove(filepath.Join(root, "wiki", "goals", id+"-purpose.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestVerifyHistoricalIDsRejectsSymlinkedRegistry(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purpose\nstatus: draft\n---\n")
+	outside := filepath.Join(t.TempDir(), "history.tsv")
+	active := historyHeader + "GOAL-1\tactive\twiki/goals/GOAL-1-purpose.md\t0123456789012345678901234567890123456789\twiki/goals/GOAL-1-purpose.md\t<none>\n"
+	if err := os.WriteFile(outside, []byte(active), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(t.TempDir(), "history-link.tsv")
+	if err := os.Symlink(outside, index); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := VerifyHistoricalIDs(root, index); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("symlinked registry accepted: %v", err)
+	}
+}
+
 func TestVerifyHistoricalIDsRequiresCurrentPathsAndRejectsDuplicateIDs(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1-renamed.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purpose\n---\n")
