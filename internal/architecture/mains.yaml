@@ -19,9 +19,9 @@ tooling:
     reason: Mock MCP server for tests.
   - path: runtime/cmd/retention
     reason: Retention job tool.
-  - path: runtime/cmd/robotelos-e2e
+  - path: evalkit/cmd/robotelos-e2e
     reason: End-to-end scenario runner.
-  - path: runtime/cmd/robotelos-eval
+  - path: evalkit/cmd/robotelos-eval
     reason: Evaluation runner.
   - path: scripts/buildversion
     reason: Build tooling that prints the version.

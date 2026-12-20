@@ -152,6 +152,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-released-agents-answer-chat.md](architecture/design-released-agents-answer-chat.md) | BUILT on `feat/released-agents-chat`; verified once on a local kind install | A released agent answers chat: the gateway admits the conversation to the serving release and a single model call answers with its instructions |
 | [conversation-model.md](architecture/conversation-model.md) | TARGET | Listener, workers and narrator; model-written replies, progress, interrupt and cancel |
 | [conversation-model-plan.md](architecture/conversation-model-plan.md) | PLAN | Slices and test architecture of the conversation model; slice 0 built |
+| [principal-aware-concierge-plan.md](architecture/principal-aware-concierge-plan.md) | PROPOSED | Principal-scoped shared definitions, dynamic personalization, resource resolution, qualification (robotelos/robotelos#640) |
 | [interaction-reliability.md](architecture/interaction-reliability.md) | PROPOSED | Research on reliable turn interpretation |
 | [queues-and-schedulers.md](architecture/queues-and-schedulers.md) | PROPOSED | The turn queue (built) and a proposal for delayed jobs and schedules |
 | [rls-multitenancy.md](architecture/rls-multitenancy.md) | IMPLEMENTED | Row level security with PostgreSQL and Go |
@@ -218,6 +219,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | Document | Class | Role |
 |---|---|---|
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
+| [carrier-multimedia-communication-strategy.md](architecture/carrier-multimedia-communication-strategy.md) | PROPOSED | Carrier multimedia access, numberless WebRTC, external conferencing and human handover strategy |
 | [ims-assistant-implementation-plan.md](architecture/ims-assistant-implementation-plan.md) | PROPOSED | Native SIP lab, IMS profile, multi-core evidence and operational verification for the personal assistant |
 | [ims-signaling-reuse-study.md](architecture/ims-signaling-reuse-study.md) | PROPOSED | Pinned Go signaling candidates, IMS profile, ownership and interoperability proof |
 | [evaluation-xphone-go.md](architecture/evaluation-xphone-go.md) | PROPOSED | Spike #687: xphone-go as headless SIP/IMS test endpoints; coverage matrix, license and security results, recommendation (reject for IMS, not adopted for SIP while g722 licensing and CANCEL are open) |

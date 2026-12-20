@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/robotelos/robotelos/voice/gateway"
 )
@@ -53,6 +54,107 @@ type SharedCallGateway interface {
 	StartShared(ctx context.Context, r StartRequest) (gateway.StartResponse, error)
 	// Dismiss takes the assistant out and returns when the lines after have been said.
 	Dismiss(ctx context.Context, id string) error
+}
+
+// OtherSpeaker is a SharedCallGateway on which the other person also speaks while the assistant is in the call (RoomCall; the phone lab
+// has no such line).
+type OtherSpeaker interface {
+	// SpeakOther plays 24 kHz mono PCM as the other person of the session id, paced in real time, and returns when it has been played.
+	SpeakOther(ctx context.Context, id string, pcm []int16) error
+}
+
+// OtherHearer is a Person that counts the loud frames it received from the other people in the room, not from the agent. A line of the
+// other person is proven to have reached the call when the user's end heard it.
+type OtherHearer interface {
+	OthersLoudFrames() int
+}
+
+// ErrNotHeard is returned by Say for a line of the other person that did not reach the user's end of the call: the line was not
+// delivered, which is a technical error of the run and no outcome of the agent.
+var ErrNotHeard = errors.New("caller: the line of the other person was not heard on the call")
+
+// DefaultOtherHeardTimeout is Caller.OtherHeardTimeout when it is zero.
+const DefaultOtherHeardTimeout = 2 * time.Second
+
+// minOtherFrames is how many loud frames of a line of the other person the user's end must receive.
+const minOtherFrames = 5
+
+// As makes the line one of the given person of a call of two: ByOther is said by the other person, with its voice, and must be heard by
+// the user's end (else ErrNotHeard); ByUser or "" is the user's line as without the option. A line of the other person needs the call
+// block and an OtherSpeaker, and cannot be a noise or talk over the agent (ErrInvalidCall). It is not part of the person's sounds of the
+// timeline and not of the recording.
+func As(by string) SayOption {
+	return func(o *sayOptions) { o.by = by }
+}
+
+// speakOther plays a line of the other person and waits until the user's end heard it.
+func (k *Call) speakOther(ctx context.Context, pcm []int16) error {
+	g, gok := k.c.Gateway.(OtherSpeaker)
+	h, hok := k.person.(OtherHearer)
+	if !gok || !hok {
+		return errors.New("caller: the other person of this line cannot speak while the assistant is in the call")
+	}
+	before := h.OthersLoudFrames()
+	if err := g.SpeakOther(ctx, k.session, pcm); err != nil {
+		return fmt.Errorf("caller: speak as the other person: %w", err)
+	}
+	wait := k.c.OtherHeardTimeout
+	if wait <= 0 {
+		wait = DefaultOtherHeardTimeout
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		n := h.OthersLoudFrames() - before
+		if n >= minOtherFrames {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: %d loud frames reached the user", ErrNotHeard, n)
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-ctx.Done():
+			return fmt.Errorf("caller: wait for the line of the other person: %w", ctx.Err())
+		}
+	}
+}
+
+// checkSpeaker refuses a line that the call cannot carry out, before anything is synthesized.
+func (k *Call) checkSpeaker(o sayOptions) error {
+	switch o.by {
+	case "", ByUser:
+		return nil
+	case ByOther:
+	default:
+		return fmt.Errorf("%w: a line is said by %s or %s", ErrInvalidCall, ByUser, ByOther)
+	}
+	if k.req.Call == nil {
+		return fmt.Errorf("%w: only a call of two people has another person", ErrInvalidCall)
+	}
+	if o.talkOver || o.noise > 0 {
+		return fmt.Errorf("%w: the other person says words and does not talk over the agent", ErrInvalidCall)
+	}
+	if _, ok := k.c.Gateway.(OtherSpeaker); !ok {
+		return errors.New("caller: the other person of this line cannot speak while the assistant is in the call")
+	}
+	return nil
+}
+
+// unheardForgetter is a synthesizer that can tell a fake recognizer to drop the lines it has not heard (see ScriptedTTS).
+type unheardForgetter interface {
+	ForgetUnheard(ctx context.Context) error
+}
+
+// forgetUnheard drops, on a call of two people with a fake recognizer, what it was told of and did not hear.
+func (k *Call) forgetUnheard(ctx context.Context) error {
+	f, ok := k.c.TTS.(unheardForgetter)
+	if !ok || k.req.Call == nil {
+		return nil
+	}
+	if err := f.ForgetUnheard(ctx); err != nil {
+		return fmt.Errorf("caller: forget the unheard lines: %w", err)
+	}
+	return nil
 }
 
 // ErrInvalidCall is returned by Start for a call block that cannot be carried out.

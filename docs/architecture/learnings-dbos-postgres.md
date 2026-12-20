@@ -106,7 +106,7 @@ The chaos test paid off at once: it found an infrastructure error (a failed hist
 
 **Errors and retries**
 - Classify store errors: connection loss, `57P0x`, `40001`, `40P01` and `55P03` become retryable; context cancellation never does. Map them to a retryable protocol error so `client.Reliable` retries. Retry policy with jitter, as above.
-- Set `idle_in_transaction_session_timeout` on the pool so a client that stalls inside a transaction cannot hold a conversation lock. The participation store (`runtime/dataplane/participationstore`) sets it for each of its transactions to half the owner's lease (robotelos/robotelos#750); the conversation store still does not set it.
+- Set `idle_in_transaction_session_timeout` on the pool so a client that stalls inside a transaction cannot hold a conversation lock. The participation store (`runtime/dataplane/participationstore`) sets it for each of its transactions to half the owner's lease (robotelos/robotelos#750). Done for every pool built through `internal/pgdsn` (robotelos/robotelos#754): `ROBOTELOS_DB_IDLE_IN_TRANSACTION_TIMEOUT`, default 10 s, as a startup parameter; see section 8 of `lock-and-shutdown-audit.md` for the pools not covered.
 
 **Schema management**
 - Add a version table before the next migration; run index builds on big tables as online migrations (`CONCURRENTLY`, outside a transaction, clean up `INVALID` indexes). Our runner still executes every file on each run and relies on idempotent DDL.

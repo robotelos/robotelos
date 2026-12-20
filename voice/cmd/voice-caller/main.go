@@ -10,7 +10,8 @@
 //
 // Configuration is by environment, never by file:
 //
-//	LIVEKIT_API_KEY, LIVEKIT_API_SECRET   the LiveKit project (for Inference)
+//	LIVEKIT_API_KEY, LIVEKIT_API_SECRET   the LiveKit project (for Inference, and the token of the other person of a call of two
+//	                                      people, which joins the session's room; it must be the project of the gateway's rooms)
 //	ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL the inference gateway (default: LiveKit Cloud's)
 //	GATEWAY_URL, GATEWAY_TOKEN            the voice gateway's control API and its token (the caller's own names: the
 //	                                      gateway reads its token as ROBOTELOS_VOICE_GATEWAY_TOKEN)
@@ -92,8 +93,14 @@ func run(log *slog.Logger) error {
 	if script := os.Getenv("CALLER_SCRIPT_URL"); script != "" {
 		tts = caller.ScriptedTTS{Inner: tts, ScriptURL: script}
 	}
+	// A call of two people: the other person joins the session's room with a token of the LiveKit key above (caller.RoomCall).
+	gateway := &caller.RoomCall{
+		Gateway:   &caller.HTTPGateway{BaseURL: gw, Token: os.Getenv("GATEWAY_TOKEN")},
+		Token:     livekit.PersonToken(key, secret),
+		NewPerson: func() caller.Person { return livekit.NewPerson() },
+	}
 	c := &caller.Caller{
-		Gateway:          &caller.HTTPGateway{BaseURL: gw, Token: os.Getenv("GATEWAY_TOKEN")},
+		Gateway:          gateway,
 		TTS:              tts,
 		TTSOptions:       sp.TTSOptions,
 		NewPerson:        func() caller.Person { return livekit.NewPerson() },

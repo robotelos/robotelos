@@ -27,7 +27,7 @@ The reader of a spec is strict. It rejects unknown fields and any data after the
 | `end` | no | `"on_goal"` ends the run early. Needs a `user` block and a goal that can be read: an expected effect with a count or `min` above 0, or a required `state_equals` check. Absent: the run goes to its limits. See [End a run when its goal is met](#end-a-run-when-its-goal-is-met). |
 | `user` | no | A simulated user in place of `branches`. |
 
-Other optional fields exist: `derived_from`, `customer`, `modifiers`, `fixtures` and `expected_agent_drafts`. They are defined in `runtime/internal/evalkit/evals/spec.go`. The field `invariants` is refused, because none is built.
+Other optional fields exist: `derived_from`, `customer`, `modifiers`, `fixtures` and `expected_agent_drafts`. They are defined in `evalkit/evals/spec.go`. The field `invariants` is refused, because none is built.
 
 ### What the user does
 
@@ -187,16 +187,16 @@ Now lint the shipped greeting spec:
 PowerShell:
 
 ```powershell
-.\robotelos.exe test lint runtime/internal/evalkit/e2e/testdata/specs/chat-greeting.json
+.\robotelos.exe test lint evalkit/e2e/testdata/specs/chat-greeting.json
 ```
 
 bash:
 
 ```bash
-./robotelos test lint runtime/internal/evalkit/e2e/testdata/specs/chat-greeting.json
+./robotelos test lint evalkit/e2e/testdata/specs/chat-greeting.json
 ```
 
-This exits 1 and reports `no_positive_check` for the `scripted` and the `live` profile, then `1 specs, 2 issues`. That is expected: `chat-greeting.json` is a known weak spec, listed as debt in `runtime/internal/evalkit/e2e/spec_lint_test.go`. It says "nothing should happen", and no required criterion asks the agent for something it must have done. Your `echo-hello.json` fixes that with `agent_said`. When you write a spec that expects nothing to happen, expect this finding too.
+This exits 1 and reports `no_positive_check` for the `scripted` and the `live` profile, then `1 specs, 2 issues`. That is expected: `chat-greeting.json` is a known weak spec, listed as debt in `evalkit/e2e/spec_lint_test.go`. It says "nothing should happen", and no required criterion asks the agent for something it must have done. Your `echo-hello.json` fixes that with `agent_said`. When you write a spec that expects nothing to happen, expect this finding too.
 
 ## Step 3: Run it
 
@@ -216,7 +216,7 @@ echo $?
 
 Expect a `PASS` line for `echo-hello` and exit code `0`. To see a failure, change `hello there` in the `agent_said` check to a text the mock never says, and run again. The spec's line shows `FAIL`, a line under it names the failed criterion, and the exit code is `1`.
 
-For a spec that books something, copy `runtime/internal/evalkit/e2e/testdata/specs/reserve-table-en.json`. It checks counters and an `expected_effects` entry, and lints clean. It needs the goal agent: see [Run against a real agent](/docs/test/real-agent/).
+For a spec that books something, copy `evalkit/e2e/testdata/specs/reserve-table-en.json`. It checks counters and an `expected_effects` entry, and lints clean. It needs the goal agent: see [Run against a real agent](/docs/test/real-agent/).
 
 ## Run a set from the catalog
 
@@ -225,16 +225,16 @@ The catalog is a manifest of scenarios. Each entry has an `id`, a `mechanism`, a
 PowerShell:
 
 ```powershell
-.\robotelos.exe test run --catalog runtime/internal/evalkit/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
+.\robotelos.exe test run --catalog evalkit/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
 ```
 
 bash:
 
 ```bash
-./robotelos test run --catalog runtime/internal/evalkit/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
+./robotelos test run --catalog evalkit/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
 ```
 
-Give `--catalog` and `--tier` together, and do not combine them with a folder. `smoke` is the quick set and `full` is everything built. `--catalog-root` changes the folder the paths are relative to (default `runtime/internal`). The tier's specs include goal-agent scenarios such as `work-reminder-en`, so run it against the goal agent as in [Run against a real agent](/docs/test/real-agent/), not the mock.
+Give `--catalog` and `--tier` together, and do not combine them with a folder. `smoke` is the quick set and `full` is everything built. `--catalog-root` changes the folder the paths are relative to (default `.`, the repository root). The tier's specs include goal-agent scenarios such as `work-reminder-en`, so run it against the goal agent as in [Run against a real agent](/docs/test/real-agent/), not the mock.
 
 ## Next steps
 
