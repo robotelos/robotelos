@@ -36,6 +36,11 @@ func TestOfflineQueueSurvivesOnlineFormatMigration(t *testing.T) {
 	store, base, _ := mutationFixture(t)
 	base.SchemaVersion = auditCompactionVersion
 	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
+	base.Revision = legacyOperationLimit
+	base.UpdatedAt = now.Format(time.RFC3339)
+	for i := range legacyOperationLimit - 1 {
+		base.Operations = append(base.Operations, Operation{ID: fmt.Sprintf("prior-%d", i), Digest: strings.Repeat("a", 64), Revision: i + 2, AppliedAt: base.UpdatedAt})
+	}
 	body, err := Render(base)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +62,23 @@ func TestOfflineQueueSurvivesOnlineFormatMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UpdateCanonical(t.Context(), store, base.Repository, base.IssueNumber, base.Revision, digest, compact, now); err != nil {
+	fill := Mutation{OperationID: "fill-legacy-history", Kind: "evidence.add", Evidence: &Evidence{ID: "E-01", Kind: "test", Reference: "fixture", Result: "passed", ObservedAt: base.UpdatedAt}}
+	current, err := UpdateCanonical(t.Context(), store, base.Repository, base.IssueNumber, base.Revision, digest, fill, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked, err := ReconcileOffline(t.Context(), store, base.Repository, base.IssueNumber, cache, now, func(OfflineCache) error {
+		t.Error("capacity conflict unexpectedly persisted a cache")
+		return nil
+	})
+	if err != nil || blocked.Complete || len(blocked.Statuses) != 1 || blocked.Statuses[0].Status != "conflict" || store.edits != 1 {
+		t.Fatalf("full legacy history did not block replay: %v, edits=%d", err, store.edits)
+	}
+	digest, err = PayloadDigest(current.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpdateCanonical(t.Context(), store, base.Repository, base.IssueNumber, current.Payload.Revision, digest, compact, now); err != nil {
 		t.Fatal(err)
 	}
 	var persisted OfflineCache
@@ -65,7 +86,7 @@ func TestOfflineQueueSurvivesOnlineFormatMigration(t *testing.T) {
 		persisted = next
 		return nil
 	})
-	if err != nil || !result.Complete || len(persisted.Operations) != 0 || store.edits != 2 {
+	if err != nil || !result.Complete || len(persisted.Operations) != 0 || store.edits != 3 {
 		t.Fatalf("reconcile after migration: complete=%v edits=%d err=%v", result.Complete, store.edits, err)
 	}
 	got, err := ParseComment(store.comment.Body)

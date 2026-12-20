@@ -107,7 +107,7 @@ func TestUpdateCanonicalForCommentRejectsReplacementBetweenReads(t *testing.T) {
 	}
 }
 
-func TestUpdateCanonicalAllows128thOperationAndKeepsRetriesIdempotentAtLimit(t *testing.T) {
+func TestUpdateCanonicalAllowsLastOperationAndKeepsRetriesIdempotentAtLimit(t *testing.T) {
 	store, payload, _ := mutationFixture(t)
 	payload.Revision = MaxRecordedOperations
 	payload.Operations = make([]Operation, MaxRecordedOperations-1)
@@ -126,7 +126,7 @@ func TestUpdateCanonicalAllows128thOperationAndKeepsRetriesIdempotentAtLimit(t *
 	mutation := Mutation{OperationID: "at-cap", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}
 	result, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, mutation, time.Now())
 	if err != nil || len(result.Payload.Operations) != MaxRecordedOperations || store.edits != 1 {
-		t.Fatalf("128th operation = %d, %v; edits=%d", len(result.Payload.Operations), err, store.edits)
+		t.Fatalf("final allowed operation = %d, %v; edits=%d", len(result.Payload.Operations), err, store.edits)
 	}
 	retry, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, mutation, time.Now())
 	if err != nil || !retry.Recovered || len(retry.Payload.Operations) != MaxRecordedOperations || store.edits != 1 {
@@ -136,11 +136,40 @@ func TestUpdateCanonicalAllows128thOperationAndKeepsRetriesIdempotentAtLimit(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, result.Payload.Revision, newDigest, Mutation{OperationID: "over-cap", Kind: "task.state", TargetID: "T-001", State: TaskBlocked, Value: "waiting"}, time.Now()); err == nil || !strings.Contains(err.Error(), "128-record limit") || !strings.Contains(err.Error(), "does not remove operation identities") {
-		t.Fatalf("129th operation error = %v", err)
+	if _, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, result.Payload.Revision, newDigest, Mutation{OperationID: "over-cap", Kind: "task.state", TargetID: "T-001", State: TaskBlocked, Value: "waiting"}, time.Now()); err == nil || !strings.Contains(err.Error(), "256-record limit") || !strings.Contains(err.Error(), "does not remove operation identities") {
+		t.Fatalf("operation beyond the limit error = %v", err)
 	}
 	if store.edits != 1 {
 		t.Fatalf("operation above the limit performed a remote write: %d edits", store.edits)
+	}
+}
+
+func TestLegacyPlanAtHistoryLimitCanUpgradeWithoutDroppingOperations(t *testing.T) {
+	store, payload, _ := mutationFixture(t)
+	payload.SchemaVersion = auditCompactionVersion
+	payload.Revision = 129
+	payload.UpdatedAt = "2026-12-19T12:00:00Z"
+	for i := range 128 {
+		payload.Operations = append(payload.Operations, Operation{ID: fmt.Sprintf("history-%03d", i), Digest: strings.Repeat("a", 64), Revision: i + 2, AppliedAt: payload.UpdatedAt})
+	}
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	digest, err := PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	start := Mutation{OperationID: "start", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}
+	if _, err := UpdateCanonical(t.Context(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, start, now); err == nil || !strings.Contains(err.Error(), "128-record limit") || store.edits != 0 {
+		t.Fatalf("legacy plan should still enforce its operation limit: %v", err)
+	}
+	upgrade := Mutation{OperationID: "upgrade-full-history", Kind: "format.compact"}
+	result, err := UpdateCanonical(t.Context(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, upgrade, now)
+	if err != nil || len(result.Payload.Operations) != 129 || result.Payload.Operations[0] != payload.Operations[0] {
+		t.Fatalf("legacy plan at its operation limit could not migrate losslessly: %v", err)
 	}
 }
 

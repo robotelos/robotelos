@@ -15,7 +15,17 @@ import (
 	"time"
 )
 
-const MaxRecordedOperations = 128
+const (
+	MaxRecordedOperations = 256
+	legacyOperationLimit  = 128
+)
+
+func operationLimit(version int) int {
+	if version < compactFormatVersion {
+		return legacyOperationLimit
+	}
+	return MaxRecordedOperations
+}
 
 // Mutation is one explicit, replayable user operation. OperationID must be
 // stable across retries of the same requested transition.
@@ -106,11 +116,11 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 	if expectedDigest == "" || expectedDigest != baseDigest {
 		return MutationResult{}, errors.New("plan payload conflict: expected digest does not match current revision")
 	}
-	if len(payload.Operations) >= MaxRecordedOperations {
-		return MutationResult{}, fmt.Errorf("plan operation history reached the %d-record limit; compaction must be recorded before this limit and does not remove operation identities", MaxRecordedOperations)
-	}
 	if err := applyMutation(&payload, mutation); err != nil {
 		return MutationResult{}, err
+	}
+	if limit := operationLimit(payload.SchemaVersion); len(payload.Operations) >= limit {
+		return MutationResult{}, fmt.Errorf("plan operation history reached the %d-record limit; history compaction does not remove operation identities", limit)
 	}
 	payload.Revision++
 	payload.UpdatedAt = now.UTC().Format(time.RFC3339)

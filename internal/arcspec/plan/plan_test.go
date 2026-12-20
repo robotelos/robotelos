@@ -97,9 +97,9 @@ func TestManagedCommentLimitKeepsGitHubCapacityReserve(t *testing.T) {
 	}
 }
 
-func TestManagedPlanOperationHistoryAllows128Entries(t *testing.T) {
-	if MaxRecordedOperations != 128 {
-		t.Fatalf("managed plan operation history limit = %d, want 128", MaxRecordedOperations)
+func TestManagedPlanOperationHistoryLimitsBySchema(t *testing.T) {
+	if operationLimit(legacyVersion) != 128 || operationLimit(auditCompactionVersion) != 128 || operationLimit(compactFormatVersion) != 256 {
+		t.Fatal("unexpected operation history limits for v1, v2 or v3")
 	}
 }
 

@@ -178,8 +178,8 @@ func PreviewOfflineReconcile(cache OfflineCache, current Payload) ([]ReconcileSt
 			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: reason})
 			break
 		}
-		if len(shadow.Operations) >= MaxRecordedOperations {
-			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: "plan operation history has no room for this operation; compact it before reconciling"})
+		if len(shadow.Operations) >= operationLimit(shadow.SchemaVersion) {
+			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: "plan operation history has reached the record limit for its schema"})
 			break
 		}
 		if err := applyMutation(&shadow, queued.Mutation); err != nil {
@@ -373,7 +373,8 @@ func ValidateOfflineCache(cache OfflineCache) error {
 	}
 	baseOperationCount := len(cache.BasePayload.Operations)
 	queuedOperationCount := len(cache.Operations)
-	if baseOperationCount > MaxRecordedOperations || queuedOperationCount > MaxRecordedOperations-baseOperationCount {
+	limit := operationLimit(cache.BasePayload.SchemaVersion)
+	if baseOperationCount > limit || queuedOperationCount > limit-baseOperationCount {
 		return errors.New("offline cache exceeds the supported operation history")
 	}
 	working, err := clonePayload(cache.BasePayload)

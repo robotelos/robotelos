@@ -267,6 +267,9 @@ func Validate(payload Payload) error {
 		}
 		evidenceByID[item.ID] = item
 	}
+	if limit := operationLimit(payload.SchemaVersion); len(payload.Operations) > limit {
+		return fmt.Errorf("plan operation history exceeds the %d-record limit", limit)
+	}
 	seenOperations := make(map[string]bool, len(payload.Operations))
 	for _, operation := range payload.Operations {
 		if !identifierPattern.MatchString(operation.ID) || seenOperations[operation.ID] {
