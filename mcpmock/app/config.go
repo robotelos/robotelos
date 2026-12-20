@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package mcpmock
+package app
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/robotelos/robotelos/internal/netaddr"
-	mock "github.com/robotelos/robotelos/runtime/internal/mcpmock"
+	mock "github.com/robotelos/robotelos/mcpmock"
 )
 
 // The settings, all from the environment. There is no configuration file and no setting that carries a secret: the

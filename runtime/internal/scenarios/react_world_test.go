@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/robotelos/robotelos/mcpmock"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
 	"github.com/robotelos/robotelos/runtime/dataplane/mcpconn"
@@ -20,7 +21,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/react"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 

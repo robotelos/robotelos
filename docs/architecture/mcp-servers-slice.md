@@ -71,7 +71,7 @@ against an older server version stores nothing and asks to sync again. An archiv
 
 ## Calling out
 
-`runtime/internal/mcpclient` (with its egress guard) and `runtime/internal/mcpmock` come over from the old line unchanged (the released mock with authentication and a fixture file is [mcp-mock-server.md](mcp-mock-server.md)). The control plane **never dials directly**: every call goes through the
+`runtime/internal/mcpclient` (with its egress guard) and the mock MCP server (now `mcpmock`) come over from the old line unchanged (the released mock with authentication and a fixture file is [mcp-mock-server.md](mcp-mock-server.md)). The control plane **never dials directly**: every call goes through the
 client. **Egress** is https to public addresses only; the operator opens it with `ROBOTELOS_MCP_EGRESS_ALLOW` and `ROBOTELOS_MCP_EGRESS_ALLOW_HTTP=true`. The value of the credential of the binding
 is read from the secret store for one call, never stored or logged, and no transaction is open while the server is being called. A server that authenticates and whose binding has no
 credential is not called (`FAILED_PRECONDITION` that names the credential). The errors of the client are written for the caller and keep secrets out.

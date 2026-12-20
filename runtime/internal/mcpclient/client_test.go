@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
+	"github.com/robotelos/robotelos/mcpmock"
 )
 
 // The client is tested against a real MCP server (package mcpmock) on the loopback, which the policy of the test

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package mcpmock
+package app
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	mock "github.com/robotelos/robotelos/runtime/internal/mcpmock"
+	mock "github.com/robotelos/robotelos/mcpmock"
 )
 
 // maxFixtureFileBytes bounds the fixture file.
