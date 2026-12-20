@@ -70,8 +70,10 @@ func TestChangedNeedsAFirstReadingWithTheField(t *testing.T) {
 }
 
 func TestAReadingThatCannotBeCheckedForPlausibilityIsNotBelieved(t *testing.T) {
-	w := Watch{Field: "price", Op: WatchLT, Value: json.RawMessage(`800`),
-		Plausible: []Cond{{Field: "price", Op: WatchGT, Value: json.RawMessage(`"zero"`)}}}
+	w := Watch{
+		Field: "price", Op: WatchLT, Value: json.RawMessage(`800`),
+		Plausible: []Cond{{Field: "price", Op: WatchGT, Value: json.RawMessage(`"zero"`)}},
+	}
 	if _, err := w.Holds(json.RawMessage(`{"price": 700}`), nil); err == nil {
 		t.Error("a plausibility condition that cannot be evaluated must be an error")
 	}
