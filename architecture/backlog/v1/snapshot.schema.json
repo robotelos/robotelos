@@ -27,25 +27,27 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["number", "title", "bodyDigest", "state", "updatedAt", "url", "labels", "parentRelation", "trace"],
+        "required": ["number", "title", "bodyDigest", "state", "stateSource", "updatedAt", "url", "labels", "parentRelation", "trace", "traceSource"],
         "properties": {
           "number": { "type": "integer", "minimum": 1 },
           "title": { "type": "string" },
           "bodyDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "state": { "enum": ["open", "closed"] },
+          "stateSource": { "enum": ["live", "synthetic_fixture"] },
           "updatedAt": { "type": "string", "format": "date-time" },
           "url": { "type": "string", "format": "uri" },
           "type": { "type": ["string", "null"] },
           "priority": { "type": ["string", "null"] },
           "labels": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
           "parentIssue": { "type": ["integer", "null"], "minimum": 1 },
-          "parentRelation": { "enum": ["native", "fallback", "none", "unsupported", "unknown", "conflict", "outOfScope"] },
+          "parentRelation": { "enum": ["native", "fallback", "none", "unsupported", "unknown", "conflict", "outOfScope", "synthetic_fixture"] },
           "trace": {
             "oneOf": [
               { "$ref": "https://robotelos.dev/schemas/backlog/v1/trace-payload.schema.json" },
               { "type": "null" }
             ]
           },
+          "traceSource": { "enum": ["managed_block", "reviewed_mapping", "synthetic_fixture", "unavailable"] },
           "traceError": { "type": ["string", "null"] }
         }
       }

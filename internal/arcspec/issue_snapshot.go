@@ -4,6 +4,7 @@
 package arcspec
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -25,12 +26,16 @@ const (
 	issueTraceBlockBegin = "<!-- robotelos-backlog:v1:begin -->"
 	issueTraceBlockEnd   = "<!-- robotelos-backlog:v1:end -->"
 	maxSnapshotIssueBody = 1 << 20
+	maxSnapshotFileBytes = 16 << 20
 )
 
-var ErrIssueTraceNotFound = errors.New("managed issue trace block not found")
-var safeSnapshotPageError = regexp.MustCompile(`^page [1-9][0-9]* unavailable$`)
-var safeSnapshotTraceError = regexp.MustCompile(`^issue #[1-9][0-9]* managed trace (missing|invalid)$`)
-var snapshotRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+var (
+	ErrIssueTraceNotFound      = errors.New("managed issue trace block not found")
+	safeSnapshotPageError      = regexp.MustCompile(`^page [1-9]\d* unavailable$`)
+	safeSnapshotTraceError     = regexp.MustCompile(`^issue #[1-9]\d* managed trace is (missing|invalid)$`)
+	safeSnapshotHierarchyError = regexp.MustCompile(`^issue #[1-9][0-9]* (native parent unavailable|parent relation conflict|parent issue is outside snapshot repository|parent issue unavailable)$`)
+	snapshotRepositoryPattern  = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+)
 
 // RemoteIssue contains the public fields retained by an offline snapshot.
 // Body is consumed in memory to extract a validated trace and is never copied.
@@ -75,6 +80,7 @@ type SnapshotIssue struct {
 	Title          string             `json:"title"`
 	BodyDigest     string             `json:"bodyDigest"`
 	State          string             `json:"state"`
+	StateSource    string             `json:"stateSource"`
 	UpdatedAt      string             `json:"updatedAt"`
 	URL            string             `json:"url"`
 	Type           *string            `json:"type,omitempty"`
@@ -83,6 +89,7 @@ type SnapshotIssue struct {
 	ParentIssue    *int               `json:"parentIssue,omitempty"`
 	ParentRelation string             `json:"parentRelation"`
 	Trace          *IssueTracePayload `json:"trace"`
+	TraceSource    string             `json:"traceSource"`
 	TraceError     *string            `json:"traceError,omitempty"`
 }
 
@@ -94,6 +101,9 @@ type TraceQuery struct {
 type TraceEdge struct {
 	IssueNumber int    `json:"issueNumber"`
 	IssueURL    string `json:"issueUrl"`
+	IssueState  string `json:"issueState"`
+	StateSource string `json:"stateSource"`
+	TraceSource string `json:"traceSource"`
 	Field       string `json:"field"`
 	SpecID      string `json:"specId"`
 }
@@ -218,7 +228,7 @@ func BuildIssueSnapshot(catalogPath string, model *Model, repository, retrievedA
 			return IssueSnapshot{}, fmt.Errorf("issue #%d body exceeds %d bytes", remote.Number, maxSnapshotIssueBody)
 		}
 		bodyDigest := sha256.Sum256([]byte(remote.Body))
-		item := SnapshotIssue{Number: remote.Number, Title: strings.TrimSpace(remote.Title), BodyDigest: hex.EncodeToString(bodyDigest[:]), State: state, UpdatedAt: updated.UTC().Format(time.RFC3339), URL: parsedURL.String(), Labels: normalizeSnapshotLabels(remote.Labels)}
+		item := SnapshotIssue{Number: remote.Number, Title: strings.TrimSpace(remote.Title), BodyDigest: hex.EncodeToString(bodyDigest[:]), State: state, StateSource: "live", UpdatedAt: updated.UTC().Format(time.RFC3339), URL: parsedURL.String(), Labels: normalizeSnapshotLabels(remote.Labels)}
 		if item.Title == "" {
 			return IssueSnapshot{}, fmt.Errorf("issue #%d has an empty title", remote.Number)
 		}
@@ -237,7 +247,9 @@ func BuildIssueSnapshot(catalogPath string, model *Model, repository, retrievedA
 		trace, err := parseIssueTraceBodyWithCatalog(catalogPath, model, remote.Body, catalog, traceSchema)
 		if err == nil {
 			item.Trace = &trace
+			item.TraceSource = "managed_block"
 		} else {
+			item.TraceSource = "unavailable"
 			message := "managed trace is invalid"
 			if errors.Is(err, ErrIssueTraceNotFound) {
 				message = "managed trace is missing"
@@ -269,6 +281,238 @@ func BuildIssueSnapshot(catalogPath string, model *Model, repository, retrievedA
 		return IssueSnapshot{}, err
 	}
 	return snapshot, nil
+}
+
+// ParseIssueSnapshot validates a serialized snapshot before any local trace
+// query consumes its issue state or edges.
+func ParseIssueSnapshot(catalogPath string, model *Model, data []byte) (IssueSnapshot, error) {
+	if len(data) > maxSnapshotFileBytes {
+		return IssueSnapshot{}, fmt.Errorf("issue snapshot exceeds %d bytes", maxSnapshotFileBytes)
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	var snapshot IssueSnapshot
+	if err := decoder.Decode(&snapshot); err != nil {
+		return IssueSnapshot{}, fmt.Errorf("decode issue snapshot: %w", err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return IssueSnapshot{}, errors.New("issue snapshot has trailing data")
+	}
+	if err := ValidateIssueSnapshot(catalogPath, model, snapshot); err != nil {
+		return IssueSnapshot{}, err
+	}
+	return snapshot, nil
+}
+
+// ReadIssueSnapshotFile opens a bounded regular snapshot without following
+// symlinked path components and validates its contents before returning.
+func ReadIssueSnapshotFile(catalogPath string, model *Model, snapshotPath string) (IssueSnapshot, error) {
+	file, err := openRegularFileNoSymlinks(snapshotPath)
+	if err != nil {
+		return IssueSnapshot{}, fmt.Errorf("open issue snapshot: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return IssueSnapshot{}, fmt.Errorf("stat issue snapshot: %w", err)
+	}
+	if info.Size() > maxSnapshotFileBytes {
+		_ = file.Close()
+		return IssueSnapshot{}, fmt.Errorf("issue snapshot exceeds %d bytes", maxSnapshotFileBytes)
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, maxSnapshotFileBytes+1))
+	closeErr := file.Close()
+	if readErr != nil || closeErr != nil {
+		return IssueSnapshot{}, fmt.Errorf("read issue snapshot: %w", errors.Join(readErr, closeErr))
+	}
+	return ParseIssueSnapshot(catalogPath, model, data)
+}
+
+// ValidateIssueSnapshot checks canonical ordering, digest binding, and the
+// same versioned trace contract used while reading a live issue body.
+func ValidateIssueSnapshot(catalogPath string, model *Model, snapshot IssueSnapshot) error {
+	if model == nil {
+		return errors.New("architecture model is required")
+	}
+	if snapshot.SchemaVersion != 1 || snapshot.Repository != strings.ToLower(strings.TrimSpace(snapshot.Repository)) || snapshot.Issues == nil || snapshot.Completeness.IssueCount != len(snapshot.Issues) || snapshot.Completeness.PageCount < 0 {
+		return errors.New("snapshot identity, counts, or schema version are invalid")
+	}
+	if snapshot.Completeness.PageCount == 0 && (snapshot.Completeness.Complete || len(snapshot.Issues) != 0 || !equalStrings(snapshot.Completeness.Errors, []string{"page 1 unavailable"})) {
+		return errors.New("an empty snapshot must record that page 1 was unavailable")
+	}
+	if _, err := time.Parse(time.RFC3339, snapshot.RetrievedAt); err != nil {
+		return errors.New("snapshot retrievedAt is invalid")
+	}
+	if strings.TrimSpace(snapshot.Query) == "" {
+		return errors.New("snapshot query is empty")
+	}
+	if snapshot.Completeness.Complete && len(snapshot.Completeness.Errors) != 0 {
+		return errors.New("complete snapshot cannot contain errors")
+	}
+	for _, item := range snapshot.Completeness.Errors {
+		if item != "snapshot retrieval incomplete" && !safeSnapshotPageError.MatchString(item) && !safeSnapshotTraceError.MatchString(item) && !safeSnapshotHierarchyError.MatchString(item) {
+			return errors.New("snapshot contains an unsafe diagnostic")
+		}
+	}
+	if err := validateSnapshotSchema(filepath.Join(filepath.Dir(catalogPath), "snapshot.schema.json"), snapshot); err != nil {
+		return err
+	}
+	catalog, err := loadIssueTemplateCatalog(catalogPath)
+	if err != nil {
+		return err
+	}
+	traceSchema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema)
+	if err != nil {
+		return err
+	}
+	seen := make(map[int]bool, len(snapshot.Issues))
+	for index := range snapshot.Issues {
+		issue := &snapshot.Issues[index]
+		if issue.Number < 1 || seen[issue.Number] || strings.TrimSpace(issue.Title) == "" || !isCanonicalIssueURL(mustParseURL(issue.URL), snapshot.Repository, issue.Number) {
+			return errors.New("snapshot contains an invalid or duplicate issue record")
+		}
+		seen[issue.Number] = true
+		if issue.StateSource != "live" && issue.StateSource != "synthetic_fixture" {
+			return fmt.Errorf("issue #%d has an unsupported state source", issue.Number)
+		}
+		if index > 0 && snapshot.Issues[index-1].Number >= issue.Number {
+			return errors.New("snapshot issues are not sorted by number")
+		}
+		labels := normalizeSnapshotLabels(issue.Labels)
+		if !equalStrings(labels, issue.Labels) {
+			return fmt.Errorf("issue #%d labels are not normalized", issue.Number)
+		}
+		if issue.ParentRelation == "native" || issue.ParentRelation == "fallback" || issue.ParentRelation == "synthetic_fixture" {
+			if issue.ParentIssue == nil || *issue.ParentIssue < 1 || *issue.ParentIssue == issue.Number {
+				return fmt.Errorf("issue #%d has an invalid parent relation", issue.Number)
+			}
+		} else if issue.ParentIssue != nil {
+			return fmt.Errorf("issue #%d has a parent number without a resolved parent relation", issue.Number)
+		}
+		if issue.Trace != nil && issue.Trace.Trace.ParentIssue != nil {
+			unresolvedParent := !snapshot.Completeness.Complete && issue.ParentIssue == nil && (issue.ParentRelation == "conflict" || issue.ParentRelation == "unknown")
+			if !unresolvedParent && (issue.ParentIssue == nil || *issue.ParentIssue != *issue.Trace.Trace.ParentIssue || (issue.ParentRelation != "fallback" && issue.ParentRelation != "synthetic_fixture")) {
+				return fmt.Errorf("issue #%d has a conflicting managed parent relation", issue.Number)
+			}
+		}
+		if issue.ParentRelation == "fallback" && (issue.Trace == nil || issue.Trace.Trace.ParentIssue == nil || issue.ParentIssue == nil || *issue.Trace.Trace.ParentIssue != *issue.ParentIssue) {
+			return fmt.Errorf("issue #%d has a fallback parent without a matching managed trace", issue.Number)
+		}
+		if issue.ParentRelation == "native" && issue.Trace != nil && issue.Trace.Trace.ParentIssue != nil {
+			return fmt.Errorf("issue #%d has conflicting native and managed parent relations", issue.Number)
+		}
+		if issue.Trace == nil {
+			if snapshot.Completeness.Complete {
+				return errors.New("complete snapshot contains an issue without a valid managed trace")
+			}
+			if issue.TraceError == nil || (*issue.TraceError != "managed trace is missing" && *issue.TraceError != "managed trace is invalid") {
+				return fmt.Errorf("issue #%d has an invalid managed trace status", issue.Number)
+			}
+			if issue.TraceSource != "unavailable" {
+				return fmt.Errorf("issue #%d has an invalid managed trace source", issue.Number)
+			}
+			continue
+		}
+		if issue.TraceSource != "managed_block" && issue.TraceSource != "reviewed_mapping" && issue.TraceSource != "synthetic_fixture" {
+			return fmt.Errorf("issue #%d has an unsupported managed trace source", issue.Number)
+		}
+		if issue.TraceError != nil {
+			return fmt.Errorf("issue #%d has both a managed trace and a trace error", issue.Number)
+		}
+		if snapshot.Completeness.Complete && (issue.ParentRelation == "unknown" || issue.ParentRelation == "conflict" || issue.ParentRelation == "outOfScope") {
+			return errors.New("complete snapshot contains an unresolved hierarchy relation")
+		}
+		kind, exists := catalog.IssueKinds[issue.Trace.Kind]
+		if !exists {
+			return fmt.Errorf("issue #%d has an unsupported managed trace kind", issue.Number)
+		}
+		traceJSON, err := json.Marshal(issue.Trace)
+		if err != nil {
+			return fmt.Errorf("encode issue #%d trace", issue.Number)
+		}
+		if err := validateIssueTraceAgainstSchema(traceSchema, traceJSON); err != nil {
+			return fmt.Errorf("issue #%d trace does not match schema", issue.Number)
+		}
+		copyTrace := *issue.Trace
+		if err := validateIssueTrace(&copyTrace, kind, model, catalogPath); err != nil {
+			return fmt.Errorf("issue #%d trace is invalid", issue.Number)
+		}
+		canonicalTrace, err := json.Marshal(copyTrace)
+		if err != nil || !bytes.Equal(traceJSON, canonicalTrace) {
+			return fmt.Errorf("issue #%d trace is not canonical", issue.Number)
+		}
+	}
+	if len(snapshot.Issues) != 0 {
+		if err := validateSnapshotParentGraph(snapshot.Issues, snapshot.Completeness.Complete); err != nil {
+			return err
+		}
+	}
+	issueBytes, err := json.Marshal(snapshot.Issues)
+	if err != nil {
+		return fmt.Errorf("encode normalized snapshot issues: %w", err)
+	}
+	digest := sha256.Sum256(issueBytes)
+	if hex.EncodeToString(digest[:]) != snapshot.SourceRevision {
+		return errors.New("snapshot source revision does not match normalized issues")
+	}
+	return nil
+}
+
+func validateSnapshotParentGraph(issues []SnapshotIssue, requireParents bool) error {
+	indexes := make(map[int]int, len(issues))
+	for i := range issues {
+		indexes[issues[i].Number] = i
+	}
+	colors := make(map[int]uint8, len(indexes))
+	var visit func(int) bool
+	visit = func(number int) bool {
+		if colors[number] == 1 {
+			return false
+		}
+		if colors[number] == 2 {
+			return true
+		}
+		colors[number] = 1
+		issue := issues[indexes[number]]
+		if issue.ParentIssue != nil {
+			parentIndex, exists := indexes[*issue.ParentIssue]
+			if !exists && requireParents {
+				return false
+			}
+			if exists && !visit(issues[parentIndex].Number) {
+				return false
+			}
+		}
+		colors[number] = 2
+		return true
+	}
+	for number := range indexes {
+		if !visit(number) {
+			return errors.New("complete snapshot contains an unavailable or cyclic parent relation")
+		}
+	}
+	return nil
+}
+
+func mustParseURL(value string) *url.URL {
+	parsed, err := url.ParseRequestURI(value)
+	if err != nil {
+		return nil
+	}
+	return parsed
+}
+
+func equalStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func resolveSnapshotParents(repository string, remoteIssues []RemoteIssue, issues []SnapshotIssue, snapshotErrors *[]string) error {
@@ -387,7 +631,7 @@ func QueryIssueTrace(snapshot IssueSnapshot, query TraceQuery) []TraceEdge {
 		for _, field := range fields {
 			for _, id := range field.ids {
 				if query.SpecID == "" || id == query.SpecID {
-					edges = append(edges, TraceEdge{IssueNumber: issue.Number, IssueURL: issue.URL, Field: field.name, SpecID: id})
+					edges = append(edges, TraceEdge{IssueNumber: issue.Number, IssueURL: issue.URL, IssueState: issue.State, StateSource: issue.StateSource, TraceSource: issue.TraceSource, Field: field.name, SpecID: id})
 				}
 			}
 		}

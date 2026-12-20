@@ -46,6 +46,18 @@ func TestBuildIssueSnapshotIsDeterministicAndOmitsRawIssueBodies(t *testing.T) {
 	if strings.Contains(string(encoded), "raw body secret") || strings.Contains(string(encoded), "private body secret") {
 		t.Fatalf("snapshot leaked an issue body: %s", encoded)
 	}
+	parsed, err := ParseIssueSnapshot(catalog, model, encoded)
+	if err != nil || parsed.SourceRevision != first.SourceRevision || len(parsed.Issues) != 2 {
+		t.Fatalf("valid snapshot round trip: %+v, %v", parsed, err)
+	}
+	parsed.Issues[1].Title = "tampered title"
+	tampered, err := json.Marshal(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseIssueSnapshot(catalog, model, tampered); err == nil || !strings.Contains(err.Error(), "source revision") {
+		t.Fatalf("snapshot content tampering did not break its digest: %v", err)
+	}
 }
 
 func TestBuildIssueSnapshotKeepsPartialFetchExplicitAndSanitizesTraceErrors(t *testing.T) {
@@ -65,6 +77,21 @@ func TestBuildIssueSnapshotKeepsPartialFetchExplicitAndSanitizesTraceErrors(t *t
 	}
 	if strings.Contains(*snapshot.Issues[0].TraceError, "PRIVATE-SECRET") || strings.Contains(*snapshot.Issues[0].TraceError, "do not echo") {
 		t.Fatalf("trace error echoed untrusted remote contents: %q", *snapshot.Issues[0].TraceError)
+	}
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseIssueSnapshot(catalog, model, encoded); err != nil {
+		t.Fatalf("safe partial snapshot parse failed: %v (errors: %v)", err, snapshot.Completeness.Errors)
+	}
+	snapshot.Completeness.Errors[0] = "PRIVATE-SECRET"
+	encoded, err = json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseIssueSnapshot(catalog, model, encoded); err == nil || !strings.Contains(err.Error(), "unsafe diagnostic") {
+		t.Fatalf("unsafe local diagnostic accepted: %v", err)
 	}
 }
 
@@ -156,6 +183,17 @@ func TestBuildIssueSnapshotUsesTraceFallbackOnlyWhenNativeCapabilityIsUnsupporte
 	child = snapshot.Issues[1]
 	if snapshot.Completeness.Complete || child.ParentRelation != "unknown" || child.ParentIssue != nil {
 		t.Fatalf("unknown native capability must not authorize the fallback: %+v", snapshot)
+	}
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseIssueSnapshot(catalog, model, encoded)
+	if err != nil {
+		t.Fatalf("round-trip of an explicitly unresolved parent fallback failed: %v", err)
+	}
+	if parsed.Issues[1].ParentRelation != "unknown" || parsed.Issues[1].Trace.Trace.ParentIssue == nil || *parsed.Issues[1].Trace.Trace.ParentIssue != 1 {
+		t.Fatalf("round-trip lost the unresolved parent evidence: %+v", parsed.Issues[1])
 	}
 }
 

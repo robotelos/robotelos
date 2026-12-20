@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -19,6 +20,8 @@ import (
 func newIssueCommand(rootDir *string) *cobra.Command {
 	command := &cobra.Command{Use: "issue", Short: "Preview and explicitly manage versioned GitHub issues"}
 	command.AddCommand(newIssueDraftCommand(rootDir))
+	command.AddCommand(newIssueSnapshotCommand(rootDir))
+	command.AddCommand(newIssueTraceCommand(rootDir, time.Now))
 	command.AddCommand(newIssueCreateCommand(rootDir))
 	command.AddCommand(newIssueReconcileCommand(rootDir))
 	command.AddCommand(newIssueResetRequestCommand(rootDir))
