@@ -177,15 +177,27 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 // firstResult is the result of the first reading of a watch that succeeded and was believed: what the operator "changed" compares
 // with. A reading that failed a plausible condition is no baseline. Nil when there is none yet.
 func firstResult(ops map[string]op, base string, w *taskplannerWatch) json.RawMessage {
-	for c := 1; ; c++ {
-		o, ok := ops[cycleKey(base, c)]
-		if !ok {
-			return nil
+	if o, ok := baseline(ops, base, w); ok {
+		return o.Result
+	}
+	return nil
+}
+
+// baseline is the first reading of the watch that succeeded and was believed, and whether there is one. It looks at the cycles that are in
+// the ledger, in order: compaction (compact.go) removes old cycles but never this one.
+func baseline(ops map[string]op, base string, w *taskplannerWatch) (op, bool) {
+	var best op
+	bestCycle := 0
+	for k, o := range ops {
+		if baseKey(k) != base || k == base || o.State != steps.StateSucceeded || !w.Believed(o.Result) {
+			continue
 		}
-		if o.State == steps.StateSucceeded && w.Believed(o.Result) {
-			return o.Result
+		n, _ := strconv.Atoi(k[strings.LastIndexByte(k, '#')+1:])
+		if bestCycle == 0 || n < bestCycle {
+			best, bestCycle = o, n
 		}
 	}
+	return best, bestCycle > 0
 }
 
 // confirmed says that the condition held in the last w.Confirm readings, one after the other with none missing or unreadable.
@@ -290,6 +302,9 @@ func (e *Engine) parkObservations(ctx context.Context, st *runState) error {
 		_, cycle, _ := lastCycleOp(st.Ops, opKeyFor(st.Plan, ob.Node))
 		id := timerWaitID(st.ID, ob.Node, cycle)
 		err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
+			if err := compactWatch(ctx, tx, st, ob.Node, cycle); err != nil {
+				return err
+			}
 			_, err := tx.ExecContext(ctx, `
 				INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, status, request, payload, asked, expires_at)
 				VALUES ($1, $2, $3, $4, 'TIMER', 'OPEN', '', '{}', 1, $5)
