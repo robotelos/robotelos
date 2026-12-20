@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
 	"github.com/robotelos/robotelos/internal/version"
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
 )
 
 const (

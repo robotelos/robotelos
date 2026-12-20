@@ -66,7 +66,7 @@ violation (`TestTopLevelPackagesRespectDependencyDirection`). The root rules inc
 | `agent-sdk` | `runtime`, `harness`, `protocol` |
 
 `internal/architecture/release_test.go` adds: no main package of the root module links `faultkit` or the control agents
-(`runtime/internal/controlagents`) unless built with the tag `devtools`.
+(`cli/internal/controlagents`) unless built with the tag `devtools`.
 
 Runtime and harness meet only through `api/robotelos/harness/v1` and `api/robotelos/execution`. Substrate protobuf and Kubernetes
 client access stays in the operator subtree. Substrate protobufs stay in `runtime/dataplane/internal/execution/hosts/substrate`.

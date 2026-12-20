@@ -164,7 +164,7 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/dataplane/mcpconn ./runtime/internal/domain/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/dataplane/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
+	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/dataplane/mcpconn ./runtime/internal/domain/selector ./cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/dataplane/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
@@ -428,7 +428,7 @@ hooks:
 COVERAGE_PACKAGES_PER_SHARD ?= 8
 coverage:
 	$(GO) test -tags=integration,devtools -count=1 -timeout 30m -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
-	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
+	$(GO) test -count=1 ./cli/internal/devstack ./cli
 	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate --tool "$(GO_TEST_COVERAGE)" --profile cover.out --config .testcoverage.yml --packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
 
 # CI runs the same tests as `coverage` in COVERAGE_SHARDS parallel jobs (ci.yml, coverage-tests) and checks the
@@ -451,7 +451,7 @@ coverage-tests:
 # tag, and checks the floors.
 coverage-gate:
 	$(GO) run ./scripts/covermerge --output cover.out $(COVERAGE_DIR)*/cover.out
-	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
+	$(GO) test -count=1 ./cli/internal/devstack ./cli
 	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate --tool "$(GO_TEST_COVERAGE)" --profile cover.out --config .testcoverage.yml --packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
 
 coverage-shard-test:

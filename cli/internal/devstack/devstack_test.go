@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
 )
 
 func TestStateIsCreatedOnceAndReused(t *testing.T) {

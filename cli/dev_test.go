@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/devstack"
+	"github.com/robotelos/robotelos/cli/internal/devstack"
 )
 
 func TestDoctorTextMarksEachCheck(t *testing.T) {

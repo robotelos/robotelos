@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
 )
 
 type (

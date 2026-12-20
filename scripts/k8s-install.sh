@@ -457,7 +457,7 @@ revoke_check() {
   #   return fmt.Errorf("%w: %s", kind, fmt.Sprintf(format, args...))
   # toStatus (runtime/controlplane/platformapi/platformapi.go:230-235) passes err.Error() as the status message,
   #   return status.Error(codes.NotFound, err.Error()) ... return status.Error(codes.PermissionDenied, err.Error())
-  # and the CLI prints "<code>: <message>" (apiError, runtime/app/cli/api.go:127). Secrets/RevokeSecretVersion is in no
+  # and the CLI prints "<code>: <message>" (apiError, cli/api.go:127). Secrets/RevokeSecretVersion is in no
   # API-token scope (api/scopes), so the CLI sends the identity token and the membership is looked up in the database.
   # Non-member: secrets.Revoke (runtime/controlplane/internal/secrets/secrets.go:108) checks membership first, core.Require:
   #   return Errorf(ErrForbidden, "the caller is not a member of this account")

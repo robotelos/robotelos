@@ -68,7 +68,7 @@ robotelos invitation accept <token>
 
 ## Database migrations
 
-The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repair`, `new`, `roles` and others, see `robotelos-migrate --help`) from the server archive; it embeds the engine, control and data chains. `ROBOTELOS_DATABASE_URL` is read from the environment. The rules are in [db/README.md](../../../db/README.md). The control epoch is rotated after a restore by `robotelos-control-plane rotate-epoch --yes`, a command of the control-plane binary that reads `ROBOTELOS_CONTROL_DATABASE_URL`. The epoch of the assistants in phone calls is another one: `robotelos-migrate rotate-participation-epoch --yes`. The CLI links no control-plane code.
+The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repair`, `new`, `roles` and others, see `robotelos-migrate --help`) from the server archive; it embeds the engine, control and data chains. `ROBOTELOS_DATABASE_URL` is read from the environment. The rules are in [db/README.md](../db/README.md). The control epoch is rotated after a restore by `robotelos-control-plane rotate-epoch --yes`, a command of the control-plane binary that reads `ROBOTELOS_CONTROL_DATABASE_URL`. The epoch of the assistants in phone calls is another one: `robotelos-migrate rotate-participation-epoch --yes`. The CLI links no control-plane code.
 
 ## Local stack (`dev`)
 
@@ -104,7 +104,7 @@ Flags for `up`: `--postgres-port`, `--http`, `--grpc`, `--context-name`, `--data
 
 Flags of the control plane, each refused without `--issuer-url`: `--oidc-client-id` (default `robotelos-web`), `--oidc-client-secret-file` (or `ROBOTELOS_DEV_OIDC_CLIENT_SECRET`; no flag takes the value), `--web`, `--fleet-grpc`, `--control-api` (`off` disables it), `--platform-admin ID[,ID...]`, `--control-postgres-port` and `--control-database-url-file`. `dev down` and `dev status` need none of them: `down` removes the control plane's container (and with `--volumes` its volume) by the names recorded in `state.json`, and calls no Docker at all when the data database is external. Files with secrets are owner-only: mode 0600 (directories 0700) on Linux and macOS, an access list with only your user and no inheritance on Windows.
 
-The Docker test of these paths is opt-in: `ROBOTELOS_DEVSTACK_DOCKER=1 go test -tags integration -run TestTheDefaultContainerPathWithRealDocker ./runtime/internal/devstack/` (it uses random names and removes only what it created).
+The Docker test of these paths is opt-in: `ROBOTELOS_DEVSTACK_DOCKER=1 go test -tags integration -run TestTheDefaultContainerPathWithRealDocker ./cli/internal/devstack/` (it uses random names and removes only what it created).
 
 ## Checks, scripting and dry runs
 

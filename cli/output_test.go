@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/devstack"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
+	"github.com/robotelos/robotelos/cli/internal/devstack"
 )
 
 func TestOutputFlagAcceptsTextAndJSONOnly(t *testing.T) {

@@ -22,12 +22,12 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/robotelos/robotelos/cli/internal/controlagents"
 	"github.com/robotelos/robotelos/evalkit/e2e"
 	"github.com/robotelos/robotelos/evalkit/evals"
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
-	"github.com/robotelos/robotelos/runtime/internal/controlagents"
 )
 
 // The class of one cell of the table: one spec run against one control agent.

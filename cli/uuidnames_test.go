@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // The CLI's copy of the id shape reads the one case table of issue #230 as the server does: what it takes for an id the
 // server refuses as a name, and what it takes for a name the server keeps a name.
 func TestTheCLIIdShapeMatchesTheNameRuleOfTheServer(t *testing.T) {
-	raw, err := os.ReadFile("../../controlplane/core/testdata/uuid-shaped-names.json")
+	raw, err := os.ReadFile(repo.Path(t, "runtime", "controlplane", "core", "testdata", "uuid-shaped-names.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

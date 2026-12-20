@@ -18,10 +18,10 @@ import (
 	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/cli/internal/cliauth"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
 	"github.com/robotelos/robotelos/client/apiclient"
 	"github.com/robotelos/robotelos/internal/netaddr"
-	"github.com/robotelos/robotelos/runtime/internal/cliauth"
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
 )
 
 // commandTimeout bounds one whole API command, including sign-in refresh.

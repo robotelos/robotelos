@@ -12,8 +12,8 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/robotelos/robotelos/runtime/internal/cliauth"
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
+	"github.com/robotelos/robotelos/cli/internal/cliauth"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
 )
 
 // loginEnv adds a context that signs in with robotelos login and records how the

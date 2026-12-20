@@ -18,7 +18,7 @@ formatters:
         - github.com/robotelos/robotelos
 
 # The lint sees the files of the tag devtools (the sandbox of the local stack). The files for the release build
-# (//go:build !devtools: sandbox_release.go and release_test.go in runtime/internal/devstack) stay unlinted.
+# (//go:build !devtools: sandbox_release.go and release_test.go in cli/internal/devstack) stay unlinted.
 # The tag imslab brings in the calls of the IMS lab (ims/lab). They are for Linux only, so a lint on Windows skips them.
 run:
   build-tags:
@@ -94,8 +94,10 @@ linters:
               desc: shared domain packages cannot depend on a plane
             - pkg: github.com/robotelos/robotelos/runtime/dataplane
               desc: shared domain packages cannot depend on a plane
-            - pkg: github.com/robotelos/robotelos/runtime/internal/devstack
-              desc: the embedded local stack belongs to the explicit dev command
+            - pkg: github.com/robotelos/robotelos/cli$
+              desc: domain packages do not import the CLI or its embedded local stack
+            - pkg: github.com/robotelos/robotelos/cli/
+              desc: domain packages do not import the CLI or its embedded local stack
             - pkg: github.com/robotelos/robotelos/runtime/app/
               desc: domain packages do not import application or management-client code
             - pkg: github.com/robotelos/robotelos/mcpserver
@@ -105,7 +107,8 @@ linters:
         management-clients:
           files:
             - '**/client/**.go'
-            - '**/runtime/app/cli/**.go'
+            - '**/cli/**.go'
+            - '!**/cli/internal/devstack/**.go'
             - '**/cmd/robotelos/**.go'
             - '**/mcpserver/**.go'
             - '**/cmd/robotelos-mcp-server/**.go'
@@ -137,6 +140,10 @@ linters:
               desc: public contracts and clients cannot import the MCP server deployment unit
             - pkg: github.com/robotelos/robotelos/evalkit
               desc: public contracts and clients cannot import the evaluation kit
+            - pkg: github.com/robotelos/robotelos/cli$
+              desc: public contracts and clients cannot import the CLI deployment unit
+            - pkg: github.com/robotelos/robotelos/cli/
+              desc: public contracts and clients cannot import the CLI deployment unit
         kubernetes-adapters:
           files:
             - '$all'

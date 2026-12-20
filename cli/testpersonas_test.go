@@ -24,10 +24,10 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/cli/internal/cliauth"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
 	"github.com/robotelos/robotelos/evalkit/e2ecli"
 	"github.com/robotelos/robotelos/evalkit/trials"
-	"github.com/robotelos/robotelos/runtime/internal/cliauth"
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
 )
 
 // fakePersonas serves ListPersonas in pages of two, matching a part of the name as the server does.

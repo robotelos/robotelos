@@ -134,9 +134,9 @@ foreach ($dir in Get-ChildItem assistant/skills -Directory) {
 }
 ```
 
-`apply -f` has no way to read the instructions from another file either, so the loop writes one file per skill with the text of `instructions.md` inside. The loop writes JSON, which is YAML, and `apply -f` reads it with a YAML decoder (`splitDocuments` and `decodeStrict` in `runtime/app/cli/resources.go`), so a JSON file is accepted; the loop itself was not run here. The file is the whole state, so the import also clears anything added to these skills by hand. These skill files have no `tools`; see Open.
+`apply -f` has no way to read the instructions from another file either, so the loop writes one file per skill with the text of `instructions.md` inside. The loop writes JSON, which is YAML, and `apply -f` reads it with a YAML decoder (`splitDocuments` and `decodeStrict` in `cli/resources.go`), so a JSON file is accepted; the loop itself was not run here. The file is the whole state, so the import also clears anything added to these skills by hand. These skill files have no `tools`; see Open.
 
-The test `TestTheAssistantFilesImportFromTheCommandLine` (`runtime/app/cli`) imports the same files through the CLI code against a real Control API and PostgreSQL. It does not run this PowerShell.
+The test `TestTheAssistantFilesImportFromTheCommandLine` (`cli`) imports the same files through the CLI code against a real Control API and PostgreSQL. It does not run this PowerShell.
 
 ## Open
 

@@ -28,12 +28,12 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
 	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
 	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
 	"github.com/robotelos/robotelos/runtime/controlplane/fleets"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
 )
 
 // integrationIDP is the identity provider of this test binary: the harness server authenticates with the real bearer

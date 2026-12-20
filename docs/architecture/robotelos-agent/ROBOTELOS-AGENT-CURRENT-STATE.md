@@ -111,7 +111,7 @@ Implementation gaps against the target. Architectural deficiencies and open deci
 | 3 | No capability resource, store, API, CLI kind or MCP tool; no capability list in the release; the catalog and its providers are compiled in | `runtime/dataplane/capabilities/registry.go`; `compile.go`; no capability table in `db/control/migrations` | [ADR 0019][adr19]; [PLANNING-IMPROVEMENTS-ROADMAP.md](PLANNING-IMPROVEMENTS-ROADMAP.md) |
 | 4 | No per-account execution policy | `engine_role.go` (`allowAll`) | [ADR 0019][adr19] |
 | 5 | Tokens are not stored per Operation or run (counted since 2026-12-13 as the metric `gen_ai.client.token.usage`, #464); interpreter, chooser and narrator calls are not Operations | `runtime/dataplane/models/telemetry.go`; `runtime/dataplane/engine/planning.go` | [`measurement-design.md`](../measurement-design.md); roadmap card D0 |
-| 6 | The strategy cannot be authored through the CLI manifest or the MCP tool | `runtime/app/cli/platformcmds.go`, `mcpserver/mcpapi/agents.go` (no strategy key) | [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md) |
+| 6 | The strategy cannot be authored through the CLI manifest or the MCP tool | `cli/platformcmds.go`, `mcpserver/mcpapi/agents.go` (no strategy key) | [ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md) |
 | 7 | Visibility is not carried to the data plane; no agent directory | Section 3 | [ADR 0023][adr23]; ReAct plan slices 16a to 18 |
 | 8 | No connection table and no secret resolver in the data plane | Section 3 | [ADR 0024][adr24]; ReAct plan slices 13 and 14 |
 | 9 | The harness contract is unary; the message set `Model`, `Invoke`, `Emit`, `Yield` exists in documents only | `harness.proto` | [ADR 0021][adr21] |
