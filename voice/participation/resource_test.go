@@ -52,10 +52,11 @@ func TestResourceIDIsGeneratedByTheServerAndStableOnRetry(t *testing.T) {
 	}
 }
 
-// channelInventory models a provider that holds several channels. Removing a
+// channelInventory models a provider that holds several channels and attaches none. Removing a
 // channel deletes only that name.
 type channelInventory struct {
 	channels map[string]bool
+	bridge   []string // the channels in the call
 	touched  []string
 }
 
@@ -80,6 +81,10 @@ func (c *channelInventory) Attach(_ context.Context, _, id string) error {
 	return errors.New("provider refused attachment")
 }
 
+func (c *channelInventory) Members(context.Context, string) ([]string, error) {
+	return slices.DeleteFunc(slices.Clone(c.bridge), func(id string) bool { return !c.channels[id] }), nil
+}
+
 func TestRemoveNeverTouchesAForeignChannelNamedLikeTheActivation(t *testing.T) {
 	synctest.Test(t, testRemoveNeverTouchesAForeignChannelNamedLikeTheActivation)
 }
@@ -99,7 +104,7 @@ func testRemoveNeverTouchesAForeignChannelNamedLikeTheActivation(t *testing.T) {
 	if err := a.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
-	provider := &channelInventory{channels: map[string]bool{req.ID: true}}
+	provider := &channelInventory{channels: map[string]bool{req.ID: true}, bridge: []string{req.ID}}
 	if err := a.AllocateResource(t.Context(), provider, provider.create); err != nil {
 		t.Fatal(err)
 	}

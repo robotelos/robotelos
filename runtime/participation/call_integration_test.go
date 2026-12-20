@@ -424,6 +424,56 @@ func TestTheLifeOfAnAssistantInASession(t *testing.T) {
 	started(t, store, key, p.provider) // at once
 }
 
+// A restore of the database to a moment before the call was claimed, while its assistant is live: another owner can have the call, and
+// only the media server knows that somebody is there.
+func TestNoSecondAssistantAfterTheDatabaseWasSetBack(t *testing.T) {
+	t.Parallel()
+	b := newBase(t)
+	store, key, media := b.open(b.url), newKey(), newProvider()
+	media.join("bridge", "person")
+	invite := func(p *process, id string) (*participation.Activation, error) {
+		a, fresh, err := newVisit(p).request(id)
+		if err != nil || !fresh {
+			t.Fatalf("reserve %s: fresh %t, %v", id, fresh, err)
+		}
+		p.ok("announce", a.ConfirmAnnouncement())
+		p.ok("create", a.AllocateResource(t.Context(), media, media.create))
+		_, err = a.AttachMedia(t.Context(), "bridge", media)
+		return a, err
+	}
+	live, err := invite(started(t, store, key, media), "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"robotelos_participations", "robotelos_participation_calls"} {
+		if _, err := b.admin.ExecContext(t.Context(), `DELETE FROM `+table+` WHERE account_id = $1`, key.Account); err != nil {
+			t.Fatal(err)
+		}
+	}
+	second := started(t, store, key, media) // at once, although the lease of the first one would still run
+	later, err := invite(second, "two")
+	if !errors.Is(err, participation.ErrOtherAssistant) || errors.Is(err, participation.ErrCleanupUnconfirmed) {
+		t.Fatalf("the second assistant next to the live one: %v", err)
+	}
+	for _, c := range media.asked("attach") {
+		if c.id != live.ResourceID() {
+			t.Errorf("an attach of %s was sent", c.id)
+		}
+	}
+	for _, c := range media.asked("remove") {
+		if c.id != later.ResourceID() {
+			t.Errorf("the second owner removed %s", c.id)
+		}
+	}
+	if err := later.GuardAudio(&speaker{}).Play(nil); !errors.Is(err, participation.ErrStale) {
+		t.Errorf("the second assistant has audio: %v", err)
+	}
+	if later.State() != participation.Ended || media.has(later.ResourceID()) || !media.has(live.ResourceID()) || !media.has("person") {
+		t.Errorf("the second one is %s and there: %t, the live one is there: %t, the person: %t",
+			later.State(), media.has(later.ResourceID()), media.has(live.ResourceID()), media.has("person"))
+	}
+}
+
 // A restore of the database to a moment before the request: only this process knows of its assistant, so it keeps the call.
 func TestACallIsNotGivenBackWhenItsActivationIsLost(t *testing.T) {
 	t.Parallel()

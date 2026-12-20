@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/participationstore"
+	"github.com/robotelos/robotelos/voice"
 	"github.com/robotelos/robotelos/voice/participation"
 )
 
@@ -30,6 +31,7 @@ type simulated struct {
 	dead   map[string]bool
 	calls  map[string]participationstore.Key // of each resource
 	owners map[participationstore.Key][]*Call
+	audio  map[string][]voice.Transport // of each call, whatever the account
 	seen   map[string]int
 }
 
@@ -139,7 +141,12 @@ func (s *simulated) assistants(present map[string]bool) {
 	}
 }
 
-// listen wants that at most one assistant is heard in each call, at each moment.
+// ear takes every frame that a guard lets pass.
+type ear struct{ voice.Transport }
+
+func (ear) Play([]int16) error { return nil }
+
+// listen wants that at most one assistant is heard in each call, at each moment, also when two accounts are in it.
 func (s *simulated) listen(stop <-chan struct{}) {
 	for {
 		select {
@@ -160,6 +167,18 @@ func (s *simulated) listen(stop <-chan struct{}) {
 				s.t.Errorf("after %v %d assistants are heard in %s", now.Sub(s.started), heard, key.Call)
 			}
 			s.seen["heard"] += heard
+		}
+		for call, assistants := range s.audio {
+			frames := 0
+			for _, audio := range assistants {
+				if audio.Play(nil) == nil {
+					frames++
+				}
+			}
+			if frames > 1 {
+				s.t.Errorf("after %v %d assistants speak in %s", now.Sub(s.started), frames, call)
+			}
+			s.seen["a frame"] += frames
 		}
 		s.mu.Unlock()
 	}
@@ -196,9 +215,15 @@ func (s *simulated) invites(ctx context.Context, key participationstore.Key) (*C
 	if a.ConfirmAnnouncement() != nil || a.AllocateResource(limited, s.provider, s.provider.create) != nil {
 		return call, nil
 	}
-	if _, err := a.AttachMedia(limited, "bridge", s.provider); err != nil {
+	if _, err := a.AttachMedia(limited, key.Call, s.provider); err != nil { // both accounts of a call are in the same bridge
+		if errors.Is(err, participation.ErrOtherAssistant) {
+			s.saw("refused next to the assistant of another account")
+		}
 		return call, nil
 	}
+	s.mu.Lock()
+	s.audio[key.Call] = append(s.audio[key.Call], a.GuardAudio(ear{}))
+	s.mu.Unlock()
 	s.saw("an assistant in the call")
 	return call, a
 }
@@ -253,7 +278,7 @@ func simulateSweep(t *testing.T, seed uint64) map[string]int {
 	t.Helper()
 	s := &simulated{
 		random: rand.New(rand.NewPCG(seed, 1)), dead: map[string]bool{}, calls: map[string]participationstore.Key{},
-		owners: map[participationstore.Key][]*Call{}, seen: map[string]int{},
+		owners: map[participationstore.Key][]*Call{}, audio: map[string][]voice.Transport{}, seen: map[string]int{},
 	}
 	virtual(t, func(w *world) {
 		s.world, w.started = w, time.Now()
@@ -266,7 +291,8 @@ func simulateSweep(t *testing.T, seed uint64) map[string]int {
 			}
 			return nil
 		})
-		w.provider.set("person", true)
+		w.provider.join(callNumber(0).Call, "person")
+		w.provider.join(callNumber(1).Call, "person-rbt-test-1")
 		w.provider.set("rbt-test2-other", true)
 
 		live := callNumber(0)
@@ -311,7 +337,7 @@ func simulateSweep(t *testing.T, seed uint64) map[string]int {
 		})
 		w.provider.mu.Lock()
 		for _, c := range w.provider.journal {
-			if !stored[c.id] || (c.op == "remove" && c.id == kept.ResourceID()) {
+			if c.op != "look" && !stored[c.id] || (c.op == "remove" && c.id == kept.ResourceID()) {
 				w.t.Errorf("%s of %s", c.op, c.id)
 			}
 		}
@@ -348,8 +374,9 @@ func TestNoSecondAssistantWhileTheSweepCleansUp(t *testing.T) {
 	}
 	t.Log(seen)
 	for _, what := range []string{
-		"an assistant in the call", "invited again", "heard", "the database fails", "the database hangs",
-		"the answer of the database is lost",
+		"an assistant in the call", "invited again", "heard", "a frame", "the database fails", "the database hangs",
+		"the answer of the database is lost", "refused next to the assistant of another account",
+		"look lost", "look late", "look without an answer", "look twice",
 		"create lost", "create late", "create without an answer", "create twice",
 		"remove lost", "remove late", "remove without an answer", "remove twice",
 		"exists lost", "exists late", "exists without an answer", "exists twice",

@@ -448,6 +448,11 @@ func (m *mediaClient) Attach(ctx context.Context, bridge, name string) error {
 	return err
 }
 
+func (m *mediaClient) Members(ctx context.Context, bridge string) ([]string, error) {
+	body, err := m.do(ctx, "look", url.Values{"bridge": {bridge}})
+	return strings.Fields(body), err
+}
+
 func (m *mediaClient) Remove(ctx context.Context, name string) error {
 	_, err := m.do(ctx, "remove", url.Values{"name": {name}})
 	return err
@@ -465,6 +470,7 @@ type mediaServer struct {
 
 	mu             sync.Mutex
 	present        map[string]bool
+	bridges        map[string]string // the bridge that a resource is in
 	requests       []mediaRequest
 	mostAssistants int    // the most resources of ours that were there at once
 	holdRemovalsOf string // the caller whose removals are held open until it is gone
@@ -479,7 +485,7 @@ type mediaRequest struct {
 
 func newMediaServer(t *testing.T, human string) *mediaServer {
 	t.Helper()
-	s := &mediaServer{held: make(chan string, 8), present: map[string]bool{human: true}, release: make(chan struct{})}
+	s := &mediaServer{held: make(chan string, 8), present: map[string]bool{human: true}, bridges: map[string]string{human: mediaBridge}, release: make(chan struct{})}
 	server := httptest.NewServer(http.HandlerFunc(s.serve))
 	s.url = server.URL
 	t.Cleanup(server.Close)
@@ -520,8 +526,17 @@ func (s *mediaServer) serve(w http.ResponseWriter, r *http.Request) {
 	case "attach":
 		if !s.present[name] {
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		s.bridges[name] = r.URL.Query().Get("bridge")
+	case "look":
+		for name, bridge := range s.bridges {
+			if bridge == r.URL.Query().Get("bridge") {
+				_, _ = fmt.Fprintln(w, name)
+			}
 		}
 	case "remove":
+		delete(s.bridges, name)
 		delete(s.present, name) // also when it is missing: otherwise the removal would never end
 	case "exists":
 		_, _ = io.WriteString(w, strconv.FormatBool(s.present[name]))
@@ -681,6 +696,9 @@ func (c *stoppedCall) check(oldResource, newResource string, stopped time.Time) 
 	earliest := c.goTime.Add(labTiming.Command + labTiming.Settle)
 	looked, removed := false, false
 	for _, r := range requests {
+		if r.op == "look" { // it names no resource and changes nothing, so also the old process may look
+			continue
+		}
 		if r.name == c.human {
 			c.t.Errorf("the resource of a person was touched: %+v", r)
 		}

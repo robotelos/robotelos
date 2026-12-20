@@ -7,7 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -22,11 +25,11 @@ type simulation struct {
 	t      *testing.T
 	late   time.Duration // how long after its time to be sent a command can take effect
 	record *spyRecord
+	server *simulatedServer
 
 	mu         sync.Mutex
 	random     *rand.Rand
 	calm       bool                 // no new faults
-	present    map[string]bool      // the resources of the media server
 	started    []string             // activations, in the order of their requests
 	closed     map[string]time.Time // when an activation was stopped, lost a consent or lost its audio
 	ends       map[string]time.Time // the last end of each permission that the session was told
@@ -36,6 +39,41 @@ type simulation struct {
 }
 
 var errSimulated = errors.New("simulated fault")
+
+// simulatedServer is the media server with one call. Two owners that know nothing of each other can use it.
+type simulatedServer struct {
+	// hidden is how long the members of the call do not show an assistant after its attach to anybody else. Zero is right.
+	hidden time.Duration
+
+	mu       sync.Mutex
+	present  map[string]*simulation // whose resource it is
+	attached map[string]time.Time
+	heard    map[string]bool // each assistant that had a frame
+	speaker  string          // the one that had the last frame
+}
+
+func newSimulatedServer(hidden time.Duration) *simulatedServer {
+	return &simulatedServer{hidden: hidden, present: map[string]*simulation{}, attached: map[string]time.Time{}, heard: map[string]bool{}}
+}
+
+// of returns the resources of one owner.
+func (m *simulatedServer) of(s *simulation) (names []string) {
+	for name, owner := range m.present {
+		if owner == s {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// speaks notes a frame. It reports whether two assistants are heard: one that was heard before another one is heard again.
+func (m *simulatedServer) speaks(activation string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	again := m.heard[activation] && m.speaker != activation
+	m.heard[activation], m.speaker = true, activation
+	return again
+}
 
 func (s *simulation) chance(percent int) bool {
 	s.mu.Lock()
@@ -96,9 +134,11 @@ func (s *simulation) create(ctx context.Context, id string) error {
 	return s.request(ctx, "create", func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.present[id] = true
-		if len(s.present) > 1 {
-			s.violation("two assistants exist: %v", s.present)
+		s.server.mu.Lock()
+		defer s.server.mu.Unlock()
+		s.server.present[id] = s
+		if own := s.server.of(s); len(own) > 1 {
+			s.violation("two assistants of one owner exist: %v", own)
 		}
 	})
 }
@@ -107,16 +147,47 @@ type simulatedRefusal struct{ error }
 
 func (simulatedRefusal) NotCreated() bool { return true }
 
-// Attach has no effect that is judged: a resource that exists counts as an assistant.
-func (s *simulation) Attach(ctx context.Context, _, _ string) error {
-	return s.request(ctx, "attach", func() {})
+// Attach has no effect that is judged: a resource that exists counts as an assistant. The looks see it.
+func (s *simulation) Attach(ctx context.Context, _, id string) error {
+	return s.request(ctx, "attach", func() {
+		s.server.mu.Lock()
+		defer s.server.mu.Unlock()
+		if _, again := s.server.attached[id]; s.server.present[id] != nil && !again {
+			s.server.attached[id] = time.Now()
+		}
+	})
+}
+
+// Members is a look at the call, in which two people are.
+func (s *simulation) Members(ctx context.Context, _ string) ([]string, error) {
+	switch {
+	case s.chance(4):
+		s.saw("a look fails")
+		return nil, errSimulated
+	case s.chance(3):
+		s.saw("a look hangs")
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	time.Sleep(s.pause(50 * time.Millisecond))
+	s.server.mu.Lock()
+	members := []string{"person a", "person-rbt-b"}
+	for id, since := range s.server.attached {
+		if s.server.present[id] == s || time.Since(since) >= s.server.hidden {
+			members = append(members, id)
+		}
+	}
+	s.server.mu.Unlock()
+	time.Sleep(s.pause(50 * time.Millisecond))
+	return members, nil
 }
 
 func (s *simulation) Remove(ctx context.Context, id string) error {
 	return s.request(ctx, "remove", func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		delete(s.present, id)
+		s.server.mu.Lock()
+		defer s.server.mu.Unlock()
+		delete(s.server.present, id)
+		delete(s.server.attached, id)
 	})
 }
 
@@ -124,9 +195,9 @@ func (s *simulation) Exists(_ context.Context, id string) (bool, error) {
 	if s.chance(10) {
 		return false, errSimulated
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.present[id], nil
+	s.server.mu.Lock()
+	defer s.server.mu.Unlock()
+	return s.server.present[id] != nil, nil
 }
 
 // fault is a step of the record that fails or hangs.
@@ -157,6 +228,9 @@ func (l *line) Play([]int16) error {
 	l.s.mu.Lock()
 	defer l.s.mu.Unlock()
 	l.s.seen["frame"]++
+	if l.s.server.speaks(l.id) {
+		l.s.violation("two assistants are heard, one of them is %s", l.id)
+	}
 	if _, closed := l.s.closed[l.id]; closed {
 		l.s.violation("a frame passed after the end of %s", l.id)
 	}
@@ -330,9 +404,13 @@ func (s *simulation) visit(session *Session, scope Scope, id string) {
 	}
 	if a.ConfirmAnnouncement() == nil {
 		if a.AllocateResource(s.t.Context(), s, s.create) == nil {
-			if _, err := a.AttachMedia(s.t.Context(), "bridge", s); err == nil {
+			_, err := a.AttachMedia(s.t.Context(), "bridge", s)
+			if err == nil {
 				s.saw("assistant in the call")
 				time.Sleep(s.pause(stay))
+			}
+			if errors.Is(err, ErrOtherAssistant) {
+				s.saw("refused next to another assistant")
 			}
 		}
 	}
@@ -397,28 +475,59 @@ func (s *simulation) disturb(session *Session, scope Scope, most time.Duration, 
 	}
 }
 
-// simulate runs one call with three controllers. late is the time after which the media server really is settled; the
+// simulate runs one call with one owner. late is the time after which the media server really is settled; the
 // record believes testTiming. The goroutines share the random source, so a seed does not repeat a call exactly.
 func simulate(t *testing.T, seed uint64, late time.Duration) *simulation {
 	t.Helper()
+	s := newSimulation(t, rand.NewPCG(seed, 1), late, newSimulatedServer(0))
+	s.run("", seed%2 == 1)
+	return s
+}
+
+// result is what was found until now. A timer of the simulation can still run after the last visit.
+func (s *simulation) result() (violations []string, seen map[string]int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.violations), maps.Clone(s.seen)
+}
+
+func newSimulation(t *testing.T, seed rand.Source, late time.Duration, server *simulatedServer) *simulation {
+	t.Helper()
 	s := &simulation{
-		t: t, late: late, random: rand.New(rand.NewPCG(seed, 1)), record: &spyRecord{Memory: newMemory(t), journal: &journal{}},
-		present: map[string]bool{}, closed: map[string]time.Time{}, ends: map[string]time.Time{}, seen: map[string]int{},
+		t: t, late: late, random: rand.New(seed), record: &spyRecord{Memory: newMemory(t), journal: &journal{}}, server: server,
+		closed: map[string]time.Time{}, ends: map[string]time.Time{}, seen: map[string]int{},
 	}
 	s.record.before, s.record.after = s.fault, s.fault
+	return s
+}
+
+// own starts the session of this owner.
+func (s *simulation) own() (*Session, Scope) {
+	s.t.Helper()
 	scope := binding()
-	session, err := New(t.Context(), scope, watchedRecord{s.record, s}, "lab", 10*time.Second, 1000)
+	session, err := New(s.t.Context(), scope, watchedRecord{s.record, s}, "lab", 10*time.Second, 1000)
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
+	return session, scope
+}
+
+// run is one owner with three controllers. Its activations begin with this name. When it is quiet, the people leave the assistant the
+// time for some renewals.
+func (s *simulation) run(name string, quiet bool) {
+	s.t.Helper()
+	session, scope := s.own()
 	stop := make(chan struct{})
 	var people, controllers sync.WaitGroup
-	// In every second call the people leave the assistant the time for some renewals.
-	people.Go(func() { s.disturb(session, scope, []time.Duration{8 * time.Second, 40 * time.Second}[seed%2], stop) })
+	apart := 8 * time.Second
+	if quiet {
+		apart = 40 * time.Second
+	}
+	people.Go(func() { s.disturb(session, scope, apart, stop) })
 	for c := range 3 {
 		controllers.Go(func() {
 			for n := range 12 {
-				s.visit(session, scope, fmt.Sprintf("%d-%d", c, n))
+				s.visit(session, scope, fmt.Sprintf("%s%d-%d", name, c, n))
 				time.Sleep(s.pause(4 * time.Second))
 			}
 		})
@@ -431,19 +540,49 @@ func simulate(t *testing.T, seed uint64, late time.Duration) *simulation {
 	s.mu.Lock()
 	s.calm = true
 	s.mu.Unlock()
-	time.Sleep(testTiming.Command + late)
+	time.Sleep(testTiming.Command + s.late)
 	s.mu.Lock()
-	if len(s.present) > 0 {
-		s.violation("left behind: %v", s.present)
+	s.server.mu.Lock()
+	if left := s.server.of(s); len(left) > 0 {
+		s.violation("left behind: %v", left)
 	}
+	s.server.mu.Unlock()
 	s.mu.Unlock()
-	s.visit(session, scope, "last")
+	s.visit(session, scope, name+"last")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.started) == 0 || s.started[len(s.started)-1] != "last" {
+	if len(s.started) == 0 || s.started[len(s.started)-1] != name+"last" {
 		s.violation("the call is not free at the end")
 	}
-	return s
+}
+
+// simulateTwo runs one call with two owners that know nothing of each other, because the database lost a row. Each has its own record,
+// and only the looks at the call keep their assistants apart. They are asked for an assistant at nearly the same moment, again and
+// again. It returns the violations and what was seen.
+func simulateTwo(t *testing.T, seed uint64, hidden time.Duration) ([]string, map[string]int) {
+	t.Helper()
+	server := newSimulatedServer(hidden)
+	var owners [2]*simulation
+	var running sync.WaitGroup
+	for i := range owners {
+		s := newSimulation(t, rand.NewPCG(seed, uint64(2+i)), testTiming.Settle, server)
+		owners[i] = s
+		session, scope := s.own()
+		running.Go(func() {
+			for n := range 10 {
+				time.Sleep(s.pause(500 * time.Millisecond))
+				s.visit(session, scope, fmt.Sprintf("owner %d: %d", i, n))
+				time.Sleep(time.Until(time.Now().Truncate(time.Minute).Add(time.Minute))) // the next round begins for both
+			}
+		})
+	}
+	running.Wait()
+	violations, seen := owners[0].result()
+	others, saw := owners[1].result()
+	for what, n := range saw {
+		seen[what] += n
+	}
+	return append(violations, others...), seen
 }
 
 // TestNoSecondAssistantWhateverFails runs many calls in which everything can fail, and then the same calls with a media
@@ -454,11 +593,11 @@ func TestNoSecondAssistantWhateverFails(t *testing.T) {
 	seen := map[string]int{}
 	for seed := range uint64(calls) {
 		synctest.Test(t, func(t *testing.T) {
-			s := simulate(t, seed, testTiming.Settle)
-			if len(s.violations) > 0 {
-				t.Errorf("call %d: %q", seed, s.violations)
+			violations, saw := simulate(t, seed, testTiming.Settle).result()
+			if len(violations) > 0 {
+				t.Errorf("call %d: %q", seed, violations)
 			}
-			for what, n := range s.seen {
+			for what, n := range saw {
 				seen[what] += n
 			}
 		})
@@ -470,6 +609,7 @@ func TestNoSecondAssistantWhateverFails(t *testing.T) {
 		"remove late", "remove lost", "remove without an answer", "a request that nobody can repeat",
 		"renewed", "kept until it was gone", "keep gave up", "the context of keep ended", "a late timer",
 		"the authority says no", "the authority fails", "the authority hangs", "the authority is late",
+		"a look fails", "a look hangs",
 	} {
 		if seen[what] == 0 {
 			t.Errorf("no call reached: %s", what)
@@ -478,7 +618,7 @@ func TestNoSecondAssistantWhateverFails(t *testing.T) {
 	found := 0
 	for seed := range uint64(calls) {
 		synctest.Test(t, func(t *testing.T) {
-			if len(simulate(t, seed, 10*testTiming.Settle).violations) > 0 {
+			if violations, _ := simulate(t, seed, 10*testTiming.Settle).result(); len(violations) > 0 {
 				found++
 			}
 		})
@@ -487,4 +627,42 @@ func TestNoSecondAssistantWhateverFails(t *testing.T) {
 		t.Error("a media server that settles too late was not found")
 	}
 	t.Logf("%d of %d calls found the media server that settles too late", found, calls)
+}
+
+// TestNeverTwoAssistantsAreHeardWhenTheRecordIsLost runs many calls with two owners, and then the same calls with a media server that
+// shows a new assistant too late. The second part shows that the simulation finds two assistants that are heard.
+func TestNeverTwoAssistantsAreHeardWhenTheRecordIsLost(t *testing.T) {
+	t.Parallel()
+	const calls = 100
+	seen := map[string]int{}
+	for seed := range uint64(calls) {
+		synctest.Test(t, func(t *testing.T) {
+			violations, saw := simulateTwo(t, seed, 0)
+			if len(violations) > 0 {
+				t.Errorf("call %d: %q", seed, violations)
+			}
+			for what, n := range saw {
+				seen[what] += n
+			}
+		})
+	}
+	t.Log(seen)
+	for _, what := range []string{"assistant in the call", "refused next to another assistant", "frame", "a look fails", "a look hangs", "attach late"} {
+		if seen[what] == 0 {
+			t.Errorf("no call reached: %s", what)
+		}
+	}
+	found := 0
+	for seed := range uint64(calls) {
+		synctest.Test(t, func(t *testing.T) {
+			violations, _ := simulateTwo(t, seed, time.Second)
+			if slices.ContainsFunc(violations, func(v string) bool { return strings.HasPrefix(v, "two assistants are heard") }) {
+				found++
+			}
+		})
+	}
+	if found == 0 {
+		t.Error("a media server that shows an assistant too late was not found")
+	}
+	t.Logf("%d of %d calls found the media server that shows an assistant too late", found, calls)
 }
