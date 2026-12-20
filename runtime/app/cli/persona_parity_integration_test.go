@@ -7,7 +7,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,7 +15,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -27,7 +25,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/internal/platform/oidcverify"
 	"github.com/robotelos/robotelos/mcpserver/mcpapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
 )
@@ -86,18 +83,11 @@ func requireInText(t *testing.T, text string, m protoreflect.Message) {
 	}
 }
 
-// userVerifier accepts the test tokens of the harness, with the scope to write.
-type userVerifier struct{}
-
-func (userVerifier) Verify(_ context.Context, raw string) (oidcverify.Identity, error) {
-	return oidcverify.Identity{Subject: strings.TrimPrefix(raw, "user:"), Scopes: []string{"mcp:write"}, ExpiresAt: time.Now().Add(time.Hour)}, nil
-}
-
 type asUser string
 
 func (u asUser) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer user:"+string(u))
+	r.Header.Set("Authorization", "Bearer "+integrationIDP.tokenFor(string(u)))
 	response, err := http.DefaultTransport.RoundTrip(r)
 	if err != nil {
 		return nil, fmt.Errorf("round trip: %w", err)
@@ -126,7 +116,7 @@ func createOverREST(t *testing.T, conn *grpc.ClientConn, account, user string, s
 		t.Fatal(err)
 	}
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/accounts/"+account+"/personas", bytes.NewReader(body))
-	request.Header.Set("Authorization", "Bearer user:"+user)
+	request.Header.Set("Authorization", "Bearer "+integrationIDP.tokenFor(user))
 	response := httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
@@ -141,7 +131,7 @@ func mcpSession(t *testing.T, conn *grpc.ClientConn, user string) *mcp.ClientSes
 	web := httptest.NewServer(mux)
 	t.Cleanup(web.Close)
 	handler, err := mcpapi.NewHandler(mcpapi.Config{
-		Client: controlplanev1.NewAccountsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), Verifier: userVerifier{},
+		Client: controlplanev1.NewAccountsClient(conn), Personas: controlplanev1.NewPersonasClient(conn), Verifier: integrationIDP.authenticator,
 		PublicURL: web.URL, AuthorizationServer: web.URL, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {

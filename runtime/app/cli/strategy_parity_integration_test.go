@@ -36,7 +36,7 @@ func TestTheSameCommandIdThroughTheToolCreatesOneAgent(t *testing.T) {
 	t.Cleanup(web.Close)
 	agentsClient := controlplanev1.NewAgentsClient(conn)
 	handler, err := mcpapi.NewHandler(mcpapi.Config{
-		Client: controlplanev1.NewAccountsClient(conn), Agents: agentsClient, Verifier: userVerifier{},
+		Client: controlplanev1.NewAccountsClient(conn), Agents: agentsClient, Verifier: integrationIDP.authenticator,
 		PublicURL: web.URL, AuthorizationServer: web.URL, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {

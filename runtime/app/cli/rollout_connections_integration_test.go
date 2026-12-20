@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/agents"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 )
 
 // A rollout file names the binding version of an MCP server: get rollout prints the pin, and naming another version
@@ -42,11 +41,11 @@ func TestARolloutFileNamesABindingVersion(t *testing.T) {
 		return resource(t, "rollout.yaml", "kind: AgentRollout\nmetadata:\n  agent: support\n  environment: dev\nspec:\n  version: 1\n"+spec)
 	}
 	must("apply -f " + rollout("") + " --account " + acct)
-	server := platformtest.Value[string](h.s.Env, `SELECT name FROM mcp_servers WHERE id = $1`, tn.Deps.ServerID)
-	bindingID := platformtest.Value[string](h.s.Env, `SELECT binding_id::text FROM agent_rollout_connections WHERE agent_id = $1`, a.ID)
-	pinned := platformtest.Value[int32](h.s.Env, `SELECT bv.version FROM agent_rollout_connections c JOIN mcp_server_binding_versions bv ON bv.id = c.binding_version_id WHERE c.agent_id = $1`, a.ID)
+	server := queryValue[string](t, h, `SELECT name FROM mcp_servers WHERE id = $1`, tn.Deps.ServerID)
+	bindingID := queryValue[string](t, h, `SELECT binding_id::text FROM agent_rollout_connections WHERE agent_id = $1`, a.ID)
+	pinned := queryValue[int32](t, h, `SELECT bv.version FROM agent_rollout_connections c JOIN mcp_server_binding_versions bv ON bv.id = c.binding_version_id WHERE c.agent_id = $1`, a.ID)
 	scope := "environment"
-	if platformtest.Value[bool](h.s.Env, `SELECT environment_id IS NULL FROM mcp_server_bindings WHERE id = $1`, bindingID) {
+	if queryValue[bool](t, h, `SELECT environment_id IS NULL FROM mcp_server_bindings WHERE id = $1`, bindingID) {
 		scope = "default"
 	}
 	if out := must("get rollout support/dev --account " + acct); !strings.Contains(out, "connection "+server+": binding version "+strconv.Itoa(int(pinned))+" ("+scope+")") {
@@ -65,4 +64,14 @@ func TestARolloutFileNamesABindingVersion(t *testing.T) {
 	if out := must("get rollout support/dev --account " + acct); !strings.Contains(out, "binding version "+strconv.Itoa(int(next))) {
 		t.Fatalf("get rollout after the rebind:\n%s", out)
 	}
+}
+
+// queryValue reads the one value a query returns, through the admin pool of the harness's database.
+func queryValue[T any](t *testing.T, h *cliHarness, sql string, args ...any) T {
+	t.Helper()
+	var v T
+	if err := h.s.Env.Admin.QueryRow(h.s.Env.Ctx(), sql, args...).Scan(&v); err != nil {
+		t.Fatalf("query %q: %v", sql, err)
+	}
+	return v
 }

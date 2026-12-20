@@ -29,7 +29,7 @@ func secretToolsAs(t *testing.T, conn *grpc.ClientConn, user string, logger *slo
 	web := httptest.NewServer(mux)
 	t.Cleanup(web.Close)
 	handler, err := mcpapi.NewHandler(mcpapi.Config{
-		Client: controlplanev1.NewAccountsClient(conn), Secrets: controlplanev1.NewSecretsClient(conn), Verifier: userVerifier{},
+		Client: controlplanev1.NewAccountsClient(conn), Secrets: controlplanev1.NewSecretsClient(conn), Verifier: integrationIDP.authenticator,
 		PublicURL: web.URL, AuthorizationServer: web.URL, Logger: logger,
 	})
 	if err != nil {

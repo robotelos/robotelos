@@ -147,7 +147,7 @@ type fakeIntake struct {
 	status int
 }
 
-func newFakeIntake(t *testing.T) *fakeIntake {
+func newFakeIntake(t *testing.T, token string) *fakeIntake {
 	t.Helper()
 	f := &fakeIntake{status: http.StatusOK}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +156,7 @@ func newFakeIntake(t *testing.T) *fakeIntake {
 		defer f.mu.Unlock()
 		f.hits = append(f.hits, r.Method+" "+r.URL.Path+" auth="+r.Header.Get("Authorization"))
 		f.body = string(body)
-		if r.Header.Get("Authorization") != "Bearer "+testToken {
+		if r.Header.Get("Authorization") != "Bearer "+token {
 			http.Error(w, `{"error":"authentication required"}`, http.StatusUnauthorized)
 			return
 		}
@@ -391,7 +391,7 @@ func TestSetCredentialSendsTheValueFromTheEnvironmentOrAFileToTheIntakeAndNowher
 		t.Fatalf("set-credential: %v (%s)", err, stderr)
 	}
 	hits, body := e.intake.seen()
-	if len(hits) != 1 || hits[0] != "PUT /api/v1/accounts/a1/credentials/models/m1 auth=Bearer "+testToken || body != "sk-from-env" {
+	if len(hits) != 1 || hits[0] != "PUT /api/v1/accounts/a1/credentials/models/m1 auth=Bearer "+e.token || body != "sk-from-env" {
 		t.Fatalf("the intake saw %v with body %q", hits, body)
 	}
 	if got := e.models.snapshot(); len(got) != 1 || got[0] != "GetModel:a1/m1" {
@@ -471,7 +471,7 @@ func TestRemoveCredentialDeletesAtTheIntake(t *testing.T) {
 	if _, stderr, err := e.run("model", "remove-credential", "a1", "m1", "--yes"); err != nil {
 		t.Fatalf("remove-credential: %v (%s)", err, stderr)
 	}
-	if hits, _ := e.intake.seen(); len(hits) != 1 || hits[0] != "DELETE /api/v1/accounts/a1/credentials/models/m1 auth=Bearer "+testToken {
+	if hits, _ := e.intake.seen(); len(hits) != 1 || hits[0] != "DELETE /api/v1/accounts/a1/credentials/models/m1 auth=Bearer "+e.token {
 		t.Fatalf("the intake saw %v", hits)
 	}
 	if _, _, err := e.run("model", "remove-credential", "a1", "m1"); err == nil {
