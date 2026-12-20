@@ -4,7 +4,11 @@
 package participationstore
 
 import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -70,3 +74,38 @@ func TestTheLongestWaitCoversTheLeaseAndTheCommand(t *testing.T) {
 		}
 	}
 }
+
+// Without names nothing is asked: the finder has no database here.
+func TestNoNamesAreInUseWithoutAQuestion(t *testing.T) {
+	for _, names := range [][]string{nil, {}} {
+		if used, err := new(Finder).InUse(t.Context(), names); err != nil || used == nil || len(used) != 0 {
+			t.Errorf("%q: %v, %v, want an empty answer", names, used, err)
+		}
+	}
+}
+
+// A statement that returns no row at all is no answer, and not "nothing in use".
+func TestNoRowIsNoAnswer(t *testing.T) {
+	f, err := NewFinder(sql.OpenDB(noRows{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if used, err := f.InUse(t.Context(), []string{"rbt-test-one"}); !errors.Is(err, ErrRefused) || used != nil {
+		t.Fatalf("%v, %v, want ErrRefused", used, err)
+	}
+}
+
+// noRows is a database whose every query returns no row.
+type noRows struct{}
+
+func (noRows) Connect(context.Context) (driver.Conn, error) { return noRows{}, nil }
+func (noRows) Driver() driver.Driver                        { return nil }
+func (noRows) Prepare(string) (driver.Stmt, error)          { return noRows{}, nil }
+func (noRows) Close() error                                 { return nil }
+func (noRows) Begin() (driver.Tx, error)                    { return nil, errors.ErrUnsupported }
+func (noRows) CheckNamedValue(*driver.NamedValue) error     { return nil }
+func (noRows) NumInput() int                                { return -1 }
+func (noRows) Exec([]driver.Value) (driver.Result, error)   { return nil, errors.ErrUnsupported }
+func (noRows) Query([]driver.Value) (driver.Rows, error)    { return noRows{}, nil }
+func (noRows) Columns() []string                            { return []string{"recovery", "sweeper", "resource_id"} }
+func (noRows) Next([]driver.Value) error                    { return io.EOF }
