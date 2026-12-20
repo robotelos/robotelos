@@ -49,6 +49,7 @@ const (
 	stopApprovalWithdrawn = "APPROVAL_WITHDRAWN"
 	// stopUnmet: the steps of the plan were carried out and the goal's criteria were not met (robotelos/robotelos#293).
 	stopUnmet = "UNMET"
+	// stopBudgetSpent (budget.go): the run used up its model calls.
 )
 
 // stopReportRoot is the key prefix of the report of a stopped run. There is one per reason and plan
@@ -173,8 +174,8 @@ func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why s
 		return true, e.advanceOp(ctx, st, rep)
 	}
 	if why == stopDeclined || why == stopExpired || why == stopWatchEnded || why == stopMissed || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
-		why == stopHeldByOther {
-		// The person decided, or did not answer: the run ends, it is not paused for someone to look at.
+		why == stopHeldByOther || why == stopBudgetSpent {
+		// The person decided, or did not answer, or the run used up its budget: the run ends, it is not paused for someone to look at.
 		return true, e.cancelAfterStop(ctx, st, strings.ToLower(why))
 	}
 	// The mark is decided here, after the report: a report that failed is not SUCCEEDED, so the run is not revisable (and the step

@@ -82,10 +82,12 @@ type EngineConfig struct {
 	// ApprovalTTL is how long an approval waits for the person; zero selects the engine's default.
 	ApprovalTTL time.Duration
 	// InputTTL is how long a question waits for its answer; zero selects the engine default.
-	InputTTL    time.Duration
-	DB          *sql.DB // connects as robotelos_engine
-	Owner       string  // identifies this process in the run row
-	Lease, Poll time.Duration
+	InputTTL time.Duration
+	// MaxModelCalls is the budget of model calls of one run; zero selects engine.DefaultMaxModelCalls.
+	MaxModelCalls int
+	DB            *sql.DB // connects as robotelos_engine
+	Owner         string  // identifies this process in the run row
+	Lease, Poll   time.Duration
 	// AbandonPoll is how often a stop is looked for during a call; zero selects the engine default.
 	AbandonPoll time.Duration
 	// ReleaseTimeout and AnswerGrace are the engine's shutdown bounds (engine.Config); zero selects the engine defaults.
@@ -191,7 +193,8 @@ func Engine(c EngineConfig) (*Built, error) {
 	e, err := engine.New(engine.Config{
 		DB: c.DB, Owner: c.Owner, Lease: c.Lease, Poll: c.Poll, AbandonPoll: c.AbandonPoll, ReleaseTimeout: c.ReleaseTimeout, AnswerGrace: c.AnswerGrace, MaxCrashes: c.MaxCrashes, WatchJitter: c.WatchJitter, Model: c.Models.Planner, Catalog: c.Catalog,
 		Policy: c.Policy, Providers: providers, Hooks: c.Hooks, Agents: c.Agents, StepModel: c.StepModel, Progress: c.Progress, Logger: c.Logger, Now: c.Now, Zone: c.Zone, Telemetry: c.Telemetry, ApprovalTTL: c.ApprovalTTL, InputTTL: c.InputTTL,
-		Releases: c.Releases, Environment: c.Environment,
+		MaxModelCalls: c.MaxModelCalls,
+		Releases:      c.Releases, Environment: c.Environment,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("compose: build the engine: %w", err)
