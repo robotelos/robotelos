@@ -41,7 +41,8 @@ type CapabilityDef struct {
 	RetrySafe bool `json:"retrySafe"`
 	// SharedAnswer says that the answer depends on the input alone and not on who asks (a public price, a public page): one reading
 	// may serve every watch of the same input in its window (epic #592, R2). Only a capability that reads (QUERY) is shared. The owner
-	// of the capability sets it; the model cannot.
+	// of the capability sets it; the model cannot. It promises that the provider ignores the account and the subject of a call: a
+	// reading made for one account serves another.
 	SharedAnswer bool `json:"sharedAnswer,omitempty"`
 	// RequiresApproval says that a step that uses the capability waits for the person's yes
 	// before anything is sent. The owner of the capability sets it; the model cannot.

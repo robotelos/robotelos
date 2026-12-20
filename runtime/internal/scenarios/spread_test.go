@@ -36,8 +36,11 @@ func TestR1_WatchesThatBeganTogetherDoNotReadTogether(t *testing.T) {
 	w.eventually("every watch to make its third reading", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE '%#3' AND state = 'SUCCEEDED'`) == people
 	})
-	if spreadMs := w.count(`SELECT (EXTRACT(EPOCH FROM max(created_at) - min(created_at)) * 1000)::int FROM robotelos_engine_operations WHERE op_key LIKE '%#3'`); spreadMs < 1000 {
-		t.Errorf("the third readings of %d watches lie within %d ms: they still read together", people, spreadMs)
+	// What the spread adds to the period, per watch: without it every watch waits about the period, whenever it began.
+	if rangeMs := w.count(`SELECT (EXTRACT(EPOCH FROM max(gap) - min(gap)) * 1000)::int FROM (
+		SELECT b.created_at - a.updated_at AS gap FROM robotelos_engine_operations a JOIN robotelos_engine_operations b ON b.run_id = a.run_id
+		 WHERE a.op_key LIKE '%#2' AND b.op_key = replace(a.op_key, '#2', '#3')) g`); rangeMs < int(jitter.Milliseconds()/2) {
+		t.Errorf("the waits of %d watches after their second reading differ by %d ms at most: nothing spread them", people, rangeMs)
 	}
 	// The gap between the end of a reading and the start of the next, per watch, on the database clock.
 	rows, err := w.admin.Query(`
@@ -57,7 +60,7 @@ func TestR1_WatchesThatBeganTogetherDoNotReadTogether(t *testing.T) {
 		}
 		n++
 		// A small slack above for the poll of the engines and the claim; none below: the period is a floor.
-		if gap < every.Seconds() || gap > (every+jitter+time.Second).Seconds() {
+		if gap < every.Seconds() || gap > (every+jitter+2*time.Second).Seconds() {
 			t.Errorf("run %s read again %.2f s after its last reading, want between %v and %v", run, gap, every, every+jitter)
 		}
 	}

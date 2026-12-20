@@ -7,6 +7,8 @@ package scenarios
 
 import (
 	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -85,8 +87,10 @@ func TestR2_ManyWatchesOfOneInputReadTheSourceOncePerWindow(t *testing.T) {
 			if readings < people {
 				t.Errorf("%d readings, want at least %d: every watch reads until it sees the change", readings, people)
 			}
-			// One call per window (three windows), and a few more where a lead ended just as another watch was due.
-			if calls := src.Calls(); calls > 8 {
+			// One call per window, and a few more where a lead ended just as another watch was due. The windows are the time the readings
+			// took, in periods.
+			windows := w.count(`SELECT ceil(EXTRACT(EPOCH FROM max(updated_at) - min(created_at)) / 2)::int FROM robotelos_engine_operations WHERE capability = $1`, c.capability)
+			if calls := src.Calls(); calls > windows+4 {
 				t.Errorf("the source was called %d times for %d readings (%d copies): want about one call per period", calls, readings, copies)
 			}
 			if calls := src.Calls(); calls+copies != readings {
@@ -164,5 +168,40 @@ func TestR2_AReadingThatAnEventBringsForwardIsNotTheWatchsOwnLastReading(t *test
 	})
 	if src.Calls() != 2 {
 		t.Errorf("%d calls, want 2", src.Calls())
+	}
+}
+
+// R2: the engine of a lead dies while the source answers. The watches after it do not wait for a reading that will never come, the lead's
+// run reads again when it is taken over, and no reading ends failed or in doubt for it.
+func TestR2_ALeadWhoseEngineDiesHoldsNobodyUp(t *testing.T) {
+	c := shareCases()[0]
+	const people = 5
+	plans := make([]string, people)
+	for i := range plans {
+		plans[i] = c.plan()
+	}
+	src := &Source{Answers: c.answers}
+	w := newWorld(t, plans...)
+	w.catalog = sharedCatalog(t, true)
+	w.providers = map[string]engine.Provider{"restaurant.reserve": w.rest, "taxi.book": w.taxi, c.capability: src}
+	w.interp.On(c.request, InterpretWork)
+	var once sync.Once
+	w.fleet(engine.Hooks{AfterDispatch: func(key string) error {
+		crash := false
+		once.Do(func() { crash = strings.Contains(key, "/watch#") })
+		if crash {
+			return engine.ErrCrash
+		}
+		return nil
+	}})
+	w.start(w.engine("engine-steady", engine.Hooks{}))
+	for i := range people {
+		w.request(fmt.Sprintf("Watch %d", i), c.request)
+	}
+	w.eventually("every goal to be achieved", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`) == people
+	})
+	if bad := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1 AND state <> 'SUCCEEDED'`, c.capability); bad != 0 {
+		t.Errorf("%d readings did not succeed", bad)
 	}
 }

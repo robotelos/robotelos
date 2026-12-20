@@ -27,7 +27,12 @@ import (
 // Single flight: the decision is made under a transaction advisory lock on the capability and the input. With no reading to copy, a
 // reading that another watch is making now (share_lead, DISPATCHING, marked within the window) is waited for; with none, this reading is
 // the lead and calls the provider. A lead that fails, or whose engine dies, leaves nothing to copy, and the next watch leads. A follower
-// waits at most one period (and at most maxShareWait), then reads for itself.
+// waits at most one period (and at most maxShareWait and a quarter of the lease), then reads for itself and leads. Only a lead whose
+// engine still holds its run is waited for. A row that a crash left as a lead or a copy is marked anew on its next attempt. An error of
+// the sharing itself falls back to reading the source.
+//
+// The declaration is the owner's promise that the provider's answer ignores the account and the subject of the call (Call.AccountID,
+// Call.Subject): a reading of one account serves another. A provider that answers with per-account credentials must not declare it.
 
 // maxShareWait bounds how long a reading waits for the lead of its window.
 const maxShareWait = 30 * time.Second
@@ -59,21 +64,34 @@ func (e *Engine) sharedReading(ctx context.Context, st *runState, o op, attempt 
 	if prev, _, ok := lastCycleOpBefore(st.Ops, baseKey(o.Key), o.Key); ok && prev.State == steps.StateSucceeded {
 		since = prev.UpdatedAt
 	}
-	deadline := time.Now().Add(min(every, maxShareWait))
+	// The wait stays well inside the lease: the run's lease is not renewed while a step runs.
+	deadline := time.Now().Add(min(every, maxShareWait, e.cfg.Lease/4))
 	for {
 		result, decided, lead, err := e.shareDecision(ctx, st, o, attempt, every, since)
 		if err != nil {
-			return nil, false, err
+			if ctx.Err() != nil {
+				return nil, false, &notSent{err: ctx.Err()}
+			}
+			// Sharing is a saving, not a condition of the reading: the source is read as if nothing were shared.
+			e.log.Warn("engine: shared reading failed; reading the source", "run", st.ID, "op", o.Key, "error", err)
+			return nil, false, nil
 		}
 		if decided {
 			return result, true, nil
 		}
-		if lead || time.Now().After(deadline) {
+		if lead {
+			return nil, false, nil
+		}
+		if time.Now().After(deadline) {
+			// The lead is slow: this reading reads for itself and leads, so the watches after it can copy it.
+			if err := markLead(ctx, e.cfg.DB, st, o, attempt); err != nil {
+				e.log.Warn("engine: shared reading could not lead", "run", st.ID, "op", o.Key, "error", err)
+			}
 			return nil, false, nil
 		}
 		select {
 		case <-ctx.Done():
-			return nil, false, ctx.Err()
+			return nil, false, &notSent{err: ctx.Err()}
 		case <-time.After(sharePoll):
 		}
 	}
@@ -101,7 +119,7 @@ func (e *Engine) shareDecision(ctx context.Context, st *runState, o op, attempt 
 	switch {
 	case err == nil:
 		res, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_operations SET shared_from = $3
+			UPDATE robotelos_engine_operations SET shared_from = $3, share_lead = false
 			 WHERE run_id = $1 AND op_key = $2 AND state = 'DISPATCHING' AND attempt = $4`, st.ID, o.Key, fromRun+"/"+fromKey, attempt)
 		if err != nil {
 			return nil, false, false, fmt.Errorf("engine: mark shared reading: %w", err)
@@ -120,22 +138,37 @@ func (e *Engine) shareDecision(ctx context.Context, st *runState, o op, attempt 
 	if err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS (SELECT 1 FROM robotelos_engine_operations
 		 WHERE capability = $1 AND requested_digest = $2 AND kind = 'capability' AND state = 'DISPATCHING' AND share_lead
-		   AND updated_at > now() - make_interval(secs => $3) AND NOT (run_id = $4 AND op_key = $5))`,
+		   AND updated_at > now() - make_interval(secs => $3) AND NOT (run_id = $4 AND op_key = $5)
+		   -- only a lead whose engine still holds its run: the reading of an engine that died is never waited for
+		   AND EXISTS (SELECT 1 FROM robotelos_engine_runs r WHERE r.run_id = robotelos_engine_operations.run_id
+		                AND r.epoch = robotelos_engine_operations.dispatch_epoch AND r.lease_until > now()))`,
 		o.Capability, o.Digest, every.Seconds(), st.ID, o.Key).Scan(&waiting); err != nil {
 		return nil, false, false, fmt.Errorf("engine: find a reading under way: %w", err)
 	}
 	if waiting {
 		return nil, false, false, nil
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE robotelos_engine_operations SET share_lead = true
-		 WHERE run_id = $1 AND op_key = $2 AND state = 'DISPATCHING' AND attempt = $3`, st.ID, o.Key, attempt); err != nil {
-		return nil, false, false, fmt.Errorf("engine: lead shared reading: %w", err)
+	if err := markLead(ctx, tx, st, o, attempt); err != nil {
+		return nil, false, false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, false, false, fmt.Errorf("engine: commit lead: %w", err)
 	}
 	return nil, false, true, nil
+}
+
+// markLead makes the reading a lead that others may copy once it succeeded. A row that a crash left as a copy becomes a lead again.
+func markLead(ctx context.Context, tx execer, st *runState, o op, attempt int) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE robotelos_engine_operations SET share_lead = true, shared_from = NULL
+		 WHERE run_id = $1 AND op_key = $2 AND state = 'DISPATCHING' AND attempt = $3`, st.ID, o.Key, attempt); err != nil {
+		return fmt.Errorf("engine: lead shared reading: %w", err)
+	}
+	return nil
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
 // lastCycleOpBefore is the latest cycle of the step before the cycle key.

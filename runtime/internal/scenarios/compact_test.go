@@ -36,7 +36,9 @@ func (s *script) Invoke(context.Context, engine.Call) (json.RawMessage, error) {
 	return json.RawMessage(a), nil
 }
 
-func (*script) Lookup(context.Context, engine.Call) (json.RawMessage, bool, error) { return nil, false, nil }
+func (*script) Lookup(context.Context, engine.Call) (json.RawMessage, bool, error) {
+	return nil, false, nil
+}
 
 func (s *script) Calls() int { s.mu.Lock(); defer s.mu.Unlock(); return s.calls }
 
