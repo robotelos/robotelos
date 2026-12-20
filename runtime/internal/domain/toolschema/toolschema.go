@@ -7,7 +7,8 @@
 //
 // A schema is accepted when it is a JSON object of at most MaxBytes, nested at most MaxDepth levels, whose root has
 // "type": "object", and whose references are local and free of cycles. Unknown keywords and formats are accepted.
-// The control plane runs Check when a release is published, the data plane when it admits one, so both judge alike.
+// The control plane runs Check when a release is published; the data plane takes it over in a later slice (#470), so
+// both can then judge alike.
 // Errors name paths and keywords, never a value.
 package toolschema
 

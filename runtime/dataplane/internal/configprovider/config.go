@@ -259,7 +259,7 @@ func (r *reader) skills(raw json.RawMessage) []Skill {
 		s := Skill{VersionID: field[string](r, m, path, "versionId"), Content: field[string](r, m, path, "content")}
 		at := path + ".metadata"
 		metadata := field[map[string]any](r, m, path, "metadata")
-		s.Name = field[string](r, metadata, at, "name") // releases are written without one today
+		s.Name = field[string](r, metadata, at, "name") // a release may carry no skill name
 		s.Description = field[string](r, metadata, at, "description")
 		r.objects(m["tools"], path+".tools", func(permit map[string]any, at string) {
 			s.Tools = append(s.Tools, SkillTool{

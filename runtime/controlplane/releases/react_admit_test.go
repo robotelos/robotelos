@@ -12,7 +12,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
-// reactSource is a react agent on an Ollama model that the data plane admits.
+// reactSource is a react agent on an Ollama model that the publish-time admission accepts.
 func reactSource() releases.Source {
 	return releases.Source{
 		Agent: releases.AgentInfo{ID: "a1", Name: "support"},

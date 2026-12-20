@@ -84,7 +84,7 @@ func TestARuleErrorNamesThePartsByIndex(t *testing.T) {
 			t.Errorf("%s: got %+v, want %+v", name, *got, tc.want)
 		}
 	}
-	// The text stays the one the data plane has always given.
+	// The text stays the one the admission has always given.
 	_, err := releaseadmit.CheckReact(releaseadmit.Config{Skills: []releaseadmit.Skill{skill("a"), {VersionID: "vb", Name: "b", Tools: []releaseadmit.SkillTool{permit, {ToolID: "u", Name: "y"}}}}})
 	if err == nil || err.Error() != "skills[1].tools[1] has no toolId, name or server" {
 		t.Errorf("text: %v", err)

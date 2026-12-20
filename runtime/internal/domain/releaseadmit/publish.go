@@ -10,7 +10,7 @@ import (
 )
 
 // ProviderOllama is the only model provider the control plane publishes a react release on. It has the value of
-// models.ProviderOllama of the data plane; no test pins the two together yet.
+// models.ProviderOllama in runtime/controlplane/models and in runtime/dataplane/models; no test pins them together yet.
 const ProviderOllama = "ollama"
 
 // ErrProviderNotSupported matches every *ProviderError.
@@ -26,8 +26,9 @@ func (e *ProviderError) Is(target error) bool { return target == ErrProviderNotS
 
 // CheckPublish is the rule the control plane adds to CheckReact when it publishes a react release. It is an allowlist:
 // only an Ollama model is accepted, because until a release carries its own model key (BYOK, task 25 / OI8) the data plane serves
-// any other provider on the operator's connection only, or not at all. The data plane does not apply this rule: a
-// hand-written release on a process of its own provider is still served there.
+// any other provider on the operator's connection only, or not at all. This is a publish-time rule of the control
+// plane; the data plane takes the release admission over in a later slice (#470) and has not decided yet whether it
+// applies this rule too.
 func CheckPublish(provider string) error {
 	if provider != ProviderOllama {
 		return &ProviderError{Provider: provider}
