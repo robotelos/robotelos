@@ -86,7 +86,9 @@ func TestNoNamesAreInUseWithoutAQuestion(t *testing.T) {
 
 // A statement that returns no row at all is no answer, and not "nothing in use".
 func TestNoRowIsNoAnswer(t *testing.T) {
-	f, err := NewFinder(sql.OpenDB(noRows{}))
+	db := sql.OpenDB(noRows{})
+	t.Cleanup(func() { _ = db.Close() })
+	f, err := NewFinder(db)
 	if err != nil {
 		t.Fatal(err)
 	}
