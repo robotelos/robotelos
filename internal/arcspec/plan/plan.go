@@ -19,11 +19,12 @@ import (
 )
 
 const (
-	Marker                 = "robotelos-implementation-plan"
-	SchemaVersion          = compactFormatVersion
-	legacyVersion          = 1
-	auditCompactionVersion = 2
-	compactFormatVersion   = 3
+	Marker                  = "robotelos-implementation-plan"
+	SchemaVersion           = compactFormatVersion
+	legacyVersion           = 1
+	auditCompactionVersion  = 2
+	compactFormatVersion    = 3
+	compressedFormatVersion = 4
 	// MaxCommentBytes keeps a 1 KiB margin below the 64 KiB GitHub comment cap.
 	MaxCommentBytes = 63 * 1024
 
@@ -162,7 +163,7 @@ func PayloadDigest(payload Payload) (string, error) {
 }
 
 func Validate(payload Payload) error {
-	if payload.Marker != Marker || payload.SchemaVersion < legacyVersion || payload.SchemaVersion > SchemaVersion {
+	if payload.Marker != Marker || payload.SchemaVersion < legacyVersion || payload.SchemaVersion > compressedFormatVersion {
 		return errors.New("unsupported plan marker or schema version")
 	}
 	if !sha256Pattern.MatchString(payload.PlanID) || !sha256Pattern.MatchString(payload.IssueDigest) || !sha256Pattern.MatchString(payload.DraftDigest) {
@@ -492,19 +493,31 @@ func Render(payload Payload) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("encode plan payload: %w", err)
 	}
-	projection := renderProjection(payload)
+	fence := jsonPayloadFence
+	if payload.SchemaVersion == compressedFormatVersion {
+		fence = compressedPayloadFence
+		encoded, err = compressPlanJSON(encoded)
+		if err != nil {
+			return "", err
+		}
+	}
+	body := renderEnvelope(payload, fence, encoded)
+	if len(body) > MaxCommentBytes {
+		return "", fmt.Errorf("managed plan comment is %d bytes; maximum is %d", len(body), MaxCommentBytes)
+	}
+	return body, nil
+}
+
+func renderEnvelope(payload Payload, fence string, encoded []byte) string {
 	var body bytes.Buffer
 	body.WriteString(MarkerBegin + "\n")
-	body.WriteString(PayloadBegin + "\n```json\n")
+	body.WriteString(PayloadBegin + "\n" + fence)
 	body.Write(encoded)
 	body.WriteString("\n```\n" + PayloadEnd + "\n")
 	body.WriteString(ProjectionBegin + "\n")
-	body.WriteString(projection)
+	body.WriteString(renderProjection(payload))
 	body.WriteString(ProjectionEnd + "\n" + MarkerEnd + "\n")
-	if body.Len() > MaxCommentBytes {
-		return "", fmt.Errorf("managed plan comment is %d bytes; maximum is %d", body.Len(), MaxCommentBytes)
-	}
-	return body.String(), nil
+	return body.String()
 }
 
 func ParseComment(body string) (Payload, error) {
@@ -519,13 +532,30 @@ func ParseComment(body string) (Payload, error) {
 	if !strings.HasPrefix(body, MarkerBegin+"\n") || !strings.HasSuffix(body, MarkerEnd+"\n") {
 		return Payload{}, errors.New("managed plan comment contains text outside its marker")
 	}
-	payloadStart := strings.Index(body, PayloadBegin+"\n```json\n") + len(PayloadBegin+"\n```json\n")
-	payloadEnd := strings.Index(body, "\n```\n"+PayloadEnd)
-	if payloadEnd < payloadStart {
+	_, afterStart, found := strings.Cut(body, PayloadBegin+"\n")
+	wire, _, ended := strings.Cut(afterStart, "\n```\n"+PayloadEnd)
+	if !found || !ended {
 		return Payload{}, errors.New("managed plan payload is malformed")
 	}
+	fence := jsonPayloadFence
+	value, jsonFormat := strings.CutPrefix(wire, fence)
+	if !jsonFormat {
+		fence = compressedPayloadFence
+		value, found = strings.CutPrefix(wire, fence)
+		if !found {
+			return Payload{}, errors.New("managed plan payload format is unsupported")
+		}
+	}
+	data := []byte(value)
+	if !jsonFormat {
+		var err error
+		data, err = decompressPlanJSON(value)
+		if err != nil {
+			return Payload{}, err
+		}
+	}
 	var payload Payload
-	decoder := json.NewDecoder(strings.NewReader(body[payloadStart:payloadEnd]))
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&payload); err != nil {
 		return Payload{}, fmt.Errorf("decode managed plan payload: %w", err)
@@ -533,7 +563,10 @@ func ParseComment(body string) (Payload, error) {
 	if err := Validate(payload); err != nil {
 		return Payload{}, fmt.Errorf("invalid managed plan payload: %w", err)
 	}
-	expected, err := Render(payload)
+	if (payload.SchemaVersion == compressedFormatVersion) == jsonFormat {
+		return Payload{}, errors.New("managed plan payload format does not match its schema")
+	}
+	expected, err := canonicalCommentForComparison(payload, jsonFormat, value, data)
 	if err != nil {
 		return Payload{}, err
 	}
@@ -541,6 +574,22 @@ func ParseComment(body string) (Payload, error) {
 		return Payload{}, errors.New("managed projection was edited or is inconsistent with its payload")
 	}
 	return payload, nil
+}
+
+func canonicalCommentForComparison(payload Payload, jsonFormat bool, value string, data []byte) (string, error) {
+	if jsonFormat {
+		return Render(payload)
+	}
+	canonical, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("encode canonical plan JSON: %w", err)
+	}
+	if !bytes.Equal(canonical, data) {
+		return "", errors.New("compressed plan payload is not canonical JSON")
+	}
+	// Verify the envelope and checklist without depending on the exact gzip
+	// output produced by the Go release that wrote the comment.
+	return renderEnvelope(payload, compressedPayloadFence, []byte(value)), nil
 }
 
 func renderProjection(payload Payload) string {

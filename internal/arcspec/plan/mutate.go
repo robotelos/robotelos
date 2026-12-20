@@ -338,6 +338,12 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 		}
 		payload.SchemaVersion = compactFormatVersion
 		return Validate(*payload)
+	case "format.compress":
+		if payload.SchemaVersion == compressedFormatVersion {
+			return errors.New("plan already uses compressed JSON")
+		}
+		payload.SchemaVersion = compressedFormatVersion
+		return Validate(*payload)
 	case "operations.compact":
 		compacted := false
 		for i := range payload.Operations {

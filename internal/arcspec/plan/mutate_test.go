@@ -173,6 +173,59 @@ func TestLegacyPlanAtHistoryLimitCanUpgradeWithoutDroppingOperations(t *testing.
 	}
 }
 
+func TestCompressedPlanRetainsEveryPriorRecordAndFreesCommentSpace(t *testing.T) {
+	store, payload, _ := mutationFixture(t)
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	payload.Revision = 121
+	for i := range 120 {
+		payload.Operations = append(payload.Operations, Operation{
+			ID: fmt.Sprintf("prior-operation-%03d", i), Digest: strings.Repeat("a", 64),
+			Revision: i + 2, AppliedAt: now.Format(time.RFC3339),
+		})
+	}
+	before, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = before
+	digest, err := PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutation := Mutation{OperationID: "compress-saved-plan", Kind: "format.compress"}
+	result, err := UpdateCanonical(t.Context(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, mutation, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Comment.Body) >= len(before)/2 {
+		t.Fatalf("compression left %d bytes of %d", len(result.Comment.Body), len(before))
+	}
+	checklist := strings.SplitN(result.Comment.Body, ProjectionBegin, 2)
+	if len(checklist) != 2 || !strings.Contains(checklist[1], "- [ ] **T-001**") {
+		t.Fatal("human checklist is unavailable")
+	}
+	got, err := ParseComment(result.Comment.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Revision != payload.Revision+1 || len(got.Operations) != len(payload.Operations)+1 {
+		t.Fatal("compression changed the operation history")
+	}
+	got.SchemaVersion, got.Revision, got.UpdatedAt = payload.SchemaVersion, payload.Revision, payload.UpdatedAt
+	got.Operations = got.Operations[:len(payload.Operations)]
+	normalized, err := PayloadDigest(got)
+	if err != nil || normalized != digest {
+		t.Fatalf("compression changed pre-existing plan data: %v", err)
+	}
+	if _, err := ParseComment(strings.Replace(result.Comment.Body, "- [ ] **T-001**", "- [x] **T-001**", 1)); err == nil {
+		t.Fatal("edited checklist was accepted")
+	}
+	retry, err := UpdateCanonical(t.Context(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, mutation, now)
+	if err != nil || !retry.Recovered || store.edits != 1 {
+		t.Fatalf("compression retry did not recover the existing operation: edits=%d err=%v", store.edits, err)
+	}
+}
+
 func TestUpdateCanonicalCompactsOperationMetadataAndPreservesRetryIdentity(t *testing.T) {
 	store, payload, _ := mutationFixture(t)
 	oldMutation := Mutation{OperationID: "old-evidence-operation", Kind: "evidence.add", Evidence: &Evidence{ID: "E-01", Kind: "test", Reference: "old test record", Result: "passed", ObservedAt: "2026-12-19T12:00:00Z"}}
