@@ -236,6 +236,10 @@ type Config struct {
 	InputTTL time.Duration
 	// ApprovalTTL is how long an approval waits for the person's yes or no; zero selects DefaultApprovalTTL.
 	ApprovalTTL time.Duration
+	// BackgroundWait is the fairness bound of the claim (robotelos/robotelos#772): a due background run is claimed after every due
+	// interactive run, until it has been due this long; from then on it is claimed by its due time like any other. Zero selects
+	// DefaultBackgroundWait.
+	BackgroundWait time.Duration
 	// Telemetry is where the engine records spans and metrics; the zero value selects the
 	// process-wide providers, which do nothing without an SDK.
 	Telemetry obs.Providers
