@@ -5,12 +5,15 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/internal/arcspec"
 	"github.com/robotelos/robotelos/internal/arcspec/plan"
 )
 
@@ -96,59 +99,58 @@ func TestAgentProfileDetectDoesNotInstall(t *testing.T) {
 }
 
 func TestFreshAgentWorkflowUsesRemotePlanWithoutLocalPlanFile(t *testing.T) {
-	root := t.TempDir()
-	install := newAgentInitCommand(&root)
-	install.SetArgs([]string{"--agent", "codex"})
-	install.SetOut(&bytes.Buffer{})
-	if err := install.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	skill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "robotelos-issue-workflow", "SKILL.md"))
-	if err != nil || !strings.Contains(string(skill), "plan show") || !strings.Contains(string(skill), "plan next") {
-		t.Fatalf("installed skill does not direct a fresh agent to the canonical plan: err=%v", err)
-	}
-
-	issue := plan.GitHubIssue{Repository: "robotelos/robotelos", Number: 794, Body: "Preserve all source records."}
+	root, freshRoot := t.TempDir(), writeSpecCommandFixture(t)
+	installFixtureAgent(t, root, "codex", ".agents", "AGENTS.md")
+	issue := plan.GitHubIssue{Repository: "robotelos/robotelos", Number: 794, Body: "Preserve all source records.\n" + snapshotTraceBody("")}
+	store := &commandPlanStore{issue: issue}
+	newStore := func() plan.Store { return store }
+	clock := func() time.Time { return time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC) }
 	draft := plan.Draft{
 		Objective:  "Import the source",
-		Acceptance: []plan.Criterion{{ID: "AC-01", Text: "Preserve IDs", IssueText: "Preserve all source records.", State: plan.CriterionNotVerified, TaskIDs: []string{"T-01"}}},
+		Acceptance: []plan.Criterion{{ID: "AC-01", Text: "Preserve IDs", IssueText: "Preserve all source records.", State: plan.CriterionNotVerified, TaskIDs: []string{"T-01"}, Checks: []string{"trace-goal"}}},
 		Tasks:      []plan.Task{{ID: "T-01", Title: "Import", State: plan.TaskPending, AcceptanceIDs: []string{"AC-01"}}},
 	}
-	store := &commandPlanStore{issue: issue}
-	clock := func() time.Time { return time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC) }
-	initPlan := newPlanInitCommandWithStore(&root, func() plan.Store { return store }, clock)
-	initPlan.SetArgs([]string{"--repo", "robotelos/robotelos", "--issue", "794", "--input", "-"})
-	initPlan.SetIn(strings.NewReader(`{"objective":"Import the source","acceptanceCriteria":[{"id":"AC-01","text":"Preserve IDs","issueText":"Preserve all source records.","state":"not_verified","taskIds":["T-01"]}],"tasks":[{"id":"T-01","title":"Import","state":"pending","acceptanceIds":["AC-01"]}]}`))
+	input, err := json.Marshal(draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := []string{"--repo", issue.Repository, "--issue", strconv.Itoa(issue.Number)}
+	initPlan := newPlanInitCommandWithStore(&root, newStore, clock)
+	initPlan.SetArgs(scope)
+	initPlan.SetIn(bytes.NewReader(input))
 	initPlan.SetOut(&bytes.Buffer{})
 	if err := initPlan.Execute(); err != nil {
 		t.Fatal(err)
 	}
 	if store.createCount != 1 || len(store.comments) != 1 {
-		t.Fatalf("fake canonical store did not receive one managed plan: creates=%d comments=%d", store.createCount, len(store.comments))
+		t.Fatalf("expected one canonical comment: creates=%d comments=%d", store.createCount, len(store.comments))
 	}
-
-	payload, err := plan.BuildPayload(issue, draft, clock())
-	if err != nil {
-		t.Fatal(err)
+	apply := func(mutation plan.Mutation) {
+		t.Helper()
+		payload, err := plan.ParseComment(store.comments[0].Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest, err := plan.PayloadDigest(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input, err := json.Marshal(mutation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := newPlanApplyCommandWithStore(newStore, clock)
+		cmd.SetArgs(append(append([]string{}, scope...), "--expect-revision", strconv.Itoa(payload.Revision), "--expect-digest", digest))
+		cmd.SetIn(bytes.NewReader(input))
+		cmd.SetOut(&bytes.Buffer{})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	digest, err := plan.PayloadDigest(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mutation := `{"operationId":"fresh-agent-start-task","kind":"task.state","targetId":"T-01","state":"in_progress"}`
-	apply := newPlanApplyCommandWithStore(func() plan.Store { return store }, clock)
-	apply.SetArgs([]string{"--repo", "robotelos/robotelos", "--issue", "794", "--expect-revision", "1", "--expect-digest", digest})
-	apply.SetIn(strings.NewReader(mutation))
-	apply.SetOut(&bytes.Buffer{})
-	if err := apply.Execute(); err != nil {
-		t.Fatal(err)
-	}
-
-	// Simulate resuming from another checkout: the plan is read from the fake
-	// remote issue comment, not from a per-issue plan file in this directory.
-	freshRoot := t.TempDir()
-	next := newPlanNextCommandWithStore(func() plan.Store { return store })
-	next.SetArgs([]string{"--repo", "robotelos/robotelos", "--issue", "794", "--json"})
+	apply(plan.Mutation{OperationID: "start-task", Kind: "task.state", TargetID: "T-01", State: plan.TaskInProgress})
+	installFixtureAgent(t, freshRoot, "claude-code", ".claude", "CLAUDE.md")
+	next := newPlanNextCommandWithStore(newStore)
+	next.SetArgs(append(append([]string{}, scope...), "--json"))
 	var output bytes.Buffer
 	next.SetOut(&output)
 	if err := next.Execute(); err != nil {
@@ -157,7 +159,89 @@ func TestFreshAgentWorkflowUsesRemotePlanWithoutLocalPlanFile(t *testing.T) {
 	if !strings.Contains(output.String(), `"state": "in_progress"`) {
 		t.Fatalf("fresh checkout did not recover persisted task state: %s", output.String())
 	}
-	if _, err := os.Stat(filepath.Join(freshRoot, "plan-794.json")); !os.IsNotExist(err) {
-		t.Fatalf("fresh checkout unexpectedly has a local plan file: %v", err)
+	verifyFixtureIssueTrace(t, freshRoot, issue, clock)
+	commit := strings.Repeat("a", 40)
+	stamp := clock().Format(time.RFC3339)
+	apply(plan.Mutation{OperationID: "checkpoint", Kind: "checkpoint.set", Checkpoint: &plan.Checkpoint{Commit: commit, ObservedAt: stamp}})
+	apply(plan.Mutation{OperationID: "trace-result", Kind: "evidence.add", Evidence: &plan.Evidence{
+		ID: "E-TRACE", Kind: "test", Reference: "Successful local fixture CLI trace for GOAL-001", Result: "passed", CheckID: "trace-goal", AcceptanceIDs: []string{"AC-01"}, CodeRevision: commit, ObservedAt: stamp,
+	}})
+	apply(plan.Mutation{OperationID: "complete-task", Kind: "task.state", TargetID: "T-01", State: plan.TaskDone, Value: "Trace fixture passed, see E-TRACE."})
+	apply(plan.Mutation{OperationID: "verify-criterion", Kind: "acceptance.state", TargetID: "AC-01", State: plan.CriterionPassed, Value: "E-TRACE"})
+	gate := newPlanNextCommandWithStore(newStore)
+	gate.SetArgs(append(append([]string{}, scope...), "--json", "--require-ready"))
+	output.Reset()
+	gate.SetOut(&output)
+	if err := gate.Execute(); err != nil || !strings.Contains(output.String(), `"ready": true`) {
+		t.Fatalf("verified fixture is not ready: %v, output=%s", err, output.String())
+	}
+	body := store.comments[0].Body
+	if !strings.Contains(body, "- [x] **T-01**") || !strings.Contains(body, "- [x] **AC-01**") || store.createCount != 1 {
+		t.Fatal("canonical checklist did not reflect the verified work")
+	}
+	if _, err := os.Stat(filepath.Join(freshRoot, ".cache", "robotelos-arc", "plans")); !os.IsNotExist(err) {
+		t.Fatalf("fresh checkout unexpectedly has local plan state: %v", err)
+	}
+}
+
+func installFixtureAgent(t *testing.T, root, profile, directory, entrypoint string) {
+	t.Helper()
+	install := newAgentInitCommand(&root)
+	install.SetArgs([]string{"--agent", profile})
+	install.SetOut(&bytes.Buffer{})
+	if err := install.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	skillPath := filepath.Join(directory, "skills", "robotelos-issue-workflow", "SKILL.md")
+	entry, err := os.ReadFile(filepath.Join(root, entrypoint))
+	if err != nil || !bytes.Contains(entry, []byte(filepath.ToSlash(skillPath))) {
+		t.Fatalf("entry point for %s does not reference its installed skill: %v", profile, err)
+	}
+	skill, err := os.ReadFile(filepath.Join(root, skillPath))
+	if err != nil || !bytes.Contains(skill, []byte("plan show")) || !bytes.Contains(skill, []byte("--require-ready --json")) {
+		t.Fatalf("installed skill for %s does not direct the agent to the canonical plan: %v", profile, err)
+	}
+}
+
+func verifyFixtureIssueTrace(t *testing.T, outputRoot string, issue plan.GitHubIssue, clock func() time.Time) {
+	t.Helper()
+	const catalogFile = "architecture/backlog/v1/template-catalog.yaml"
+	for _, path := range []string{catalogFile, "architecture/backlog/v1/trace-payload.schema.json", "architecture/backlog/v1/snapshot.schema.json"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeCommandFixture(t, outputRoot, path, data)
+	}
+	catalog := filepath.Join(outputRoot, catalogFile)
+	model, err := arcspec.LoadModel(filepath.Join(outputRoot, "architecture", "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := snapshotRemoteIssue(issue.Number, "Migration fixture", nil)
+	remote.URL = "https://github.com/" + issue.Repository + "/issues/" + strconv.Itoa(issue.Number)
+	remote.Body = issue.Body
+	snapshot, err := arcspec.BuildIssueSnapshot(catalog, model, issue.Repository, clock().Format(time.RFC3339), "state=all", 1, true, nil, []arcspec.RemoteIssue{remote})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshotPath := filepath.Join(outputRoot, "trace-snapshot.json")
+	if err := os.WriteFile(snapshotPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := newIssueTraceCommand(&outputRoot, clock)
+	cmd.SetArgs([]string{"--snapshot", snapshotPath, "--issue", strconv.Itoa(issue.Number)})
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result issueTraceResult
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil || !result.Complete || result.Stale || len(result.Edges) != 1 || result.Edges[0].SpecID != "GOAL-001" {
+		t.Fatalf("fresh agent trace result = %+v, error=%v", result, err)
 	}
 }

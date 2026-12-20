@@ -19,4 +19,6 @@ Before editing, identify one vertical slice and its acceptance checks. Reproduce
 
 Persist online plan changes with `robotelos-arc plan apply` using the expected revision and digest from `plan show`. Treat a stale revision as a conflict and reread the plan. Offline work must be explicitly snapshotted and queued; it remains unpublished until `plan reconcile --apply` succeeds and reads back the canonical state.
 
+Use `robotelos-arc plan next --repo <owner/name> --issue <number> --require-ready --json` to verify readiness. Record passing evidence for each declared check against the current code checkpoint before setting its acceptance criterion to passed.
+
 Record branch, commit and PR checkpoints separately from plan persistence. A pushed commit is remotely accessible code; it does not prove that the issue plan or acceptance evidence was persisted. Do not close issues, merge PRs, publish releases or change migration cutover state without explicit authorization.

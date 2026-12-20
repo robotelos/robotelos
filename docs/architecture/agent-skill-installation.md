@@ -78,8 +78,9 @@ the Windows installer workflow. macOS was not run in this verification. The
 Codex, Claude Code and Copilot locations are independent profile targets, so
 selecting all installs the same skill at each agent's supported repository
 location. No real agent session smoke test has been run; the CLI integration
-fixture simulates instruction discovery, canonical plan recovery and task
-updates without a live agent or GitHub mutation.
+fixture simulates a Codex session handing off to Claude Code. It checks skill
+discovery, canonical plan recovery, issue trace lookup, task completion and
+acceptance verification without a live agent or GitHub mutation.
 
 ## Issue workflow
 
