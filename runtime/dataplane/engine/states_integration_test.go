@@ -21,6 +21,7 @@ import (
 const (
 	waitKindInput    = "INPUT"
 	waitKindApproval = "APPROVAL"
+	waitKindTimer    = "TIMER" // a watch between two reads (observe.go)
 )
 
 var checkItem = regexp.MustCompile(`'([^']*)'::text`)
@@ -82,7 +83,7 @@ func TestStateConstantsMatchTheDatabaseChecks(t *testing.T) {
 			string(steps.StateFailed), string(steps.StateUnknown), string(steps.StateCancelled),
 		}},
 		{"robotelos_engine_runs", "status", []string{string(runRunning), string(runCompleted), string(runPaused), string(runCancelled)}},
-		{"robotelos_engine_waits", "kind", []string{waitKindInput, waitKindApproval}},
+		{"robotelos_engine_waits", "kind", []string{waitKindInput, waitKindApproval, waitKindTimer}},
 		{"robotelos_engine_waits", "status", []string{
 			waitOpen, waitResolved, waitExpired, waitCancelled, waitSuperseded,
 		}},

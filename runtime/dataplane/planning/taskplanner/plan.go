@@ -39,6 +39,11 @@ type CapabilityDef struct {
 	// unknown only if the capability is retry-safe and the provider has no record
 	// of it.
 	RetrySafe bool `json:"retrySafe"`
+	// SharedAnswer says that the answer depends on the input alone and not on who asks (a public price, a public page): one reading
+	// may serve every watch of the same input in its window (epic #592, R2). Only a capability that reads (QUERY) is shared. The owner
+	// of the capability sets it; the model cannot. It promises that the provider ignores the account and the subject of a call: a
+	// reading made for one account serves another.
+	SharedAnswer bool `json:"sharedAnswer,omitempty"`
 	// RequiresApproval says that a step that uses the capability waits for the person's yes
 	// before anything is sent. The owner of the capability sets it; the model cannot.
 	RequiresApproval bool `json:"requiresApproval,omitempty"`
@@ -158,6 +163,9 @@ type Step struct {
 	// needs no approval or confirmation and every step it depends on succeeded. Only the runtime sets it (WithStepAfterRefusal): a
 	// proposal has no such field and Admit never sets it. In this release nothing in production sets it.
 	AfterRefusal bool `json:"afterRefusal,omitempty"`
+	// Watch makes the step an observation over time: the engine calls the capability every period until the condition holds or the
+	// horizon passes, and the behavior tree holds the step as one leaf for all of it (see Watch).
+	Watch *Watch `json:"watch,omitempty"`
 }
 
 // CapabilityPin records the contract version the plan was admitted against.
@@ -213,7 +221,7 @@ func compile(p Proposal, pins map[string]string, approvals map[string]bool) (Pla
 		if len(in) == 0 {
 			in = json.RawMessage(`{}`)
 		}
-		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Approval: approvals[s.Capability], Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
+		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: approvals[s.Capability], Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
 	}
 	for _, a := range p.Alternatives {
 		plan.Alternatives = append(plan.Alternatives, Alternative{Key: a.Key, Branches: append([]string(nil), a.Branches...)})

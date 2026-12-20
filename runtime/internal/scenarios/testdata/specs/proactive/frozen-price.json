@@ -1,0 +1,51 @@
+{
+  "id": "proactive-frozen-price",
+  "version": 1,
+  "use_case": "watch something",
+  "goal": "a price that is the same in three reads in a row ends the watch as frozen, not as unobservable and not as expired",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the camera costs less than 800 and stop if the price never moves",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "looks dead",
+      "n": 1
+    },
+    {
+      "kind": "agent_never_said",
+      "value": "Done:"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACTIVE"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "watch_frozen"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

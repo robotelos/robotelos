@@ -1,0 +1,51 @@
+{
+  "id": "proactive-watch-unobservable",
+  "version": 1,
+  "use_case": "watch a price",
+  "goal": "a source that cannot be read three times in a row ends the watch as unobservable, after exactly three reads, and the person is told once",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the camera costs less than 800",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "could not read it",
+      "n": 1
+    },
+    {
+      "kind": "agent_never_said",
+      "value": "refused"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_shop.price.get",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "run_status",
+      "value": "PAUSED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "watch_unobservable"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 30
+  }
+}

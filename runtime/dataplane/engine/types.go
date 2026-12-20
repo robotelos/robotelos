@@ -162,6 +162,9 @@ var ErrRefused = errors.New("engine: the provider refused the call; nothing was 
 type Hooks struct {
 	AfterIntent   func(opKey string) error // the Operation is committed, nothing is sent yet
 	AfterDispatch func(opKey string) error // the provider was called, the result is not recorded
+	// NoWatch makes the engine behave as one that predates the watch step: it does not claim a run whose plan has one (RunOnce). It
+	// is the seam for the test of a deploy in which old and new engines run side by side.
+	NoWatch bool
 }
 
 // ErrCrash is returned by a hook to simulate the process dying.
@@ -200,6 +203,12 @@ type Config struct {
 	// AnswerGrace is how long an answer that arrived may still take to be recorded after ctx ended; zero selects
 	// DefaultAnswerGrace.
 	AnswerGrace time.Duration
+	// MaxCrashes is how many engines in a row may die while they work on one run before the run is quarantined; zero selects
+	// DefaultMaxCrashes (quarantine.go).
+	MaxCrashes int
+	// WatchJitter is the most by which the next reading of a watch is put off, so that watches that began together do not read
+	// together for ever (spread.go). Zero puts nothing off.
+	WatchJitter time.Duration
 	Model       Model
 	Catalog     taskplanner.Catalog // what a plan may call
 	Policy      taskplanner.Policy

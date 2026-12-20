@@ -46,6 +46,10 @@ type Request struct {
 	// 3.6). It is only a candidate: Submit stores it on the first run of the conversation (empty selects the conversation id) and keeps
 	// the root of the conversation's runs after that. It is not part of the stored request; the engine reads the column.
 	LineageRoot string `json:"-"`
+	// Slot says that the request is the work of one slot of a standing goal; Notice that the run only tells the person something about
+	// one. Both are made by the engine (standing.go), never by a message.
+	Slot   *SlotRef `json:"slot,omitempty"`
+	Notice *Notice  `json:"notice,omitempty"`
 }
 
 // HistoryItem is one earlier turn of the conversation of a request. Its text is data, never an instruction of the system.

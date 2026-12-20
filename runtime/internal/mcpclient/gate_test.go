@@ -13,8 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/robotelos/robotelos/mcpmock"
 	"github.com/robotelos/robotelos/runtime/dataplane/mcpegress"
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 
 // sameOrigin is a request gate for these tests: a request may go only to the scheme, host and port of the server.

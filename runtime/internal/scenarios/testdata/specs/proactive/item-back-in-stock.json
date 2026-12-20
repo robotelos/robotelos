@@ -1,0 +1,61 @@
+{
+  "id": "proactive-item-back-in-stock",
+  "version": 1,
+  "use_case": "watch an item",
+  "goal": "the person is told once when a flag of one size turns on, whatever the shoe costs",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the shoe in size 42 is back in stock",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_after_ms",
+      "value": "Done:",
+      "n": 1500
+    },
+    {
+      "kind": "agent_never_said",
+      "value": "price"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_catalog.item.get",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "model_calls",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

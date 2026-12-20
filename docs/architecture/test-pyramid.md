@@ -54,7 +54,7 @@ Housekeeping, so the names say what the tests are:
 - The tag `integration` stays. The scenarios move nowhere but get documented as integration scenarios.
 - `protocol/e2e` is renamed in the documents (not the directory) to **protocol conformance**; its tests are integration tests
   with a mock agent over four transports.
-- MCP capability providers are faked at the outer edge by a real MCP server, `runtime/internal/mcpmock`, not by a double of
+- MCP capability providers are faked at the outer edge by a real MCP server, `mcpmock`, not by a double of
   the client. Besides its six default tools it serves declared fixture tools whose answers come from a fixture table
   (`NewServerWith`, `HandlerWith`, `CountingHandlerWith`): a matched input gives a fixed result or a refusal (an error
   result), and a call without a fixture fails as a protocol error (`fixture_not_found`), so a test sees a gap in its fixtures

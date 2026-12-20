@@ -38,6 +38,9 @@ func (e *Engine) resolveBindings(st *runState, stepKey string, input json.RawMes
 	for _, field := range names {
 		b := step.Bindings[field]
 		producer, ok := st.Ops[opKeyFor(st.Plan, b.Step)]
+		if !ok {
+			producer, _, ok = lastCycleOp(st.Ops, opKeyFor(st.Plan, b.Step)) // a step that watches: its latest call
+		}
 		if !ok || producer.State != steps.StateSucceeded {
 			return nil, fmt.Errorf("step %q needs %s.%s for %s, and %s has not succeeded", stepKey, b.Step, b.Output, field, b.Step)
 		}

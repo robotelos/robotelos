@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 )
@@ -75,6 +76,8 @@ type ProposedStep struct {
 	// result: see Step.
 	Satisfies     string   `json:"satisfies,omitempty"`
 	SatisfiedWhen *Outcome `json:"satisfiedWhen,omitempty"`
+	// Watch makes the step an observation over time (see Watch).
+	Watch *Watch `json:"watch,omitempty"`
 }
 
 // Decode parses a model answer strictly: unknown fields and trailing data are errors,
@@ -135,8 +138,11 @@ const (
 	CodeKeptStep        Code = "KEPT_STEP"                 // a revision names a step that took effect already
 	// CodeDroppedOutcome marks an outcome the goal promised that a revision caused by a changed fact leaves out: the path names the
 	// step or set that promised it ("outcomes.<key>"), the detail its capabilities (DroppedOutcomes).
-	CodeDroppedOutcome  Code = "DROPPED_OUTCOME"
-	CodeProduces        Code = "UNKNOWN_OUTPUT"
+	CodeDroppedOutcome Code = "DROPPED_OUTCOME"
+	CodeProduces       Code = "UNKNOWN_OUTPUT"
+	// CodeWatch and CodeWatchHorizon: a watch whose period, condition or capability is not allowed, and one without a horizon in range.
+	CodeWatch           Code = "BAD_WATCH"
+	CodeWatchHorizon    Code = "BAD_WATCH_HORIZON"
 	CodeCriteria        Code = "CRITERIA"
 	CodeUnreachableFact Code = "CRITERION_FACT_NOT_PRODUCED"
 )
@@ -201,6 +207,15 @@ func Validate(p Proposal, cat Catalog) error {
 		}
 		if len(s.Input) > MaxInput || (len(s.Input) > 0 && !json.Valid(s.Input)) {
 			add(CodeInput, path+".input")
+		}
+		if s.Watch != nil {
+			var d *CapabilityDef
+			if ok {
+				d = &def
+			}
+			for _, c := range s.Watch.issues(d, time.Now().UTC()) {
+				add(c, path+".watch")
+			}
 		}
 		for fact, field := range s.Produces {
 			if ok && !contains(def.Outputs, field) {

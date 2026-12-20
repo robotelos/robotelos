@@ -119,7 +119,7 @@ Added 2026-11-25. These scenarios make "less dependence on the model" a set of c
 - The `world` fixture of `runtime/internal/scenarios/scenario_test.go` (build tag `integration`, package `scenarios`): PostgreSQL from Testcontainers or `ROBOTELOS_TEST_DATABASE_URL`, the scripted interpreter, planner, narrator and chooser of `runtime/internal/scenarios/fakes.go` (each counts its calls), `obstest` for telemetry, and the engine oracle (`engine_oracle_test.go`) after every run.
 - Catalogs that exist: `thingCatalog` (`thing.get` with a typed output, `thing.update` with a typed input) and `bigCatalog` (26 capabilities), both in `runtime/internal/scenarios/bindings_test.go`.
 - **New tests go into new files `runtime/internal/scenarios/consolidation_*_test.go`.** `fact_changed_test.go`, `live_edge_test.go` and `purpose_test.go` carry uncommitted edits of another session (seen 2026-11-25), and the ReAct plan reserves `react_*_test.go`.
-- **"Real MCP mock."** No scenario of the goal path uses `runtime/internal/mcpmock` today: the providers are in-process fakes. What makes it possible is a capability implemented by an MCP tool (ADR 0019 stage 2, owner decision O14) over the connection layer shared with `react` (`ri/mcpconn`). DET-MCP-1 is written by stage 2 task S2-6; until then the scenarios below run with the in-process providers and say so.
+- **"Real MCP mock."** No scenario of the goal path uses `mcpmock` today: the providers are in-process fakes. What makes it possible is a capability implemented by an MCP tool (ADR 0019 stage 2, owner decision O14) over the connection layer shared with `react` (`ri/mcpconn`). DET-MCP-1 is written by stage 2 task S2-6; until then the scenarios below run with the in-process providers and say so.
 - Run one: `go test -tags=integration ./runtime/internal/scenarios/ -run '<Test>' -count=1` (PowerShell, repository root, once per shell `$env:DOCKER_HOST='npipe:////./pipe/docker_engine'`).
 
 Status values: **exists** (test name and line given), **new** (specified here, written by the named task of [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md)), **deferred** (specified, not written before its trigger), **ReAct** (owned by the ReAct plan). The column "E" gives the id the scenario had in the measurement study of the consolidation, where it had one.
@@ -200,3 +200,268 @@ Owned by [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) and [REACT-STRATEGY-TA
 
 - DET-CALL-1, DET-TOK-1, the prompt-size ceilings and every "exists" row run with `make check` (integration tag): they are **count gates** and fail the build.
 - A prototype's scenario (DET-MEM, DET-NAM, DET-ACK) proves the mechanism does what it says with the switch on. Whether it becomes product behaviour is decided by its measured gate with a real model ([PLANNING-IMPROVEMENTS-ROADMAP.md](PLANNING-IMPROVEMENTS-ROADMAP.md), section 4), never by the scripted scenario alone.
+
+## Part 3: goals that are achieved over time (epic robotelos/robotelos#592)
+
+Status: PLAN (2026-12-18), second version after a read-only review (dispositions in 3.7). Built: the watch step; M0 (below); M1 and M2 (3.8-3.12); M3 (3.13); M4 (3.15); M5 (3.16); M6 (3.17); M7 (3.18); M8 (3.19). W1-W4 and the offline price watch (the old G1) are specs of the SDK (`testdata/specs/proactive/`, run by `TestProactiveSpecs`); W5 (a crash) and N1-N9, G2 (delivery faults with a scripted provider) are Go integration tests, as the layer rule says. **All milestones are built** (open items in the limits of each section).
+
+### 3.0 Generic by design
+
+Nothing here is about one use case. A price alarm is one instance; so are "tell me when the shirt is available in red", "when the shoe is back in stock whatever it costs", "when the status of my permit changes", "when a booking slot appears" and "when this page is no longer what it was". The unit of work is a read-only capability, a path into its typed answer, and a condition on the value found there. A scenario that is only about prices is an instance, never the test of a feature: every feature of a watch is pinned with at least two unrelated sources. The words of a request never reach the engine; the planner picks the capability, the path, the operator and the numbers, and `Validate` bounds them.
+
+The condition language: a dotted path (object keys and list positions) that starts at a field the capability declares; the operators `lt lte gt gte eq ne` (numbers, flags, words), `exists` and `absent` (a thing that appears or goes), `contains` (a member of a list, or a part of a text), `in` (one of several) and `changed` (no longer what the first reading had). The same read can serve many watches; the watch, not the capability, says what matters.
+
+### 3.1 Design in one paragraph
+
+There is no proactive feature. A Goal is achieved by a plan, and a plan step may **wait** (for a time) or **watch** (read a source every period until a typed condition holds, or the horizon passes). The engine derives each watch leaf from the Operation ledger and the database clock; between two reads the run sleeps on a durable `TIMER` wait. A goal that never ends is a Goal of kind MAINTAIN that spawns one finite ACHIEVE goal per slot. Observations are typed facts with provenance; a plan declares what it reads and intake wakes only the runs that read the key. When the work finishes or needs the person while nobody is connected, `notify` tells them on a channel, with no text in the payload.
+
+### 3.2 How a scenario is written (the SDK)
+
+A behaviour is tested at the lowest layer that can show it (test-pyramid.md). Each scenario has up to two parts:
+
+1. **A spec** (`evals.Spec`) in `runtime/internal/scenarios/testdata/specs/proactive/<id>.json`, played by the in-process runner `TestProactiveSpecs` on the real composition with scripted edges. Judged by `evals.Evaluate`: the transcript (what the agent said, and how long after the person's last message) and `state_equals` over a state snapshot that the runner builds from the database and the fakes (goal and run status, counts of Operations per capability, reads seen by the provider, notifications delivered, the stop code, facts). The runner does **not** judge `expected_effects`; the provider's record reaches a spec as a state key. The spec file stays the shared format; what belongs to the scripted edges (plan, catalog, providers, sources) is a profile in the runner, found by the spec id.
+2. **A Go integration test** only for what no conversation can show: a crash between two commits, two engines at once, a skewed clock, a tenant boundary.
+
+The in-process runner ends a spec when every required `state_equals` holds for a quiet second, or at `max_seconds`. It does not use `end: on_goal`, whose contract (a simulated user, the deployed runner) stays unchanged.
+
+SDK additions of M0, each with a unit test in `evals` first: `agent_said_times` (done), `agent_said_after_ms` (done), the runner above, and these state keys: `goal_status`, `run_status`, `stop_code`, `ops_<capability>`, `reads`, `timer_waits_open`, `fact_<key>`, `notifications_sent` and `notifications_delivered` (a duplicate notification is a channel count, not a transcript line).
+
+### 3.3 Milestones
+
+Failing scenario first, smallest change, a review of the diff, then the next. Done when acceptance holds and the verification commands pass.
+
+| M | Scenarios | Change they force | Acceptance |
+|---|---|---|---|
+| M0 (done, 2026-12-18) | W1, W2, W3, W4 and the offline price watch as specs; W5 stays a Go test and asserts the provider side; N1 stays a Go test for the receipt | SDK additions of 3.2; the stop code readable from the database; the expired watch's goal status made explicit | the specs pass; mutations: remove the TIMER wake in `release()` (W2 fails at its short `max_seconds`), remove the Lookup before a resend (N5 fails) |
+| M1 (done, 2026-12-18) | the plan-format guard (R6), then T1, T2, T7 (T4 is open) | an engine claims only plans whose features it knows (`semantic-v1` plans with a `watch` carry a required-feature mark); `onMiss` and `lateAfterSeconds`; the horizon check and approval expiry use the database `now()` (`st.Now`), and the process clock has a test seam | an old engine does not claim a watch run (no false ACHIEVED); a late wake-up skips or asks as declared and says so once; a skewed process clock changes nothing; the horizon passing while a cycle is UNKNOWN ends as expired only after the cycle is settled by evidence |
+| M2 (done, 2026-12-18; T4 open) | O1, O2, O3, O4, O5 | bounds on the watched field; n consecutive reads; "unchanged for n reads" as its own reason | a reading outside its bounds never achieves a goal; the oracle for O5: neither the recorded inputs of the scripted model nor any report holds a byte of the planted page text |
+| M3 (built: SG1, SG2, SG4, SG5; see 3.13) | SG1-SG5 | Goal `kind` and `parent_goal_id`; a schedule row with its own fenced claim (lease and epoch); spawn keyed by `(goal, slot)`; children limited to read-only and notify-only plans until M5 | the MAINTAIN parent has no run and never reaches ACHIEVED; two engines and a crash between spawn and advance give one child per slot; children count toward the cap of five open goals, and a refused spawn is told |
+| M4 | E1-E6 | observations as facts with provenance and version; the watch set derived from the plan; wake by key; a watch decides from a fact version as well as from its last read | an event wakes exactly the runs whose watch set holds the key; a stale version and a foreign account change nothing; a poll and a webhook for one fact never flip-flop |
+| M5 | S1-S6 | authority revalidated when a step fires; scope, cap and expiry on the approval | an out-of-scope price asks again and sends nothing; a stop beats a read in flight |
+| M6 | D1, D3, D4, D5, D7 | a gate before delivery on the database clock; reply correlation | no send after the revocation commits; at most n per period |
+| M7 (built, 2026-12-20; see 3.18) | R1, R2, R3, R7 | jitter and per-account and per-source limits; a shared read as an intake-owned observation (depends on M4); quarantine; compaction that keeps a durable cycle high-water mark and failure streak (an amendment to ADR 0002) | the window of "one read per window" is bounded by the database clock; a poisoned watch is parked and reported after n crashes |
+| M8 (built, 2026-12-20; see 3.19) | R4, soak | failover and row growth | no double send, no lost cycle |
+
+T6 (a read slower than its period) and "no overlapping cycles" already hold in `observe.go`; they enter as regression specs in M1. The test clock is not a database setting: windows are expressed in seconds, and pure functions take `now`.
+
+### 3.4 Catalogue
+
+Built: W1 wait then act; W2 price watch to ACHIEVED; W3 horizon expiry; W4 unobservable source (three failed reads) and one tolerated failure; W5 engine restart mid-watch; N1-N9 delivery with evidence; G1 work finishes after the person left; G2 approval question to an offline person.
+
+| Id | Scenario |
+|---|---|
+| T1 | engine down across the due time: act late, skip or ask as the step says |
+| T2 | process clocks of two engines differ: nothing changes |
+| T3 | every weekday at 9:00 across the two time-zone changes of a year (pure function) |
+| T4 | the last read on the horizon holds the condition: the condition wins |
+| T5 | a 400-day plan still lowers after an upgrade (replay of stored plans) |
+| T6 | a read slower than its period: no overlap, no backlog (regression) |
+| T7 | the horizon passes while a cycle is UNKNOWN |
+| O1 | flapping price around the threshold: fires once |
+| O2 | a reading outside sane bounds never achieves a goal |
+| O3 | a source that never changes ends as "frozen", not "unobservable" |
+| O4 | field renamed or retyped: unobservable, not "no" |
+| O5 | page text with instructions never reaches a model or a step |
+| O6 | two sources must both hold |
+| O7 | change against the first reading |
+| SG1 | weekday briefing; a cycle still running when the next is due is skipped and told |
+| SG2 | exactly one child per slot with two engines and a crash |
+| SG3 | re-arm after a cooldown |
+| SG4 | budget spent: pause with one message |
+| SG5 | catch-up after downtime: one briefing, not three |
+| E1 | provider cancels a booking: only runs that read the key wake |
+| E2 | duplicate and out-of-order events |
+| E3 | event for a finished run: dropped, logged |
+| E4 | forged or foreign-account event |
+| E5 | storm for one key: one wake per run per window |
+| E6 | poll and webhook for one fact |
+| S1 | Friday write under a pre-approved scope |
+| S2 | price above the approved cap: ask again, send nothing |
+| S3 | capability changed since planning |
+| S4 | account suspended while parked |
+| S5 | a watch step naming a write capability is refused |
+| S6 | pause beats a read in flight |
+| D1 | quiet hours hold, do not drop |
+| D2 | outside the 24-hour window of a provider (needs its sandbox; not planned) |
+| D3 | channel fallback without a double delivery |
+| D4 | frequency limit and digest |
+| D5 | a reply to a notification reaches its goal |
+| D6 | two people in one conversation |
+| D7 | consent revoked mid-watch |
+| R1 | thundering herd at the top of the minute |
+| R2 | 1,000 watches of one product: one read per window |
+| R3 | a poison watch is quarantined |
+| R4 | failover mid-cycle |
+| R6 | mixed engine versions |
+| R7 | compaction of old cycle Operations |
+
+### 3.5 Verification, per milestone
+
+```
+gofmt -l runtime
+go vet -tags=integration ./runtime/...
+go test ./evalkit/evals/ -count=1
+ROBOTELOS_TEST_DATABASE_URL=... go test -tags=integration ./runtime/internal/scenarios/ -run 'TestProactiveSpecs|TestW[0-9]_|TestN[0-9]|TestG[0-9]' -count=1
+ROBOTELOS_TEST_DATABASE_URL=... go test -tags=integration ./runtime/dataplane/... ./evalkit/... -count=1
+```
+
+A mutation check per milestone names the line it removes. `make check` and pgTAP run in CI; a local run is claimed only if it was run.
+
+### 3.6 Risks and open decisions
+
+- **Reopen or successor** (#294, FR-104): the plan builds the successor; reopening needs the owner's decision.
+- **Standing goals and the cap of five**: M3 counts children, not the parent; undecided by the owner.
+- **Minimum polling period** is a product decision; `MinWatchEvery` (one second) is for tests.
+- **New tables need RLS and a pgTAP test** (`db/AGENTS.md`); pgTAP cannot run in this environment, so those tests are reviewed and not run here.
+- **Real providers** (WhatsApp window and templates, idempotency keys of channel libraries) are unverified until their adapters and sandboxes exist.
+- **Once-only reads**: a crash while a read is DISPATCHING may re-send a RetrySafe read. The bound claimed is "one Operation per cycle", and for the provider "at most one more read than cycles".
+
+### 3.7 Review dispositions (read-only review of the first version)
+
+Accepted and changed above: status claim (1), W5 oracle (2), the in-process runner and `end` (4), `expected_effects` not read in-process (5), notification counts as state (6), M8 first as the claim guard in M1 (15), children limited until M5 (16), no clock seam and process-clock use in validation and approvals (10, 17), M7 compaction and shared read (11), MAINTAIN has no run and a fenced schedule (12), T7 (13), the watch decides from a fact too (18), M0 acceptance (19), oracles (20), T6 as regression (21), catalogue in the repository (22). Taken care of in code: `At` is stamped when the reader receives the message (7). The glob is the runner's own (8). On the stop code (9): the runner reads it from the database; where a stop path drops it (the expired path ends the goal as abandoned), the scenario makes that visible and M0 decides it.
+
+### 3.8 What M0 found and changed
+
+Written as specs first, each of these failed before it was fixed:
+
+- A watch that ran out of time told the person "I did not get an answer in time", and one that could not be read told them "it was refused". Nobody was asked and nothing was refused. The narrator has two reasons of its own now (`WATCH_ENDED`, `UNOBSERVABLE`).
+- The stop code existed only in telemetry. It is now part of the stop report (`code`), and the runner exposes it as `stop_code`.
+- The engine invariant "a completed run has no Operation that did not succeed" failed on a tolerated failed read; a failed cycle that a later cycle of the same step superseded is now allowed.
+- The commit that added the watch step also left a test red: the wait kind `TIMER` had no Go constant in the test that pins the database checks. Found by a full run of the `engine` package, which an earlier run had cut off; fixed.
+- A watch that expires ends its goal ABANDONED and its run CANCELLED (as an approval that lapsed does); an unreadable source pauses the run, revisable. The specs pin both.
+
+Mutations that the specs catch: no `TIMER` in the wake-up of `release()` (the price watch never finishes), and no notification planned after a report (the offline price watch fails on every notification count).
+
+### 3.9 What M1 found and changed
+
+- **R6, the claim guard.** A run whose plan has a `watch` step is claimed only by an engine that implements it (`RunOnce` tests the plan itself in SQL, so there is no stored flag to go stale), and an engine that planned the run itself gives it back before its first step (`Hooks.NoWatch` is the test seam of an engine without the step). The first version of the test failed because the guard in the claim was not enough: an engine claims a run before it has a plan, plans it, and carries on in the same pass. The guard protects the deploy from the next feature on; an engine that predates the watch step has no guard, so engines are rolled out before the plans that need them.
+- **T7, a source that loses its answers.** Found by a spec: for any retry-safe capability a lost answer (`UNKNOWN`) was turned into a new attempt without a limit, 256 calls to the source in each pass of the engine. A read of a watch is now tried three times; then the cycle fails, and three failed cycles in a row end the watch as unobservable. The spec pins the number of calls (nine). The same unbounded retry holds for retry-safe capabilities that are not watches; that is not changed here and is recorded as an open item.
+- **T1, a late wake-up.** A pure wait can say `onMiss: skip` and `lateAfterSeconds`: woken later than that it does not act, the run ends with its own reason (`watch_missed`, narrator reason `MISSED`) and the goal is abandoned, and the person is told once. Without it, and within the allowed lateness, the step acts as before. `ask` is refused by validation until the approval flow for it is built. The late wake-up of a watch that reads is not a case: its next read is due one period after the last.
+- **T2, clocks.** Every decision about time after admission reads the database clock (`st.Now`); the spec runs the price watch with an engine clock an hour ahead and gets the same result, and a mutation that reads the process clock breaks it. The process clock is still used in admission (the horizon must be in the future), in approval expiry and in abandon timestamps; those are not converted. T4 (a last read exactly on the horizon) is not written.
+
+### 3.10 Generic conditions (after the first review of M1)
+
+The first version of the watch could only compare a top-level number or word, so every scenario was a price. The condition language of 3.0 replaces it, pinned by unit tests of every operator and path and by four specs of unrelated sources: `proactive-item-variant-available` (a colour that appears in a list), `proactive-item-back-in-stock` (a flag of one size, the price never read), `proactive-item-changed` (a status that is no longer what it was), `proactive-item-appears` (a key that was not in the answer). The test source is a scripted JSON answerer, not a shop. A mutation of `changed` is caught. This also delivers O7 (change against the first reading) and the "appears" half of O6; O1 to O5 and the rest of O6 are open.
+
+Not generic yet, and noted rather than hidden: a product has no catalogue entry that lets the planner write a `watch` (it is written only in the explicit plan format, `semantic-v1`); `semantic-v2` plans, written by the model and expanded by code, do not carry it. The names of the fixtures (`shop.price.get`, `catalog.item.get`) are test names, not product capabilities.
+
+### 3.11 What M2 found (reading hygiene)
+
+Three guards, all in the one condition language and all optional on any watch: `plausible` (conditions every reading must satisfy before it is believed; one that fails is a reading that cannot be read, so it never achieves anything and three in a row end the watch as unobservable), `confirm` (the condition must hold in n readings in a row, which is what makes one blip of a flapping source harmless) and `frozenAfter` (the watched value is the same in n readings in a row: the watch ends as `FROZEN`, a stop that is revisable like unobservable, with its own wording). A pure wait carries none of them.
+
+Each is pinned by two unrelated sources: a price and a stock count (bounds), a price and a status (confirm), a price and a missing key (frozen), a price that became a text and a field that was renamed (schema drift, O4, which needed no new code: an unreadable reading was already not an answer of no). The injection oracle (O5) counts a planted marker in the inputs of the planner model, the requests of the narrator model and what a channel is given, for two sources; it stays at 0. As a control, declaring the planted field as an output and producing it as a fact makes the counter 1 and the spec fails: **text of a source that a plan declares and stores as a fact can reach a report; only what nothing declares is kept out.** Mutations that remove `plausible`, `confirm` or `frozenAfter` each fail exactly their own specs.
+
+Open: T4 (a read in flight when the horizon passes: the condition is judged before the horizon, so a result that holds wins; no spec yet), a selector for list elements by a field (`variants[color=red].stock`), and lists of objects cannot yet be asked "any element where".
+
+### 3.12 Review of M1 and M2 (independent read-only reviewer, 9 findings)
+
+Fixed, each with a test that fails without the fix: (1) the baseline of `changed` is the first *believed* reading, not the first one (specs `proactive-baseline-price` and `-status`; a mutant that believes every reading fails both); (2) `confirm` greater than `frozenAfter` is refused, because the watch would give up before it could be sure; (3) `onMiss: skip` needs `lateAfterSeconds` of at least 1, as a wake-up is never exactly on time; (7) a watch cycle is recognised by `baseKey`, not by a `#` in the key; (8) a frozen window counts only believed readings; (4) the three lateness tests lead the horizon by six seconds, not three.
+
+Accepted, not done: (5) two negative assertions use a fixed sleep (a record that the old engine polled would be better); (6) the claim query reads the plan JSON of every candidate run for a `watch`: a stored flag set when the plan is saved is the fix once the number of runs makes it matter; (9) numbers are compared as float64, so integers above 2^53 that differ compare equal for `eq`, `in`, `changed` and `frozenAfter`; fix with exact number comparison before a watch is used on identifiers.
+
+### 3.13 M3: standing goals (SG1, SG2, SG4, SG5)
+
+**Design deviation from the M3 row.** The row asked for a Goal `kind` and `parent_goal_id`. That would break two invariants (one goal per run; `ACHIEVED` is final). A standing goal is therefore its own row (`robotelos_standing_goals`) with a period, a budget (`max_slots`, `until_at`) and two policies: `catch_up` (`latest` or `all`) and `overlap` (`skip` or `queue`). Each slot is decided once, keyed by `(standing_id, slot)` in `robotelos_standing_slots`; the decision and the schedule advance are one transaction under `FOR UPDATE SKIP LOCKED`, so any number of engines share the work. A spawned slot is an ordinary run, planned and admitted like any other; its run id derives from `standing/<id>/<slot>`, so a repeat is idempotent.
+
+**Skips are told, once per streak.** A skipped slot (overlap, full conversation, budget used up) starts a *notice run*: a run with no plan whose only act is a `work.stopped` fact (key `r/plan/notice`). The notice is made once per streak of the same decision, not for every skipped slot. A catch-up skip is silent by design: the newer slot supersedes it.
+
+**Specs** (two unrelated sources each, price and status): `standing-budget-*`, `standing-overlap-*`, `standing-catchup-*`. Go test `TestSG2_ManyEnginesMakeExactlyOneRunPerSlot` runs three engines against one standing goal. Mutation checks, each killed: no budget, no overlap skip, no catch-up skip, notice for every skip.
+
+**Limits, stated plainly.**
+- The planner cannot yet write a standing schedule. The spec runner calls `engine.Stand` where the gateway would after planning, and does not send the message.
+- Children are not yet limited to read-only and notify-only plans; that needs M5 (authority revalidation).
+- SG3 (re-arm after a cooldown) is not built.
+- Standing goals do not count toward the cap of five; their children do (`conversationFull`).
+- `db/tests/standing-goals.test.sql` (pgTAP) is written but was not run: pgTAP is unavailable here. CI is the first run.
+- The process clock still serves `Stand`'s `Until` check; slot timing uses the database clock.
+
+**Review of M3 (independent read-only reviewer, 12 items).** Fixed, with a test or spec that pins each: (1) the cap on open work is no longer bypassed: a slot takes the same per-conversation advisory lock as `Submit` before it counts and inserts; (2) a cancelled run no longer counts as "still working" (`TestSG_CancelledSlotDoesNotBlockTheNext`); (3) `catch_up = latest` makes the true latest slot after any absence (`dueSlotsLatest`, `TestDueSlotsLatest`); only the last 64 skipped slots are recorded, older ones are jumped over; (4) a notice run that cannot post ends instead of holding one of the open places; (5) the overlap specs use `catch_up = all` and the catch-up specs start the engine with a larger margin; (7) a silent catch-up skip no longer breaks a streak, so a notice is made once per streak; (9) CHECKs bound the period and the horizon in the table; (10) a crashed engine does no spawn pass. Accepted: (6) a PAUSED goal stays PAUSED until someone resumes it with a larger budget (no resume path exists yet); (8) `Stand` is idempotent by id only; (11) `overlap = queue`, `SKIPPED_FULL`, a failed notice and a pgTAP cross-tenant case are not covered by a test yet; (12) the engines share the work across standing goals, one goal is handled by one engine at a time; the claim query scans active goals each poll. The `TestSG2` final sleep stays: it is the negative check for a fifth run.
+
+### 3.14 Design fit check (applies to every milestone)
+
+Each milestone answers, before it is committed: (a) **Generic**: does any Go code name a capability, a use case or a natural-language word? Is every feature pinned by two unrelated sources? (b) **Goal Manager**: does it keep one goal per run and `ACHIEVED` final, and use the goal states and the cap, rather than a parallel lifecycle? (c) **Task planner**: does work still enter through a plan that is admitted against the catalogue, with the planner as the only author of steps? (d) **Behavior Tree**: is the tree still rebuilt from the plan every step, with new behaviour as a node or a step field, not engine state? (e) **Capability graph**: are all reads and effects still capabilities with typed inputs and outputs, authorised per run, with nothing reaching a provider except through one?
+
+**M3 against it.** (a) The engine code knows periods, slots and decisions only; the use cases are in specs and fixtures. (b) A standing goal is not a Goal: it only creates runs, and each run becomes an ordinary Goal through the planner, so the one-goal-per-run and final-`ACHIEVED` invariants hold; the cap counts the children. (c) A slot's run is planned and admitted like a message; nothing in a slot bypasses the planner. (d) The tree is untouched: a slot is a run, and the watch step of M1 is the only tree-level addition so far. (e) A slot reads through catalogue capabilities only. **Open gap:** the planner cannot yet write a standing schedule, so no plan names one; the proper form is a plan-level `standing` field (like `watch`) that the gateway turns into `Stand` after admission. That belongs to M5 with the authority check, and until then children are not limited to read-only and notify-only capabilities.
+
+### 3.15 M4: observations (E1-E6)
+
+**Design.** An *observation* is what the world said about a key (a booking, a stock level, a permit): an account, a key, a version, a record of the value and the source that reported it (`robotelos_observations`). A watch step may name keys (`watch.keys`, at most eight, each at most 200 characters; `watch.gapSeconds`). The watch set of a run is derived from its plan by a database trigger (`robotelos_engine_runs.watch_keys`, a GIN index), whoever writes the plan. `engine.Observe` records an event only if its version is above the stored one, then wakes the `RUNNING` runs of the same account whose watch set holds the key (`fact_seq` plus one and `wake_at = now()`: the same wake that any new fact causes). In the engine, an event after the last reading brings the next reading forward, never closer than the gap after the last reading (default one second). Nothing else changes: the reading still goes through the capability, and the reading decides.
+
+**Deviation from the M4 row.** The row said a watch "decides from a fact version as well as from its last read". That is not built, on purpose: an event that decided would let a forged or replayed event steer a run, and would make a poll and a push two sources of truth. With the event as a wake hint, E6 holds by construction: both end in the same authorised reading. An event counts when it came after the last reading's Operation was stored (before it was sent), by the clock of the database taken at the write; a reading that was under way when the event came may or may not have seen it, so one more reading follows, which is cheap. An event is stored only while a running run watches its key, so the table is bounded by what is watched; the version of a key that nothing watches is not remembered, and a source must send versions that only rise (a counter that restarts is ignored until it passes the old value).
+
+**Scenarios.** E1 (`TestE1`, specs `observe-wake-price|status`): the event wakes only the run that names the key; an event for another key wakes none. E2 (`TestE2`, two engines): a duplicate and an older version change nothing. E3 (`TestE3`): an event for a finished run is dropped, not stored, and wakes nothing. E4 (`TestE4`): an event of another account wakes nothing, and the application role cannot write one (SQLSTATE 42501). E5 (`TestE5`, three engines, four connections, 100 events): one extra reading. E6 (specs `observe-converge-price|status`): pushes and polls end in one reading, one report. The ingress that verifies the sender (signature, tenant) is not built: `Observe` takes the account from the caller, which must hold the role of the engine.
+
+**Found while building.** A timer that a watch had parked kept its old expiry when an event brought the reading forward (`ON CONFLICT DO NOTHING`), and a timer of a cycle that was brought forward stayed open after the run ended. The wait is now lowered to the new due time, and every timer that the run no longer waits on is resolved.
+
+**Fit check (3.14).** Generic: keys are opaque strings; no capability or use case in the engine; every spec has two unrelated sources (a price and a permit status). Goal Manager: unchanged, no new goal state. Task planner: `keys` is a field of the watch step that the planner writes and the admission validates (bounds, duplicates, not on a pure wait). Behavior Tree: unchanged; the leaf's due time is derived from the ledger, the clock of the database and the observation times, and nothing lives in memory. Capability graph: an event is not a capability and carries no decision; every reading is a capability call as before.
+
+**Review of M4 (independent read-only reviewer, 7 items).** Fixed: (1) an event during or just after a reading was lost: events now count against the time the reading's Operation was stored, taken with `clock_timestamp()`; (2) the table grew without bound: an event for a key that no running run watches is dropped, and the stored value is at most 4 KiB; (4) the wake specs delivered events at fixed offsets: the runner now starts the clock at the first reading; (5) the permission check asserts SQLSTATE 42501, and a key with a NUL is refused by validation. Accepted: (3) a PAUSED run is not woken (it reads again when it resumes); (5) some negative assertions still use a fixed sleep, and the pgTAP file does not test a cross-tenant read or odd plan shapes; (6) a source whose version counter restarts is ignored until it passes the old value (stated above); (7) a run is woken for a key of a watch that has already ended, until the run ends, one cheap pass per event. No retention job is needed while only watched keys are stored.
+
+### 3.16 M5: authority at the moment of sending, and a yes given in advance (S1-S7)
+
+**Why.** A plan is admitted once and its steps fire hours or days later, after a watch, a wait or a standing slot. What the account may do, and what a capability is, can have changed in between. A person may also say yes in advance to a kind of step ("book any of the north or south offices", "order up to 800") so that an unattended run is not stuck on a question that nobody sees.
+
+**Fire gate** (`engine/fire.go`). Before `markDispatching`, for goal-path capability Operations (not report or progress; the ReAct path with no plan is not gated): the policy is asked again (`NOT_ALLOWED`), the capability must still be offered at the version the plan pinned (`CAPABILITY_CHANGED`), and an approval that an allowance gave must still be covered (`APPROVAL_WITHDRAWN`). A refused Operation is settled FAILED with that `outcome_code`, is never sent, tries no fallback, and the person is told once by the narrator. A watch ends at once on such a refusal instead of counting an unreadable streak. Stopped runs end PAUSED, the goal stays ACTIVE.
+
+**Allowance** (`engine/allowance.go`, tables `robotelos_allowances`, `robotelos_allowance_uses`). One capability, conditions on the input that is sent (the language of a watch, at least one), an end (at most 400 days) and a number of uses; the principal is `Request.Origin.Subject`. `askAbout` first tries `coverByAllowance`: in one decision it locks the allowance, counts a use idempotently (key allowance, run, node, fingerprint) and writes the APPROVAL wait as already RESOLVED/APPROVED with `{"allowance": id}`; over the cap of uses or a pending ask of the same id rolls the use back and the person is asked as before. The same conditions are checked again on the bytes that are sent, inside the commit that marks the Operation DISPATCHING, with the allowance row locked `FOR SHARE`: a `Revoke` that commits first is seen, one that comes later waits and the send proceeds (the window after DISPATCHING cannot be closed by any system and is stated, not hidden). A revocation is final (trigger). Work that a standing goal made (`Request.Slot`) is unattended: it never uses an allowance and asks, which keeps M3's promise that unattended children do not write unasked.
+
+**Fit check (3.14).** Generic: the gate and the allowance know capability ids, versions, a principal and conditions, never a use case; pinned with price/status/office sources. Goal Manager: no new Goal kind. Task planner: the pins and `Cond` language are the planner's own (`ValidateConds`, `CondsHold`). Behavior Tree: unchanged, an allowance only resolves the Await that the tree already has. Capability graph: the pin is the graph's version. Scale: the use count and the revoke are serialised by the row lock in the database; the gate reads only the database.
+
+**Specs** (`TestProactiveSpecs`): `proactive-fire-denied-{price,status}`, `-changed-{price,status}`, `proactive-allowance-covered-{price,office}`, `-over-cap-{price,office}`, `-spent-price` (one use covers one step), `-other-person-office`, `proactive-watch-write-{price,office}` (a watch on a capability that writes is refused at admission, S5). Go tests: `TestS_AnAllowanceThatIsRevokedBeforeTheSendWithdrawsTheApproval` (revoke between approval and send), `TestS_AnAllowanceNeedsBoundsAndARevocationIsFinal`. pgTAP `allowances.test.sql` was written and not run here (no pgTAP).
+
+**Mutation checks** (a mutant that removes the line, and the tests that fail): policy refusal removed fails both fire-denied specs; the pin comparison fails fire-changed-price; the check of revocation in the gate fails the revoke test; the use cap fails allowance-spent-price; the principal in the lookup fails allowance-covered-office and the revoke test. Two mutants survive and are known: the re-check of conditions on the sent bytes (the input is resolved deterministically at both points, so no scenario can make them differ; it is defence in depth), and the empty-subject guard of `coverByAllowance`.
+
+**Review dispositions (Opus acceptance review).** Fixed: the check-then-send window for the allowance (checked inside the DISPATCHING commit under `FOR SHARE`); the application role could clear a revocation (trigger); pgTAP test; an empty condition list is refused; a pending ask of the same id no longer loses a use; `refusedAtFire` looks only at Operations of the current plan; standing children never use an allowance (M3 promise). Accepted and documented: a use is spent at approval even if the step is later refused or replanned (counting at DISPATCHING would need a second ledger); policy and catalogue are read before the commit, so a change between the read and the send is a window; `Allow` checks the horizon with the process clock while the table CHECK (401 days) is the bound on the database clock.
+
+**Known limits.** `engine.Allow` has no production caller: nothing yet verifies a person's yes and writes an allowance, and the planner cannot request one (the spec runner calls it where the gateway will); the planner also cannot write standing schedules or watch keys; `Observe` has no signed ingress; the ReAct path (no plan) bypasses the gate; a missing pin passes the version check. Not tested: a pause during a read in flight (S6) is left to M7 with the failover tests; two engines racing for one allowance is serialised by the row lock but has no test of its own.
+
+### 3.17 M6: delivery gates (D1, D3, D4, D5, D7)
+
+**Why.** A proactive agent speaks when nobody asked it to. Whether it may speak now, on which channel, and how often is the person's rule, not the plan's, and it must hold when the hour of the message and the hour of the person differ by days.
+
+**Design** (`notify/gate.go`, migration `20261222100000_delivery_rules.sql`). The rules are columns of the destination, which is the person's channel: `priority` (lower first), a quiet window (`quiet_from`, `quiet_until`, `zone`) and a limit (`max_per_period` per `period_seconds`). They name no kind of message and no capability. The decision is made in the claim's transaction on the database clock, for a notification that was not sent yet (a row that may have been sent is resolved by the channel's evidence first, as before): **fallback** (a channel after another is not needed once the earlier one delivered, may have delivered (UNKNOWN) or was read (SUPPRESSED), and waits while it is on its way, held or not), **quiet hours** (held to the end of the window, also when it passes midnight), **limit** (held until room is made), then, after the send, the **digest**: what was held for the same destination and conversation is settled SUPPRESSED `digested` by the one that goes, because a notification names a message and holds no text, so one covers all. A hold does not count an attempt and drops nothing; the digest is settled only after the covering send was accepted, so a failed send folds nothing in. A limit counts what was sent, is in flight, may have been sent (UNKNOWN) or waits to retry, by the time it first went to the channel (`dispatched_at`), so a row that stays UNKNOWN leaves the period like any other. Equal priority means all channels are used; an order exists only between different priorities. `Plan` stores all rows of a message in one transaction. Consent is read again just before the provider is asked. **Reply** (`notify/correlate.go`): `Correlate(channel, address, replyTo)` ties an inbound reply to a conversation, by the key the provider quotes, else by the last notification to the address in seven days; two conversations or accounts are ambiguous and are not guessed; a revoked destination is not a speaker. The reply is then a message of that person in that conversation through the normal path.
+
+**Fit check (3.14).** Generic: nothing names a message kind; the scenarios use a price, a stock, a permit and a refund on purpose. Goal Manager, task planner, Behavior Tree, capability graph: untouched, delivery lies below the run (a run only posts). Scale: the claims of one destination are one after the other (a transaction advisory lock on the destination, taken before the row), so the limit counts what the claim before it did and two notifiers never wait for each other's rows; no process state.
+
+**Tests** (Go, `delivery_gates_test.go`; they need a channel fake and the database clock, which the spec runner does not offer): D1 hold and release, D1 window past midnight with a free second destination, D4 limit and one digest, D3 delivered / failed / ambiguous / held primary, D7 revoked while held and revoked between claim and send, D5 reply correlation. Mutation checks: no quiet check, no limit check, no digest, UNKNOWN not counted as delivered, a pending primary not waited for, the pre-send consent read removed, the midnight branch removed: every one fails a named test. The review of M6 (Opus) found a non-idempotent migration, a limit race between notifiers, a digest deadlock, a digest that could drop a held notification, UNKNOWN rows blocking a limit for ever, an unordered fallback and 3-second windows in the tests; all were fixed and each has a test. Mutants that are known to survive: the destination lock is caught by the two-notifier test in about one run of three (a race is found by chance, not by construction); `priority > 0` against `>= 0` is equivalent; ambiguity of a reply was not mutation-checked.
+
+**Known limits.** No inbound endpoint exists: nothing receives a provider's webhook, verifies its signature and calls `Correlate`; the rules cannot be changed after registration (a change is a new destination); the notifier is not wired into `engine_role.go` (`AfterReport` is set only in tests); a revocation that commits after the last read and before the provider call cannot be stopped; the quiet window ignores a change of offset inside it; a fallback waits for a held primary with a poll of at most five minutes; the zone check reads the zones of the server now, so a zone that a later tzdata drops would fail a restore of such a row; the digest says there is something to read, it does not count; D2 (a provider's 24-hour window) and D6 (two people) are not built.
+
+### 3.18 M7: crowds, shared readings, quarantine and compaction (R1, R2, R3, R7)
+
+**R3, quarantine** (`engine/quarantine.go`, migration `20261223100000_engine_crash_streak.sql`). A run whose next step kills the engine that carries it out would kill every engine of the fleet, one lease at a time. A claim that finds the lease of the claim before it still set counts a death (`crash_streak`, in the claim's own UPDATE); a release resets it. From `MaxCrashes` (3) the run does nothing but tell the person (`QUARANTINED`) and pause; its goal stays ACTIVE. From twice that, no engine claims it (also not for a stop of the person), until an operator resets the count. A pass that outlives the lease and a release that fails count as deaths too.
+
+**R1, spread** (`engine/spread.go`). Each next reading of a watch is put off by a part of `WatchJitter` that the run and the cycle decide (FNV hash), below half the period: two readings of one watch are between one and one and a half periods apart, the due time is still derived from the ledger, and a crowd that began together thins out. The first reading of a standing slot's work is spread too; any other first reading is made at once. Deployed engines use 10 s (`engine_role.go`), the tests none.
+
+**R2, shared readings** (`engine/share.go`, migration `20261223110000_shared_readings.sql`). A capability may declare that its answer depends on the input alone (`CapabilityDef.SharedAnswer`, the owner's promise that the provider ignores account and subject). A reading of a watch of such a QUERY capability is then served from a lead reading of the same capability and input (`requested_digest`) that is younger than the watch's period and than the watch's own last reading, on the database clock. Under an advisory lock on capability and input: copy a lead, or wait for a lead under way whose engine still holds its run, or lead. A follower waits at most one period, 30 s and a quarter of the lease, then reads and leads itself. Every run is still authorised for itself (fire gate, DISPATCHING mark); only the provider call is replaced, the copy names its lead in `shared_from`, and a copy is never copied. An error of the sharing falls back to reading the source. This is the ledger form of the "intake-owned observation" of the row: no second store, and the window is exact.
+
+**R7, compaction** (`engine/compact.go`, migration `20261223120000_compact_watch.sql`). When a run parks between two readings, the settled readings (SUCCEEDED, FAILED) of each waiting watch that are older than `max(confirm, frozenAfter, 3) + 1` cycles are deleted, except the baseline of `changed`. The tail keeps the highest cycle (cycle numbers and idempotency keys are never reused) and every reading that a streak counts. The engine still has no DELETE on the ledger: it calls the SECURITY DEFINER function `robotelos_compact_watch`, which can delete nothing else. `firstResult` now finds the baseline among the cycles that are left.
+
+**Amendment to ADR 0002 (accepted by the owner on 2026-12-20, written into the ADR's amendment note).** "The Operation ledger is append-only, with one exception: the settled readings of a watch step that lie below the tail a decision can read (the latest max(confirm, frozenAfter, failure limit) + 1 cycles) and are not its baseline are deleted when the run parks. Inspect history of a long watch therefore shows the baseline and the tail; `shared_from` may name a lead that was compacted."
+
+**Tests.** `TestR3_*` (3: quarantine after three deaths while a healthy run beside it reaches its goal; deaths separated by clean claims do not add up; a parked run is not claimed until reset), `TestR1_*` and two unit tests, `TestR2_*` (5, on a price and a status source: 30 watches read the source 3 times for 90 readings; no declaration, no sharing; no copy older than the period; an event-brought reading is not the watch's own last one; a lead whose engine dies holds nobody up), `TestR7_*` (3: tail and cycle numbers, baseline of a confirmed `changed`, a failure streak after compaction). pgTAP `engine-crash-streak`, `shared-readings`, `compact-watch` were written and not run (no pgTAP here); the compaction function was checked by hand with psql against all migrations.
+
+**Mutation checks** (each fails a named test): no streak increment, no reset on release, no park clause, no quarantine check in `step`; no spread; no single-flight wait, no advisory lock, no "younger than own last reading", no window; no baseline kept, no compaction, a tail without the failure limit.
+
+**Review (Opus, 11 items).** Fixed: a reading re-dispatched after a crash kept `share_lead` or `shared_from` and broke the CHECK on its next mark (both columns are now written together); a lead whose engine died stalled followers (only a lead with a live lease is waited for, and a follower that times out leads); errors of the sharing were recorded as readings in doubt (they fall back to the source; a cancelled wait is "not sent"); the wait is bounded by a quarter of the lease; the R1 test now measures the spread of the waits and not of the planning; the R2 call bound follows the windows the readings took. Accepted and documented: no lease renewal, so a pass longer than the lease counts as a death; a parked run is visible only in the database (no metric) and a person's stop does not reach it; a quarantine whose pass ends between its report and its pause needs three more deaths (it heals by the same report key); a replan that raises confirm or frozenAfter above the kept tail reads the missing cycles conservatively; engines with different `WatchJitter` compute different due times (harmless: the timer id names the cycle); `SET search_path FROM CURRENT` follows the precedent of `usage_limits`. Not tested: a copy that crashes and is re-dispatched with no lead left (the fix is a column write; no scenario forces the timing).
+
+**Fit check (3.14).** Generic: crash counts, hashes, digests and cycle numbers only; `SharedAnswer` is a catalogue attribute; every R2 and R7 feature runs on two unrelated sources or on the generic watch. Goal Manager: no new goal state; a quarantined run is an ordinary internal pause. Task planner: unchanged; nothing is authored outside a plan. Behavior Tree: due times, sharing and compaction are derived from the ledger and the database clock on every pass. Capability graph: a copy is an Operation of a capability authorised for its run.
+
+**Known limits.** No lease renewal; no metric for parked runs; no cross-check that a provider that declares `SharedAnswer` really ignores the account; R4 (failover mid-cycle) and the soak test are M8.
+
+### 3.19 M8: failover in the middle of a cycle and a soak (R4)
+
+**Found.** The soak showed one table that grew with the cycles: a watch parks on one TIMER wait per cycle, and the resolved ones stayed (a minute's watch for 400 days leaves more than half a million rows). Nothing reads a resolved TIMER wait (the wake-up, `resolveDueTimers` and the leaf read only open ones), so they are deleted when the run parks again, through the SECURITY DEFINER function `robotelos_compact_timers` (migration `20261224100000_compact_timers.sql`; the engine still has no DELETE on the waits). A side effect, for the better: when `resolveDueTimers` (database clock) resolved the wait of a cycle that the leaf (the clock read with the run) still waited on, the upsert used to find the resolved row and leave no open timer; now the row is written again as open, with its time already past, and the run wakes at once.
+
+**R4** (`TestR4_FailoverInTheMiddleOfACycleSendsNothingTwice`, `failover_test.go`). A watch, then a booking. The engine dies once in the second reading and once in the booking, after the intent or after the provider answered and before the answer was recorded; another engine goes on. The table is booked once in one call (the provider's calls, not its deduplicated effects: after a death past the call the booking is found by its key and not sent again), the cycles in the ledger are 1..n without a gap, and every answer of the source is read by exactly one cycle except the one lost with the engine. A death inside the park is one transaction and is not scripted (there is no hook there).
+
+**Soak** (`TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises`). Twelve watches that each book a table after 25 readings, on three engines of which two die at random (one in fifteen calls, after the intent or after the answer); about fifteen deaths a run. Every table is booked once, no cycle is lost (the tail after the baseline has no gap, and no cycle was recorded without a reading), at most six readings and one timer of a run are in the ledger at any moment, and between two snapshots in the middle of the watches (every run past cycle 5, then past cycle 15 with none finished) no table grows by more than about a fifth of a row per run and cycle. Quarantine is set out of reach in the soak (`MaxCrashes` 1000), because three random deaths in a row on one run are possible and R3 is tested on its own.
+
+**Mutation checks.** Without the timer compaction the soak fails (the waits grow by one row per run and cycle); without the reading compaction it fails on the Operations.
+
+**Review (Opus).** Fixed: the soak's test file was not gofmt-clean; "no double send" was asserted on the fake's deduplicated effects (now on its calls); the cycle check let any jump after cycle 1 pass (now exact without compaction, and one jump after the baseline with it); the growth check could see the rows of finished runs and missed slower growth (snapshots now only while every run reads and none finished, threshold scaled to the cycles that passed); random deaths could quarantine a run. Accepted: no hook for a death inside the park or between a record and the next decision; telemetry and usage that leave the database are not counted.
+
+**Fit check (3.14).** Unchanged design: one more compaction that the leaf's derivation does not read, and tests.
+
+**Known limits.** pgTAP `compact-timers` was written and checked by hand with psql, not run with pgTAP. The soak runs about 25 seconds; a longer soak (hours, real providers) is for a deployed environment.
+

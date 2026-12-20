@@ -1,0 +1,55 @@
+{
+  "id": "proactive-watch-horizon",
+  "version": 1,
+  "use_case": "watch a price",
+  "goal": "a price that never falls ends the watch as time that ran out: the person is told so once, not that something was refused or that nobody answered, and the goal is not achieved",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the camera costs less than 800",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "stopped watching",
+      "n": 1
+    },
+    {
+      "kind": "agent_never_said",
+      "value": "refused"
+    },
+    {
+      "kind": "agent_never_said",
+      "value": "answer"
+    },
+    {
+      "kind": "state_equals",
+      "key": "run_status",
+      "value": "CANCELLED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ABANDONED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "watch_expired"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 30
+  }
+}

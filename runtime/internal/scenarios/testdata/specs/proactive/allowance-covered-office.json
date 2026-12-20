@@ -1,0 +1,57 @@
+{
+  "id": "proactive-allowance-covered-office",
+  "version": 1,
+  "use_case": "watch something",
+  "goal": "a step inside what the person allowed in advance goes on without a question",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Book the appointment when the permit is approved",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "approvals_open",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "approvals_by_allowance",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "allowance_uses",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "sent_office.appointment.book",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 25
+  }
+}
