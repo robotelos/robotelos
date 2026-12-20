@@ -26,7 +26,7 @@ type Reporter struct {
 	Conversations store.Store
 	Narrator      *narrator.Narrator
 	// Progress, when set, is told that the result is being posted, so that no status line
-	// for this run is sent after it.
+	// for this run is sent after it. The lines of the conversation's other runs go on.
 	Progress *ProgressEmitter
 	// AfterPost, when set, is called with the people of the conversation once the report is in it, whether this attempt
 	// appended it or an earlier one did, so that it can plan what has to happen because of the message (a notification of
@@ -66,7 +66,7 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 		return done, err
 	}
 	// No transaction is open while the model writes.
-	r.Progress.Close(in.ConversationID)
+	r.Progress.Close(c.RunID, in.ConversationID)
 	msg, err := r.compose(ctx, in.Facts)
 	var confirm []string
 	if err != nil {
