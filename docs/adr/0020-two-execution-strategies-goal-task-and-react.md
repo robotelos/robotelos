@@ -14,7 +14,7 @@ Robotelos has one built execution path: a Goal Manager, a Task Planner and a Beh
 
 The first plan for it shared machinery between the two: a tool Operation "keyed by its binding type (`mcp`), shared with the goal path", and one policy check per binding type for both. That sharing would have made an MCP tool of a ReAct agent and a capability of a goal agent the same catalog entry behind the same provider. The owner decided against it: the two strategies exist so that they can be **compared on the same tasks**, and a comparison needs two things that stay what they are.
 
-What is built (VERIFIED): the Control API accepts `goal_task` or `react`; an omitted strategy is stored as `goal_task`; the compiler writes the effective strategy into the release settings; `fleet.ReleaseStrategy` reads it and treats releases of earlier schemas as `goal_task`. Three places refuse a `react` release today: the fleet agent reports it `Blocked` ("is not wired for execution", stable and candidate), the split router refuses it, and `configprovider` refuses it at admission.
+What is built (VERIFIED): the Control API accepts `goal_task` or `react`; an omitted strategy is stored as `goal_task`; the compiler writes the effective strategy into the release settings; `fleet.ReleaseStrategy` reads it and treats releases of earlier schemas as `goal_task`. Three places refuse a `react` release today: the fleet agent reports it `Blocked` ("is not wired for execution", stable and candidate), the split router refuses it, and `configprovider` refuses it at admission. Publish-time admission of `react` releases is built in the control plane; the data plane still refuses `react` and takes those rules over in a later slice (#470).
 
 ## Decision
 

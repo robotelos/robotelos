@@ -199,6 +199,13 @@ func Compile(src Source) (Artifact, error) {
 	if err != nil {
 		return Artifact{}, fmt.Errorf("%w: %w", ErrInvalidSource, err)
 	}
+	if strategy == "react" {
+		// A release that breaks a rule of the react admission is not published (AdmitReact). The compiled artifact is
+		// checked, not the source, so that the indices of a rule are the ones of the release.
+		if err := AdmitReact(b); err != nil {
+			return Artifact{}, err
+		}
+	}
 	return Artifact{Bytes: b, Digest: Digest(b), SchemaVersion: SchemaVersion}, nil
 }
 

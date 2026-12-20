@@ -66,11 +66,20 @@ func importsBelow(t *testing.T, dir string) map[string][]string {
 }
 
 // The ReAct message set and its decisions are pure (ADR 0020, ADR 0021): steps
-// uses the standard library only, react the standard library and steps.
+// uses the standard library only, react the standard library and steps. The release admission (releaseadmit), which the control plane runs
+// at publish time today and the data plane takes over in a later slice (#470), uses the standard library and the tool schema check (toolschema) only, and
+// toolschema the standard library only (task 29: no JSON Schema validator in the engine).
 func TestStepsAndReactImportOnlyWhatTheyMay(t *testing.T) {
 	for dir, allowed := range map[string][]string{
 		"dataplane/steps": nil,
 		"dataplane/react": {dataplanePath + "steps"},
+		"internal/domain/releaseadmit": {
+			internalPath + "domain/releaseadmit", // its own external tests
+			internalPath + "domain/toolschema",
+		},
+		"internal/domain/toolschema": {
+			internalPath + "domain/toolschema", // its own external tests
+		},
 	} {
 		for file, imports := range importsBelow(t, dir) {
 			for _, p := range imports {
