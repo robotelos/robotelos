@@ -203,7 +203,7 @@ Owned by [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) and [REACT-STRATEGY-TA
 
 ## Part 3: goals that are achieved over time (epic robotelos/robotelos#592)
 
-Status: PLAN (2026-12-18), second version after a read-only review (dispositions in 3.7). Built: the watch step; M0 (below); M1 and M2 (3.8-3.12); M3 (3.13); M4 (3.15); M5 (3.16); M6 (3.17); M7 (3.18). W1-W4 and the offline price watch (the old G1) are specs of the SDK (`testdata/specs/proactive/`, run by `TestProactiveSpecs`); W5 (a crash) and N1-N9, G2 (delivery faults with a scripted provider) are Go integration tests, as the layer rule says. **Not built: M8.**
+Status: PLAN (2026-12-18), second version after a read-only review (dispositions in 3.7). Built: the watch step; M0 (below); M1 and M2 (3.8-3.12); M3 (3.13); M4 (3.15); M5 (3.16); M6 (3.17); M7 (3.18); M8 (3.19). W1-W4 and the offline price watch (the old G1) are specs of the SDK (`testdata/specs/proactive/`, run by `TestProactiveSpecs`); W5 (a crash) and N1-N9, G2 (delivery faults with a scripted provider) are Go integration tests, as the layer rule says. **All milestones are built** (open items in the limits of each section).
 
 ### 3.0 Generic by design
 
@@ -240,7 +240,7 @@ Failing scenario first, smallest change, a review of the diff, then the next. Do
 | M5 | S1-S6 | authority revalidated when a step fires; scope, cap and expiry on the approval | an out-of-scope price asks again and sends nothing; a stop beats a read in flight |
 | M6 | D1, D3, D4, D5, D7 | a gate before delivery on the database clock; reply correlation | no send after the revocation commits; at most n per period |
 | M7 (built, 2026-12-20; see 3.18) | R1, R2, R3, R7 | jitter and per-account and per-source limits; a shared read as an intake-owned observation (depends on M4); quarantine; compaction that keeps a durable cycle high-water mark and failure streak (an amendment to ADR 0002) | the window of "one read per window" is bounded by the database clock; a poisoned watch is parked and reported after n crashes |
-| M8 | R4, soak | failover and row growth | no double send, no lost cycle |
+| M8 (built, 2026-12-20; see 3.19) | R4, soak | failover and row growth | no double send, no lost cycle |
 
 T6 (a read slower than its period) and "no overlapping cycles" already hold in `observe.go`; they enter as regression specs in M1. The test clock is not a database setting: windows are expressed in seconds, and pure functions take `now`.
 
@@ -448,4 +448,20 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 **Fit check (3.14).** Generic: crash counts, hashes, digests and cycle numbers only; `SharedAnswer` is a catalogue attribute; every R2 and R7 feature runs on two unrelated sources or on the generic watch. Goal Manager: no new goal state; a quarantined run is an ordinary internal pause. Task planner: unchanged; nothing is authored outside a plan. Behavior Tree: due times, sharing and compaction are derived from the ledger and the database clock on every pass. Capability graph: a copy is an Operation of a capability authorised for its run.
 
 **Known limits.** No lease renewal; no metric for parked runs; no cross-check that a provider that declares `SharedAnswer` really ignores the account; R4 (failover mid-cycle) and the soak test are M8.
+
+### 3.19 M8: failover in the middle of a cycle and a soak (R4)
+
+**Found.** The soak showed one table that grew with the cycles: a watch parks on one TIMER wait per cycle, and the resolved ones stayed (a minute's watch for 400 days leaves more than half a million rows). Nothing reads a resolved TIMER wait (the wake-up, `resolveDueTimers` and the leaf read only open ones), so they are deleted when the run parks again, through the SECURITY DEFINER function `robotelos_compact_timers` (migration `20261224100000_compact_timers.sql`; the engine still has no DELETE on the waits). A side effect, for the better: when `resolveDueTimers` (database clock) resolved the wait of a cycle that the leaf (the clock read with the run) still waited on, the upsert used to find the resolved row and leave no open timer; now the row is written again as open, with its time already past, and the run wakes at once.
+
+**R4** (`TestR4_FailoverInTheMiddleOfACycleSendsNothingTwice`, `failover_test.go`). A watch, then a booking. The engine dies once in the second reading and once in the booking, after the intent or after the provider answered and before the answer was recorded; another engine goes on. The table is booked once in one call (the provider's calls, not its deduplicated effects: after a death past the call the booking is found by its key and not sent again), the cycles in the ledger are 1..n without a gap, and every answer of the source is read by exactly one cycle except the one lost with the engine. A death inside the park is one transaction and is not scripted (there is no hook there).
+
+**Soak** (`TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises`). Twelve watches that each book a table after 25 readings, on three engines of which two die at random (one in fifteen calls, after the intent or after the answer); about fifteen deaths a run. Every table is booked once, no cycle is lost (the tail after the baseline has no gap, and no cycle was recorded without a reading), at most six readings and one timer of a run are in the ledger at any moment, and between two snapshots in the middle of the watches (every run past cycle 5, then past cycle 15 with none finished) no table grows by more than about a fifth of a row per run and cycle. Quarantine is set out of reach in the soak (`MaxCrashes` 1000), because three random deaths in a row on one run are possible and R3 is tested on its own.
+
+**Mutation checks.** Without the timer compaction the soak fails (the waits grow by one row per run and cycle); without the reading compaction it fails on the Operations.
+
+**Review (Opus).** Fixed: the soak's test file was not gofmt-clean; "no double send" was asserted on the fake's deduplicated effects (now on its calls); the cycle check let any jump after cycle 1 pass (now exact without compaction, and one jump after the baseline with it); the growth check could see the rows of finished runs and missed slower growth (snapshots now only while every run reads and none finished, threshold scaled to the cycles that passed); random deaths could quarantine a run. Accepted: no hook for a death inside the park or between a record and the next decision; telemetry and usage that leave the database are not counted.
+
+**Fit check (3.14).** Unchanged design: one more compaction that the leaf's derivation does not read, and tests.
+
+**Known limits.** pgTAP `compact-timers` was written and checked by hand with psql, not run with pgTAP. The soak runs about 25 seconds; a longer soak (hours, real providers) is for a deployed environment.
 

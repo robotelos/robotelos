@@ -33,8 +33,9 @@ func watchThenReserve(horizon string) string {
 
 const reserveRequest = "Book the table when the camera costs less than 800"
 
-// checkCycles fails when the cycles of the watch in the ledger are not 1..n without a gap (no compaction happens below its tail).
-func (w *world) checkCycles(run string) int {
+// checkCycles fails when the cycles of the watch in the ledger are not 1..n without a gap. With compacted, one jump is allowed right after
+// the first reading that is left (the baseline that compaction keeps); the tail after it must have no gap.
+func (w *world) checkCycles(run string, compacted bool) int {
 	w.t.Helper()
 	rows, err := w.admin.Query(`SELECT split_part(op_key, '#', 2)::int FROM robotelos_engine_operations
 		WHERE run_id = $1 AND capability = 'shop.price.get' ORDER BY 1`, run)
@@ -42,13 +43,18 @@ func (w *world) checkCycles(run string) int {
 		w.t.Fatal(err)
 	}
 	defer func() { _ = rows.Close() }()
-	prev := 0
+	prev, i := 0, 0
 	for rows.Next() {
 		var c int
 		if err := rows.Scan(&c); err != nil {
 			w.t.Fatal(err)
 		}
-		if prev != 0 && c != prev+1 && prev != 1 { // after the baseline (1) the tail starts wherever compaction left it
+		i++
+		switch {
+		case i == 1 && !compacted && c != 1:
+			w.t.Errorf("run %s: the first cycle is %d", run, c)
+		case i == 2 && compacted: // the tail starts wherever compaction left it
+		case i > 1 && c != prev+1:
 			w.t.Errorf("run %s: cycle %d follows %d", run, c, prev)
 		}
 		prev = c
@@ -56,10 +62,10 @@ func (w *world) checkCycles(run string) int {
 	return prev
 }
 
-// R4: the engine dies at each point of a cycle, once each: after the reading's intent, after the source answered and before the answer
-// was recorded, and the same two points of the booking. Another engine goes on each time. The table is booked once, every cycle has one
+// R4: the engine dies in the middle of a cycle, at one of two points: after the reading's intent, or after the source answered and
+// before the answer was recorded, and at the same point of the booking. (A death inside the park is one transaction and is not scripted.) Another engine goes on each time. The table is booked once, every cycle has one
 // reading, and the source is read at most once more per death than there are cycles.
-func TestR4_FailoverAtEveryPointOfACycleSendsNothingTwice(t *testing.T) {
+func TestR4_FailoverInTheMiddleOfACycleSendsNothingTwice(t *testing.T) {
 	for _, point := range []string{"intent", "dispatch"} {
 		t.Run(point, func(t *testing.T) {
 			shop := &Source{Answers: prices(900, 900, 900, 790)}
@@ -87,13 +93,15 @@ func TestR4_FailoverAtEveryPointOfACycleSendsNothingTwice(t *testing.T) {
 			if got := f.deaths.Load(); got != 2 {
 				t.Fatalf("%d engines died, want 2", got)
 			}
-			if n, _ := w.rest.Counts(); n != 1 {
-				t.Errorf("the table was booked %d times, want once", n)
+			// On what was sent, not on the effect: the fake drops a repeated key, so only the calls show a second send. After a death
+			// past the call, the booking is found by its key (Lookup) and not sent again.
+			if n, calls := w.rest.Counts(); n != 1 || calls != 1 {
+				t.Errorf("the table was booked %d times in %d calls, want once in one", n, calls)
 			}
 			// The shop says 790 at its fourth answer. A death after the intent leaves nothing sent, so the fourth cycle reads it. A death
 			// after the source answered loses that answer: the cycle reads again (a retry-safe read may be sent twice), so the third cycle
 			// gets the fourth answer. Either way every answer is read by exactly one cycle, except the one lost with the engine.
-			last := w.checkCycles(w.str(`SELECT run_id FROM robotelos_engine_runs`))
+			last := w.checkCycles(w.str(`SELECT run_id FROM robotelos_engine_runs`), false)
 			want := 4
 			if point == "dispatch" {
 				want = 3
@@ -112,7 +120,7 @@ func TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises(t *testing.T) {
 	if testing.Short() {
 		t.Skip("soak")
 	}
-	const people, cycles = 12, 20
+	const people, cycles = 12, 25
 	answers := make([]string, 0, cycles)
 	for range cycles - 1 {
 		answers = append(answers, `{"price": 900}`)
@@ -120,7 +128,7 @@ func TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises(t *testing.T) {
 	answers = append(answers, `{"price": 790}`)
 	plans := make([]string, people)
 	for i := range plans {
-		plans[i] = watchThenReserve(inSeconds(90))
+		plans[i] = watchThenReserve(inSeconds(120))
 	}
 	w := newWorld(t, plans...)
 	w.catalog = watchCatalog(t)
@@ -139,6 +147,7 @@ func TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises(t *testing.T) {
 		return shops[run]
 	})}
 	w.interp.On(reserveRequest, InterpretWork)
+	w.maxCrashes = 1000 // random deaths may hit one run three times in a row; the soak is about failover, R3 about quarantine
 	var rmu sync.Mutex
 	rng := rand.New(rand.NewPCG(592, 8))
 	die := func(string) error {
@@ -154,12 +163,13 @@ func TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises(t *testing.T) {
 		w.request(fmt.Sprintf("Table %d", i), reserveRequest)
 	}
 	maxReadings, maxTimers := 0, 0
-	// Row counts of every table, taken twice in the middle of the watches (most runs past their fifth and before their fifteenth cycle):
-	// a table that grows with the cycles grows by about one row per run and cycle between the two.
+	// Row counts of every table, taken twice in the middle of the watches: when every run is past its fifth cycle, and when every run is
+	// past its fifteenth and none has finished. A table that grows with the cycles grows by about one row per run and cycle between the two.
 	var early, late map[string]int
+	var earlyCycle, lateCycle int
 	minCycle := func() int {
-		return w.count(`SELECT COALESCE(min(c), 0) FROM (SELECT max(split_part(op_key, '#', 2)::int) c FROM robotelos_engine_operations
-			WHERE capability = 'shop.price.get' GROUP BY run_id) x`)
+		return w.count(`SELECT CASE WHEN count(*) < $1 THEN 0 ELSE min(c) END FROM (SELECT max(split_part(op_key, '#', 2)::int) c
+			FROM robotelos_engine_operations WHERE capability = 'shop.price.get' GROUP BY run_id) x`, people)
 	}
 	deadline := time.Now().Add(150 * time.Second)
 	for w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`) < people {
@@ -169,18 +179,21 @@ func TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises(t *testing.T) {
 		maxReadings = max(maxReadings, w.count(`SELECT COALESCE(max(n), 0) FROM (SELECT count(*) n FROM robotelos_engine_operations WHERE capability = 'shop.price.get' GROUP BY run_id) x`))
 		maxTimers = max(maxTimers, w.count(`SELECT COALESCE(max(n), 0) FROM (SELECT count(*) n FROM robotelos_engine_waits WHERE kind = 'TIMER' GROUP BY run_id) x`))
 		if c := minCycle(); early == nil && c >= 5 {
-			early = w.tableRows()
-		} else if late == nil && c >= 15 {
-			late = w.tableRows()
+			early, earlyCycle = w.tableRows(), c
+		} else if late == nil && c >= 15 && w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'restaurant.reserve'`) == 0 {
+			late, lateCycle = w.tableRows(), c
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
 	if early == nil || late == nil {
 		t.Fatal("the soak ended before both row counts were taken")
 	}
+	// About a fifth of a row per run and cycle, so that a table that grows every few cycles is caught too, and above what is in flight (a
+	// reading and a timer per run may be on either side of a snapshot).
+	passed := lateCycle - earlyCycle
 	for table, n := range late {
-		if grew := n - early[table]; grew >= people*5 {
-			t.Errorf("table %s grew by %d rows over ten cycles of %d watches: it grows with the cycles", table, grew, people)
+		if grew := n - early[table]; grew > 2*people && float64(grew) >= 0.1*float64(people*passed) {
+			t.Errorf("table %s grew by %d rows over %d cycles of %d watches: it grows with the cycles", table, grew, passed, people)
 		}
 	}
 	deaths := 0
@@ -202,7 +215,7 @@ func TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises(t *testing.T) {
 		t.Errorf("a run held %d timer waits at once: the timers grow with the cycles", maxTimers)
 	}
 	for run, src := range shops {
-		last := w.checkCycles(run)
+		last := w.checkCycles(run, true)
 		if src.Reads() < last {
 			t.Errorf("run %s: %d reads for %d cycles: a cycle was recorded without a reading", run, src.Reads(), last)
 		}
@@ -215,7 +228,9 @@ func TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises(t *testing.T) {
 // perRun is a provider that hands each run to a provider of its own.
 type perRun func(run string) engine.Provider
 
-func (p perRun) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, error) { return p(c.RunID).Invoke(ctx, c) }
+func (p perRun) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, error) {
+	return p(c.RunID).Invoke(ctx, c)
+}
 
 func (p perRun) Lookup(ctx context.Context, c engine.Call) (json.RawMessage, bool, error) {
 	return p(c.RunID).Lookup(ctx, c)

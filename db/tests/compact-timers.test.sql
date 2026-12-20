@@ -5,10 +5,11 @@
 
 BEGIN;
 
-SELECT plan(4);
+SELECT plan(5);
 
 SELECT is_definer('robotelos_compact_timers', ARRAY['text'], 'the engine compacts through the function, it has no DELETE');
 SELECT function_privs_are('robotelos_compact_timers', ARRAY['text'], 'robotelos_app', ARRAY[]::text[], 'the application cannot compact');
+SELECT function_privs_are('robotelos_compact_timers', ARRAY['text'], 'robotelos_engine', ARRAY['EXECUTE'], 'the engine can');
 
 INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request) VALUES ('run_1', 'acct_1', 'conv_1', '{}');
 INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, status, request, payload, asked, expires_at)
