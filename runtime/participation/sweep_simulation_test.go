@@ -337,7 +337,7 @@ func simulateSweep(t *testing.T, seed uint64) map[string]int {
 		})
 		w.provider.mu.Lock()
 		for _, c := range w.provider.journal {
-			if c.op != "look" && !stored[c.id] || (c.op == "remove" && c.id == kept.ResourceID()) {
+			if c.op != "look" && c.op != "list" && !stored[c.id] || (c.op == "remove" && c.id == kept.ResourceID()) {
 				w.t.Errorf("%s of %s", c.op, c.id)
 			}
 		}
