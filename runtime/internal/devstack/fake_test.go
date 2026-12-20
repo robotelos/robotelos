@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 		return
 	}
 	// For the children only: this process has read its own GORACE already. A race build sleeps one second at exit, and the tests start
-	// hundreds of fake children: measured under -race, the package took 338 s with the sleep and 24 s without it.
+	// hundreds of fake children: measured under -race, the package took 338 s with the sleep and 11 to 15 s without it.
 	if err := os.Setenv("GORACE", childGORACE(os.Getenv("GORACE"))); err != nil {
 		fmt.Fprintln(os.Stderr, "set GORACE for the fake children:", err)
 		os.Exit(1)
