@@ -145,7 +145,7 @@ If step 3 fails, nothing is sent. If step 4 gives no clear answer, the row stays
 - The first look comes before the attach is written to the record. When it fails, no attach is begun and none is sent.
 - Each look has at most 5 s and ends with the permission. An answer that comes later does not count.
 - The answer of the media server is complete or an error. The Asterisk client refuses an answer that is cut, longer than 64 KiB or without the list.
-- The rule needs a media server that shows a new member as soon as it has answered the attach. Asterisk 20.6 of the lab did so in each of 500 attaches (`TestMembersShowAnAttachAtOnce`). Another media server has to show it too.
+- The rule needs a media server that shows a new member as soon as it has answered the attach. Asterisk 20.6 of the lab did so in each of 600 attaches, one attach at a time: 5 runs of 100 and 100 more in the run of the CI test set (`TestMembersShowAnAttachAtOnce`). Each run logged "100 attaches, each visible at once", with both looks together taking a median of 0.32 to 0.37 ms and at most 0.59 to 2.0 ms. Attaches that run at the same moment were not measured. Another media server has to show it too.
 
 **Dismissal and withdrawn consent.** Any replica sets `wanted = absent` and sends a database notification to the owner, which closes the audio at once. If the notification is lost, the owner sees the wish at its next renewal. When the owner itself receives the event, no database is involved. The proposed 100 ms of QR-032 are measured for both ways.
 
