@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -20,31 +21,43 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/coreos/go-oidc/v3/oidc/oidctest"
 	"golang.org/x/oauth2"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/status"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
+	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
 	"github.com/robotelos/robotelos/runtime/controlplane/fleets"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 )
 
-func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
+// integrationIDP is the identity provider of this test binary: the harness server authenticates with the real bearer
+// authenticator against it, and every test caller presents a token it signed for the user the test acts as.
+var integrationIDP *testIdentityProvider
+
+func TestMain(m *testing.M) {
+	idp, stop, err := startTestIdentityProvider()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	integrationIDP = idp
+	code := stack.Run(m)
+	stop()
+	os.Exit(code)
+}
 
 const cliPlatformAdmin = "00000000-0000-0000-0000-00000000ad01"
 
 type bearerCreds struct{ user string }
 
 func (b bearerCreds) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
-	return map[string]string{"authorization": "Bearer user:" + b.user}, nil
+	return map[string]string{"authorization": "Bearer " + integrationIDP.tokenFor(b.user)}, nil
 }
 func (bearerCreds) RequireTransportSecurity() bool { return false }
 
@@ -67,18 +80,12 @@ func newCLIHarness(t *testing.T) *cliHarness {
 // newCLIHarnessLogging is newCLIHarness with the logs of the server written to logger; nil keeps the defaults.
 func newCLIHarnessLogging(t *testing.T, logger *slog.Logger) *cliHarness {
 	t.Helper()
-	s := stack.New(t, platformtest.WithMigrationsDir(platformtest.MigrationsDir(t)))
+	s := stack.New(t)
 	fleetSvc, err := fleets.New(s.Env.Control, func(id string) bool { return id == cliPlatformAdmin })
 	if err != nil {
 		t.Fatal(err)
 	}
-	authenticate := func(ctx context.Context) (context.Context, error) {
-		token, err := auth.AuthFromMD(ctx, "bearer")
-		if err != nil || !strings.HasPrefix(token, "user:") {
-			return nil, status.Error(codes.Unauthenticated, "authentication required")
-		}
-		return apiidentity.WithPrincipal(ctx, apiidentity.Principal{UserID: strings.TrimPrefix(token, "user:")}), nil
-	}
+	authenticate := integrationIDP.authenticator.AuthFunc()
 	accounts := &activeAccount{byUser: map[string]string{}}
 	serverLog := logger
 	if serverLog == nil {
@@ -102,7 +109,7 @@ type activeAccount struct {
 }
 
 func (a *activeAccount) GetCurrentUser(ctx context.Context, _ *controlplanev1.GetCurrentUserRequest) (*controlplanev1.CurrentUser, error) {
-	p, _ := apiidentity.FromContext(ctx)
+	p, _ := bearerauth.CallerFromContext(ctx)
 	return &controlplanev1.CurrentUser{UserId: p.UserID, ActiveAccountId: a.byUser[p.UserID]}, nil
 }
 
@@ -142,7 +149,7 @@ func (h *cliHarness) runArgsIn(user string, stdin io.Reader, args ...string) (st
 	if h.web != "" {
 		clients.Intake = newIntakeClient(&session{
 			resolved: cliconfig.Resolved{Name: "test", API: h.addr, Web: h.web},
-			source:   oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "user:" + user, TokenType: "Bearer"}),
+			source:   oauth2.StaticTokenSource(&oauth2.Token{AccessToken: integrationIDP.tokenFor(user), TokenType: "Bearer"}),
 		})
 	}
 	var out bytes.Buffer
@@ -452,13 +459,7 @@ func TestAModelAndItsCredentialFromTheCommandLine(t *testing.T) {
 	tn := h.s.NewTenant()
 	acct, owner, reporter := tn.Account.ID, tn.Owner.UserID, tn.Reporter.UserID
 	mux := http.NewServeMux()
-	h.s.Intake.Register(mux, func(r *http.Request) (apiidentity.Principal, error) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer user:")
-		if !ok {
-			return apiidentity.Principal{}, errors.New("authentication required")
-		}
-		return apiidentity.Principal{UserID: token}, nil
-	})
+	h.s.Intake.Register(mux, intakeCaller)
 	web := httptest.NewServer(mux)
 	t.Cleanup(web.Close)
 	h.web = web.URL
@@ -533,13 +534,7 @@ func TestAnMcpServerItsToolsAndItsCredentialFromTheCommandLine(t *testing.T) {
 	tn := h.s.NewTenant()
 	acct, owner, reporter := tn.Account.ID, tn.Owner.UserID, tn.Reporter.UserID
 	mux := http.NewServeMux()
-	h.s.Intake.Register(mux, func(r *http.Request) (apiidentity.Principal, error) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer user:")
-		if !ok {
-			return apiidentity.Principal{}, errors.New("authentication required")
-		}
-		return apiidentity.Principal{UserID: token}, nil
-	})
+	h.s.Intake.Register(mux, intakeCaller)
 	web := httptest.NewServer(mux)
 	t.Cleanup(web.Close)
 	h.web = web.URL
@@ -978,13 +973,7 @@ func TestApplyingAModelFileAgainstTheRealService(t *testing.T) {
 	tn := h.s.NewTenant()
 	acct, owner := tn.Account.ID, tn.Owner.UserID
 	mux := http.NewServeMux()
-	h.s.Intake.Register(mux, func(r *http.Request) (apiidentity.Principal, error) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer user:")
-		if !ok {
-			return apiidentity.Principal{}, errors.New("authentication required")
-		}
-		return apiidentity.Principal{UserID: token}, nil
-	})
+	h.s.Intake.Register(mux, intakeCaller)
 	web := httptest.NewServer(mux)
 	t.Cleanup(web.Close)
 	h.web = web.URL
@@ -1079,4 +1068,27 @@ func TestApplyingAModelFileAgainstTheRealService(t *testing.T) {
 	if out, err := h.run(owner, "model list "+acct+" --query gpt -o json"); err != nil || strings.Contains(out, id) {
 		t.Fatalf("the archived model is listed without --archived: %v\n%s", err, out)
 	}
+}
+
+// intakeCaller authenticates a credential intake request as the server does: the bearer token is verified by the real
+// authenticator against the test identity provider.
+func intakeCaller(r *http.Request) (bearerauth.Caller, error) {
+	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return bearerauth.Caller{}, errors.New("authentication required")
+	}
+	caller, err := integrationIDP.authenticator.Principal(r.Context(), raw)
+	if err != nil {
+		return bearerauth.Caller{}, fmt.Errorf("authenticate the intake request: %w", err)
+	}
+	return caller, nil
+}
+
+// tokenFor signs a valid access token for subject, for code that has no testing.TB at hand.
+func (p *testIdentityProvider) tokenFor(subject string) string {
+	body, err := json.Marshal(p.claims(subject))
+	if err != nil {
+		panic("marshal the token claims: " + err.Error())
+	}
+	return oidctest.SignIDToken(p.key, "k", oidc.RS256, string(body))
 }

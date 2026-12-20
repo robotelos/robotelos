@@ -25,14 +25,9 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/controlplane/apiserver"
+	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
 	"github.com/robotelos/robotelos/runtime/internal/cliauth"
 	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
-)
-
-const (
-	testToken   = "test-access-token"
-	scopedToken = "scoped-api-token"
 )
 
 // fakeAPI records the RPC the CLI reached, with its arguments.
@@ -40,7 +35,8 @@ type fakeAPI struct {
 	controlplanev1.UnimplementedAccountsServer
 	mu          sync.Mutex
 	calls       []string
-	principal   apiidentity.Principal
+	principal   bearerauth.Caller
+	scopedToken string // the API token IssueApiToken hands out
 	failWith    error
 	inviterless bool
 	noActive    bool // the user has no active account
@@ -50,7 +46,7 @@ func (f *fakeAPI) record(ctx context.Context, call string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call)
-	f.principal, _ = apiidentity.FromContext(ctx)
+	f.principal, _ = bearerauth.CallerFromContext(ctx)
 	return f.failWith
 }
 
@@ -121,7 +117,7 @@ func (f *fakeAPI) IssueConversationToken(ctx context.Context, r *controlplanev1.
 
 func (f *fakeAPI) IssueApiToken(ctx context.Context, r *controlplanev1.IssueApiTokenRequest) (*controlplanev1.ApiToken, error) { //nolint:revive // the name is fixed by the generated gRPC interface
 	return &controlplanev1.ApiToken{
-		AccessToken: scopedToken, TokenType: "Bearer", AccountId: r.GetAccountId(), Role: "developer", Scopes: r.GetScopes(),
+		AccessToken: f.scopedToken, TokenType: "Bearer", AccountId: r.GetAccountId(), Role: "developer", Scopes: r.GetScopes(),
 		ExpiresAt: timestamppb.New(time.Now().Add(5 * time.Minute)),
 	}, f.record(ctx, "IssueApiToken:"+r.GetAccountId()+"/"+strings.Join(r.GetScopes(), ","))
 }
@@ -133,6 +129,13 @@ func (f *fakeAPI) DeletePersonalAccount(ctx context.Context, r *controlplanev1.D
 func (f *fakeAPI) UpdatePersonalAccount(ctx context.Context, r *controlplanev1.UpdatePersonalAccountRequest) (*controlplanev1.Account, error) {
 	name := r.GetName()
 	return &controlplanev1.Account{Id: "account-0", Name: name, IsPersonalAccount: true, AccountRole: "owner"}, f.record(ctx, "UpdatePersonalAccount:"+name)
+}
+
+// caller is the verified caller of the last recorded RPC.
+func (f *fakeAPI) caller() bearerauth.Caller {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.principal
 }
 
 func (f *fakeAPI) lastCalls() []string {
@@ -164,20 +167,37 @@ type cliEnv struct {
 	deps        deps
 	config      string
 	address     string
+	idp         *testIdentityProvider
+	values      map[string]string
+	token       string // the login's access token, signed by idp for user-1
+	scopedToken string // the API token IssueApiToken hands out
 }
+
+// useToken makes the next runs present raw as the login's token.
+func (e *cliEnv) useToken(raw string) { e.values["ROBOTELOS_TEST_TOKEN"] = raw }
 
 func newCLIEnv(t *testing.T) *cliEnv {
 	t.Helper()
-	api := &fakeAPI{}
+	idp := newTestIdentityProvider(t)
+	alex := map[string]any{"email": "alex@example.test", "name": "Alex Example"}
+	token := idp.token(t, alex)
+	// In production the scoped API token is minted by the platform and verified by apiaccess, not by bearerauth. Here
+	// both tokens come from the test identity provider, so the real authenticator verifies either; the scoped one
+	// differs only in its scope, which keeps the two apart in the credential log.
+	scoped := idp.token(t, map[string]any{"email": "alex@example.test", "name": "Alex Example", "scope": "models:read agents:read"})
+	api := &fakeAPI{scopedToken: scoped}
 	credentials := &credentialLog{used: map[string]string{}}
+	verify := idp.authenticator.AuthFunc()
 	authenticate := func(ctx context.Context) (context.Context, error) {
-		raw, err := grpcauth.AuthFromMD(ctx, "bearer")
-		if err != nil || (raw != testToken && raw != scopedToken) {
-			return nil, status.Error(codes.Unauthenticated, "invalid bearer token")
+		ctx, err := verify(ctx)
+		if err != nil {
+			return nil, err
 		}
+		// Only a verified token is recorded, as the raw value the CLI sent.
+		raw, _ := grpcauth.AuthFromMD(ctx, "bearer")
 		method, _ := grpc.Method(ctx)
 		credentials.record(method, raw)
-		return apiidentity.WithPrincipal(ctx, apiidentity.Principal{UserID: "user-1", Email: "alex@example.test"}), nil
+		return ctx, nil
 	}
 	server := apiserver.New(authenticate, api, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	models := &fakeModels{}
@@ -196,7 +216,7 @@ func newCLIEnv(t *testing.T) *cliEnv {
 	controlplanev1.RegisterPersonasServer(server, personas)
 	channels := &fakeChannelsServer{}
 	controlplanev1.RegisterChannelsServer(server, channels)
-	intake := newFakeIntake(t)
+	intake := newFakeIntake(t, token)
 	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -215,8 +235,9 @@ func newCLIEnv(t *testing.T) *cliEnv {
 	if err := cliconfig.Save(config, file); err != nil {
 		t.Fatal(err)
 	}
-	values := map[string]string{"ROBOTELOS_CONFIG": config, "ROBOTELOS_TEST_TOKEN": testToken}
+	values := map[string]string{"ROBOTELOS_CONFIG": config, "ROBOTELOS_TEST_TOKEN": token}
 	return &cliEnv{
+		idp: idp, values: values, token: token, scopedToken: scoped,
 		credentials: credentials, api: api, models: models, prompts: prompts, skills: skills, mcp: mcpServers, agents: agents, voices: voices, personas: personas, channels: channels, intake: intake, config: config, address: listener.Addr().String(), getenv: func(k string) string { return values[k] },
 		deps: deps{store: cliauth.NewMemoryStore()},
 	}
@@ -279,7 +300,7 @@ func TestEveryCommandCallsItsOwnRPC(t *testing.T) {
 	for rpc, test := range tests {
 		e.api.reset()
 		e.api.mu.Lock()
-		e.api.principal = apiidentity.Principal{}
+		e.api.principal = bearerauth.Caller{}
 		e.api.mu.Unlock()
 		if _, stderr, err := e.run(test.args...); err != nil {
 			t.Fatalf("%s: %v (%s)", strings.Join(test.args, " "), err, stderr)
@@ -479,7 +500,7 @@ func TestTheCLIUsesAScopedTokenWhereAScopeExistsAndTheIdentityTokenElsewhere(t *
 	if _, stderr, err := e.run("model", "list", "acct-1"); err != nil {
 		t.Fatalf("model list: %v (%s)", err, stderr)
 	}
-	if got := e.credentials.of("/robotelos.controlplane.v1.Models/ListModels"); got != scopedToken {
+	if got := e.credentials.of("/robotelos.controlplane.v1.Models/ListModels"); got != e.scopedToken {
 		t.Fatalf("ListModels went with %q, want the scoped API token", got)
 	}
 	var issued string
@@ -491,13 +512,13 @@ func TestTheCLIUsesAScopedTokenWhereAScopeExistsAndTheIdentityTokenElsewhere(t *
 	if issued != "IssueApiToken:acct-1/models:read" {
 		t.Fatalf("the token endpoint was asked %q, want the account of the request and the narrowest scope", issued)
 	}
-	if got := e.credentials.of("/robotelos.controlplane.v1.Accounts/IssueApiToken"); got != testToken {
+	if got := e.credentials.of("/robotelos.controlplane.v1.Accounts/IssueApiToken"); got != e.token {
 		t.Fatalf("the token endpoint was called with %q, want the identity token", got)
 	}
 	if _, _, err := e.run("account", "list"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.credentials.of("/robotelos.controlplane.v1.Accounts/ListAccounts"); got != testToken {
+	if got := e.credentials.of("/robotelos.controlplane.v1.Accounts/ListAccounts"); got != e.token {
 		t.Fatalf("ListAccounts went with %q, want the identity token: no scope names it", got)
 	}
 }
@@ -508,7 +529,7 @@ func TestTheCLIAPITokenCommandPrintsOnlyTheTokenAndNeedsAScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(stdout) != scopedToken {
+	if strings.TrimSpace(stdout) != e.scopedToken {
 		t.Fatalf("stdout = %q, want only the token so a script can capture it", stdout)
 	}
 	if calls := e.api.lastCalls(); len(calls) == 0 || calls[len(calls)-1] != "IssueApiToken:acct-1/agents:read,models:read" {

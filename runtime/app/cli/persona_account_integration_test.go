@@ -41,7 +41,7 @@ func (h *cliHarness) asUserCLI(user string) func(args ...string) (int, string) {
 	if err := cliconfig.Save(config, file); err != nil {
 		h.t.Fatal(err)
 	}
-	values := map[string]string{"ROBOTELOS_CONFIG": config, "ROBOTELOS_TEST_TOKEN": "user:" + user}
+	values := map[string]string{"ROBOTELOS_CONFIG": config, "ROBOTELOS_TEST_TOKEN": integrationIDP.tokenFor(user)}
 	return func(args ...string) (int, string) {
 		var out, errOut bytes.Buffer
 		err := runWith(context.Background(), args, &out, &errOut, func(k string) string { return values[k] }, deps{store: cliauth.NewMemoryStore()})

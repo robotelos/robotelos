@@ -146,7 +146,7 @@ func TestAccountPersonasAreReadPageByPageAndPickedByExactName(t *testing.T) {
 		t.Fatalf("%+v", raw.Matrix)
 	}
 	body, _ := os.ReadFile(filepath.Join(job, "job.json"))
-	if strings.Contains(string(body), testToken) || strings.Contains(out, testToken) {
+	if strings.Contains(string(body), e.token) || strings.Contains(out, e.token) {
 		t.Error("the login's token is in the job or the output")
 	}
 }
@@ -186,7 +186,7 @@ func TestAccountPersonaLookupFailuresMapToExitCodes(t *testing.T) {
 			e.personas.failWith = c.err
 			job := filepath.Join(t.TempDir(), "job")
 			code, out := testRunAccount(t, e, "--persona", "account:x", "--job-dir", job)
-			if code != c.want || strings.Contains(out, testToken) {
+			if code != c.want || strings.Contains(out, e.token) {
 				t.Fatalf("exit %d, want %d:\n%s", code, c.want, out)
 			}
 			if _, err := os.Stat(job); err == nil {

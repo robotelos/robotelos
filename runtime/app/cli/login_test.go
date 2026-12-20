@@ -48,7 +48,7 @@ func newLoginEnv(t *testing.T) *loginEnv {
 		if _, err := store.Load(name); err != nil {
 			return nil, err
 		}
-		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: testToken, TokenType: "Bearer"}), nil
+		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: e.token, TokenType: "Bearer"}), nil
 	}
 	return l
 }
