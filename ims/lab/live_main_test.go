@@ -28,7 +28,7 @@ type labUnderTest struct {
 }
 
 // completeRun are the tests of a run without -run. Each of them must run.
-var completeRun = []string{"TestCalls", "TestRegistrationThroughTheICSCF"}
+var completeRun = []string{"TestCalls", "TestRegistrationThroughTheICSCF", "TestRegistrationEventOverUDP"}
 
 // usedBy notes that this test used the lab.
 func (l *labUnderTest) usedBy(test string) {

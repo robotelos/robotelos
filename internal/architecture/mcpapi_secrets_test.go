@@ -13,7 +13,7 @@ import (
 // PostgreSQL driver, so no path through an MCP tool can read a secret value or write one to its result or its logs
 // (design-secrets.md, section 5; issue 332).
 func TestTheMCPSecretToolsLinkNoSecretStore(t *testing.T) {
-	const pkg = modulePath + "runtime/internal/mcpapi"
+	const pkg = modulePath + "mcpserver/mcpapi"
 	forbidden := []string{
 		modulePath + "runtime/dataplane/fleetsecrets",
 		modulePath + "runtime/internal/domain/intakegrant",

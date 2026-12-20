@@ -120,7 +120,7 @@ A person can revoke a leaked secret version and see its state from the command l
 
 **Detail**
 
-- Exists (slice 3b, #193): `Secrets.RevokeSecretVersion` and `Secrets.GetSecret` (`api/proto/robotelos/controlplane/v1/secrets.proto`), CLI `revoke secret` and `get secret` (`runtime/app/cli/secretcmds.go`).
+- Exists (slice 3b, #193): `Secrets.RevokeSecretVersion` and `Secrets.GetSecret` (`api/proto/robotelos/controlplane/v1/secrets.proto`), CLI `revoke secret` and `get secret` (`cli/secretcmds.go`).
 - Built in #332: MCP tools `get_secret` and `revoke_secret` (metadata only, no tool for the intake grant); the UI state table with a revoke button on the Model and MCP server detail pages, through `sdk/control-api-ts` (no own request).
 - Parity rows: `docs/architecture/design-secrets.md`, section 5.
 - Out of scope: value entry, delete, list of secrets.

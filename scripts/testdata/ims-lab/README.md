@@ -74,6 +74,10 @@ How the chain continues on this core: the S-CSCF puts two `Route` entries on the
 
 This shows our lab core with one release of Kamailio and a next service that we wrote for the test. It says nothing about the core or the services of an operator. Not tested: more than two services, a failure of one of the two, an answered call, and a call where both people have such a chain.
 
+## Registration event over UDP
+
+[uac-reg-event.xml](uac-reg-event.xml) is a phone that speaks only UDP. After its registration it subscribes to its own registration event and answers the first NOTIFY with 200. The test `TestRegistrationEventOverUDP` passes when no process listens on TCP at the phone address (a weak look; the evidence is the NOTIFY over UDP and the negative control), the SUBSCRIBE received 200, and the first NOTIFY came over UDP, is larger than the 1300 bytes at which the P-CSCF switches requests to TCP, and names the identity of the phone as active. The [lab README](../../../deploy/ims-lab/README.md#large-requests-to-a-udp-only-phone-p-cscf) says what the lab changes in the P-CSCF for this, and what stays open (robotelos/robotelos#759). It is no case of the result file.
+
 ## Rules
 
 The rules are in [`ims/lab`](../../../ims/lab), each with its tests. The order of the cases is in [layout.go](../../../ims/lab/layout.go). What a run writes into its [result file](../../../deploy/ims-lab/README.md#grade-a-run) is in [results.go](../../../ims/lab/results.go). [telephony-run.json](telephony-run.json) is the file of a complete run with invented commits and digests. A test makes exactly this file: `go test ./ims/lab -update` writes it again. Another test compares it with the [catalog](../../../ims/compat/catalog/catalog.json). So a new case needs a change in the order, in this file and in the catalog. The pinned configuration of the S-CSCF does not continue a call by itself when the AS fails. The [lab README](../../../deploy/ims-lab/README.md#what-the-lab-changes-in-the-core) says what the lab changes there.

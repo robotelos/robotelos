@@ -175,18 +175,6 @@ func TestHelperParticipationProcess(t *testing.T) {
 	t.Fatalf("unknown mode %q", mode)
 }
 
-func consent(t *testing.T, session *participation.Session, scope participation.Scope) uint64 {
-	t.Helper()
-	var revision uint64
-	for _, person := range []participation.Subject{scope.Owner, scope.Other} {
-		var err error
-		if revision, err = session.Consent(person, true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return revision
-}
-
 func awaitLine(t *testing.T, in *bufio.Scanner, want string) {
 	t.Helper()
 	for in.Scan() {

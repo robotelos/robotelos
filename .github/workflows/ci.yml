@@ -169,7 +169,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -186,14 +186,6 @@ jobs:
           go vet ./...
           go vet -tags devtools ./...
           go vet -tags imslab ./ims/lab/...
-      - name: Lint
-        run: |
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-          golangci-lint run ./...
-      - name: Test with race detector
-        run: |
-          go test -race -count=1 ./...
-          go test -race -count=1 -tags devtools ./runtime/internal/devstack ./runtime/app/cli
       - name: Verify go.mod and go.sum are tidy
         run: |
           go mod tidy
@@ -213,13 +205,42 @@ jobs:
         run: make release-gate-test
       - name: Test the session base check
         run: make session-base-check-test
-      # The version rules of scripts/buildversion run in the Go tests above; this runs the bash tests of the release scripts
-      # (scripts/release-env.sh, scripts/release-preflight.sh) in throwaway git repositories, with a fake docker.
+      # The version rules of scripts/buildversion run in the Go tests (job `race`); this runs the bash tests of the
+      # release scripts (scripts/release-env.sh, scripts/release-preflight.sh) in throwaway git repositories, with a
+      # fake docker.
       - name: Test the release scripts
         run: make release-scripts-test
 
-  # The cross-build of every release binary used to be the last step of `test`; with the race-detector tests it
-  # exceeded that job's 25 minutes (CI run 47335061706). A job of its own runs in parallel with its own limit.
+  # The race-detector tests used to be a step of `test`, which needed 23 to 25 of its 25 minutes (issue #800). Jobs of
+  # their own run in parallel, each with its own limit. fail-fast is off: a failure in one leg does not hide the other.
+  race:
+    name: race detector (${{ matrix.name }})
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: all packages
+            command: go test -race -count=1 ./...
+          - name: devtools variants
+            command: go test -race -count=1 -tags devtools ./cli/internal/devstack ./cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+      - name: Test with race detector
+        run: ${{ matrix.command }}
+
+  # The cross-build of every release binary used to be the last step of `test`; with the race-detector tests, then in
+  # the same job, it exceeded the limit of 25 minutes (CI run 47335061706). A job of its own runs in parallel with its
+  # own limit.
   release-crossbuild:
     name: release cross-build
     needs: changes
@@ -621,7 +642,7 @@ jobs:
   ready:
     name: ready to merge
     if: ${{ always() }}
-    needs: [changes, web-e2e, generate, test, release-crossbuild, install-windows, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, chart-registry, dependency-review, osv-pr, docs-paths]
+    needs: [changes, web-e2e, generate, test, race, release-crossbuild, install-windows, coverage-tests, coverage, integration, voice, voice-chain, vulncheck, lint, release-build, chart-registry, dependency-review, osv-pr, docs-paths]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -97,13 +97,6 @@ func (b *base) behindProxy() (*participationstore.Store, *proxy.Proxy) {
 	return b.open(u.String()), px
 }
 
-func (p *provider) create(_ context.Context, id string) error {
-	p.set(id, true)
-	return nil
-}
-
-func (p *provider) Attach(context.Context, string, string) error { return nil }
-
 // process is one owner of a call.
 type process struct {
 	*Call

@@ -255,11 +255,11 @@ Service tests: a non-administrator is refused before any write; the override win
 
 ### Files and packages likely touched
 
-`api/proto/robotelos/controlplane/v1/usage.proto`, `runtime/controlplane/usage/`, a control migration with pgTAP, `runtime/app/cli/usagecmds.go`, `runtime/internal/mcpapi/usage.go`, `ui/app/admin/accounts/`.
+`api/proto/robotelos/controlplane/v1/usage.proto`, `runtime/controlplane/usage/`, a control migration with pgTAP, `cli/usagecmds.go`, `mcpserver/mcpapi/usage.go`, `ui/app/admin/accounts/`.
 
 ### Acceptance
 
-- [ ] `go test -tags=integration -count=1 ./runtime/controlplane/usage/...` and `go test ./runtime/internal/mcpapi/... ./runtime/app/cli/...` pass.
+- [ ] `go test -tags=integration -count=1 ./runtime/controlplane/usage/...` and `go test ./mcpserver/mcpapi/... ./cli/...` pass.
 - [ ] `go test -tags=integration -count=1 -run TestPgTAPControlDatabase ./runtime/internal/pgtap` passes with the new table's policies.
 - [ ] `make generate && make generate-check && make openapi-check && make sdk-ts-check` is clean.
 - [ ] *(negative)* A workspace owner calling the override gets `PermissionDenied` and the stored override is unchanged.
@@ -603,12 +603,12 @@ Vitest of the usage view model for `block` and `bill_overage`; a component test 
 
 ### Files and packages likely touched
 
-`runtime/controlplane/usage/service.go`, `api/proto/robotelos/controlplane/v1/usage.proto`, `runtime/app/cli/usagecmds.go`, `runtime/internal/mcpapi/usage.go`, `ui/app/workspace/[account]/usage/`, `ui/app/workspace/[account]/chat/`, `ui/public/locales/{en,de}/common.json`.
+`runtime/controlplane/usage/service.go`, `api/proto/robotelos/controlplane/v1/usage.proto`, `cli/usagecmds.go`, `mcpserver/mcpapi/usage.go`, `ui/app/workspace/[account]/usage/`, `ui/app/workspace/[account]/chat/`, `ui/public/locales/{en,de}/common.json`.
 
 ### Acceptance
 
 - [ ] `pnpm --dir ui test && pnpm --dir ui typecheck` passes.
-- [ ] `go test ./runtime/app/cli/... ./runtime/internal/mcpapi/...` passes with golden output.
+- [ ] `go test ./cli/... ./mcpserver/mcpapi/...` passes with golden output.
 - [ ] Given an account on a blocking plan, the Usage page shows the promise sentence and the reset in local time.
 - [ ] *(negative)* An account on `bill_overage` shows no "stops at zero" sentence, and a refusal of another account is never shown.
 - [ ] *(review, negative)* A refusal with `scope=account` shown to a member or an end customer contains no reset time, no plan name and no feature name (component test).

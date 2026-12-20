@@ -109,7 +109,21 @@ type usageAdminServer struct {
 func allowancePB(a usage.Allowance) *controlplanev1.UsageAllowance {
 	return &controlplanev1.UsageAllowance{
 		AccountId: a.AccountID, Credits: a.Credits, Version: a.Version, Suspended: a.Suspended,
-		SuspendedReason: a.SuspendedReason, UpdateTime: tpb(a.UpdatedAt),
+		SuspendedReason: a.SuspendedReason, UpdateTime: tpb(a.UpdatedAt), MeterState: meterStatePB(a.MeterState),
+	}
+}
+
+// meterStatePB maps the state of an allowance; an unknown one is unspecified, never applied.
+func meterStatePB(s usage.AllowanceState) controlplanev1.UsageAllowanceMeterState {
+	switch s {
+	case usage.AllowanceApplied:
+		return controlplanev1.UsageAllowanceMeterState_USAGE_ALLOWANCE_METER_STATE_APPLIED
+	case usage.AllowanceWaiting:
+		return controlplanev1.UsageAllowanceMeterState_USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER
+	case usage.AllowanceRefusedByPlan:
+		return controlplanev1.UsageAllowanceMeterState_USAGE_ALLOWANCE_METER_STATE_REFUSED_BY_PLAN
+	default:
+		return controlplanev1.UsageAllowanceMeterState_USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED
 	}
 }
 

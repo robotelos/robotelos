@@ -1,0 +1,24 @@
+{
+  "id": "side-talk",
+  "version": 1,
+  "use_case": "a call of two people with the answering agent: the owner asks with \"Hey Robo\", then both talk to each other without it, once at once and once after a pause; only the addressed lines are the agent's (robotelos/robotelos#712)",
+  "goal": "the agent takes and answers only the lines the owner addresses to it with \"Hey Robo\"",
+  "persona": {"name": "Alice", "tts_voice": "af_bella"},
+  "call": {
+    "other": {"name": "Bob", "tts_voice": "am_michael"},
+    "notice": "The assistant is joining the call."
+  },
+  "start": {"say": "Hey Robo, what time is it?", "intent": "question"},
+  "branches": [
+    {"id": "other-side-talk", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "Did you see the game last night?", "intent": "chat", "by": "other", "unaddressed": true}},
+    {"id": "wait", "required": true, "when": {"after_agent_message": 1}, "then": {"pause_ms": 15000}},
+    {"id": "owner-side-talk", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "Yes, it was a great match.", "intent": "chat", "unaddressed": true}},
+    {"id": "control", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "Hey Robo, what is the weather?", "intent": "question"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "weather"},
+    {"kind": "user_messages", "n": 2},
+    {"kind": "agent_messages_at_most", "n": 2}
+  ],
+  "stop_conditions": {"max_turns": 6, "max_seconds": 180, "quiet_ms": 1000}
+}

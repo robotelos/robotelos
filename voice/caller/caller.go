@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package caller is a simulated person on a call, for the end to end suite
-// (runtime/cmd/robotelos-e2e with --channel voice). It asks the voice gateway for a session,
+// (evalkit/cmd/robotelos-e2e with --channel voice). It asks the voice gateway for a session,
 // joins the room as the person, speaks what a scenario says (speech synthesis, played into the
 // room in real time) and measures what it can see from the outside: how long the speech took,
 // how long the agent took to start answering aloud and how long it spoke.
@@ -96,6 +96,7 @@ type sayOptions struct {
 	talkOver bool
 	after    time.Duration
 	noise    time.Duration // above zero: make noise instead of speaking
+	by       string        // ByOther: the other person of a call of two says it (see As)
 }
 
 // TalkOver makes the person speak over the agent: Say waits until the agent is speaking (it returns at once if it already is), waits
@@ -123,6 +124,9 @@ type Caller struct {
 	TalkOverTimeout time.Duration
 	// TimelineTimeout bounds the wait of Call.Timeline for the call to settle; zero selects DefaultTimelineTimeout.
 	TimelineTimeout time.Duration
+	// OtherHeardTimeout bounds the wait, after a line of the other person was played, for the user's end to hear it (see As); zero
+	// selects DefaultOtherHeardTimeout.
+	OtherHeardTimeout time.Duration
 	// RecordingAllowed is the process switch for recording (CALLER_RECORDING=on, see ParseRecordingSwitch). A call is recorded only when this
 	// is set and its StartRequest has Record.
 	RecordingAllowed bool
@@ -252,8 +256,15 @@ func (k *Call) Say(ctx context.Context, text, language string, listen time.Durat
 	if gone {
 		return nil, ErrHungUp
 	}
+	if err := k.checkSpeaker(o); err != nil {
+		return nil, err
+	}
+	other := o.by == ByOther
 	opts := k.c.TTSOptions
-	if k.req.Voice != "" {
+	switch {
+	case other && k.req.Call.Other.Voice != "":
+		opts.Voice = k.req.Call.Other.Voice
+	case !other && k.req.Voice != "":
 		opts.Voice = k.req.Voice
 	}
 	if language == "" {
@@ -261,6 +272,9 @@ func (k *Call) Say(ctx context.Context, text, language string, listen time.Durat
 	}
 	if language != "" {
 		opts.Language = language
+	}
+	if err := k.forgetUnheard(ctx); err != nil {
+		return nil, err
 	}
 	pcm, err := k.sound(ctx, text, opts, o.noise)
 	if err != nil {
@@ -275,7 +289,12 @@ func (k *Call) Say(ctx context.Context, text, language string, listen time.Durat
 			return nil, err
 		}
 	}
-	if err := k.play(ctx, pcm, o.talkOver); err != nil {
+	if other {
+		err = k.speakOther(ctx, pcm)
+	} else {
+		err = k.play(ctx, pcm, o.talkOver)
+	}
+	if err != nil {
 		return nil, err
 	}
 	spokenAt := time.Now()
@@ -381,7 +400,7 @@ func (k *Call) Hangup(ctx context.Context) error {
 			k.c.finishRecording(k, k.timeline(0))
 		}
 		stopErr := k.c.Gateway.Stop(ctx, k.session)
-		err = errors.Join(leaveErr, stopErr)
+		err = errors.Join(leaveErr, stopErr, k.forgetUnheard(ctx))
 	})
 	return err
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/robotelos/robotelos/internal/clikit"
+	"github.com/robotelos/robotelos/protocol/answeringagent"
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
@@ -78,7 +79,7 @@ It is a test double for local end to end runs: it keeps nothing, has one fixed p
 func serve(ctx context.Context, listen string, delay time.Duration, token string, stdout io.Writer) error {
 	srv, err := server.New(server.Config{
 		MaxConnectionsPerPrincipal: -1, MaxSubscriptionsPerConnection: -1, CommandRate: -1,
-		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: answeringAgent{mockagent.Agent{Delay: delay}}}},
+		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: answeringagent.Agent{Agent: mockagent.Agent{Delay: delay}}}},
 	})
 	if err != nil {
 		return fmt.Errorf("create the server: %w", err)

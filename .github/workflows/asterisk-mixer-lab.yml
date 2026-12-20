@@ -13,8 +13,8 @@ on:
       - 'voice/*.go'
       - 'voice/participation/**'
       - 'protocol/protocoltest/telephony/**'
-      - 'runtime/internal/evalkit/e2ecli/telephony.go'
-      - 'runtime/cmd/robotelos-e2e/**'
+      - 'evalkit/e2ecli/telephony.go'
+      - 'evalkit/cmd/robotelos-e2e/**'
       - 'scripts/test-asterisk-mixer-lab.sh'
       - '.github/workflows/asterisk-mixer-lab.yml'
   # Nightly, so drift in the pinned Asterisk package or its mirrors shows up

@@ -142,7 +142,7 @@ components:
       - runtime/participation
     mayImport: [rt-dataplane, voice]
   # The development sandbox of restaurant and taxi providers (robotelos/robotelos#690, step 4). It lies below the data
-  # plane's capabilities, but only the local stack of the CLI (runtime/internal/devstack) links it.
+  # plane's capabilities, but only the local stack of the CLI (cli/internal/devstack) links it.
   - name: sandbox
     paths:
       - runtime/dataplane/capabilities/sandbox
@@ -162,21 +162,16 @@ components:
     mayImport: [api, internal, protocol]
   - name: rt-cli
     paths:
-      - runtime/app/cli
-      - runtime/internal/devstack
-      - runtime/internal/cliauth
-      - runtime/internal/cliconfig
-      - runtime/internal/controlagents
+      - cli
       - cmd/robotelos
     mayImport: [api, client, filelock, netaddr, otelsetup, protocol, rt-evalkit, sandbox]
   - name: rt-evalkit
     paths:
-      - runtime/internal/evalkit
+      - evalkit
     mayImport: [api, filelock, ims-catalog, protocol, rt-dataplane]
   - name: rt-mcp
     paths:
-      - runtime/internal/mcpapi
-      - runtime/app/mcpserver
+      - mcpserver
       - cmd/robotelos-mcp-server
     mayImport: [api, client, internal, netaddr]
   - name: rt-tools
@@ -189,8 +184,8 @@ components:
       - runtime/app/mcpmock
       - cmd/robotelos-mcpmock
       - runtime/internal/retention
-      - runtime/cmd/robotelos-eval
-      - runtime/cmd/robotelos-e2e
+      - evalkit/cmd/robotelos-eval
+      - evalkit/cmd/robotelos-e2e
     mayImport: [clikit, db, netaddr, rt-dataplane, rt-evalkit, rt-shared]
   - name: rt-testsupport
     paths:
@@ -202,7 +197,7 @@ components:
       - runtime/controlplane/platformtest/stack
       - runtime/internal/obs/obstest
       - internal/modelstest
-      - runtime/internal/evalkit/reportstore/reportstoretest
+      - evalkit/internal/reportstore/reportstoretest
     mayImport: [api, internal, metering, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared, rt-tools]
 exceptions:
   # internal/version holds the build stamp (release plan R1, ADR 0037 decision 14). Every binary's --version reads it; it has no
@@ -225,7 +220,7 @@ exceptions:
     since: "2026-12-04"
   - from: rt-cli
     to: internal/version
-    reason: cmd/robotelos, runtime/app/cli/versioncmd.go and runtime/internal/devstack (the supervisor checks the version of the binaries it starts) use the build stamp
+    reason: cmd/robotelos, cli/versioncmd.go and cli/internal/devstack (the supervisor checks the version of the binaries it starts) use the build stamp
     since: "2026-12-04"
   - from: rt-tools
     to: internal/version
@@ -233,7 +228,7 @@ exceptions:
     since: "2026-12-04"
   - from: rt-evalkit
     to: internal/version
-    reason: runtime/internal/evalkit/trials reports the build stamp
+    reason: evalkit/trials reports the build stamp
     since: "2026-12-04"
   - from: voice
     to: internal/version

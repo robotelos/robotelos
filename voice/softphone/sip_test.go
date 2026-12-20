@@ -36,10 +36,21 @@ type sipPeer struct {
 	t          *testing.T
 	sip, media *net.UDPConn
 
-	mu       sync.Mutex
-	behavior behavior
-	from     netip.AddrPort
-	requests []message
+	mu        sync.Mutex
+	behavior  behavior
+	from      netip.AddrPort
+	requests  []message
+	registrar *registrar                                        // answers REGISTER when set; nil: REGISTER gets no answer
+	notifier  *regNotifier                                      // answers SUBSCRIBE and hears the answers to NOTIFY when set; nil: SUBSCRIBE gets no answer
+	options   func(p *sipPeer, m message)                       // answers OPTIONS when set; nil: OPTIONS gets no answer
+	stun      func(p *sipPeer, req []byte, from netip.AddrPort) // answers a STUN request when set; nil: none
+	stuns     []stunDatagram                                    // every STUN datagram, in order
+}
+
+// stunDatagram is a STUN datagram that the peer received.
+type stunDatagram struct {
+	data []byte
+	from netip.AddrPort
 }
 
 // behavior is how the far end answers.
@@ -101,6 +112,17 @@ func (p *sipPeer) serve() {
 		if err != nil {
 			return
 		}
+		if testIsStun(buf[:n]) {
+			d := stunDatagram{data: slices.Clone(buf[:n]), from: from}
+			p.mu.Lock()
+			p.stuns = append(p.stuns, d)
+			answer := p.stun
+			p.mu.Unlock()
+			if answer != nil {
+				answer(p, d.data, from)
+			}
+			continue
+		}
 		m, ok := parseMessage(buf[:n])
 		if !ok {
 			p.t.Errorf("not a SIP message: %q", buf[:n])
@@ -108,7 +130,7 @@ func (p *sipPeer) serve() {
 		}
 		p.mu.Lock()
 		p.from = from
-		now := p.behavior
+		now, reg, notifier, options := p.behavior, p.registrar, p.notifier, p.options
 		p.requests = append(p.requests, m)
 		byes := 0
 		for _, r := range p.requests {
@@ -133,6 +155,22 @@ func (p *sipPeer) serve() {
 		case "BYE":
 			if byes > now.byeLost {
 				p.answer(m, "200 OK")
+			}
+		case "REGISTER":
+			if reg != nil {
+				reg.handle(p, m)
+			}
+		case "SUBSCRIBE":
+			if notifier != nil {
+				notifier.handle(p, m)
+			}
+		case "OPTIONS":
+			if options != nil {
+				options(p, m)
+			}
+		case "":
+			if notifier != nil {
+				notifier.answered(m)
 			}
 		}
 	}
@@ -270,6 +308,8 @@ func (r *recorder) Ended(err error) {
 	defer r.mu.Unlock()
 	r.ended = append(r.ended, err)
 }
+
+func (r *recorder) RegistrationChanged(Registration) {}
 
 func (r *recorder) pressed() []string {
 	r.mu.Lock()

@@ -4009,7 +4009,18 @@ export interface components {
             suspendedReason?: string;
             /** Format: date-time */
             updateTime?: string;
+            meterState?: components["schemas"]["v1UsageAllowanceMeterState"];
         };
+        /**
+         * @description UsageAllowanceMeterState is whether the metering service holds the allowance saved last.
+         *
+         *      - USAGE_ALLOWANCE_METER_STATE_APPLIED: The meter holds the credits saved last.
+         *      - USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER: The credits are saved and the meter does not hold them yet; the usage role applies them when the meter answers.
+         *      - USAGE_ALLOWANCE_METER_STATE_REFUSED_BY_PLAN: The meter refused the credits because a plan manages the account's allowance; nobody retries them. Change the plan instead.
+         * @default USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED
+         * @enum {string}
+         */
+        v1UsageAllowanceMeterState: "USAGE_ALLOWANCE_METER_STATE_UNSPECIFIED" | "USAGE_ALLOWANCE_METER_STATE_APPLIED" | "USAGE_ALLOWANCE_METER_STATE_WAITING_FOR_METER" | "USAGE_ALLOWANCE_METER_STATE_REFUSED_BY_PLAN";
         v1UsageBreakdownRow: {
             trafficClass?: string;
             /** @description member is the user whose call it was; empty when the call was not made on behalf of a member. */

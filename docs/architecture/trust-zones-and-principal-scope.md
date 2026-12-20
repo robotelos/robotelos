@@ -34,7 +34,7 @@ assets and the ranked threats are in [security-assessment.md](security-assessmen
 | Voice | `cmd/voice-gateway` → `voice/app/gatewaycmd`; voice agent `voice/agent` | LiveKit with API key and secret, and the Robotelos gateway URL (`voice/app/gatewaycmd/run.go:60`); a bearer token unless `ROBOTELOS_VOICE_GATEWAY_INSECURE` is true (`1`, `t`, `T`, `TRUE`, `true` or `True`; parsed in `voice/envconfig`). The voice agent accepts a job only with a grant that names account, conversation and participant (`voice/agent/grant/grant.go:83-86`) |
 | Protocol | `protocol/server` | Subscribing to a conversation requires membership of the caller (`protocol/server/session.go:768`). Token checks: [security-assessment.md](security-assessment.md) section 5 |
 | apps/console (desktop console) | `apps/console` | Calls the voice gateway with a token from the environment (`apps/console/voice.go:39`, `apps/console/voice.go:107`) |
-| MCP server | `cmd/robotelos-mcp-server` → `runtime/app/mcpserver` | Forwards to the Control API over gRPC with a scope interceptor (`runtime/app/mcpserver/main.go:70`). Not traced further (section 7) |
+| MCP server | `cmd/robotelos-mcp-server` → `mcpserver` | Forwards to the Control API over gRPC with a scope interceptor (`mcpserver/main.go:70`). Not traced further (section 7) |
 | Database roles | three migration chains and the login bindings | Section 2 |
 
 ## 2. Database roles
@@ -196,7 +196,7 @@ of releases and presence, control reads of all tenant tables, release writer, ei
 ## 7. Not checked
 
 - The operator's calls and RBAC beyond [security-assessment.md](security-assessment.md).
-- The MCP server past its dial (`runtime/app/mcpserver/main.go:70`).
+- The MCP server past its dial (`mcpserver/main.go:70`).
 - The control plane's internal services, OIDC and signing paths (covered by [security-assessment.md](security-assessment.md)).
 - The engine's model and capability provider calls, and the delegated Control API calls beyond configuration.
 - `runtime/internal/domain/intakegrant`, `harness/wasmhost`, `voice/caller/recording.go`, `protocol/server/auth`.

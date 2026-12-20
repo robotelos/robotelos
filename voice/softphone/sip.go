@@ -35,10 +35,12 @@ func rawRoutes() sip.HeadersParser {
 
 // proxyOnly is the SIP socket of a call as sipgo reads it. It hands on only datagrams from the IP of the proxy, and it swallows
 // read errors other than a closed socket: the read loop of sipgo ends on any error, and Windows reports an unreachable port of
-// an earlier datagram as one.
+// an earlier datagram as one. Every STUN datagram goes to stun instead, also when no keep-alive runs: sipgo never sees, and so
+// never logs, one.
 type proxyOnly struct {
 	*net.UDPConn
 	proxy netip.Addr
+	stun  func(b []byte, from netip.AddrPort) // must not wait or keep b
 }
 
 func (s proxyOnly) ReadFrom(b []byte) (int, net.Addr, error) {
@@ -48,6 +50,12 @@ func (s proxyOnly) ReadFrom(b []byte) (int, net.Addr, error) {
 			return 0, nil, fmt.Errorf("softphone: read SIP: %w", err) // sipgo ends its read loop on net.ErrClosed
 		}
 		if err != nil || from.Addr().Unmap() != s.proxy {
+			continue
+		}
+		if isStun(b[:n]) {
+			if s.stun != nil {
+				s.stun(b[:n], from)
+			}
 			continue
 		}
 		return n, net.UDPAddrFromAddrPort(unmapped(from)), nil

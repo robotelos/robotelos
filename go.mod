@@ -40,6 +40,7 @@ require (
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/wailsapp/wails/v2 v2.17.1
+	github.com/wmnsk/milenage v1.2.1
 	github.com/zalando/go-keyring v0.2.8
 	go.ate.dev/substrate v1.0.1
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.0

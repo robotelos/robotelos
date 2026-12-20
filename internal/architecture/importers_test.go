@@ -37,6 +37,26 @@ var importerAllow = map[string]map[string]string{
 		"runtime/dataplane":          anyKind,
 		"runtime/internal/mcpclient": testKind,
 	},
+	// The MCP tools left runtime/internal in step 5 and lost the protection of Go's internal visibility: the MCP server
+	// command that serves them, and the CLI parity tests, which run the same operation through the CLI and the MCP tool.
+	modulePath + "mcpserver/mcpapi": {
+		"mcpserver": anyKind,
+		"cli":       testKind,
+	},
+	// The evaluation kit left runtime/internal in step 7 and lost the protection of Go's internal visibility (its own
+	// evalkit/internal packages keep it): the CLI's test commands, and the tests that run its specs against the data plane,
+	// the control plane's end-to-end stack and the in-process scenarios.
+	modulePath + "evalkit": {
+		"cli":                               anyKind,
+		"runtime/dataplane":                 testKind,
+		"runtime/controlplane/internal/e2e": testKind,
+		"runtime/internal/scenarios":        testKind,
+	},
+	// The CLI left runtime/app in step 6b and lost the protection of Go's internal visibility (its own cli/internal
+	// packages keep it): only the thin main of the robotelos binary imports it.
+	modulePath + "cli": {
+		"cmd/robotelos": anyKind,
+	},
 }
 
 const (
@@ -95,9 +115,9 @@ func scanGoImports(fsys fs.FS) (imports []goFileImport, files int, err error) {
 	return imports, files, nil
 }
 
-// TestOnlyNamedPackagesImportFleetSecretsAndMCPEgress reads the imports of every Go file of the repository, ignoring
+// TestOnlyNamedPackagesImportTheGuardedPackages reads the imports of every Go file of the repository, ignoring
 // build constraints, so a tagged, other-OS or testdata file cannot import a guarded tree unnoticed.
-func TestOnlyNamedPackagesImportFleetSecretsAndMCPEgress(t *testing.T) {
+func TestOnlyNamedPackagesImportTheGuardedPackages(t *testing.T) {
 	root := repoRoot(t)
 	imports, files, err := scanGoImports(os.DirFS(root))
 	if err != nil {
@@ -178,6 +198,8 @@ func TestImporterAllowListIsNoWiderThanItsNames(t *testing.T) {
 	store, egress := modulePath+"runtime/dataplane/fleetsecrets", modulePath+"runtime/dataplane/mcpegress"
 	root, intake, e2e := modulePath+"runtime/dataplane", modulePath+"runtime/dataplane/internal/intake", modulePath+"runtime/controlplane/internal/e2e"
 	mcpclient, gateway := modulePath+"runtime/internal/mcpclient", modulePath+"runtime/dataplane/gateway"
+	cli, scenarios := modulePath+"cli", modulePath+"runtime/internal/scenarios"
+	e2eKit, evals := modulePath+"evalkit/e2e", modulePath+"evalkit/evals"
 	for _, c := range []struct {
 		name  string
 		graph importGraph
@@ -193,6 +215,13 @@ func TestImporterAllowListIsNoWiderThanItsNames(t *testing.T) {
 		{"the engine role and the MCP client tests import the egress rules", importGraph{root: {"import": {egress}}, mcpclient: {"test": {egress}}}, 0},
 		{"a non-test file of the MCP client imports the egress rules", importGraph{mcpclient: {"import": {egress}}}, 1},
 		{"the intake handler imports the egress rules", importGraph{intake: {"import": {egress}}}, 1},
+		{"the CLI imports the evaluation kit, its tests too", importGraph{cli: {"import": {e2eKit, evals}, "test": {modulePath + "evalkit/trials"}}}, 0},
+		{"the evaluation kit's packages import each other", importGraph{e2eKit: {"import": {evals}}, modulePath + "evalkit/cmd/robotelos-e2e": {"import": {modulePath + "evalkit/e2ecli"}}}, 0},
+		{"the tests of the data plane, the e2e stack and the scenarios import the evaluation kit", importGraph{root: {"test": {e2eKit, evals}}, e2e: {"test": {e2eKit}}, scenarios: {"test": {evals}}}, 0},
+		{"a non-test file of the data plane imports the evaluation kit", importGraph{root: {"import": {e2eKit}}}, 1},
+		{"a non-test file of the scenarios imports the evaluation kit", importGraph{scenarios: {"import": {evals}}}, 1},
+		{"a test of another data-plane package imports the evaluation kit", importGraph{gateway: {"test": {evals}}}, 1},
+		{"a sub-package of the CLI imports the evaluation kit", importGraph{cli + "/x": {"import": {e2eKit}}}, 1},
 	} {
 		if got, _ := importerViolations(graphImports(c.graph), importerAllow); len(got) != c.want {
 			t.Errorf("%s: %v, want %d violations", c.name, got, c.want)

@@ -9,15 +9,18 @@
 // the database. Audio closes for good when the lease, the permission or the epoch ends. An open activation that the session
 // was not told about is removed by the Call itself: one of an earlier owner, or one whose answer was lost.
 //
-// What this package does not do: no process uses it yet. It finds no call of a process that stopped, does not look who
-// else is in the call before an attach, and gives no operator a way to write an activation off (slice P3). The
+// A [Sweeper] finds the calls whose owner stopped, claims each one as any owner does, and gives it back when the Call has removed the
+// leftover. It knows only what the database knows.
+//
+// What this package does not do: no process uses it yet. It does not look who else is in the call before an attach, does not
+// list the resources of the media server, and gives no operator a way to write an activation off (slice P3b). The
 // permission is renewed by [participation.Keep] and not by the loop here.
 //
-// Two ways in which a call stays blocked are seen only by the caller, and P3 has to report them: an open activation of
+// Two ways in which a call stays blocked are seen only by the caller, and P3b has to report them: an open activation of
 // another generation of the call is an ErrBusy of Reserve, and an assistant that the session cannot remove is an error of
 // its removal. After a restore of the database that lost an activation, only the Call that brought the assistant in knows of
 // it. When its context or its process ends, or another process claims the call, a second assistant can come in, and nobody
-// removes the first one but its own session, until the sweep of P3. A Call that loses the call this way logs an error.
+// removes the first one but its own session, until the media server is listed (P3b). A Call that loses the call this way logs an error.
 package participation
 
 import (
@@ -104,6 +107,8 @@ type Call struct {
 	stopped  chan struct{} // no goroutine is left
 	cleaning chan struct{} // holds one value while a leftover is being removed
 	cleanups sync.WaitGroup
+	tidy     chan struct{} // closed once nothing is left that this Call would remove
+	tidyOnce sync.Once
 	foreign  string // the last activation that was reported as not ours; only the loop uses it
 }
 
@@ -162,7 +167,18 @@ func Own(ctx context.Context, c Config) (*Call, error) {
 	return own(ctx, c, c.Store)
 }
 
+// ownerName makes each Call an owner of its own.
+func ownerName(process string) string { return process + "/" + rand.Text() }
+
 func own(ctx context.Context, config Config, store recordStore) (*Call, error) {
+	return ownAfter(ctx, config, store, nil)
+}
+
+// ownAfter is own with a step between the claim and the start of the loop, so before any cleanup. Nobody renews the lease meanwhile.
+// When the lease or ctx has ended after the step, nothing is started, and the lease runs out by itself.
+func ownAfter(
+	ctx context.Context, config Config, store recordStore, step func(ctx context.Context, owned participationstore.Ownership),
+) (*Call, error) {
 	prefix, err := participation.ResourcePrefix(config.Installation)
 	if err != nil {
 		return nil, fmt.Errorf("own the call: %w", err)
@@ -170,17 +186,27 @@ func own(ctx context.Context, config Config, store recordStore) (*Call, error) {
 	if config.Owner == "" || config.Provider == "" || config.Inventory == nil || config.Renew <= 0 || config.Dismissed == nil || config.Log == nil {
 		return nil, fmt.Errorf("own the call: %w: a field of the configuration is missing", participationstore.ErrInvalid)
 	}
-	config.Owner += "/" + rand.Text()
+	config.Owner = ownerName(config.Owner)
 	first, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
 	owned, open, err := store.Claim(first, config.Key, config.Owner)
 	if err != nil {
 		return nil, fmt.Errorf("own the call: %w", err)
 	}
+	if step != nil {
+		step(ctx, owned)
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("own the call: %w", err)
+		}
+		if owned.Expired(time.Now()) {
+			return nil, fmt.Errorf("own the call: %w: the lease ended before the start", participationstore.ErrLost)
+		}
+	}
 	life, stop := context.WithCancel(ctx)
 	c := &Call{
 		config: config, store: store, prefix: prefix, reserving: map[string]int{},
 		done: make(chan struct{}), turn: make(chan struct{}, 1), stop: stop, stopped: make(chan struct{}), cleaning: make(chan struct{}, 1),
+		tidy: make(chan struct{}),
 	}
 	c.ownership.Store(&owned)
 	c.turn <- struct{}{}
@@ -349,6 +375,7 @@ func (c *Call) claim(ctx context.Context) bool {
 // tend compares the open activations with the live one, and removes what nobody else removes. live is the one from before
 // the list was read: when the list does not hold it, the database has lost it or it has just ended.
 func (c *Call) tend(ctx context.Context, live *activation, open []participationstore.Activation) {
+	leftover := false
 	for _, a := range open {
 		c.mu.Lock()
 		current, reserving := c.live.Load(), c.reserving[a.ID] > 0
@@ -359,8 +386,14 @@ func (c *Call) tend(ctx context.Context, live *activation, open []participations
 			c.tendLive(ctx, current, a)
 		case a.State == participationstore.StateWrittenOff || reserving:
 		default:
-			c.cleanUp(ctx, a)
+			if c.isOurs(a) {
+				leftover = true
+				c.cleanUp(ctx, a)
+			}
 		}
+	}
+	if !leftover {
+		c.nothingLeft()
 	}
 	if live != nil && live == c.live.Load() {
 		live.silenced.Store(true)
@@ -409,16 +442,24 @@ func (c *Call) tendLive(ctx context.Context, live *activation, a participationst
 	}
 }
 
+// nothingLeft says that this Call has nothing more to remove. It only wakes a sweep that waits for it: Release decides.
+func (c *Call) nothingLeft() { c.tidyOnce.Do(func() { close(c.tidy) }) }
+
+// isOurs reports whether this Call may remove a leftover. One that it may not is logged once.
+func (c *Call) isOurs(a participationstore.Activation) bool {
+	if a.Provider == c.config.Provider && strings.HasPrefix(a.Resource, c.prefix) {
+		return true
+	}
+	if c.foreign != a.ID {
+		c.foreign = a.ID
+		c.config.Log.Error("participation: an open activation is not of this installation and media server; the call stays blocked",
+			"call", c.config.Key.Call, "activation", a.ID)
+	}
+	return false
+}
+
 // cleanUp removes a leftover beside the loop, one at a time. When that fails, the next renewal finds it again.
 func (c *Call) cleanUp(ctx context.Context, a participationstore.Activation) {
-	if a.Provider != c.config.Provider || !strings.HasPrefix(a.Resource, c.prefix) {
-		if c.foreign != a.ID {
-			c.foreign = a.ID
-			c.config.Log.Error("participation: an open activation is not of this installation and media server; the call stays blocked",
-				"call", c.config.Key.Call, "activation", a.ID)
-		}
-		return
-	}
 	select {
 	case c.cleaning <- struct{}{}:
 	default:
@@ -430,6 +471,8 @@ func (c *Call) cleanUp(ctx context.Context, a participationstore.Activation) {
 		defer cancel()
 		if err := participation.RemoveResource(ctx, c, a.ID, a.Resource, c.config.Inventory); err != nil {
 			c.config.Log.Warn("participation: a leftover was not removed", "activation", a.ID, "resource", a.Resource, "error", err)
+			return
 		}
+		c.nothingLeft()
 	})
 }

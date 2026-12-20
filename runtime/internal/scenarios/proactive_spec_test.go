@@ -19,7 +19,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
-	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
+	"github.com/robotelos/robotelos/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 

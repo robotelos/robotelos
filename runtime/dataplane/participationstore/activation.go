@@ -262,9 +262,15 @@ func (s *Store) mayReserve(ctx context.Context, tx *sql.Tx, own Ownership, c cal
 	return fmt.Errorf("%w: generation %d", ErrBusy, generation)
 }
 
+// LongestWait is the longest time that [Store.StartLook] can wait before a look at the media server counts: the one after a restore of
+// the database. The wait after a command is not longer.
+func (s *Store) LongestWait() time.Duration {
+	return max(s.timing.Lease, s.timing.Command) + s.timing.Settle
+}
+
 // settledAfterRestore is when no lease and no command of an older life of the database can still show itself.
 func (s *Store) settledAfterRestore(c call) time.Time {
-	return c.rotatedAt.Add(max(s.timing.Lease, s.timing.Command) + s.timing.Settle)
+	return c.rotatedAt.Add(s.LongestWait())
 }
 
 func insert(ctx context.Context, tx *sql.Tx, own Ownership, r Request, digest string) (Activation, error) {

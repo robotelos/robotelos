@@ -523,7 +523,7 @@ func buildPlatform(ctx context.Context, cfg accountsConfig, pool *pgxpool.Pool, 
 				controlPool.Close()
 				return platformapi.Services{}, nil, nil, fmt.Errorf("configure the metering client: %w", err)
 			}
-			if services.Usage, err = usage.NewService(pool, controlPool, meter, func(id string) bool { return admins[id] }); err != nil {
+			if services.Usage, err = usage.NewService(pool, controlPool, meter, func(id string) bool { return admins[id] }, usage.WithMeterTimeout(meterTimeout)); err != nil {
 				controlPool.Close()
 				return platformapi.Services{}, nil, nil, err
 			}
