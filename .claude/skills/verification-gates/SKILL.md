@@ -24,7 +24,7 @@ a test that only runs code does not count.
 
 ## CI on each pull request
 
-`test`, `golangci-lint`, `govulncheck`, `integration (PostgreSQL via Testcontainers)`,
+`test`, `race detector` (two jobs), `golangci-lint`, `govulncheck`, `integration (PostgreSQL via Testcontainers)`,
 `protobuf generation`, `reuse lint`, `source headers`, `dependency licenses`. Read a failing job's
 log with `gh api repos/robotelos/robotelos/actions/jobs/<id>/logs` when `gh run view --log` returns
 nothing.
