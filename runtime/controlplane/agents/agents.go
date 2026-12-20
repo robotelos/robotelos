@@ -617,6 +617,10 @@ func (s *Service) createRelease(ctx context.Context, actor core.Actor, agentID s
 			// after a preview of the same draft is a new release: a preview is never what is published.)
 			// The draft revision does not move when the agent's name, visibility or description changes, so those
 			// are compared with what the release states: a visibility change must reach a new release.
+			// A stored react release must also still pass the react check (releases.AdmitReact, the strategy read from
+			// the stored artifact): one released before the check, which the data plane refuses, is not handed out
+			// again; the draft is compiled anew below, and refused there if it still does not pass. A release that
+			// was already released stays as it is and is refused only when a run of it starts.
 			latest, err := loadReleaseByID(ctx, tx, latestID)
 			if err != nil {
 				return err
@@ -629,7 +633,7 @@ func (s *Service) createRelease(ctx context.Context, actor core.Actor, agentID s
 			if err := tx.QueryRow(ctx, `SELECT artifact FROM agent_releases WHERE agent_version_id = $1`, latestID).Scan(&stored); err != nil {
 				return fmt.Errorf("read the latest release artifact: %w", err)
 			}
-			if releases.AgentDocMatches([]byte(stored), info) {
+			if releases.AgentDocMatches([]byte(stored), info) && releases.AdmitReact([]byte(stored)) == nil {
 				out = latest
 				return nil
 			}
@@ -1186,10 +1190,16 @@ func readPrompt(ctx context.Context, tx pgx.Tx, versionID string) (*releases.Pro
 	return ref, nil
 }
 
-// readSkills reads the pinned skill versions with their typed fields and the tools each allows.
+// readSkills reads the pinned skill versions with their typed fields and the tools each allows. The name and the
+// description of the skill, as they are when the release is made, go into the metadata under the reserved keys `name`
+// and `description`; they replace keys of that name in the stored metadata, and `description` is left out when the
+// skill has none.
 func readSkills(ctx context.Context, tx pgx.Tx, agentVersionID string) ([]releases.SkillRef, error) {
-	rows, err := tx.Query(ctx, `SELECT sv.id::text, sv.content, sv.metadata, sv.modality, sv.channels, sv.examples, sv.features
-		FROM agent_version_skills l JOIN skill_versions sv ON sv.id = l.skill_version_id WHERE l.agent_version_id = $1`, agentVersionID)
+	rows, err := tx.Query(ctx, `SELECT sv.id::text, sv.content, sv.metadata, sv.modality, sv.channels, sv.examples, sv.features,
+			s.name, s.description
+		FROM agent_version_skills l JOIN skill_versions sv ON sv.id = l.skill_version_id
+		JOIN skills s ON s.id = sv.skill_id AND s.account_id = sv.account_id
+		WHERE l.agent_version_id = $1`, agentVersionID)
 	if err != nil {
 		return nil, fmt.Errorf("read skills: %w", err)
 	}
@@ -1197,11 +1207,22 @@ func readSkills(ctx context.Context, tx pgx.Tx, agentVersionID string) ([]releas
 	for rows.Next() {
 		var ref releases.SkillRef
 		var meta, features []byte
-		if err := rows.Scan(&ref.VersionID, &ref.Content, &meta, &ref.Modality, &ref.Channels, &ref.Examples, &features); err != nil {
+		var name string
+		var description *string
+		if err := rows.Scan(&ref.VersionID, &ref.Content, &meta, &ref.Modality, &ref.Channels, &ref.Examples, &features,
+			&name, &description); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan skill: %w", err)
 		}
 		_ = json.Unmarshal(meta, &ref.Metadata)
+		if ref.Metadata == nil { // stored metadata that is JSON null
+			ref.Metadata = map[string]any{}
+		}
+		ref.Metadata["name"] = name
+		delete(ref.Metadata, "description")
+		if description != nil && *description != "" {
+			ref.Metadata["description"] = *description
+		}
 		_ = json.Unmarshal(features, &ref.Features)
 		out = append(out, ref)
 	}
