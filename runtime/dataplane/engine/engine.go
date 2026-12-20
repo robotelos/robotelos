@@ -1185,7 +1185,14 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 		return e.record(ctx, st, o, attempt, nil, fmt.Errorf("no provider for %s", o.Capability), true)
 	}
 	call := callFor(st, o, attempt)
+	every, share := e.shareable(st, o)
 	return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
+		if share {
+			// One reading of a source per window serves every watch of the same input (share.go).
+			if result, ok, err := e.sharedReading(callCtx, st, o, attempt, every); err != nil || ok {
+				return result, false, err
+			}
+		}
 		if typed, ok := p.(OutcomeProvider); ok {
 			outcome, providerErr := typed.InvokeOutcome(callCtx, call)
 			result, state, reason := interpretOutcome(outcome, providerErr)
