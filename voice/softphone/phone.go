@@ -16,8 +16,20 @@
 // case Registration.Err is a *NetworkDeregistered, and a Failed one has released the SIP socket: Unregister and Close then succeed
 // without sending anything. A SUBSCRIBE that fails never fails the registration: the phone logs it once and then learns of the
 // registration only at its next refresh, as before. Unregister and Close end the subscription locally, without a SUBSCRIBE of
-// Expires 0. The phone sends no keep-alive. It sets up no IPsec security association (sec-agree), so a P-CSCF that requires one
-// refuses it. Without a
+// Expires 0.
+//
+// Every REGISTER offers keep-alives (a bare keep in its Via, RFC 6223). When the 200 of a REGISTER answers with keep=N, the phone
+// sends STUN Binding requests from its SIP socket to the P-CSCF every 80 to 100 % of N seconds (24 to 29 s for keep=0) while it
+// is Registered, and stops when a later 200 carries no value; it never sends STUN that was not negotiated. No response after the
+// retransmissions of RFC 5389, an error response, or a public address (XOR-MAPPED-ADDRESS) other than the one in the Via of the
+// 200 makes it register again, as Recovering with a *FlowError (RFC 5626 4.4): at once after the first such failure, after the
+// backoff of a failed refresh after the next ones in a row, and Failed with the *FlowError after the sixth, even though the last
+// REGISTER got a 200. The count starts again once a probe of a registration passed (RFC 5626 4.5). Config.OptionsKeepAlive turns on a
+// keep-alive of SIP OPTIONS instead, which is not standard, for a P-CSCF that negotiates none; Config.OptionsKeepAliveTarget
+// addresses those OPTIONS to the P-CSCF's own address when the phone reaches it through one it does not own (a published port,
+// a NAT), while they still go to the Proxy. The keep-alive stops before every
+// REGISTER and when the socket is released. Every STUN datagram that arrives is taken by the phone and never logged. It sets up
+// no IPsec security association (sec-agree), so a P-CSCF that requires one refuses it. Without a
 // Subscriber the address it binds and the Service-Route it uses come from a registration made elsewhere, for example by SIPp in
 // the IMS lab. A call goes like this:
 //
@@ -159,8 +171,19 @@ type Config struct {
 	// Subscriber makes the phone register itself (Register, Unregister): Dial then needs a live registration. Nil: the
 	// registration is made elsewhere and handed in with Bind, Identity and Route.
 	Subscriber *Subscriber
-	Log        *slog.Logger // nil: nothing is logged
-	Listener   Listener     // nil: NopListener
+	// OptionsKeepAlive turns on a keep-alive of SIP OPTIONS to the Proxy, at a random interval of 80 to 100 % of it, for example
+	// DefaultOptionsKeepAlive; zero: off. It is not standard: it runs only when the 200 of a REGISTER negotiated no STUN
+	// keep-alive (RFC 6223), for a proxy that answers OPTIONS but not STUN. Three probes in a row without a final answer within
+	// 4 s, or an answer whose Via shows another public address, make the phone register again. It needs a Subscriber.
+	OptionsKeepAlive time.Duration
+	// OptionsKeepAliveTarget is the host, or host:port, that the OPTIONS keep-alive is addressed to: its Request-URI and To. The
+	// datagrams still go to the Proxy. Empty: the Proxy. Not standard: it is for a P-CSCF reached through an address it does not
+	// own (a published container port, a NAT, a proxy in front), which forwards an OPTIONS to that address instead of answering
+	// it. Only an IPv4 address or a DNS name of letters, digits, dots and hyphens is taken, with an optional port of 1 to 65535.
+	// It needs OptionsKeepAlive.
+	OptionsKeepAliveTarget string
+	Log                    *slog.Logger // nil: nothing is logged
+	Listener               Listener     // nil: NopListener
 }
 
 // Phone places calls with one Config, one call at a time and any number in a row. Without a Subscriber it holds no socket
@@ -197,6 +220,8 @@ type Phone struct {
 	wait                  func(ctx context.Context, d time.Duration) error // the waits of the upkeep; tests replace it
 	random                func() float64                                   // in [0, 1), for the backoff; tests replace it
 	subWait               func(ctx context.Context, d time.Duration) error // the waits of the reg event subscription; tests replace it
+	keepWait              func(ctx context.Context, d time.Duration) error // the waits of the keep-alive; tests replace it
+	keepRandom            func() float64                                   // in [0, 1), for the keep-alive interval; tests replace it
 	// sendRegister starts the client transaction of a REGISTER, which writes it for the first time; tests replace it.
 	sendRegister func(ctx context.Context, l *link, req *sip.Request) (*sip.ClientTx, error)
 }
@@ -211,13 +236,24 @@ func New(cfg Config) (*Phone, error) {
 		return nil, fmt.Errorf("softphone: Proxy %v is not an address with a port", cfg.Proxy)
 	case cfg.MediaTimeout < 0:
 		return nil, fmt.Errorf("softphone: MediaTimeout %v is negative", cfg.MediaTimeout)
+	case cfg.OptionsKeepAlive < 0:
+		return nil, fmt.Errorf("softphone: OptionsKeepAlive %v is negative", cfg.OptionsKeepAlive)
+	case cfg.OptionsKeepAlive > 0 && cfg.Subscriber == nil:
+		return nil, errors.New("softphone: OptionsKeepAlive needs a Subscriber: the phone keeps only its own registration alive")
+	case cfg.OptionsKeepAliveTarget != "" && cfg.OptionsKeepAlive == 0:
+		return nil, errors.New("softphone: OptionsKeepAliveTarget needs OptionsKeepAlive: it addresses only the OPTIONS keep-alive")
+	}
+	if cfg.OptionsKeepAliveTarget != "" {
+		if err := checkKeepAliveTarget(cfg.OptionsKeepAliveTarget); err != nil {
+			return nil, err
+		}
 	}
 	start := time.Now()
 	p := &Phone{
 		inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second, closeLimit: 5 * time.Second, contactUser: "lab",
 		now:  func() time.Time { return time.Now().Round(0) }, // Round(0) drops the monotonic reading: Sub then counts the wall clock
 		mono: func() time.Duration { return time.Since(start) },
-		wait: sleep, subWait: sleep, random: mrand.Float64, //nolint:gosec // the spread of a backoff, not a secret
+		wait: sleep, subWait: sleep, keepWait: sleep, random: mrand.Float64, keepRandom: mrand.Float64, //nolint:gosec // spreads, not secrets
 		sendRegister: func(ctx context.Context, l *link, req *sip.Request) (*sip.ClientTx, error) {
 			return l.transactions.Request(ctx, req)
 		},
