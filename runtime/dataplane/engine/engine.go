@@ -216,6 +216,8 @@ type runState struct {
 	Ops                      map[string]op
 	// CrashStreak counts the claims in a row whose engine died before it gave the run back (quarantine.go).
 	CrashStreak int
+	// Jitter is Config.WatchJitter, for observe, which is a pure function of the state (spread.go).
+	Jitter time.Duration
 	// Lineage is the lineage root of the conversation, as stored on the run (COALESCE(lineage_root, conversation_id)): the supersede
 	// ledger, the key of a capability step and the supersede lock are scoped by it (design-cancel-with-approval.md 3.6).
 	Lineage string
@@ -247,7 +249,7 @@ type runState struct {
 }
 
 func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
-	st := runState{ID: runID, Ops: map[string]op{}}
+	st := runState{ID: runID, Ops: map[string]op{}, Jitter: e.cfg.WatchJitter}
 	var request []byte
 	var goal sql.NullString
 	var plan []byte

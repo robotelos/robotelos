@@ -107,7 +107,15 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 	}
 	last, cycle, ok := lastCycleOp(st.Ops, base)
 	if !ok {
-		ob.Cycle = 1 // the first call is made at once
+		// The first call is made at once, except in the work of a standing slot: every slot of every person that is due at the same minute
+		// would read at the same instant, so it is spread too (spread.go).
+		if st.Request.Slot != nil {
+			if due := st.CreatedAt.Add(spread(st.ID, 1, w.Every(), st.Jitter)); st.Now.Before(due) && due.Before(horizon) {
+				ob.Set, ob.Outcome, ob.Waiting, ob.Due = true, behavior.Started, true, due
+				return ob
+			}
+		}
+		ob.Cycle = 1
 		return ob
 	}
 	switch last.State {
@@ -140,7 +148,7 @@ func observe(st *runState, node string, w *taskplannerWatch, base string) observ
 		return ob
 	}
 	// The condition does not hold yet: the next call is due one period after the last one ended, unless that is past the horizon.
-	due := last.UpdatedAt.Add(w.Every())
+	due := last.UpdatedAt.Add(w.Every()).Add(spread(st.ID, cycle+1, w.Every(), st.Jitter))
 	// An event about a key of the watch brings the next call forward, but never closer than the gap after the last one: a storm of
 	// events is one call per window. An event counts when it came after the last call was made (its Operation was stored), so one that
 	// came while the call was under way is not lost; the call may have seen it, and one more call costs little.
