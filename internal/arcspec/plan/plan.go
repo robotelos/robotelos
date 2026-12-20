@@ -9,17 +9,21 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 )
 
 const (
-	Marker        = "robotelos-implementation-plan"
-	SchemaVersion = 2
-	legacyVersion = 1
+	Marker                 = "robotelos-implementation-plan"
+	SchemaVersion          = compactFormatVersion
+	legacyVersion          = 1
+	auditCompactionVersion = 2
+	compactFormatVersion   = 3
 	// MaxCommentBytes keeps a 1 KiB margin below the 64 KiB GitHub comment cap.
 	MaxCommentBytes = 63 * 1024
 
@@ -78,7 +82,7 @@ type Payload struct {
 	Operations     []Operation `json:"operations,omitempty" yaml:"operations,omitempty"`
 	Blockers       []string    `json:"blockers,omitempty" yaml:"blockers,omitempty"`
 	OpenDecisions  []Decision  `json:"openDecisions,omitempty" yaml:"openDecisions,omitempty"`
-	Checkpoint     Checkpoint  `json:"checkpoint,omitempty" yaml:"checkpoint,omitempty"`
+	Checkpoint     Checkpoint  `json:"checkpoint" yaml:"checkpoint,omitempty"`
 }
 
 type Criterion struct {
@@ -158,23 +162,23 @@ func PayloadDigest(payload Payload) (string, error) {
 }
 
 func Validate(payload Payload) error {
-	if payload.Marker != Marker || payload.SchemaVersion != SchemaVersion && payload.SchemaVersion != legacyVersion {
-		return fmt.Errorf("unsupported plan marker or schema version")
+	if payload.Marker != Marker || payload.SchemaVersion < legacyVersion || payload.SchemaVersion > SchemaVersion {
+		return errors.New("unsupported plan marker or schema version")
 	}
 	if !sha256Pattern.MatchString(payload.PlanID) || !sha256Pattern.MatchString(payload.IssueDigest) || !sha256Pattern.MatchString(payload.DraftDigest) {
-		return fmt.Errorf("plan ID, draft digest, and issue digest must be lowercase SHA-256 values")
+		return errors.New("plan ID, draft digest, and issue digest must be lowercase SHA-256 values")
 	}
 	if payload.Revision < 1 {
-		return fmt.Errorf("plan revision must be positive")
+		return errors.New("plan revision must be positive")
 	}
 	if err := validateRepository(payload.Repository); err != nil {
 		return err
 	}
 	if payload.IssueNumber < 1 {
-		return fmt.Errorf("repository-qualified issue identity is invalid")
+		return errors.New("repository-qualified issue identity is invalid")
 	}
 	if strings.TrimSpace(payload.Objective) == "" {
-		return fmt.Errorf("plan objective is required")
+		return errors.New("plan objective is required")
 	}
 	criteria := make(map[string]Criterion, len(payload.Acceptance))
 	for _, criterion := range payload.Acceptance {
@@ -212,7 +216,7 @@ func Validate(payload Payload) error {
 		criteria[criterion.ID] = criterion
 	}
 	if len(criteria) == 0 {
-		return fmt.Errorf("plan has no acceptance criteria")
+		return errors.New("plan has no acceptance criteria")
 	}
 	tasks := make(map[string]Task, len(payload.Tasks))
 	for _, task := range payload.Tasks {
@@ -240,7 +244,7 @@ func Validate(payload Payload) error {
 		tasks[task.ID] = task
 	}
 	if len(tasks) == 0 {
-		return fmt.Errorf("plan has no tasks")
+		return errors.New("plan has no tasks")
 	}
 	evidenceByID := make(map[string]Evidence, len(payload.Evidence))
 	for _, item := range payload.Evidence {
@@ -272,7 +276,7 @@ func Validate(payload Payload) error {
 			return fmt.Errorf("operation %s has invalid digest or revision", operation.ID)
 		}
 		if operation.MetadataCompacted {
-			if payload.SchemaVersion != SchemaVersion || operation.Revision != 0 || operation.AppliedAt != "" {
+			if payload.SchemaVersion < auditCompactionVersion || operation.Revision != 0 || operation.AppliedAt != "" {
 				return fmt.Errorf("operation %s has invalid compacted metadata", operation.ID)
 			}
 			// Explicitly compacted operation records retain the identity/digest
@@ -289,7 +293,7 @@ func Validate(payload Payload) error {
 	}
 	for _, decision := range payload.OpenDecisions {
 		if !identifierPattern.MatchString(decision.ID) || strings.TrimSpace(decision.Text) == "" {
-			return fmt.Errorf("open decision needs a valid ID and nonempty text")
+			return errors.New("open decision needs a valid ID and nonempty text")
 		}
 		switch decision.State {
 		case "open", "decided", "deferred":
@@ -366,23 +370,20 @@ func Validate(payload Payload) error {
 	if payload.Checkpoint.CommitRemotelyAccessible {
 		item, exists := evidenceByID[payload.Checkpoint.RemoteAccessEvidenceID]
 		if !isCommitID(payload.Checkpoint.Commit) || !exists || item.Kind != "remote_commit_access" || item.Result != "verified" || item.CodeRevision != payload.Checkpoint.Commit {
-			return fmt.Errorf("remotely accessible commit claim requires remote access evidence for the same commit")
+			return errors.New("remotely accessible commit claim requires remote access evidence for the same commit")
 		}
 	} else if payload.Checkpoint.RemoteAccessEvidenceID != "" {
-		return fmt.Errorf("remote access evidence cannot be set while commit is not marked remotely accessible")
+		return errors.New("remote access evidence cannot be set while commit is not marked remotely accessible")
 	}
 	if payload.Checkpoint.Commit != "" && !isCommitID(payload.Checkpoint.Commit) {
-		return fmt.Errorf("checkpoint commit must be a lowercase Git object ID")
+		return errors.New("checkpoint commit must be a lowercase Git object ID")
 	}
 	if payload.Checkpoint.Branch != "" || payload.Checkpoint.Commit != "" || payload.Checkpoint.PullRequest != "" {
 		if _, err := time.Parse(time.RFC3339, payload.Checkpoint.ObservedAt); err != nil {
-			return fmt.Errorf("code checkpoint has invalid observedAt timestamp")
+			return errors.New("code checkpoint has invalid observedAt timestamp")
 		}
 	}
-	if err := validateTaskDependencies(tasks); err != nil {
-		return err
-	}
-	return nil
+	return validateTaskDependencies(tasks)
 }
 
 // ValidateCoverage checks the plan's completeness in addition to its
@@ -402,12 +403,7 @@ func ValidateCoverage(payload Payload) error {
 }
 
 func contains(values []string, value string) bool {
-	for _, item := range values {
-		if item == value {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, value)
 }
 
 func isCommitID(value string) bool {
@@ -415,7 +411,7 @@ func isCommitID(value string) bool {
 		return false
 	}
 	for _, char := range value {
-		if !(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f') {
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') {
 			return false
 		}
 	}
@@ -483,7 +479,13 @@ func Render(payload Payload) (string, error) {
 	if err := Validate(payload); err != nil {
 		return "", err
 	}
-	encoded, err := json.MarshalIndent(payload, "", "  ")
+	var encoded []byte
+	var err error
+	if payload.SchemaVersion < compactFormatVersion {
+		encoded, err = json.MarshalIndent(payload, "", "  ")
+	} else {
+		encoded, err = json.Marshal(payload)
+	}
 	if err != nil {
 		return "", fmt.Errorf("encode plan payload: %w", err)
 	}
@@ -509,15 +511,15 @@ func ParseComment(body string) (Payload, error) {
 		}
 	}
 	if len(body) > MaxCommentBytes {
-		return Payload{}, fmt.Errorf("managed plan comment exceeds the supported size limit")
+		return Payload{}, errors.New("managed plan comment exceeds the supported size limit")
 	}
 	if !strings.HasPrefix(body, MarkerBegin+"\n") || !strings.HasSuffix(body, MarkerEnd+"\n") {
-		return Payload{}, fmt.Errorf("managed plan comment contains text outside its marker")
+		return Payload{}, errors.New("managed plan comment contains text outside its marker")
 	}
 	payloadStart := strings.Index(body, PayloadBegin+"\n```json\n") + len(PayloadBegin+"\n```json\n")
 	payloadEnd := strings.Index(body, "\n```\n"+PayloadEnd)
 	if payloadEnd < payloadStart {
-		return Payload{}, fmt.Errorf("managed plan payload is malformed")
+		return Payload{}, errors.New("managed plan payload is malformed")
 	}
 	var payload Payload
 	decoder := json.NewDecoder(strings.NewReader(body[payloadStart:payloadEnd]))
@@ -533,7 +535,7 @@ func ParseComment(body string) (Payload, error) {
 		return Payload{}, err
 	}
 	if expected != body {
-		return Payload{}, fmt.Errorf("managed projection was edited or is inconsistent with its payload")
+		return Payload{}, errors.New("managed projection was edited or is inconsistent with its payload")
 	}
 	return payload, nil
 }

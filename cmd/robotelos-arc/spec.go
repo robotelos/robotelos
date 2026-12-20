@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -30,7 +31,7 @@ func newSpecDraftCommand(rootDir *string) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(kind) == "" || strings.TrimSpace(title) == "" {
-				return fmt.Errorf("--type and --title are required")
+				return errors.New("--type and --title are required")
 			}
 			parsedLinks, err := parseDraftLinks(links)
 			if err != nil {

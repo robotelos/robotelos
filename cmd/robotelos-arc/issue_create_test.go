@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -261,10 +262,8 @@ func TestConcurrentIssueCreateCommandsSerializeSameWorkspaceRequest(t *testing.T
 	store := &fakeIssueStore{}
 	var wg sync.WaitGroup
 	errorsSeen := make(chan error, 2)
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 2 {
+		wg.Go(func() {
 			command := newIssueCreateCommandWithStore(&root, func() backlogIssueStore { return store })
 			command.SetArgs([]string{
 				"--repo", "acme/repo", "--request-id", "epic-17", "--type", "epic", "--title", "Consolidate architecture",
@@ -275,7 +274,7 @@ func TestConcurrentIssueCreateCommandsSerializeSameWorkspaceRequest(t *testing.T
 			if err := command.Execute(); err != nil {
 				errorsSeen <- err
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errorsSeen)
@@ -329,7 +328,7 @@ func (store *fakeIssueStore) EnsureParentLink(_ context.Context, _ string, _ int
 	if store.parentLinks == nil {
 		store.parentLinks = map[string]bool{}
 	}
-	store.parentLinks[fmt.Sprint(childID)] = true
+	store.parentLinks[strconv.FormatInt(childID, 10)] = true
 	return store.linkErr
 }
 

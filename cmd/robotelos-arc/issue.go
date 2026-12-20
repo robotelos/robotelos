@@ -43,11 +43,11 @@ func newIssueCreateCommandWithStore(rootDir *string, newStore func() backlogIssu
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || strings.TrimSpace(requestID) == "" || strings.TrimSpace(kind) == "" || strings.TrimSpace(title) == "" {
-				return fmt.Errorf("--repo, --request-id, --type and --title are required")
+				return errors.New("--repo, --request-id, --type and --title are required")
 			}
 			repository = normalizeBacklogRepository(repository)
 			if !validBacklogRepository(repository) || !issueRequestIDPattern.MatchString(requestID) {
-				return fmt.Errorf("--repo or --request-id has an invalid format")
+				return errors.New("--repo or --request-id has an invalid format")
 			}
 			sections, err := parseIssueSections(sectionInputs)
 			if err != nil {
@@ -278,7 +278,7 @@ func newIssueDraftCommand(rootDir *string) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(kind) == "" || strings.TrimSpace(title) == "" {
-				return fmt.Errorf("--type and --title are required")
+				return errors.New("--type and --title are required")
 			}
 			sections, err := parseIssueSections(sectionInputs)
 			if err != nil {

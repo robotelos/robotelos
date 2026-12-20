@@ -30,7 +30,7 @@ func newPlanSnapshotCommandWithStore(rootDir *string, newStore func() plan.Store
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 {
-				return fmt.Errorf("--repo and a positive --issue are required")
+				return errors.New("--repo and a positive --issue are required")
 			}
 			if cachePath == "" {
 				var err error
@@ -88,7 +88,7 @@ func newPlanOfflineApplyCommand(rootDir *string) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(cachePath) == "" {
-				return fmt.Errorf("--cache is required; initialize it with robotelos-arc plan snapshot")
+				return errors.New("--cache is required; initialize it with robotelos-arc plan snapshot")
 			}
 			mutation, err := readPlanMutation(inputPath, cmd.InOrStdin())
 			if err != nil {
@@ -133,7 +133,7 @@ func newPlanReconcileCommandWithStore(rootDir *string, newStore func() plan.Stor
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 {
-				return fmt.Errorf("--repo and a positive --issue are required")
+				return errors.New("--repo and a positive --issue are required")
 			}
 			if cachePath == "" {
 				var err error
@@ -204,21 +204,21 @@ func readCanonicalPlanWithComment(cmd *cobra.Command, store plan.Store, reposito
 		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	if comment == nil {
-		return plan.Payload{}, plan.GitHubComment{}, fmt.Errorf("no canonical managed plan comment found")
+		return plan.Payload{}, plan.GitHubComment{}, errors.New("no canonical managed plan comment found")
 	}
 	payload, err := plan.ParseComment(comment.Body)
 	if err != nil {
 		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	if !strings.EqualFold(payload.Repository, repository) || payload.IssueNumber != issueNumber || payload.IssueDigest != plan.IssueBodyDigest(issue.Body) {
-		return plan.Payload{}, plan.GitHubComment{}, fmt.Errorf("canonical plan scope is stale or does not match the selected issue")
+		return plan.Payload{}, plan.GitHubComment{}, errors.New("canonical plan scope is stale or does not match the selected issue")
 	}
 	latestIssue, err := store.GetIssue(cmd.Context(), repository, issueNumber)
 	if err != nil {
 		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	if payload.IssueDigest != plan.IssueBodyDigest(latestIssue.Body) {
-		return plan.Payload{}, plan.GitHubComment{}, fmt.Errorf("issue body changed while reading canonical plan; it is stale")
+		return plan.Payload{}, plan.GitHubComment{}, errors.New("issue body changed while reading canonical plan; it is stale")
 	}
 	return payload, *comment, nil
 }
@@ -250,7 +250,7 @@ func writeReconcilePreview(cmd *cobra.Command, statuses []plan.ReconcileStatus, 
 	}{applyRequested, complete, fmt.Sprintf("%s#%d", cache.Repository, cache.IssueNumber), cache.BaseRevision, cache.BaseDigest, payload.Revision, digest, len(cache.Operations), statuses}
 	encoded, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
-		return err
+		return fmt.Errorf("encode reconciliation result: %w", err)
 	}
 	_, err = fmt.Fprintln(cmd.OutOrStdout(), string(encoded))
 	return err

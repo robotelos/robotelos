@@ -47,7 +47,7 @@ func UpdateCanonical(ctx context.Context, store Store, repository string, number
 // comment observed by a caller, such as an offline cache reconciler.
 func UpdateCanonicalForComment(ctx context.Context, store Store, repository string, number, expectedRevision int, expectedDigest string, mutation Mutation, expectedCommentID int64, now time.Time) (MutationResult, error) {
 	if !identifierPattern.MatchString(mutation.OperationID) {
-		return MutationResult{}, fmt.Errorf("operation ID is invalid")
+		return MutationResult{}, errors.New("operation ID is invalid")
 	}
 	operationDigest, err := MutationDigest(mutation)
 	if err != nil {
@@ -70,7 +70,7 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 		return MutationResult{}, err
 	}
 	if comment == nil {
-		return MutationResult{}, fmt.Errorf("no canonical managed plan comment found")
+		return MutationResult{}, errors.New("no canonical managed plan comment found")
 	}
 	if expectedCommentID > 0 && comment.ID != expectedCommentID {
 		return MutationResult{}, errors.New("canonical plan comment identity changed since caller read it")
@@ -83,7 +83,7 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 		return MutationResult{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
 	}
 	if !strings.EqualFold(payload.Repository, repository) || payload.IssueNumber != number || payload.IssueDigest != IssueBodyDigest(issue.Body) {
-		return MutationResult{}, fmt.Errorf("managed plan is not bound to the current issue scope")
+		return MutationResult{}, errors.New("managed plan is not bound to the current issue scope")
 	}
 	for _, operation := range payload.Operations {
 		if operation.ID != mutation.OperationID {
@@ -102,7 +102,7 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 		return MutationResult{}, err
 	}
 	if expectedDigest == "" || expectedDigest != baseDigest {
-		return MutationResult{}, fmt.Errorf("plan payload conflict: expected digest does not match current revision")
+		return MutationResult{}, errors.New("plan payload conflict: expected digest does not match current revision")
 	}
 	if len(payload.Operations) >= MaxRecordedOperations {
 		return MutationResult{}, fmt.Errorf("plan operation history reached the %d-record limit; compaction must be recorded before this limit and does not remove operation identities", MaxRecordedOperations)
@@ -154,7 +154,7 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 		return MutationResult{}, err
 	}
 	if verified == nil {
-		return MutationResult{}, fmt.Errorf("canonical plan comment disappeared after update")
+		return MutationResult{}, errors.New("canonical plan comment disappeared after update")
 	}
 	if expectedCommentID > 0 && verified.ID != expectedCommentID {
 		return MutationResult{}, errors.New("canonical plan comment identity changed during update")
@@ -164,19 +164,19 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 		return MutationResult{}, fmt.Errorf("parse plan after update: %w", err)
 	}
 	if verified.Author != user || !strings.EqualFold(actual.Repository, repository) || actual.IssueNumber != number || actual.IssueDigest != IssueBodyDigest(issue.Body) {
-		return MutationResult{}, fmt.Errorf("plan scope or ownership changed during update")
+		return MutationResult{}, errors.New("plan scope or ownership changed during update")
 	}
 	refetchedIssue, err := store.GetIssue(ctx, repository, number)
 	if err != nil {
 		return MutationResult{}, fmt.Errorf("verify issue after plan update: %w", err)
 	}
 	if actual.IssueDigest != IssueBodyDigest(refetchedIssue.Body) {
-		return MutationResult{}, fmt.Errorf("issue body changed during plan update; the new revision is stale")
+		return MutationResult{}, errors.New("issue body changed during plan update; the new revision is stale")
 	}
 	for _, operation := range actual.Operations {
 		if operation.ID == mutation.OperationID && operation.Digest == operationDigest {
 			if verified.Body != newBody {
-				return MutationResult{}, fmt.Errorf("plan changed again after this operation; refresh before retrying")
+				return MutationResult{}, errors.New("plan changed again after this operation; refresh before retrying")
 			}
 			return MutationResult{Payload: actual, Comment: *verified, Applied: updateErr == nil && updated.ID == verified.ID, Recovered: updateErr != nil}, nil
 		}
@@ -184,7 +184,7 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 	if updateErr != nil {
 		return MutationResult{}, fmt.Errorf("update plan comment; operation was not found after reconciliation: %w", updateErr)
 	}
-	return MutationResult{}, fmt.Errorf("GitHub update did not persist the expected plan operation")
+	return MutationResult{}, errors.New("GitHub update did not persist the expected plan operation")
 }
 
 // MutationDigest returns a stable SHA-256 digest for operation replay checks.
@@ -230,7 +230,7 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 					task.CompletionProof = strings.TrimSpace(mutation.Value)
 				}
 				if len(task.EvidenceIDs) == 0 && strings.TrimSpace(task.CompletionProof) == "" {
-					return fmt.Errorf("done task requires task evidence or a completion proof")
+					return errors.New("done task requires task evidence or a completion proof")
 				}
 			}
 			task.State = mutation.State
@@ -239,7 +239,7 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 		return fmt.Errorf("unknown task %q", mutation.TargetID)
 	case "evidence.add":
 		if mutation.Evidence == nil {
-			return fmt.Errorf("evidence.add requires an evidence record")
+			return errors.New("evidence.add requires an evidence record")
 		}
 		for _, current := range payload.Evidence {
 			if current.ID == mutation.Evidence.ID {
@@ -251,7 +251,7 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 	case "evidence.reference":
 		reference := strings.TrimSpace(mutation.Value)
 		if reference == "" {
-			return fmt.Errorf("evidence.reference requires a non-empty reference")
+			return errors.New("evidence.reference requires a non-empty reference")
 		}
 		for i := range payload.Evidence {
 			if payload.Evidence[i].ID == mutation.TargetID {
@@ -290,9 +290,15 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 		return fmt.Errorf("unknown task %q", mutation.TargetID)
 	case "checkpoint.set":
 		if mutation.Checkpoint == nil {
-			return fmt.Errorf("checkpoint.set requires a checkpoint")
+			return errors.New("checkpoint.set requires a checkpoint")
 		}
 		payload.Checkpoint = *mutation.Checkpoint
+		return Validate(*payload)
+	case "format.compact":
+		if payload.SchemaVersion >= compactFormatVersion {
+			return errors.New("plan already uses compact JSON")
+		}
+		payload.SchemaVersion = compactFormatVersion
 		return Validate(*payload)
 	case "operations.compact":
 		compacted := false
@@ -304,9 +310,11 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 			compacted = true
 		}
 		if !compacted {
-			return fmt.Errorf("operation history is already compacted")
+			return errors.New("operation history is already compacted")
 		}
-		payload.SchemaVersion = SchemaVersion
+		if payload.SchemaVersion < auditCompactionVersion {
+			payload.SchemaVersion = auditCompactionVersion
+		}
 		for i := range payload.Operations {
 			payload.Operations[i].Revision = 0
 			payload.Operations[i].AppliedAt = ""

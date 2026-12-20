@@ -278,7 +278,7 @@ func TestGenerateHistoricalIDIndexRejectsRawSourceSymlinks(t *testing.T) {
 	if err := os.Symlink("../wiki", filepath.Join(root, "raw", "sources")); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	if err := exec.Command("git", "-C", root, "add", "-A").Run(); err != nil {
+	if err := exec.CommandContext(t.Context(), "git", "-C", root, "add", "-A").Run(); err != nil {
 		t.Fatal(err)
 	}
 	gitCommitAll(t, root)

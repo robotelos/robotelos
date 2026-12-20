@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -89,7 +90,7 @@ func newHistoryIndexCommand(rootDir *string) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(sourceRepo) == "" {
-				return fmt.Errorf("--source is required")
+				return errors.New("--source is required")
 			}
 			records, err := arcspec.GenerateHistoricalIDIndex(cmd.Context(), sourceRepo, ref)
 			if err != nil {
@@ -117,7 +118,7 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(outputDir) == "" {
-				return fmt.Errorf("--output is required")
+				return errors.New("--output is required")
 			}
 			model, err := arcspec.LoadModel(filepath.Join(*rootDir, "architecture", "arc"))
 			if err != nil {
@@ -166,7 +167,7 @@ func newInventoryCommand(rootDir, manifestPath *string) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(sourceRepo) == "" {
-				return fmt.Errorf("--source is required")
+				return errors.New("--source is required")
 			}
 			manifestFile := resolveFromRoot(*rootDir, *manifestPath)
 			var previous []arcspec.Entry

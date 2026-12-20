@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -27,7 +28,7 @@ func newPlanNextCommandWithStore(newStore func() plan.Store) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 {
-				return fmt.Errorf("--repo and a positive --issue are required")
+				return errors.New("--repo and a positive --issue are required")
 			}
 			payload, comment, err := readCanonicalPlanWithComment(cmd, newStore(), repository, issueNumber)
 			if err != nil {
@@ -41,7 +42,7 @@ func newPlanNextCommandWithStore(newStore func() plan.Store) *cobra.Command {
 			if asJSON {
 				encoded, err := json.MarshalIndent(view, "", "  ")
 				if err != nil {
-					return err
+					return fmt.Errorf("encode plan status: %w", err)
 				}
 				_, err = fmt.Fprintln(cmd.OutOrStdout(), string(encoded))
 				return err

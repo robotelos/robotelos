@@ -32,6 +32,51 @@ func TestOfflineQueueAndReconcileReplaysOnUnchangedTarget(t *testing.T) {
 	}
 }
 
+func TestOfflineQueueSurvivesOnlineFormatMigration(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	base.SchemaVersion = auditCompactionVersion
+	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
+	body, err := Render(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	cache, err := NewOfflineCache(base, now, store.comment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact := Mutation{OperationID: "compact-format", Kind: "format.compact"}
+	if _, err := QueueOfflineOperation(cache, compact, now); err == nil {
+		t.Fatal("format migration must be applied online")
+	}
+	cache, err = QueueOfflineOperation(cache, Mutation{OperationID: "offline-start", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := PayloadDigest(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpdateCanonical(t.Context(), store, base.Repository, base.IssueNumber, base.Revision, digest, compact, now); err != nil {
+		t.Fatal(err)
+	}
+	var persisted OfflineCache
+	result, err := ReconcileOffline(t.Context(), store, base.Repository, base.IssueNumber, cache, now, func(next OfflineCache) error {
+		persisted = next
+		return nil
+	})
+	if err != nil || !result.Complete || len(persisted.Operations) != 0 || store.edits != 2 {
+		t.Fatalf("reconcile after migration: complete=%v edits=%d err=%v", result.Complete, store.edits, err)
+	}
+	got, err := ParseComment(store.comment.Body)
+	if err != nil || got.SchemaVersion != compactFormatVersion || got.Tasks[0].State != TaskInProgress {
+		t.Fatalf("read reconciled comment: %v", err)
+	}
+	if err := ValidateOfflineCache(persisted); err != nil {
+		t.Fatalf("validate reconciled cache: %v", err)
+	}
+}
+
 func TestOfflineEvidenceReferenceUpdateIsBoundToCurrentEvidence(t *testing.T) {
 	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
 	base := validPayload()

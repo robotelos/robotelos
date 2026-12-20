@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -133,7 +134,7 @@ func (store GHStore) AuthenticatedUser(ctx context.Context) (string, error) {
 		Login string `json:"login"`
 	}
 	if err := json.Unmarshal(output, &user); err != nil || strings.TrimSpace(user.Login) == "" {
-		return "", fmt.Errorf("GitHub CLI returned an invalid authenticated-user response")
+		return "", errors.New("GitHub CLI returned an invalid authenticated-user response")
 	}
 	return user.Login, nil
 }
@@ -143,7 +144,7 @@ func (store GHStore) GetIssue(ctx context.Context, repository string, number int
 		return GitHubIssue{}, err
 	}
 	if number < 1 {
-		return GitHubIssue{}, fmt.Errorf("issue number must be positive")
+		return GitHubIssue{}, errors.New("issue number must be positive")
 	}
 	args := []string{"issue", "view", strconv.Itoa(number), "--repo", repository, "--json", "number,title,body,url,state,updatedAt"}
 	output, err := store.runner().Run(ctx, args, nil)
@@ -166,7 +167,7 @@ func (store GHStore) ListIssueComments(ctx context.Context, repository string, n
 		return nil, err
 	}
 	if number < 1 {
-		return nil, fmt.Errorf("issue number must be positive")
+		return nil, errors.New("issue number must be positive")
 	}
 	endpoint := "repos/" + repository + "/issues/" + strconv.Itoa(number) + "/comments"
 	output, err := store.runner().Run(ctx, []string{"api", "--paginate", endpoint}, nil)
@@ -185,7 +186,7 @@ func (store GHStore) CreateIssueComment(ctx context.Context, repository string, 
 		return GitHubComment{}, err
 	}
 	if number < 1 {
-		return GitHubComment{}, fmt.Errorf("issue number must be positive")
+		return GitHubComment{}, errors.New("issue number must be positive")
 	}
 	return store.writeComment(ctx, "POST", "repos/"+repository+"/issues/"+strconv.Itoa(number)+"/comments", body)
 }
@@ -195,7 +196,7 @@ func (store GHStore) EditIssueComment(ctx context.Context, repository string, co
 		return GitHubComment{}, err
 	}
 	if commentID < 1 {
-		return GitHubComment{}, fmt.Errorf("comment ID must be positive")
+		return GitHubComment{}, errors.New("comment ID must be positive")
 	}
 	return store.writeComment(ctx, "PATCH", "repos/"+repository+"/issues/comments/"+strconv.FormatInt(commentID, 10), body)
 }
@@ -232,7 +233,7 @@ func decodeComments(data []byte) ([]GitHubComment, error) {
 		case map[string]any:
 			encoded, err := json.Marshal(item)
 			if err != nil {
-				return err
+				return fmt.Errorf("encode GitHub API input: %w", err)
 			}
 			comment, err := decodeComment(encoded)
 			if err != nil {
@@ -252,7 +253,7 @@ func decodeComments(data []byte) ([]GitHubComment, error) {
 			break
 		}
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("decode issue comment page: %w", err)
 		}
 		if err := add(value); err != nil {
 			return nil, err
@@ -271,10 +272,10 @@ func decodeComment(data []byte) (GitHubComment, error) {
 		} `json:"user"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
-		return GitHubComment{}, err
+		return GitHubComment{}, fmt.Errorf("decode issue comment: %w", err)
 	}
 	if wire.ID < 1 {
-		return GitHubComment{}, fmt.Errorf("comment response has no numeric ID")
+		return GitHubComment{}, errors.New("comment response has no numeric ID")
 	}
 	return GitHubComment{ID: wire.ID, Body: wire.Body, URL: wire.URL, Author: wire.User.Login}, nil
 }
@@ -282,7 +283,7 @@ func decodeComment(data []byte) (GitHubComment, error) {
 func validateRepository(repository string) error {
 	parts := strings.Split(repository, "/")
 	if !repositoryPattern.MatchString(repository) || len(parts) != 2 || parts[0] == "." || parts[0] == ".." || parts[1] == "." || parts[1] == ".." {
-		return fmt.Errorf("repository must use owner/name form")
+		return errors.New("repository must use owner/name form")
 	}
 	return nil
 }

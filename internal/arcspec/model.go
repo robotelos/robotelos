@@ -4,6 +4,7 @@
 package arcspec
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -175,7 +176,7 @@ func LoadModel(root string) (*Model, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("scan architecture source: %w", err)
 		}
 	}
 	// Re-read relation values after all aliases have been indexed. This supports
@@ -676,8 +677,8 @@ func relationMaximum(cardinality string) (int, bool) {
 	if cardinality == "1" {
 		return 1, true
 	}
-	if strings.HasPrefix(cardinality, "0..") {
-		maximum := strings.TrimPrefix(cardinality, "0..")
+	if after, ok := strings.CutPrefix(cardinality, "0.."); ok {
+		maximum := after
 		if maximum == "*" {
 			return 0, false
 		}
@@ -730,14 +731,14 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 			return ScalarFieldAbsent, "", "", fmt.Errorf("%s must be a scalar or null", key)
 		}
 		if key == "delivery" && node.Tag != "!!str" {
-			return ScalarFieldAbsent, "", "", fmt.Errorf("delivery must be a string or null")
+			return ScalarFieldAbsent, "", "", errors.New("delivery must be a string or null")
 		}
 		if key == "delivery-checked" {
 			if node.Tag != "!!str" && node.Tag != "!!timestamp" {
-				return ScalarFieldAbsent, "", "", fmt.Errorf("delivery-checked must be an ISO 8601 timestamp or null")
+				return ScalarFieldAbsent, "", "", errors.New("delivery-checked must be an ISO 8601 timestamp or null")
 			}
 			if _, err := time.Parse(time.RFC3339Nano, node.Value); err != nil {
-				return ScalarFieldAbsent, "", "", fmt.Errorf("delivery-checked must be an ISO 8601 timestamp with time and timezone")
+				return ScalarFieldAbsent, "", "", errors.New("delivery-checked must be an ISO 8601 timestamp with time and timezone")
 			}
 		}
 		return ScalarFieldValue, node.Tag, node.Value, nil
@@ -779,7 +780,7 @@ func rejectDuplicateYAMLKeys(node *yaml.Node) error {
 		for i := 0; i+1 < len(node.Content); i += 2 {
 			key := node.Content[i]
 			if key.Kind != yaml.ScalarNode {
-				return fmt.Errorf("frontmatter mapping keys must be scalars")
+				return errors.New("frontmatter mapping keys must be scalars")
 			}
 			if _, exists := seen[key.Value]; exists {
 				return fmt.Errorf("duplicate frontmatter key %q", key.Value)

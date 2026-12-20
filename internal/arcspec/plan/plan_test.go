@@ -56,8 +56,8 @@ func TestLegacyVersionOnePlanRemainsReadableAndCompactionUpgradesFormat(t *testi
 	if err := applyMutation(&parsed, Mutation{OperationID: "upgrade-format", Kind: "operations.compact"}); err != nil {
 		t.Fatal(err)
 	}
-	if parsed.SchemaVersion != SchemaVersion || !parsed.Operations[0].MetadataCompacted {
-		t.Fatalf("compaction did not explicitly upgrade to v%d: %+v", SchemaVersion, parsed)
+	if parsed.SchemaVersion != auditCompactionVersion || !parsed.Operations[0].MetadataCompacted {
+		t.Fatalf("compaction did not explicitly upgrade to v%d: %+v", auditCompactionVersion, parsed)
 	}
 	upgraded, err := Render(parsed)
 	if err != nil {
@@ -76,7 +76,8 @@ func TestCompactedOperationMetadataRequiresSchemaV2AndEmptyAuditFields(t *testin
 		at      string
 	}{
 		{name: "v1 rejects compact marker", version: legacyVersion},
-		{name: "v2 rejects retained audit fields", version: SchemaVersion, rev: 2, at: "2026-12-19T12:00:00Z"},
+		{name: "v2 rejects retained audit fields", version: auditCompactionVersion, rev: 2, at: "2026-12-19T12:00:00Z"},
+		{name: "v3 rejects retained audit fields", version: compactFormatVersion, rev: 2, at: "2026-12-19T12:00:00Z"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			payload := validPayload()
@@ -110,6 +111,10 @@ func TestManagedCommentRendersAtLimitAndRejectsOneByteOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload.Evidence[0].Reference = strings.Repeat("x", 1+(MaxCommentBytes-len(base))/2)
+	if (MaxCommentBytes-len(base))%2 != 0 {
+		// An asterisk adds an escape only to the Markdown projection.
+		payload.Evidence[0].Reference = "*" + payload.Evidence[0].Reference[1:]
+	}
 	body, err := Render(payload)
 	if err != nil {
 		t.Fatal(err)

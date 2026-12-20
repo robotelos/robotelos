@@ -27,7 +27,7 @@ type Draft struct {
 	Acceptance    []Criterion `json:"acceptanceCriteria"`
 	Tasks         []Task      `json:"tasks"`
 	Evidence      []Evidence  `json:"evidence,omitempty"`
-	Checkpoint    Checkpoint  `json:"checkpoint,omitempty"`
+	Checkpoint    Checkpoint  `json:"checkpoint"`
 }
 
 // Initialization is the canonical issue comment and whether a write occurred.
@@ -64,7 +64,7 @@ func BuildPayload(issue GitHubIssue, draft Draft, now time.Time) (Payload, error
 		return Payload{}, err
 	}
 	if issue.Number < 1 || strings.TrimSpace(issue.Body) == "" {
-		return Payload{}, fmt.Errorf("issue identity and body are required")
+		return Payload{}, errors.New("issue identity and body are required")
 	}
 	for _, criterion := range draft.Acceptance {
 		if criterion.State != CriterionNotVerified && criterion.State != CriterionNotApplicable {
@@ -174,10 +174,10 @@ func Initialize(ctx context.Context, store Store, journal InitializationJournal,
 		if createErr != nil {
 			return Initialization{}, fmt.Errorf("create managed plan comment; no matching comment found after reconciliation: %w", createErr)
 		}
-		return Initialization{}, fmt.Errorf("GitHub created no canonical plan comment")
+		return Initialization{}, errors.New("GitHub created no canonical plan comment")
 	}
 	if existing.Body != prepared.Preview {
-		return Initialization{}, fmt.Errorf("created plan comment does not match the reviewed preview")
+		return Initialization{}, errors.New("created plan comment does not match the reviewed preview")
 	}
 	result, err := verifyExisting(prepared.issue, *existing, prepared.user, prepared.Payload)
 	if err != nil {
@@ -188,7 +188,7 @@ func Initialize(ctx context.Context, store Store, journal InitializationJournal,
 		return Initialization{}, fmt.Errorf("comment may exist but issue-body recheck failed: %w", err)
 	}
 	if IssueBodyDigest(currentIssue.Body) != prepared.Payload.IssueDigest {
-		return Initialization{}, fmt.Errorf("issue body changed during plan initialization; the created plan comment is stale and must be reconciled")
+		return Initialization{}, errors.New("issue body changed during plan initialization; the created plan comment is stale and must be reconciled")
 	}
 	if createErr != nil && result.Comment.Author == prepared.user {
 		result.Created = true
@@ -233,7 +233,7 @@ func PrepareInitialization(ctx context.Context, store Store, repository string, 
 		return Initialization{}, fmt.Errorf("read issue again to validate plan preview: %w", err)
 	}
 	if IssueBodyDigest(latestIssue.Body) != payload.IssueDigest {
-		return Initialization{}, fmt.Errorf("issue body changed while reading canonical plan; preview is stale")
+		return Initialization{}, errors.New("issue body changed while reading canonical plan; preview is stale")
 	}
 	issue = latestIssue
 	if existing != nil {
@@ -256,14 +256,14 @@ func verifyExisting(issue GitHubIssue, comment GitHubComment, user string, desir
 		return Initialization{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
 	}
 	if !strings.EqualFold(actual.Repository, issue.Repository) || actual.IssueNumber != issue.Number {
-		return Initialization{}, fmt.Errorf("managed plan comment is bound to a different issue")
+		return Initialization{}, errors.New("managed plan comment is bound to a different issue")
 	}
 	if actual.IssueDigest != IssueBodyDigest(issue.Body) {
-		return Initialization{}, fmt.Errorf("managed plan is stale because the issue body changed")
+		return Initialization{}, errors.New("managed plan is stale because the issue body changed")
 	}
 	legacyPlanID := initializationPlanID(actual.Repository, actual.IssueNumber, actual.IssueDigest, actual.DraftDigest)
 	if actual.PlanID != desired.PlanID && actual.PlanID != legacyPlanID || actual.DraftDigest != desired.DraftDigest {
-		return Initialization{}, fmt.Errorf("a managed plan already exists with different content; explicit plan update is required")
+		return Initialization{}, errors.New("a managed plan already exists with different content; explicit plan update is required")
 	}
 	return Initialization{Payload: actual, Comment: comment, Preview: comment.Body}, nil
 }
@@ -276,7 +276,7 @@ func findCanonicalComment(comments []GitHubComment) (*GitHubComment, error) {
 			continue
 		}
 		if result != nil {
-			return nil, fmt.Errorf("multiple managed plan comments found; refusing to choose a canonical revision")
+			return nil, errors.New("multiple managed plan comments found; refusing to choose a canonical revision")
 		}
 		result = &comments[index]
 	}

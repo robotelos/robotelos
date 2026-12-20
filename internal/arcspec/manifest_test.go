@@ -175,7 +175,7 @@ func gitCommitAll(t *testing.T, root string) {
 
 func runGitFixture(t *testing.T, root string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", args...)
+	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = root
 	output, err := cmd.CombinedOutput()
 	if err != nil {

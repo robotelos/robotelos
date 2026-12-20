@@ -47,7 +47,7 @@ func newPlanInitCommandWithStore(rootDir *string, newStore func() plan.Store, cl
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 {
-				return fmt.Errorf("--repo and a positive --issue are required")
+				return errors.New("--repo and a positive --issue are required")
 			}
 			draft, err := readPlanDraft(inputPath, cmd.InOrStdin())
 			if err != nil {
@@ -105,7 +105,7 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 {
-				return fmt.Errorf("--repo and a positive --issue are required")
+				return errors.New("--repo and a positive --issue are required")
 			}
 			store := newStore()
 			issue, err := store.GetIssue(cmd.Context(), repository, issueNumber)
@@ -121,24 +121,24 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 				return err
 			}
 			if comment == nil {
-				return fmt.Errorf("no canonical managed plan comment found")
+				return errors.New("no canonical managed plan comment found")
 			}
 			payload, err := plan.ParseComment(comment.Body)
 			if err != nil {
 				return err
 			}
 			if !strings.EqualFold(payload.Repository, repository) || payload.IssueNumber != issueNumber {
-				return fmt.Errorf("managed plan belongs to a different repository or issue")
+				return errors.New("managed plan belongs to a different repository or issue")
 			}
 			if payload.IssueDigest != plan.IssueBodyDigest(issue.Body) {
-				return fmt.Errorf("managed plan is stale because the issue body changed")
+				return errors.New("managed plan is stale because the issue body changed")
 			}
 			latestIssue, err := store.GetIssue(cmd.Context(), repository, issueNumber)
 			if err != nil {
 				return err
 			}
 			if payload.IssueDigest != plan.IssueBodyDigest(latestIssue.Body) {
-				return fmt.Errorf("issue body changed while reading canonical plan; it is stale")
+				return errors.New("issue body changed while reading canonical plan; it is stale")
 			}
 			if validateOnly {
 				if err := plan.ValidateCoverage(payload); err != nil {
@@ -153,7 +153,7 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 			}
 			encoded, err := json.MarshalIndent(payload, "", "  ")
 			if err != nil {
-				return err
+				return fmt.Errorf("encode plan output: %w", err)
 			}
 			digest, err := plan.PayloadDigest(payload)
 			if err != nil {
@@ -178,11 +178,11 @@ func newPlanApplyCommandWithStore(newStore func() plan.Store, clock func() time.
 	command := &cobra.Command{
 		Use:   "apply",
 		Short: "Apply one revision-checked structured issue-plan operation",
-		Long:  "Apply one revision-checked operation. Use kind=operations.compact to drop per-operation timestamps and revisions while retaining every idempotency digest.",
+		Long:  "Apply one revision-checked operation. Use kind=format.compact to migrate to compact JSON without dropping data, or kind=operations.compact to drop per-operation timestamps and revisions while retaining every idempotency digest.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 || expectedRevision < 1 || strings.TrimSpace(expectedDigest) == "" {
-				return fmt.Errorf("--repo, positive --issue, --expect-revision, and --expect-digest are required")
+				return errors.New("--repo, positive --issue, --expect-revision, and --expect-digest are required")
 			}
 			mutation, err := readPlanMutation(inputPath, cmd.InOrStdin())
 			if err != nil {
@@ -235,13 +235,13 @@ func readPlanMutation(path string, stdin io.Reader) (mutation plan.Mutation, ret
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		return plan.Mutation{}, fmt.Errorf("plan operation must contain one JSON value")
+		return plan.Mutation{}, errors.New("plan operation must contain one JSON value")
 	}
 	return mutation, nil
 }
 
 func readPlanDraft(path string, stdin io.Reader) (draft plan.Draft, retErr error) {
-	var input io.Reader = stdin
+	input := stdin
 	if path != "-" {
 		file, err := os.Open(path)
 		if err != nil {
@@ -261,7 +261,7 @@ func readPlanDraft(path string, stdin io.Reader) (draft plan.Draft, retErr error
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		return plan.Draft{}, fmt.Errorf("plan draft must contain one JSON value")
+		return plan.Draft{}, errors.New("plan draft must contain one JSON value")
 	}
 	return draft, nil
 }

@@ -41,7 +41,7 @@ func LockOfflineCache(root, path string) (func(), error) {
 	if err := rejectSymlinkComponents(rootAbs, abs, false); err != nil {
 		return nil, err
 	}
-	for i := 0; i < 500; i++ {
+	for range 500 {
 		err := os.Mkdir(lockPath, 0o700)
 		if err == nil {
 			return func() { _ = os.Remove(lockPath) }, nil
@@ -55,12 +55,12 @@ func LockOfflineCache(root, path string) (func(), error) {
 }
 
 // DefaultOfflineCachePath returns a workspace-local ignored cache path.
-func DefaultOfflineCachePath(root, repository string, issueNumber int) (string, error) {
+func DefaultOfflineCachePath(_ string, repository string, issueNumber int) (string, error) {
 	if err := validateRepository(repository); err != nil {
 		return "", err
 	}
 	if issueNumber < 1 {
-		return "", fmt.Errorf("issue number must be positive")
+		return "", errors.New("issue number must be positive")
 	}
 	parts := strings.Split(strings.ToLower(strings.TrimSpace(repository)), "/")
 	name := parts[0] + "--" + parts[1] + "-" + strconv.Itoa(issueNumber) + ".json"
@@ -125,10 +125,10 @@ func WriteOfflineCache(root, path string, cache OfflineCache) error {
 	}
 	if info, err := os.Lstat(abs); err == nil {
 		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("offline cache target is a symlink")
+			return errors.New("offline cache target is a symlink")
 		}
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("offline cache target is not a regular file")
+			return errors.New("offline cache target is not a regular file")
 		}
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("inspect offline cache target: %w", err)
@@ -189,7 +189,7 @@ func ReadOfflineCache(root, path string) (OfflineCache, error) {
 	}
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
-		return OfflineCache{}, err
+		return OfflineCache{}, fmt.Errorf("resolve offline cache path: %w", err)
 	}
 	if err := rejectSymlinkComponents(rootAbs, abs, true); err != nil {
 		return OfflineCache{}, err
@@ -199,10 +199,10 @@ func ReadOfflineCache(root, path string) (OfflineCache, error) {
 		return OfflineCache{}, fmt.Errorf("inspect offline cache %s: %w", relative, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return OfflineCache{}, fmt.Errorf("offline cache path contains a symlink")
+		return OfflineCache{}, errors.New("offline cache path contains a symlink")
 	}
 	if !info.Mode().IsRegular() {
-		return OfflineCache{}, fmt.Errorf("offline cache is not a regular file")
+		return OfflineCache{}, errors.New("offline cache is not a regular file")
 	}
 	if info.Size() > MaxOfflineCacheBytes {
 		return OfflineCache{}, fmt.Errorf("offline cache exceeds the %d byte limit", MaxOfflineCacheBytes)
@@ -230,7 +230,7 @@ func ReadOfflineCache(root, path string) (OfflineCache, error) {
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		return OfflineCache{}, fmt.Errorf("offline cache must contain one JSON value")
+		return OfflineCache{}, errors.New("offline cache must contain one JSON value")
 	}
 	if err := ValidateOfflineCache(cache); err != nil {
 		return OfflineCache{}, err
@@ -252,11 +252,11 @@ func safeOfflinePath(root, path string) (absolute, relative string, err error) {
 	}
 	rel, err := filepath.Rel(rootAbs, abs)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", "", fmt.Errorf("offline cache must be stored under .cache/robotelos-arc/plans/ in the workspace")
+		return "", "", errors.New("offline cache must be stored under .cache/robotelos-arc/plans/ in the workspace")
 	}
 	base := filepath.Join(".cache", "robotelos-arc", "plans")
 	if rel != base && !strings.HasPrefix(rel, base+string(filepath.Separator)) {
-		return "", "", fmt.Errorf("offline cache must be stored under .cache/robotelos-arc/plans/ in the workspace")
+		return "", "", errors.New("offline cache must be stored under .cache/robotelos-arc/plans/ in the workspace")
 	}
 	return abs, rel, nil
 }
@@ -264,7 +264,7 @@ func safeOfflinePath(root, path string) (absolute, relative string, err error) {
 func rejectSymlinkComponents(root, path string, includeFile bool) error {
 	relative, err := filepath.Rel(root, path)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("offline cache path escapes the workspace")
+		return errors.New("offline cache path escapes the workspace")
 	}
 	parts := strings.Split(relative, string(filepath.Separator))
 	if !includeFile && len(parts) > 0 {
@@ -281,7 +281,7 @@ func rejectSymlinkComponents(root, path string, includeFile bool) error {
 			return fmt.Errorf("inspect offline cache path: %w", err)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("offline cache path contains a symlink")
+			return errors.New("offline cache path contains a symlink")
 		}
 	}
 	return nil

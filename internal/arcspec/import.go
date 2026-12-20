@@ -69,9 +69,10 @@ func ReadManifest(r io.Reader) ([]Entry, error) {
 			return nil, fmt.Errorf("read import manifest line %d: %w", line, err)
 		}
 		for _, index := range []int{4, 7, 13} {
-			if fields[index] == emptyCellToken {
+			switch fields[index] {
+			case emptyCellToken:
 				fields[index] = ""
-			} else if fields[index] == "\\"+emptyCellToken {
+			case "\\" + emptyCellToken:
 				fields[index] = emptyCellToken
 			}
 		}
@@ -90,7 +91,7 @@ func ReadManifest(r io.Reader) ([]Entry, error) {
 		entries = append(entries, entry)
 	}
 	if len(entries) == 0 {
-		return nil, fmt.Errorf("import manifest has no entries")
+		return nil, errors.New("import manifest has no entries")
 	}
 	return entries, nil
 }
@@ -156,7 +157,7 @@ func isLocalSlashPath(value string) bool {
 // VerifyImport checks that the imported tree contains exactly the manifest files with their recorded Git blobs and modes.
 func VerifyImport(root string, entries []Entry) error {
 	if len(entries) == 0 {
-		return fmt.Errorf("import manifest has no entries")
+		return errors.New("import manifest has no entries")
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -189,7 +190,7 @@ func VerifyImport(root string, entries []Entry) error {
 	if !baseInfo.IsDir() || baseInfo.Mode()&fs.ModeSymlink != 0 {
 		return fmt.Errorf("imported architecture tree %q must be a real directory", base)
 	}
-	return filepath.WalkDir(base, func(filePath string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(base, func(filePath string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -206,6 +207,10 @@ func VerifyImport(root string, entries []Entry) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return fmt.Errorf("scan import destination: %w", err)
+	}
+	return nil
 }
 
 func verifyEntry(root string, entry Entry) error {
@@ -295,7 +300,7 @@ func rejectSymlinkParents(root, filePath string) error {
 		return fmt.Errorf("imported path %q escapes repository root", filePath)
 	}
 	current := root
-	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(relative, string(filepath.Separator)) {
 		if part == "." || part == "" {
 			continue
 		}

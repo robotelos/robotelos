@@ -5,6 +5,7 @@ package arcspec
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -21,14 +22,14 @@ import (
 // architecture routes. It deliberately publishes only the public goals and FRs.
 func RenderViews(model *Model) (map[string][]byte, error) {
 	if model == nil {
-		return nil, fmt.Errorf("architecture model is required")
+		return nil, errors.New("architecture model is required")
 	}
 	if err := model.Validate(); err != nil {
 		return nil, err
 	}
 	goals, requirements := sortedEntities(model, "goal"), sortedEntities(model, "functional-requirement")
 	files := make(map[string][]byte, len(goals)+len(requirements)+2)
-	files["goals/_index.md"] = renderGoalIndex(goals, model)
+	files["goals/_index.md"] = renderGoalIndex(goals)
 	files["req42/functional-requirements/_index.md"] = renderTraceability(requirements, model)
 	for _, entity := range goals {
 		files[path.Join("page/goals", slug(entity)+".md")] = renderEntity(entity, model)
@@ -41,7 +42,7 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 
 func WriteViews(output string, files map[string][]byte) error {
 	if len(files) == 0 {
-		return fmt.Errorf("generated architecture views are empty")
+		return errors.New("generated architecture views are empty")
 	}
 	absolute, err := filepath.Abs(output)
 	if err != nil {
@@ -95,7 +96,7 @@ func sortedEntities(model *Model, entityType string) []*Entity {
 	return entities
 }
 
-func renderGoalIndex(goals []*Entity, model *Model) []byte {
+func renderGoalIndex(goals []*Entity) []byte {
 	var body strings.Builder
 	body.WriteString("# Robotelos goals\n\n")
 	children := make(map[string][]*Entity)

@@ -67,17 +67,17 @@ func GenerateDraft(architectureRoot, historyIndex string, input DraftInput) (Dra
 	}
 	title := strings.TrimSpace(input.Title)
 	if title == "" || strings.IndexFunc(title, unicode.IsControl) >= 0 {
-		return Draft{}, fmt.Errorf("title must be a non-empty single line")
+		return Draft{}, errors.New("title must be a non-empty single line")
 	}
 	if strings.Contains(title, "{{") || strings.Contains(title, "}}") {
-		return Draft{}, fmt.Errorf("title cannot contain Hugo shortcode delimiters")
+		return Draft{}, errors.New("title cannot contain Hugo shortcode delimiters")
 	}
 	date := input.Date
 	if date == "" {
 		date = time.Now().UTC().Format("2006-01-02")
 	}
 	if _, err := time.Parse("2006-01-02", date); err != nil {
-		return Draft{}, fmt.Errorf("date must use YYYY-MM-DD format")
+		return Draft{}, errors.New("date must use YYYY-MM-DD format")
 	}
 	model, err := LoadModel(architectureRoot)
 	if err != nil {
@@ -158,11 +158,11 @@ func GenerateDraft(architectureRoot, historyIndex string, input DraftInput) (Dra
 // WriteDraft writes a previously validated draft without replacing an existing page.
 func WriteDraft(architectureRoot, historyIndex string, draft Draft) (outputPath string, retErr error) {
 	if !filepath.IsLocal(filepath.FromSlash(draft.Path)) || len(draft.Content) == 0 {
-		return "", fmt.Errorf("draft has an invalid path or empty content")
+		return "", errors.New("draft has an invalid path or empty content")
 	}
 	cleanPath := filepath.ToSlash(filepath.Clean(filepath.FromSlash(draft.Path)))
 	if cleanPath != draft.Path {
-		return "", fmt.Errorf("draft path must be clean and repository-relative")
+		return "", errors.New("draft path must be clean and repository-relative")
 	}
 	entity, _, _, err := parseModelPage(draft.Path, draft.Content)
 	if err != nil {
@@ -170,11 +170,11 @@ func WriteDraft(architectureRoot, historyIndex string, draft Draft) (outputPath 
 	}
 	kind, exists := specKinds[entity.Type]
 	if !exists || entity.ID != draft.ID || entity.Status != "draft" || !entity.LocalAuthoring {
-		return "", fmt.Errorf("draft metadata does not match a locally authored draft")
+		return "", errors.New("draft metadata does not match a locally authored draft")
 	}
 	expectedDirectory := filepath.ToSlash(filepath.Join("wiki", kind.directory))
 	if filepath.ToSlash(filepath.Dir(filepath.FromSlash(draft.Path))) != expectedDirectory || filepath.Base(filepath.FromSlash(draft.Path)) != draft.ID+"-"+draftSlug(entity.Title)+".md" {
-		return "", fmt.Errorf("draft path does not match its type, ID and title")
+		return "", errors.New("draft path does not match its type, ID and title")
 	}
 	root, err := filepath.Abs(architectureRoot)
 	if err != nil {
@@ -387,12 +387,16 @@ func openRegularFileNoSymlinks(path string) (*os.File, error) {
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("inspect authoring path: %w", err)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
-	return os.Open(path)
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open authoring path: %w", err)
+	}
+	return file, nil
 }
 
 func acquireDraftWriterLock(root string) (func(), error) {

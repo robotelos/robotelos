@@ -127,7 +127,7 @@ func escapeMarkdownPlaceholders(source []byte) []byte {
 		if !ok {
 			return ast.WalkContinue, nil
 		}
-		for i := 0; i < raw.Segments.Len(); i++ {
+		for i := range raw.Segments.Len() {
 			segment := raw.Segments.At(i)
 			text := segment.Value(source)
 			if !isMarkdownPlaceholder(text) {

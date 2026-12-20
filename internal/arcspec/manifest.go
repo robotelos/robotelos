@@ -20,7 +20,7 @@ import (
 // An existing adaptation note is retained only when both the source and imported content are unchanged.
 func GenerateManifest(ctx context.Context, sourceRepo, ref, destinationRoot string, previous []Entry, noteUpdates map[string]string) ([]Entry, error) {
 	if strings.TrimSpace(ref) == "" {
-		return nil, fmt.Errorf("source ref is required")
+		return nil, errors.New("source ref is required")
 	}
 	resolved, err := runGit(ctx, sourceRepo, "rev-parse", "--verify", "--end-of-options", ref+"^{tree}")
 	if err != nil {
@@ -144,7 +144,7 @@ func GenerateManifest(ctx context.Context, sourceRepo, ref, destinationRoot stri
 // WriteManifest writes entries as stable tab-separated records.
 func WriteManifest(w io.Writer, entries []Entry) error {
 	if len(entries) == 0 {
-		return fmt.Errorf("import manifest has no entries")
+		return errors.New("import manifest has no entries")
 	}
 	ordered := append([]Entry(nil), entries...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].SourcePath < ordered[j].SourcePath })
@@ -164,9 +164,10 @@ func WriteManifest(w io.Writer, entries []Entry) error {
 		}
 		fields := entry.fields()
 		for _, index := range []int{4, 7, 13} {
-			if fields[index] == "" {
+			switch fields[index] {
+			case "":
 				fields[index] = emptyCellToken
-			} else if fields[index] == emptyCellToken {
+			case emptyCellToken:
 				fields[index] = "\\" + emptyCellToken
 			}
 		}

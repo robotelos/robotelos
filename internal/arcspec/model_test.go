@@ -14,7 +14,7 @@ func BenchmarkLoadModel(b *testing.B) {
 	root := filepath.Join("..", "..", "architecture", "arc")
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		if _, err := LoadModel(root); err != nil {
 			b.Fatal(err)
 		}
@@ -483,7 +483,7 @@ func TestLoadModelRejectsMalformedStructuredRelationEntries(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			spec := "---\ntype: metamodel\nconstruct: relation\n" + test.spec + "\n---\n"
-			field := strings.SplitN(test.spec, "\n", 2)[0]
+			field, _, _ := strings.Cut(test.spec, "\n")
 			name := strings.TrimPrefix(field, "name: ")
 			writeModelFixture(t, root, "_system/metamodel/relations/relation."+name+".md", spec)
 			writeModelFixture(t, root, "wiki/test/page.md", "---\n"+test.page+"---\n")
@@ -536,7 +536,7 @@ func TestLoadModelReportsRelationErrorsInStableIDOrder(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: One\ngoal: invalid\n---\n")
 	writeModelFixture(t, root, "wiki/functional-requirements/FR-2.md", "---\nid: FR-2\ntype: functional-requirement\ntitle: Two\ngoal: invalid\n---\n")
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		if _, err := LoadModel(root); err == nil || !strings.HasPrefix(err.Error(), "wiki/functional-requirements/FR-1.md:") {
 			t.Fatalf("load error = %v, want stable FR-1 error", err)
 		}

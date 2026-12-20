@@ -46,7 +46,7 @@ func ReadHistoricalIDIndex(reader io.Reader) ([]HistoricalID, error) {
 		return nil, fmt.Errorf("read historical ID index header: %w", err)
 	}
 	if strings.Join(header, "\t") != historicalIDHeader {
-		return nil, fmt.Errorf("historical ID index has an unexpected header")
+		return nil, errors.New("historical ID index has an unexpected header")
 	}
 	var records []HistoricalID
 	seen := make(map[string]struct{})
@@ -90,7 +90,7 @@ func ReadHistoricalIDIndex(reader io.Reader) ([]HistoricalID, error) {
 		records = append(records, record)
 	}
 	if len(records) == 0 {
-		return nil, fmt.Errorf("historical ID index has no records")
+		return nil, errors.New("historical ID index has no records")
 	}
 	sort.Slice(records, func(i, j int) bool { return records[i].ID < records[j].ID })
 	return records, nil
@@ -100,10 +100,10 @@ func ReadHistoricalIDIndex(reader io.Reader) ([]HistoricalID, error) {
 // history of a pinned source repository ref.
 func GenerateHistoricalIDIndex(ctx context.Context, sourceRepo, ref string) ([]HistoricalID, error) {
 	if strings.TrimSpace(sourceRepo) == "" {
-		return nil, fmt.Errorf("source repository is required")
+		return nil, errors.New("source repository is required")
 	}
 	if strings.TrimSpace(ref) == "" {
-		return nil, fmt.Errorf("source ref is required")
+		return nil, errors.New("source ref is required")
 	}
 	resolved, err := runGit(ctx, sourceRepo, "rev-parse", "--verify", "--end-of-options", strings.TrimSpace(ref)+"^{commit}")
 	if err != nil {
@@ -273,10 +273,10 @@ var historicalIDLine = regexp.MustCompile(`^id:\s*[\"']?([^\s\"']+)`)
 func historyIDFromMarkdown(data []byte) (string, error) {
 	frontmatter, _, ok := splitFrontmatter(data)
 	if !ok {
-		return "", fmt.Errorf("missing YAML frontmatter")
+		return "", errors.New("missing YAML frontmatter")
 	}
 	var id string
-	for _, line := range strings.Split(string(frontmatter), "\n") {
+	for line := range strings.SplitSeq(string(frontmatter), "\n") {
 		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
 			continue
 		}
@@ -285,12 +285,12 @@ func historyIDFromMarkdown(data []byte) (string, error) {
 			continue
 		}
 		if id != "" {
-			return "", fmt.Errorf("duplicate id frontmatter field")
+			return "", errors.New("duplicate id frontmatter field")
 		}
 		id = match[1]
 	}
 	if id == "" {
-		return "", fmt.Errorf("missing id frontmatter field")
+		return "", errors.New("missing id frontmatter field")
 	}
 	return id, nil
 }
@@ -298,7 +298,7 @@ func historyIDFromMarkdown(data []byte) (string, error) {
 // WriteHistoricalIDIndex writes stable tab-separated history records.
 func WriteHistoricalIDIndex(writer io.Writer, records []HistoricalID) error {
 	if len(records) == 0 {
-		return fmt.Errorf("historical ID index has no records")
+		return errors.New("historical ID index has no records")
 	}
 	ordered := append([]HistoricalID(nil), records...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ID < ordered[j].ID })
@@ -483,7 +483,7 @@ func scanCurrentIDs(root string) (map[string]currentHistoricalID, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("scan historical ID root: %w", err)
 		}
 	}
 	return current, nil
@@ -500,7 +500,7 @@ func rejectSymlinkAncestors(target string) error {
 	if volume != "" {
 		remainder = strings.TrimPrefix(strings.TrimPrefix(absolute, volume), string(filepath.Separator))
 	}
-	for _, component := range strings.Split(remainder, string(filepath.Separator)) {
+	for component := range strings.SplitSeq(remainder, string(filepath.Separator)) {
 		if component == "" {
 			continue
 		}

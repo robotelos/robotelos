@@ -141,7 +141,7 @@ func PreviewOfflineReconcile(cache OfflineCache, current Payload) ([]ReconcileSt
 		return nil, Payload{}, err
 	}
 	if !strings.EqualFold(cache.Repository, current.Repository) || cache.IssueNumber != current.IssueNumber || cache.IssueDigest != current.IssueDigest {
-		return nil, Payload{}, fmt.Errorf("offline cache and canonical plan have different issue scope")
+		return nil, Payload{}, errors.New("offline cache and canonical plan have different issue scope")
 	}
 	if cache.BasePayload.PlanID != current.PlanID {
 		return nil, Payload{}, errors.New("offline cache and canonical plan have different plan identity")
@@ -214,7 +214,7 @@ func PreviewOfflineReconcile(cache OfflineCache, current Payload) ([]ReconcileSt
 // cannot silently discard unresolved local work.
 func ReconcileOffline(ctx context.Context, store Store, repository string, number int, cache OfflineCache, now time.Time, persist func(OfflineCache) error) (OfflineReconcileResult, error) {
 	if persist == nil {
-		return OfflineReconcileResult{}, fmt.Errorf("offline reconcile requires a durable cache writer")
+		return OfflineReconcileResult{}, errors.New("offline reconcile requires a durable cache writer")
 	}
 	if err := ValidateOfflineCache(cache); err != nil {
 		return OfflineReconcileResult{}, err
@@ -236,7 +236,7 @@ func ReconcileOffline(ctx context.Context, store Store, repository string, numbe
 		return OfflineReconcileResult{}, err
 	}
 	if comment == nil {
-		return OfflineReconcileResult{}, fmt.Errorf("no canonical managed plan comment found")
+		return OfflineReconcileResult{}, errors.New("no canonical managed plan comment found")
 	}
 	if comment.Author != user {
 		return OfflineReconcileResult{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
@@ -246,7 +246,7 @@ func ReconcileOffline(ctx context.Context, store Store, repository string, numbe
 		return OfflineReconcileResult{}, err
 	}
 	if !strings.EqualFold(payload.Repository, repository) || payload.IssueNumber != number || payload.IssueDigest != IssueBodyDigest(issue.Body) || !strings.EqualFold(cache.Repository, repository) || cache.IssueNumber != number || cache.IssueDigest != payload.IssueDigest {
-		return OfflineReconcileResult{}, fmt.Errorf("offline cache is stale or belongs to a different issue scope")
+		return OfflineReconcileResult{}, errors.New("offline cache is stale or belongs to a different issue scope")
 	}
 	if cache.BasePayload.PlanID != payload.PlanID {
 		return OfflineReconcileResult{}, errors.New("offline cache belongs to a different plan identity")
@@ -356,7 +356,7 @@ func ValidateOfflineCache(cache OfflineCache) error {
 		return errors.New("offline cache has an invalid canonical comment identity")
 	}
 	if !strings.EqualFold(cache.Repository, cache.BasePayload.Repository) || cache.IssueNumber != cache.BasePayload.IssueNumber || cache.IssueDigest != cache.BasePayload.IssueDigest || cache.BaseRevision != cache.BasePayload.Revision {
-		return fmt.Errorf("offline cache identity does not match its base payload")
+		return errors.New("offline cache identity does not match its base payload")
 	}
 	if err := Validate(cache.BasePayload); err != nil {
 		return fmt.Errorf("invalid offline base payload: %w", err)
@@ -366,15 +366,15 @@ func ValidateOfflineCache(cache OfflineCache) error {
 		return err
 	}
 	if cache.BaseDigest != digest {
-		return fmt.Errorf("offline cache base digest does not match its payload")
+		return errors.New("offline cache base digest does not match its payload")
 	}
 	if _, err := time.Parse(time.RFC3339, cache.UpdatedAt); err != nil {
-		return fmt.Errorf("offline cache has invalid updatedAt timestamp")
+		return errors.New("offline cache has invalid updatedAt timestamp")
 	}
 	baseOperationCount := len(cache.BasePayload.Operations)
 	queuedOperationCount := len(cache.Operations)
 	if baseOperationCount > MaxRecordedOperations || queuedOperationCount > MaxRecordedOperations-baseOperationCount {
-		return fmt.Errorf("offline cache exceeds the supported operation history")
+		return errors.New("offline cache exceeds the supported operation history")
 	}
 	working, err := clonePayload(cache.BasePayload)
 	if err != nil {
@@ -454,7 +454,7 @@ func targetFingerprint(payload Payload, mutation Mutation) (string, error) {
 		target = payload.Checkpoint
 	case "evidence.add":
 		if mutation.Evidence == nil {
-			return "", fmt.Errorf("evidence.add requires an evidence record")
+			return "", errors.New("evidence.add requires an evidence record")
 		}
 		var found bool
 		for _, item := range payload.Evidence {
@@ -485,7 +485,7 @@ func targetFingerprint(payload Payload, mutation Mutation) (string, error) {
 	}
 	encoded, err := json.Marshal(target)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("encode operation target: %w", err)
 	}
 	digest := sha256.Sum256(encoded)
 	return hex.EncodeToString(digest[:]), nil
@@ -494,11 +494,11 @@ func targetFingerprint(payload Payload, mutation Mutation) (string, error) {
 func clonePayload(payload Payload) (Payload, error) {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return Payload{}, err
+		return Payload{}, fmt.Errorf("encode plan for copy: %w", err)
 	}
 	var cloned Payload
 	if err := json.Unmarshal(encoded, &cloned); err != nil {
-		return Payload{}, err
+		return Payload{}, fmt.Errorf("decode plan copy: %w", err)
 	}
 	return cloned, nil
 }
@@ -506,11 +506,11 @@ func clonePayload(payload Payload) (Payload, error) {
 func cloneMutation(mutation Mutation) (Mutation, error) {
 	encoded, err := json.Marshal(mutation)
 	if err != nil {
-		return Mutation{}, err
+		return Mutation{}, fmt.Errorf("encode operation for copy: %w", err)
 	}
 	var cloned Mutation
 	if err := json.Unmarshal(encoded, &cloned); err != nil {
-		return Mutation{}, err
+		return Mutation{}, fmt.Errorf("decode operation copy: %w", err)
 	}
 	return cloned, nil
 }

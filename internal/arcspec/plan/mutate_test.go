@@ -44,9 +44,11 @@ func (store *mutationStore) ListIssueComments(context.Context, string, int) ([]G
 	}
 	return []GitHubComment{store.comment}, nil
 }
+
 func (*mutationStore) CreateIssueComment(context.Context, string, int, string) (GitHubComment, error) {
 	return GitHubComment{}, errors.New("unexpected create")
 }
+
 func (store *mutationStore) EditIssueComment(_ context.Context, _ string, id int64, body string) (GitHubComment, error) {
 	store.edits++
 	store.comment.ID, store.comment.Body = id, body
@@ -304,6 +306,62 @@ func TestEvidenceReferenceShorteningRecoversCommentSizeBudget(t *testing.T) {
 	}
 	if _, err := Render(payload); err != nil {
 		t.Fatalf("render after shortening evidence reference: %v", err)
+	}
+}
+
+func TestCompactFormatMakesRoomForEvidenceWithoutDroppingHistory(t *testing.T) {
+	store, payload, _ := mutationFixture(t)
+	payload.SchemaVersion = 2
+	payload.Revision = 21
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	for i := range 20 {
+		payload.Operations = append(payload.Operations, Operation{ID: fmt.Sprintf("previous-%d", i), Digest: strings.Repeat("a", 64), Revision: i + 2, AppliedAt: now.Format(time.RFC3339)})
+	}
+	payload.Evidence = []Evidence{{ID: "E-01", Kind: "test", Reference: "x", Result: "passed", ObservedAt: now.Format(time.RFC3339)}}
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload.Evidence[0].Reference = strings.Repeat("x", 1+(MaxCommentBytes-len(body))/2)
+	store.comment.Body, err = Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := Mutation{OperationID: "new-evidence", Kind: "evidence.add", Evidence: &Evidence{ID: "E-02", Kind: "test", Reference: "CI", Result: "passed", ObservedAt: now.Format(time.RFC3339)}}
+	if _, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, add, now); err == nil || !strings.Contains(err.Error(), "maximum is") || store.edits != 0 {
+		t.Fatalf("oversized update should fail before editing: %v, edits=%d", err, store.edits)
+	}
+	compact := Mutation{OperationID: "compact-format", Kind: "format.compact"}
+	result, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, compact, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := result.Payload
+	if after.SchemaVersion != compactFormatVersion || after.Revision != payload.Revision+1 || len(after.Operations) != len(payload.Operations)+1 {
+		t.Fatal("format migration did not advance the plan")
+	}
+	normalized := after
+	normalized.SchemaVersion, normalized.Revision, normalized.UpdatedAt = payload.SchemaVersion, payload.Revision, payload.UpdatedAt
+	normalized.Operations = normalized.Operations[:len(payload.Operations)]
+	normalizedDigest, err := PayloadDigest(normalized)
+	if err != nil || normalizedDigest != digest {
+		t.Fatal("format migration changed existing plan data")
+	}
+	replayed, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, compact, now)
+	if err != nil || !replayed.Recovered || store.edits != 1 {
+		t.Fatalf("migration retry should recover without editing: %v, edits=%d", err, store.edits)
+	}
+	digest, err = PayloadDigest(after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, after.Revision, digest, add, now)
+	if err != nil || len(updated.Payload.Evidence) != 2 {
+		t.Fatalf("evidence should fit after compaction: %v", err)
 	}
 }
 

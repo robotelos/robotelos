@@ -112,7 +112,7 @@ type TraceEdge struct {
 // returns only typed metadata; callers must not persist the issue body.
 func ParseIssueTraceBody(catalogPath string, model *Model, body string) (IssueTracePayload, error) {
 	if model == nil {
-		return IssueTracePayload{}, fmt.Errorf("architecture model is required")
+		return IssueTracePayload{}, errors.New("architecture model is required")
 	}
 	catalog, err := loadIssueTemplateCatalog(catalogPath)
 	if err != nil {
@@ -145,11 +145,11 @@ func parseIssueTraceBodyWithCatalog(catalogPath string, model *Model, body strin
 		return IssueTracePayload{}, ErrIssueTraceNotFound
 	}
 	if beginCount != 1 || endCount != 1 || begin >= end {
-		return IssueTracePayload{}, fmt.Errorf("managed issue trace markers are malformed")
+		return IssueTracePayload{}, errors.New("managed issue trace markers are malformed")
 	}
 	raw := strings.TrimSpace(strings.Join(lines[begin+1:end], "\n"))
 	if raw == "" {
-		return IssueTracePayload{}, fmt.Errorf("managed issue trace payload is empty")
+		return IssueTracePayload{}, errors.New("managed issue trace payload is empty")
 	}
 	var envelope struct {
 		Kind string `json:"kind"`
@@ -159,7 +159,7 @@ func parseIssueTraceBodyWithCatalog(catalogPath string, model *Model, body strin
 	}
 	kind, exists := catalog.IssueKinds[envelope.Kind]
 	if !exists {
-		return IssueTracePayload{}, fmt.Errorf("managed issue trace has unsupported kind")
+		return IssueTracePayload{}, errors.New("managed issue trace has unsupported kind")
 	}
 	payload, schemaInput, err := parseIssueTrace(raw, envelope.Kind)
 	if err != nil {
@@ -181,17 +181,17 @@ func BuildIssueSnapshot(catalogPath string, model *Model, repository, retrievedA
 	repository = strings.ToLower(strings.TrimSpace(repository))
 	parts := strings.Split(repository, "/")
 	if !snapshotRepositoryPattern.MatchString(repository) || len(parts) != 2 || parts[0] == "." || parts[0] == ".." || parts[1] == "." || parts[1] == ".." {
-		return IssueSnapshot{}, fmt.Errorf("repository must use owner/name form")
+		return IssueSnapshot{}, errors.New("repository must use owner/name form")
 	}
 	retrieved, err := time.Parse(time.RFC3339, retrievedAt)
 	if err != nil {
 		return IssueSnapshot{}, fmt.Errorf("snapshot retrievedAt must be RFC3339: %w", err)
 	}
 	if strings.TrimSpace(query) == "" || pageCount < 0 {
-		return IssueSnapshot{}, fmt.Errorf("snapshot query and non-negative page count are required")
+		return IssueSnapshot{}, errors.New("snapshot query and non-negative page count are required")
 	}
 	if model == nil {
-		return IssueSnapshot{}, fmt.Errorf("architecture model is required")
+		return IssueSnapshot{}, errors.New("architecture model is required")
 	}
 	catalog, err := loadIssueTemplateCatalog(catalogPath)
 	if err != nil {
@@ -209,7 +209,7 @@ func BuildIssueSnapshot(catalogPath string, model *Model, repository, retrievedA
 			continue
 		}
 		if remote.Number < 1 || seen[remote.Number] {
-			return IssueSnapshot{}, fmt.Errorf("snapshot contains an invalid or duplicate issue number")
+			return IssueSnapshot{}, errors.New("snapshot contains an invalid or duplicate issue number")
 		}
 		seen[remote.Number] = true
 		state := strings.ToLower(strings.TrimSpace(remote.State))
@@ -603,7 +603,7 @@ func resolveSnapshotParents(repository string, remoteIssues []RemoteIssue, issue
 	}
 	for _, number := range numbers {
 		if !visit(number) {
-			return fmt.Errorf("snapshot contains a parent relation cycle")
+			return errors.New("snapshot contains a parent relation cycle")
 		}
 	}
 	return nil
@@ -739,14 +739,14 @@ func validateSnapshotSchema(schemaPath string, snapshot IssueSnapshot) error {
 	}
 	traceSchemaID, ok := traceSchema["$id"].(string)
 	if !ok || traceSchemaID == "" {
-		return fmt.Errorf("issue trace schema has no $id")
+		return errors.New("issue trace schema has no $id")
 	}
 	if err := requireSnapshotSchemaReferences(document, traceSchemaID); err != nil {
 		return err
 	}
 	schemaID, ok := document["$id"].(string)
 	if !ok || schemaID == "" {
-		return fmt.Errorf("issue snapshot schema has no $id")
+		return errors.New("issue snapshot schema has no $id")
 	}
 	compiler := newLocalSchemaCompiler()
 	if err := compiler.AddResource(traceSchemaID, traceSchema); err != nil {
@@ -780,7 +780,7 @@ func requireSnapshotSchemaReferences(value any, traceSchemaID string) error {
 			if key == "$ref" {
 				reference, ok := child.(string)
 				if !ok || (!strings.HasPrefix(reference, "#") && reference != traceSchemaID) {
-					return fmt.Errorf("snapshot schema contains an unsupported external reference")
+					return errors.New("snapshot schema contains an unsupported external reference")
 				}
 			}
 			if err := requireSnapshotSchemaReferences(child, traceSchemaID); err != nil {

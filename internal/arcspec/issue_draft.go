@@ -6,10 +6,12 @@ package arcspec
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,14 +92,14 @@ var acceptanceInputPattern = regexp.MustCompile(`^\s*(AC-[A-Za-z0-9][A-Za-z0-9._
 // RenderIssueDraft validates and renders an issue body without contacting GitHub.
 func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (IssueDraft, error) {
 	if model == nil {
-		return IssueDraft{}, fmt.Errorf("architecture model is required")
+		return IssueDraft{}, errors.New("architecture model is required")
 	}
 	if err := model.Validate(); err != nil {
 		return IssueDraft{}, fmt.Errorf("validate architecture model: %w", err)
 	}
 	title := strings.TrimSpace(input.Title)
 	if title == "" || strings.IndexFunc(title, unicode.IsControl) >= 0 || strings.Contains(title, "{{") || strings.Contains(title, "}}") {
-		return IssueDraft{}, fmt.Errorf("title must be a non-empty single line without Hugo shortcode delimiters")
+		return IssueDraft{}, errors.New("title must be a non-empty single line without Hugo shortcode delimiters")
 	}
 	catalog, err := loadIssueTemplateCatalog(catalogPath)
 	if err != nil {
@@ -190,7 +192,7 @@ func loadIssueTemplateCatalog(catalogPath string) (issueTemplateCatalog, error) 
 		return issueTemplateCatalog{}, fmt.Errorf("decode issue template catalog: %w", decodeErr)
 	}
 	if catalog.SchemaVersion != 1 || catalog.TraceSchema == "" || !catalog.Rendering.TraceBlock || !catalog.Rendering.TitleExplicitInput || !catalog.Rendering.SectionsFromOrder || !catalog.Rendering.EscapeTitleAndTrace || catalog.Rendering.IncludeEmpty || catalog.Criteria.IDPattern == "" || len(catalog.Criteria.Fields) != 2 || catalog.Criteria.Fields[0] != "id" || catalog.Criteria.Fields[1] != "text" || !catalog.Criteria.RequireUnique || !catalog.Criteria.PreserveScope || !catalog.Criteria.RequireCurrent || len(catalog.Rendering.Markers) != 2 || catalog.Rendering.Markers[0] != "<!-- robotelos-backlog:v1:begin -->" || catalog.Rendering.Markers[1] != "<!-- robotelos-backlog:v1:end -->" {
-		return issueTemplateCatalog{}, fmt.Errorf("issue template catalog has unsupported or incomplete versioned contracts")
+		return issueTemplateCatalog{}, errors.New("issue template catalog has unsupported or incomplete versioned contracts")
 	}
 	if err := validateIssueTemplateCatalog(catalog); err != nil {
 		return issueTemplateCatalog{}, err
@@ -209,7 +211,7 @@ func validateIssueTemplateCatalog(catalog issueTemplateCatalog) error {
 	}
 	validTrace := map[string]bool{"goals": true, "functionalRequirements": true, "qualityRequirements": true, "constraints": true, "strategies": true, "decisionRecords": true, "acceptanceScenarios": true, "dependsOnIssues": true, "parentIssue": true}
 	if len(catalog.IssueKinds) != len(validKinds) {
-		return fmt.Errorf("issue template catalog must define exactly seven issue kinds")
+		return errors.New("issue template catalog must define exactly seven issue kinds")
 	}
 	for kindName, kind := range catalog.IssueKinds {
 		if !validKinds[kindName] || strings.TrimSpace(kind.Description) == "" {
@@ -273,7 +275,7 @@ func validateIssueTraceSchema(catalogDirectory, schemaName string, payload []byt
 
 func loadIssueTraceSchema(catalogDirectory, schemaName string) (*jsonschema.Schema, error) {
 	if !filepath.IsLocal(schemaName) || filepath.Base(schemaName) != schemaName {
-		return nil, fmt.Errorf("trace schema path must be a local file name")
+		return nil, errors.New("trace schema path must be a local file name")
 	}
 	schemaPath := filepath.Join(catalogDirectory, schemaName)
 	file, err := openRegularFileNoSymlinks(schemaPath)
@@ -310,7 +312,7 @@ func loadIssueTraceSchema(catalogDirectory, schemaName string) (*jsonschema.Sche
 	}
 	schemaID, ok := document["$id"].(string)
 	if !ok || schemaID == "" {
-		return nil, fmt.Errorf("trace payload schema has no $id")
+		return nil, errors.New("trace payload schema has no $id")
 	}
 	compiler := newLocalSchemaCompiler()
 	if err := compiler.AddResource(schemaID, document); err != nil {
@@ -350,7 +352,10 @@ func parseIssueTrace(raw, kind string) (IssueTracePayload, []byte, error) {
 	if strings.TrimSpace(raw) == "" {
 		payload := IssueTracePayload{SchemaVersion: 1, Kind: kind, Trace: IssueTraceFields{}}
 		encoded, err := json.Marshal(payload)
-		return payload, encoded, err
+		if err != nil {
+			return IssueTracePayload{}, nil, fmt.Errorf("encode issue trace payload: %w", err)
+		}
+		return payload, encoded, nil
 	}
 	if len(raw) > maxIssueDraftBytes {
 		return IssueTracePayload{}, nil, fmt.Errorf("trace JSON exceeds %d bytes", maxIssueDraftBytes)
@@ -366,7 +371,7 @@ func parseIssueTrace(raw, kind string) (IssueTracePayload, []byte, error) {
 	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
-		return IssueTracePayload{}, nil, fmt.Errorf("trace JSON must contain exactly one value")
+		return IssueTracePayload{}, nil, errors.New("trace JSON must contain exactly one value")
 	}
 	if payload.SchemaVersion != 1 || payload.Kind != kind {
 		return IssueTracePayload{}, nil, fmt.Errorf("trace schema version and kind must match issue kind %s", kind)
@@ -380,7 +385,7 @@ func rejectDuplicateJSONKeys(raw []byte) error {
 	parseValue = func() error {
 		token, err := decoder.Token()
 		if err != nil {
-			return err
+			return fmt.Errorf("read JSON token: %w", err)
 		}
 		delimiter, ok := token.(json.Delim)
 		if !ok {
@@ -392,11 +397,11 @@ func rejectDuplicateJSONKeys(raw []byte) error {
 			for decoder.More() {
 				keyToken, err := decoder.Token()
 				if err != nil {
-					return err
+					return fmt.Errorf("read JSON object key: %w", err)
 				}
 				key, ok := keyToken.(string)
 				if !ok {
-					return fmt.Errorf("trace JSON object has a non-string key")
+					return errors.New("trace JSON object has a non-string key")
 				}
 				if seen[key] {
 					return fmt.Errorf("trace JSON contains duplicate object key %q", key)
@@ -406,25 +411,29 @@ func rejectDuplicateJSONKeys(raw []byte) error {
 					return err
 				}
 			}
-			_, err = decoder.Token() // closing object delimiter
-			return err
+			if _, err := decoder.Token(); err != nil {
+				return fmt.Errorf("read JSON object end: %w", err)
+			}
+			return nil
 		case '[':
 			for decoder.More() {
 				if err := parseValue(); err != nil {
 					return err
 				}
 			}
-			_, err = decoder.Token() // closing array delimiter
-			return err
+			if _, err := decoder.Token(); err != nil {
+				return fmt.Errorf("read JSON array end: %w", err)
+			}
+			return nil
 		default:
-			return fmt.Errorf("trace JSON has an unexpected closing delimiter")
+			return errors.New("trace JSON has an unexpected closing delimiter")
 		}
 	}
 	if err := parseValue(); err != nil {
 		return fmt.Errorf("validate trace JSON keys: %w", err)
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return fmt.Errorf("trace JSON must contain exactly one value")
+		return errors.New("trace JSON must contain exactly one value")
 	}
 	return nil
 }
@@ -436,7 +445,7 @@ func requireLocalSchemaReferences(value any) error {
 			if key == "$ref" {
 				reference, ok := child.(string)
 				if !ok || !strings.HasPrefix(reference, "#") {
-					return fmt.Errorf("trace schema may only use local references")
+					return errors.New("trace schema may only use local references")
 				}
 			}
 			if err := requireLocalSchemaReferences(child); err != nil {
@@ -527,7 +536,7 @@ func validateIssueTrace(payload *IssueTracePayload, kind issueKindTemplate, mode
 			return fmt.Errorf("trace field parentIssue is not allowed for %s", payload.Kind)
 		}
 		if *payload.Trace.ParentIssue < 1 {
-			return fmt.Errorf("parentIssue must be positive")
+			return errors.New("parentIssue must be positive")
 		}
 	}
 	for _, field := range kind.RequiredTrace {
@@ -544,7 +553,7 @@ func modelHasAcceptanceScenario(model *Model, id string) bool {
 		return false
 	}
 	rowPattern := regexp.MustCompile(`^\s*\|\s*\[(` + regexp.QuoteMeta(id) + `):[^\]]+\]\(https://github\.com/robotelos/robotelos/issues/[1-9][0-9]*\)\s*\|`)
-	for _, line := range strings.Split(registry.Body, "\n") {
+	for line := range strings.SplitSeq(registry.Body, "\n") {
 		if rowPattern.MatchString(line) {
 			return true
 		}
@@ -651,7 +660,7 @@ func validateIssueCriteria(raw, expression string, requireUnique bool) error {
 
 func renderIssueCriteria(raw string) string {
 	var output strings.Builder
-	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(raw), "\n") {
 		match := acceptanceInputPattern.FindStringSubmatch(strings.TrimSpace(line))
 		if len(match) == 3 {
 			fmt.Fprintf(&output, "- **%s** %s\n", match[1], match[2])
@@ -679,10 +688,5 @@ func headingName(section string) string {
 }
 
 func containsString(values []string, value string) bool {
-	for _, candidate := range values {
-		if candidate == value {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, value)
 }
