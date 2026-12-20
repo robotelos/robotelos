@@ -69,6 +69,18 @@ files first.
 and whether `gh` is available and authenticated. It discards `gh auth status`
 output; no credential is read into or written by the installer.
 
+## Platform and profile verification
+
+The installer uses repository-relative paths and does not rely on symlinks or
+agent executables. Linux tests exercise install, update and removal; Windows
+test binaries are cross-compiled in local verification and the PR checks run
+the Windows installer workflow. macOS was not run in this verification. The
+Codex, Claude Code and Copilot locations are independent profile targets, so
+selecting all installs the same skill at each agent's supported repository
+location. No real agent session smoke test has been run; the CLI integration
+fixture simulates instruction discovery, canonical plan recovery and task
+updates without a live agent or GitHub mutation.
+
 ## Issue workflow
 
 The installed skill directs contributors and coding agents to the live GitHub
