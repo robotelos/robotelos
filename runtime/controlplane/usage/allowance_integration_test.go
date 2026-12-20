@@ -446,3 +446,113 @@ func TestASuspensionReadThatFailsLeavesNoSaveAndNoClaim(t *testing.T) {
 		t.Fatalf("the meter was called %d times for a failed request", n)
 	}
 }
+
+// ReapplyAllowance on an account that a plan now manages: the one grant call is refused, the caller gets today's error, the row is
+// marked refused with its claim released, and the background neither calls the meter nor counts an attempt again.
+func TestReapplyAllowanceOnAPlanIsRefusedAndNotTriedAgain(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	key := usage.CustomerKey(f.tn.Account.ID)
+	if a, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 500, 0); err != nil || a.MeterState != usage.AllowanceApplied {
+		t.Fatalf("set = %+v, %v; want applied", a, err)
+	}
+	f.meter.ManageByPlan(key, 1000)
+	grants, voids := f.meter.Calls["CreateGrant"], f.meter.Calls["VoidGrant"]
+	if err := f.svc.ReapplyAllowance(ctx, f.tn.Account.ID); !errors.Is(err, core.ErrFailedPrecondition) {
+		t.Fatalf("err = %v, want failed precondition", err)
+	}
+	if got := f.meter.Calls["CreateGrant"] - grants; got != 1 {
+		t.Fatalf("the re-apply made %d grant calls, want exactly the one the plan refused", got)
+	}
+	if got := f.meter.Calls["VoidGrant"] - voids; got != 0 {
+		t.Fatalf("the re-apply made %d void calls, want none", got)
+	}
+	if got := f.state(t); got != usage.AllowanceRefusedByPlan {
+		t.Fatalf("state = %q, want refused by the plan", got)
+	}
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_allowances WHERE claim_token IS NULL AND claim_until IS NULL`); n != 1 {
+		t.Fatal("the refused re-apply kept its claim")
+	}
+	attempts := f.s.Env.Count(`SELECT attempts FROM usage_allowances`)
+	lists, grants := f.meter.Calls["ListGrants"], f.meter.Calls["CreateGrant"]
+	f.due()
+	f.drain(t)
+	if got := f.meter.Calls["ListGrants"]; got != lists {
+		t.Fatalf("the background read the grants %d times for a refused row", got-lists)
+	}
+	if got := f.meter.Calls["CreateGrant"]; got != grants {
+		t.Fatalf("the background made %d grant calls for a refused row", got-grants)
+	}
+	if got := f.s.Env.Count(`SELECT attempts FROM usage_allowances`); got != attempts {
+		t.Fatalf("attempts = %d, want %d unchanged", got, attempts)
+	}
+}
+
+// ReapplyAllowance while the meter is down returns no error: the row waits with one failed attempt and its claim released, no grant
+// is made, and the background applies the 500 once the meter is back.
+func TestReapplyAllowanceWhileTheMeterIsDownWaitsAndIsAppliedLater(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	ctx := f.s.Env.Ctx()
+	if a, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 500, 0); err != nil || a.MeterState != usage.AllowanceApplied {
+		t.Fatalf("set = %+v, %v; want applied", a, err)
+	}
+	f.meter.DropEntitlement(usage.CustomerKey(f.tn.Account.ID))
+	f.meter.Down = true
+	grants := f.meter.Calls["CreateGrant"]
+	if err := f.svc.ReapplyAllowance(ctx, f.tn.Account.ID); err != nil {
+		t.Fatalf("re-apply while the meter is down = %v, want no error", err)
+	}
+	if got := f.state(t); got != usage.AllowanceWaiting {
+		t.Fatalf("state = %q, want waiting", got)
+	}
+	if n := f.s.Env.Count(`SELECT attempts FROM usage_allowances WHERE claim_token IS NULL AND claim_until IS NULL AND last_error <> ''`); n != 1 {
+		t.Fatalf("attempts = %d, want one failed attempt recorded and the claim released", n)
+	}
+	if got := f.meter.Calls["CreateGrant"]; got != grants {
+		t.Fatalf("%d grant calls were made while the meter was down", got-grants)
+	}
+	f.meter.Down = false
+	f.due()
+	f.drain(t)
+	if got := f.state(t); got != usage.AllowanceApplied || f.live(t) != 500 {
+		t.Fatalf("after the meter is back: state %q, meter %v; want applied and 500", got, f.live(t))
+	}
+}
+
+// An entitlement that cannot be made does not lose the save: it stands and waits with one failed attempt, no grant is made, and the
+// background applies the 500 (not 0, not 1000) once the entitlement can be made.
+func TestAnEntitlementThatCannotBeMadeLeavesTheAllowanceWaiting(t *testing.T) {
+	f := newSvc(t)
+	f.ready(t)
+	f.meter.DropEntitlement(usage.CustomerKey(f.tn.Account.ID))
+	reached := 0
+	f.meter.SetBefore(func(_ context.Context, op string) error {
+		if op != "EnsureEntitlement" {
+			return nil
+		}
+		reached++
+		return fmt.Errorf("%w: cannot make the entitlement", usage.ErrUnavailable)
+	})
+	t.Cleanup(func() { f.meter.SetBefore(nil) })
+	a, err := f.svc.SetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID, 500, 0)
+	if err != nil || a.Version != 1 || a.MeterState != usage.AllowanceWaiting {
+		t.Fatalf("set = %+v, %v; want saved and waiting", a, err)
+	}
+	if reached != 1 {
+		t.Fatalf("the entitlement was tried %d times, want once: the test did not reach the branch", reached)
+	}
+	if got := f.meter.Calls["CreateGrant"]; got != 0 {
+		t.Fatalf("%d grant calls were made without an entitlement", got)
+	}
+	if n := f.s.Env.Count(`SELECT attempts FROM usage_allowances WHERE claim_token IS NULL AND claim_until IS NULL AND last_error <> ''`); n != 1 {
+		t.Fatalf("attempts = %d, want one failed attempt recorded and the claim released", n)
+	}
+	f.meter.SetBefore(nil)
+	f.due()
+	f.drain(t)
+	if got := f.state(t); got != usage.AllowanceApplied || f.live(t) != 500 {
+		t.Fatalf("after the entitlement can be made: state %q, meter %v; want applied and 500", got, f.live(t))
+	}
+}
