@@ -58,6 +58,8 @@ type Entity struct {
 	DeliveryRawValue        string
 	DeliveryCheckedTag      string
 	DeliveryCheckedRawValue string
+	Quality                 *QualityRequirementFields
+	publicQuality           bool
 	Path                    string
 	Body                    string
 	Parents                 []string
@@ -68,6 +70,14 @@ type Entity struct {
 	ParentState             RelationState
 	GoalState               RelationState
 	SourcesState            RelationState
+}
+
+// QualityRequirementFields records classification metadata independently of
+// delivery and acceptance evidence.
+type QualityRequirementFields struct {
+	Dimensions []string `yaml:"dimensions"`
+	Priority   string   `yaml:"priority"`
+	Testable   *bool    `yaml:"testable"`
 }
 
 // Backlink records an inbound body or typed relationship edge.
@@ -758,6 +768,13 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		DeliveryCheckedState: deliveryCheckedState, DeliveryTag: deliveryTag,
 		DeliveryRawValue: deliveryRawValue, DeliveryCheckedTag: deliveryCheckedTag,
 		DeliveryCheckedRawValue: deliveryCheckedRawValue, Path: name,
+	}
+	if entity.Type == "quality-requirement" {
+		var quality QualityRequirementFields
+		if err := fields.Decode(&quality); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: decode quality requirement metadata: %w", name, err)
+		}
+		entity.Quality = &quality
 	}
 	if node, exists := value("local-authoring"); exists {
 		if node.Kind != yaml.ScalarNode || node.Tag != "!!bool" {

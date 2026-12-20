@@ -75,9 +75,12 @@ tracks changes to both the corpus and this registry.
 The Go architecture model indexes all 411 wiki entities and all 17 raw source
 records before resolving relationships. Raw source frontmatter participates in
 ID and provenance validation, but raw source bodies are not loaded into the
-public projection model. The current Hugo projection still publishes only
-goals and functional requirements; the model expansion does not create routes
-for drafts, internal architecture pages, or raw evidence. The 150 functional
+public projection model. The current Hugo projection publishes goals, functional
+requirements and the 53 previously public quality requirements. The quality
+projection preserves the legacy page routes, scenario text, specification status,
+testability and related specifications. The legacy public inventory enables the
+reviewed detail routes and their links. Local drafts and unlisted quality
+requirements stay outside the published view. The 150 functional
 requirements preserve the explicit YAML `null` values of both `delivery` and
 `delivery-checked` in generated page metadata. Non-null delivery values must be
 strings; check timestamps must be ISO 8601 with time and timezone, and their
@@ -111,11 +114,12 @@ the source files. The 29 rows remain in the architecture source tree and are
 outside the Hugo publication allowlist. `site/scripts/assert-architecture-publication.sh`
 scans every emitted artifact path, rejects a symlinked output root and all
 emitted symlinks, and rejects `raw`,
-`_system`, `.agents`, `.claude`, `architecture/arc`, or `AGENTS.md` anywhere
+`_system`, `.agents`, `.claude`, `.obsidian`, `architecture/arc`, or `AGENTS.md` anywhere
 in the output. It also rejects paths containing source-record IDs matching
 `SRC-NNN` and requires generated goal and functional-requirement pages. Go
-projection tests restrict generated architecture files to goal and
-functional-requirement routes.
+projection tests restrict generated architecture files to goal, functional
+requirement and quality routes. A separate opt-in backlog view consumes a
+reviewed public GitHub snapshot.
 
 ## Legacy public output baseline
 

@@ -4,9 +4,11 @@
 package arcspec
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path"
@@ -18,8 +20,34 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// RenderViews produces deterministic Hugo Markdown for the first supported
-// architecture routes. It deliberately publishes only the public goals and FRs.
+const qualityDetailPrefix = "/page/quality-requirements/"
+
+// UseLegacyQualityRoutes enables only quality pages in the reviewed public
+// inventory. Local authoring drafts remain outside the publication boundary.
+func (model *Model) UseLegacyQualityRoutes(input io.Reader) error {
+	scanner := bufio.NewScanner(input)
+	if !scanner.Scan() || !strings.HasPrefix(scanner.Text(), "public_route_custom_domain\t") {
+		return errors.New("invalid legacy public route inventory header")
+	}
+	routes := make(map[string]bool)
+	for scanner.Scan() {
+		route, _, _ := strings.Cut(scanner.Text(), "\t")
+		if strings.HasPrefix(route, qualityDetailPrefix) {
+			routes[route] = true
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("read legacy public route inventory: %w", err)
+	}
+	for _, entity := range model.Entities {
+		entity.publicQuality = entity.Type == "quality-requirement" && !entity.LocalAuthoring &&
+			strings.HasPrefix(entity.Path, "wiki/quality-requirements/") && routes[qualityDetailPrefix+urlPath(slug(entity))+"/"]
+	}
+	return nil
+}
+
+// RenderViews produces deterministic Hugo Markdown for the supported
+// public architecture routes.
 func RenderViews(model *Model) (map[string][]byte, error) {
 	if model == nil {
 		return nil, errors.New("architecture model is required")
@@ -37,7 +65,24 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	for _, entity := range requirements {
 		files[path.Join("functional-requirements", slug(entity)+".md")] = renderEntity(entity, model)
 	}
+	renderQualityViews(files, model)
 	return files, nil
+}
+
+func renderQualityViews(files map[string][]byte, model *Model) {
+	var index strings.Builder
+	for _, entity := range sortedEntities(model, "quality-requirement") {
+		route := entityURL(entity)
+		if route == "" {
+			continue
+		}
+		fmt.Fprintf(&index, "- [%s](%s) — %s. Specification status: %s.\n",
+			entity.ID, route, backlogText(entity.Title), specificationStatus(entity))
+		files[path.Join("page/quality-requirements", slug(entity)+".md")] = renderEntity(entity, model)
+	}
+	if index.Len() > 0 {
+		files["req42/quality/_index.md"] = frontmatter(map[string]any{"title": "Quality Requirements"}, index.String())
+	}
 }
 
 func WriteViews(output string, files map[string][]byte) error {
@@ -164,6 +209,17 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	if entity.Level != "" {
 		metadata["level"] = entity.Level
 	}
+	if quality := entity.Quality; quality != nil {
+		if quality.Dimensions != nil {
+			metadata["dimensions"] = quality.Dimensions
+		}
+		if quality.Priority != "" {
+			metadata["priority"] = quality.Priority
+		}
+		if quality.Testable != nil {
+			metadata["testable"] = *quality.Testable
+		}
+	}
 	switch entity.DeliveryState {
 	case ScalarFieldNull:
 		metadata["delivery"] = nil
@@ -186,6 +242,12 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	body := string(escapeMarkdownPlaceholders([]byte(rewriteWikiLinks(entity, model))))
 	body = strings.TrimSpace(body)
 	var content strings.Builder
+	if entity.Type == "quality-requirement" {
+		fmt.Fprintf(&content, "**Specification status:** %s\n\n", specificationStatus(entity))
+		if quality := entity.Quality; quality != nil && quality.Testable != nil {
+			fmt.Fprintf(&content, "**Marked testable in the specification:** %t\n\n", *quality.Testable)
+		}
+	}
 	if body != "" {
 		content.WriteString(body)
 		content.WriteString("\n\n")
@@ -211,6 +273,19 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	content.WriteString("**Parent:** ")
 	content.WriteString(renderTargets(entity.Parents, model))
 	content.WriteString("\n\n")
+	if entity.Type == "quality-requirement" {
+		var related []string
+		for _, edge := range entity.TypedEdges {
+			if edge.Relation == "related" {
+				related = append(related, edge.TargetID)
+			}
+		}
+		if len(related) > 0 {
+			content.WriteString("**Related specifications:** ")
+			content.WriteString(renderTargets(related, model))
+			content.WriteString("\n\n")
+		}
+	}
 	if entity.SourcesState != RelationAbsent {
 		content.WriteString("**Sources:** ")
 		sources := make([]string, 0, len(entity.Sources))
@@ -228,13 +303,17 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		content.WriteString("## Referenced by\n\n")
 		for _, backlink := range backlinks {
 			source, ok := model.Entities[backlink.FromID]
-			if !ok || source.Type != "goal" && source.Type != "functional-requirement" {
+			if !ok {
+				continue
+			}
+			route := entityURL(source)
+			if route == "" {
 				continue
 			}
 			content.WriteString("- [")
 			content.WriteString(source.ID)
 			content.WriteString("](")
-			content.WriteString(entityURL(source))
+			content.WriteString(route)
 			content.WriteString(") — ")
 			content.WriteString(escapeMarkdown(source.Title))
 			content.WriteString(" (")
@@ -273,10 +352,7 @@ func rewriteWikiLinks(entity *Entity, model *Model) string {
 			output.WriteString(" (source: ")
 			output.WriteString(inlineCode(link.Target))
 			output.WriteByte(')')
-		case ok && target != nil && target.Type != "goal" && target.Type != "functional-requirement":
-			// The current site publishes goals and FRs only. Keep other typed
-			// destinations visible without linking them to a route that does not
-			// exist yet.
+		case ok && target != nil && entityURL(target) == "":
 			output.WriteString(escapeMarkdown(label))
 			output.WriteString(" (unpublished target: ")
 			output.WriteString(inlineCode(link.Target))
@@ -331,7 +407,7 @@ func renderTargets(ids []string, model *Model) string {
 	}
 	var rendered []string
 	for _, id := range ids {
-		if entity, ok := model.Entities[id]; ok {
+		if entity, ok := model.Entities[id]; ok && entityURL(entity) != "" {
 			rendered = append(rendered, "["+id+"]("+entityURL(entity)+")")
 		} else {
 			rendered = append(rendered, escapeMarkdown(id))
@@ -381,10 +457,23 @@ func scalarYAMLNode(tag, value string) *yaml.Node {
 }
 
 func entityURL(entity *Entity) string {
-	if entity.Type == "goal" {
+	switch {
+	case entity.Type == "goal":
 		return "/page/goals/" + urlPath(slug(entity)) + "/"
+	case entity.Type == "functional-requirement":
+		return "/functional-requirements/" + urlPath(slug(entity)) + "/"
+	case entity.publicQuality:
+		return qualityDetailPrefix + urlPath(slug(entity)) + "/"
+	default:
+		return ""
 	}
-	return "/functional-requirements/" + urlPath(slug(entity)) + "/"
+}
+
+func specificationStatus(entity *Entity) string {
+	if entity.Status == "" {
+		return "unspecified"
+	}
+	return backlogText(entity.Status)
 }
 
 func urlPath(value string) string {

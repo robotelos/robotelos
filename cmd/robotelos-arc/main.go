@@ -125,6 +125,9 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := useLegacyQualityRoutes(*rootDir, model); err != nil {
+				return err
+			}
 			views, err := arcspec.RenderViews(model)
 			if err != nil {
 				return err
@@ -145,6 +148,18 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 	cmd.Flags().StringVar(&snapshotPath, "issue-snapshot", "", "optional reviewed public issue snapshot JSON")
 	cmd.Flags().StringVar(&asOf, "snapshot-as-of", "", "explicit RFC3339 observation time for deterministic snapshot freshness")
 	return cmd
+}
+
+func useLegacyQualityRoutes(root string, model *arcspec.Model) error {
+	inventory, err := os.Open(filepath.Join(root, "architecture", "legacy-public-inventory.tsv"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open legacy public route inventory: %w", err)
+	}
+	defer func() { _ = inventory.Close() }()
+	return model.UseLegacyQualityRoutes(inventory)
 }
 
 func addBacklogView(views map[string][]byte, model *arcspec.Model, root, snapshotPath, asOf string) error {

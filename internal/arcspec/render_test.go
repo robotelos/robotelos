@@ -5,6 +5,8 @@ package arcspec
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -84,6 +86,75 @@ func TestRenderViewsPreservesUnresolvedWikiAndSourceDestinations(t *testing.T) {
 	}
 	if !strings.Contains(fr, "delivery: null") || !strings.Contains(fr, "delivery-checked: null") {
 		t.Errorf("FR page did not preserve explicit null delivery fields: %s", fr)
+	}
+}
+
+func TestRenderedQualityRequirementsMatchLegacyPublicRoutes(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyQualityRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]bool{"req42/quality/_index.md": true}
+	for row := range strings.SplitSeq(string(inventory), "\n") {
+		route, _, _ := strings.Cut(row, "\t")
+		if strings.HasPrefix(route, "/page/quality-requirements/") {
+			expected[strings.Trim(route, "/")+".md"] = true
+		}
+	}
+	for name := range expected {
+		if _, ok := files[name]; !ok {
+			t.Errorf("missing legacy quality route for %s", name)
+		}
+	}
+	for name := range files {
+		if strings.HasPrefix(name, "page/quality-requirements/") && !expected[name] {
+			t.Errorf("unreviewed quality route: %s", name)
+		}
+	}
+	qr := string(files["page/quality-requirements/QR-001-accepted-work-survives-restarts-and-lost-clients.md"])
+	for _, field := range []string{"status: draft", "dimensions:", "priority: must", "testable: false", "**Specification status:** draft", "Scenario (Q42 quality scenario)", "/functional-requirements/FR-004-execute-work-durably-with-safe-effects/", "raw/sources/SRC-001-robotelos-prd-2026-12-02"} {
+		if !strings.Contains(qr, field) {
+			t.Errorf("quality route omitted %q", field)
+		}
+	}
+	related := string(files["page/quality-requirements/QR-049-handover-is-confirmed-and-recoverable.md"])
+	if !strings.Contains(related, "**Related specifications:**") || !strings.Contains(related, "/page/quality-requirements/QR-001-accepted-work-survives-restarts-and-lost-clients/") {
+		t.Fatal("typed quality relationship was not projected")
+	}
+}
+
+func TestLocalOrUnreviewedQualityDraftIsNotPublished(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/quality-requirements/QR-999-local.md", "---\nid: QR-999\nlocal-authoring: true\ntype: quality-requirement\ntitle: Local draft\nstatus: draft\n---\n")
+	writeModelFixture(t, root, "wiki/quality-requirements/QR-998-unreviewed.md", "---\nid: QR-998\ntype: quality-requirement\ntitle: Unreviewed draft\nstatus: draft\n---\n")
+	model, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := "public_route_custom_domain\tartifact_path\n/page/quality-requirements/QR-999-local/\tpage/quality-requirements/QR-999-local/index.html\n"
+	if err := model.UseLegacyQualityRoutes(strings.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"page/quality-requirements/QR-999-local.md", "page/quality-requirements/QR-998-unreviewed.md"} {
+		if _, exists := files[name]; exists {
+			t.Fatalf("unpublished draft was added to the public site: %s", name)
+		}
 	}
 }
 

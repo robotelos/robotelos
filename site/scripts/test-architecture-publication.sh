@@ -16,7 +16,7 @@ printf 'goals' > "$allowed/page/goals/goal-example/index.html"
 printf 'requirements' > "$allowed/functional-requirements/fr-example/index.html"
 bash "$check_script" "$allowed"
 
-for private_path in raw _system .agents .claude architecture/arc; do
+for private_path in raw _system .agents .claude architecture/arc .obsidian docs/.obsidian/plugins/terminal/main.js; do
 	fixture="$fixture_root/fixture-${private_path//\//-}"
 	mkdir -p "$fixture/page/goals" "$fixture/functional-requirements" "$(dirname -- "$fixture/$private_path")"
 	mkdir -p "$fixture/page/goals/goal-example" "$fixture/functional-requirements/fr-example"
