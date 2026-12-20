@@ -26,7 +26,7 @@ type Reporter struct {
 	Conversations store.Store
 	Narrator      *narrator.Narrator
 	// Progress, when set, is told that the result is being posted, so that no status line
-	// for this run is sent after it.
+	// for this run is sent after it. The lines of the conversation's other runs go on.
 	Progress *ProgressEmitter
 	// ComposeTimeout bounds the writing of one message over all attempts of the model; zero sets no
 	// limit of its own. Posting is not bounded by it.
@@ -59,7 +59,7 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 		return done, err // an earlier attempt posted it
 	}
 	// No transaction is open while the model writes.
-	r.Progress.Close(in.ConversationID)
+	r.Progress.Close(c.RunID, in.ConversationID)
 	msg, err := r.compose(ctx, in.Facts)
 	var confirm []string
 	if err != nil {
