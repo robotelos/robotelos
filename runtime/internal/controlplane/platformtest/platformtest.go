@@ -265,6 +265,18 @@ func (a Account) NewModelVersion(name, provider, model string) string {
 	return versionID
 }
 
+// NewOllamaModelVersion creates an Ollama model (auth strategy none) with one version and returns the version id. A
+// react agent is published only on such a model (releaseadmit.CheckPublish); the default model of NewDependencies stays
+// openai for the goal_task tests.
+func (a Account) NewOllamaModelVersion(name, model string) string {
+	a.env.T.Helper()
+	modelID, versionID := uuid.NewString(), uuid.NewString()
+	a.env.Exec(`INSERT INTO ai_models (id, account_id, name) VALUES ($1, $2, $3)`, modelID, a.ID, name)
+	a.env.Exec(`INSERT INTO ai_model_versions (id, ai_model_id, account_id, version, provider, provider_model_id, auth_strategy) VALUES ($1, $2, $3, 1, 'ollama', $4, 'none')`,
+		versionID, modelID, a.ID, model)
+	return versionID
+}
+
 // NewPromptVersion creates a prompt with one version and returns the version id.
 func (a Account) NewPromptVersion(name, content string) string {
 	a.env.T.Helper()
