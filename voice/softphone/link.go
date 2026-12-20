@@ -24,6 +24,7 @@ type link struct {
 	log          *slog.Logger
 	conn         *net.UDPConn
 	local        netip.AddrPort        // the SIP address of the phone, as bound
+	proxy        netip.AddrPort        // the address of the proxy, the only source of a STUN response
 	transport    *sip.TransportLayer   // sipgo reads and writes signaling
 	transactions *sip.TransactionLayer // sipgo repeats requests and answers and keeps the timers
 	reading      sync.WaitGroup        // the read loop of sipgo
@@ -34,6 +35,7 @@ type link struct {
 	watch        *regWatch           // takes the NOTIFY of the reg event; nil while the phone subscribes to none
 	verdicts     map[string]*verdict // the answers to the latest NOTIFY transactions, by Call-ID, CSeq and branch
 	verdictOrder []string            // their keys, oldest first; at most verdictKeep
+	stun         *stunWaiter         // the Binding request of the keep-alive that waits for its response; nil: none
 }
 
 // verdict is the answer to one NOTIFY transaction. The read loop decides it in the order the NOTIFY requests arrived; the
@@ -146,21 +148,24 @@ func (p *Phone) release(l *link) {
 	l.close()
 }
 
-// openLink binds the SIP address and hands the socket to the transport of sipgo, which takes SIP only from the IP of the proxy.
+// openLink binds the SIP address and hands the socket to the transport of sipgo, which takes SIP only from the IP of the proxy;
+// STUN goes to the keep-alive instead.
 // It returns once sipgo sends from that socket: before, sipgo would bind the address a second time.
 func openLink(cfg Config) (*link, error) {
 	conn, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(cfg.Bind))
 	if err != nil {
 		return nil, fmt.Errorf("softphone: bind the SIP address of the phone: %w", err)
 	}
-	l := &link{log: cfg.Log, conn: conn, local: localAddress(conn)}
+	l := &link{log: cfg.Log, conn: conn, local: localAddress(conn), proxy: unmapped(cfg.Proxy)}
 	quiet := slog.New(sipgoHandler{cfg.Log.Handler()})
 	l.transport = sip.NewTransportLayer(net.DefaultResolver, sipParser, nil, sip.WithTransportLayerLogger(quiet))
 	l.transactions = sip.NewTransactionLayer(l.transport, sip.WithTransactionLayerLogger(quiet),
 		sip.WithTransactionLayerUnhandledResponseHandler(func(*sip.Response) {})) // heard has seen it
 	l.transactions.OnRequest(l.answer)
 	l.transport.OnMessage(l.heard)
-	l.reading.Go(func() { _ = l.transport.ServeUDP(proxyOnly{UDPConn: conn, proxy: cfg.Proxy.Addr().Unmap()}) })
+	l.reading.Go(func() {
+		_ = l.transport.ServeUDP(proxyOnly{UDPConn: conn, proxy: cfg.Proxy.Addr().Unmap(), stun: l.heardStun})
+	})
 	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
 		if served, err := l.transport.GetConnection("udp", l.local.String()); err == nil {
 			_, _ = served.TryClose() // GetConnection counted a reference

@@ -123,9 +123,13 @@ type Registration struct {
 	// a registration. The phone refreshes it before then.
 	Expires time.Time
 	// Err is why the registration is Failed or Recovering, for example a *RegisterError, ErrNetworkAuthentication, or a
-	// *NetworkDeregistered when the network ended or took back the registration; nil in the other states. It holds no secret:
+	// *NetworkDeregistered when the network ended or took back the registration, or a *FlowError when the keep-alive found the flow
+	// to the proxy broken (also Failed, after maxRecoveries+1 flow failures in a row, although the last REGISTER got a 200); nil in
+	// the other states. It holds no secret:
 	// no nonce, digest answer, RES or key.
 	Err error
+
+	flow flowTerms // what the 200 said about the keep-alive and the public address
 }
 
 // clone returns r with lists of its own.
@@ -532,6 +536,7 @@ func (p *Phone) registerRequest(l *link, expires int, a digestAnswer) (*sip.Requ
 	via := &sip.ViaHeader{ProtocolName: "SIP", ProtocolVersion: "2.0", Transport: "UDP", Host: l.local.Addr().String(), Port: int(l.local.Port()), Params: sip.NewParams()}
 	via.Params.Add("rport", "")
 	via.Params.Add("branch", newBranch())
+	via.Params.Add("keep", "") // the phone sends keep-alives when the proxy asks (TS 24.229 5.1.1.2.1, RFC 6223 4.2.1)
 	maxForwards, callID := sip.MaxForwardsHeader(70), sip.CallIDHeader(p.regCallID)
 	req.AppendHeader(via)
 	req.AppendHeader(&maxForwards)
@@ -761,6 +766,7 @@ func (p *Phone) registrationOf(res *sip.Response) (Registration, time.Duration, 
 	if len(r.AssociatedURIs) > 0 {
 		r.Identity = r.AssociatedURIs[0]
 	}
+	r.flow = flowOf(res)
 	return r, time.Duration(min(granted, math.MaxInt32)) * time.Second, nil // no overflow of the clocks, whatever was granted
 }
 

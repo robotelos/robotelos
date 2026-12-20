@@ -300,6 +300,7 @@ FUZZ_TARGETS = \
 	.:runtime/controlplane/core/page:FuzzBeginNeverPanicsAndRefusesWithAnInvalidArgument \
 	.:ims/isc:FuzzHandlePacket \
 	.:voice/softphone:FuzzReadReginfo \
+	.:voice/softphone:FuzzReadStun \
 	.:client/promptpatch:FuzzMerge \
 	.:client/skillpatch:FuzzMerge \
 	.:runtime/controlplane/internal/entityname:FuzzDuplicate \
