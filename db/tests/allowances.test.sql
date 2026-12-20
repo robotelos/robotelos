@@ -5,7 +5,7 @@
 
 BEGIN;
 
-SELECT plan(10);
+SELECT plan(11);
 
 SELECT has_table('robotelos_allowances');
 SELECT has_table('robotelos_allowance_uses');
@@ -15,7 +15,8 @@ SELECT is_empty(
         AND c.relname IN ('robotelos_allowances', 'robotelos_allowance_uses') AND NOT (c.relrowsecurity AND c.relforcerowsecurity) $$,
   'row level security is enabled and forced'
 );
-SELECT table_privs_are('robotelos_allowances', 'robotelos_app', ARRAY['SELECT', 'UPDATE'], 'the application reads and revokes, and does not write an allowance');
+SELECT table_privs_are('robotelos_allowances', 'robotelos_app', ARRAY['SELECT'], 'the application reads and does not write an allowance');
+SELECT column_privs_are('robotelos_allowances', 'revoked_at', 'robotelos_app', ARRAY['SELECT', 'UPDATE'], 'the application may revoke, and only revoke');
 SELECT table_privs_are('robotelos_allowance_uses', 'robotelos_app', ARRAY['SELECT'], 'the application only reads the uses');
 
 INSERT INTO robotelos_allowances (allowance_id, account_id, principal_id, capability, conds, valid_until, max_uses)
