@@ -2,3 +2,6 @@
 **/testdata/fuzz/** -text
 # Bash scripts of the SessionStart hook run under Git Bash on Windows too: keep LF.
 scripts/session-base-check*.sh text eol=lf
+# Imported historical archives are verified byte for byte.
+architecture/arc/raw/ingested/robotelos-open-issues-2026-12-08.md -text
+architecture/arc/raw/ingested/robotelos-adrs-2026-12-08.md -text
