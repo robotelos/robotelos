@@ -371,14 +371,16 @@ func ValidateOfflineCache(cache OfflineCache) error {
 	if _, err := time.Parse(time.RFC3339, cache.UpdatedAt); err != nil {
 		return fmt.Errorf("offline cache has invalid updatedAt timestamp")
 	}
-	if len(cache.BasePayload.Operations)+len(cache.Operations) > MaxRecordedOperations {
+	baseOperationCount := len(cache.BasePayload.Operations)
+	queuedOperationCount := len(cache.Operations)
+	if baseOperationCount > MaxRecordedOperations || queuedOperationCount > MaxRecordedOperations-baseOperationCount {
 		return fmt.Errorf("offline cache exceeds the supported operation history")
 	}
 	working, err := clonePayload(cache.BasePayload)
 	if err != nil {
 		return err
 	}
-	seenOperations := make(map[string]bool, len(cache.Operations)+len(cache.BasePayload.Operations))
+	seenOperations := make(map[string]bool, MaxRecordedOperations)
 	for _, operation := range cache.BasePayload.Operations {
 		seenOperations[operation.ID] = true
 	}

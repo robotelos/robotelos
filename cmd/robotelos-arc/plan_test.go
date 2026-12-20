@@ -19,6 +19,7 @@ type commandPlanStore struct {
 	comments    []plan.GitHubComment
 	createCount int
 	editCount   int
+	commentID   int64
 }
 
 func (store *commandPlanStore) AuthenticatedUser(context.Context) (string, error) {
@@ -32,9 +33,12 @@ func (store *commandPlanStore) GetIssue(_ context.Context, repository string, nu
 func (store *commandPlanStore) ListIssueComments(context.Context, string, int) ([]plan.GitHubComment, error) {
 	return store.comments, nil
 }
-func (store *commandPlanStore) CreateIssueComment(context.Context, string, int, string) (plan.GitHubComment, error) {
+func (store *commandPlanStore) CreateIssueComment(_ context.Context, _ string, _ int, body string) (plan.GitHubComment, error) {
 	store.createCount++
-	return plan.GitHubComment{}, errors.New("dry-run must not write")
+	store.commentID++
+	comment := plan.GitHubComment{ID: store.commentID, Body: body, Author: "RobWin", URL: "https://github.com/robotelos/robotelos/issues/794#issuecomment-1"}
+	store.comments = append(store.comments, comment)
+	return comment, nil
 }
 func (store *commandPlanStore) EditIssueComment(_ context.Context, _ string, commentID int64, body string) (plan.GitHubComment, error) {
 	store.editCount++

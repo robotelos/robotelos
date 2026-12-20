@@ -1,0 +1,22 @@
+---
+name: robotelos-issue-workflow
+description: "Plan, implement, verify and resume issue work in the Robotelos repository using its canonical GitHub plan and deterministic CLI."
+---
+
+# Robotelos issue workflow
+
+Use the development-only `robotelos-arc` CLI for architecture and issue work. First read the applicable `AGENTS.md` and the live issue. For issue work, read the managed plan with `robotelos-arc plan show`, inspect `robotelos-arc plan next`, and validate it with `robotelos-arc plan validate`. The managed issue comment is the source of truth for task state, evidence and acceptance checks; do not create a committed per-issue plan file.
+
+## Authoring and traceability
+
+- Discover existing architecture entities and links with `robotelos-arc lint`, the generated Hugo views, and the typed trace output. Do not invent IDs or promote a draft to accepted.
+- Preview a GOAL, FR, QR, CON or SOL with `robotelos-arc spec draft --type <kind> --title <title> --json`; write only after reviewing the exact validated result and passing `--write` explicitly.
+- Preview a GitHub issue with `robotelos-arc issue draft --type <epic|feature|story|task|bug|spike|e2e-scenario> --title <title> --json`. Use explicit `issue create --dry-run` with stable `--request-id` and repository scope before an authorized create. Preserve requirement and acceptance links in typed trace data.
+- For a bounded trace query, use `robotelos-arc issue trace --snapshot <path> --issue <number>` or `--spec-id <ID>`. Treat incomplete or stale snapshots as partial evidence and refresh them when online access is available.
+- Keep product requirements in durable specifications, delivery work in GitHub Issues, and verification evidence tied to real test or CI results. Do not mirror the same editable backlog in a repository checklist.
+
+Before editing, identify one vertical slice and its acceptance checks. Reproduce correctness findings with deterministic tests, run the checks required by the issue and repository, and ask an independent reviewer to inspect concurrency, correctness, security and resource use. Do not claim checks that were not run.
+
+Persist online plan changes with `robotelos-arc plan apply` using the expected revision and digest from `plan show`. Treat a stale revision as a conflict and reread the plan. Offline work must be explicitly snapshotted and queued; it remains unpublished until `plan reconcile --apply` succeeds and reads back the canonical state.
+
+Record branch, commit and PR checkpoints separately from plan persistence. A pushed commit is remotely accessible code; it does not prove that the issue plan or acceptance evidence was persisted. Do not close issues, merge PRs, publish releases or change migration cutover state without explicit authorization.

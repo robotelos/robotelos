@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -229,7 +230,7 @@ func readHistoricalBlobs(ctx context.Context, sourceRepo string, objectIDs []str
 	cmd.Stdin = &input
 	output, err := cmd.Output()
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			return nil, fmt.Errorf("read source ID blobs: %w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
 		}
 		return nil, fmt.Errorf("read source ID blobs: %w", err)

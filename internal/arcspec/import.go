@@ -8,6 +8,7 @@ import (
 	"crypto/sha1"
 	"encoding/csv"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -61,7 +62,7 @@ func ReadManifest(r io.Reader) ([]Entry, error) {
 	destinations := make(map[string]struct{})
 	for line := 2; ; line++ {
 		fields, err := reader.Read()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

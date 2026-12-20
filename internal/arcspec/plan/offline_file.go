@@ -145,7 +145,7 @@ func WriteOfflineCache(root, path string, cache OfflineCache) error {
 		return fmt.Errorf("create temporary offline cache: %w", err)
 	}
 	tempPath := temp.Name()
-	defer os.Remove(tempPath)
+	defer func() { _ = os.Remove(tempPath) }()
 	if err := temp.Chmod(0o600); err != nil {
 		_ = temp.Close()
 		return fmt.Errorf("restrict offline cache permissions: %w", err)
@@ -171,9 +171,12 @@ func WriteOfflineCache(root, path string, cache OfflineCache) error {
 	if err != nil {
 		return fmt.Errorf("open offline cache directory: %w", err)
 	}
-	defer directory.Close()
 	if err := directory.Sync(); err != nil {
+		_ = directory.Close()
 		return fmt.Errorf("sync offline cache directory: %w", err)
+	}
+	if err := directory.Close(); err != nil {
+		return fmt.Errorf("close offline cache directory: %w", err)
 	}
 	return nil
 }
@@ -208,10 +211,13 @@ func ReadOfflineCache(root, path string) (OfflineCache, error) {
 	if err != nil {
 		return OfflineCache{}, fmt.Errorf("open offline cache: %w", err)
 	}
-	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, MaxOfflineCacheBytes+1))
 	if err != nil {
+		_ = file.Close()
 		return OfflineCache{}, fmt.Errorf("read offline cache: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return OfflineCache{}, fmt.Errorf("close offline cache: %w", err)
 	}
 	if len(data) > MaxOfflineCacheBytes {
 		return OfflineCache{}, fmt.Errorf("offline cache exceeds the %d byte limit", MaxOfflineCacheBytes)

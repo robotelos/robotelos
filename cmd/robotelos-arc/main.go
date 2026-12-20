@@ -31,6 +31,9 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newVerifyHistoryCommand(&rootDir))
 	root.AddCommand(newHistoryIndexCommand(&rootDir))
 	root.AddCommand(newPlanCommand(&rootDir))
+	root.AddCommand(newAgentInitCommand(&rootDir))
+	root.AddCommand(newAgentSkillsCommand(&rootDir))
+	root.AddCommand(newAgentDoctorCommand(&rootDir))
 	root.AddCommand(newSpecCommand(&rootDir))
 	root.AddCommand(newIssueCommand(&rootDir))
 	root.AddCommand(&cobra.Command{

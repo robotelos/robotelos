@@ -59,7 +59,7 @@ func WriteViews(output string, files map[string][]byte) error {
 	if err != nil {
 		return fmt.Errorf("create output staging directory: %w", err)
 	}
-	defer os.RemoveAll(stage)
+	defer func() { _ = os.RemoveAll(stage) }()
 	paths := make([]string, 0, len(files))
 	for name := range files {
 		if !isLocalSlashPath(name) {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -53,8 +54,10 @@ var specKinds = map[string]specKind{
 	"solution-strategy":      {typeName: "solution-strategy", prefix: "SOL", directory: "solution-strategy", template: "template.solution-strategy.md", links: map[string]bool{"drivers": true, "decisions": true, "sources": true}},
 }
 
-var specIDPattern = regexp.MustCompile(`^([A-Z]+)-([0-9]+)$`)
-var safeLanguagePattern = regexp.MustCompile(`^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$`)
+var (
+	specIDPattern       = regexp.MustCompile(`^([A-Z]+)-(\d+)$`)
+	safeLanguagePattern = regexp.MustCompile(`^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$`)
+)
 
 // GenerateDraft renders and validates a local draft without writing any files.
 func GenerateDraft(architectureRoot, historyIndex string, input DraftInput) (Draft, error) {
@@ -309,40 +312,38 @@ func validateDraftModel(model *Model, path string, content []byte) error {
 	if err != nil {
 		return fmt.Errorf("validate generated page: %w", err)
 	}
-	copy := &Model{Entities: make(map[string]*Entity, len(model.Entities)+1), Backlinks: model.Backlinks, aliases: make(map[string]string, len(model.aliases)+1), aliasPaths: make(map[string]string, len(model.aliasPaths)+1), relations: model.relations}
-	for id, existing := range model.Entities {
-		copy.Entities[id] = existing
-	}
+	cloned := &Model{Entities: make(map[string]*Entity, len(model.Entities)+1), Backlinks: model.Backlinks, aliases: make(map[string]string, len(model.aliases)+1), aliasPaths: make(map[string]string, len(model.aliasPaths)+1), relations: model.relations}
+	maps.Copy(cloned.Entities, model.Entities)
 	for alias, id := range model.aliases {
-		copy.aliases[alias] = id
-		copy.aliasPaths[alias] = model.aliasPaths[alias]
+		cloned.aliases[alias] = id
+		cloned.aliasPaths[alias] = model.aliasPaths[alias]
 	}
-	if _, exists := copy.Entities[entity.ID]; exists {
+	if _, exists := cloned.Entities[entity.ID]; exists {
 		return fmt.Errorf("generated ID %s is already in use", entity.ID)
 	}
-	if err := copy.addAlias(entity.ID, entity.ID, path); err != nil {
+	if err := cloned.addAlias(entity.ID, entity.ID, path); err != nil {
 		return err
 	}
-	entity.GoalState, entity.Goals, err = relation(node, "goal", copy.aliases)
+	entity.GoalState, entity.Goals, err = relation(node, "goal", cloned.aliases)
 	if err != nil {
 		return fmt.Errorf("validate generated goal links: %w", err)
 	}
-	entity.ParentState, entity.Parents, err = relationAllowScalar(node, "parent", copy.aliases)
+	entity.ParentState, entity.Parents, err = relationAllowScalar(node, "parent", cloned.aliases)
 	if err != nil {
 		return fmt.Errorf("validate generated parent links: %w", err)
 	}
-	entity.SourcesState, entity.Sources, err = relation(node, "sources", copy.aliases)
+	entity.SourcesState, entity.Sources, err = relation(node, "sources", cloned.aliases)
 	if err != nil {
 		return fmt.Errorf("validate generated source links: %w", err)
 	}
-	entity.TypedEdges, err = relationEdges(node, copy.relations, copy.aliases)
+	entity.TypedEdges, err = relationEdges(node, cloned.relations, cloned.aliases)
 	if err != nil {
 		return fmt.Errorf("validate generated typed links: %w", err)
 	}
 	entity.Body = string(body)
 	entity.Links = ParseWikiLinks(body)
-	copy.Entities[entity.ID] = entity
-	if err := copy.Validate(); err != nil {
+	cloned.Entities[entity.ID] = entity
+	if err := cloned.Validate(); err != nil {
 		return fmt.Errorf("generated page does not validate: %w", err)
 	}
 	return nil

@@ -4,6 +4,7 @@
 package arcspec
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -155,7 +156,7 @@ func TestWriteDraftCreatesOnceWithoutReplacingExistingPage(t *testing.T) {
 		t.Fatal("path traversal draft was written")
 	}
 	content, err := os.ReadFile(path)
-	if err != nil || string(content) != string(draft.Content) {
+	if err != nil || !bytes.Equal(content, draft.Content) {
 		t.Fatalf("written page mismatch: err=%v", err)
 	}
 }
