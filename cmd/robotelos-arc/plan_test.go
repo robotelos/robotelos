@@ -25,14 +25,17 @@ type commandPlanStore struct {
 func (store *commandPlanStore) AuthenticatedUser(context.Context) (string, error) {
 	return "RobWin", nil
 }
+
 func (store *commandPlanStore) GetIssue(_ context.Context, repository string, number int) (plan.GitHubIssue, error) {
 	issue := store.issue
 	issue.Repository, issue.Number = repository, number
 	return issue, nil
 }
+
 func (store *commandPlanStore) ListIssueComments(context.Context, string, int) ([]plan.GitHubComment, error) {
 	return store.comments, nil
 }
+
 func (store *commandPlanStore) CreateIssueComment(_ context.Context, _ string, _ int, body string) (plan.GitHubComment, error) {
 	store.createCount++
 	store.commentID++
@@ -40,6 +43,7 @@ func (store *commandPlanStore) CreateIssueComment(_ context.Context, _ string, _
 	store.comments = append(store.comments, comment)
 	return comment, nil
 }
+
 func (store *commandPlanStore) EditIssueComment(_ context.Context, _ string, commentID int64, body string) (plan.GitHubComment, error) {
 	store.editCount++
 	for i := range store.comments {

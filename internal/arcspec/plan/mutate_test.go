@@ -26,11 +26,13 @@ type mutationStore struct {
 func (store *mutationStore) AuthenticatedUser(context.Context) (string, error) {
 	return store.user, nil
 }
+
 func (store *mutationStore) GetIssue(_ context.Context, repository string, number int) (GitHubIssue, error) {
 	issue := store.issue
 	issue.Repository, issue.Number = repository, number
 	return issue, nil
 }
+
 func (store *mutationStore) ListIssueComments(context.Context, string, int) ([]GitHubComment, error) {
 	store.listCalls++
 	if store.replaceCommentOnList == store.listCalls {

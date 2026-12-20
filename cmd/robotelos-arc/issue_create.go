@@ -27,9 +27,11 @@ const (
 	issueSearchMaxDuration      = 2 * time.Minute
 )
 
-var issueRequestIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
-var backlogRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,38})/[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$`)
-var issueRequestMarkerLinePattern = regexp.MustCompile(`^<!-- robotelos-arc:create:v1:([a-z0-9][a-z0-9._-]{0,62}) sha256=([0-9a-f]{64}) -->$`)
+var (
+	issueRequestIDPattern         = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	backlogRepositoryPattern      = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,38})/[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$`)
+	issueRequestMarkerLinePattern = regexp.MustCompile(`^<!-- robotelos-arc:create:v1:([a-z0-9][a-z0-9._-]{0,62}) sha256=([0-9a-f]{64}) -->$`)
+)
 
 type backlogIssue struct {
 	ID        int64  `json:"id"`

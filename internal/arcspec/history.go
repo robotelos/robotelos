@@ -192,10 +192,13 @@ func GenerateHistoricalIDIndex(ctx context.Context, sourceRepo, ref string) ([]H
 			if !exists {
 				record = &HistoricalID{ID: id, State: "active", OriginPath: path, CreatedCommit: tree.commit, CurrentPath: path, RetiredCommit: noHistoricalPath}
 				known[id] = record
-			} else if record.State == "retired" {
-				return nil, fmt.Errorf("ID %s was reused after retirement at %s", id, tree.commit)
 			} else {
-				record.CurrentPath = path
+				switch record.State {
+				case "retired":
+					return nil, fmt.Errorf("ID %s was reused after retirement at %s", id, tree.commit)
+				default:
+					record.CurrentPath = path
+				}
 			}
 		}
 		for id := range previous {

@@ -109,11 +109,12 @@ func GenerateManifest(ctx context.Context, sourceRepo, ref, destinationRoot stri
 					previousEntry.SourceSymlinkTarget == sourceTarget && previousEntry.SourceSizeBytes == sourceSize
 				sameImport := hasPrevious && previousEntry.ImportGitMode == importMode && previousEntry.ImportBlobOID == entry.ImportBlobOID &&
 					previousEntry.ImportSymlinkTarget == importTarget && previousEntry.ImportSizeBytes == entry.ImportSizeBytes
-				if sameSource && sameImport && previousEntry.AdaptationNote != "" {
+				switch {
+				case sameSource && sameImport && previousEntry.AdaptationNote != "":
 					entry.AdaptationNote = previousEntry.AdaptationNote
-				} else if hasPrevious && previousEntry.AdaptationNote != "" {
+				case hasPrevious && previousEntry.AdaptationNote != "":
 					return nil, fmt.Errorf("imported content changed for %q; an updated adaptation note is required", pathBytes)
-				} else {
+				default:
 					return nil, fmt.Errorf("imported content differs from source for %q; an adaptation note is required", pathBytes)
 				}
 			}

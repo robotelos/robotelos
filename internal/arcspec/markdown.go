@@ -81,15 +81,15 @@ func parseWikiLinkText(source []byte, start, end int) []WikiLink {
 		if closeRelative < 0 {
 			break
 		}
-		close := open + 2 + closeRelative
-		inside := strings.TrimSpace(string(source[open+2 : close]))
+		closeAt := open + 2 + closeRelative
+		inside := strings.TrimSpace(string(source[open+2 : closeAt]))
 		if inside != "" {
 			targetAndFragment, label, hasLabel := strings.Cut(inside, "|")
 			target, fragment, hasFragment := strings.Cut(strings.TrimSpace(targetAndFragment), "#")
 			target = strings.TrimSpace(target)
 			fragment = strings.TrimSpace(fragment)
 			if target != "" {
-				link := WikiLink{Target: target, Start: open, End: close + 2, Line: bytes.Count(source[:open], []byte{'\n'}) + 1}
+				link := WikiLink{Target: target, Start: open, End: closeAt + 2, Line: bytes.Count(source[:open], []byte{'\n'}) + 1}
 				if hasLabel {
 					link.Label = strings.TrimSpace(label)
 				}
@@ -99,7 +99,7 @@ func parseWikiLinkText(source []byte, start, end int) []WikiLink {
 				links = append(links, link)
 			}
 		}
-		offset = close + 2
+		offset = closeAt + 2
 	}
 	return links
 }

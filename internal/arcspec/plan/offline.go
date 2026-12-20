@@ -496,11 +496,11 @@ func clonePayload(payload Payload) (Payload, error) {
 	if err != nil {
 		return Payload{}, err
 	}
-	var copy Payload
-	if err := json.Unmarshal(encoded, &copy); err != nil {
+	var cloned Payload
+	if err := json.Unmarshal(encoded, &cloned); err != nil {
 		return Payload{}, err
 	}
-	return copy, nil
+	return cloned, nil
 }
 
 func cloneMutation(mutation Mutation) (Mutation, error) {
@@ -508,11 +508,11 @@ func cloneMutation(mutation Mutation) (Mutation, error) {
 	if err != nil {
 		return Mutation{}, err
 	}
-	var copy Mutation
-	if err := json.Unmarshal(encoded, &copy); err != nil {
+	var cloned Mutation
+	if err := json.Unmarshal(encoded, &cloned); err != nil {
 		return Mutation{}, err
 	}
-	return copy, nil
+	return cloned, nil
 }
 
 func findOperation(payload Payload, id, digest string) (bool, error) {

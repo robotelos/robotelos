@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -225,24 +226,23 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	if backlinks := model.Backlinks[entity.ID]; len(backlinks) > 0 {
 		content.WriteString("## Referenced by\n\n")
 		for _, backlink := range backlinks {
-			if source, ok := model.Entities[backlink.FromID]; ok {
-				if source.Type != "goal" && source.Type != "functional-requirement" {
-					continue
-				}
-				content.WriteString("- [")
-				content.WriteString(source.ID)
-				content.WriteString("](")
-				content.WriteString(entityURL(source))
-				content.WriteString(") — ")
-				content.WriteString(escapeMarkdown(source.Title))
-				content.WriteString(" (")
-				content.WriteString(backlink.Kind)
-				if backlink.Line > 0 {
-					content.WriteString(" line ")
-					content.WriteString(fmt.Sprint(backlink.Line))
-				}
-				content.WriteString(")\n")
+			source, ok := model.Entities[backlink.FromID]
+			if !ok || source.Type != "goal" && source.Type != "functional-requirement" {
+				continue
 			}
+			content.WriteString("- [")
+			content.WriteString(source.ID)
+			content.WriteString("](")
+			content.WriteString(entityURL(source))
+			content.WriteString(") — ")
+			content.WriteString(escapeMarkdown(source.Title))
+			content.WriteString(" (")
+			content.WriteString(backlink.Kind)
+			if backlink.Line > 0 {
+				content.WriteString(" line ")
+				content.WriteString(strconv.Itoa(backlink.Line))
+			}
+			content.WriteString(")\n")
 		}
 	}
 	metadata["linkTitle"] = entity.ID
@@ -264,14 +264,15 @@ func rewriteWikiLinks(entity *Entity, model *Model) string {
 		if label == "" {
 			label = link.Target
 		}
-		if ok && target != nil && strings.HasPrefix(target.Path, "raw/sources/") {
+		switch {
+		case ok && target != nil && strings.HasPrefix(target.Path, "raw/sources/"):
 			// Raw evidence is deliberately not published as a Hugo page. Keep its
 			// canonical repository path visible without creating a public route.
 			output.WriteString(escapeMarkdown(label))
 			output.WriteString(" (source: ")
 			output.WriteString(inlineCode(link.Target))
 			output.WriteByte(')')
-		} else if ok && target != nil && target.Type != "goal" && target.Type != "functional-requirement" {
+		case ok && target != nil && target.Type != "goal" && target.Type != "functional-requirement":
 			// The current site publishes goals and FRs only. Keep other typed
 			// destinations visible without linking them to a route that does not
 			// exist yet.
@@ -279,12 +280,12 @@ func rewriteWikiLinks(entity *Entity, model *Model) string {
 			output.WriteString(" (unpublished target: ")
 			output.WriteString(inlineCode(link.Target))
 			output.WriteByte(')')
-		} else if !ok || target == nil {
+		case !ok || target == nil:
 			output.WriteString(escapeMarkdown(label))
 			output.WriteString(" (unresolved target: ")
 			output.WriteString(inlineCode(link.Target))
 			output.WriteByte(')')
-		} else {
+		default:
 			output.WriteByte('[')
 			output.WriteString(escapeMarkdown(label))
 			output.WriteString("](")
