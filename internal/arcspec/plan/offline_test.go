@@ -6,6 +6,7 @@ package plan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -172,6 +173,180 @@ func TestReconcileOfflineStopsOnChangedTargetAndKeepsQueuedOperation(t *testing.
 	}
 	if result.Complete || len(result.Cache.Operations) != 1 || len(result.Statuses) != 1 || result.Statuses[0].Status != "conflict" || store.edits != 0 {
 		t.Fatalf("conflict result=%+v edits=%d", result, store.edits)
+	}
+}
+
+func TestReconcileOfflinePreflightsLaterConflictBeforeWritingPrefix(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	base.Tasks = append(base.Tasks, Task{ID: "T-002", Title: "Update second target", State: TaskPending})
+	if err := Validate(base); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := NewOfflineCache(base, time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, Mutation{OperationID: "offline-first", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, Mutation{OperationID: "offline-second", Kind: "task.state", TargetID: "T-002", State: TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	remote := base
+	remote.Tasks = append([]Task(nil), base.Tasks...)
+	remote.Tasks[1].State = TaskBlocked
+	remote.Tasks[1].Blockers = []string{"another writer changed only the second target"}
+	remote.Revision++
+	remote.UpdatedAt = "2026-12-19T16:21:00Z"
+	body, err := Render(remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+
+	root := t.TempDir()
+	cachePath := ".cache/robotelos-arc/plans/robotelos--robotelos-794.json"
+	if err := WriteOfflineCache(root, cachePath, cache); err != nil {
+		t.Fatal(err)
+	}
+	persistCalls := 0
+	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, time.Now(), func(updated OfflineCache) error {
+		persistCalls++
+		return WriteOfflineCache(root, cachePath, updated)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Complete || len(result.Statuses) != 2 || result.Statuses[0].Status != "replayable" || result.Statuses[1].Status != "conflict" || store.edits != 0 || persistCalls != 0 {
+		t.Fatalf("conflicted batch was not rejected before any online prefix write: result=%+v edits=%d persists=%d", result, store.edits, persistCalls)
+	}
+	reloaded, err := ReadOfflineCache(root, cachePath)
+	if err != nil || len(reloaded.Operations) != 2 {
+		t.Fatalf("durable original queue was not preserved: operations=%d err=%v", len(reloaded.Operations), err)
+	}
+}
+
+func TestReconcileOfflinePreflightsOperationHistoryCapacity(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	base.Tasks = append(base.Tasks, Task{ID: "T-002", Title: "Update second target", State: TaskPending})
+	base.Revision = MaxRecordedOperations - 1
+	base.Operations = make([]Operation, MaxRecordedOperations-2)
+	for index := range base.Operations {
+		base.Operations[index] = Operation{ID: fmt.Sprintf("history-%03d", index), Digest: strings.Repeat("a", 64), Revision: index + 2, AppliedAt: "2026-12-19T12:00:00Z"}
+	}
+	if err := Validate(base); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := NewOfflineCache(base, time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, Mutation{OperationID: "offline-first", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, Mutation{OperationID: "offline-second", Kind: "task.state", TargetID: "T-002", State: TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := base
+	current.Revision++
+	current.Operations = append(append([]Operation(nil), base.Operations...), Operation{ID: "remote-writer", Digest: strings.Repeat("b", 64), Revision: current.Revision, AppliedAt: "2026-12-19T16:21:00Z"})
+	current.UpdatedAt = "2026-12-19T16:21:00Z"
+	body, err := Render(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, time.Now(), ValidateOfflineCache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Complete || len(result.Statuses) != 2 || result.Statuses[0].Status != "replayable" || result.Statuses[1].Status != "conflict" || store.edits != 0 {
+		t.Fatalf("operation-capacity conflict was not rejected before the first write: result=%+v edits=%d", result, store.edits)
+	}
+}
+
+func TestReconcileOfflineRejectsAReplacementPlanWithSameIssueAndTargets(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	cache, err := NewOfflineCache(base, time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, Mutation{OperationID: "offline-old-plan", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := base
+	replacement.PlanID = strings.Repeat("d", 64)
+	replacement.DraftDigest = strings.Repeat("e", 64)
+	replacement.Revision++
+	replacement.UpdatedAt = "2026-12-19T16:21:00Z"
+	body, err := Render(replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, time.Now(), ValidateOfflineCache)
+	if err == nil || !strings.Contains(err.Error(), "plan identity") || store.edits != 0 || len(result.Cache.Operations) != 0 {
+		t.Fatalf("queue from a replaced plan was not rejected before writes: result=%+v edits=%d err=%v", result, store.edits, err)
+	}
+	if statuses, _, previewErr := PreviewOfflineReconcile(cache, replacement); previewErr == nil || !strings.Contains(previewErr.Error(), "plan identity") || len(statuses) != 0 {
+		t.Fatalf("preview accepted a queue from a replaced plan: statuses=%+v err=%v", statuses, previewErr)
+	}
+}
+
+func TestReconcileOfflineRejectsReplacementCanonicalCommentWithSamePlanID(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	cache, err := NewOfflineCache(base, time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC), store.comment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, Mutation{OperationID: "offline-comment-bound", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.ID++
+	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, time.Now(), ValidateOfflineCache)
+	if err == nil || !strings.Contains(err.Error(), "comment identity") || store.edits != 0 || len(result.Cache.Operations) != 0 {
+		t.Fatalf("queue from a replaced canonical comment was not rejected before writes: result=%+v edits=%d err=%v", result, store.edits, err)
+	}
+}
+
+func TestReconcileOfflineCarriesCommentIdentityThroughPatchChecks(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	// Legacy v1 cache without an explicit comment ID must be adopted by the
+	// reconciliation using the canonical comment ID observed at entry.
+	cache, err := NewOfflineCache(base, time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, Mutation{OperationID: "offline-comment-race", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.replaceCommentOnList = 3
+	result, err := ReconcileOffline(context.Background(), store, strings.ToUpper(base.Repository), base.IssueNumber, cache, time.Now(), ValidateOfflineCache)
+	if err == nil || !strings.Contains(err.Error(), "comment changed before update") || store.edits != 0 || result.Complete {
+		t.Fatalf("reconciliation patched a replacement comment after cache validation: result=%+v edits=%d err=%v", result, store.edits, err)
+	}
+}
+
+func TestOfflineCacheScopeComparisonsIgnoreRepositoryCase(t *testing.T) {
+	base := validPayload()
+	cache, err := NewOfflineCache(base, time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.Repository = strings.ToUpper(base.Repository)
+	if err := ValidateOfflineCache(cache); err != nil {
+		t.Fatalf("mixed-case v1 cache repository failed validation: %v", err)
+	}
+	if _, _, err := PreviewOfflineReconcile(cache, base); err != nil {
+		t.Fatalf("mixed-case cache scope failed preview: %v", err)
 	}
 }
 

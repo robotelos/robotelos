@@ -8,7 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -17,15 +19,16 @@ const OfflineCacheVersion = 1
 // OfflineCache stores an explicit local snapshot and queued operations. It is
 // an unpublished cache, never an alternate authority for issue state.
 type OfflineCache struct {
-	Version      int               `json:"version"`
-	Repository   string            `json:"repository"`
-	IssueNumber  int               `json:"issueNumber"`
-	IssueDigest  string            `json:"issueDigest"`
-	BaseRevision int               `json:"baseRevision"`
-	BaseDigest   string            `json:"baseDigest"`
-	BasePayload  Payload           `json:"basePayload"`
-	UpdatedAt    string            `json:"updatedAt"`
-	Operations   []QueuedOperation `json:"operations,omitempty"`
+	Version            int               `json:"version"`
+	Repository         string            `json:"repository"`
+	IssueNumber        int               `json:"issueNumber"`
+	IssueDigest        string            `json:"issueDigest"`
+	CanonicalCommentID int64             `json:"canonicalCommentId,omitempty"`
+	BaseRevision       int               `json:"baseRevision"`
+	BaseDigest         string            `json:"baseDigest"`
+	BasePayload        Payload           `json:"basePayload"`
+	UpdatedAt          string            `json:"updatedAt"`
+	Operations         []QueuedOperation `json:"operations,omitempty"`
 }
 
 type QueuedOperation struct {
@@ -50,7 +53,10 @@ type OfflineReconcileResult struct {
 
 // NewOfflineCache captures a validated canonical snapshot for explicit offline
 // work. Callers must verify the live issue body before creating it.
-func NewOfflineCache(payload Payload, now time.Time) (OfflineCache, error) {
+func NewOfflineCache(payload Payload, now time.Time, canonicalCommentIDs ...int64) (OfflineCache, error) {
+	if len(canonicalCommentIDs) > 1 || len(canonicalCommentIDs) == 1 && canonicalCommentIDs[0] < 0 {
+		return OfflineCache{}, errors.New("canonical comment ID must be non-negative and supplied at most once")
+	}
 	if err := Validate(payload); err != nil {
 		return OfflineCache{}, err
 	}
@@ -62,11 +68,15 @@ func NewOfflineCache(payload Payload, now time.Time) (OfflineCache, error) {
 	if err != nil {
 		return OfflineCache{}, err
 	}
-	return OfflineCache{
+	cache := OfflineCache{
 		Version: OfflineCacheVersion, Repository: payload.Repository, IssueNumber: payload.IssueNumber,
 		IssueDigest: base.IssueDigest, BaseRevision: base.Revision, BaseDigest: digest,
 		BasePayload: base, UpdatedAt: now.UTC().Format(time.RFC3339),
-	}, nil
+	}
+	if len(canonicalCommentIDs) == 1 {
+		cache.CanonicalCommentID = canonicalCommentIDs[0]
+	}
+	return cache, nil
 }
 
 // QueueOfflineOperation applies an operation to the local snapshot and records
@@ -130,8 +140,11 @@ func PreviewOfflineReconcile(cache OfflineCache, current Payload) ([]ReconcileSt
 	if err := Validate(current); err != nil {
 		return nil, Payload{}, err
 	}
-	if cache.Repository != current.Repository || cache.IssueNumber != current.IssueNumber || cache.IssueDigest != current.IssueDigest {
+	if !strings.EqualFold(cache.Repository, current.Repository) || cache.IssueNumber != current.IssueNumber || cache.IssueDigest != current.IssueDigest {
 		return nil, Payload{}, fmt.Errorf("offline cache and canonical plan have different issue scope")
+	}
+	if cache.BasePayload.PlanID != current.PlanID {
+		return nil, Payload{}, errors.New("offline cache and canonical plan have different plan identity")
 	}
 	shadow, err := clonePayload(current)
 	if err != nil {
@@ -165,8 +178,30 @@ func PreviewOfflineReconcile(cache OfflineCache, current Payload) ([]ReconcileSt
 			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: reason})
 			break
 		}
+		if len(shadow.Operations) >= MaxRecordedOperations {
+			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: "plan operation history has no room for this operation; compact it before reconciling"})
+			break
+		}
 		if err := applyMutation(&shadow, queued.Mutation); err != nil {
 			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: err.Error()})
+			break
+		}
+		shadow.Revision++
+		appliedAt := shadow.UpdatedAt
+		if _, err := time.Parse(time.RFC3339, appliedAt); err != nil {
+			appliedAt = queued.QueuedAt
+		}
+		shadow.UpdatedAt = appliedAt
+		shadow.Operations = append(shadow.Operations, Operation{
+			ID: queued.Mutation.OperationID, Digest: queued.Digest,
+			Revision: shadow.Revision, AppliedAt: appliedAt,
+		})
+		if err := Validate(shadow); err != nil {
+			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: "operation cannot be recorded in the current canonical plan: " + err.Error()})
+			break
+		}
+		if _, err := Render(shadow); err != nil {
+			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: "operation would exceed the canonical plan comment limit"})
 			break
 		}
 		statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "replayable"})
@@ -210,10 +245,31 @@ func ReconcileOffline(ctx context.Context, store Store, repository string, numbe
 	if err != nil {
 		return OfflineReconcileResult{}, err
 	}
-	if payload.Repository != repository || payload.IssueNumber != number || payload.IssueDigest != IssueBodyDigest(issue.Body) || cache.Repository != repository || cache.IssueNumber != number || cache.IssueDigest != payload.IssueDigest {
+	if !strings.EqualFold(payload.Repository, repository) || payload.IssueNumber != number || payload.IssueDigest != IssueBodyDigest(issue.Body) || !strings.EqualFold(cache.Repository, repository) || cache.IssueNumber != number || cache.IssueDigest != payload.IssueDigest {
 		return OfflineReconcileResult{}, fmt.Errorf("offline cache is stale or belongs to a different issue scope")
 	}
+	if cache.BasePayload.PlanID != payload.PlanID {
+		return OfflineReconcileResult{}, errors.New("offline cache belongs to a different plan identity")
+	}
+	if cache.CanonicalCommentID != 0 && cache.CanonicalCommentID != comment.ID {
+		return OfflineReconcileResult{}, errors.New("canonical plan comment identity changed since offline snapshot")
+	}
+	// Legacy caches may not contain the comment ID. Bind this reconciliation to
+	// the canonical comment observed above before issuing any mutation.
+	cache.CanonicalCommentID = comment.ID
 	result := OfflineReconcileResult{Payload: payload, Cache: cache, Complete: true}
+	preflight, _, err := PreviewOfflineReconcile(cache, payload)
+	if err != nil {
+		return OfflineReconcileResult{}, err
+	}
+	for _, status := range preflight {
+		if status.Status != "conflict" && status.Status != "unknown" {
+			continue
+		}
+		result.Statuses = preflight
+		result.Complete = false
+		return result, nil
+	}
 	for len(result.Cache.Operations) > 0 {
 		queued := result.Cache.Operations[0]
 		operationExists, err := findOperation(result.Payload, queued.Mutation.OperationID, queued.Digest)
@@ -250,7 +306,8 @@ func ReconcileOffline(ctx context.Context, store Store, repository string, numbe
 		if err != nil {
 			return result, err
 		}
-		updated, err := UpdateCanonical(ctx, store, repository, number, result.Payload.Revision, baseDigest, queued.Mutation, now)
+		var updated MutationResult
+		updated, err = UpdateCanonicalForComment(ctx, store, repository, number, result.Payload.Revision, baseDigest, queued.Mutation, result.Cache.CanonicalCommentID, now)
 		if err != nil {
 			result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "unknown", Reason: err.Error()})
 			result.Complete = false
@@ -295,7 +352,10 @@ func ValidateOfflineCache(cache OfflineCache) error {
 	if cache.Version != OfflineCacheVersion {
 		return fmt.Errorf("unsupported offline cache version %d", cache.Version)
 	}
-	if cache.Repository != cache.BasePayload.Repository || cache.IssueNumber != cache.BasePayload.IssueNumber || cache.IssueDigest != cache.BasePayload.IssueDigest || cache.BaseRevision != cache.BasePayload.Revision {
+	if cache.CanonicalCommentID < 0 {
+		return errors.New("offline cache has an invalid canonical comment identity")
+	}
+	if !strings.EqualFold(cache.Repository, cache.BasePayload.Repository) || cache.IssueNumber != cache.BasePayload.IssueNumber || cache.IssueDigest != cache.BasePayload.IssueDigest || cache.BaseRevision != cache.BasePayload.Revision {
 		return fmt.Errorf("offline cache identity does not match its base payload")
 	}
 	if err := Validate(cache.BasePayload); err != nil {

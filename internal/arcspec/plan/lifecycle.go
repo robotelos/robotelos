@@ -8,7 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,6 +40,23 @@ type Initialization struct {
 	user    string
 }
 
+type PendingInitialization struct {
+	Repository  string `json:"repository"`
+	IssueNumber int    `json:"issueNumber"`
+	PlanID      string `json:"planId"`
+	DraftDigest string `json:"draftDigest"`
+	IssueDigest string `json:"issueDigest"`
+}
+
+// InitializationJournal durably records an uncertain comment-create request.
+// Lock must serialize init attempts for the selected issue across processes.
+type InitializationJournal interface {
+	Lock(context.Context, string, int) (func(), error)
+	Load(context.Context, string, int) (PendingInitialization, bool, error)
+	Save(context.Context, PendingInitialization) error
+	Delete(context.Context, string, int) error
+}
+
 // BuildPayload binds a draft to the exact issue body and derives a stable
 // identifier so an uncertain create can be reconciled without a duplicate.
 func BuildPayload(issue GitHubIssue, draft Draft, now time.Time) (Payload, error) {
@@ -61,11 +80,11 @@ func BuildPayload(issue GitHubIssue, draft Draft, now time.Time) (Payload, error
 	}
 	draftSum := sha256.Sum256(draftData)
 	issueDigest := IssueBodyDigest(issue.Body)
-	identity := issue.Repository + "#" + fmt.Sprint(issue.Number) + "\x00" + issueDigest + "\x00" + hex.EncodeToString(draftSum[:])
-	planSum := sha256.Sum256([]byte(identity))
+	draftDigest := hex.EncodeToString(draftSum[:])
+	planID := initializationPlanID(issue.Repository, issue.Number, issueDigest, draftDigest)
 	stamp := now.UTC().Format(time.RFC3339)
 	payload := Payload{
-		Marker: Marker, SchemaVersion: SchemaVersion, PlanID: hex.EncodeToString(planSum[:]), DraftDigest: hex.EncodeToString(draftSum[:]), Revision: 1,
+		Marker: Marker, SchemaVersion: SchemaVersion, PlanID: planID, DraftDigest: draftDigest, Revision: 1,
 		Repository: issue.Repository, IssueNumber: issue.Number, IssueDigest: issueDigest, IssueUpdatedAt: issue.UpdatedAt,
 		CreatedAt: stamp, UpdatedAt: stamp, Objective: draft.Objective, Scope: draft.Scope, NonGoals: draft.NonGoals,
 		References: draft.References, Acceptance: draft.Acceptance, Tasks: draft.Tasks,
@@ -75,6 +94,12 @@ func BuildPayload(issue GitHubIssue, draft Draft, now time.Time) (Payload, error
 		return Payload{}, err
 	}
 	return payload, nil
+}
+
+func initializationPlanID(repository string, issueNumber int, issueDigest, draftDigest string) string {
+	identity := repository + "#" + strconv.Itoa(issueNumber) + "\x00" + issueDigest + "\x00" + draftDigest
+	sum := sha256.Sum256([]byte(identity))
+	return hex.EncodeToString(sum[:])
 }
 
 // PreviewInitialization builds the exact comment body without writing it.
@@ -92,13 +117,44 @@ func PreviewInitialization(issue GitHubIssue, draft Draft, now time.Time) (Paylo
 
 // Initialize creates one managed comment, safely reconciles ambiguous writes,
 // and verifies the canonical comment with a read-after-write.
-func Initialize(ctx context.Context, store Store, repository string, number int, draft Draft, now time.Time) (Initialization, error) {
+func Initialize(ctx context.Context, store Store, journal InitializationJournal, repository string, number int, draft Draft, confirmNoComment bool, now time.Time) (Initialization, error) {
+	if journal == nil {
+		return Initialization{}, errors.New("plan initialization requires a durable pending-intent journal")
+	}
+	if err := validateRepository(repository); err != nil {
+		return Initialization{}, err
+	}
+	repository = strings.ToLower(strings.TrimSpace(repository))
+	release, err := journal.Lock(ctx, repository, number)
+	if err != nil {
+		return Initialization{}, err
+	}
+	defer release()
 	prepared, err := PrepareInitialization(ctx, store, repository, number, draft, now)
 	if err != nil {
 		return Initialization{}, err
 	}
 	if prepared.Comment.ID != 0 {
+		if err := journal.Delete(ctx, repository, number); err != nil {
+			return Initialization{}, fmt.Errorf("clear resolved plan initialization intent: %w", err)
+		}
 		return prepared, nil
+	}
+	_, exists, err := journal.Load(ctx, repository, number)
+	if err != nil {
+		return Initialization{}, fmt.Errorf("read pending plan initialization intent: %w", err)
+	}
+	if exists && !confirmNoComment {
+		return Initialization{}, errors.New("a previous plan comment create is unresolved; verify GitHub comments and rerun with --confirm-no-comment only after confirming no comment exists")
+	}
+	if exists {
+		if err := journal.Delete(ctx, repository, number); err != nil {
+			return Initialization{}, fmt.Errorf("resolve pending plan initialization intent: %w", err)
+		}
+	}
+	intent := PendingInitialization{Repository: repository, IssueNumber: number, PlanID: prepared.Payload.PlanID, DraftDigest: prepared.Payload.DraftDigest, IssueDigest: prepared.Payload.IssueDigest}
+	if err := journal.Save(ctx, intent); err != nil {
+		return Initialization{}, fmt.Errorf("persist pending plan initialization intent before comment create: %w", err)
 	}
 	created, createErr := store.CreateIssueComment(ctx, repository, number, prepared.Preview)
 	// An error from POST is ambiguous: GitHub may have committed the comment
@@ -139,12 +195,19 @@ func Initialize(ctx context.Context, store Store, repository string, number int,
 	} else if created.ID == result.Comment.ID {
 		result.Created = true
 	}
+	if err := journal.Delete(ctx, repository, number); err != nil {
+		return Initialization{}, fmt.Errorf("plan comment was verified but pending intent could not be cleared: %w", err)
+	}
 	return result, nil
 }
 
 // PrepareInitialization performs all reads and validation for init, returning
 // an exact preview while guaranteeing that it makes no remote writes.
 func PrepareInitialization(ctx context.Context, store Store, repository string, number int, draft Draft, now time.Time) (Initialization, error) {
+	if err := validateRepository(repository); err != nil {
+		return Initialization{}, err
+	}
+	repository = strings.ToLower(strings.TrimSpace(repository))
 	issue, err := store.GetIssue(ctx, repository, number)
 	if err != nil {
 		return Initialization{}, err
@@ -192,13 +255,14 @@ func verifyExisting(issue GitHubIssue, comment GitHubComment, user string, desir
 	if comment.Author != user {
 		return Initialization{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
 	}
-	if actual.Repository != issue.Repository || actual.IssueNumber != issue.Number {
+	if !strings.EqualFold(actual.Repository, issue.Repository) || actual.IssueNumber != issue.Number {
 		return Initialization{}, fmt.Errorf("managed plan comment is bound to a different issue")
 	}
 	if actual.IssueDigest != IssueBodyDigest(issue.Body) {
 		return Initialization{}, fmt.Errorf("managed plan is stale because the issue body changed")
 	}
-	if actual.PlanID != desired.PlanID || actual.DraftDigest != desired.DraftDigest {
+	legacyPlanID := initializationPlanID(actual.Repository, actual.IssueNumber, actual.IssueDigest, actual.DraftDigest)
+	if actual.PlanID != desired.PlanID && actual.PlanID != legacyPlanID || actual.DraftDigest != desired.DraftDigest {
 		return Initialization{}, fmt.Errorf("a managed plan already exists with different content; explicit plan update is required")
 	}
 	return Initialization{Payload: actual, Comment: comment, Preview: comment.Body}, nil

@@ -44,6 +44,32 @@ func TestOfflineCacheFileRoundTripAndWorkspaceScope(t *testing.T) {
 	}
 }
 
+func TestDefaultOfflineCachePathIsRepositoryCaseStable(t *testing.T) {
+	root := t.TempDir()
+	upper, err := DefaultOfflineCachePath(root, "Robotelos/Robotelos", 794)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lower, err := DefaultOfflineCachePath(root, "robotelos/robotelos", 794)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if upper != lower || !strings.Contains(upper, "robotelos--robotelos-794.json") {
+		t.Fatalf("default cache paths depend on repository case: upper=%q lower=%q", upper, lower)
+	}
+	legacy := filepath.Join(root, ".cache", "robotelos-arc", "plans", "Robotelos--Robotelos-794.json")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("legacy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := ResolveOfflineCachePath(root, "robotelos/robotelos", 794)
+	if err != nil || resolved != filepath.Join(filepath.Dir(upper), filepath.Base(legacy)) {
+		t.Fatalf("legacy mixed-case cache path was not resolved: path=%q err=%v", resolved, err)
+	}
+}
+
 func TestOfflineCacheWriteRejectsSymlinkedParentBeforeCreatingOutsideFiles(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()

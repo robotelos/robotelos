@@ -13,11 +13,14 @@ import (
 )
 
 type mutationStore struct {
-	user    string
-	issue   GitHubIssue
-	comment GitHubComment
-	edits   int
-	editErr error
+	user                 string
+	issue                GitHubIssue
+	comment              GitHubComment
+	edits                int
+	editErr              error
+	changeIssueOnList    bool
+	listCalls            int
+	replaceCommentOnList int
 }
 
 func (store *mutationStore) AuthenticatedUser(context.Context) (string, error) {
@@ -29,6 +32,14 @@ func (store *mutationStore) GetIssue(_ context.Context, repository string, numbe
 	return issue, nil
 }
 func (store *mutationStore) ListIssueComments(context.Context, string, int) ([]GitHubComment, error) {
+	store.listCalls++
+	if store.replaceCommentOnList == store.listCalls {
+		store.comment.ID++
+	}
+	if store.changeIssueOnList {
+		store.issue.Body += "changed during final comment listing"
+		store.changeIssueOnList = false
+	}
 	return []GitHubComment{store.comment}, nil
 }
 func (*mutationStore) CreateIssueComment(context.Context, string, int, string) (GitHubComment, error) {
@@ -68,6 +79,27 @@ func TestUpdateCanonicalRevisionChecksAndIdempotentOperationRecovery(t *testing.
 	second, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, mutation, now.Add(time.Hour))
 	if err != nil || !second.Recovered || second.Payload.Revision != 2 || store.edits != 1 {
 		t.Fatalf("retry = %+v, %v; edits=%d", second, err, store.edits)
+	}
+}
+
+func TestUpdateCanonicalRejectsIssueBodyChangeDuringFinalReadBeforePatch(t *testing.T) {
+	store, payload, baseDigest := mutationFixture(t)
+	store.changeIssueOnList = true
+	mutation := Mutation{OperationID: "scope-changed", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}
+	result, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, mutation, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "issue body changed") || store.edits != 0 || result.Applied {
+		t.Fatalf("issue-scope race was written before revalidation: result=%+v edits=%d err=%v", result, store.edits, err)
+	}
+}
+
+func TestUpdateCanonicalForCommentRejectsReplacementBetweenReads(t *testing.T) {
+	store, payload, baseDigest := mutationFixture(t)
+	expectedCommentID := store.comment.ID
+	store.replaceCommentOnList = 2
+	mutation := Mutation{OperationID: "comment-replaced", Kind: "task.state", TargetID: "T-001", State: TaskInProgress}
+	result, err := UpdateCanonicalForComment(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, mutation, expectedCommentID, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "comment changed before update") || store.edits != 0 || result.Applied {
+		t.Fatalf("replacement comment was patched after the initial read: result=%+v edits=%d err=%v", result, store.edits, err)
 	}
 }
 

@@ -52,8 +52,34 @@ func TestPlanSnapshotCreatesIgnoredLocalCacheWithoutRemoteMutation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cache.BaseRevision != payload.Revision || store.createCount != 0 || store.editCount != 0 || !strings.Contains(output.String(), "GitHub plan was not changed") {
+	if cache.BaseRevision != payload.Revision || cache.CanonicalCommentID != store.comments[0].ID || store.createCount != 0 || store.editCount != 0 || !strings.Contains(output.String(), "GitHub plan was not changed") {
 		t.Fatalf("snapshot cache=%+v writes create=%d edit=%d output=%q", cache, store.createCount, store.editCount, output.String())
+	}
+}
+
+func TestPlanReconcilePreviewRejectsReplacementCanonicalComment(t *testing.T) {
+	root := t.TempDir()
+	store, payload := offlineCommandFixture(t)
+	cache, err := plan.NewOfflineCache(payload, time.Now(), store.comments[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = plan.QueueOfflineOperation(cache, plan.Mutation{OperationID: "offline-start", Kind: "task.state", TargetID: "T-01", State: plan.TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachePath, err := plan.DefaultOfflineCachePath(root, payload.Repository, payload.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.WriteOfflineCache(root, cachePath, cache); err != nil {
+		t.Fatal(err)
+	}
+	store.comments[0].ID++
+	command := newPlanReconcileCommandWithStore(&root, func() plan.Store { return store }, time.Now)
+	command.SetArgs([]string{"--repo", payload.Repository, "--issue", "794", "--cache", cachePath})
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "comment identity changed") || store.editCount != 0 {
+		t.Fatalf("preview accepted a replacement canonical comment: edits=%d err=%v", store.editCount, err)
 	}
 }
 
@@ -122,8 +148,49 @@ func TestPlanOfflineApplyQueuesLocallyAndDryRunReconcileDoesNotWrite(t *testing.
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if store.editCount != 0 || !strings.Contains(output.String(), `"status": "replayable"`) || !strings.Contains(output.String(), `"applied": false`) {
+	if store.editCount != 0 || !strings.Contains(output.String(), `"status": "replayable"`) || !strings.Contains(output.String(), `"applyRequested": false`) {
 		t.Fatalf("dry-run wrote remotely or omitted preview: edits=%d output=%s", store.editCount, output.String())
+	}
+}
+
+func TestPlanReconcileApplyRequestIsNotReportedAsAnAppliedWriteOnConflict(t *testing.T) {
+	root := t.TempDir()
+	store, payload := offlineCommandFixture(t)
+	cache, err := plan.NewOfflineCache(payload, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = plan.QueueOfflineOperation(cache, plan.Mutation{OperationID: "offline-start", Kind: "task.state", TargetID: "T-01", State: plan.TaskInProgress}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachePath, err := plan.DefaultOfflineCachePath(root, payload.Repository, payload.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.WriteOfflineCache(root, cachePath, cache); err != nil {
+		t.Fatal(err)
+	}
+	changed := payload
+	changed.Tasks = append([]plan.Task(nil), payload.Tasks...)
+	changed.Tasks[0].State = plan.TaskBlocked
+	changed.Tasks[0].Blockers = []string{"another writer changed this task"}
+	changed.Revision++
+	changed.UpdatedAt = "2026-12-19T13:02:00Z"
+	body, err := plan.Render(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comments[0].Body = body
+	command := newPlanReconcileCommandWithStore(&root, func() plan.Store { return store }, time.Now)
+	command.SetArgs([]string{"--repo", payload.Repository, "--issue", "794", "--cache", cachePath, "--apply"})
+	var output bytes.Buffer
+	command.SetOut(&output)
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if store.editCount != 0 || !strings.Contains(output.String(), `"applyRequested": true`) || !strings.Contains(output.String(), `"complete": false`) || !strings.Contains(output.String(), `"status": "conflict"`) || strings.Contains(output.String(), `"applied": true`) {
+		t.Fatalf("no-write conflict was misreported as an applied mutation: edits=%d output=%s", store.editCount, output.String())
 	}
 }
 

@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,16 +34,16 @@ func newPlanSnapshotCommandWithStore(rootDir *string, newStore func() plan.Store
 			}
 			if cachePath == "" {
 				var err error
-				cachePath, err = plan.DefaultOfflineCachePath(*rootDir, repository, issueNumber)
+				cachePath, err = plan.ResolveOfflineCachePath(*rootDir, repository, issueNumber)
 				if err != nil {
 					return err
 				}
 			}
-			payload, err := readCanonicalPlan(cmd, newStore(), repository, issueNumber)
+			payload, comment, err := readCanonicalPlanWithComment(cmd, newStore(), repository, issueNumber)
 			if err != nil {
 				return err
 			}
-			cache, err := plan.NewOfflineCache(payload, clock().UTC())
+			cache, err := plan.NewOfflineCache(payload, clock().UTC(), comment.ID)
 			if err != nil {
 				return err
 			}
@@ -136,7 +137,7 @@ func newPlanReconcileCommandWithStore(rootDir *string, newStore func() plan.Stor
 			}
 			if cachePath == "" {
 				var err error
-				cachePath, err = plan.DefaultOfflineCachePath(*rootDir, repository, issueNumber)
+				cachePath, err = plan.ResolveOfflineCachePath(*rootDir, repository, issueNumber)
 				if err != nil {
 					return err
 				}
@@ -145,14 +146,17 @@ func newPlanReconcileCommandWithStore(rootDir *string, newStore func() plan.Stor
 			if err != nil {
 				return err
 			}
-			if cache.Repository != repository || cache.IssueNumber != issueNumber {
+			if !strings.EqualFold(cache.Repository, repository) || cache.IssueNumber != issueNumber {
 				return fmt.Errorf("offline cache belongs to %s#%d, not %s#%d", cache.Repository, cache.IssueNumber, repository, issueNumber)
 			}
 			store := newStore()
 			if !apply {
-				payload, err := readCanonicalPlan(cmd, store, repository, issueNumber)
+				payload, comment, err := readCanonicalPlanWithComment(cmd, store, repository, issueNumber)
 				if err != nil {
 					return err
+				}
+				if cache.CanonicalCommentID != 0 && cache.CanonicalCommentID != comment.ID {
+					return errors.New("canonical plan comment identity changed since offline snapshot")
 				}
 				statuses, projected, err := plan.PreviewOfflineReconcile(cache, payload)
 				if err != nil {
@@ -186,11 +190,6 @@ func newPlanReconcileCommandWithStore(rootDir *string, newStore func() plan.Stor
 	return command
 }
 
-func readCanonicalPlan(cmd *cobra.Command, store plan.Store, repository string, issueNumber int) (plan.Payload, error) {
-	payload, _, err := readCanonicalPlanWithComment(cmd, store, repository, issueNumber)
-	return payload, err
-}
-
 func readCanonicalPlanWithComment(cmd *cobra.Command, store plan.Store, repository string, issueNumber int) (plan.Payload, plan.GitHubComment, error) {
 	issue, err := store.GetIssue(cmd.Context(), repository, issueNumber)
 	if err != nil {
@@ -211,7 +210,7 @@ func readCanonicalPlanWithComment(cmd *cobra.Command, store plan.Store, reposito
 	if err != nil {
 		return plan.Payload{}, plan.GitHubComment{}, err
 	}
-	if payload.Repository != repository || payload.IssueNumber != issueNumber || payload.IssueDigest != plan.IssueBodyDigest(issue.Body) {
+	if !strings.EqualFold(payload.Repository, repository) || payload.IssueNumber != issueNumber || payload.IssueDigest != plan.IssueBodyDigest(issue.Body) {
 		return plan.Payload{}, plan.GitHubComment{}, fmt.Errorf("canonical plan scope is stale or does not match the selected issue")
 	}
 	latestIssue, err := store.GetIssue(cmd.Context(), repository, issueNumber)
@@ -233,13 +232,13 @@ func noConflicts(statuses []plan.ReconcileStatus) bool {
 	return true
 }
 
-func writeReconcilePreview(cmd *cobra.Command, statuses []plan.ReconcileStatus, payload plan.Payload, cache plan.OfflineCache, applied, complete bool) error {
+func writeReconcilePreview(cmd *cobra.Command, statuses []plan.ReconcileStatus, payload plan.Payload, cache plan.OfflineCache, applyRequested, complete bool) error {
 	digest, err := plan.PayloadDigest(payload)
 	if err != nil {
 		return err
 	}
 	result := struct {
-		Applied         bool                   `json:"applied"`
+		ApplyRequested  bool                   `json:"applyRequested"`
 		Complete        bool                   `json:"complete"`
 		Issue           string                 `json:"issue"`
 		BaseRevision    int                    `json:"baseRevision"`
@@ -248,7 +247,7 @@ func writeReconcilePreview(cmd *cobra.Command, statuses []plan.ReconcileStatus, 
 		CurrentDigest   string                 `json:"currentDigest"`
 		Remaining       int                    `json:"remainingOperations"`
 		Statuses        []plan.ReconcileStatus `json:"statuses"`
-	}{applied, complete, fmt.Sprintf("%s#%d", cache.Repository, cache.IssueNumber), cache.BaseRevision, cache.BaseDigest, payload.Revision, digest, len(cache.Operations), statuses}
+	}{applyRequested, complete, fmt.Sprintf("%s#%d", cache.Repository, cache.IssueNumber), cache.BaseRevision, cache.BaseDigest, payload.Revision, digest, len(cache.Operations), statuses}
 	encoded, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return err

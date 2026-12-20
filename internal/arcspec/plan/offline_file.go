@@ -6,10 +6,12 @@ package plan
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -60,9 +62,41 @@ func DefaultOfflineCachePath(root, repository string, issueNumber int) (string, 
 	if issueNumber < 1 {
 		return "", fmt.Errorf("issue number must be positive")
 	}
-	parts := strings.Split(repository, "/")
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(repository)), "/")
 	name := parts[0] + "--" + parts[1] + "-" + strconv.Itoa(issueNumber) + ".json"
 	return filepath.Join(".cache", "robotelos-arc", "plans", name), nil
+}
+
+// ResolveOfflineCachePath keeps the canonical lower-case path stable while
+// finding a legacy mixed-case default cache created by earlier CLI versions.
+func ResolveOfflineCachePath(root, repository string, issueNumber int) (string, error) {
+	canonical, err := DefaultOfflineCachePath(root, repository, issueNumber)
+	if err != nil {
+		return "", err
+	}
+	directory := filepath.Join(root, filepath.Dir(canonical))
+	entries, err := os.ReadDir(directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return canonical, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("inspect offline cache directory: %w", err)
+	}
+	base := filepath.Base(canonical)
+	var match string
+	for _, entry := range entries {
+		if !strings.EqualFold(entry.Name(), base) {
+			continue
+		}
+		if match != "" {
+			return "", fmt.Errorf("multiple case-variant offline caches exist for %s#%d; pass --cache to select one explicitly", repository, issueNumber)
+		}
+		match = entry.Name()
+	}
+	if match == "" {
+		return canonical, nil
+	}
+	return filepath.Join(filepath.Dir(canonical), match), nil
 }
 
 // WriteOfflineCache atomically persists an explicit unpublished cache under
@@ -129,6 +163,9 @@ func WriteOfflineCache(root, path string, cache OfflineCache) error {
 	}
 	if err := os.Rename(tempPath, abs); err != nil {
 		return fmt.Errorf("replace offline cache: %w", err)
+	}
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 	directory, err := os.Open(parent)
 	if err != nil {

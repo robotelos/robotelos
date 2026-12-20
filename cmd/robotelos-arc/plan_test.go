@@ -48,9 +48,10 @@ func (store *commandPlanStore) EditIssueComment(_ context.Context, _ string, com
 }
 
 func TestPlanInitDryRunShowsExactPreviewWithoutWriting(t *testing.T) {
+	root := t.TempDir()
 	store := &commandPlanStore{issue: plan.GitHubIssue{Body: "Preserve all source records."}}
 	clock := func() time.Time { return time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC) }
-	command := newPlanInitCommandWithStore(func() plan.Store { return store }, clock)
+	command := newPlanInitCommandWithStore(&root, func() plan.Store { return store }, clock)
 	command.SetArgs([]string{"--repo", "robotelos/robotelos", "--issue", "794", "--input", "-", "--dry-run"})
 	command.SetIn(strings.NewReader(`{"objective":"Import the source","acceptanceCriteria":[{"id":"AC-01","text":"Keep source IDs","issueText":"Preserve all source records.","state":"not_verified","taskIds":["T-01"]}],"tasks":[{"id":"T-01","title":"Import","state":"pending","acceptanceIds":["AC-01"]}]}`))
 	var output bytes.Buffer
@@ -102,5 +103,54 @@ func TestPlanShowAndValidateAllowReadOnlyRecoveryByAnotherIdentity(t *testing.T)
 		if output.Len() == 0 || store.createCount != 0 || store.editCount != 0 {
 			t.Fatalf("validateOnly=%t recovery output=%q writes=%d/%d", validateOnly, output.String(), store.createCount, store.editCount)
 		}
+	}
+}
+
+func TestPlanCommandsAcceptRepositoryCaseAfterInitialization(t *testing.T) {
+	issue := plan.GitHubIssue{Repository: "robotelos/robotelos", Number: 794, Body: "Preserve all source records."}
+	draft := plan.Draft{
+		Objective:  "Import the source",
+		Acceptance: []plan.Criterion{{ID: "AC-01", Text: "Preserve IDs", IssueText: "Preserve all source records.", State: plan.CriterionNotVerified, TaskIDs: []string{"T-01"}}},
+		Tasks:      []plan.Task{{ID: "T-01", Title: "Import", State: plan.TaskPending, AcceptanceIDs: []string{"AC-01"}}},
+	}
+	payload, err := plan.BuildPayload(issue, draft, time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := plan.Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &commandPlanStore{issue: issue, comments: []plan.GitHubComment{{ID: 1, Body: body, Author: "RobWin", URL: "https://github.com/robotelos/robotelos/issues/794#issuecomment-1"}}}
+	repository := "Robotelos/Robotelos"
+
+	show := newPlanShowCommandWithStore(false, func() plan.Store { return store })
+	show.SetArgs([]string{"--repo", repository, "--issue", "794"})
+	if err := show.Execute(); err != nil {
+		t.Fatalf("show rejected case variant after init: %v", err)
+	}
+	next := newPlanNextCommandWithStore(func() plan.Store { return store })
+	next.SetArgs([]string{"--repo", repository, "--issue", "794"})
+	if err := next.Execute(); err != nil {
+		t.Fatalf("next rejected case variant after init: %v", err)
+	}
+
+	root := t.TempDir()
+	snapshot := newPlanSnapshotCommandWithStore(&root, func() plan.Store { return store }, func() time.Time { return time.Date(2026, 12, 19, 13, 0, 0, 0, time.UTC) })
+	snapshot.SetArgs([]string{"--repo", repository, "--issue", "794"})
+	if err := snapshot.Execute(); err != nil {
+		t.Fatalf("snapshot rejected case variant after init: %v", err)
+	}
+
+	digest, err := plan.PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation := `{"operationId":"case-variant-apply","kind":"task.state","targetId":"T-01","state":"in_progress"}`
+	apply := newPlanApplyCommandWithStore(func() plan.Store { return store }, func() time.Time { return time.Date(2026, 12, 19, 13, 1, 0, 0, time.UTC) })
+	apply.SetArgs([]string{"--repo", repository, "--issue", "794", "--expect-revision", "1", "--expect-digest", digest})
+	apply.SetIn(strings.NewReader(operation))
+	if err := apply.Execute(); err != nil {
+		t.Fatalf("apply rejected case variant after init: %v", err)
 	}
 }

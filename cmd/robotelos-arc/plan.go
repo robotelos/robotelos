@@ -22,7 +22,7 @@ func newPlanCommand(rootDir *string) *cobra.Command {
 		Use:   "plan",
 		Short: "Manage the canonical GitHub issue plan",
 	}
-	command.AddCommand(newPlanInitCommand())
+	command.AddCommand(newPlanInitCommand(rootDir))
 	command.AddCommand(newPlanShowCommand(false))
 	command.AddCommand(newPlanShowCommand(true))
 	command.AddCommand(newPlanNextCommand())
@@ -33,14 +33,14 @@ func newPlanCommand(rootDir *string) *cobra.Command {
 	return command
 }
 
-func newPlanInitCommand() *cobra.Command {
-	return newPlanInitCommandWithStore(func() plan.Store { return plan.NewGHStore() }, time.Now)
+func newPlanInitCommand(rootDir *string) *cobra.Command {
+	return newPlanInitCommandWithStore(rootDir, func() plan.Store { return plan.NewGHStore() }, time.Now)
 }
 
-func newPlanInitCommandWithStore(newStore func() plan.Store, clock func() time.Time) *cobra.Command {
+func newPlanInitCommandWithStore(rootDir *string, newStore func() plan.Store, clock func() time.Time) *cobra.Command {
 	var repository, inputPath string
 	var issueNumber int
-	var dryRun bool
+	var dryRun, confirmNoComment bool
 	command := &cobra.Command{
 		Use:   "init",
 		Short: "Preview or initialize the canonical managed issue-plan comment",
@@ -67,7 +67,8 @@ func newPlanInitCommandWithStore(newStore func() plan.Store, clock func() time.T
 				_, err = io.WriteString(cmd.OutOrStdout(), prepared.Preview)
 				return err
 			}
-			result, err := plan.Initialize(cmd.Context(), store, repository, issueNumber, draft, clock().UTC())
+			journal := plan.FileInitializationJournal{Root: *rootDir}
+			result, err := plan.Initialize(cmd.Context(), store, journal, repository, issueNumber, draft, confirmNoComment, clock().UTC())
 			if err != nil {
 				return err
 			}
@@ -83,6 +84,7 @@ func newPlanInitCommandWithStore(newStore func() plan.Store, clock func() time.T
 	command.Flags().IntVar(&issueNumber, "issue", 0, "issue number")
 	command.Flags().StringVar(&inputPath, "input", "-", "JSON plan draft file, or - for stdin")
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "show the exact proposed comment without writing")
+	command.Flags().BoolVar(&confirmNoComment, "confirm-no-comment", false, "resolve a prior ambiguous create only after confirming no managed comment exists on GitHub")
 	return command
 }
 
@@ -125,7 +127,7 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 			if err != nil {
 				return err
 			}
-			if payload.Repository != repository || payload.IssueNumber != issueNumber {
+			if !strings.EqualFold(payload.Repository, repository) || payload.IssueNumber != issueNumber {
 				return fmt.Errorf("managed plan belongs to a different repository or issue")
 			}
 			if payload.IssueDigest != plan.IssueBodyDigest(issue.Body) {

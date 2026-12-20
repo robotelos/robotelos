@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -39,6 +40,12 @@ type MutationResult struct {
 // GitHub comments have no compare-and-swap API, so callers must not run
 // concurrent writers for one issue. Every write is followed by a fresh read.
 func UpdateCanonical(ctx context.Context, store Store, repository string, number, expectedRevision int, expectedDigest string, mutation Mutation, now time.Time) (MutationResult, error) {
+	return UpdateCanonicalForComment(ctx, store, repository, number, expectedRevision, expectedDigest, mutation, 0, now)
+}
+
+// UpdateCanonicalForComment also binds the write and read-back to the exact
+// comment observed by a caller, such as an offline cache reconciler.
+func UpdateCanonicalForComment(ctx context.Context, store Store, repository string, number, expectedRevision int, expectedDigest string, mutation Mutation, expectedCommentID int64, now time.Time) (MutationResult, error) {
 	if !identifierPattern.MatchString(mutation.OperationID) {
 		return MutationResult{}, fmt.Errorf("operation ID is invalid")
 	}
@@ -65,6 +72,9 @@ func UpdateCanonical(ctx context.Context, store Store, repository string, number
 	if comment == nil {
 		return MutationResult{}, fmt.Errorf("no canonical managed plan comment found")
 	}
+	if expectedCommentID > 0 && comment.ID != expectedCommentID {
+		return MutationResult{}, errors.New("canonical plan comment identity changed since caller read it")
+	}
 	payload, err := ParseComment(comment.Body)
 	if err != nil {
 		return MutationResult{}, fmt.Errorf("parse canonical plan comment: %w", err)
@@ -72,7 +82,7 @@ func UpdateCanonical(ctx context.Context, store Store, repository string, number
 	if comment.Author != user {
 		return MutationResult{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
 	}
-	if payload.Repository != repository || payload.IssueNumber != number || payload.IssueDigest != IssueBodyDigest(issue.Body) {
+	if !strings.EqualFold(payload.Repository, repository) || payload.IssueNumber != number || payload.IssueDigest != IssueBodyDigest(issue.Body) {
 		return MutationResult{}, fmt.Errorf("managed plan is not bound to the current issue scope")
 	}
 	for _, operation := range payload.Operations {
@@ -107,6 +117,28 @@ func UpdateCanonical(ctx context.Context, store Store, repository string, number
 	if err != nil {
 		return MutationResult{}, err
 	}
+	// GitHub comment edits do not support compare-and-swap. Re-read the issue
+	// and canonical comment immediately before PATCH so already-observed scope
+	// or comment changes fail before writing. A concurrent change can still land
+	// between this check and GitHub applying the PATCH.
+	latestComments, err := store.ListIssueComments(ctx, repository, number)
+	if err != nil {
+		return MutationResult{}, fmt.Errorf("recheck canonical comment before plan update: %w", err)
+	}
+	latestComment, err := findCanonicalComment(latestComments)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	if latestComment == nil || latestComment.ID != comment.ID || expectedCommentID > 0 && latestComment.ID != expectedCommentID || latestComment.Body != comment.Body || latestComment.Author != user {
+		return MutationResult{}, errors.New("canonical plan comment changed before update; refresh before retrying")
+	}
+	latestIssue, err := store.GetIssue(ctx, repository, number)
+	if err != nil {
+		return MutationResult{}, fmt.Errorf("recheck issue before plan update: %w", err)
+	}
+	if IssueBodyDigest(latestIssue.Body) != payload.IssueDigest {
+		return MutationResult{}, errors.New("issue body changed before plan update; refresh before retrying")
+	}
 	updated, updateErr := store.EditIssueComment(ctx, repository, comment.ID, newBody)
 	// The PATCH may have committed even if the request timed out. Read the
 	// canonical state before deciding whether the caller should retry.
@@ -124,11 +156,14 @@ func UpdateCanonical(ctx context.Context, store Store, repository string, number
 	if verified == nil {
 		return MutationResult{}, fmt.Errorf("canonical plan comment disappeared after update")
 	}
+	if expectedCommentID > 0 && verified.ID != expectedCommentID {
+		return MutationResult{}, errors.New("canonical plan comment identity changed during update")
+	}
 	actual, err := ParseComment(verified.Body)
 	if err != nil {
 		return MutationResult{}, fmt.Errorf("parse plan after update: %w", err)
 	}
-	if verified.Author != user || actual.Repository != repository || actual.IssueNumber != number || actual.IssueDigest != IssueBodyDigest(issue.Body) {
+	if verified.Author != user || !strings.EqualFold(actual.Repository, repository) || actual.IssueNumber != number || actual.IssueDigest != IssueBodyDigest(issue.Body) {
 		return MutationResult{}, fmt.Errorf("plan scope or ownership changed during update")
 	}
 	refetchedIssue, err := store.GetIssue(ctx, repository, number)
