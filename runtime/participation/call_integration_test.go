@@ -113,9 +113,15 @@ func newKey() participationstore.Key {
 // start claims the call. At the end of the test the process stops, and nothing of it is left.
 func start(t *testing.T, store recordStore, key participationstore.Key, p *provider) (*process, error) {
 	t.Helper()
+	return startEvery(t, store, key, p, realRenew)
+}
+
+// startEvery claims the call with this time between two renewals.
+func startEvery(t *testing.T, store recordStore, key participationstore.Key, p *provider, renew time.Duration) (*process, error) {
+	t.Helper()
 	d, l := &told{}, &logs{}
 	config := testConfig("process-"+rand.Text(), p, d, l)
-	config.Key, config.Renew = key, realRenew
+	config.Key, config.Renew = key, renew
 	call, err := own(t.Context(), config, store)
 	if err != nil {
 		return nil, err
@@ -431,29 +437,44 @@ func TestNoSecondAssistantAfterTheDatabaseWasSetBack(t *testing.T) {
 	b := newBase(t)
 	store, key, media := b.open(b.url), newKey(), newProvider()
 	media.join("bridge", "person")
-	invite := func(p *process, id string) (*participation.Activation, error) {
+	invite := func(p *process, id string) (*participation.Activation, context.Context, error) {
 		a, fresh, err := newVisit(p).request(id)
 		if err != nil || !fresh {
 			t.Fatalf("reserve %s: fresh %t, %v", id, fresh, err)
 		}
 		p.ok("announce", a.ConfirmAnnouncement())
 		p.ok("create", a.AllocateResource(t.Context(), media, media.create))
-		_, err = a.AttachMedia(t.Context(), "bridge", media)
-		return a, err
+		mediaCtx, err := a.AttachMedia(t.Context(), "bridge", media)
+		return a, mediaCtx, err
 	}
-	live, err := invite(started(t, store, key, media), "one")
+	// The first owner renews every 3 seconds. Its next renewal finds no row and closes its audio, so the refusal of the second one has
+	// to come before that.
+	const renew = 3 * time.Second
+	claimed := time.Now()
+	first, err := startEvery(t, store, key, media, renew)
 	if err != nil {
 		t.Fatal(err)
 	}
+	live, liveMedia, err := invite(first, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveAudio := live.GuardAudio(&speaker{})
 	for _, table := range []string{"robotelos_participations", "robotelos_participation_calls"} {
 		if _, err := b.admin.ExecContext(t.Context(), `DELETE FROM `+table+` WHERE account_id = $1`, key.Account); err != nil {
 			t.Fatal(err)
 		}
 	}
 	second := started(t, store, key, media) // at once, although the lease of the first one would still run
-	later, err := invite(second, "two")
+	later, _, err := invite(second, "two")
 	if !errors.Is(err, participation.ErrOtherAssistant) || errors.Is(err, participation.ErrCleanupUnconfirmed) {
 		t.Fatalf("the second assistant next to the live one: %v", err)
+	}
+	if took := time.Since(claimed); took >= renew {
+		t.Fatalf("the refusal came %v after the claim, not before the next renewal: the test did not prepare what it names", took)
+	}
+	if err := liveAudio.Play(nil); err != nil || liveMedia.Err() != nil {
+		t.Fatalf("the live assistant lost its audio when the second one was refused: %v, %v", err, liveMedia.Err())
 	}
 	for _, c := range media.asked("attach") {
 		if c.id != live.ResourceID() {
@@ -471,6 +492,11 @@ func TestNoSecondAssistantAfterTheDatabaseWasSetBack(t *testing.T) {
 	if later.State() != participation.Ended || media.has(later.ResourceID()) || !media.has(live.ResourceID()) || !media.has("person") {
 		t.Errorf("the second one is %s and there: %t, the live one is there: %t, the person: %t",
 			later.State(), media.has(later.ResourceID()), media.has(live.ResourceID()), media.has("person"))
+	}
+	// The first owner learns of the lost row only at its own renewal, and then closes the audio itself.
+	wait.Eventually(t, "the end of the live audio", time.Minute, func() bool { return liveAudio.Play(nil) != nil })
+	if liveMedia.Err() == nil {
+		t.Error("the media of the live assistant goes on after its audio was refused")
 	}
 }
 
