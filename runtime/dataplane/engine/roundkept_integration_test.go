@@ -19,10 +19,8 @@ func TestTheReportOfARoundListsWhatItsQuestionKeeps(t *testing.T) {
 		name, given string
 		want        []map[string]any // nil: no kept member
 	}{
-		{
-			"a kept value", `,"given":{"z":{"value":"4","at":"2030-01-01T00:00:00Z","trigger":"evt"}}`,
-			[]map[string]any{{"field": "z", "description": "the z", "value": "4"}},
-		},
+		{"a kept value", `,"given":{"z":{"value":"4","at":"2030-01-01T00:00:00Z","trigger":"evt"}}`,
+			[]map[string]any{{"field": "z", "description": "the z", "value": "4"}}},
 		{"nothing kept", ``, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
