@@ -525,6 +525,8 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 			return answer("I did not do it: what it can do changed since I planned it, and nothing was sent.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopFrozen:
 			return answer("I stopped watching: what I read did not change for as long as I allowed, so the source looks dead, and nothing was changed.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopQuarantined:
+			return answer("I paused this because working on it kept failing on my side; someone needs to look at it before it goes on.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopRefused:
 			return answer("I could not do it: it was refused, and nothing was done.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopUncertain:

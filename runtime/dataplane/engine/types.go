@@ -203,11 +203,14 @@ type Config struct {
 	// AnswerGrace is how long an answer that arrived may still take to be recorded after ctx ended; zero selects
 	// DefaultAnswerGrace.
 	AnswerGrace time.Duration
-	Model       Model
-	Catalog     taskplanner.Catalog // what a plan may call
-	Policy      taskplanner.Policy
-	Providers   map[string]Provider // by capability id
-	Hooks       Hooks
+	// MaxCrashes is how many engines in a row may die while they work on one run before the run is quarantined; zero selects
+	// DefaultMaxCrashes (quarantine.go).
+	MaxCrashes int
+	Model      Model
+	Catalog    taskplanner.Catalog // what a plan may call
+	Policy     taskplanner.Policy
+	Providers  map[string]Provider // by capability id
+	Hooks      Hooks
 	// Agents, when set, admits a run that names an agent to that agent's release before the model is asked, and
 	// hands the release to the model. A run whose agent cannot be admitted fails without calling the model.
 	Agents AgentAdmitter

@@ -91,6 +91,8 @@ const (
 	StopUnobservable = "UNOBSERVABLE"
 	// StopFrozen: what a watch read was the same in as many readings as it allowed, so the source is not alive. Nothing was changed.
 	StopFrozen = "FROZEN"
+	// StopQuarantined: the work stopped the system that carried it out several times in a row, so it was paused for someone to look at.
+	StopQuarantined = "QUARANTINED"
 	// StopCapabilityChanged: what a step could do was not what the plan was made for when it was to be sent. Nothing was sent.
 	StopCapabilityChanged = "CAPABILITY_CHANGED"
 	// StopApprovalWithdrawn: the permission given in advance no longer covers a step that was to be sent. Nothing was sent.
@@ -320,6 +322,8 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I did not do it: what it can do changed since I planned it, and nothing was sent." + done, true
 	case StopFrozen:
 		return "I stopped watching: what I read did not change for as long as I allowed, so the source looks dead, and nothing was changed." + done, true
+	case StopQuarantined:
+		return "I paused this because working on it kept failing on my side; someone needs to look at it before it goes on." + done, true
 	case StopBookingUnknown:
 		return "I did not do it: I found no booking that matches what you named." + done, true
 	case StopBookingAmbiguous:

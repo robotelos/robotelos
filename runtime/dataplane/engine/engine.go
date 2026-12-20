@@ -131,7 +131,9 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 	var epoch int64
 	err := e.cfg.DB.QueryRowContext(ctx, `
 		UPDATE robotelos_engine_runs
-		SET epoch = epoch + 1, owner = $1, lease_until = now() + make_interval(secs => $2), updated_at = now()
+		SET epoch = epoch + 1, owner = $1, lease_until = now() + make_interval(secs => $2), updated_at = now(),
+		    -- A lease that is still set was not given back: the engine that held it died while it worked on the run (R3, quarantine.go).
+		    crash_streak = CASE WHEN lease_until IS NOT NULL THEN crash_streak + 1 ELSE crash_streak END
 		WHERE run_id = (
 			SELECT r.run_id FROM robotelos_engine_runs r
 			WHERE ((r.status = 'RUNNING'
@@ -154,9 +156,11 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			  -- A plan with a step this engine does not implement is left to an engine that does: an engine that ignored the step would
 			  -- do the rest of the plan and could achieve a goal, which is final, without what the step waits for.
 			  AND ($3 OR r.plan IS NULL OR NOT jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch'))
+			  -- A run that killed every engine that took it, even while it was being stopped, is parked for an operator (quarantine.go).
+			  AND r.crash_streak < $4
 			ORDER BY r.wake_at LIMIT 1
 			FOR UPDATE SKIP LOCKED)
-		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), !e.cfg.Hooks.NoWatch).Scan(&runID, &epoch, &conversation, &traceparent)
+		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), !e.cfg.Hooks.NoWatch, parkAfter(e.cfg.MaxCrashes)).Scan(&runID, &epoch, &conversation, &traceparent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -210,6 +214,8 @@ type runState struct {
 	Status                   RunStatus
 	Epoch, Progress, FactSeq int64
 	Ops                      map[string]op
+	// CrashStreak counts the claims in a row whose engine died before it gave the run back (quarantine.go).
+	CrashStreak int
 	// Lineage is the lineage root of the conversation, as stored on the run (COALESCE(lineage_root, conversation_id)): the supersede
 	// ledger, the key of a capability step and the supersede lock are scoped by it (design-cancel-with-approval.md 3.6).
 	Lineage string
@@ -246,9 +252,9 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	var goal sql.NullString
 	var plan []byte
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable
+		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable, crash_streak
 		FROM robotelos_engine_runs WHERE run_id = $1`, runID).
-		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable)
+		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable, &st.CrashStreak)
 	if err != nil {
 		return st, fmt.Errorf("engine: load run %s: %w", runID, err)
 	}
@@ -387,7 +393,7 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 	}
 	_, err := e.cfg.DB.ExecContext(ctx, `
 		UPDATE robotelos_engine_runs
-		SET owner = '', lease_until = NULL, updated_at = now(),
+		SET owner = '', lease_until = NULL, updated_at = now(), crash_streak = 0,
 		    wake_at = CASE WHEN status = 'PAUSED' AND $4 AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
 		                        WHERE c.run_id = robotelos_engine_runs.run_id AND c.status = 'PENDING'
 		                          AND (c.kind = 'ABANDON' OR (robotelos_engine_runs.revisable AND c.kind IN ('REPLAN', 'FACT_CHANGED'))))
@@ -420,6 +426,10 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			return true, e.resumeForChange(ctx, st)
 		}
 		return false, nil
+	}
+	// A run that killed the engines that took it does nothing more but say so and pause (R3): what it would do next is what killed them.
+	if quarantined(e.cfg.MaxCrashes, st) {
+		return e.stop(ctx, st, codeQuarantined, "the run stopped the engine that worked on it several times", stopQuarantined)
 	}
 	// A person who asked to stop comes before everything the run would do next.
 	if st.Abandon != nil {
