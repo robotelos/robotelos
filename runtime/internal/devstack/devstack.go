@@ -603,7 +603,12 @@ func envFileBody(env map[string]string) []byte {
 // waitForTCP retries until addr accepts a connection, ctx ends or 90 seconds pass. A PostgreSQL container listens
 // only when its initialization is finished.
 func waitForTCP(ctx context.Context, addr string) error {
-	deadline := time.Now().Add(90 * time.Second)
+	return waitForTCPWithin(ctx, addr, 90*time.Second)
+}
+
+// waitForTCPWithin is waitForTCP with the time limit of the caller.
+func waitForTCPWithin(ctx context.Context, addr string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
 	var d net.Dialer
 	for {
 		c, err := d.DialContext(ctx, "tcp", addr)
@@ -611,7 +616,7 @@ func waitForTCP(ctx context.Context, addr string) error {
 			return c.Close()
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("PostgreSQL at %s did not become ready within 90s: %w", addr, err)
+			return fmt.Errorf("PostgreSQL at %s did not become ready within %s: %w", addr, timeout, err)
 		}
 		select {
 		case <-ctx.Done():
