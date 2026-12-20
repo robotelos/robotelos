@@ -100,11 +100,81 @@ func TestUpdateCanonicalAllows128thOperationAndKeepsRetriesIdempotentAtLimit(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, result.Payload.Revision, newDigest, Mutation{OperationID: "over-cap", Kind: "task.state", TargetID: "T-001", State: TaskBlocked, Value: "waiting"}, time.Now()); err == nil || !strings.Contains(err.Error(), "history reached 128") {
+	if _, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, result.Payload.Revision, newDigest, Mutation{OperationID: "over-cap", Kind: "task.state", TargetID: "T-001", State: TaskBlocked, Value: "waiting"}, time.Now()); err == nil || !strings.Contains(err.Error(), "128-record limit") || !strings.Contains(err.Error(), "does not remove operation identities") {
 		t.Fatalf("129th operation error = %v", err)
 	}
 	if store.edits != 1 {
 		t.Fatalf("operation above the limit performed a remote write: %d edits", store.edits)
+	}
+}
+
+func TestUpdateCanonicalCompactsOperationMetadataAndPreservesRetryIdentity(t *testing.T) {
+	store, payload, _ := mutationFixture(t)
+	oldMutation := Mutation{OperationID: "old-evidence-operation", Kind: "evidence.add", Evidence: &Evidence{ID: "E-01", Kind: "test", Reference: "old test record", Result: "passed", ObservedAt: "2026-12-19T12:00:00Z"}}
+	oldDigest, err := MutationDigest(oldMutation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload.Revision = 8
+	payload.Operations = []Operation{{ID: oldMutation.OperationID, Digest: oldDigest, Revision: 8, AppliedAt: "2026-12-19T12:00:00Z"}}
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	baseDigest, err := PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, Mutation{OperationID: "compact-history", Kind: "operations.compact"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Payload.Operations) != 2 || result.Payload.Operations[0].Revision != 0 || result.Payload.Operations[0].AppliedAt != "" || !result.Payload.Operations[0].MetadataCompacted {
+		t.Fatalf("old operation metadata was not compacted while retaining its ID/digest: %+v", result.Payload.Operations)
+	}
+	compaction := result.Payload.Operations[1]
+	if compaction.ID != "compact-history" || compaction.Revision != result.Payload.Revision || compaction.AppliedAt == "" {
+		t.Fatalf("new compaction operation lacks a durable lifecycle record: %+v", compaction)
+	}
+	newDigest, err := PayloadDigest(result.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, result.Payload.Revision, newDigest, oldMutation, time.Now())
+	if err != nil || !retry.Recovered || store.edits != 1 {
+		t.Fatalf("compacted operation retry was not recovered idempotently: %+v, %v; edits=%d", retry, err, store.edits)
+	}
+}
+
+func TestOperationCompactionCreatesCommentHeadroomWithoutDroppingRetryDigests(t *testing.T) {
+	payload := validPayload()
+	payload.Revision = 104
+	payload.Operations = make([]Operation, 103)
+	for i := range payload.Operations {
+		payload.Operations[i] = Operation{ID: fmt.Sprintf("history-%03d", i), Digest: strings.Repeat("a", 64), Revision: i + 2, AppliedAt: "2026-12-19T12:00:00Z"}
+	}
+	before, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMutation(&payload, Mutation{OperationID: "compact-history", Kind: "operations.compact"}); err != nil {
+		t.Fatal(err)
+	}
+	payload.Revision++
+	payload.UpdatedAt = "2026-12-19T13:00:00Z"
+	payload.Operations = append(payload.Operations, Operation{ID: "compact-history", Digest: strings.Repeat("b", 64), Revision: payload.Revision, AppliedAt: payload.UpdatedAt})
+	after, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) >= len(before)-2*1024 || len(after) > MaxCommentBytes || len(payload.Operations) != 104 {
+		t.Fatalf("compaction did not create useful byte headroom: before=%d after=%d operations=%d", len(before), len(after), len(payload.Operations))
+	}
+	for i, operation := range payload.Operations[:103] {
+		if operation.ID != fmt.Sprintf("history-%03d", i) || operation.Digest != strings.Repeat("a", 64) || !operation.MetadataCompacted {
+			t.Fatalf("compaction lost retry identity at operation %d: %+v", i, operation)
+		}
 	}
 }
 

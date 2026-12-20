@@ -95,7 +95,7 @@ func UpdateCanonical(ctx context.Context, store Store, repository string, number
 		return MutationResult{}, fmt.Errorf("plan payload conflict: expected digest does not match current revision")
 	}
 	if len(payload.Operations) >= MaxRecordedOperations {
-		return MutationResult{}, fmt.Errorf("plan operation history reached %d entries; compact it with an explicit migration", MaxRecordedOperations)
+		return MutationResult{}, fmt.Errorf("plan operation history reached the %d-record limit; compaction must be recorded before this limit and does not remove operation identities", MaxRecordedOperations)
 	}
 	if err := applyMutation(&payload, mutation); err != nil {
 		return MutationResult{}, err
@@ -258,6 +258,25 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 			return fmt.Errorf("checkpoint.set requires a checkpoint")
 		}
 		payload.Checkpoint = *mutation.Checkpoint
+		return Validate(*payload)
+	case "operations.compact":
+		compacted := false
+		for i := range payload.Operations {
+			if payload.Operations[i].Revision == 0 && payload.Operations[i].AppliedAt == "" {
+				continue
+			}
+			payload.Operations[i].MetadataCompacted = true
+			compacted = true
+		}
+		if !compacted {
+			return fmt.Errorf("operation history is already compacted")
+		}
+		payload.SchemaVersion = SchemaVersion
+		for i := range payload.Operations {
+			payload.Operations[i].Revision = 0
+			payload.Operations[i].AppliedAt = ""
+			payload.Operations[i].MetadataCompacted = true
+		}
 		return Validate(*payload)
 	default:
 		return fmt.Errorf("unsupported plan mutation kind %q", mutation.Kind)

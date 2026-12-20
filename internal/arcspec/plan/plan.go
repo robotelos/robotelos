@@ -18,7 +18,8 @@ import (
 
 const (
 	Marker        = "robotelos-implementation-plan"
-	SchemaVersion = 1
+	SchemaVersion = 2
+	legacyVersion = 1
 	// MaxCommentBytes keeps a 1 KiB margin below the 64 KiB GitHub comment cap.
 	MaxCommentBytes = 63 * 1024
 
@@ -115,10 +116,11 @@ type Evidence struct {
 }
 
 type Operation struct {
-	ID        string `json:"id" yaml:"id"`
-	Digest    string `json:"digest" yaml:"digest"`
-	Revision  int    `json:"revision" yaml:"revision"`
-	AppliedAt string `json:"appliedAt" yaml:"appliedAt"`
+	ID                string `json:"id" yaml:"id"`
+	Digest            string `json:"digest" yaml:"digest"`
+	Revision          int    `json:"revision,omitempty" yaml:"revision,omitempty"`
+	AppliedAt         string `json:"appliedAt,omitempty" yaml:"appliedAt,omitempty"`
+	MetadataCompacted bool   `json:"metadataCompacted,omitempty" yaml:"metadataCompacted,omitempty"`
 }
 
 type Decision struct {
@@ -156,7 +158,7 @@ func PayloadDigest(payload Payload) (string, error) {
 }
 
 func Validate(payload Payload) error {
-	if payload.Marker != Marker || payload.SchemaVersion != SchemaVersion {
+	if payload.Marker != Marker || payload.SchemaVersion != SchemaVersion && payload.SchemaVersion != legacyVersion {
 		return fmt.Errorf("unsupported plan marker or schema version")
 	}
 	if !sha256Pattern.MatchString(payload.PlanID) || !sha256Pattern.MatchString(payload.IssueDigest) || !sha256Pattern.MatchString(payload.DraftDigest) {
@@ -266,11 +268,22 @@ func Validate(payload Payload) error {
 		if !identifierPattern.MatchString(operation.ID) || seenOperations[operation.ID] {
 			return fmt.Errorf("invalid or duplicate operation ID %q", operation.ID)
 		}
-		if !sha256Pattern.MatchString(operation.Digest) || operation.Revision < 2 || operation.Revision > payload.Revision {
+		if !sha256Pattern.MatchString(operation.Digest) {
 			return fmt.Errorf("operation %s has invalid digest or revision", operation.ID)
 		}
-		if _, err := time.Parse(time.RFC3339, operation.AppliedAt); err != nil {
-			return fmt.Errorf("operation %s has invalid appliedAt timestamp", operation.ID)
+		if operation.MetadataCompacted {
+			if payload.SchemaVersion != SchemaVersion || operation.Revision != 0 || operation.AppliedAt != "" {
+				return fmt.Errorf("operation %s has invalid compacted metadata", operation.ID)
+			}
+			// Explicitly compacted operation records retain the identity/digest
+			// needed for idempotent retry detection while dropping audit metadata.
+		} else {
+			if operation.Revision < 2 || operation.Revision > payload.Revision || operation.AppliedAt == "" {
+				return fmt.Errorf("operation %s has invalid digest or revision", operation.ID)
+			}
+			if _, err := time.Parse(time.RFC3339, operation.AppliedAt); err != nil {
+				return fmt.Errorf("operation %s has invalid appliedAt timestamp", operation.ID)
+			}
 		}
 		seenOperations[operation.ID] = true
 	}

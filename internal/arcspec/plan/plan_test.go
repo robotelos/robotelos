@@ -40,6 +40,56 @@ func TestRenderAndParseManagedCommentRoundTripDeterministically(t *testing.T) {
 	}
 }
 
+func TestLegacyVersionOnePlanRemainsReadableAndCompactionUpgradesFormat(t *testing.T) {
+	payload := validPayload()
+	payload.SchemaVersion = legacyVersion
+	payload.Revision = 2
+	payload.Operations = []Operation{{ID: "legacy-operation", Digest: strings.Repeat("d", 64), Revision: 2, AppliedAt: "2026-12-19T12:00:00Z"}}
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseComment(body)
+	if err != nil || parsed.SchemaVersion != legacyVersion {
+		t.Fatalf("legacy v1 plan read failed: version=%d error=%v", parsed.SchemaVersion, err)
+	}
+	if err := applyMutation(&parsed, Mutation{OperationID: "upgrade-format", Kind: "operations.compact"}); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.SchemaVersion != SchemaVersion || !parsed.Operations[0].MetadataCompacted {
+		t.Fatalf("compaction did not explicitly upgrade to v%d: %+v", SchemaVersion, parsed)
+	}
+	upgraded, err := Render(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseComment(upgraded); err != nil {
+		t.Fatalf("upgraded v2 plan read failed: %v", err)
+	}
+}
+
+func TestCompactedOperationMetadataRequiresSchemaV2AndEmptyAuditFields(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		version int
+		rev     int
+		at      string
+	}{
+		{name: "v1 rejects compact marker", version: legacyVersion},
+		{name: "v2 rejects retained audit fields", version: SchemaVersion, rev: 2, at: "2026-12-19T12:00:00Z"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			payload := validPayload()
+			payload.SchemaVersion = test.version
+			payload.Revision = 2
+			payload.Operations = []Operation{{ID: "compacted", Digest: strings.Repeat("d", 64), Revision: test.rev, AppliedAt: test.at, MetadataCompacted: true}}
+			if err := Validate(payload); err == nil {
+				t.Fatal("malformed compacted operation metadata was accepted")
+			}
+		})
+	}
+}
+
 func TestManagedCommentLimitKeepsGitHubCapacityReserve(t *testing.T) {
 	if MaxCommentBytes != 63*1024 || MaxCommentBytes >= 64*1024 {
 		t.Fatalf("managed comment limit = %d bytes; want 63 KiB below 64 KiB", MaxCommentBytes)

@@ -176,6 +176,7 @@ func newPlanApplyCommandWithStore(newStore func() plan.Store, clock func() time.
 	command := &cobra.Command{
 		Use:   "apply",
 		Short: "Apply one revision-checked structured issue-plan operation",
+		Long:  "Apply one revision-checked operation. Use kind=operations.compact to drop per-operation timestamps and revisions while retaining every idempotency digest.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 || expectedRevision < 1 || strings.TrimSpace(expectedDigest) == "" {
