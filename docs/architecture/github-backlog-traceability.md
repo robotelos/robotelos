@@ -63,6 +63,10 @@ Each snapshot issue records one parent-relation status: `native`, `fallback`, `n
 
 Normal lint, tests and Hugo builds use fixtures or an explicitly supplied snapshot and never require a live token. Snapshots are caches, not authority. Local caches stay ignored; only reviewed public fixtures and long-lived schemas/templates belong in Git. Never publish private project fields, credentials, comments, or raw source bodies. A stale snapshot is visibly stale and cannot imply that an issue is open, closed, or fulfilled today.
 
+To generate the English backlog page at `/product/backlog/`, pass a reviewed public `robotelos/robotelos` snapshot to `robotelos-arc generate --issue-snapshot <path> --snapshot-as-of <RFC3339 time> --output <new directory>`. The explicit observation time keeps output reproducible and is used to calculate the stale indicator. The Hugo build accepts the same inputs through `ROBOTELOS_ARC_BACKLOG_SNAPSHOT` and `ROBOTELOS_ARC_BACKLOG_AS_OF`. Relative snapshot paths resolve from the repository root.
+
+The page lists issue state, parent relations and typed trace links. It identifies incomplete snapshots and synthetic fixture states. An acceptance scenario ID is displayed as a trace reference and actual verification stays unavailable until passing evidence is supplied through the plan workflow. Raw issue bodies, labels and comments are excluded from this projection.
+
 ## Migration and example mapping
 
 Existing spec-to-spec links remain untouched. Existing free-text issue links, FR tracker lines, parent prose and issue checklists are read-only migration evidence. The migration tool will preview mappings before replacing anything and report conflicts rather than guess.
@@ -71,4 +75,4 @@ The public issue mapping fixture is [`issue-trace-592-779-791.json`](../../archi
 
 ## Implementation sequence
 
-T-008 defines these versioned contracts. T-009 adds local architecture draft generation and read-only GitHub issue draft rendering; T-010 adds explicit issue create/update and hierarchy linking; T-011 builds read-only paginated GitHub snapshots and trace queries; T-013 publishes the snapshot-derived backlog; T-015 verifies the complete migration and publication boundary. T-011 still needs reviewed #592/#779/#791 public fixtures, explicit synthetic-state labels, and its remaining permission/staleness conformance cases. No organization-level issue types, project settings, DNS, archive, or publishing-pipeline changes are implied.
+T-008 defines the versioned contracts. T-009 adds local architecture draft generation and read-only issue draft rendering. T-010 covers explicit issue updates and native hierarchy. T-011 provides paginated snapshots, trace queries and the reviewed fixture. T-014 covers the Hugo backlog and verification projections. T-015 covers final migration and publication verification.

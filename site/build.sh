@@ -63,6 +63,10 @@ generated_stage=$(mktemp -d .robotelos-arc.XXXXXX)
 rmdir -- "$generated_stage"
 cp -a -- content/. "$content_stage/"
 (cd .. && GOWORK=off go run ./cmd/robotelos-arc --root . verify-history)
-(cd .. && GOWORK=off go run ./cmd/robotelos-arc --root . generate --output "site/$generated_stage")
+architecture_args=()
+if [[ -n ${ROBOTELOS_ARC_BACKLOG_SNAPSHOT:-} || -n ${ROBOTELOS_ARC_BACKLOG_AS_OF:-} ]]; then
+  architecture_args+=(--issue-snapshot "${ROBOTELOS_ARC_BACKLOG_SNAPSHOT:-}" --snapshot-as-of "${ROBOTELOS_ARC_BACKLOG_AS_OF:-}")
+fi
+(cd .. && GOWORK=off go run ./cmd/robotelos-arc --root . generate --output "site/$generated_stage" "${architecture_args[@]}")
 cp -a -- "$generated_stage"/. "$content_stage/"
 GOWORK=off hugo --contentDir "$content_stage" "$@"

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -111,7 +112,7 @@ func newHistoryIndexCommand(rootDir *string) *cobra.Command {
 }
 
 func newGenerateCommand(rootDir *string) *cobra.Command {
-	var outputDir string
+	var outputDir, snapshotPath, asOf string
 	cmd := &cobra.Command{
 		Use:   "generate",
 		Short: "Generate deterministic Hugo architecture views",
@@ -128,6 +129,11 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if snapshotPath != "" || asOf != "" {
+				if err := addBacklogView(views, model, *rootDir, snapshotPath, asOf); err != nil {
+					return err
+				}
+			}
 			if err := arcspec.WriteViews(outputDir, views); err != nil {
 				return err
 			}
@@ -136,7 +142,29 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&outputDir, "output", "", "new output directory for generated Hugo content")
+	cmd.Flags().StringVar(&snapshotPath, "issue-snapshot", "", "optional reviewed public issue snapshot JSON")
+	cmd.Flags().StringVar(&asOf, "snapshot-as-of", "", "explicit RFC3339 observation time for deterministic snapshot freshness")
 	return cmd
+}
+
+func addBacklogView(views map[string][]byte, model *arcspec.Model, root, snapshotPath, asOf string) error {
+	now, err := time.Parse(time.RFC3339, asOf)
+	if snapshotPath == "" || err != nil {
+		return errors.New("backlog generation requires --issue-snapshot and an RFC3339 --snapshot-as-of")
+	}
+	if !filepath.IsAbs(snapshotPath) {
+		snapshotPath = filepath.Join(root, snapshotPath)
+	}
+	catalog := filepath.Join(root, "architecture", "backlog", "v1", "template-catalog.yaml")
+	snapshot, err := arcspec.ReadIssueSnapshotFile(catalog, model, snapshotPath)
+	if err != nil {
+		return err
+	}
+	if snapshot.Repository != "robotelos/robotelos" {
+		return errors.New("the public Robotelos backlog requires a reviewed robotelos/robotelos issue snapshot")
+	}
+	views["product/backlog.md"] = arcspec.RenderBacklogView(model, snapshot, snapshotIsStale(snapshot, now))
+	return nil
 }
 
 func newLintCommand(rootDir *string) *cobra.Command {

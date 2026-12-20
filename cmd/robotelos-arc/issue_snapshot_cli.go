@@ -343,9 +343,7 @@ func newIssueTraceCommand(rootDir *string, clock func() time.Time) *cobra.Comman
 			if err != nil {
 				return err
 			}
-			now := clock().UTC()
-			retrieved := parseSnapshotTime(snapshot.RetrievedAt)
-			stale := now.Sub(retrieved) > issueSnapshotMaxAge || retrieved.After(now.Add(5*time.Minute))
+			stale := snapshotIsStale(snapshot, clock().UTC())
 			edges := arcspec.QueryIssueTrace(snapshot, query)
 			if edges == nil {
 				edges = []arcspec.TraceEdge{}
@@ -370,6 +368,11 @@ func parseSnapshotTime(value string) time.Time {
 		return time.Time{}
 	}
 	return parsed
+}
+
+func snapshotIsStale(snapshot arcspec.IssueSnapshot, now time.Time) bool {
+	retrieved := parseSnapshotTime(snapshot.RetrievedAt)
+	return now.Sub(retrieved) > issueSnapshotMaxAge || retrieved.After(now.Add(5*time.Minute))
 }
 
 func validateTraceQuery(query arcspec.TraceQuery) error {

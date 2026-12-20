@@ -288,6 +288,85 @@ func TestReviewedIssueTraceFixtureIsBidirectionalAndExplicitlySynthetic(t *testi
 	}
 }
 
+func TestGenerateBacklogUsesValidatedSnapshotWithoutClaimingFulfillment(t *testing.T) {
+	root, _, _ := snapshotCommandFixture(t)
+	snapshot := filepath.Join(root, "architecture", "backlog", "v1", "fixtures", "issue-trace-592-779-791.json")
+	out := filepath.Join(t.TempDir(), "site")
+	cmd := newRootCommand()
+	cmd.SetArgs([]string{"--root", root, "generate", "--output", out, "--issue-snapshot", snapshot, "--snapshot-as-of", "2026-12-31T12:00:00Z"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile(filepath.Join(out, "product", "backlog.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"#791", "FR-148", "PA-J12", "Synthetic fixture", "Stale", "Verification unavailable"} {
+		if !bytes.Contains(page, []byte(expected)) {
+			t.Errorf("backlog page omitted %q", expected)
+		}
+	}
+	if bytes.Contains(page, []byte("private raw body value")) || bytes.Contains(page, []byte("Verified fulfillment")) {
+		t.Fatal("snapshot-only page published a raw issue body or claimed verification")
+	}
+	repeatOut := filepath.Join(t.TempDir(), "site")
+	repeat := newRootCommand()
+	repeat.SetArgs([]string{"--root", root, "generate", "--output", repeatOut, "--issue-snapshot", snapshot, "--snapshot-as-of", "2026-12-31T12:00:00Z"})
+	if err := repeat.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	samePage, err := os.ReadFile(filepath.Join(repeatOut, "product", "backlog.md"))
+	if err != nil || !bytes.Equal(page, samePage) {
+		t.Fatalf("same snapshot and time produced different backlog output: %v", err)
+	}
+}
+
+func TestGenerateBacklogRejectsInvalidSnapshotBeforeWriting(t *testing.T) {
+	root, _, _ := snapshotCommandFixture(t)
+	tmp := t.TempDir()
+	snapshot := filepath.Join(tmp, "incomplete.json")
+	if err := os.WriteFile(snapshot, []byte(`{"schemaVersion":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(tmp, "site")
+	cmd := newRootCommand()
+	cmd.SetArgs([]string{"--root", root, "generate", "--output", out, "--issue-snapshot", snapshot, "--snapshot-as-of", "2026-12-31T12:00:00Z"})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("invalid snapshot was accepted for public generation")
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("invalid input left staged output: %v", err)
+	}
+}
+
+func TestGenerateBacklogRejectsSnapshotForAnotherRepository(t *testing.T) {
+	root, catalog, model := snapshotCommandFixture(t)
+	asOf := "2026-12-19T13:00:00Z"
+	remote := snapshotRemoteIssue(1, "Fixture for another repository", nil)
+	snapshot, err := arcspec.BuildIssueSnapshot(catalog, model, "acme/repo", asOf, "state=all", 1, true, nil, []arcspec.RemoteIssue{remote})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "snapshot.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(tmp, "site")
+	cmd := newRootCommand()
+	cmd.SetArgs([]string{"--root", root, "generate", "--output", out, "--issue-snapshot", path, "--snapshot-as-of", asOf})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "reviewed robotelos/robotelos issue snapshot") {
+		t.Fatalf("expected rejection at the repository boundary: %v", err)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("foreign snapshot left staged output: %v", err)
+	}
+}
+
 func TestGitHubIssuePageAdapterRetainsOnlyPublicTypedFieldsAndParentIdentity(t *testing.T) {
 	runner := &scriptedGHRunner{outputs: [][]byte{[]byte(`{"data":{"repository":{"nameWithOwner":"acme/repo","url":"https://github.com/acme/repo","visibility":"PUBLIC","isPrivate":false,"issues":{"totalCount":1,"nodes":[{"number":2,"title":"Child","body":"private raw body","state":"CLOSED","updatedAt":"2026-12-19T12:00:00Z","labels":{"nodes":[{"name":"work"}],"pageInfo":{"hasNextPage":false}},"issueType":{"name":"task"},"parent":{"number":1,"repository":{"nameWithOwner":"acme/repo"}}}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}`)}}
 	store := ghBacklogIssueStore{runner: runner}

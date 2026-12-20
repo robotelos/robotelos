@@ -83,6 +83,20 @@ jobs:
         node scripts/link-check.mjs public
         node scripts/search-index-check.test.mjs
         node scripts/search-index-check.mjs public
+    - name: Verify the offline Hugo backlog fixture
+      working-directory: site
+      env:
+        ROBOTELOS_ARC_BACKLOG_SNAPSHOT: architecture/backlog/v1/fixtures/issue-trace-592-779-791.json
+        ROBOTELOS_ARC_BACKLOG_AS_OF: "2026-12-31T12:00:00Z"
+      run: |
+        fixture_output="$(mktemp -d "$RUNNER_TEMP/arc-backlog.XXXXXX")"
+        bash build.sh build --environment production --minify --destination "$fixture_output" --baseURL https://example.github.io/robotelos/
+        bash scripts/assert-architecture-publication.sh "$fixture_output"
+        page="$fixture_output/product/backlog/index.html"
+        grep -Fq 'https://github.com/robotelos/robotelos/issues/791' "$page"
+        grep -Fq 'Synthetic fixture' "$page"
+        grep -Fq 'Verification unavailable' "$page"
+        grep -Fq 'Stale snapshot' "$page"
     - name: Configure Pages
       id: pages
       if: github.event_name != 'pull_request'
