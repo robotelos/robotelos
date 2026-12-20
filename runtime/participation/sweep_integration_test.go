@@ -9,7 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -124,20 +124,27 @@ func TestTwoSweepersCleanEachCallUpOnce(t *testing.T) {
 	wait.Eventually(t, "the end of every activation and no owner", time.Minute, func() bool {
 		return b.count(notEnded) == 0 && b.count(`SELECT count(*) FROM robotelos_participation_calls WHERE owner <> ''`) == 0
 	})
-	// One claim of the owner and one of a sweeper: no call was taken over twice.
-	if n := b.count(`SELECT count(*) FROM robotelos_participation_calls WHERE epoch = 2`); n != 40 {
-		t.Errorf("%d of 40 calls were taken over once", n)
-	}
+	stopOne()
+	stopTwo()
+	// Each try is counted before its cleanup, and only while something is open. So one check means that one try found the activation open,
+	// and that this one ended it. The epoch can be higher than 2: a sweeper claims on an old answer of the finder, after the other one
+	// has cleaned the call up and given it back. Such a claim finds nothing, and TestAClaimAfterAnotherSweeperHasCleanedUpFindsNothing
+	// shows that it sends nothing.
 	if n := b.count(`SELECT count(*) FROM robotelos_participations WHERE checks = 1 AND ended_at >= settle_after`); n != 40 {
 		t.Errorf("%d of 40 activations were tried once and ended after their settle time", n)
 	}
+	if n := b.count(`SELECT count(*) FROM robotelos_participation_calls WHERE epoch >= 2`); n != 40 {
+		t.Errorf("%d of 40 calls were taken over", n)
+	}
+	removed := map[string]int{}
+	for _, c := range media.asked("remove") {
+		removed[c.id]++
+	}
 	for _, resource := range resources {
-		if media.has(resource) {
-			t.Errorf("%s is still there", resource)
+		if media.has(resource) || removed[resource] != 1 {
+			t.Errorf("%s is there: %t, after %d removals, want one", resource, media.has(resource), removed[resource])
 		}
 	}
-	stopOne()
-	stopTwo()
 
 	before, asked := b.rows(), len(media.asked(""))
 	stop := b.sweeps(store, media)
@@ -147,7 +154,7 @@ func TestTwoSweepersCleanEachCallUpOnce(t *testing.T) {
 		t.Error("the second sweep changed something")
 	}
 	for _, c := range media.asked("") {
-		if !strings.HasPrefix(c.id, "rbt-test-call-") {
+		if !slices.Contains(resources, c.id) {
 			t.Errorf("%s of %s", c.op, c.id)
 		}
 	}
