@@ -609,7 +609,7 @@ func TestDataURLNeedsAnEnvironmentAndTheGoalAgent(t *testing.T) {
 	}
 	e["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "dev"
 	cfg, err := LoadConfig(env(e))
-	if err != nil || cfg.DataDatabaseURL != dataURL+"?lock_timeout=10000" || cfg.Environment != "dev" {
+	if err != nil || cfg.DataDatabaseURL != dataURL+"?idle_in_transaction_session_timeout=10000&lock_timeout=10000" || cfg.Environment != "dev" {
 		t.Fatalf("valid: %+v %v", cfg, err)
 	}
 	e["ROBOTELOS_GATEWAY_AGENT"] = "mock"
