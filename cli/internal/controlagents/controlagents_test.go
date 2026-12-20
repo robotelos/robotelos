@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/cli/internal/controlagents"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
-	"github.com/robotelos/robotelos/runtime/internal/controlagents"
 )
 
 // converse starts a conversation with the named control agent on a real in-process server.

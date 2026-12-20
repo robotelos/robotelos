@@ -250,7 +250,7 @@ Two parts. Both start with a design check agreed with the owner before code; nei
 | Fleet credential read from a file | `ROBOTELOS_FLEET_CREDENTIAL_FILE` | |
 | Releases into a directory or into a data database | `ROBOTELOS_FLEET_RELEASE_DIR` or `ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE` | A directory cannot serve a canary candidate (`deploy/helm/README.md`). |
 | Separate schemas | `db/control/migrations`, `db/data/migrations` (applied alone), `db/migrations` | One PostgreSQL server with one database per plane and fleet is enough for development. |
-| `robotelos dev up` | `runtime/internal/devstack` | PostgreSQL in Docker, migrations, the gateway in the CLI process; no control plane, no fleet agent, no UI, no identity provider. |
+| `robotelos dev up` | `cli/internal/devstack` | PostgreSQL in Docker, migrations, the gateway in the CLI process; no control plane, no fleet agent, no UI, no identity provider. |
 | A host-run control plane with Keycloak, MCP server and data plane | `scripts/ui-e2e.ps1` | A test script, read not run; it shows the processes start without Kubernetes. |
 
 Not there: one binary that is control plane or fleet depending on a file. The owner's picture ("the same server binary, started again with a file that names the control plane and a join credential") maps onto three existing binaries: `robotelos-control-plane` once, and per fleet `robotelos-fleet-agent` (the join, outbound only) plus `robotelos-data-plane` (gateway, engine) on that fleet's database. Open question 2 asks whether that is enough.

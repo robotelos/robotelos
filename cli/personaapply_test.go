@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +20,7 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/evalkit/personas"
+	"github.com/robotelos/robotelos/internal/repo"
 )
 
 // storePersonas is a Personas server that decides as the real one: a name is unique in the account, an update that
@@ -370,7 +370,7 @@ func TestAPersonaFileWithoutAScopeKeepsTheStoredScope(t *testing.T) {
 // #676 acceptances 4, 5, 9 and 12: a file the reader refuses sends nothing, and the error names the key, the field or
 // the rule.
 func TestApplyRefusesABadPersonaFileBeforeSendingAnything(t *testing.T) {
-	bare, err := os.ReadFile(filepath.Join("..", "..", "..", "evalkit", "e2e", "testdata", "model-user", "personas", "hesitant.json"))
+	bare, err := os.ReadFile(repo.Path(t, "evalkit", "e2e", "testdata", "model-user", "personas", "hesitant.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func TestApplyRefusesABadPersonaFileBeforeSendingAnything(t *testing.T) {
 
 // #676 acceptance 12: the evalkit persona file (a bare PersonaSpec in JSON) still loads for persona_ref.
 func TestTheEvalkitPersonaFileStillLoads(t *testing.T) {
-	spec, err := personas.Load(filepath.Join("..", "..", "..", "evalkit", "e2e", "testdata", "model-user", "personas", "hesitant.json"))
+	spec, err := personas.Load(repo.Path(t, "evalkit", "e2e", "testdata", "model-user", "personas", "hesitant.json"))
 	if err != nil || spec.GetName() == "" {
 		t.Fatalf("load = %v, %v", spec, err)
 	}

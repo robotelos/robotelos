@@ -10,8 +10,8 @@ import (
 
 	"github.com/spf13/pflag"
 
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
-	"github.com/robotelos/robotelos/runtime/internal/devstack"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
+	"github.com/robotelos/robotelos/cli/internal/devstack"
 )
 
 // outputUsage is the help text of the -o flag shared by the list and status commands.

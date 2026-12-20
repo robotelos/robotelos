@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
 )
 
 // CheckResult is the outcome of one preflight check.

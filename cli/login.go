@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/robotelos/robotelos/runtime/internal/cliauth"
-	"github.com/robotelos/robotelos/runtime/internal/cliconfig"
+	"github.com/robotelos/robotelos/cli/internal/cliauth"
+	"github.com/robotelos/robotelos/cli/internal/cliconfig"
 )
 
 // resolveLoginContext finds the context and checks that it signs in with robotelos login.

@@ -226,7 +226,7 @@ jobs:
           - name: all packages
             command: go test -race -count=1 ./...
           - name: devtools variants
-            command: go test -race -count=1 -tags devtools ./runtime/internal/devstack ./runtime/app/cli
+            command: go test -race -count=1 -tags devtools ./cli/internal/devstack ./cli
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
