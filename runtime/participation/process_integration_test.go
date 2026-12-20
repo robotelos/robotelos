@@ -573,6 +573,8 @@ type stoppedCall struct {
 	store  *participationstore.Store
 	child  *proc.Worker
 	goTime time.Time // taken before the child may begin its first command
+	// wakes: the child is frozen and later tries its attach, which begins with a look at the call before the store refuses it.
+	wakes bool
 }
 
 func newStoppedCall(t *testing.T, mode string) *stoppedCall {
@@ -580,7 +582,10 @@ func newStoppedCall(t *testing.T, mode string) *stoppedCall {
 	b := newBase(t)
 	key := participationstore.Key{Account: "account-secret-" + rand.Text()[:8], Call: "call-" + rand.Text(), Generation: 1}
 	human := "human-" + key.Call
-	c := &stoppedCall{t: t, b: b, key: key, human: human, media: newMediaServer(t, human), store: b.openWith(b.url, labTiming)}
+	c := &stoppedCall{
+		t: t, b: b, key: key, human: human, media: newMediaServer(t, human), store: b.openWith(b.url, labTiming),
+		wakes: mode == modeHold || mode == modeInRenewal,
+	}
 	c.child = proc.Start(t, proc.Options{TestRun: "TestHelperParticipationProcess", Env: []string{
 		helperMode + "=" + mode, helperDB + "=" + b.url, helperMedia + "=" + c.media.url,
 		helperAccount + "=" + key.Account, helperCall + "=" + key.Call,
@@ -696,7 +701,15 @@ func (c *stoppedCall) check(oldResource, newResource string, stopped time.Time) 
 	earliest := c.goTime.Add(labTiming.Command + labTiming.Settle)
 	looked, removed := false, false
 	for _, r := range requests {
-		if r.op == "look" { // it names no resource and changes nothing, so also the old process may look
+		if r.op == "look" {
+			// A look names no resource. The old process looks for its own attach before it is stopped, and a frozen one after it
+			// wakes, when it tries the attach. Any other look of it is wrong.
+			if r.caller == childCaller && r.at.After(stopped) && !c.wakes {
+				c.t.Errorf("the old process looked at the call at %v, after it was stopped at %v", r.at, stopped)
+			}
+			if r.caller != childCaller && r.caller != replacementName {
+				c.t.Errorf("a request of an unknown caller: %+v", r)
+			}
 			continue
 		}
 		if r.name == c.human {
