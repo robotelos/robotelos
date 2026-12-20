@@ -474,6 +474,9 @@ func TestReapplyAllowanceOnAPlanIsRefusedAndNotTriedAgain(t *testing.T) {
 	if n := f.s.Env.Count(`SELECT count(*) FROM usage_allowances WHERE claim_token IS NULL AND claim_until IS NULL`); n != 1 {
 		t.Fatal("the refused re-apply kept its claim")
 	}
+	if got := f.live(t); got != 0 { // before the baseline below: live() itself calls ListGrants
+		t.Fatalf("the meter holds %v of our credits after the refusal, want none", got)
+	}
 	attempts := f.s.Env.Count(`SELECT attempts FROM usage_allowances`)
 	lists, grants := f.meter.Calls["ListGrants"], f.meter.Calls["CreateGrant"]
 	f.due()
