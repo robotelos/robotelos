@@ -305,6 +305,9 @@ func (e *Engine) parkObservations(ctx context.Context, st *runState) error {
 			if err := compactWatch(ctx, tx, st, ob.Node, cycle); err != nil {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, `SELECT robotelos_compact_timers($1)`, st.ID); err != nil { // M8: resolved timers are read by nothing
+				return fmt.Errorf("engine: compact the timers of %s: %w", st.ID, err)
+			}
 			_, err := tx.ExecContext(ctx, `
 				INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, status, request, payload, asked, expires_at)
 				VALUES ($1, $2, $3, $4, 'TIMER', 'OPEN', '', '{}', 1, $5)
