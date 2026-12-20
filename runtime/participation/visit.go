@@ -47,7 +47,9 @@ func (s *Sweeper) visit(ctx context.Context, key participationstore.Key, claimed
 	if call.over.Load() {
 		return holdBack // the process that has it goes on
 	}
-	s.config.Log.Warn("participation: the sweep has not cleaned a call up; it tries again later", "call", key.Call, "error", err)
+	// The activation can have ended all the same, and then only the lease has to run out.
+	s.config.Log.Warn("participation: a try of the sweep ended and the call was not confirmed as given back; what is still open is tried again",
+		"call", key.Call, "error", err)
 	return !s.schedule(context.WithoutCancel(ctx), call, "postpone the next try", s.store.Postpone)
 }
 

@@ -14,7 +14,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/participationstore"
 	"github.com/robotelos/robotelos/voice/participation"
@@ -48,16 +47,21 @@ type SweepConfig struct {
 	Log                   *slog.Logger
 }
 
-// maxOwner is what the store takes, 128 characters, less the 27 that Own adds.
-const maxOwner = 101
-
 func (c SweepConfig) check(longestWait time.Duration) error {
+	if c.Owner == "" {
+		return fmt.Errorf("%w: no owner", participationstore.ErrInvalid)
+	}
+	// With the rules of the store, so that a name which it refuses ends the start of the process and not each claim.
+	if err := participationstore.CheckOwner(ownerName(c.Owner)); err != nil {
+		return err //nolint:wrapcheck // newSweeper names the operation
+	}
+	if err := participationstore.CheckProvider(c.Provider); err != nil {
+		return err //nolint:wrapcheck // newSweeper names the operation
+	}
 	for _, rule := range []struct {
 		kept bool
 		text string
 	}{
-		{c.Owner != "" && utf8.RuneCountInString(c.Owner) <= maxOwner, "the owner has 1 to 101 characters"},
-		{c.Provider != "" && utf8.RuneCountInString(c.Provider) <= 64, "the provider has 1 to 64 characters"},
 		{c.Inventory != nil, "no inventory"},
 		{c.Log != nil, "no log"},
 		{c.Renew > 0 && c.Every > 0, "the times between two renewals and between two looks are more than zero"},
@@ -130,7 +134,7 @@ func (s *Sweeper) Run(ctx context.Context) error {
 		return fmt.Errorf("sweep: %w: Run works once", participationstore.ErrInvalid)
 	}
 	r := &round{
-		Sweeper: s, visiting: map[participationstore.Key]struct{}{}, held: map[participationstore.Key]time.Time{},
+		Sweeper: s, visiting: map[participationstore.Key]struct{}{}, held: map[participationstore.Key]heldBack{},
 		// Each visit sends at most two, and its place is free only after the second one was read. So no send ever waits.
 		events: make(chan event, 2*s.config.Parallel),
 	}
@@ -160,14 +164,22 @@ type event struct {
 	holdBack bool // the database has not stored when to look again
 }
 
+// heldBack is a call whose claim or pause the database did not take. Its pause is in memory only.
+type heldBack struct {
+	until time.Time
+	pause time.Duration
+	seen  time.Time // when the finder returned it last
+}
+
 // round is the schedule of one Run. Only its loop uses it; a visit sends events.
 type round struct {
 	*Sweeper
 	visits   sync.WaitGroup
 	events   chan event
 	visiting map[participationstore.Key]struct{}
-	// held are the calls that this process does not try before a time, because the database did not take a claim or a pause.
-	held map[participationstore.Key]time.Time
+	// held remembers the calls that failed this way, also after their pause, until a claim succeeds or the finder does not return
+	// them any more.
+	held map[participationstore.Key]heldBack
 	// waiting: the last look found more calls than there was a place for. claimed: a visit has claimed its call since then. Only both
 	// together are a reason to look before the time: when every claim fails, the sweep must not run in a circle.
 	waiting, claimed bool
@@ -177,34 +189,57 @@ type round struct {
 func (r *round) note(e event) {
 	if !e.ended {
 		r.claimed = true
+		delete(r.held, e.key)
 		return
 	}
 	delete(r.visiting, e.key)
 	if e.holdBack {
-		r.held[e.key] = time.Now().Add(r.config.RetryFirst)
+		now, pause := time.Now(), r.config.RetryFirst
+		if h, again := r.held[e.key]; again {
+			pause = min(2*h.pause, r.config.RetryMost)
+		}
+		r.held[e.key] = heldBack{until: now.Add(pause), pause: pause, seen: now}
 	}
 }
 
+// found forgets the calls that the finder has not returned for longer than the longest pause, so the map does not grow for ever.
+func (r *round) found(keys []participationstore.Key) {
+	now := time.Now()
+	for _, key := range keys {
+		if h, held := r.held[key]; held {
+			h.seen = now
+			r.held[key] = h
+		}
+	}
+	maps.DeleteFunc(r.held, func(_ participationstore.Key, h heldBack) bool { return now.Sub(h.seen) > r.config.RetryMost })
+}
+
 // look asks for stranded calls and starts a visit for each free place.
+//
+// Calls that can never be claimed stay at the head of the list. Each is tried once in each longest pause, and the limit grows by
+// their number, so younger calls are found and get a place. Two bounds remain. One answer has at most
+// [participationstore.MostStranded] calls: behind that many failing ones nothing is found. And when more of them are due at each look
+// than there are places, a younger call gets one only by chance.
 func (r *round) look(ctx context.Context) {
 	if len(r.visiting) == r.config.Parallel {
 		return // the end of a visit looks again
 	}
-	now := time.Now()
-	maps.DeleteFunc(r.held, func(_ participationstore.Key, until time.Time) bool { return !now.Before(until) })
-	// The calls that are not started now can be at the head of the list, so they must not use up the limit.
+	// The calls that are visited or failed before can be at the head of the list, so they must not use up the limit.
 	limit := min(r.config.Parallel+len(r.visiting)+len(r.held), participationstore.MostStranded)
 	limited, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
 	keys, err := r.finder.Stranded(limited, r.config.Provider, r.prefix, limit)
 	r.report(ctx, err)
+	if err == nil {
+		r.found(keys)
+	}
 	r.waiting, r.claimed = len(keys) == limit, false
-	// Two processes that found the same calls begin with different ones.
+	// Without this the calls at the head would take every free place again as soon as their pauses are over. And two processes that
+	// found the same calls would go for the same one.
 	r.random.Shuffle(len(keys), func(i, j int) { keys[i], keys[j] = keys[j], keys[i] })
 	for _, key := range keys {
 		_, visiting := r.visiting[key]
-		_, held := r.held[key]
-		if visiting || held {
+		if visiting || time.Now().Before(r.held[key].until) {
 			continue
 		}
 		if len(r.visiting) == r.config.Parallel {

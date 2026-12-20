@@ -159,8 +159,12 @@ func TestASweeperNeedsACompleteConfiguration(t *testing.T) {
 	virtual(t, func(w *world) {
 		good := sweepConfig(w.provider, w.logs)
 		random := rand.New(rand.NewPCG(1, 2))
-		if _, err := newSweeper(good, w.store, w.store, random); err != nil {
-			w.t.Fatalf("the lab values: %v", err)
+		longest := good
+		longest.Owner = strings.Repeat("é", 101)
+		for name, config := range map[string]SweepConfig{"the lab values": good, "the longest owner": longest} {
+			if _, err := newSweeper(config, w.store, w.store, random); err != nil {
+				w.t.Fatalf("%s: %v", name, err)
+			}
 		}
 		for name, change := range map[string]func(*SweepConfig){
 			"no installation":            func(c *SweepConfig) { c.Installation = "" },
@@ -169,6 +173,10 @@ func TestASweeperNeedsACompleteConfiguration(t *testing.T) {
 			"an owner that is too long":  func(c *SweepConfig) { c.Owner = strings.Repeat("o", 102) },
 			"no provider":                func(c *SweepConfig) { c.Provider = "" },
 			"a long provider":            func(c *SweepConfig) { c.Provider = strings.Repeat("p", 65) },
+			"an owner that is no text":   func(c *SweepConfig) { c.Owner = "a\xff" },
+			"an owner with a NUL":        func(c *SweepConfig) { c.Owner = "a\x00b" },
+			"a provider that is no text": func(c *SweepConfig) { c.Provider = "a\xff" },
+			"a provider with a NUL":      func(c *SweepConfig) { c.Provider = "a\x00b" },
 			"no inventory":               func(c *SweepConfig) { c.Inventory = nil },
 			"no time to renew":           func(c *SweepConfig) { c.Renew = 0 },
 			"no time between two looks":  func(c *SweepConfig) { c.Every = 0 },
@@ -520,6 +528,118 @@ func TestFailingCallsDoNotStarveTheOthers(t *testing.T) {
 	})
 }
 
+// unclaimable makes every claim fail but the one of this call, and returns the times of the claims that failed.
+func (w *world) unclaimable(but participationstore.Key) (failed func() []time.Duration) {
+	var mu sync.Mutex
+	var at []time.Duration
+	begin := time.Now()
+	w.store.beforeCall = func(_ context.Context, key participationstore.Key, op string) error {
+		if op != "claim" || key == but {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		at = append(at, time.Since(begin))
+		return errDatabase
+	}
+	return func() []time.Duration {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(at)
+	}
+}
+
+// There are five times as many calls that nobody can claim as there are places, and all of them are older. The pause of each one
+// grows, so they leave places free.
+func TestManyFailingCallsDoNotStarveAYoungerOne(t *testing.T) {
+	virtual(t, func(w *world) {
+		for n := range 40 {
+			w.leave(callNumber(n), 0)
+		}
+		time.Sleep(time.Second)
+		last := callNumber(40)
+		w.leave(last, 0)
+		failed := w.unclaimable(last)
+		stop := w.sweep(w.t.Context())
+		w.at(30 * time.Second)
+		w.cleaned(last)
+		w.at(10 * time.Minute)
+		stop()
+		if looks := w.store.count("find"); looks < 540 || looks > 670 {
+			w.t.Errorf("%d looks in ten minutes, want one each second", looks)
+		}
+		claims := failed()
+		each, late := map[int]int{}, 0
+		for _, at := range claims {
+			each[int(at.Seconds())]++
+			if at > 5*time.Minute {
+				late++
+			}
+		}
+		for second, n := range each {
+			if n > 2*8 { // two looks can come in one second
+				w.t.Errorf("%d claims in second %d", n, second)
+			}
+		}
+		// Each of the 40 is tried every 30 s and a look later, for ever.
+		if late < 40*300/32 || late > 40*300/30+40 {
+			w.t.Errorf("%d claims in the last five minutes", late)
+		}
+	})
+}
+
+// The pauses are over before the next look, so the old calls want every place again each time. Only the random order lets the younger
+// one have a place.
+func TestTheOrderOfTheFinderDoesNotDecideWhoIsTried(t *testing.T) {
+	virtual(t, func(w *world) {
+		for n := range 40 {
+			w.leave(callNumber(n), 0)
+		}
+		time.Sleep(time.Second)
+		last := callNumber(40)
+		w.leave(last, 0)
+		w.unclaimable(last)
+		stop := w.sweep(w.t.Context(), func(c *SweepConfig) { c.RetryFirst, c.RetryMost = 500*time.Millisecond, 500*time.Millisecond })
+		w.at(2 * time.Minute)
+		w.cleaned(last)
+		stop()
+	})
+}
+
+// failing is the schedule for one call whose claims fail, with the pauses of the lab.
+func failing() (*round, participationstore.Key) {
+	s := &Sweeper{config: SweepConfig{RetryFirst: time.Second, RetryMost: 30 * time.Second}}
+	return &round{Sweeper: s, visiting: map[participationstore.Key]struct{}{}, held: map[participationstore.Key]heldBack{}}, testKey
+}
+
+func TestTheHoldOfACallGrowsUntilItIsClaimedOrNotFoundAnyMore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, key := failing()
+		wants := func(what string, seconds ...int) {
+			t.Helper()
+			for _, s := range seconds {
+				r.note(event{key: key, ended: true, holdBack: true})
+				if got := time.Until(r.held[key].until); got != time.Duration(s)*time.Second {
+					t.Errorf("%s: held for %v, want %ds", what, got, s)
+				}
+			}
+		}
+		wants("claims that fail", 1, 2, 4, 8, 16, 30, 30)
+		r.note(event{key: key})
+		wants("after a claim", 1, 2, 4)
+		time.Sleep(30 * time.Second)
+		r.found([]participationstore.Key{key})
+		time.Sleep(30 * time.Second)
+		r.found(nil)
+		wants("found 30 s ago", 8)
+		time.Sleep(30*time.Second + 1)
+		r.found(nil)
+		if len(r.held) != 0 {
+			t.Errorf("a call that is not found any more is kept: %v", r.held)
+		}
+	})
+}
+
 func TestTheLooksComeAboutEverySecondAndNotInStep(t *testing.T) {
 	virtual(t, func(w *world) {
 		stop := w.sweep(w.t.Context())
@@ -604,6 +724,9 @@ func TestACallThatAnotherProcessTookGivesItsPlaceFree(t *testing.T) {
 		if owner, _ := w.left(callNumber(1)); !strings.HasPrefix(owner, "sweeper/") {
 			w.t.Errorf("the owner of the next call is %q: the place is still taken", owner)
 		}
+		if text := w.logs.String(); strings.Contains(text, "a try of the sweep") || strings.Contains(text, "has not stored") {
+			w.t.Errorf("the call of another process is reported as a try that failed: %s", text)
+		}
 		if owner, r := w.left(testKey); owner != "another" || r.checks != 1 {
 			w.t.Errorf("the owner is %q after %d checks", owner, r.checks)
 		}
@@ -619,6 +742,9 @@ func TestAReleaseThatFailsEndsTheVisit(t *testing.T) {
 		stop := w.sweep(w.t.Context())
 		if owner, r := w.left(testKey); r.State != participationstore.StateEnded || owner == "" || w.store.count("end") != 1 {
 			w.t.Fatalf("the activation is %s and the owner %q", r.State, owner)
+		}
+		if text := w.logs.String(); strings.Contains(text, "not cleaned") || !strings.Contains(text, "not confirmed as given back") {
+			w.t.Errorf("the activation has ended, and the log says: %s", text)
 		}
 		w.at(30 * time.Second)
 		if claims, renewals := w.claimsAt(), w.store.count("renew"); renewals != 0 || len(claims) != 1 {
@@ -757,6 +883,94 @@ func TestTheEndOfTheContextGivesACleanCallBack(t *testing.T) {
 		stop()
 		w.cleaned(testKey)
 	})
+}
+
+// The process ends in the middle of a try. The pause counts from here, for the sweeper of another process.
+func TestTheEndOfTheContextStoresThePauseAgain(t *testing.T) {
+	virtual(t, func(w *world) {
+		w.leave(testKey, 0)
+		w.provider.plan = nothingArrives
+		stop := w.sweep(w.t.Context())
+		w.at(10 * time.Second)
+		stop()
+		if _, r := w.left(testKey); r.checks != 1 || !r.nextCheck.Equal(w.started.Add(11*time.Second)) {
+			w.t.Errorf("%d checks, the next one after %v, want 11s", r.checks, r.nextCheck.Sub(w.started))
+		}
+	})
+}
+
+// The database is away for longer than the lease, and the owner of a live assistant and a sweeper come back to it in either order.
+func TestALiveOwnerAndASweeperAfterAnOutageOfTheDatabase(t *testing.T) {
+	for name, c := range map[string]struct {
+		owner, sweeper time.Duration // when the database answers each of them again
+		sweeperFirst   bool
+	}{
+		"the owner claims first":   {7 * time.Second, 9 * time.Second, false}, // it tries at second 8
+		"the sweeper claims first": {7500 * time.Millisecond, 6100 * time.Millisecond, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			virtual(t, func(w *world) {
+				begin := time.Now()
+				w.store.setBefore(func(ctx context.Context, _ string) error {
+					back := c.owner
+					if nameOf(ctx) == "sweeper" {
+						back = c.sweeper
+					}
+					if now := time.Since(begin); now > time.Second && now < back {
+						return errDatabase
+					}
+					return nil
+				})
+				stop := w.sweep(context.WithValue(w.t.Context(), processName{}, "sweeper"))
+				w.own(w.t.Context())
+				w.active("one")
+				first := w.call
+				w.at(5*time.Second - 1)
+				w.audio(true)
+				w.at(5 * time.Second) // the lease less its margin
+				w.audio(false)
+				w.at(8 * time.Second) // both have asked the database, and the assistant has not settled
+				w.state("one", "closing absent")
+				w.isDone(c.sweeperFirst)
+				if owner, _ := w.left(testKey); strings.HasPrefix(owner, "sweeper/") != c.sweeperFirst {
+					w.t.Fatalf("the owner is %q: the test did not prepare what it names", owner)
+				}
+				if w.store.epoch != 2 {
+					w.t.Errorf("epoch %d: the call was taken more than once", w.store.epoch)
+				}
+				if c.sweeperFirst {
+					// Nobody comes in while the old assistant is not proven gone.
+					_, err := own(w.t.Context(), testConfig("next", w.provider, w.told, w.logs), w.store)
+					w.refused("own", err, participationstore.ErrOwned)
+				} else {
+					if w.told.times() == 0 {
+						w.t.Error("the session was not told")
+					}
+					w.reserveRefused("two", participation.ErrBusy)
+					w.remove("one") // the session was told, and takes its assistant out
+				}
+				w.at(11 * time.Second) // it settles at second 10
+				w.state("one", "ended absent")
+				if w.provider.has("rbt-test-one") {
+					w.t.Fatal("the old assistant is still in the call")
+				}
+				if c.sweeperFirst {
+					w.own(w.t.Context())
+				}
+				w.active("two")
+				for second := 12; second < 40; second++ {
+					w.at(time.Duration(second) * time.Second)
+					w.audio(true)
+					if w.call != first && first.AudioAllowed(time.Now()) {
+						w.t.Fatal("the first owner is heard beside the second")
+					}
+				}
+				w.state("two", "active present")
+				w.alarms(1) // the sweep could not look for calls
+				stop()
+			})
+		})
+	}
 }
 
 type processName struct{}

@@ -23,13 +23,16 @@ func NewFinder(db *sql.DB) (*Finder, error) {
 	return &Finder{db: db}, nil
 }
 
+// CheckProvider refuses a name of a media server that [Finder.Stranded] refuses.
+func CheckProvider(provider string) error { return checkText("the provider", provider, 64) }
+
 // Stranded returns at most limit calls with an open activation on this media server whose resource starts with prefix, whose owner is
 // gone or has a lease that has ended, and whose next check is due. The oldest check comes first, and a call that was never checked
 // before it. prefix names one installation: the resources of another one are not for the caller.
 //
 // The answer is old when it arrives. Only a [Store.Claim] decides who cleans up.
 func (f *Finder) Stranded(ctx context.Context, provider, prefix string, limit int) ([]Key, error) {
-	if err := checkText("the provider", provider, 64); err != nil {
+	if err := CheckProvider(provider); err != nil {
 		return nil, err
 	}
 	if err := checkText("the prefix", prefix, 255); err != nil {

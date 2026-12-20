@@ -167,6 +167,9 @@ func Own(ctx context.Context, c Config) (*Call, error) {
 	return own(ctx, c, c.Store)
 }
 
+// ownerName makes each Call an owner of its own.
+func ownerName(process string) string { return process + "/" + rand.Text() }
+
 func own(ctx context.Context, config Config, store recordStore) (*Call, error) {
 	prefix, err := participation.ResourcePrefix(config.Installation)
 	if err != nil {
@@ -175,7 +178,7 @@ func own(ctx context.Context, config Config, store recordStore) (*Call, error) {
 	if config.Owner == "" || config.Provider == "" || config.Inventory == nil || config.Renew <= 0 || config.Dismissed == nil || config.Log == nil {
 		return nil, fmt.Errorf("own the call: %w: a field of the configuration is missing", participationstore.ErrInvalid)
 	}
-	config.Owner += "/" + rand.Text()
+	config.Owner = ownerName(config.Owner)
 	first, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
 	owned, open, err := store.Claim(first, config.Key, config.Owner)
