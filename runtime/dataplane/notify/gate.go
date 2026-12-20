@@ -37,7 +37,10 @@ func holdTx(ctx context.Context, tx *sql.Tx, id string, v gateVerdict) error {
 	_, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_notifications SET state = $2, reason = $3, updated_at = now(), next_attempt_at = now() + make_interval(secs => $4)
 		 WHERE notification_id = $1`, id, v.state, v.reason, v.wait.Seconds())
-	return err
+	if err != nil {
+		return fmt.Errorf("notify: hold %s: %w", id, err)
+	}
+	return nil
 }
 
 // gate applies the rules of the destination of c to a notification that has not been sent.

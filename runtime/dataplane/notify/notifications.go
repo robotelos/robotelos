@@ -127,7 +127,10 @@ func (n *Notifications) Plan(ctx context.Context, account, conversation, eventID
 			}
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("proactive: commit the notifications of %s: %w", eventID, err)
+	}
+	return nil
 }
 
 // NotifyResult counts what one Tick did, by the state the notifications reached.
@@ -138,8 +141,7 @@ type NotifyResult struct {
 type claimed struct {
 	id, account, conversation, event, destination, channel, address string
 	attempts                                                        int
-	stale                                                           bool // the row was DISPATCHING or UNKNOWN: a send may have happened
-	live                                                            bool
+	stale                                                           bool   // the row was DISPATCHING or UNKNOWN: a send may have happened
 	decided                                                         string // set when the claim settled the row itself: refused, held or suppressed
 }
 
@@ -266,7 +268,10 @@ func setTx(ctx context.Context, tx *sql.Tx, id, state, reason, receipt string) e
 	_, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_notifications SET state = $2, reason = NULLIF($3, ''), receipt = COALESCE(NULLIF($4, ''), receipt), updated_at = now()
 		 WHERE notification_id = $1`, id, state, reason, receipt)
-	return err
+	if err != nil {
+		return fmt.Errorf("notify: settle %s: %w", id, err)
+	}
+	return nil
 }
 
 // set moves a row that this process holds as DISPATCHING; a row that was changed by another process is left alone.

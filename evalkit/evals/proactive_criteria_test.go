@@ -24,6 +24,7 @@ func transcript(entries ...Entry) Transcript {
 func user(text string, at time.Duration) Entry {
 	return Entry{Role: "user", Text: text, At: t0.Add(at)}
 }
+
 func agent(text string, at time.Duration) Entry {
 	return Entry{Role: "agent", Text: text, At: t0.Add(at)}
 }

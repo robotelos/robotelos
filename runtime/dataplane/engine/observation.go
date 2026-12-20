@@ -68,7 +68,10 @@ func Observe(ctx context.Context, db *sql.DB, o Observation) (Observed, error) {
 		 WHERE t.version < EXCLUDED.version
 		RETURNING version`, o.AccountID, o.Key, o.Version, string(value), o.Source).Scan(&version)
 	if errors.Is(err, sql.ErrNoRows) { // a duplicate or an older event
-		return Observed{}, tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return Observed{}, fmt.Errorf("engine: commit observation: %w", err)
+		}
+		return Observed{}, nil
 	}
 	if err != nil {
 		return Observed{}, fmt.Errorf("engine: record observation: %w", pglock.Classify(err))
@@ -80,7 +83,10 @@ func Observe(ctx context.Context, db *sql.DB, o Observation) (Observed, error) {
 		return Observed{}, fmt.Errorf("engine: wake the runs that watch %s: %w", o.Key, pglock.Classify(err))
 	}
 	n, _ := res.RowsAffected()
-	return Observed{Applied: true, Woken: int(n)}, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return Observed{}, fmt.Errorf("engine: commit observation: %w", err)
+	}
+	return Observed{Applied: true, Woken: int(n)}, nil
 }
 
 // loadObserved reads when an event last came for each key that a watch of the plan names.
@@ -100,7 +106,7 @@ func (e *Engine) loadObserved(ctx context.Context, st *runState) error {
 	if err != nil {
 		return fmt.Errorf("engine: read the observations of %s: %w", st.ID, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var k string
 		var at time.Time

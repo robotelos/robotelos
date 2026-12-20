@@ -196,10 +196,11 @@ func (c Cond) issues(def *CapabilityDef) []Code {
 		var scalar any
 		if json.Unmarshal(c.Value, &scalar) != nil {
 			out = append(out, CodeWatch)
-		} else if _, isObject := scalar.(map[string]any); isObject {
-			out = append(out, CodeWatch)
-		} else if _, isList := scalar.([]any); isList {
-			out = append(out, CodeWatch)
+		} else {
+			switch scalar.(type) {
+			case map[string]any, []any:
+				out = append(out, CodeWatch)
+			}
 		}
 	case WatchIn:
 		var list []any
@@ -278,7 +279,7 @@ func (c Cond) holds(result, first json.RawMessage) (bool, error) {
 	case WatchIn:
 		var list []json.RawMessage
 		if err := json.Unmarshal(c.Value, &list); err != nil {
-			return false, err
+			return false, fmt.Errorf("the value of %q is not a list: %w", c.Field, err)
 		}
 		for _, v := range list {
 			if equalJSON(got, v) {
@@ -307,7 +308,7 @@ func (c Cond) holds(result, first json.RawMessage) (bool, error) {
 		return false, fmt.Errorf("%q is not a number: %w", c.Field, err)
 	}
 	if err := json.Unmarshal(c.Value, &want); err != nil {
-		return false, err
+		return false, fmt.Errorf("the value of %q is not a number: %w", c.Field, err)
 	}
 	switch c.Op {
 	case WatchLT:
@@ -325,12 +326,12 @@ func (c Cond) holds(result, first json.RawMessage) (bool, error) {
 // pathValue reads the value at a dotted path of a JSON object: the segments are keys of objects, or positions in lists. found is false
 // when the path leads nowhere; the error is for a result that is not an object, or a path that goes into a value that has no inside.
 func pathValue(result json.RawMessage, path string) (json.RawMessage, bool, error) {
-	var cur json.RawMessage = result
+	cur := result
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal(result, &probe); err != nil {
 		return nil, false, fmt.Errorf("the result is not an object: %w", err)
 	}
-	for _, seg := range strings.Split(path, ".") {
+	for seg := range strings.SplitSeq(path, ".") {
 		var obj map[string]json.RawMessage
 		if json.Unmarshal(cur, &obj) == nil {
 			next, ok := obj[seg]

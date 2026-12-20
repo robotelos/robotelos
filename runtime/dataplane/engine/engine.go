@@ -1144,8 +1144,7 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 		return e.refuseUnsent(ctx, st, o, code)
 	}
 	attempt, err := e.markDispatchingGated(ctx, st, o, e.lastGate(st, o))
-	var refused *refusal
-	if errors.As(err, &refused) {
+	if refused, ok := errors.AsType[*refusal](err); ok {
 		return e.refuseUnsent(ctx, st, o, refused.code)
 	}
 	if err != nil {

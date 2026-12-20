@@ -73,4 +73,10 @@ func TestDueSlotsLatest(t *testing.T) {
 	if got := dueSlotsLatest(base, 10, every, base.Add(time.Hour), base.Add(5*time.Second), 64); got[len(got)-1].N != 15 {
 		t.Fatalf("the end caps the latest slot: %v", got)
 	}
+	if got := dueSlotsLatest(base, 10, every, base.Add(9*time.Second), until, 1); len(got) != 1 || got[0].N != 19 {
+		t.Fatalf("a bound of one lists the latest slot alone: %v", got)
+	}
+	if got := dueSlotsLatest(base, 10, every, base.Add(9*time.Second), until, 0); got != nil {
+		t.Fatalf("a bound below one lists nothing: %v", got)
+	}
 }

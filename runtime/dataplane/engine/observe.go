@@ -313,7 +313,10 @@ func (e *Engine) parkObservations(ctx context.Context, st *runState) error {
 				VALUES ($1, $2, $3, $4, 'TIMER', 'OPEN', '', '{}', 1, $5)
 				ON CONFLICT (wait_id) DO UPDATE SET expires_at = LEAST(robotelos_engine_waits.expires_at, EXCLUDED.expires_at), updated_at = now()
 				 WHERE robotelos_engine_waits.status = 'OPEN' AND robotelos_engine_waits.expires_at > EXCLUDED.expires_at`, id, st.Account, st.Conversation, st.ID, ob.Due)
-			return err
+			if err != nil {
+				return fmt.Errorf("engine: write the timer %s: %w", id, err)
+			}
+			return nil
 		})
 		if err != nil {
 			return fmt.Errorf("engine: park %s of %s: %w", ob.Node, st.ID, err)
@@ -338,7 +341,10 @@ func (e *Engine) resolveDueTimers(ctx context.Context, st *runState) error {
 			UPDATE robotelos_engine_waits SET status = 'RESOLVED', resolution = 'due', updated_at = now()
 			 WHERE run_id = $1 AND kind = 'TIMER' AND status = 'OPEN'
 			   AND (expires_at <= now() OR wait_id NOT IN (SELECT jsonb_array_elements_text($2::jsonb)))`, st.ID, string(kj))
-		return err
+		if err != nil {
+			return fmt.Errorf("engine: resolve the timers of %s: %w", st.ID, err)
+		}
+		return nil
 	})
 }
 

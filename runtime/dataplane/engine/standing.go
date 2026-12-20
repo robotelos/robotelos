@@ -80,7 +80,7 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	if s.Every < time.Second || s.Every > 400*24*time.Hour {
 		return false, errors.New("engine: the period of a standing goal is from one second to 400 days")
 	}
-	if !s.Until.After(time.Now()) || s.Until.Sub(time.Now()) > MaxStandingHorizon {
+	if !s.Until.After(time.Now()) || time.Until(s.Until) > MaxStandingHorizon {
 		return false, errors.New("engine: the end of a standing goal is in the future and within the horizon")
 	}
 	if s.MaxSlots < 0 {
@@ -132,29 +132,29 @@ type slotDue struct {
 }
 
 // dueSlots lists the slots that have fallen due at now, from the first that is still undecided (due at next, numbered n), at most
-// max of them and none after until. A pure function of its arguments: the clock is the one that is passed in.
-func dueSlots(next time.Time, n int64, every time.Duration, now, until time.Time, max int) []slotDue {
+// most of them and none after until. A pure function of its arguments: the clock is the one that is passed in.
+func dueSlots(next time.Time, n int64, every time.Duration, now, until time.Time, most int) []slotDue {
 	var out []slotDue
-	for t := next; !t.After(now) && !t.After(until) && len(out) < max; t = t.Add(every) {
+	for t := next; !t.After(now) && !t.After(until) && len(out) < most; t = t.Add(every) {
 		out = append(out, slotDue{N: n + int64(len(out)), Due: t})
 	}
 	return out
 }
 
 // dueSlotsLatest is dueSlots for the policy "latest": the last due slot is always the true latest, however long the absence was, and up
-// to max-1 slots just before it come with it, to be recorded as skipped. Slots before those are not recorded; the schedule jumps over them.
-func dueSlotsLatest(next time.Time, n int64, every time.Duration, now, until time.Time, max int) []slotDue {
+// to most-1 slots just before it come with it, to be recorded as skipped. Slots before those are not recorded; the schedule jumps over them.
+func dueSlotsLatest(next time.Time, n int64, every time.Duration, now, until time.Time, most int) []slotDue {
 	end := now
 	if until.Before(end) {
 		end = until
 	}
-	if end.Before(next) || every <= 0 || max < 1 {
+	if end.Before(next) || every <= 0 || most < 1 {
 		return nil
 	}
 	k := int64(end.Sub(next)/every) + 1 // slots due, numbered n .. n+k-1
 	first := int64(0)
-	if k > int64(max) {
-		first = k - int64(max)
+	if k > int64(most) {
+		first = k - int64(most)
 	}
 	out := make([]slotDue, 0, k-first)
 	for i := first; i < k; i++ {
@@ -202,7 +202,10 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_standing_goals SET status = 'ENDED', end_reason = 'until', updated_at = now() WHERE standing_id = $1`, id); err != nil {
 			return false, fmt.Errorf("engine: end standing goal %s: %w", id, err)
 		}
-		return true, tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return false, fmt.Errorf("engine: commit standing goal %s: %w", id, err)
+		}
+		return true, nil
 	}
 	var spawned int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM robotelos_standing_slots WHERE standing_id = $1 AND decision = $2`, id, slotSpawned).Scan(&spawned); err != nil {
@@ -215,12 +218,18 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 	last := due[len(due)-1]
 	for _, d := range due {
 		decision := slotSpawned
+		working := false
+		if overlap == OverlapSkip && (catchUp != CatchUpLatest || d.N == last.N) { // only where the switch would ask
+			if working, err = slotWorking(ctx, tx, id); err != nil {
+				return false, err
+			}
+		}
 		switch {
 		case catchUp == CatchUpLatest && d.N != last.N:
 			decision = slotSkippedCatchUp
 		case maxSlots > 0 && spawned >= maxSlots:
 			decision, paused = slotSkippedBudget, true
-		case overlap == OverlapSkip && slotWorking(ctx, tx, id, &err):
+		case working:
 			decision = slotSkippedOverlap
 		default:
 			full, err := e.conversationFull(ctx, tx, conversation)
@@ -271,7 +280,10 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 		id, last.Due.Add(time.Duration(every)*time.Second), last.N+1, status, reason); err != nil {
 		return false, fmt.Errorf("engine: advance standing goal %s: %w", id, pglock.Classify(err))
 	}
-	return true, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("engine: commit standing goal %s: %w", id, err)
+	}
+	return true, nil
 }
 
 // noticeFor is the reason a skip is told with, empty for a skip that is silent: a catch-up skips slots nobody was waiting for.
@@ -288,16 +300,15 @@ func noticeFor(decision string) string {
 }
 
 // slotWorking says that a run of an earlier slot of the standing goal is still running or paused. A run that was cancelled or completed
-// does not count. A database error is put into *errp and counts as working, so that nothing is spawned on a guess.
-func slotWorking(ctx context.Context, tx *sql.Tx, standing string, errp *error) bool {
+// does not count.
+func slotWorking(ctx context.Context, tx *sql.Tx, standing string) (bool, error) {
 	var open int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT count(*) FROM robotelos_standing_slots s JOIN robotelos_engine_runs r ON r.run_id = s.run_id
 		 WHERE s.standing_id = $1 AND s.decision = 'SPAWNED' AND r.status IN ('RUNNING', 'PAUSED')`, standing).Scan(&open); err != nil {
-		*errp = fmt.Errorf("engine: look for working slots of %s: %w", standing, err)
-		return true
+		return true, fmt.Errorf("engine: look for working slots of %s: %w", standing, err)
 	}
-	return open > 0
+	return open > 0, nil
 }
 
 // conversationFull says that the conversation has as much open work as it may.

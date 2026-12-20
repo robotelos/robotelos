@@ -195,10 +195,14 @@ func TestAWatchConditionIsValidatedPerOperator(t *testing.T) {
 // A reading is believed only when it is plausible: Plausible conditions, in the same language as the condition, must all hold on it.
 // A reading that is not plausible is a reading that cannot be read, never an answer of yes. Two unrelated sources: a price and a stock.
 func TestAReadingIsBelievedOnlyWhenItIsPlausible(t *testing.T) {
-	price := Watch{Field: "price", Op: WatchLT, Value: json.RawMessage(`800`),
-		Plausible: []Cond{{Field: "price", Op: WatchGT, Value: json.RawMessage(`0`)}}}
-	stock := Watch{Field: "left", Op: WatchGTE, Value: json.RawMessage(`1`),
-		Plausible: []Cond{{Field: "left", Op: WatchLTE, Value: json.RawMessage(`10000`)}, {Field: "sku", Op: WatchExists}}}
+	price := Watch{
+		Field: "price", Op: WatchLT, Value: json.RawMessage(`800`),
+		Plausible: []Cond{{Field: "price", Op: WatchGT, Value: json.RawMessage(`0`)}},
+	}
+	stock := Watch{
+		Field: "left", Op: WatchGTE, Value: json.RawMessage(`1`),
+		Plausible: []Cond{{Field: "left", Op: WatchLTE, Value: json.RawMessage(`10000`)}, {Field: "sku", Op: WatchExists}},
+	}
 	for _, c := range []struct {
 		name   string
 		w      Watch

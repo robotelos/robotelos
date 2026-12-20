@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -131,7 +132,7 @@ func (e *Engine) shareDecision(ctx context.Context, st *runState, o op, attempt 
 			return nil, false, false, fmt.Errorf("engine: commit shared reading: %w", err)
 		}
 		return copied, true, false, nil
-	case err != sql.ErrNoRows:
+	case !errors.Is(err, sql.ErrNoRows):
 		return nil, false, false, fmt.Errorf("engine: find shared reading: %w", err)
 	}
 	var waiting bool

@@ -49,12 +49,12 @@ func Allow(ctx context.Context, db *sql.DB, a Allowance) (bool, error) {
 	if err := taskplanner.ValidateConds(a.Conds); err != nil {
 		return false, fmt.Errorf("engine: allowance %s: %w", a.ID, err)
 	}
-	if a.Until.IsZero() || a.Until.Sub(time.Now()) > MaxAllowanceHorizon {
+	if a.Until.IsZero() || time.Until(a.Until) > MaxAllowanceHorizon {
 		return false, fmt.Errorf("engine: allowance %s reaches too far or has no end", a.ID)
 	}
 	conds, err := json.Marshal(append([]taskplanner.Cond{}, a.Conds...))
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("engine: allowance %s: %w", a.ID, err)
 	}
 	res, err := db.ExecContext(ctx, `
 		INSERT INTO robotelos_allowances (allowance_id, account_id, principal_id, capability, conds, valid_until, max_uses)

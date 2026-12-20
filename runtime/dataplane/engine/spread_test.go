@@ -12,7 +12,7 @@ import (
 // R1: the spread is stable for one run and cycle, stays inside half the period and the jitter, and thins out a crowd that began together.
 func TestSpreadIsStableBoundedAndThinsACrowd(t *testing.T) {
 	every, jitter := 60*time.Second, 20*time.Second
-	if spread("run_a", 2, every, jitter) != spread("run_a", 2, every, jitter) {
+	if first, again := spread("run_a", 2, every, jitter), spread("run_a", 2, every, jitter); first != again {
 		t.Fatal("the spread of one run and cycle differs between two evaluations")
 	}
 	if spread("run_a", 2, every, 0) != 0 {

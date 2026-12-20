@@ -108,8 +108,10 @@ func (e *Engine) refuseUnsent(ctx context.Context, st *runState, o op, code stri
 		} else if n == 0 {
 			return errStale
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET fact_seq = fact_seq + 1, wake_at = now(), updated_at = now() WHERE run_id = $1`, st.ID)
-		return err
+		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET fact_seq = fact_seq + 1, wake_at = now(), updated_at = now() WHERE run_id = $1`, st.ID); err != nil {
+			return fmt.Errorf("engine: wake %s: %w", st.ID, err)
+		}
+		return nil
 	})
 	if err == nil {
 		e.tel.operation(ctx, o.Capability, "refused_at_fire")

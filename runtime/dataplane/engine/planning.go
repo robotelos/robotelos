@@ -64,8 +64,10 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		}
 		// A notice is best effort: a run that cannot post it ends, so that it does not hold one of the open places of the conversation.
 		err := e.decide(ctx, st, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID)
-			return err
+			if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID); err != nil {
+				return fmt.Errorf("engine: complete %s: %w", st.ID, err)
+			}
+			return nil
 		})
 		if err == nil {
 			e.runEnded(ctx, st, "completed")
