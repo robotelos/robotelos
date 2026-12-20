@@ -99,7 +99,7 @@ func TestRenderedQualityRequirementsMatchLegacyPublicRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := model.UseLegacyQualityRoutes(bytes.NewReader(inventory)); err != nil {
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
 		t.Fatal(err)
 	}
 	files, err := RenderViews(model)
@@ -144,7 +144,7 @@ func TestLocalOrUnreviewedQualityDraftIsNotPublished(t *testing.T) {
 		t.Fatal(err)
 	}
 	inventory := "public_route_custom_domain\tartifact_path\n/page/quality-requirements/QR-999-local/\tpage/quality-requirements/QR-999-local/index.html\n"
-	if err := model.UseLegacyQualityRoutes(strings.NewReader(inventory)); err != nil {
+	if err := model.UseLegacyPublicRoutes(strings.NewReader(inventory)); err != nil {
 		t.Fatal(err)
 	}
 	files, err := RenderViews(model)
@@ -154,6 +154,65 @@ func TestLocalOrUnreviewedQualityDraftIsNotPublished(t *testing.T) {
 	for _, name := range []string{"page/quality-requirements/QR-999-local.md", "page/quality-requirements/QR-998-unreviewed.md"} {
 		if _, exists := files[name]; exists {
 			t.Fatalf("unpublished draft was added to the public site: %s", name)
+		}
+	}
+}
+
+func TestRenderedConstraintsAndStrategiesMatchLegacyRoutes(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseCanonicalADRReferences(os.DirFS(filepath.Join(root, "..", "docs", "adr"))); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for row := range strings.SplitSeq(string(inventory), "\n") {
+		route, _, _ := strings.Cut(row, "\t")
+		if strings.HasPrefix(route, "/page/constraints/") || strings.HasPrefix(route, "/page/solution-strategy/") {
+			name := strings.Trim(route, "/") + ".md"
+			if _, ok := files[name]; !ok {
+				t.Errorf("missing legacy page %s", name)
+			}
+		}
+	}
+	for _, name := range []string{"req42/constraints/_index.md", "arc42/strategy/_index.md"} {
+		if _, ok := files[name]; !ok {
+			t.Errorf("missing legacy index %s", name)
+		}
+	}
+	strategy := string(files["page/solution-strategy/SOL-013-workload-specific-isolation-and-trusted-capability-enforcement.md"])
+	for _, field := range []string{
+		"**Specification status:** draft", "state: target", "**Drivers:**", "FR-107", "QR-025", "**Decisions:**",
+		"[DR-002](" + canonicalADRURL + "0002-engine-owned-progression-and-operation-ledger.md) (Accepted by the project owner",
+		"[DR-039](" + canonicalADRURL + "0035-fine-grained-authorization.md) (Proposed,",
+	} {
+		if !strings.Contains(strategy, field) {
+			t.Errorf("strategy omitted %q", field)
+		}
+	}
+	constraint := string(files["page/constraints/CON-002-open-source-under-apache-2-0.md"])
+	if !strings.Contains(constraint, "**Category:** legal") {
+		t.Fatal("constraint classification disappeared from the public content")
+	}
+}
+
+func TestADRStatusPreservesQualifiedAndMixedDecisions(t *testing.T) {
+	for _, status := range []string{"Accepted as direction", "Accepted for model access", "V3b Accepted; V3c Proposed"} {
+		document := "# ADR fixture\r\n\r\n- **Status:** " + status + "\r\n  with this qualification.\r\n- **Date:** 2026-12-19  \r\n"
+		if got, want := readADRStatus(document), status+" with this qualification."; got != want {
+			t.Errorf("ADR status = %q, want %q", got, want)
 		}
 	}
 }

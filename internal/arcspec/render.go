@@ -20,11 +20,22 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const qualityDetailPrefix = "/page/quality-requirements/"
+type legacyProjection struct {
+	entityType string
+	folder     string
+	indexPath  string
+	title      string
+}
 
-// UseLegacyQualityRoutes enables only quality pages in the reviewed public
-// inventory. Local authoring drafts remain outside the publication boundary.
-func (model *Model) UseLegacyQualityRoutes(input io.Reader) error {
+var legacyProjections = [...]legacyProjection{
+	{entityType: "quality-requirement", folder: "quality-requirements", indexPath: "req42/quality/_index.md", title: "Quality Requirements"},
+	{entityType: "constraint", folder: "constraints", indexPath: "req42/constraints/_index.md", title: "Constraints"},
+	{entityType: "solution-strategy", folder: "solution-strategy", indexPath: "arc42/strategy/_index.md", title: "Solution Strategy"},
+}
+
+// UseLegacyPublicRoutes enables only supported detail pages in the reviewed
+// public inventory. Local authoring drafts remain outside the boundary.
+func (model *Model) UseLegacyPublicRoutes(input io.Reader) error {
 	scanner := bufio.NewScanner(input)
 	if !scanner.Scan() || !strings.HasPrefix(scanner.Text(), "public_route_custom_domain\t") {
 		return errors.New("invalid legacy public route inventory header")
@@ -32,16 +43,24 @@ func (model *Model) UseLegacyQualityRoutes(input io.Reader) error {
 	routes := make(map[string]bool)
 	for scanner.Scan() {
 		route, _, _ := strings.Cut(scanner.Text(), "\t")
-		if strings.HasPrefix(route, qualityDetailPrefix) {
+		if strings.HasPrefix(route, "/page/") {
 			routes[route] = true
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("read legacy public route inventory: %w", err)
 	}
-	for _, entity := range model.Entities {
-		entity.publicQuality = entity.Type == "quality-requirement" && !entity.LocalAuthoring &&
-			strings.HasPrefix(entity.Path, "wiki/quality-requirements/") && routes[qualityDetailPrefix+urlPath(slug(entity))+"/"]
+	for _, projection := range legacyProjections {
+		for _, entity := range sortedEntities(model, projection.entityType) {
+			entity.legacyPublicRoute = ""
+			if entity.LocalAuthoring || !strings.HasPrefix(entity.Path, "wiki/"+projection.folder+"/") {
+				continue
+			}
+			route := "/page/" + projection.folder + "/" + urlPath(slug(entity)) + "/"
+			if routes[route] {
+				entity.legacyPublicRoute = route
+			}
+		}
 	}
 	return nil
 }
@@ -65,23 +84,25 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	for _, entity := range requirements {
 		files[path.Join("functional-requirements", slug(entity)+".md")] = renderEntity(entity, model)
 	}
-	renderQualityViews(files, model)
+	for _, projection := range legacyProjections {
+		renderLegacyView(files, model, projection)
+	}
 	return files, nil
 }
 
-func renderQualityViews(files map[string][]byte, model *Model) {
+func renderLegacyView(files map[string][]byte, model *Model, projection legacyProjection) {
 	var index strings.Builder
-	for _, entity := range sortedEntities(model, "quality-requirement") {
-		route := entityURL(entity)
+	for _, entity := range sortedEntities(model, projection.entityType) {
+		route := entity.legacyPublicRoute
 		if route == "" {
 			continue
 		}
 		fmt.Fprintf(&index, "- [%s](%s) — %s. Specification status: %s.\n",
 			entity.ID, route, backlogText(entity.Title), specificationStatus(entity))
-		files[path.Join("page/quality-requirements", slug(entity)+".md")] = renderEntity(entity, model)
+		files[path.Join("page", projection.folder, slug(entity)+".md")] = renderEntity(entity, model)
 	}
 	if index.Len() > 0 {
-		files["req42/quality/_index.md"] = frontmatter(map[string]any{"title": "Quality Requirements"}, index.String())
+		files[projection.indexPath] = frontmatter(map[string]any{"title": projection.title}, index.String())
 	}
 }
 
@@ -209,6 +230,12 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	if entity.Level != "" {
 		metadata["level"] = entity.Level
 	}
+	if entity.Type == "constraint" && entity.ConstraintCategory != "" {
+		metadata["category"] = entity.ConstraintCategory
+	}
+	if entity.Type == "solution-strategy" && entity.StrategyState != "" {
+		metadata["state"] = entity.StrategyState
+	}
 	if quality := entity.Quality; quality != nil {
 		if quality.Dimensions != nil {
 			metadata["dimensions"] = quality.Dimensions
@@ -242,8 +269,14 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	body := string(escapeMarkdownPlaceholders([]byte(rewriteWikiLinks(entity, model))))
 	body = strings.TrimSpace(body)
 	var content strings.Builder
-	if entity.Type == "quality-requirement" {
+	if entity.legacyPublicRoute != "" {
 		fmt.Fprintf(&content, "**Specification status:** %s\n\n", specificationStatus(entity))
+		if entity.ConstraintCategory != "" {
+			fmt.Fprintf(&content, "**Category:** %s\n\n", backlogText(entity.ConstraintCategory))
+		}
+		if entity.StrategyState != "" {
+			fmt.Fprintf(&content, "**Strategy state:** %s\n\n", backlogText(entity.StrategyState))
+		}
 		if quality := entity.Quality; quality != nil && quality.Testable != nil {
 			fmt.Fprintf(&content, "**Marked testable in the specification:** %t\n\n", *quality.Testable)
 		}
@@ -273,18 +306,8 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	content.WriteString("**Parent:** ")
 	content.WriteString(renderTargets(entity.Parents, model))
 	content.WriteString("\n\n")
-	if entity.Type == "quality-requirement" {
-		var related []string
-		for _, edge := range entity.TypedEdges {
-			if edge.Relation == "related" {
-				related = append(related, edge.TargetID)
-			}
-		}
-		if len(related) > 0 {
-			content.WriteString("**Related specifications:** ")
-			content.WriteString(renderTargets(related, model))
-			content.WriteString("\n\n")
-		}
+	if entity.legacyPublicRoute != "" {
+		writeLegacyRelations(&content, entity, model)
 	}
 	if entity.SourcesState != RelationAbsent {
 		content.WriteString("**Sources:** ")
@@ -329,6 +352,25 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	return frontmatter(metadata, content.String())
 }
 
+func writeLegacyRelations(output *strings.Builder, entity *Entity, model *Model) {
+	for _, field := range []struct{ relation, label string }{
+		{"related", "Related specifications"},
+		{"drivers", "Drivers"},
+		{"shaped-by", "Decisions"},
+		{"superseded-by", "Superseded by"},
+	} {
+		var targets []string
+		for _, edge := range entity.TypedEdges {
+			if edge.Relation == field.relation {
+				targets = append(targets, edge.TargetID)
+			}
+		}
+		if len(targets) > 0 {
+			fmt.Fprintf(output, "**%s:** %s\n\n", field.label, renderTargets(targets, model))
+		}
+	}
+}
+
 func rewriteWikiLinks(entity *Entity, model *Model) string {
 	source := []byte(entity.Body)
 	var output strings.Builder
@@ -352,6 +394,9 @@ func rewriteWikiLinks(entity *Entity, model *Model) string {
 			output.WriteString(" (source: ")
 			output.WriteString(inlineCode(link.Target))
 			output.WriteByte(')')
+		case ok && model.adrReferences[targetID].file != "":
+			reference := model.adrReferences[targetID]
+			fmt.Fprintf(&output, "[%s](%s%s)", escapeMarkdown(label), canonicalADRURL, reference.file)
 		case ok && target != nil && entityURL(target) == "":
 			output.WriteString(escapeMarkdown(label))
 			output.WriteString(" (unpublished target: ")
@@ -407,7 +452,13 @@ func renderTargets(ids []string, model *Model) string {
 	}
 	var rendered []string
 	for _, id := range ids {
-		if entity, ok := model.Entities[id]; ok && entityURL(entity) != "" {
+		if reference := model.adrReferences[id]; reference.file != "" {
+			link := "[" + id + "](" + canonicalADRURL + reference.file + ")"
+			if reference.status != "" {
+				link += " (" + backlogText(reference.status) + ")"
+			}
+			rendered = append(rendered, link)
+		} else if entity, ok := model.Entities[id]; ok && entityURL(entity) != "" {
 			rendered = append(rendered, "["+id+"]("+entityURL(entity)+")")
 		} else {
 			rendered = append(rendered, escapeMarkdown(id))
@@ -457,15 +508,13 @@ func scalarYAMLNode(tag, value string) *yaml.Node {
 }
 
 func entityURL(entity *Entity) string {
-	switch {
-	case entity.Type == "goal":
+	switch entity.Type {
+	case "goal":
 		return "/page/goals/" + urlPath(slug(entity)) + "/"
-	case entity.Type == "functional-requirement":
+	case "functional-requirement":
 		return "/functional-requirements/" + urlPath(slug(entity)) + "/"
-	case entity.publicQuality:
-		return qualityDetailPrefix + urlPath(slug(entity)) + "/"
 	default:
-		return ""
+		return entity.legacyPublicRoute
 	}
 }
 

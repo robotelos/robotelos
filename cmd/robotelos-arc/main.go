@@ -125,7 +125,10 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := useLegacyQualityRoutes(*rootDir, model); err != nil {
+			if err := useLegacyPublicRoutes(*rootDir, model); err != nil {
+				return err
+			}
+			if err := model.UseCanonicalADRReferences(os.DirFS(filepath.Join(*rootDir, "docs", "adr"))); err != nil {
 				return err
 			}
 			views, err := arcspec.RenderViews(model)
@@ -150,7 +153,7 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 	return cmd
 }
 
-func useLegacyQualityRoutes(root string, model *arcspec.Model) error {
+func useLegacyPublicRoutes(root string, model *arcspec.Model) error {
 	inventory, err := os.Open(filepath.Join(root, "architecture", "legacy-public-inventory.tsv"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -159,7 +162,7 @@ func useLegacyQualityRoutes(root string, model *arcspec.Model) error {
 		return fmt.Errorf("open legacy public route inventory: %w", err)
 	}
 	defer func() { _ = inventory.Close() }()
-	return model.UseLegacyQualityRoutes(inventory)
+	return model.UseLegacyPublicRoutes(inventory)
 }
 
 func addBacklogView(views map[string][]byte, model *arcspec.Model, root, snapshotPath, asOf string) error {

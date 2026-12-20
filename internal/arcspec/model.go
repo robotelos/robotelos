@@ -59,7 +59,9 @@ type Entity struct {
 	DeliveryCheckedTag      string
 	DeliveryCheckedRawValue string
 	Quality                 *QualityRequirementFields
-	publicQuality           bool
+	legacyPublicRoute       string
+	ConstraintCategory      string
+	StrategyState           string
 	Path                    string
 	Body                    string
 	Parents                 []string
@@ -109,11 +111,12 @@ type relationRule struct {
 
 // Model is the canonical in-memory index for imported architecture pages.
 type Model struct {
-	Entities   map[string]*Entity
-	Backlinks  map[string][]Backlink
-	aliases    map[string]string
-	aliasPaths map[string]string
-	relations  map[string]relationDefinition
+	Entities      map[string]*Entity
+	Backlinks     map[string][]Backlink
+	aliases       map[string]string
+	aliasPaths    map[string]string
+	relations     map[string]relationDefinition
+	adrReferences map[string]adrReference
 }
 
 var relationWikiLinkPattern = regexp.MustCompile(`^\s*\[\[([^\]]+)\]\]\s*$`)
@@ -768,6 +771,12 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		DeliveryCheckedState: deliveryCheckedState, DeliveryTag: deliveryTag,
 		DeliveryRawValue: deliveryRawValue, DeliveryCheckedTag: deliveryCheckedTag,
 		DeliveryCheckedRawValue: deliveryCheckedRawValue, Path: name,
+	}
+	if entity.Type == "constraint" {
+		entity.ConstraintCategory = text("category")
+	}
+	if entity.Type == "solution-strategy" {
+		entity.StrategyState = text("state")
 	}
 	if entity.Type == "quality-requirement" {
 		var quality QualityRequirementFields

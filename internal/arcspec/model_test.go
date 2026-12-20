@@ -73,25 +73,27 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := model.UseLegacyQualityRoutes(bytes.NewReader(inventory)); err != nil {
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
 		t.Fatal(err)
 	}
 	views, err := RenderViews(model)
 	if err != nil {
 		t.Fatalf("render public projections: %v", err)
 	}
-	if got, want := len(views), 231; got != want {
-		t.Fatalf("rendered %d public files, want %d goal, FR and quality projections", got, want)
+	if got, want := len(views), 265; got != want {
+		t.Fatalf("rendered %d public files, want %d goal and specification projections", got, want)
 	}
 	for name := range views {
 		if strings.Contains(name, "SRC-") || strings.Contains(name, "raw/sources") {
 			t.Errorf("raw source was promoted to a public page: %s", name)
 		}
 		switch {
-		case name == "goals/_index.md", name == "req42/functional-requirements/_index.md", name == "req42/quality/_index.md":
+		case name == "goals/_index.md", name == "req42/functional-requirements/_index.md", name == "req42/quality/_index.md", name == "req42/constraints/_index.md", name == "arc42/strategy/_index.md":
 		case strings.HasPrefix(name, "page/goals/") && strings.HasSuffix(name, ".md"):
 		case strings.HasPrefix(name, "functional-requirements/") && strings.HasSuffix(name, ".md"):
 		case strings.HasPrefix(name, "page/quality-requirements/") && strings.HasSuffix(name, ".md"):
+		case strings.HasPrefix(name, "page/constraints/") && strings.HasSuffix(name, ".md"):
+		case strings.HasPrefix(name, "page/solution-strategy/") && strings.HasSuffix(name, ".md"):
 		default:
 			t.Errorf("generated view %q is outside the public architecture allowlist", name)
 		}
