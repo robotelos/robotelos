@@ -82,6 +82,14 @@ func (w *world) leave(key participationstore.Key, settles time.Duration) (resour
 	return resource
 }
 
+// onlyReserved takes back that a command was begun for the one that was left.
+func (w *world) onlyReserved() {
+	w.store.edit(func() {
+		r := w.store.rows[0]
+		r.State, r.Observed, r.SettleAfter = participationstore.StateReserved, participationstore.None, time.Time{}
+	})
+}
+
 // left is what is stored of a call.
 func (w *world) left(key participationstore.Key) (owner string, r row) {
 	w.store.mu.Lock()
@@ -271,10 +279,7 @@ func TestAStrandedCallIsCleanedUpAndGivenBack(t *testing.T) {
 func TestAnActivationThatWasOnlyReservedEndsAtOnce(t *testing.T) {
 	virtual(t, func(w *world) {
 		w.leave(testKey, 0)
-		w.store.edit(func() {
-			r := w.store.rows[0]
-			r.State, r.Observed, r.SettleAfter = participationstore.StateReserved, participationstore.None, time.Time{}
-		})
+		w.onlyReserved()
 		stop := w.sweep(w.t.Context())
 		w.cleaned(testKey)
 		if len(w.provider.asked("exists")) != 0 {
@@ -388,6 +393,136 @@ func TestATryIsCountedBeforeTheMediaServerAnswers(t *testing.T) {
 			w.t.Errorf("%d checks, the next one after %v", r.checks, r.nextCheck.Sub(w.started))
 		}
 		stop()
+	})
+}
+
+// late is a hook: the operation reaches the database so long after it was asked, whatever its context says.
+func late(lateOp string, by time.Duration) hook {
+	return func(_ context.Context, op string) error {
+		if op == lateOp {
+			time.Sleep(by)
+		}
+		return nil
+	}
+}
+
+// The database is slow with the count of the try. Until it has answered, the cleanup does not begin, so every try is counted, also one
+// that has nothing to wait for.
+func TestNothingIsRemovedBeforeTheTryIsCounted(t *testing.T) {
+	for name, reserved := range map[string]bool{"an active assistant": false, "only reserved": true} {
+		t.Run(name, func(t *testing.T) {
+			virtual(t, func(w *world) {
+				w.leave(testKey, 0)
+				if reserved {
+					w.onlyReserved()
+				}
+				w.store.setBefore(late("start check", 2*time.Second))
+				stop := w.sweep(w.t.Context())
+				w.at(2*time.Second - 1)
+				if claims := w.claimsAt(); len(claims) != 1 {
+					w.t.Fatalf("claims at %v: the test did not prepare what it names", claims)
+				}
+				w.onlyAsked()
+				w.isClosing(testKey)
+				w.at(2 * time.Second)
+				w.cleaned(testKey)
+				if _, r := w.left(testKey); r.checks != 1 {
+					w.t.Errorf("%d checks, want one", r.checks)
+				}
+				stop()
+			})
+		})
+	}
+}
+
+// The lease is good for 5 s. A count without an answer takes half of them, so the cleanup and the first renewal are in time.
+func TestACountWithoutAnAnswerLeavesTimeForTheCleanup(t *testing.T) {
+	virtual(t, func(w *world) {
+		w.leave(testKey, 4*time.Second)
+		w.store.setBefore(hangs("start check"))
+		stop := w.sweep(w.t.Context())
+		w.at(2500*time.Millisecond - 1)
+		w.onlyAsked()
+		w.at(2500 * time.Millisecond)
+		if n := len(w.provider.asked("remove")); n != 1 {
+			w.t.Errorf("%d removals after the count was given up, want one", n)
+		}
+		w.at(4 * time.Second)
+		w.cleaned(testKey)
+		if claims := w.claimsAt(); len(claims) != 1 {
+			w.t.Errorf("claims at %v, want one", claims)
+		}
+		if n := strings.Count(w.logs.String(), "has not stored its next try"); n != 1 {
+			w.t.Errorf("the count that failed was logged %d times: %s", n, w.logs)
+		}
+		stop()
+	})
+}
+
+// The process is frozen while it counts the try. When it goes on, its lease has ended, and nothing is removed under it.
+func TestACountThatOutlastsTheLeaseRemovesNothing(t *testing.T) {
+	virtual(t, func(w *world) {
+		w.leave(testKey, 0)
+		w.store.setBefore(late("start check", 5*time.Second)) // the lease less its margin
+		stop := w.sweep(w.t.Context())
+		w.at(5 * time.Second)
+		w.store.setBefore(nil)
+		w.onlyAsked()
+		w.isClosing(testKey)
+		w.at(8 * time.Second) // the lease in the database ends at second 6
+		w.cleaned(testKey)
+		if claims := w.claimsAt(); len(claims) != 2 {
+			w.t.Errorf("claims at %v, want two", claims)
+		}
+		stop()
+	})
+}
+
+// The process ends while it counts the try. Nothing is begun any more.
+func TestTheEndOfTheContextDuringTheCountRemovesNothing(t *testing.T) {
+	virtual(t, func(w *world) {
+		w.leave(testKey, 0)
+		w.store.setBefore(hangs("start check"))
+		stop := w.sweep(w.t.Context())
+		w.at(time.Second)
+		stop()
+		w.onlyAsked()
+		w.isClosing(testKey)
+	})
+}
+
+// The answer of the finder is old: another sweeper has cleaned the call up and given it back before this one claims it. The claim finds
+// nothing open, so it only raises the epoch.
+func TestAClaimAfterAnotherSweeperHasCleanedUpFindsNothing(t *testing.T) {
+	virtual(t, func(w *world) {
+		w.leave(testKey, 0)
+		w.store.setBefore(func(ctx context.Context, op string) error {
+			if op == "claim" && nameOf(ctx) == "late" {
+				time.Sleep(time.Second)
+			}
+			return nil
+		})
+		stopLate := w.sweep(context.WithValue(w.t.Context(), processName{}, "late"))
+		stop := w.sweep(w.t.Context())
+		w.cleaned(testKey)
+		_, before := w.left(testKey)
+		asked := len(w.provider.asked(""))
+		if claims := w.claimsAt(); len(claims) != 1 || asked == 0 {
+			w.t.Fatalf("claims at %v and %d commands: the test did not prepare what it names", claims, asked)
+		}
+		w.at(20 * time.Second)
+		stop()
+		stopLate()
+		if claims := w.claimsAt(); w.store.epoch != 3 || len(claims) != 2 {
+			w.t.Fatalf("epoch %d, claims at %v: the test did not prepare what it names", w.store.epoch, claims)
+		}
+		w.cleaned(testKey)
+		if n := len(w.provider.asked("")); n != asked {
+			w.t.Errorf("%d commands after the call was clean", n-asked)
+		}
+		if _, after := w.left(testKey); after != before {
+			w.t.Errorf("the activation was changed from %+v to %+v", before, after)
+		}
 	})
 }
 
@@ -586,6 +721,45 @@ func TestManyFailingCallsDoNotStarveAYoungerOne(t *testing.T) {
 			w.t.Errorf("%d claims in the last five minutes", late)
 		}
 	})
+}
+
+// How many failing calls leave a place for a younger one depends on the time of a claim that fails. With the lab values it is about 240
+// when it fails at once, and about 50 when it gets no answer for 5 s. Beyond that the younger call has to be lucky.
+func TestHowLongFailingClaimsDelayAYoungerCall(t *testing.T) {
+	for name, c := range map[string]struct {
+		failing int
+		hangs   bool
+		within  time.Duration
+	}{
+		"200 that fail at once":     {200, false, 3 * time.Second},
+		"40 without an answer":      {40, true, 3 * time.Second},
+		"100 without an answer":     {100, true, 10 * time.Minute},
+		"400 that fail at once too": {400, false, 10 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			virtual(t, func(w *world) {
+				for n := range c.failing {
+					w.leave(callNumber(n), 0)
+				}
+				last := callNumber(c.failing)
+				w.store.beforeCall = func(ctx context.Context, key participationstore.Key, op string) error {
+					if op != "claim" || key == last {
+						return nil
+					}
+					if c.hangs {
+						<-ctx.Done()
+					}
+					return errDatabase
+				}
+				stop := w.sweep(w.t.Context())
+				w.at(5 * time.Minute) // the pauses have grown
+				w.leave(last, 0)
+				w.at(5*time.Minute + c.within)
+				w.cleaned(last)
+				stop()
+			})
+		})
+	}
 }
 
 // The pauses are over before the next look, so the old calls want every place again each time. Only the random order lets the younger
@@ -877,9 +1051,12 @@ func TestTheEndOfTheContextEndsTheSweepInEachPhase(t *testing.T) {
 func TestTheEndOfTheContextGivesACleanCallBack(t *testing.T) {
 	virtual(t, func(w *world) {
 		w.leave(testKey, 0)
-		w.store.setAfter(slow("start check")) // the cleanup is faster
+		w.store.setBefore(late("release", 3*time.Second))
 		stop := w.sweep(w.t.Context())
 		w.at(time.Second)
+		if owner, r := w.left(testKey); r.State != participationstore.StateEnded || owner == "" {
+			w.t.Fatalf("the activation is %s and the owner %q: the test did not prepare what it names", r.State, owner)
+		}
 		stop()
 		w.cleaned(testKey)
 	})
@@ -975,14 +1152,14 @@ func TestALiveOwnerAndASweeperAfterAnOutageOfTheDatabase(t *testing.T) {
 
 type processName struct{}
 
-// A sweeper freezes after its claim and before it sends the removal, and it wakes up long after its lease. Another one has cleaned up
+// A sweeper freezes after its claim and the count of its try, and before it sends the removal, and it wakes up long after its lease. Another one has cleaned up
 // by then, and somebody has invited again.
 func TestASweeperThatWakesUpDisturbsNobody(t *testing.T) {
 	virtual(t, func(w *world) {
 		wakes := time.Now().Add(40 * time.Second)
 		var claimed atomic.Bool
 		w.store.setBefore(func(ctx context.Context, op string) error {
-			if ctx.Value(processName{}) == nil || !claimed.Load() {
+			if ctx.Value(processName{}) == nil || !claimed.Load() || op == "start check" {
 				if op == "claim" && ctx.Value(processName{}) != nil {
 					claimed.Store(true)
 				}

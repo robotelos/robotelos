@@ -171,6 +171,14 @@ func Own(ctx context.Context, c Config) (*Call, error) {
 func ownerName(process string) string { return process + "/" + rand.Text() }
 
 func own(ctx context.Context, config Config, store recordStore) (*Call, error) {
+	return ownAfter(ctx, config, store, nil)
+}
+
+// ownAfter is own with a step between the claim and the start of the loop, so before any cleanup. Nobody renews the lease meanwhile.
+// When the lease or ctx has ended after the step, nothing is started, and the lease runs out by itself.
+func ownAfter(
+	ctx context.Context, config Config, store recordStore, step func(ctx context.Context, owned participationstore.Ownership),
+) (*Call, error) {
 	prefix, err := participation.ResourcePrefix(config.Installation)
 	if err != nil {
 		return nil, fmt.Errorf("own the call: %w", err)
@@ -184,6 +192,15 @@ func own(ctx context.Context, config Config, store recordStore) (*Call, error) {
 	owned, open, err := store.Claim(first, config.Key, config.Owner)
 	if err != nil {
 		return nil, fmt.Errorf("own the call: %w", err)
+	}
+	if step != nil {
+		step(ctx, owned)
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("own the call: %w", err)
+		}
+		if owned.Expired(time.Now()) {
+			return nil, fmt.Errorf("own the call: %w: the lease ended before the start", participationstore.ErrLost)
+		}
 	}
 	life, stop := context.WithCancel(ctx)
 	c := &Call{

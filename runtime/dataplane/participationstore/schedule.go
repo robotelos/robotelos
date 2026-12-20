@@ -10,9 +10,10 @@ import (
 	"time"
 )
 
-// StartCheck counts a try to clean the call up, before the try asks the media server for anything. It sets the next check to the pause
-// that belongs to this try, so a process that dies in the middle does not make the call come back at once. The pause is first after
-// the first try, doubles with each one, and is never longer than most.
+// StartCheck counts a try to clean the call up. The caller asks for it after its claim and before it asks the media server for anything:
+// an activation that has ended is not counted any more. It sets the next check to the pause that belongs to this try, so a process that
+// dies in the middle does not make the call come back at once. The pause is first after the first try, doubles with each one, and is
+// never longer than most.
 //
 // The owner needs its epoch and no running lease. A call with nothing open stays as it is, and that is no error.
 func (s *Store) StartCheck(ctx context.Context, own Ownership, first, most time.Duration) error {

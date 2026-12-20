@@ -18,16 +18,22 @@ import (
 func (s *Sweeper) visit(ctx context.Context, key participationstore.Key, claimed func()) (holdBack bool) {
 	over := time.NewTimer(s.config.Attempt)
 	defer over.Stop()
-	call, err := own(ctx, Config{
+	// The try is counted before the loop of the Call starts. Its cleanup could end the activation first, and an end is not counted.
+	count := func(ctx context.Context, owned participationstore.Ownership) {
+		claimed()
+		// Half of the lease is left for the cleanup and the first renewal, also when the database does not answer.
+		ctx, cancel := context.WithTimeout(ctx, min(requestLimit, time.Until(owned.ValidUntil)/2))
+		defer cancel()
+		holdBack = !s.stored(key, "count a try", s.store.StartCheck(ctx, owned, s.config.RetryFirst, s.config.RetryMost))
+	}
+	call, err := ownAfter(ctx, Config{
 		Key: key, Owner: s.config.Owner, Installation: s.config.Installation, Provider: s.config.Provider, Inventory: s.config.Inventory,
 		Renew: s.config.Renew, Dismissed: func(string) {}, Log: s.config.Log, // it brings no assistant in, so nobody has to be told
-	}, s.store)
+	}, s.store, count)
 	if err != nil {
 		s.notClaimed(ctx, key, err)
 		return true
 	}
-	claimed()
-	holdBack = !s.schedule(ctx, call, "count a try", s.store.StartCheck)
 	select {
 	case <-call.tidy:
 	case <-call.Done(): // another process has the call, so nothing more comes from this one
@@ -50,7 +56,12 @@ func (s *Sweeper) visit(ctx context.Context, key participationstore.Key, claimed
 	// The activation can have ended all the same, and then only the lease has to run out.
 	s.config.Log.Warn("participation: a try of the sweep ended and the call was not confirmed as given back; what is still open is tried again",
 		"call", key.Call, "error", err)
-	return !s.schedule(context.WithoutCancel(ctx), call, "postpone the next try", s.store.Postpone)
+	again, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestLimit)
+	defer cancel()
+	const postpone = "postpone the next try"
+	return !s.stored(key, postpone, call.write(postpone, func(own participationstore.Ownership) error {
+		return s.store.Postpone(again, own, s.config.RetryFirst, s.config.RetryMost)
+	}))
 }
 
 func (s *Sweeper) notClaimed(ctx context.Context, key participationstore.Key, err error) {
@@ -61,18 +72,10 @@ func (s *Sweeper) notClaimed(ctx context.Context, key participationstore.Key, er
 	s.config.Log.Warn("participation: the sweep has not claimed a call", "call", key.Call, "error", err)
 }
 
-// schedule stores when to look at the call again, and reports whether the database took it.
-func (s *Sweeper) schedule(
-	ctx context.Context, call *Call, what string,
-	set func(ctx context.Context, own participationstore.Ownership, first, most time.Duration) error,
-) bool {
-	ctx, cancel := context.WithTimeout(ctx, requestLimit)
-	defer cancel()
-	err := call.write(what, func(own participationstore.Ownership) error {
-		return set(ctx, own, s.config.RetryFirst, s.config.RetryMost)
-	})
+// stored reports whether the database took when to look at the call again, and logs when it did not.
+func (s *Sweeper) stored(key participationstore.Key, what string, err error) bool {
 	if err != nil {
-		s.config.Log.Warn("participation: the sweep has not stored its next try", "call", call.config.Key.Call, "error", err)
+		s.config.Log.Warn("participation: the sweep has not stored its next try", "call", key.Call, "step", what, "error", err)
 	}
 	return err == nil
 }

@@ -218,8 +218,10 @@ func (r *round) found(keys []participationstore.Key) {
 //
 // Calls that can never be claimed stay at the head of the list. Each is tried once in each longest pause, and the limit grows by
 // their number, so younger calls are found and get a place. Two bounds remain. One answer has at most
-// [participationstore.MostStranded] calls: behind that many failing ones nothing is found. And when more of them are due at each look
-// than there are places, a younger call gets one only by chance.
+// [participationstore.MostStranded] calls: behind that many failing ones nothing is found. And when more of them are due than the
+// places can try in one longest pause, a younger call gets one only by chance. How many that are depends on the time of a claim that
+// fails: with the lab values about 240 when it fails at once, and about 50 when it hangs for the time of a request (calculated;
+// TestHowLongFailingClaimsDelayAYoungerCall shows both sides of it in virtual time).
 func (r *round) look(ctx context.Context) {
 	if len(r.visiting) == r.config.Parallel {
 		return // the end of a visit looks again
