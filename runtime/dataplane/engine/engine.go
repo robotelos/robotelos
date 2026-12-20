@@ -81,6 +81,9 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.AbandonPoll <= 0 {
 		cfg.AbandonPoll = 500 * time.Millisecond
 	}
+	if cfg.BackgroundWait <= 0 {
+		cfg.BackgroundWait = DefaultBackgroundWait
+	}
 	if cfg.ReleaseTimeout <= 0 {
 		cfg.ReleaseTimeout = DefaultReleaseTimeout
 	}
@@ -144,9 +147,13 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			       OR (r.status = 'PAUSED' AND r.revisable AND (r.wake_at IS NULL OR r.wake_at <= now())
 			           AND EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind IN ('REPLAN', 'FACT_CHANGED') AND c.status = 'PENDING')))
 			  AND (r.lease_until IS NULL OR r.lease_until < now())
-			ORDER BY r.wake_at LIMIT 1
+			-- A run a person waits for comes first; a background run waits behind them, but never longer than the fairness bound
+			-- (claimclass.go). A run woken by a command only (no wake time) keeps its place: a command is a person's.
+			ORDER BY (COALESCE(r.request->>'class', '') = 'background' AND r.wake_at IS NOT NULL
+			          AND r.wake_at > now() - make_interval(secs => $3)), r.wake_at
+			LIMIT 1
 			FOR UPDATE SKIP LOCKED)
-		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds()).Scan(&runID, &epoch, &conversation, &traceparent)
+		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), e.cfg.BackgroundWait.Seconds()).Scan(&runID, &epoch, &conversation, &traceparent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

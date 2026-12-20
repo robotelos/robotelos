@@ -37,6 +37,9 @@ type Request struct {
 	WaitID string `json:"wait_id,omitempty"`
 	// Strategy is how the run is executed: empty for a goal and a plan, steps.StrategyReact for a ReAct run.
 	Strategy string `json:"strategy,omitempty"`
+	// Class says whether a person waits for the run: empty (ClassInteractive) for a run a person's message started, ClassBackground
+	// for one a schedule or an observation started. A due interactive run is claimed first (robotelos/robotelos#772).
+	Class string `json:"class,omitempty"`
 	// History are the turns before the message that asked, oldest first. A ReAct model step is given them.
 	History []HistoryItem `json:"history,omitempty"`
 	// LineageRoot is the candidate lineage root of the conversation: the root its rollover chain shares (design-cancel-with-approval.md
@@ -87,6 +90,9 @@ func Submit(ctx context.Context, db *sql.DB, r Request) (runID string, created b
 func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) error) (runID string, created bool, err error) {
 	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" || r.Text == "" {
 		return "", false, errors.New("engine: a request needs account, conversation, trigger event and text")
+	}
+	if r.Class != ClassInteractive && r.Class != ClassBackground {
+		return "", false, fmt.Errorf("engine: a request has the unknown class %q", r.Class)
 	}
 	for i, h := range r.History {
 		if h.Role != HistoryRolePerson && h.Role != HistoryRoleAgent {
