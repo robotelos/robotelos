@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
+	"github.com/robotelos/robotelos/mcpmock"
 )
 
 // metaRecorder serves the mock with a middleware that records the _meta of every tools/call it receives.

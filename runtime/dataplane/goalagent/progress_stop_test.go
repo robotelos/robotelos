@@ -57,7 +57,7 @@ func stuckEmitter(t *testing.T) (*ProgressEmitter, stuckBus) {
 // for it any further.
 func TestStopReturnsWithinItsBoundWhileALineIsStuckInItsSend(t *testing.T) {
 	e, bus := stuckEmitter(t)
-	if _, err := e.Invoke(context.Background(), progressCall("g/step1")); err != nil {
+	if _, err := e.Invoke(context.Background(), runProgressCall("r1", "g/step1")); err != nil {
 		t.Fatal(err)
 	}
 	var lineCtx context.Context
@@ -86,7 +86,7 @@ func TestStopRefusesNewLines(t *testing.T) {
 	if !e.Stop(time.Second) {
 		t.Fatal("Stop with nothing in flight must report that everything ended")
 	}
-	out, err := e.Invoke(context.Background(), progressCall("g/step1"))
+	out, err := e.Invoke(context.Background(), runProgressCall("r1", "g/step1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestStopOnANilEmitterReportsThatEverythingEnded(t *testing.T) {
 func TestStopWaitsForLinesThatEndInTime(t *testing.T) {
 	g := gate{release: make(chan struct{})}
 	e, out := newEmitter(t, g)
-	if _, err := e.Invoke(context.Background(), progressCall("g/step1")); err != nil {
+	if _, err := e.Invoke(context.Background(), runProgressCall("r1", "g/step1")); err != nil {
 		t.Fatal(err)
 	}
 	time.AfterFunc(50*time.Millisecond, func() { close(g.release) })

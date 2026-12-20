@@ -33,7 +33,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
+	"github.com/robotelos/robotelos/mcpmock"
 )
 
 // MockRole is the group role a login of the mock must be a member of.

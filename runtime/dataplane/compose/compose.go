@@ -12,6 +12,7 @@
 package compose
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -91,8 +92,11 @@ type EngineConfig struct {
 	AbandonPoll time.Duration
 	// ReleaseTimeout and AnswerGrace are the engine's shutdown bounds (engine.Config); zero selects the engine defaults.
 	ReleaseTimeout, AnswerGrace time.Duration
-	Conversations               store.Store // where results are posted
-	Models                      Models
+	// MaxCrashes and WatchJitter are the quarantine bound and the spread of watch readings (engine.Config); zero selects the defaults.
+	MaxCrashes    int
+	WatchJitter   time.Duration
+	Conversations store.Store // where results are posted
+	Models        Models
 	// StepModel answers the model steps of ReAct runs; nil leaves react off. A ReAct run also needs Agents.
 	StepModel engine.StepModel
 	Catalog   taskplanner.Catalog
@@ -109,6 +113,8 @@ type EngineConfig struct {
 	Progress        engine.ProgressPolicy
 	ProgressTimeout time.Duration
 	Hooks           engine.Hooks
+	// AfterReport is called after each report of a run is in its conversation; see goalagent.Reporter.AfterPost.
+	AfterReport func(ctx context.Context, account, conversation, eventID string, people []string) error
 	// Agents admits a run to the release of its agent (see engine.Config.Agents); nil leaves the planner to act without one.
 	Agents engine.AgentAdmitter
 	// Releases and Environment are engine.Config.Releases and Environment: without a checker no ReAct tool call is sent.
@@ -176,7 +182,7 @@ func Engine(c EngineConfig) (*Built, error) {
 		}
 		providers[engine.ProgressCapability] = emitter
 	}
-	reporter := goalagent.Reporter{Conversations: c.Conversations, Narrator: nar, ComposeTimeout: engine.DefaultModelTimeout}
+	reporter := goalagent.Reporter{Conversations: c.Conversations, Narrator: nar, ComposeTimeout: engine.DefaultModelTimeout, AfterPost: c.AfterReport}
 	if emitter != nil {
 		reporter.Progress = emitter
 	}
@@ -185,7 +191,7 @@ func Engine(c EngineConfig) (*Built, error) {
 		providers[steps.CapSay] = goalagent.Sayer{Conversations: c.Conversations}
 	}
 	e, err := engine.New(engine.Config{
-		DB: c.DB, Owner: c.Owner, Lease: c.Lease, Poll: c.Poll, AbandonPoll: c.AbandonPoll, ReleaseTimeout: c.ReleaseTimeout, AnswerGrace: c.AnswerGrace, Model: c.Models.Planner, Catalog: c.Catalog,
+		DB: c.DB, Owner: c.Owner, Lease: c.Lease, Poll: c.Poll, AbandonPoll: c.AbandonPoll, ReleaseTimeout: c.ReleaseTimeout, AnswerGrace: c.AnswerGrace, MaxCrashes: c.MaxCrashes, WatchJitter: c.WatchJitter, Model: c.Models.Planner, Catalog: c.Catalog,
 		Policy: c.Policy, Providers: providers, Hooks: c.Hooks, Agents: c.Agents, StepModel: c.StepModel, Progress: c.Progress, Logger: c.Logger, Now: c.Now, Zone: c.Zone, Telemetry: c.Telemetry, ApprovalTTL: c.ApprovalTTL, InputTTL: c.InputTTL,
 		MaxModelCalls: c.MaxModelCalls,
 		Releases:      c.Releases, Environment: c.Environment,

@@ -37,6 +37,7 @@ type planCall struct {
 const (
 	reportNeedsInput   = "r/plan/needs_input"
 	reportUnsupported  = "r/plan/unsupported"
+	reportNotice       = "r/plan/notice"  // a standing goal tells the person that a slot was skipped, or that the goal stopped
 	reportBlocked      = "r/plan/blocked" // the person was asked as often as allowed and still did not give the values
 	planningKeyPrefix  = "m"
 	planningReportRoot = "r/plan/"
@@ -51,6 +52,27 @@ const (
 func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	if done, err := e.finishPlanless(ctx, st); done || err != nil {
 		return done, err
+	}
+	if n := st.Request.Notice; n != nil {
+		rep, made := st.Ops[reportNotice]
+		switch {
+		case !made:
+			data := map[string]any{"objective": st.Request.Text, "reason": n.Reason, "code": n.Reason, "effects": []any{}, "uncertain": []any{}}
+			return true, e.reportPlanless(ctx, st, reportNotice, narratorFact("work.stopped", data))
+		case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
+			return true, e.advanceOp(ctx, st, rep)
+		}
+		// A notice is best effort: a run that cannot post it ends, so that it does not hold one of the open places of the conversation.
+		err := e.decide(ctx, st, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID); err != nil {
+				return fmt.Errorf("engine: complete %s: %w", st.ID, err)
+			}
+			return nil
+		})
+		if err == nil {
+			e.runEnded(ctx, st, "completed")
+		}
+		return true, err
 	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {

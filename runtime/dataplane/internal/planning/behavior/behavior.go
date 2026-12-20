@@ -39,6 +39,10 @@ const (
 	// the plan says so, and it never finishes: an answer is a new plan without it.
 	AwaitInput Kind = "AWAIT_INPUT"
 	Capability Kind = "CAPABILITY"
+	// Observe is a Capability leaf that stays running over time: its step has a Watch. The engine calls the capability once per period
+	// and writes down, in the same outcomes as for a Capability, whether the condition holds (Succeeded), the horizon passed (Failed),
+	// or the watch goes on (Started). The tree does not loop: the period and the horizon are the engine's, and the leaf is one node.
+	Observe Kind = "OBSERVE"
 )
 
 // Node is one node. Children are node keys, in order.
@@ -75,7 +79,11 @@ func Lower(p taskplanner.Plan) Tree {
 	}
 	region := func(s taskplanner.Step) string {
 		reg, leaf := "step:"+s.Key, "cap:"+s.Key
-		t.Nodes[leaf] = Node{Key: leaf, Kind: Capability, Step: s}
+		kind := Capability
+		if s.Watch != nil {
+			kind = Observe
+		}
+		t.Nodes[leaf] = Node{Key: leaf, Kind: kind, Step: s}
 		children := []string{leaf}
 		if s.Approval || s.Confirm {
 			ask := "await:" + s.Key
@@ -216,7 +224,7 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 	}
 	path = append(path, key)
 	switch n.Kind {
-	case Capability:
+	case Capability, Observe:
 		switch outcomes[key] {
 		case Succeeded:
 			return Decision{Status: Success}, nil
@@ -301,7 +309,7 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 // first failure.
 func marked(t Tree) bool {
 	for _, n := range t.Nodes {
-		if n.Kind == Capability && n.Step.AfterRefusal {
+		if (n.Kind == Capability || n.Kind == Observe) && n.Step.AfterRefusal {
 			return true
 		}
 	}
