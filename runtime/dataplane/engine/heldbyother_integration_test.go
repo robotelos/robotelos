@@ -406,8 +406,13 @@ func TestWithoutAQuestionASameKeyStepInFlightRefuses(t *testing.T) {
 		state string
 		held  bool
 	}{
-		{"AUTHORIZED", true}, {"DISPATCHING", true}, {"UNKNOWN", true},
-		{"FAILED", false}, {"CANCELLED", false}, {"SUCCEEDED", false}, {"CANCELLED_UNSENT", false},
+		{"AUTHORIZED", true},
+		{"DISPATCHING", true},
+		{"UNKNOWN", true},
+		{"FAILED", false},
+		{"CANCELLED", false},
+		{"SUCCEEDED", false},
+		{"CANCELLED_UNSENT", false},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
 			w := newHeldWorld(t, tablePair, false)

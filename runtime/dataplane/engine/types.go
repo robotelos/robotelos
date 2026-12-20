@@ -193,6 +193,9 @@ type Config struct {
 	// ModelTimeout bounds one model call of a run; zero selects DefaultModelTimeout. A call that
 	// outlives it has failed: its outcome is unknown, and it is asked again up to the usual limit.
 	ModelTimeout time.Duration
+	// MaxModelCalls is the budget of model calls of one run; zero selects DefaultMaxModelCalls. A run that has made this many makes
+	// no further one and ends with the reason BUDGET_SPENT, never ACHIEVED (robotelos/robotelos#771).
+	MaxModelCalls int
 	// AbandonPoll is how often a person's stop is looked for while a call is in flight; zero selects 500 ms.
 	AbandonPoll time.Duration
 	// ReleaseTimeout bounds giving a claim back, also after ctx ended; zero selects DefaultReleaseTimeout.

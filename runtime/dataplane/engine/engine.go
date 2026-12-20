@@ -78,6 +78,9 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.ModelTimeout <= 0 {
 		cfg.ModelTimeout = DefaultModelTimeout
 	}
+	if cfg.MaxModelCalls <= 0 {
+		cfg.MaxModelCalls = DefaultMaxModelCalls
+	}
 	if cfg.AbandonPoll <= 0 {
 		cfg.AbandonPoll = 500 * time.Millisecond
 	}
@@ -314,6 +317,10 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 		}
 		seen = st.FactSeq
 		progressed, err := e.step(ctx, &st)
+		if errors.Is(err, errBudgetSpent) {
+			// The next thing the run would do is a model call beyond its budget: it is not made, the run stops and tells the person.
+			progressed, err = e.stop(ctx, &st, "budget_spent", fmt.Sprintf("the run used up its %d model calls", e.cfg.MaxModelCalls), stopBudgetSpent)
+		}
 		var retry *modelRetry
 		switch {
 		case errors.Is(err, errFenced):
@@ -883,6 +890,9 @@ func (e *Engine) commit(ctx context.Context, st *runState, decision bool, fn fun
 // createOp commits the intent: the Operation exists in state AUTHORIZED before
 // anything is sent. A second create of the same key changes nothing.
 func (e *Engine) createOp(ctx context.Context, st *runState, o op) error {
+	if e.overBudget(st, o) {
+		return errBudgetSpent
+	}
 	err := e.decide(ctx, st, func(tx *sql.Tx) error { return e.insertOp(ctx, tx, st, o) })
 	if err != nil {
 		return err

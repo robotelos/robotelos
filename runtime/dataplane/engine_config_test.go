@@ -384,6 +384,26 @@ func TestTheLifetimeOfAQuestionIsConfiguredAndCheck(t *testing.T) {
 	}
 }
 
+// The budget of model calls of one run (robotelos/robotelos#771) is the engine's default unless the operator sets a positive number;
+// anything else is named.
+func TestTheBudgetOfModelCallsIsConfiguredAndChecked(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil || cfg.MaxModelCalls != 0 {
+		t.Fatalf("by default the engine's own budget applies: %v %v", cfg.MaxModelCalls, err)
+	}
+	m := engineEnv()
+	m["ROBOTELOS_ENGINE_MAX_MODEL_CALLS"] = "12"
+	if cfg, err = LoadEngineConfig(env(m)); err != nil || cfg.MaxModelCalls != 12 {
+		t.Errorf("a budget of 12: %d %v", cfg.MaxModelCalls, err)
+	}
+	for _, bad := range []string{"0", "-3", "many"} {
+		m["ROBOTELOS_ENGINE_MAX_MODEL_CALLS"] = bad
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_MAX_MODEL_CALLS") {
+			t.Errorf("a budget of %q is named: %v", bad, err)
+		}
+	}
+}
+
 // The reads of the platform (the models, prompts, skills, MCP servers, agents and deployments of the workspace) are capabilities of the planner
 // exactly when the engine can reach the Control API for the person of a run: each one that is offered has a provider, and none without.
 func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTheControlAPI(t *testing.T) {

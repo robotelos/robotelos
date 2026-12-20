@@ -21,8 +21,10 @@ func claimedTurn(t *testing.T, sd schemaDB, st *Store, conv string) *store.Turn 
 	t.Helper()
 	storetest.Seed(t, st, conv)
 	err := st.Update(store.WithAccount(context.Background(), storetest.Account), conv, func(tx store.Tx) error {
-		tx.EnqueueTurn(store.Turn{ID: "turn_ext", ConversationID: conv, Kind: store.TurnReply,
-			ParticipantID: "par_agent", AgentID: "mock", TriggerEventID: "evt_ext", HistoryUpTo: 1})
+		tx.EnqueueTurn(store.Turn{
+			ID: "turn_ext", ConversationID: conv, Kind: store.TurnReply,
+			ParticipantID: "par_agent", AgentID: "mock", TriggerEventID: "evt_ext", HistoryUpTo: 1,
+		})
 		return nil
 	})
 	if err != nil {

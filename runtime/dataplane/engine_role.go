@@ -62,6 +62,8 @@ const (
 	// envEngineInputTTL is how long a question about a missing value of a plan waits for the person's answer (zero selects the default of
 	// the engine).
 	envEngineInputTTL = "ROBOTELOS_ENGINE_INPUT_TTL"
+	// envEngineMaxModelCalls is the budget of model calls of one run (robotelos/robotelos#771); empty selects engine.DefaultMaxModelCalls.
+	envEngineMaxModelCalls = "ROBOTELOS_ENGINE_MAX_MODEL_CALLS"
 	// The engine creates agent drafts for the person a run acts for, through the public Control API (ADR-MA-009). It needs the
 	// address of the native gRPC listener and its own signing key, a PEM file; neither alone is accepted.
 	envEngineControlAPIAddr    = "ROBOTELOS_ENGINE_CONTROLAPI_ADDR"
@@ -110,6 +112,8 @@ type EngineConfig struct {
 	TaxiURL string
 	// InputTTL is how long a question waits for its answer; zero selects the engine's default.
 	InputTTL time.Duration
+	// MaxModelCalls is the budget of model calls of one run; zero selects the engine's default.
+	MaxModelCalls int
 	// ControlAPIAddr and DelegationKey together switch agent authoring on: the agent.create_draft capability is offered and the
 	// engine signs a short-lived delegation for the person of each run.
 	ControlAPIAddr string
@@ -218,6 +222,13 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 		cfg.DelegationKey = key
 	}
 	cfg.InputTTL = duration(envEngineInputTTL, 0)
+	if v := strings.TrimSpace(getenv(envEngineMaxModelCalls)); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			problems = append(problems, envEngineMaxModelCalls+" must be a positive number of model calls")
+		}
+		cfg.MaxModelCalls = max(n, 0)
+	}
 	cfg.Lease = duration(envEngineLease, 75*time.Second)
 	// Another engine takes a run over when its claim lapses: the claim must outlast a model call.
 	if least := engine.DefaultModelTimeout + 15*time.Second; cfg.Lease < least {
@@ -490,7 +501,7 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 		Catalog: catalog, Policy: allowAll{},
 		Providers: providers,
 		Presence:  postgres.NewPresence(engineDB), Bus: bus, Origin: "engine:" + cfg.Owner,
-		Logger: logger, InputTTL: cfg.InputTTL,
+		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
 		Releases: releases, Environment: cfg.Environment,
 	})
