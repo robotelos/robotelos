@@ -365,6 +365,77 @@ func TestCompactFormatMakesRoomForEvidenceWithoutDroppingHistory(t *testing.T) {
 	}
 }
 
+func TestAcceptanceCheckAndCheckpointChangesInvalidateVerification(t *testing.T) {
+	payload := validPayload()
+	commit := strings.Repeat("a", 40)
+	timestamp := "2026-12-19T12:00:00Z"
+	payload.Checkpoint = Checkpoint{Commit: commit, ObservedAt: timestamp}
+	payload.Evidence = []Evidence{{ID: "E-01", Kind: "test", Reference: "fixture test result", Result: "passed", CheckID: "verify-import", CodeRevision: commit, AcceptanceIDs: []string{"AC-01"}, ObservedAt: timestamp}}
+	pass := Mutation{Kind: "acceptance.state", TargetID: "AC-01", State: CriterionPassed, Value: "E-01"}
+	if err := applyMutation(&payload, pass); err != nil {
+		t.Fatal(err)
+	}
+	next := payload.Checkpoint
+	next.Commit = strings.Repeat("b", 40)
+	cache, err := NewOfflineCache(payload, time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	advance := Mutation{OperationID: "advance", Kind: "checkpoint.advance", Checkpoint: &next}
+	for _, invalid := range []Checkpoint{{}, payload.Checkpoint} {
+		request := advance
+		request.Checkpoint = &invalid
+		if err := applyMutation(&payload, request); err == nil || payload.Acceptance[0].State != CriterionPassed {
+			t.Fatal("invalid checkpoint advance cleared current verification")
+		}
+	}
+	if _, err := QueueOfflineOperation(cache, advance, time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)); err == nil {
+		t.Fatal("an advance that invalidates verification must be applied online")
+	}
+	if err := applyMutation(&payload, advance); err != nil {
+		t.Fatalf("advance checkpoint: %v", err)
+	}
+	if payload.Acceptance[0].State != CriterionStale || len(payload.Evidence) != 1 {
+		t.Fatal("checkpoint change should invalidate verification and retain evidence")
+	}
+	if err := applyMutation(&payload, pass); err == nil {
+		t.Fatal("old checkpoint evidence verified a new commit")
+	}
+}
+
+func TestConfigureAcceptanceChecksOnceAndRecoverRetry(t *testing.T) {
+	store, payload, _ := mutationFixture(t)
+	payload.Acceptance[0].Checks = nil
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	digest, err := PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	configure := Mutation{OperationID: "configure-checks", Kind: "acceptance.checks", TargetID: "AC-01", Checks: []string{"verify-import"}}
+	result, err := UpdateCanonical(t.Context(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, configure, now)
+	if err != nil || len(result.Payload.Acceptance[0].Checks) != 1 || result.Payload.Acceptance[0].Checks[0] != "verify-import" {
+		t.Fatalf("configure missing checks on an initialized plan: %v", err)
+	}
+	retry, err := UpdateCanonical(t.Context(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, configure, now)
+	if err != nil || !retry.Recovered || store.edits != 1 {
+		t.Fatalf("repeat configuration wrote twice or failed: %v", err)
+	}
+	currentDigest, err := PayloadDigest(result.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configure.OperationID, configure.Checks = "replace-checks", []string{"different-check"}
+	_, err = UpdateCanonical(t.Context(), store, payload.Repository, payload.IssueNumber, result.Payload.Revision, currentDigest, configure, now)
+	if err == nil || !strings.Contains(err.Error(), "already has configured checks") || store.edits != 1 {
+		t.Fatalf("existing checks were not protected: %v", err)
+	}
+}
+
 func TestUpdateCanonicalPersistsEvidenceReferenceOnlyMutation(t *testing.T) {
 	store, payload, _ := mutationFixture(t)
 	payload.Evidence = []Evidence{{ID: "E-01", Kind: "test", Reference: "old locator", Result: "passed", CheckID: "verify-import", AcceptanceIDs: []string{"AC-01"}, CodeRevision: strings.Repeat("d", 40), ObservedAt: "2026-12-19T12:00:00Z"}}

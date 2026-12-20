@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"strings"
@@ -302,6 +303,46 @@ func TestPlanNextReportsReadyTaskAndOpenAcceptanceAsJSONWithoutWrites(t *testing
 	}
 	if !strings.Contains(output.String(), `"readyTasks"`) || !strings.Contains(output.String(), `"id": "T-01"`) || !strings.Contains(output.String(), `"remainingAcceptance": [`) || store.editCount != 0 || store.createCount != 0 {
 		t.Fatalf("next output omitted ready work or mutated GitHub: writes=%d/%d output=%s", store.createCount, store.editCount, output.String())
+	}
+}
+
+func TestPlanNextRequireReadyUsesCompletedWorkAndCurrentEvidence(t *testing.T) {
+	store, payload := offlineCommandFixture(t)
+	run := func(wantReady bool) {
+		t.Helper()
+		body, err := plan.Render(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.comments[0].Body = body
+		command := newPlanNextCommandWithStore(func() plan.Store { return store })
+		command.SetArgs([]string{"--repo", payload.Repository, "--issue", "794", "--json", "--require-ready"})
+		var output bytes.Buffer
+		command.SetOut(&output)
+		err = command.Execute()
+		if (err == nil) != wantReady {
+			t.Fatalf("want readiness %t, got error %v", wantReady, err)
+		}
+		var result struct{ Ready bool }
+		if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Ready != wantReady {
+			t.Fatalf("unexpected readiness output: %s (%v)", output.String(), err)
+		}
+	}
+	run(false)
+	payload.Tasks[0].State, payload.Tasks[0].CompletionProof = plan.TaskDone, "Fixture verified"
+	run(false)
+	commit := strings.Repeat("a", 40)
+	timestamp := "2026-12-19T12:00:00Z"
+	payload.Checkpoint = plan.Checkpoint{Commit: commit, ObservedAt: timestamp}
+	payload.Acceptance[0].Checks = []string{"verify-import"}
+	payload.Acceptance[0].State = plan.CriterionPassed
+	payload.Acceptance[0].EvidenceIDs = []string{"E-01"}
+	payload.Evidence = []plan.Evidence{{ID: "E-01", Kind: "test", Reference: "fixture test result", Result: "passed", CheckID: "verify-import", CodeRevision: commit, AcceptanceIDs: []string{"AC-01"}, ObservedAt: timestamp}}
+	run(true)
+	payload.Tasks[0].State = plan.TaskInProgress
+	run(false)
+	if store.createCount != 0 || store.editCount != 0 {
+		t.Fatal("readiness changed the canonical comment")
 	}
 }
 

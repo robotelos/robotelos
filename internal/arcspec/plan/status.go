@@ -3,7 +3,10 @@
 
 package plan
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // NextTask is actionable plan work with its acceptance checks.
 type NextTask struct {
@@ -43,6 +46,7 @@ type NextView struct {
 	PayloadDigest       string           `json:"payloadDigest"`
 	CommentURL          string           `json:"commentUrl,omitempty"`
 	Checkpoint          Checkpoint       `json:"checkpoint"`
+	Ready               bool             `json:"ready"`
 	ReadyTasks          []NextTask       `json:"readyTasks"`
 	WaitingTasks        []WaitingTask    `json:"waitingTasks"`
 	RemainingAcceptance []string         `json:"remainingAcceptance"`
@@ -127,6 +131,10 @@ func BuildNextView(payload Payload) (NextView, error) {
 			view.OpenDecisions = append(view.OpenDecisions, decision)
 		}
 	}
+	view.Ready = len(view.RemainingAcceptance) == 0 && len(view.UncoveredAcceptance) == 0 &&
+		len(view.Blockers) == 0 && !slices.ContainsFunc(payload.Tasks, func(task Task) bool {
+		return task.State != TaskDone
+	})
 	return view, nil
 }
 

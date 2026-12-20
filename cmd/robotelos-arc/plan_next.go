@@ -21,7 +21,7 @@ func newPlanNextCommand() *cobra.Command {
 func newPlanNextCommandWithStore(newStore func() plan.Store) *cobra.Command {
 	var repository string
 	var issueNumber int
-	var asJSON bool
+	var asJSON, requireReady bool
 	command := &cobra.Command{
 		Use:   "next",
 		Short: "Show ready plan work, blockers, and remaining acceptance checks",
@@ -39,25 +39,37 @@ func newPlanNextCommandWithStore(newStore func() plan.Store) *cobra.Command {
 				return err
 			}
 			view.CommentURL = comment.URL
-			if asJSON {
-				encoded, err := json.MarshalIndent(view, "", "  ")
-				if err != nil {
-					return fmt.Errorf("encode plan status: %w", err)
-				}
-				_, err = fmt.Fprintln(cmd.OutOrStdout(), string(encoded))
+			if err := writeNextView(cmd, view, asJSON); err != nil {
 				return err
 			}
-			return writeNextSummary(cmd, view)
+			if requireReady && !view.Ready {
+				cmd.SilenceUsage = true
+				return errors.New("plan is not ready: resolve the outstanding work and acceptance checks listed above")
+			}
+			return nil
 		},
 	}
 	command.Flags().StringVar(&repository, "repo", "", "explicit GitHub repository in owner/name form")
 	command.Flags().IntVar(&issueNumber, "issue", 0, "issue number")
 	command.Flags().BoolVar(&asJSON, "json", false, "emit machine-readable JSON")
+	command.Flags().BoolVar(&requireReady, "require-ready", false, "exit unsuccessfully if the plan has outstanding work, blockers or unverified criteria")
 	return command
 }
 
+func writeNextView(cmd *cobra.Command, view plan.NextView, asJSON bool) error {
+	if !asJSON {
+		return writeNextSummary(cmd, view)
+	}
+	encoder := json.NewEncoder(cmd.OutOrStdout())
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(view); err != nil {
+		return fmt.Errorf("write plan status: %w", err)
+	}
+	return nil
+}
+
 func writeNextSummary(cmd *cobra.Command, view plan.NextView) error {
-	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Next work for %s#%d (plan revision %d, digest %s)\nCanonical plan: %s\n", view.Repository, view.IssueNumber, view.Revision, view.PayloadDigest, view.CommentURL); err != nil {
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Next work for %s#%d (plan revision %d, digest %s)\nCanonical plan: %s\nReady: %t\n", view.Repository, view.IssueNumber, view.Revision, view.PayloadDigest, view.CommentURL, view.Ready); err != nil {
 		return err
 	}
 	if len(view.ReadyTasks) == 0 {

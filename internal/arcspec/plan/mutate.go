@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -27,6 +28,7 @@ type Mutation struct {
 	Evidence    *Evidence   `json:"evidence,omitempty"`
 	Checkpoint  *Checkpoint `json:"checkpoint,omitempty"`
 	DependsOn   []string    `json:"dependsOn,omitempty"`
+	Checks      []string    `json:"checks,omitempty"`
 }
 
 type MutationResult struct {
@@ -279,6 +281,22 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 			return Validate(*payload)
 		}
 		return fmt.Errorf("unknown acceptance criterion %q", mutation.TargetID)
+	case "acceptance.checks":
+		if len(mutation.Checks) == 0 {
+			return errors.New("acceptance.checks requires at least one check ID")
+		}
+		for i := range payload.Acceptance {
+			criterion := &payload.Acceptance[i]
+			if criterion.ID != mutation.TargetID {
+				continue
+			}
+			if len(criterion.Checks) != 0 {
+				return fmt.Errorf("acceptance criterion %s already has configured checks", criterion.ID)
+			}
+			criterion.Checks = slices.Clone(mutation.Checks)
+			return Validate(*payload)
+		}
+		return fmt.Errorf("unknown acceptance criterion %q", mutation.TargetID)
 	case "task.dependencies":
 		for i := range payload.Tasks {
 			if payload.Tasks[i].ID != mutation.TargetID {
@@ -288,9 +306,19 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 			return Validate(*payload)
 		}
 		return fmt.Errorf("unknown task %q", mutation.TargetID)
-	case "checkpoint.set":
+	case "checkpoint.set", "checkpoint.advance":
 		if mutation.Checkpoint == nil {
-			return errors.New("checkpoint.set requires a checkpoint")
+			return fmt.Errorf("%s requires a checkpoint", mutation.Kind)
+		}
+		if mutation.Kind == "checkpoint.advance" {
+			if !isCommitID(mutation.Checkpoint.Commit) || payload.Checkpoint.Commit == mutation.Checkpoint.Commit {
+				return errors.New("checkpoint.advance requires a different, valid commit ID")
+			}
+			for i := range payload.Acceptance {
+				if payload.Acceptance[i].State == CriterionPassed {
+					payload.Acceptance[i].State = CriterionStale
+				}
+			}
 		}
 		payload.Checkpoint = *mutation.Checkpoint
 		return Validate(*payload)
