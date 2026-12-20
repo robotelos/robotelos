@@ -114,7 +114,8 @@ release-gate-test:
 session-base-check-test:
 	bash scripts/session-base-check_test.sh
 
-# Cross-builds every main package of .goreleaser.yaml for every system and architecture and discards the result (CI job test).
+# Cross-builds every main package of .goreleaser.yaml for every system and architecture and discards the result
+# (CI job release-crossbuild).
 .PHONY: release-crossbuild
 release-crossbuild:
 	bash scripts/release-crossbuild.sh
