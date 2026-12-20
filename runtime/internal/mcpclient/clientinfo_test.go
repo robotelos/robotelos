@@ -13,7 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
+	"github.com/robotelos/robotelos/mcpmock"
 )
 
 // clientInfoServer is the MCP mock that also records the clientInfo name of every initialize.

@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package mcpmock
+package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -13,8 +12,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 const jsonFixtures = `{
@@ -174,24 +171,4 @@ func TestAnInvalidFixtureFileIsRefusedNamingTheFileAndTheField(t *testing.T) {
 	values := apiKeyEnv(t)
 	values["ROBOTELOS_MCPMOCK_FIXTURES_FILE"] = "missing.json"
 	wantConfigError(t, values, "ROBOTELOS_MCPMOCK_FIXTURES_FILE", "missing.json")
-}
-
-// A lost answer loaded from a file and served behind the API key is an unknown outcome for the platform's client,
-// and the repeat under the same key returns the first answer.
-func TestALostAnswerFromTheFileBehindAuthIsAnUnknownOutcome(t *testing.T) {
-	base, _ := serve(t, withFixtures(t, "fixtures.json", jsonFixtures))
-	policy, err := mcpclient.ParsePolicy(true, "localhost")
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := mcpclient.New(policy, mcpclient.Limits{Connect: 2 * time.Second, Operation: 5 * time.Second, Call: 5 * time.Second, MaxBytes: 1 << 20, MaxTools: 100})
-	target := mcpclient.Target{URL: base + "/mcp", Transport: mcpclient.TransportStreamableHTTP, Headers: map[string]string{"X-API-Key": fakeKey}}
-	got, err := client.CallToolKeyed(t.Context(), target, "cancel_booking", map[string]any{"booking": "b-1"}, "fake-key-1")
-	if !errors.Is(err, mcpclient.ErrOutcomeUnknown) || errors.Is(err, mcpclient.ErrRefused) || got != (mcpclient.CallResult{}) {
-		t.Fatalf("first call = %+v, %v; want ErrOutcomeUnknown without a result", got, err)
-	}
-	got, err = client.CallToolKeyed(t.Context(), target, "cancel_booking", map[string]any{"booking": "b-1"}, "fake-key-1")
-	if err != nil || got.Text != "cancelled b-1" {
-		t.Fatalf("repeat = %+v, %v; want the first answer", got, err)
-	}
 }

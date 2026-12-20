@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package mcpmock is the released mock MCP server: it stands in for the MCP server of a customer in tests. It serves
-// the server of runtime/internal/mcpmock (the six built-in tools on /mcp, /sse and /health) behind the authentication
+// Package app is the released mock MCP server: it stands in for the MCP server of a customer in tests. It serves
+// the server of mcpmock (the six built-in tools on /mcp, /sse and /health) behind the authentication
 // of a customer's server (none, api_key or basic), over TLS off loopback, with extra tools and answers from a fixture
 // file. The environment configures it (docs/architecture/mcp-mock-server.md); the secret comes from a file. It has
 // no database mode: that stays in the test build runtime/cmd/mcpmock. It is test tooling, not a production server.
 //
 // Exit status (ADR 0045): 0 when a signal stopped the server; 2 for a configuration error, found before anything
 // listens; 1 for a failure after that, such as an occupied address.
-package mcpmock
+package app
 
 import (
 	"context"
@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/internal/version"
-	mock "github.com/robotelos/robotelos/runtime/internal/mcpmock"
+	mock "github.com/robotelos/robotelos/mcpmock"
 )
 
 // Execute runs the server the environment configures and returns its exit status.

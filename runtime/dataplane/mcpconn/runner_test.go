@@ -15,8 +15,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/robotelos/robotelos/mcpmock"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 
 var key = Key{AccountID: "acc", AgentID: "agent", Environment: "prod", ReleaseDigest: "sha256:1", ServerID: "srv", EffectiveRevision: "sha256:rev"}

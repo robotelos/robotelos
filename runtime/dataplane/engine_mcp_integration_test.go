@@ -20,12 +20,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/robotelos/robotelos/fleet"
+	"github.com/robotelos/robotelos/mcpmock"
 	"github.com/robotelos/robotelos/releasestore"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 
 // mcpWiring is what openEngineMCP built on the data database (engine and data chains, as robotelos_engine), the

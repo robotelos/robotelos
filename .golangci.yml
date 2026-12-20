@@ -100,6 +100,10 @@ linters:
               desc: domain packages do not import the CLI or its embedded local stack
             - pkg: github.com/robotelos/robotelos/runtime/app/
               desc: domain packages do not import application or management-client code
+            - pkg: github.com/robotelos/robotelos/mcpmock$
+              desc: domain packages do not import the mock MCP server
+            - pkg: github.com/robotelos/robotelos/mcpmock/
+              desc: domain packages do not import the mock MCP server
             - pkg: github.com/robotelos/robotelos/mcpserver
               desc: domain packages do not import management clients
             - pkg: github.com/robotelos/robotelos/client
@@ -144,6 +148,10 @@ linters:
               desc: public contracts and clients cannot import the CLI deployment unit
             - pkg: github.com/robotelos/robotelos/cli/
               desc: public contracts and clients cannot import the CLI deployment unit
+            - pkg: github.com/robotelos/robotelos/mcpmock$
+              desc: public contracts and clients cannot import the mock MCP server
+            - pkg: github.com/robotelos/robotelos/mcpmock/
+              desc: public contracts and clients cannot import the mock MCP server
         kubernetes-adapters:
           files:
             - '$all'
