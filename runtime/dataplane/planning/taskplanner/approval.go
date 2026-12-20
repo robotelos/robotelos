@@ -68,7 +68,8 @@ func StepIdentity(p Plan, s Step) string {
 		Capability string          `json:"capability"`
 		Version    string          `json:"version"`
 		Input      json.RawMessage `json:"input"`
-	}{s.Key, s.Capability, version, compact(s.Input)})
+		Watch      *Watch          `json:"watch,omitempty"`
+	}{s.Key, s.Capability, version, compact(s.Input), s.Watch})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }

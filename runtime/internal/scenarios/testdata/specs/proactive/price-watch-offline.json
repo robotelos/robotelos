@@ -1,0 +1,22 @@
+{
+  "id": "proactive-price-watch-offline",
+  "version": 1,
+  "use_case": "watch a price while away",
+  "goal": "the person leaves after the request; when the price falls they are notified once on their channel without the text, and the client that comes back reads the result once",
+  "persona": {"name": "Alice", "traits": ["patient"]},
+  "start": {"say": "Tell me when the camera costs less than 800", "intent": "work"},
+  "branches": [
+    {"id": "leave", "when": {"agent_said_contains": "On it"}, "then": {"hangup": true}, "required": true},
+    {"id": "return", "when": {"state": {"key": "notifications_sent", "at_least": 1}}, "then": {"rejoin": true}, "required": true}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Done:", "n": 1},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "reads", "value": "3"},
+    {"kind": "state_equals", "key": "notification_calls", "value": "1"},
+    {"kind": "state_equals", "key": "notifications_delivered", "value": "1"},
+    {"kind": "state_equals", "key": "notifications_sent", "value": "1"},
+    {"kind": "state_equals", "key": "notification_carries_text", "value": "false"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 40}
+}

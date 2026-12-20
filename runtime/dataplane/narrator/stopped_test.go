@@ -56,6 +56,17 @@ func TestAStoppedRunHasAFixedSentenceForEveryReasonThatSaysNoMoreThanItShould(t 
 		StopBookingChanged:   {"can no longer be cancelled", "not cancelled"},
 		StopHeldByOther:      {"came in between", "nothing was changed"},
 		StopUnmet:            {"did what was planned", "did not reach"},
+		// The stops of goals that are achieved over time (epic #592).
+		StopWatchEnded:        {"stopped watching", "end of the time"},
+		StopMissed:            {"time for it had passed", "did not do it"},
+		StopUnobservable:      {"could not read it", "nothing was changed"},
+		StopStandingOverlap:   {"skipped this round", "still running"},
+		StopStandingFull:      {"skipped this round", "too much work"},
+		StopStandingBudget:    {"paused", "used up"},
+		StopApprovalWithdrawn: {"permission", "nothing was sent"},
+		StopCapabilityChanged: {"changed since i planned it", "nothing was sent"},
+		StopFrozen:            {"did not change", "nothing was changed"},
+		StopQuarantined:       {"paused", "someone needs to look"},
 	} {
 		text, ok := StoppedFallback(stopped(reason)[1])
 		if !ok || text == "" {

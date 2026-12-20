@@ -28,6 +28,10 @@ type Reporter struct {
 	// Progress, when set, is told that the result is being posted, so that no status line
 	// for this run is sent after it.
 	Progress *ProgressEmitter
+	// AfterPost, when set, is called with the people of the conversation once the report is in it, whether this attempt
+	// appended it or an earlier one did, so that it can plan what has to happen because of the message (a notification of
+	// somebody who is not connected). It must be idempotent. An error makes the engine try the whole post again.
+	AfterPost func(ctx context.Context, account, conversation, eventID string, people []string) error
 	// ComposeTimeout bounds the writing of one message over all attempts of the model; zero sets no
 	// limit of its own. Posting is not bounded by it.
 	ComposeTimeout time.Duration
@@ -56,7 +60,10 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 	}
 	done := json.RawMessage(`{"event_id":"` + in.EventID + `"}`)
 	if posted, err := r.has(ctx, c, in); err != nil || posted {
-		return done, err // an earlier attempt posted it
+		if err == nil {
+			err = r.afterPost(ctx, c.AccountID, in) // the earlier attempt may have stopped before this
+		}
+		return done, err
 	}
 	// No transaction is open while the model writes.
 	r.Progress.Close(in.ConversationID)
@@ -108,7 +115,33 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 	if err != nil {
 		return nil, fmt.Errorf("goalagent: post to %s: %w", in.ConversationID, err)
 	}
+	if err := r.afterPost(ctx, c.AccountID, in); err != nil {
+		return nil, err
+	}
 	return done, nil
+}
+
+// afterPost tells AfterPost who is in the conversation.
+func (r Reporter) afterPost(ctx context.Context, account string, in postInput) error {
+	if r.AfterPost == nil {
+		return nil
+	}
+	var people []string
+	err := r.Conversations.View(store.WithAccount(ctx, account), in.ConversationID, func(rd store.Reader) error {
+		for id, m := range rd.Members() {
+			if m.Kind == "member" && m.Membership == "join" {
+				people = append(people, id)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("goalagent: read the people of %s: %w", in.ConversationID, err)
+	}
+	if err := r.AfterPost(ctx, account, in.ConversationID, in.EventID, people); err != nil {
+		return fmt.Errorf("goalagent: after the post to %s: %w", in.ConversationID, err)
+	}
+	return nil
 }
 
 // compose writes the message within ComposeTimeout; the caller posts it on its own context.

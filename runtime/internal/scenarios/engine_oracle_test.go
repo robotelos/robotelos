@@ -51,6 +51,11 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			  -- so no question of the run is still marked untold
 			  AND NOT (o.state = 'FAILED' AND o.op_key LIKE 'r/ask/%' AND o.capability = 'conversation.post' AND NOT EXISTS (
 			    SELECT 1 FROM robotelos_engine_waits w WHERE w.run_id = o.run_id AND w.untold_since IS NOT NULL))
+			  -- except a read of a watch that failed and was tolerated: a later cycle of the same step succeeded (observe.go)
+			  AND NOT (o.state = 'FAILED' AND o.op_key ~ '#[0-9]+$' AND EXISTS (
+			    SELECT 1 FROM robotelos_engine_operations s WHERE s.run_id = o.run_id AND s.state = 'SUCCEEDED'
+			      AND regexp_replace(s.op_key, '#[0-9]+$', '') = regexp_replace(o.op_key, '#[0-9]+$', '')
+			      AND substring(s.op_key from '#([0-9]+)$')::int > substring(o.op_key from '#([0-9]+)$')::int))
 			  -- except a ReAct tool call that was settled without being sent, with its refusal stored (settledUnsent)
 			  AND NOT (` + settledUnsent + ` AND o.result_digest IS NOT NULL)
 			  -- except a never-sent Operation that a replan cancelled when it pinned the capability anew: the same step
