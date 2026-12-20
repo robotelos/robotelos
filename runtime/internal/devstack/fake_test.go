@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -28,7 +29,62 @@ func TestMain(m *testing.M) {
 		fakeMain(name)
 		return
 	}
+	// For the children only: this process has read its own GORACE already. A race build sleeps one second at exit, and the tests start
+	// hundreds of fake children: measured under -race, the package took 338 s with the sleep and 24 s without it.
+	if err := os.Setenv("GORACE", childGORACE(os.Getenv("GORACE"))); err != nil {
+		fmt.Fprintln(os.Stderr, "set GORACE for the fake children:", err)
+		os.Exit(1)
+	}
 	os.Exit(m.Run())
+}
+
+// childGORACE adds atexit_sleep_ms=0 to a GORACE value, unless the value sets that option already.
+func childGORACE(value string) string {
+	switch {
+	case strings.Contains(value, "atexit_sleep_ms="):
+		return value
+	case value == "":
+		return "atexit_sleep_ms=0"
+	default:
+		return value + " atexit_sleep_ms=0"
+	}
+}
+
+func TestChildGORACE(t *testing.T) {
+	for _, tc := range []struct{ name, value, want string }{
+		{"unset", "", "atexit_sleep_ms=0"},
+		{"another option set", "halt_on_error=1", "halt_on_error=1 atexit_sleep_ms=0"},
+		{"the option set already", "atexit_sleep_ms=50 halt_on_error=1", "atexit_sleep_ms=50 halt_on_error=1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := childGORACE(tc.value); got != tc.want {
+				t.Errorf("childGORACE(%q) = %q, want %q", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
+// The value itself is the matter of TestChildGORACE: a run may come with a GORACE of its own.
+func TestAFakeChildIsToldNotToSleepAtExit(t *testing.T) {
+	dir := t.TempDir()
+	record := fakeServer(t, dir)
+	s := newSupervisor(testOptions(t, dir), slog.New(slog.DiscardHandler))
+	if err := s.runOnce(t.Context(), "migrate", filepath.Join(dir, exeName("robotelos-migrate")), []string{"up"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(record + ".robotelos-migrate.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	for l := range strings.SplitSeq(string(raw), "\n") {
+		if v, ok := strings.CutPrefix(l, "GORACE="); ok {
+			got = v
+		}
+	}
+	if !strings.Contains(got, "atexit_sleep_ms=") || got != os.Getenv("GORACE") {
+		t.Errorf("the child got GORACE=%q, want the value TestMain set (%q) with atexit_sleep_ms in it", got, os.Getenv("GORACE"))
+	}
 }
 
 type fakeConfig struct {
