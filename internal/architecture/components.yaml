@@ -137,10 +137,11 @@ components:
     mayImport: []
   # The record of the assistant in a call (voice) on PostgreSQL (the store of the data plane). Neither side imports the other, and the
   # controller of robotelos/robotelos#532 will import this one.
+  # Its package participationmetrics imports only the attribute names of runtime/internal/obs (rt-shared).
   - name: rt-participation
     paths:
       - runtime/participation
-    mayImport: [rt-dataplane, voice]
+    mayImport: [rt-dataplane, rt-shared, voice]
   # The development sandbox of restaurant and taxi providers (robotelos/robotelos#690, step 4). It lies below the data
   # plane's capabilities, but only the local stack of the CLI (cli/internal/devstack) links it.
   - name: sandbox
