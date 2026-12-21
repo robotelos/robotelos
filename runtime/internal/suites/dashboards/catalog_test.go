@@ -28,8 +28,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
-	"github.com/robotelos/robotelos/runtime/internal/dashboards"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/runtime/internal/suites/dashboards"
 )
 
 // recorded is what a constructor said about an instrument.

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // classRig holds runs of both classes in one schema, each with a due time the test sets; the model fails, so a claimed run pauses

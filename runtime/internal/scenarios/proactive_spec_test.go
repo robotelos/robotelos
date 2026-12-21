@@ -20,7 +20,7 @@ import (
 	"github.com/robotelos/robotelos/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Goals that are achieved over time, written as specs of the evaluation SDK (package evals) and played on the real composition: the

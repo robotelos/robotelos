@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // A question that a run asks before it has a plan is the question of the person who started the run (issue 410): only that person

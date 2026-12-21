@@ -37,6 +37,7 @@ type fakeStore struct {
 	claims     []time.Time
 	renewals   []time.Time
 	finds      []time.Time
+	asked      [][]string // the names of each question which of them are in use
 }
 
 // fakeCall is the row of one call and its activations.
@@ -547,6 +548,36 @@ func (s *fakeStore) Stranded(ctx context.Context, provider, prefix string, limit
 		return nil
 	})
 	return keys, err
+}
+
+// InUse is the question of the search on the same rows, in every account and on every media server.
+func (s *fakeStore) InUse(ctx context.Context, names []string) (used map[string]struct{}, err error) {
+	err = s.do(ctx, participationstore.Key{}, "in use", func(*fakeCall) error {
+		s.asked = append(s.asked, slices.Clone(names))
+		used = map[string]struct{}{}
+		for _, c := range s.calls {
+			for _, r := range c.rows {
+				if r.State != participationstore.StateEnded && r.State != participationstore.StateWrittenOff && slices.Contains(names, r.Resource) {
+					used[r.Resource] = struct{}{}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return used, nil
+}
+
+// plant writes an open activation of another call, as an owner does before it creates the resource.
+func (s *fakeStore) plant(key participationstore.Key, resource string) {
+	s.edit(func() {
+		c := s.callOf(key)
+		r := &row{}
+		r.ID, r.Provider, r.Resource, r.State, r.Wanted = "planted", "media", resource, participationstore.StateReserved, participationstore.Present
+		c.rows = append(c.rows, r)
+	})
 }
 
 var errDatabase = errors.New("the database does not answer")

@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 func tableExists(t *testing.T, db *sql.DB, name string) bool {

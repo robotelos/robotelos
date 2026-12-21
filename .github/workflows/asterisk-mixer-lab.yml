@@ -12,6 +12,8 @@ on:
       - 'voice/mediatest/**'
       - 'voice/*.go'
       - 'voice/participation/**'
+      - 'runtime/participation/**'
+      - 'runtime/dataplane/participationstore/**'
       - 'protocol/protocoltest/telephony/**'
       - 'evalkit/e2ecli/telephony.go'
       - 'evalkit/cmd/robotelos-e2e/**'

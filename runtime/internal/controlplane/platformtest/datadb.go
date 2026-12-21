@@ -19,7 +19,7 @@ import (
 
 	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // DataMigrationsDir is the absolute path of db/data/migrations: the migration chain of the data

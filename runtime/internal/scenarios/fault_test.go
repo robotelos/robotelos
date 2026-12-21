@@ -29,7 +29,7 @@ import (
 	"github.com/robotelos/robotelos/faultkit/record"
 	"github.com/robotelos/robotelos/faultkit/wait"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Phase 1 of the fault-injection strategy (docs/architecture/fault-injection-strategy.md):
