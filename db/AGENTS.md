@@ -8,7 +8,7 @@ Instructions for working in `db/`. Full details are in `db/README.md`.
 - The data database holds the engine chain and the data chain in one ledger; the control chain and the data chain share version numbers and never share a database (`db/README.md`, "One data database, two chains"). `robotelos-migrate` refuses a command that would mix them.
 - Write DDL that can run twice: `IF NOT EXISTS`, and `DROP POLICY IF EXISTS` before `CREATE POLICY`. The pgTAP runner applies every migration twice.
 - Use `-- robotelos:online` only for `CREATE INDEX CONCURRENTLY`. Such a file runs outside a transaction and must be safe to rerun.
-- Roles are cluster-wide. Create them only if missing, and never with a password. Put each `CREATE ROLE` in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;` block inside the `DO` block, because two chains migrating at once can both pass the existence check (`runtime/internal/migraterace` tests it).
+- Roles are cluster-wide. Create them only if missing, and never with a password. Put each `CREATE ROLE` in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;` block inside the `DO` block, because two chains migrating at once can both pass the existence check (`runtime/internal/suites/migraterace` tests it).
 
 ## Baseline rewrite of 2026-12-02
 

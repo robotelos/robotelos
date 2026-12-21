@@ -20,7 +20,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Faults set up inside the database, from a second session, in the test schema

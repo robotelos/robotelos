@@ -14,6 +14,7 @@ import (
 
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/releasestore"
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 // Router chooses the release of a conversation and pins it in the data database. Connect both the
@@ -124,8 +125,70 @@ func validateRunnableRelease(schemaVersion int, artifact []byte) error {
 	if err != nil {
 		return err
 	}
+	return CheckRunnable(strategy, artifact)
+}
+
+// The refusals of a react release at run time. Every one of them matches ErrReactRefused and
+// fleet.ErrUnsupportedStrategy (so the agent reports "cannot run"), and none of them quotes the release: a
+// secretRef or a model address is never part of the text.
+var (
+	// ErrReactRefused matches every run-time refusal of a react release.
+	ErrReactRefused = errors.New("the react release cannot run")
+	// ErrReactSkills means the release carries skills, which no run can fetch yet.
+	ErrReactSkills = errors.New("the release holds skills, which a run cannot fetch yet")
+	// ErrReactSecretRef means the model names a secretRef, a credential no run can resolve yet.
+	ErrReactSecretRef = errors.New("the model names a secretRef, which a run cannot resolve yet")
+	// ErrReactForwardUserToken means an MCP server of the release forwards the person's token.
+	ErrReactForwardUserToken = errors.New("a tool's MCP server forwards the user's token, which a run cannot do yet")
+	// ErrReactModelAddress means the release brings its own model server address.
+	ErrReactModelAddress = errors.New("the model names its own server address, which a run does not use")
+)
+
+// refusal wraps cause so that it matches ErrReactRefused and fleet.ErrUnsupportedStrategy as well as cause.
+func refusal(cause error) error {
+	return fmt.Errorf("%w: %w: %w", fleet.ErrUnsupportedStrategy, ErrReactRefused, cause)
+}
+
+// CheckRunnable says whether the data plane runs a release of the given strategy whose digest and schema the
+// caller has checked: nil for goal_task, and for every other strategy an error that matches
+// fleet.ErrUnsupportedStrategy. A react release is first read with the rules of its run (releaseadmit.Read and
+// CheckReact, not the publish-only rules) and refused for good when it carries skills, a model secretRef, a server
+// that forwards the user's token or a model server address, when a field cannot be read, or when CheckReact refuses
+// it; those errors also match ErrReactRefused. A clean react release is still refused as not wired for execution:
+// the strategy gate is closed until the engine runs it (#470). The check reads the whole artifact, so a caller on a
+// hot path must not repeat it for a release it has accepted.
+func CheckRunnable(strategy string, artifact []byte) error {
+	if strategy == releaseadmit.StrategyReact {
+		if err := checkReact(artifact); err != nil {
+			return err
+		}
+	}
 	if strategy != "goal_task" {
 		return fmt.Errorf("%w: %q is not wired for execution", fleet.ErrUnsupportedStrategy, strategy)
+	}
+	return nil
+}
+
+func checkReact(artifact []byte) error {
+	cfg, err := releaseadmit.Read(artifact, releaseadmit.StrategyReact)
+	if err != nil {
+		return refusal(err)
+	}
+	switch {
+	case len(cfg.Skills) > 0:
+		return refusal(ErrReactSkills)
+	case cfg.Model.SecretRef != "":
+		return refusal(ErrReactSecretRef)
+	case cfg.Model.BaseURL != "":
+		return refusal(ErrReactModelAddress)
+	}
+	for _, t := range cfg.Tools {
+		if t.Server != nil && t.Server.ForwardUserToken {
+			return refusal(ErrReactForwardUserToken)
+		}
+	}
+	if _, err := releaseadmit.CheckReact(cfg); err != nil {
+		return refusal(err)
 	}
 	return nil
 }
