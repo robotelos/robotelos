@@ -78,6 +78,18 @@ const inUseQuery = `
 	               pg_catalog.pg_has_role(current_user, 'robotelos_participation_sweeper', 'USAGE') AS sweeper) s
 	  LEFT JOIN robotelos_participations p ON p.state NOT IN ('ended', 'written_off') AND p.resource_id = ANY ($1::text[])`
 
+// provedSweeper refuses an answer that cannot be trusted: from a read copy, which can be behind, or from a login that does not work as
+// the sweeper, for which row-level security shows no rows and no error.
+func provedSweeper(op string, recovery, sweeper bool) error {
+	switch {
+	case recovery:
+		return fmt.Errorf("%s: %w: the database is a read copy", op, ErrRefused)
+	case !sweeper:
+		return fmt.Errorf("%s: %w: the login does not work as the sweeper", op, ErrRefused)
+	}
+	return nil
+}
+
 // InUse returns which of names belong to an activation that is open, that is neither ended nor written off: on any media server and in
 // any account, so that a wrong name of the media server in a configuration does not make a live assistant look unused. Without names
 // it asks nothing.
@@ -107,11 +119,8 @@ func (f *Finder) InUse(ctx context.Context, names []string) (map[string]struct{}
 		if err := rows.Scan(&recovery, &sweeper, &name); err != nil {
 			return nil, fmt.Errorf("read a name in use: %w", err)
 		}
-		switch {
-		case recovery:
-			return nil, fmt.Errorf("find the names in use: %w: the database is a read copy", ErrRefused)
-		case !sweeper:
-			return nil, fmt.Errorf("find the names in use: %w: the login does not work as the sweeper", ErrRefused)
+		if err := provedSweeper("find the names in use", recovery, sweeper); err != nil {
+			return nil, err
 		}
 		answered = true
 		if name.Valid {
