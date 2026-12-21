@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // The changes a person makes to their schedules in words (robotelos/robotelos#829), at the level of the ledger: every refusal, the
