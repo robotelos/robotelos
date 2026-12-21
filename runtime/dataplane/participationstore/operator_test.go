@@ -15,12 +15,12 @@ func TestTheOperatorRefusesWhatTheRecordWouldRefuse(t *testing.T) {
 		t.Errorf("no database: %v, %v", o, err)
 	}
 	good := WriteOff{Key: testKey, ActivationID: "one", Operator: "Jane Operator", Reason: "the media server is gone for good"}
-	if err := good.check(); err != nil {
+	if err := good.Check(); err != nil {
 		t.Fatalf("a good request: %v", err)
 	}
 	longest := good
 	longest.Operator, longest.Reason = strings.Repeat("é", MostOperatorName), strings.Repeat("ü", MostReason)
-	if err := longest.check(); err != nil {
+	if err := longest.Check(); err != nil {
 		t.Errorf("the longest name and reason are counted in characters: %v", err)
 	}
 	for name, change := range map[string]func(*WriteOff){

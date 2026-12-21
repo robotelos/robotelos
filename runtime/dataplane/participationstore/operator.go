@@ -29,17 +29,30 @@ const (
 	// one activation, and a controller that waits for it must not wait for a person who froze. It is far below the lease of an owner.
 	operatorLimit = 2 * time.Second
 
+	// roleController is the role of the controllers, which an operator is not.
+	roleController = "robotelos_participation"
+
 	sqlstateForeignKey = "23503"
 	sqlstateCheck      = "23514"
 )
+
+// ErrUnknown: the commit of a write-off failed, so it is not known whether the activation is written off. Running the same write-off
+// again reads the record when there is one, and writes the activation off when there is none. An error before the commit leaves
+// nothing changed by this run.
+var ErrUnknown = errors.New("the result of the write-off is not known")
+
+// errCommit marks the error of the commit of a transaction, so that only a write-off turns it into [ErrUnknown].
+var errCommit = errors.New("commit")
 
 // Operator is the view of a person who looks after activations that cannot be ended. It lists the closing ones and writes one off.
 // It is safe for concurrent use.
 type Operator struct{ db *sql.DB }
 
-// NewOperator returns an operator on db, whose login is a member of the role robotelos_participation_operator and of no other
-// participation role. A login of the database owner or of a superuser is refused by every method: no rule binds it, and the login in
-// the record would name nobody.
+// NewOperator returns an operator on db, whose login is a member of the role robotelos_participation_operator. Every method refuses
+// a superuser, a login that bypasses row-level security, a login that is no operator, a login that is a member of the controller
+// role (one person or process, one job), and a read copy. A login of an owner of the tables is not refused for being the owner,
+// because the rules bind it; one with CREATEROLE is a member of the roles that it made (PostgreSQL 16 and later) and is refused for
+// that, which is expected but not shown by a test. No rule binds a superuser, and the login in the record would name nobody.
 func NewOperator(db *sql.DB) (*Operator, error) {
 	if db == nil {
 		return nil, fmt.Errorf("%w: no database", ErrInvalid)
@@ -89,7 +102,8 @@ type WriteOff struct {
 	Reason   string
 }
 
-func (w WriteOff) check() error {
+// Check refuses what the record would refuse, so that a caller refuses the same input before it asks the database.
+func (w WriteOff) Check() error {
 	if err := w.Key.check(); err != nil {
 		return err
 	}
@@ -160,9 +174,9 @@ func (o *Operator) Find(ctx context.Context, key Key, activationID string) (Entr
 // Already set, so a repeat after a lost answer is safe. An activation in another state is an [ErrRefused], one that does not exist
 // an [ErrNotFound]. The call stays blocked for a new assistant.
 //
-// The error of the commit can mean that the write-off happened. The caller runs it again and reads the record.
+// The error of the commit is an [ErrUnknown]: the write-off may have happened. The caller runs it again and reads the record.
 func (o *Operator) WriteOff(ctx context.Context, w WriteOff) (Record, error) {
-	if err := w.check(); err != nil {
+	if err := w.Check(); err != nil {
 		return Record{}, err
 	}
 	var rec Record
@@ -171,6 +185,9 @@ func (o *Operator) WriteOff(ctx context.Context, w WriteOff) (Record, error) {
 		rec, err = insertRecord(ctx, tx, w)
 		return err
 	})
+	if errors.Is(err, errCommit) {
+		err = fmt.Errorf("%w: %w", ErrUnknown, err)
+	}
 	if err != nil {
 		return Record{}, fmt.Errorf("write the activation off: %w", err)
 	}
@@ -233,7 +250,7 @@ func (o *Operator) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit: %w", err)
+		return fmt.Errorf("%w: %w", errCommit, err)
 	}
 	return nil
 }
@@ -242,12 +259,13 @@ func (o *Operator) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 // login that bypasses row-level security are bound by no rule, and the login that the record keeps would name nobody. Both the role
 // in use and the login of the session must be clean: SET ROLE does not hide a superuser.
 func proveRights(ctx context.Context, tx *sql.Tx) error {
-	var recovery, operator, bound bool
+	var recovery, operator, bound, controller bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT pg_catalog.pg_is_in_recovery(),
 		       pg_catalog.pg_has_role(current_user, 'robotelos_participation_operator', 'USAGE'),
-		       NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname IN (current_user, session_user) AND (rolsuper OR rolbypassrls))`).
-		Scan(&recovery, &operator, &bound); err != nil {
+		       NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname IN (current_user, session_user) AND (rolsuper OR rolbypassrls)),
+		       pg_catalog.pg_has_role(current_user, $1::text, 'MEMBER') OR pg_catalog.pg_has_role(session_user, $1::text, 'MEMBER')`, roleController).
+		Scan(&recovery, &operator, &bound, &controller); err != nil {
 		return fmt.Errorf("prove the rights: %w", err)
 	}
 	switch {
@@ -257,6 +275,8 @@ func proveRights(ctx context.Context, tx *sql.Tx) error {
 		return fmt.Errorf("prove the rights: %w: the login does not work as the operator", ErrRefused)
 	case !bound:
 		return fmt.Errorf("prove the rights: %w: a superuser or a login that bypasses row-level security is not an operator", ErrRefused)
+	case controller:
+		return fmt.Errorf("prove the rights: %w: a member of the controller role is not an operator", ErrRefused)
 	}
 	return nil
 }

@@ -25,6 +25,9 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 )
 
+// labLease is the lease that the lab and the lease tests of the engine use.
+const labLease = 6 * time.Second
+
 const testReason = "the media server is gone for good"
 
 // writeOff writes the activation "one" of the test call off the way an operator does: through its record, as the administrator.
@@ -251,9 +254,14 @@ func TestALoginThatIsNoOperatorGetsAnErrorAndNeverAnEmptyList(t *testing.T) {
 	w := newWorld(t)
 	w.closingCall(testKey, "rbt-test-one")
 	pool := func(db *sql.DB, _ string) *sql.DB { return db }
+	// One person or process, one job: a member of the controller role as well is refused, also when it does not inherit the role.
+	asController, asControllerName := w.login("robotelos_participation_operator", "NOSUPERUSER NOBYPASSRLS")
+	w.exec("GRANT robotelos_participation TO " + asControllerName + " WITH INHERIT FALSE")
 	for name, db := range map[string]*sql.DB{
 		"the controller":                    pool(w.login("robotelos_participation", "NOSUPERUSER NOBYPASSRLS")),
 		"the sweeper":                       pool(w.login("robotelos_participation_sweeper", "NOSUPERUSER NOBYPASSRLS")),
+		"an operator that is a controller":  pool(w.login("robotelos_participation_operator, robotelos_participation", "NOSUPERUSER NOBYPASSRLS")),
+		"a controller without inheritance":  asController,
 		"a login of no group":               pool(w.login("", "NOSUPERUSER NOBYPASSRLS")),
 		"a superuser in the group":          pool(w.login("robotelos_participation_operator", "SUPERUSER")),
 		"one that bypasses the RLS":         pool(w.login("robotelos_participation_operator", "NOSUPERUSER BYPASSRLS")),
@@ -289,6 +297,9 @@ func TestTheOperatorRefusesAReadCopy(t *testing.T) {
 // The record holds the row of the activation for as long as its transaction lives. An operator that freezes there does not hold
 // the controller for longer than the limit, and neither the record nor the write-off remains.
 func TestAFrozenOperatorDoesNotHoldTheControllerLongerThanTheLimit(t *testing.T) {
+	if 2*operatorLimit >= labLease {
+		t.Fatalf("the limit %v is not below half of the lab lease %v", operatorLimit, labLease)
+	}
 	w := newWorld(t)
 	own := w.closingCall(testKey, "rbt-test-one")
 	release := make(chan struct{})
@@ -447,6 +458,11 @@ func TestEveryFailureOfTheDatabaseIsAnError(t *testing.T) {
 				answered, err := run(faulty)
 				if errors.Is(mode, errInjected) && (err == nil || !errors.Is(err, errInjected) || answered) {
 					t.Errorf("%s, failure at statement %d: %v, answered %v", name, at, err, answered)
+				}
+				// Only the answer to COMMIT leaves the outcome open, and only for a write-off.
+				wantUnknown := errors.Is(mode, errInjected) && (name == "write off" || name == "repeat") && at == int(events.Load())-1
+				if errors.Is(err, ErrUnknown) != wantUnknown {
+					t.Errorf("%s, failure at statement %d of %d: ErrUnknown is not %v: %v", name, at, events.Load(), wantUnknown, err)
 				}
 				if err != nil && answered {
 					t.Errorf("%s, garbled at %d: an answer with an error", name, at)
