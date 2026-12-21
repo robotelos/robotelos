@@ -23,8 +23,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // recordedLogs keeps every record an engine logs.

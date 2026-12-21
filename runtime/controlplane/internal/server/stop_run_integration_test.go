@@ -22,7 +22,7 @@ import (
 
 	fleetv1 "github.com/robotelos/robotelos/api/robotelos/fleet/v1"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // startLogged runs the control plane with a logger the test reads, and returns the stop that cancels it and how long

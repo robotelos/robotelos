@@ -17,7 +17,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage/worker"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 	"github.com/robotelos/robotelos/usagestore"
 )
 
