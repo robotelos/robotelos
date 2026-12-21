@@ -7,6 +7,7 @@ package scenarios
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -204,7 +205,10 @@ func (r *releaseSwitch) set(inactive bool, failWith error) {
 }
 
 // echoTool is the tool of the mock server as the release links it.
-var echoTool = react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "echo", ToolVersionID: "t1", TimeoutMS: 5000, ReadOnly: true, NeedsApproval: &noApproval}
+// anyObjectSchema is the least input schema a release can carry: the engine refuses a call whose tool has none.
+var anyObjectSchema = json.RawMessage(`{"type":"object"}`)
+
+var echoTool = react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "echo", ToolVersionID: "t1", TimeoutMS: 5000, ReadOnly: true, NeedsApproval: &noApproval, InputSchema: anyObjectSchema}
 
 func (w *world) mcpMock() mcpWorld {
 	w.t.Helper()

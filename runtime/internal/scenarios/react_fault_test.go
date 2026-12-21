@@ -613,7 +613,7 @@ func TestATransportFailureIsUnknownAndPausesTheRun(t *testing.T) {
 func TestAToolErrorResultIsRecordedSucceededAndTold(t *testing.T) {
 	w := newWorld(t)
 	mock := w.mcpMock()
-	fail := react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "fail", ToolVersionID: "t2", TimeoutMS: 5000, NeedsApproval: &noApproval}
+	fail := react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "fail", ToolVersionID: "t2", TimeoutMS: 5000, NeedsApproval: &noApproval, InputSchema: anyObjectSchema}
 	w.agents = &fakeAgents{agent: reactAgent(fail)}
 	const answer = "The tool failed."
 	sm := toolThenAnswer("fail", `{}`, answer)

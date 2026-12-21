@@ -80,7 +80,7 @@ func TestAToolThatAnswersWithAnErrorIsCountedAsAnErrorResult(t *testing.T) {
 	w := newWorld(t)
 	w.telemetry = o.Providers
 	mock := w.mcpMock()
-	fail := react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "fail", ToolVersionID: "t2", TimeoutMS: 5000, NeedsApproval: &noApproval}
+	fail := react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "fail", ToolVersionID: "t2", TimeoutMS: 5000, NeedsApproval: &noApproval, InputSchema: anyObjectSchema}
 	w.agents = &fakeAgents{agent: reactAgent(fail)}
 	w.start(w.reactEngine("engine-1", engine.Hooks{}, toolThenAnswer("fail", `{}`, capitalAnswer), mock.withTools))
 

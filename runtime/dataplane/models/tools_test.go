@@ -141,13 +141,17 @@ func TestReActReturnsToolRequestsWithoutRunningThemAndFeedsRecordedResultsBack(t
 	}
 }
 
-func TestReActRejectsUnknownToolAndInvalidArgumentsAtTheModelBoundary(t *testing.T) {
+// The model boundary hands on a request for an unknown tool and arguments that break the schema: the engine
+// settles the first as not linked, and the MCP server judges the second.
+func TestReActHandsOnAnUnknownToolAndArgumentsThatBreakTheSchema(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		call map[string]any
+		tool string
+		id   string
 	}{
-		{name: "unknown tool", call: map[string]any{"function": map[string]any{"name": "not_registered", "arguments": map[string]any{"city": "Berlin"}}}},
-		{name: "invalid arguments", call: map[string]any{"function": map[string]any{"name": "lookup_weather", "arguments": map[string]any{"city": 5}}}},
+		{name: "unknown tool", call: map[string]any{"function": map[string]any{"name": "not_registered", "arguments": map[string]any{"city": "Berlin"}}}, tool: "not_registered"},
+		{name: "invalid arguments", call: map[string]any{"function": map[string]any{"name": "lookup_weather", "arguments": map[string]any{"city": 5}}}, tool: "lookup_weather", id: "weather.lookup.v1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := newToolServer(t, map[string]any{
@@ -155,14 +159,14 @@ func TestReActRejectsUnknownToolAndInvalidArgumentsAtTheModelBoundary(t *testing
 				"message": map[string]any{"role": "assistant", "content": "", "tool_calls": []any{tc.call}},
 			})
 			m := openReAct(t, server)
-			_, err := m.RequestTools(context.Background(), models.ToolModelRequest{
+			got, err := m.RequestTools(context.Background(), models.ToolModelRequest{
 				System: "Use registered tools.", Prompt: "Check Berlin.", Tools: []models.ToolSpec{{
 					ID: "weather.lookup.v1", Name: "lookup_weather", Description: "Look up current weather.",
 					InputSchema: json.RawMessage(`{"type":"object","required":["city"],"properties":{"city":{"type":"string"}},"additionalProperties":false}`),
 				}},
 			})
-			if err == nil {
-				t.Fatal("untrusted tool request passed the model boundary")
+			if err != nil || len(got.Requests) != 1 || got.Requests[0].Name != tc.tool || got.Requests[0].ToolID != tc.id {
+				t.Fatalf("%+v, %v, want the request handed on with the id of its tool, if it has one", got, err)
 			}
 		})
 	}
