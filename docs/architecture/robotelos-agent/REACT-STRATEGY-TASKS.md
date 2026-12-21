@@ -31,7 +31,7 @@ Scenario ids of the consolidation's measurement report, for readers who come fro
 ### Definition of done for every slice (the sub-boxes of each task stand for these)
 
 1. **Red.** Write the slice's first test (named in the task), run it, paste the failing output into your report. The failure must be the missing behavior, not a compile error in an unrelated file.
-2. **Red (telemetry).** Write the slice's telemetry test (`ri/obs/obstest`), see it fail. Slices that say "telemetry: none" skip this.
+2. **Red (telemetry).** Write the slice's telemetry test (`runtime/internal/testsupport/obstest`), see it fail. Slices that say "telemetry: none" skip this.
 3. **Green.** Smallest change that passes both; paste the passing output.
 4. **Boundaries.** The diff (a) reads or writes no capability list, capability contract or planner catalog (O2); (b) adds no natural-language string to Go code, in any language (O12); (c) adds no per-agent or per-release value to process configuration and needs no restart to take effect (R-DYN); (d) creates no `robotelos.react.*` instrument for a quantity a shared instrument already records (plan 3.14).
 5. **Gate.** `./scripts/check.ps1`; the coverage command for the touched package (new files 75 % or more, new packages 80 % or more, no floor lowered, no exclusion added).

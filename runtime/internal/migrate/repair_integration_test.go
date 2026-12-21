@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // A canceled migrator waiting for the session lock must return promptly and

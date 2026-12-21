@@ -134,7 +134,7 @@ created_at (default name) and have a `query` (the name or the description); the 
 
 ## Verification
 
-`go test -tags=integration ./runtime/controlplane/{platformapi,agents} ./runtime/controlplane/internal/{mcpservers,skills,secretintake,server} ./runtime/cmd/robotelos ./mcpserver/mcpapi ./runtime/internal/pgtap`,
+`go test -tags=integration ./runtime/controlplane/{platformapi,agents} ./runtime/controlplane/internal/{mcpservers,skills,secretintake,server} ./runtime/cmd/robotelos ./mcpserver/mcpapi ./runtime/internal/suites/pgtap`,
 `make test-race-control`, `make check`. pgTAP: `db/control/tests/mcp-servers.test.sql` (151, with the resolution function and the uniqueness of the default binding).
 
 ## The pages (done 2026-11-24)

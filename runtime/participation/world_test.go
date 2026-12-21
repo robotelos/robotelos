@@ -49,6 +49,7 @@ func noSecret(t *testing.T, what, text string) {
 type provider struct {
 	mu                 sync.Mutex
 	present            map[string]bool
+	bridges            map[string]string // the bridge that a resource is in
 	touched            []string
 	onRemove, onExists func(ctx context.Context) error
 	// plan decides what becomes of a command. Without one, each takes effect and is answered at once.
@@ -120,8 +121,54 @@ func (p *provider) create(ctx context.Context, id string) error {
 	})
 }
 
-func (p *provider) Attach(ctx context.Context, _, id string) error {
-	return p.request(ctx, "attach", id, func() {})
+func (p *provider) Attach(ctx context.Context, bridge, id string) error {
+	return p.request(ctx, "attach", id, func() {
+		if p.present[id] {
+			p.bridges[id] = bridge
+		}
+	})
+}
+
+// Members is a look at a bridge. It touches no resource, so the journal names none.
+func (p *provider) Members(ctx context.Context, bridge string) ([]string, error) {
+	found := make(chan []string, 2) // a command can take effect twice
+	if err := p.request(ctx, "look", "", func() {
+		var names []string
+		for id, in := range p.bridges {
+			if in == bridge {
+				names = append(names, id)
+			}
+		}
+		found <- names
+	}); err != nil {
+		return nil, err
+	}
+	return <-found, nil
+}
+
+// List is a look at every resource. It touches none, so the journal names none.
+func (p *provider) List(ctx context.Context, prefix string) ([]string, error) {
+	found := make(chan []string, 2) // a command can take effect twice
+	if err := p.request(ctx, "list", "", func() {
+		names := []string{}
+		for id, is := range p.present {
+			if is && strings.HasPrefix(id, prefix) {
+				names = append(names, id)
+			}
+		}
+		slices.Sort(names)
+		found <- names
+	}); err != nil {
+		return nil, err
+	}
+	return <-found, nil
+}
+
+// join puts somebody into a bridge whom no tested process knows.
+func (p *provider) join(bridge, id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.present[id], p.bridges[id] = true, bridge
 }
 
 // asked returns the commands with this name, or all of them.
@@ -136,12 +183,17 @@ func (p *provider) asked(op string) (found []command) {
 	return found
 }
 
-func newProvider() *provider { return &provider{present: map[string]bool{}} }
+func newProvider() *provider {
+	return &provider{present: map[string]bool{}, bridges: map[string]string{}}
+}
 
 func (p *provider) set(id string, present bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.present[id] = present
+	if !present {
+		delete(p.bridges, id)
+	}
 }
 
 func (p *provider) has(id string) bool {
@@ -165,7 +217,10 @@ func (p *provider) Remove(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	return p.request(ctx, "remove", id, func() { p.present[id] = false })
+	return p.request(ctx, "remove", id, func() {
+		p.present[id] = false
+		delete(p.bridges, id)
+	})
 }
 
 func (p *provider) Exists(ctx context.Context, id string) (bool, error) {

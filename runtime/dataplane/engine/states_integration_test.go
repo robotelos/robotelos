@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Wait kinds: the values the CHECK on robotelos_engine_waits.kind allows. The engine names them

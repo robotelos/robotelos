@@ -84,7 +84,7 @@ take version (default `version desc`). The filters `query`, `scope` and `prompt_
 
 ## Verification
 
-`go test -tags=integration ./runtime/controlplane/{platformapi,agents} ./runtime/controlplane/internal/{prompts,server} ./runtime/cmd/robotelos ./runtime/internal/pgtap`, `go test ./...`, `make check`. pgTAP: `db/control/tests/prompts.test.sql` (87).
+`go test -tags=integration ./runtime/controlplane/{platformapi,agents} ./runtime/controlplane/internal/{prompts,server} ./runtime/cmd/robotelos ./runtime/internal/suites/pgtap`, `go test ./...`, `make check`. pgTAP: `db/control/tests/prompts.test.sql` (87).
 
 ## The pages (done 2026-11-24)
 
