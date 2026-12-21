@@ -114,7 +114,7 @@ func newLeftovers(c LeftoversConfig, random *rand.Rand) (*Leftovers, error) {
 //
 // A leftover that cannot be removed does not hold it open, and neither does one that is first seen in the second look: the looks around
 // the attach protect each call. The controller of robotelos/robotelos#532 has to wait for it before its first invitation after a
-// start; nothing enforces that yet.
+// start; nothing enforces that yet. It never closes once ctx of Run has ended, so a waiter also waits for its own ctx.
 func (l *Leftovers) Searched() <-chan struct{} { return l.searched }
 
 // Run looks until ctx ends, and returns nil when no goroutine of it is left. Run works once.
@@ -170,7 +170,7 @@ func (s *search) look(ctx context.Context) {
 		s.config.Log.Info("participation: a leftover is gone", "resource", name)
 	}
 	s.remove(ctx, v.remove)
-	if v.settled && !s.closed {
+	if v.settled && !s.closed && ctx.Err() == nil { // removals that ctx cut short did not try each leftover
 		s.closed = true
 		close(s.searched)
 	}

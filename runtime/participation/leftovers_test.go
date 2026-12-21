@@ -378,3 +378,33 @@ func TestTheSearchNeedsEachValueAndRunsOnce(t *testing.T) {
 		w.ok("run", <-ran)
 	})
 }
+
+// Searched stays open when the context ends during the removals of the second good look, before each leftover was tried.
+func TestTheSearchIsNotDoneWhenItsContextEndsDuringTheRemovals(t *testing.T) {
+	virtual(t, func(w *world) {
+		t := w.t
+		w.provider.set("rbt-test-a", true)
+		w.provider.set("rbt-test-b", true)
+		held := make(chan struct{}, 4)
+		w.provider.plan = func(_ context.Context, op, _ string) fate {
+			if op == "remove" {
+				held <- struct{}{}
+			}
+			return fate{lost: op == "remove"} // the first removal hangs, so the second one waits for a place
+		}
+		l, stop := w.search(t.Context(), func(c *LeftoversConfig) { c.Parallel = 1 })
+		select {
+		case <-held:
+		case <-time.After(time.Minute):
+			t.Fatal("the test did not prepare what it names")
+		}
+		w.at(time.Since(w.started) + time.Second) // within requestLimit
+		stop()
+		if isClosed(l.Searched()) {
+			t.Fatal("searched, although the second leftover was not tried")
+		}
+		if n := len(w.provider.asked("remove")); n != 1 {
+			t.Errorf("%d removals arrived, want only the first", n)
+		}
+	})
+}
