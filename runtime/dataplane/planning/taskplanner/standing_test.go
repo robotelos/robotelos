@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package taskplanner
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+var standingWhen = When{Now: time.Date(2026, 3, 2, 10, 15, 0, 0, time.UTC), Zone: "Europe/Berlin"}
+
+func standingAnswer(spec string) json.RawMessage {
+	return json.RawMessage(`{"planFormat":"semantic-v2","status":"STANDING","standing":` + spec + `}`)
+}
+
+// A schedule by the calendar takes the person's zone, and a schedule without an end gets the default one.
+func TestAStandingAnswerIsDecidedWithThePersonsZoneAndADefaultEnd(t *testing.T) {
+	cat := answerRegistry(t)
+	d := NextPlanningFor([]json.RawMessage{standingAnswer(`{"task":"Brief me","calendar":{"at":"07:00","days":[5,1,3]}}`)}, cat, standingWhen)
+	if d.Kind != DecideStanding || d.Standing == nil {
+		t.Fatalf("decision %+v, want a standing schedule", d)
+	}
+	s := d.Standing
+	if s.Task != "Brief me" || s.Calendar == nil || s.Calendar.Zone != "Europe/Berlin" || s.Calendar.At != "07:00" {
+		t.Errorf("schedule %+v %+v", s, s.Calendar)
+	}
+	if got := s.Calendar.Days; len(got) != 3 || got[0] != 1 || got[1] != 3 || got[2] != 5 {
+		t.Errorf("days %v, want them sorted", got)
+	}
+	if !s.Until.Equal(standingWhen.Now.Add(DefaultStandingHorizon)) {
+		t.Errorf("end %v, want the default horizon", s.Until)
+	}
+}
+
+// An end written as a local time is read in the person's zone, and a named zone is kept.
+func TestAStandingEndIsALocalTime(t *testing.T) {
+	s, issues := CheckStanding(StandingSpec{Task: "Check the price", EverySeconds: 7200, Until: "2026-03-31T23:59:00", MaxSlots: 10}, standingWhen)
+	if len(issues) > 0 {
+		t.Fatal(issues)
+	}
+	berlin, _ := time.LoadLocation("Europe/Berlin")
+	if want := time.Date(2026, 3, 31, 23, 59, 0, 0, berlin); !s.Until.Equal(want) || s.Every != 2*time.Hour || s.MaxSlots != 10 {
+		t.Errorf("schedule %+v, want every 2h until %v", s, want)
+	}
+	s, issues = CheckStanding(StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "09:30", Zone: "America/New_York"}, Until: "2026-04-01"}, standingWhen)
+	if len(issues) > 0 || s.Calendar.Zone != "America/New_York" {
+		t.Fatalf("named zone not kept: %+v %v", s.Calendar, issues)
+	}
+	if want := time.Date(2026, 4, 1, 23, 59, 59, 0, berlin); !s.Until.Equal(want) {
+		t.Errorf("a day as an end is %v, want the whole day %v", s.Until, want)
+	}
+}
+
+// Every bound of a schedule is a fault the model is told, by path.
+func TestAStandingScheduleIsBounded(t *testing.T) {
+	cases := map[string]struct {
+		spec StandingSpec
+		path string
+	}{
+		"no task":       {StandingSpec{EverySeconds: 3600}, "standing.task"},
+		"long task":     {StandingSpec{Task: strings.Repeat("a", maxStandingTask+1), EverySeconds: 3600}, "standing.task"},
+		"no schedule":   {StandingSpec{Task: "x"}, "standing.everySeconds"},
+		"two schedules": {StandingSpec{Task: "x", EverySeconds: 3600, Calendar: &StandingCalendar{At: "07:00"}}, "standing.calendar"},
+		"too often":     {StandingSpec{Task: "x", EverySeconds: 899}, "standing.everySeconds"},
+		"too rare":      {StandingSpec{Task: "x", EverySeconds: int(MaxStandingHorizon/time.Second) + 1}, "standing.everySeconds"},
+		"bad time":      {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "24:00"}}, "standing.calendar.at"},
+		"bad day":       {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00", Days: []int{7}}}, "standing.calendar.days"},
+		"day twice":     {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00", Days: []int{1, 1}}}, "standing.calendar.days"},
+		"bad zone":      {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00", Zone: "Nowhere/City"}}, "standing.calendar.zone"},
+		"past end":      {StandingSpec{Task: "x", EverySeconds: 3600, Until: "2026-03-01T00:00:00"}, "standing.until"},
+		"far end":       {StandingSpec{Task: "x", EverySeconds: 3600, Until: "2027-06-01T00:00:00"}, "standing.until"},
+		"no time":       {StandingSpec{Task: "x", EverySeconds: 3600, Until: "next spring"}, "standing.until"},
+		"budget":        {StandingSpec{Task: "x", EverySeconds: 3600, MaxSlots: MaxStandingSlots + 1}, "standing.maxSlots"},
+		"negative":      {StandingSpec{Task: "x", EverySeconds: 3600, MaxSlots: -1}, "standing.maxSlots"},
+	}
+	for name, c := range cases {
+		_, issues := CheckStanding(c.spec, standingWhen)
+		if len(issues) != 1 || issues[0].Code != CodeStanding || issues[0].Path != c.path {
+			t.Errorf("%s: issues %+v, want one at %s", name, issues, c.path)
+		}
+	}
+	if _, issues := CheckStanding(StandingSpec{Task: "x", EverySeconds: 900}, standingWhen); len(issues) > 0 {
+		t.Errorf("the shortest period was refused: %v", issues)
+	}
+}
+
+// A bad schedule goes back to the model, and the same fault twice stops the planning, as with a plan.
+func TestABadStandingAnswerGoesBackToTheModel(t *testing.T) {
+	cat := answerRegistry(t)
+	bad := standingAnswer(`{"task":"Brief me","everySeconds":60}`)
+	d := NextPlanningFor([]json.RawMessage{bad}, cat, standingWhen)
+	if d.Kind != DecideAsk || len(d.Feedback) != 1 || d.Feedback[0].Path != "standing.everySeconds" {
+		t.Fatalf("decision %+v, want the period given back", d)
+	}
+	if d := NextPlanningFor([]json.RawMessage{bad, bad}, cat, standingWhen); d.Kind != DecideStop {
+		t.Errorf("the same fault twice was not stopped: %+v", d)
+	}
+}
+
+// A standing answer has no field the runtime ignores, and the schema offers the shape to every catalog.
+func TestAStandingAnswerIsStrictAndInTheSchema(t *testing.T) {
+	if _, err := DecodeAnswer(standingAnswer(`{"task":"x","everySeconds":3600,"capability":"x.send"}`)); err == nil {
+		t.Error("an unknown field was accepted")
+	}
+	raw, err := AnswerSchema(answerRegistry(t).List())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"enum":["STANDING"]`, `"everySeconds"`, `"calendar"`, `"maxSlots"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("the schema has no %s", want)
+		}
+	}
+}
+
+// A change of running work is no request for a schedule.
+func TestARevisionCannotSetUpASchedule(t *testing.T) {
+	cat := answerRegistry(t)
+	d := NextRevisionFor([]json.RawMessage{standingAnswer(`{"task":"x","everySeconds":3600}`)}, cat, standingWhen, Plan{}, nil)
+	if d.Kind != DecideAsk || len(d.Feedback) != 1 || d.Feedback[0].Detail != "NOT_IN_REVISION" {
+		t.Errorf("decision %+v, want the standing answer given back", d)
+	}
+}

@@ -534,6 +534,11 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		}
 		return answer("I had to stop.", narrator.AssertWorkStopped, ws.ID), nil
 	}
+	if sc, ok := by[narrator.KindStandingCreated]; ok {
+		task, _ := sc.Data["task"].(string)
+		until, _ := sc.Data["until"].(string)
+		return answer("Set up: "+task+", until "+until+".", narrator.AssertStandingCreated, sc.ID), nil
+	}
 	if wn, ok := by[narrator.KindWorkNone]; ok {
 		return answer("There is nothing to stop.", narrator.AssertNothingToCancel, wn.ID), nil
 	}
