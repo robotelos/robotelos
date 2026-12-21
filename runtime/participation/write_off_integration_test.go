@@ -92,6 +92,24 @@ func (b *base) closingAndSettled(key participationstore.Key, id string) {
 	})
 }
 
+// renewed waits until the owner of the call has renewed its lease at least once since the first look at it.
+func (b *base) renewed(key participationstore.Key) {
+	b.t.Helper()
+	var first time.Time
+	wait.Eventually(b.t, "a renewal of the lease", time.Minute, func() bool {
+		var until time.Time
+		if err := b.admin.QueryRowContext(b.t.Context(), `
+			SELECT lease_until FROM robotelos_participation_calls WHERE account_id = $1 AND call_id = $2 AND generation = $3`,
+			key.Account, key.Call, key.Generation).Scan(&until); err != nil {
+			b.t.Fatal(err)
+		}
+		if first.IsZero() {
+			first = until
+		}
+		return until.Sub(first) >= realRenew
+	})
+}
+
 // writeOff writes the activation off as the operator, and checks the record.
 func (b *base) writeOff(o *participationstore.Operator, login string, key participationstore.Key, id string) {
 	b.t.Helper()
@@ -143,9 +161,14 @@ func TestAWrittenOffLeftoverLeavesTheSweepAndTheSearchRemovesItsResource(t *test
 		t.Fatalf("the sweep finds %v, %v: want only the call that was not written off", stranded, err)
 	}
 
+	removals := len(media.asked("remove")) // nobody of the first owner is left to send one
 	second := started(t, store, key, media)
 	if _, err := second.reserve("new"); !errors.Is(err, participation.ErrBusy) {
 		t.Fatalf("a new assistant in a call with a written-off activation: %v", err)
+	}
+	b.renewed(key) // the second owner has looked at the open activations again
+	if n := len(media.asked("remove")); n != removals {
+		t.Errorf("the second owner sent %d removals for a written-off activation", n-removals)
 	}
 	if state := b.state(key, "old"); state != participationstore.StateWrittenOff {
 		t.Fatalf("the activation is %s", state)
