@@ -95,7 +95,7 @@ func TestABrokenAnswerIsNoAnswer(t *testing.T) {
 		"no row":                  {answer{end: io.EOF}, ErrRefused},
 		"cut off after a name":    {answer{rows: [][]driver.Value{inUse}, end: cut}, cut},
 		"cut off before any name": {answer{end: cut}, cut},
-		"a row nobody can read":   {answer{rows: [][]driver.Value{inUse, {"maybe", true, "rbt-test-two"}}, end: io.EOF}, nil},
+		"a row nobody can read":   {answer{rows: [][]driver.Value{inUse, {false, true, struct{}{}}}, end: io.EOF}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := sql.OpenDB(c.answer)
