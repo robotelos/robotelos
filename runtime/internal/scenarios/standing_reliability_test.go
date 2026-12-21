@@ -191,8 +191,13 @@ func TestSR2_EnginesThatComeAndGoNeitherRepeatNorLoseASlot(t *testing.T) {
 				t.Errorf("%d slots were skipped for another reason than the budget", n)
 			}
 			w.noSlotTwiceNorLost(id, time.Second)
-			if src.Reads() != budget {
-				t.Errorf("%d reads, want %d", src.Reads(), budget)
+			// Each run reads once to its end. A read is a query that may be repeated: an engine stopped after the call and before it
+			// kept the result reads again on the next engine, so the source may be called more often, never less.
+			if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE 'c/%/read' AND state = 'SUCCEEDED'`); n != budget {
+				t.Errorf("%d reads kept, want %d", n, budget)
+			}
+			if src.Reads() < budget {
+				t.Errorf("%d reads, want at least %d", src.Reads(), budget)
 			}
 			said := w.said(w.attach(alice, conv))
 			done, used := 0, 0
