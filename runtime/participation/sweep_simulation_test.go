@@ -245,7 +245,11 @@ func (s *simulated) owner(key participationstore.Key) {
 // guest invites again and again until the call takes an assistant, and then takes it out and gives the call back.
 func (s *simulated) guest(key participationstore.Key) {
 	time.Sleep(s.upTo(40 * time.Second))
-	for n, give := 0, time.Now().Add(3*time.Minute); time.Now().Before(give); n++ {
+	for n, give := 0, time.Now().Add(3*time.Hour); ; n++ {
+		if time.Now().After(give) {
+			s.t.Errorf("the guest of %s was not let in within 3 hours; the log: %s", key.Call, s.logs)
+			return
+		}
 		ctx, cancel := context.WithCancel(s.process(fmt.Sprintf("guest %d", n)))
 		call, a := s.invites(ctx, key)
 		if a != nil {
@@ -322,6 +326,10 @@ func (m watched) Remove(ctx context.Context, id string) error {
 		m.s.t.Errorf("the search removes %s, which has an open row", id)
 	case vanished:
 		m.s.saw("removed by the search")
+	default:
+		// The media server keeps its promise, so the sweep never counts a resource as gone while it is present. Only the calls that were
+		// set back have resources that nobody else removes.
+		m.s.t.Errorf("the search removes %s of a call that was not set back, so the sweep counted it as gone too early", id)
 	}
 	return m.provider.Remove(ctx, id)
 }
