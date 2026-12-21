@@ -78,13 +78,15 @@ The Go architecture model indexes all 411 wiki entities and all 17 raw source
 records before resolving relationships. Raw source frontmatter participates in
 ID and provenance validation, but raw source bodies are not loaded into the
 public projection model. The current Hugo projection publishes goals, functional
-requirements, 53 quality requirements, 14 constraints and 18 solution
-strategies. The quality projection preserves legacy routes, scenario text,
+requirements, 53 quality requirements, 14 constraints, 18 solution
+strategies, 22 building blocks and seven crosscutting concepts. The quality projection preserves legacy routes, scenario text,
 specification status and testability. Constraint categories and strategy
 states are preserved. Strategy drivers and decisions are shown as
 references, with stable IDs for decision pages whose authority remains with
-the ADRs. The legacy public inventory enables the reviewed detail routes and
-their links. Local drafts and unlisted specifications in these sections
+the ADRs. The building-block and crosscutting-concept views preserve
+implementation locations, architecture states, applicability, dependencies
+and backlinks to other published specifications. The legacy public inventory
+enables the reviewed detail routes and their links. Local drafts and unlisted specifications in these sections
 stay outside the published view. The 150 functional
 requirements preserve the explicit YAML `null` values of both `delivery` and
 `delivery-checked` in generated page metadata. Non-null delivery values must be
@@ -133,7 +135,8 @@ emitted symlinks, and rejects `raw`,
 in the output. It also rejects paths containing source-record IDs matching
 `SRC-NNN` and requires generated goal and functional-requirement pages. Go
 projection tests restrict generated architecture files to goal, functional
-requirement, quality requirement, constraint and solution strategy routes.
+requirement, quality requirement, constraint, solution strategy, building
+block and crosscutting concept routes.
 A separate opt-in backlog view consumes a
 reviewed public GitHub snapshot.
 

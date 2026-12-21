@@ -25,12 +25,15 @@ type legacyProjection struct {
 	folder     string
 	indexPath  string
 	title      string
+	anchor     string
 }
 
 var legacyProjections = [...]legacyProjection{
 	{entityType: "quality-requirement", folder: "quality-requirements", indexPath: "req42/quality/_index.md", title: "Quality Requirements"},
 	{entityType: "constraint", folder: "constraints", indexPath: "req42/constraints/_index.md", title: "Constraints"},
-	{entityType: "solution-strategy", folder: "solution-strategy", indexPath: "arc42/strategy/_index.md", title: "Solution Strategy"},
+	{entityType: "solution-strategy", folder: "solution-strategy", indexPath: "arc42/strategy/_index.md", title: "Solution Strategy", anchor: "tile-a1"},
+	{entityType: "building-block", folder: "building-blocks", indexPath: "arc42/building-blocks/_index.md", title: "Building Block View", anchor: "tile-a2"},
+	{entityType: "crosscutting-concept", folder: "crosscutting-concepts", indexPath: "arc42/concepts/_index.md", title: "Crosscutting Concepts", anchor: "tile-a5"},
 }
 
 // UseLegacyPublicRoutes enables only supported detail pages in the reviewed
@@ -87,22 +90,118 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	for _, projection := range legacyProjections {
 		renderLegacyView(files, model, projection)
 	}
+	renderArchitectureIndex(files)
 	return files, nil
 }
 
-func renderLegacyView(files map[string][]byte, model *Model, projection legacyProjection) {
-	var index strings.Builder
-	for _, entity := range sortedEntities(model, projection.entityType) {
-		route := entity.legacyPublicRoute
-		if route == "" {
+func renderArchitectureIndex(files map[string][]byte) {
+	var body strings.Builder
+	for _, projection := range legacyProjections {
+		if projection.anchor == "" || len(files[projection.indexPath]) == 0 {
 			continue
 		}
-		fmt.Fprintf(&index, "- [%s](%s) — %s. Specification status: %s.\n",
-			entity.ID, route, backlogText(entity.Title), specificationStatus(entity))
-		files[path.Join("page", projection.folder, slug(entity)+".md")] = renderEntity(entity, model)
+		fmt.Fprintf(&body, "## [%s](/%s/) {#%s}\n\n", projection.title, path.Dir(projection.indexPath), projection.anchor)
 	}
-	if index.Len() > 0 {
-		files[projection.indexPath] = frontmatter(map[string]any{"title": projection.title}, index.String())
+	if body.Len() != 0 {
+		files["arc42/_index.md"] = frontmatter(map[string]any{"title": "Architecture views"}, body.String())
+	}
+}
+
+func renderLegacyView(files map[string][]byte, model *Model, projection legacyProjection) {
+	var entities []*Entity
+	for _, entity := range sortedEntities(model, projection.entityType) {
+		if entity.legacyPublicRoute != "" {
+			entities = append(entities, entity)
+			files[path.Join("page", projection.folder, slug(entity)+".md")] = renderEntity(entity, model)
+		}
+	}
+	if len(entities) == 0 {
+		return
+	}
+	var index strings.Builder
+	switch projection.entityType {
+	case "building-block":
+		writeBuildingBlockTree(&index, entities, model)
+	case "crosscutting-concept":
+		writeConceptGroups(&index, entities, model)
+	default:
+		for _, entity := range entities {
+			writeLegacyIndexItem(&index, entity)
+			index.WriteByte('\n')
+		}
+	}
+	files[projection.indexPath] = frontmatter(map[string]any{"title": projection.title}, index.String())
+}
+
+func writeLegacyIndexItem(index *strings.Builder, entity *Entity) {
+	fmt.Fprintf(index, "- [%s](%s) — %s. Specification status: %s.",
+		entity.ID, entity.legacyPublicRoute, backlogText(entity.Title), specificationStatus(entity))
+	if entity.DesignState != "" && entity.Type != "solution-strategy" {
+		fmt.Fprintf(index, " Architecture state: %s.", backlogText(entity.DesignState))
+	}
+}
+
+func writeBuildingBlockTree(index *strings.Builder, blocks []*Entity, model *Model) {
+	published := make(map[string]bool, len(blocks))
+	for _, block := range blocks {
+		published[block.ID] = true
+	}
+	children := make(map[string][]*Entity, len(blocks))
+	for _, block := range blocks {
+		parent := ""
+		for _, candidate := range block.Parents {
+			if published[candidate] {
+				parent = candidate
+				break
+			}
+		}
+		children[parent] = append(children[parent], block)
+	}
+	var writeChildren func(string, int)
+	writeChildren = func(parent string, depth int) {
+		for _, block := range children[parent] {
+			index.WriteString(strings.Repeat("  ", depth))
+			writeLegacyIndexItem(index, block)
+			if targets := legacyTargets(block, "uses"); len(targets) > 0 {
+				fmt.Fprintf(index, " Uses: %s.", renderTargets(targets, model))
+			}
+			index.WriteByte('\n')
+			writeChildren(block.ID, depth+1)
+		}
+	}
+	writeChildren("", 0)
+}
+
+func writeConceptGroups(index *strings.Builder, concepts []*Entity, model *Model) {
+	groups := make(map[string][]*Entity)
+	var categories []string
+	for _, concept := range concepts {
+		category := concept.Category
+		if category == "" {
+			category = "Uncategorized"
+		}
+		if len(groups[category]) == 0 {
+			categories = append(categories, category)
+		}
+		groups[category] = append(groups[category], concept)
+	}
+	sort.Strings(categories)
+	for _, category := range categories {
+		fmt.Fprintf(index, "## %s\n\n", backlogText(category))
+		for _, concept := range groups[category] {
+			writeLegacyIndexItem(index, concept)
+			switch {
+			case concept.AppliesToWholeSystem:
+				index.WriteString(" Applies to: Whole system.")
+			default:
+				targets := legacyTargets(concept, "applies-to")
+				if len(targets) > 0 {
+					fmt.Fprintf(index, " Applies to: %s.", renderTargets(targets, model))
+				}
+			}
+			index.WriteByte('\n')
+		}
+		index.WriteByte('\n')
 	}
 }
 
@@ -230,11 +329,14 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	if entity.Level != "" {
 		metadata["level"] = entity.Level
 	}
-	if entity.Type == "constraint" && entity.ConstraintCategory != "" {
-		metadata["category"] = entity.ConstraintCategory
+	if entity.Category != "" {
+		metadata["category"] = entity.Category
 	}
-	if entity.Type == "solution-strategy" && entity.StrategyState != "" {
-		metadata["state"] = entity.StrategyState
+	if entity.DesignState != "" {
+		metadata["state"] = entity.DesignState
+	}
+	if entity.CodeLocation != "" {
+		metadata["location"] = entity.CodeLocation
 	}
 	if quality := entity.Quality; quality != nil {
 		if quality.Dimensions != nil {
@@ -271,11 +373,18 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	var content strings.Builder
 	if entity.legacyPublicRoute != "" {
 		fmt.Fprintf(&content, "**Specification status:** %s\n\n", specificationStatus(entity))
-		if entity.ConstraintCategory != "" {
-			fmt.Fprintf(&content, "**Category:** %s\n\n", backlogText(entity.ConstraintCategory))
+		if entity.Category != "" {
+			fmt.Fprintf(&content, "**Category:** %s\n\n", backlogText(entity.Category))
 		}
-		if entity.StrategyState != "" {
-			fmt.Fprintf(&content, "**Strategy state:** %s\n\n", backlogText(entity.StrategyState))
+		if entity.DesignState != "" {
+			label := "Architecture state"
+			if entity.Type == "solution-strategy" {
+				label = "Strategy state"
+			}
+			fmt.Fprintf(&content, "**%s:** %s\n\n", label, backlogText(entity.DesignState))
+		}
+		if entity.CodeLocation != "" {
+			fmt.Fprintf(&content, "**Implementation location:** %s\n\n", inlineCode(entity.CodeLocation))
 		}
 		if quality := entity.Quality; quality != nil && quality.Testable != nil {
 			fmt.Fprintf(&content, "**Marked testable in the specification:** %t\n\n", *quality.Testable)
@@ -353,22 +462,44 @@ func renderEntity(entity *Entity, model *Model) []byte {
 }
 
 func writeLegacyRelations(output *strings.Builder, entity *Entity, model *Model) {
+	if entity.AppliesToWholeSystem {
+		output.WriteString("**Applies to:** Whole system.\n\n")
+	}
+	if entity.Type == "building-block" {
+		var children []string
+		for _, backlink := range model.Backlinks[entity.ID] {
+			child := model.Entities[backlink.FromID]
+			if backlink.Kind == "parent" && child != nil && child.Type == "building-block" && child.legacyPublicRoute != "" {
+				children = append(children, child.ID)
+			}
+		}
+		if len(children) > 0 {
+			fmt.Fprintf(output, "**Child building blocks:** %s\n\n", renderTargets(children, model))
+		}
+	}
 	for _, field := range []struct{ relation, label string }{
 		{"related", "Related specifications"},
 		{"drivers", "Drivers"},
+		{"uses", "Uses"},
+		{"applies-to", "Applies to"},
 		{"shaped-by", "Decisions"},
 		{"superseded-by", "Superseded by"},
 	} {
-		var targets []string
-		for _, edge := range entity.TypedEdges {
-			if edge.Relation == field.relation {
-				targets = append(targets, edge.TargetID)
-			}
-		}
+		targets := legacyTargets(entity, field.relation)
 		if len(targets) > 0 {
 			fmt.Fprintf(output, "**%s:** %s\n\n", field.label, renderTargets(targets, model))
 		}
 	}
+}
+
+func legacyTargets(entity *Entity, relation string) []string {
+	var targets []string
+	for _, edge := range entity.TypedEdges {
+		if edge.Relation == relation {
+			targets = append(targets, edge.TargetID)
+		}
+	}
+	return targets
 }
 
 func rewriteWikiLinks(entity *Entity, model *Model) string {

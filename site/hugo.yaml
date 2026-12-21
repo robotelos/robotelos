@@ -155,6 +155,11 @@ menu:
       url: "/req42/functional-requirements/"
       pre: "Goal coverage, hierarchy and requirement details"
       weight: 7
+    - name: "Architecture views"
+      parent: developers
+      url: "/arc42/"
+      pre: "Building blocks, crosscutting concepts and solution strategies"
+      weight: 8
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"

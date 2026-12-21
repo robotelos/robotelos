@@ -217,6 +217,62 @@ func TestADRStatusPreservesQualifiedAndMixedDecisions(t *testing.T) {
 	}
 }
 
+func TestRenderedBuildingBlocksAndConceptsRetainLegacyRoutes(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for route, slug := range map[string]string{
+		"/page/building-blocks/":       "arc42/building-blocks/_index.md",
+		"/page/crosscutting-concepts/": "arc42/concepts/_index.md",
+	} {
+		if len(files[slug]) == 0 {
+			t.Errorf("missing legacy index %s", slug)
+		}
+		for row := range strings.SplitSeq(string(inventory), "\n") {
+			name, _, _ := strings.Cut(row, "\t")
+			if strings.HasPrefix(name, route) && len(files[strings.Trim(name, "/")+".md"]) == 0 {
+				t.Errorf("missing reviewed route %s", name)
+			}
+		}
+	}
+	for path, values := range map[string][]string{
+		"arc42/_index.md":                              {"{#tile-a1}", "{#tile-a2}", "{#tile-a5}"},
+		"arc42/building-blocks/_index.md":              {"\n  - [BB-010]", "Uses: [BB-003]"},
+		"arc42/concepts/_index.md":                     {"## safety-security", "Applies to: Whole system."},
+		"page/building-blocks/BB-001-control-plane.md": {"**Child building blocks:**", "[BB-010]"},
+		"page/building-blocks/BB-010-resource-management.md": {
+			"status: draft", "state: current", "**Implementation location:**", "runtime/controlplane",
+			"/page/building-blocks/BB-001-control-plane/", "raw/sources/SRC-005",
+		},
+		"page/crosscutting-concepts/CC-001-tenant-isolation-with-row-level-security.md": {
+			"status: draft", "state: current", "category: safety-security", "**Applies to:**",
+			"/page/building-blocks/BB-001-control-plane/", "/page/quality-requirements/QR-003-tenant-isolation/",
+		},
+		"page/crosscutting-concepts/CC-004-observability-without-payloads.md": {
+			"**Applies to:** Whole system.",
+		},
+	} {
+		for _, expected := range values {
+			if !strings.Contains(string(files[path]), expected) {
+				t.Errorf("%s: missing %q", path, expected)
+			}
+		}
+	}
+}
+
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")

@@ -3,14 +3,15 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
-base_path=${1:?usage: assert-architecture-navigation.sh /base-path/}
+base_path=${1:?usage: assert-architecture-navigation.sh /base-path/ [output]}
 if [[ $base_path != /*/ ]]; then
   printf 'base path must begin and end with /: %s\n' "$base_path" >&2
   exit 2
 fi
 
-page=public/docs/index.html
-for route in goals/ req42/functional-requirements/; do
+output=${2:-public}
+page="$output/docs/index.html"
+for route in goals/ req42/functional-requirements/ arc42/; do
   expected="href=${base_path}${route}"
   if ! grep -Fq -- "$expected" "$page"; then
     printf 'navigation link %s is missing from %s\n' "$expected" "$page" >&2
@@ -19,6 +20,14 @@ for route in goals/ req42/functional-requirements/; do
   duplicated="href=${base_path%/}${base_path}${route}"
   if grep -Fq -- "$duplicated" "$page"; then
     printf 'navigation link has a duplicated base path: %s\n' "$duplicated" >&2
+    exit 1
+  fi
+done
+
+page="$output/arc42/index.html"
+for anchor in tile-a1 tile-a2 tile-a5; do
+  if ! grep -Eq -- "id=\"?$anchor(\"|[[:space:]]|>)" "$page"; then
+    printf 'legacy anchor %s is missing from %s\n' "$anchor" "$page" >&2
     exit 1
   fi
 done

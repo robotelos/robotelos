@@ -60,8 +60,10 @@ type Entity struct {
 	DeliveryCheckedRawValue string
 	Quality                 *QualityRequirementFields
 	legacyPublicRoute       string
-	ConstraintCategory      string
-	StrategyState           string
+	Category                string
+	DesignState             string
+	CodeLocation            string
+	AppliesToWholeSystem    bool
 	Path                    string
 	Body                    string
 	Parents                 []string
@@ -772,11 +774,21 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		DeliveryRawValue: deliveryRawValue, DeliveryCheckedTag: deliveryCheckedTag,
 		DeliveryCheckedRawValue: deliveryCheckedRawValue, Path: name,
 	}
-	if entity.Type == "constraint" {
-		entity.ConstraintCategory = text("category")
+	switch entity.Type {
+	case "constraint", "crosscutting-concept":
+		entity.Category = text("category")
 	}
-	if entity.Type == "solution-strategy" {
-		entity.StrategyState = text("state")
+	switch entity.Type {
+	case "solution-strategy", "building-block", "crosscutting-concept":
+		entity.DesignState = text("state")
+	}
+	if entity.Type == "crosscutting-concept" {
+		if appliesTo, exists := value("applies-to"); exists && appliesTo.Kind == yaml.SequenceNode {
+			entity.AppliesToWholeSystem = len(appliesTo.Content) == 0
+		}
+	}
+	if entity.Type == "building-block" {
+		entity.CodeLocation = text("location")
 	}
 	if entity.Type == "quality-requirement" {
 		var quality QualityRequirementFields
