@@ -36,7 +36,7 @@ import (
 
 	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/repo"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // MigrationsDir is the absolute path of db/migrations.

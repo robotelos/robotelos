@@ -195,13 +195,11 @@ components:
     mayImport: [clikit, db, mcpmock, rt-dataplane, rt-evalkit, rt-shared]
   - name: rt-testsupport
     paths:
-      - runtime/internal/pgtest
-      - runtime/internal/testkit
+      - runtime/internal/testsupport
       - runtime/internal/scenarios
       - runtime/internal/suites/dashboards
       - runtime/internal/controlplane/platformtest
       - runtime/controlplane/platformtest/stack
-      - runtime/internal/obs/obstest
       - internal/modelstest
       - evalkit/internal/reportstore/reportstoretest
     mayImport: [api, internal, mcpmock, metering, rt-controlplane, rt-dataplane, rt-domain, rt-evalkit, rt-shared]

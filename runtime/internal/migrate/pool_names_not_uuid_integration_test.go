@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // The control migration that refuses runtime pool names shaped like a UUID (#478).

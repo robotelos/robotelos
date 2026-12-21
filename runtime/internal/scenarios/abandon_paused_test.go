@@ -16,7 +16,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 // Work that stopped by itself (robotelos/robotelos#291): a run PAUSED after a refusal or an outcome that is not known. The person who

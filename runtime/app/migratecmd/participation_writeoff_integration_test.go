@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // writeOffRig is a database with the engine chain, and the login of an operator that the roles command made.

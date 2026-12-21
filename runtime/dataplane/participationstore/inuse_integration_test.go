@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // plant writes an activation in this state as a restore does, without the guards. Each one has a call of its own.

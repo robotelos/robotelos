@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // A cancel names a booking by reference and the engine binds the id from the ledger (design-cancel-with-approval.md, 3.3): only a booking

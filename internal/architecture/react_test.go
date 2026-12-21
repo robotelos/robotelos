@@ -124,7 +124,7 @@ func TestMCPConnImportsNeitherStrategy(t *testing.T) {
 func TestMCPToolsImportsOnlyWhatItMay(t *testing.T) {
 	allowed := []string{dataplanePath + "engine", dataplanePath + "mcpconn", internalPath + "obs", dataplanePath + "steps"}
 	allowedInTests := append([]string{
-		internalPath + "mcpclient", modulePath + "mcpmock", internalPath + "obs/obstest",
+		internalPath + "mcpclient", modulePath + "mcpmock", internalPath + "testsupport/obstest",
 	}, allowed...)
 	for file, imports := range importsBelow(t, "dataplane/mcptools") {
 		list := allowed

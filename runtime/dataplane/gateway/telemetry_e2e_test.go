@@ -28,8 +28,8 @@ import (
 	protocoltelemetry "github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 	"github.com/robotelos/robotelos/runtime/internal/suites/dashboards"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // lgtm starts Grafana's all-in-one image (Grafana, Tempo, Prometheus, Loki and an
