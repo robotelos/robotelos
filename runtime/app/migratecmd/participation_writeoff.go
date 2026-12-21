@@ -35,10 +35,11 @@ const (
 	sqlstateUndefinedObject = "42704"
 )
 
-const stuckParticipationsLong = `List the assistants in phone calls that nobody could prove gone: the activations in the state closing, the oldest
-first. A sweep tries to take each of them out again and again, once a process runs the sweep; none does yet. Use this
+const stuckParticipationsLong = `List the assistants in phone calls that nobody could prove gone: the activations in the state closing, the one that
+has been closing for longest first. A sweep tries to take each of them out again and again, once a process runs the sweep; none does yet. Use this
 command to find what write-off-participation is for. An assistant that is leaving a call right now is listed too, for some
-seconds. AGE counts from the request for the assistant, not from the moment it got stuck.
+seconds. CLOSING FOR counts from the moment the activation began to close, on the clock of the database, not from the
+request for the assistant. A row from before that moment was kept counts from its request: too long, never too short.
 
 The command shows what the database says, on the clock of the database. A process that holds the call (its lease runs) is
 marked held: it MAY go on trying to take the assistant out until the call ends.
@@ -135,11 +136,11 @@ func printStuck(w io.Writer, where string, entries []participationstore.Entry, l
 	held := false
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintf(tw, "stuck activations in %s, as of %s\n", where, entries[0].Now.UTC().Format(time.RFC3339))
-	_, _ = fmt.Fprintln(tw, "ACCOUNT\tCALL\tGEN\tACTIVATION\tPROVIDER\tRESOURCE\tOBSERVED\tCHECKS\tAGE\tHELD")
+	_, _ = fmt.Fprintln(tw, "ACCOUNT\tCALL\tGEN\tACTIVATION\tPROVIDER\tRESOURCE\tOBSERVED\tCHECKS\tCLOSING FOR\tHELD")
 	for _, e := range entries {
 		held = held || e.Held
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", safe(e.Key.Account), safe(e.Key.Call), e.Key.Generation,
-			safe(e.ActivationID), safe(e.Provider), safe(e.Resource), safe(e.Observed), e.Checks, age(e), yesNo(e.Held))
+			safe(e.ActivationID), safe(e.Provider), safe(e.Resource), safe(e.Observed), e.Checks, closingFor(e), yesNo(e.Held))
 	}
 	if err := tw.Flush(); err != nil {
 		return fmt.Errorf("print the list: %w", err)
@@ -148,7 +149,7 @@ func printStuck(w io.Writer, where string, entries []participationstore.Entry, l
 		_, _ = fmt.Fprintln(w, heldText)
 	}
 	if more {
-		_, _ = fmt.Fprintf(w, "there are more stuck activations than the %d shown (the oldest first); use --limit to see more\n", limit)
+		_, _ = fmt.Fprintf(w, "there are more stuck activations than the %d shown (the longest closing first); use --limit to see more\n", limit)
 	}
 	return nil
 }
@@ -227,6 +228,9 @@ func printEntry(w io.Writer, where string, e participationstore.Entry) error {
 `, safe(e.ActivationID), safe(e.Key.Call), e.Key.Generation, safe(e.Key.Account), where, e.Now.UTC().Format(time.RFC3339),
 		safe(e.State), safe(e.Provider), safe(e.Resource), safe(e.Observed), safe(e.Operation), e.Checks,
 		e.Created.UTC().Format(time.RFC3339), e.Changed.UTC().Format(time.RFC3339), settleText(e))
+	if err == nil && !e.Closing.IsZero() {
+		_, err = fmt.Fprintf(w, "  closing since %s (%s)\n", e.Closing.UTC().Format(time.RFC3339), closingFor(e))
+	}
 	if err == nil && e.Held {
 		_, err = fmt.Fprintln(w, "  "+heldText)
 	}
@@ -246,7 +250,11 @@ func settleText(e participationstore.Entry) string {
 	return e.SettleAfter.UTC().Format(time.RFC3339)
 }
 
-func age(e participationstore.Entry) string { return e.Now.Sub(e.Created).Round(time.Second).String() }
+// closingFor is how long the activation has been closing, on the clock of the database. It does not count from the request: an
+// assistant that was active for hours and has just begun to close is new in this list.
+func closingFor(e participationstore.Entry) string {
+	return e.Now.Sub(e.Closing).Round(time.Second).String()
+}
 
 func yesNo(b bool) string {
 	if b {

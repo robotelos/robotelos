@@ -174,7 +174,7 @@ func TestStuckParticipationsListsWhatTheOperatorSeesAndIsReadOnly(t *testing.T) 
 	if res.code != 0 || res.stderr != "" {
 		t.Fatalf("%+v", res)
 	}
-	for _, want := range []string{"stuck activations in database ", "call-0000000000-old", "call-0000000000-new", `"rbt-evil\nstuck: none \u202e"`, "held: a process holds this call and MAY go on trying"} {
+	for _, want := range []string{"stuck activations in database ", "CLOSING FOR", "call-0000000000-old", "call-0000000000-new", `"rbt-evil\nstuck: none \u202e"`, "held: a process holds this call and MAY go on trying"} {
 		if !strings.Contains(res.stdout, want) {
 			t.Errorf("the list lacks %q:\n%s", want, res.stdout)
 		}
