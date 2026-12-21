@@ -2,7 +2,7 @@
 
 BEGIN;
 
-SELECT plan(16);
+SELECT plan(19);
 
 SELECT has_table('robotelos_standing_goals');
 SELECT has_table('robotelos_standing_slots');
@@ -61,6 +61,21 @@ SELECT lives_ok(
   $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, calendar, next_slot_at, until_at)
      VALUES ('std_6', 'acct_1', 'conv_1', '{}', '{"at":"07:00","days":[1,2,3,4,5],"zone":"Europe/Berlin"}', now(), now() + interval '1 day') $$,
   'a standing goal on a calendar is stored'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, every_seconds, next_slot_at, until_at, catch_up_window_seconds)
+     VALUES ('std_7', 'acct_1', 'conv_1', '{}', 60, now(), now() + interval '1 day', -1) $$,
+  '23514', NULL, 'a negative catch-up window is refused'
+);
+SELECT lives_ok(
+  $$ INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision)
+     VALUES ('std_6', 1, 'acct_1', now(), 'SKIPPED_LATE'), ('std_6', 2, 'acct_1', now(), 'SKIPPED_FAILED') $$,
+  'a slot can be skipped as late or after a failed round'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision)
+     VALUES ('std_6', 1, 'acct_1', now(), 'SPAWNED') $$,
+  '23505', NULL, 'a slot is decided once'
 );
 SELECT col_is_null('robotelos_standing_slots', 'run_id', 'a slot that was skipped has no run');
 

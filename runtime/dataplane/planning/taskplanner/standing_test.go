@@ -35,6 +35,16 @@ func TestAStandingAnswerIsDecidedWithThePersonsZoneAndADefaultEnd(t *testing.T) 
 	}
 }
 
+// A round may be found late by at most an hour, or by its period when that is shorter (robotelos/robotelos#824).
+func TestAStandingScheduleGetsACatchUpWindow(t *testing.T) {
+	cal, _ := CheckStanding(StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00"}}, standingWhen)
+	short, _ := CheckStanding(StandingSpec{Task: "x", EverySeconds: 1800}, standingWhen)
+	long, _ := CheckStanding(StandingSpec{Task: "x", EverySeconds: 86400}, standingWhen)
+	if cal.CatchUpWindow != time.Hour || short.CatchUpWindow != 30*time.Minute || long.CatchUpWindow != time.Hour {
+		t.Errorf("windows %v %v %v, want 1h, 30m and 1h", cal.CatchUpWindow, short.CatchUpWindow, long.CatchUpWindow)
+	}
+}
+
 // An end written as a local time is read in the person's zone, and a named zone is kept.
 func TestAStandingEndIsALocalTime(t *testing.T) {
 	s, issues := CheckStanding(StandingSpec{Task: "Check the price", EverySeconds: 7200, Until: "2026-03-31T23:59:00", MaxSlots: 10}, standingWhen)

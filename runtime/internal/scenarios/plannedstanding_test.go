@@ -27,14 +27,14 @@ func TestSG_ThePlannerSetsUpAStandingGoalAndEachRoundIsPlannedAnew(t *testing.T)
 	}{
 		{
 			"price every two hours", "Every two hours tell me the camera price, ten times", standingAnswerOf(`{"task":"Tell me the camera price","everySeconds":7200,"maxSlots":10}`),
-			briefPlan(), "Tell me the camera price", `every_seconds = 7200 AND calendar IS NULL AND max_slots = 10`,
+			briefPlan(), "Tell me the camera price", `every_seconds = 7200 AND calendar IS NULL AND max_slots = 10 AND catch_up_window_seconds = 3600`,
 			func(*world) map[string]engine.Provider {
 				return map[string]engine.Provider{"shop.price.get": &Source{Answers: prices(900)}}
 			},
 		},
 		{
 			"permit on weekdays", "Every weekday at 7 tell me the status of the permit", standingAnswerOf(`{"task":"Tell me the status of the permit","calendar":{"at":"07:00","days":[1,2,3,4,5]}}`),
-			briefItemPlan(), "Tell me the status of the permit", `every_seconds IS NULL AND calendar->>'at' = '07:00' AND calendar->>'zone' = 'Europe/Berlin' AND max_slots = 0`,
+			briefItemPlan(), "Tell me the status of the permit", `every_seconds IS NULL AND calendar->>'at' = '07:00' AND calendar->>'zone' = 'Europe/Berlin' AND max_slots = 0 AND catch_up_window_seconds = 3600`,
 			func(*world) map[string]engine.Provider {
 				return map[string]engine.Provider{"catalog.item.get": &Source{Answers: []string{`{"status":"granted"}`}}}
 			},

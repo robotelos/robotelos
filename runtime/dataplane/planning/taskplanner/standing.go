@@ -33,6 +33,9 @@ const (
 	MaxStandingHorizon     = 400 * 24 * time.Hour
 	DefaultStandingHorizon = 90 * 24 * time.Hour // the end of a schedule whose request names none; the person is told it
 	MaxStandingSlots       = 1000
+	// DefaultStandingCatchUp is how late a round may be found and still be made (robotelos/robotelos#824): a briefing for 07:00 is
+	// of no use at 11:00. A schedule whose period is shorter gets its period instead.
+	DefaultStandingCatchUp = time.Hour
 	maxStandingTask        = maxStatement
 )
 
@@ -69,6 +72,8 @@ type Standing struct {
 	Calendar *StandingCalendar
 	Until    time.Time
 	MaxSlots int
+	// CatchUpWindow is set by code: DefaultStandingCatchUp, or the period when that is shorter.
+	CatchUpWindow time.Duration
 }
 
 var clockTime = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
@@ -92,7 +97,7 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	out := Standing{Task: s.Task, MaxSlots: s.MaxSlots}
+	out := Standing{Task: s.Task, MaxSlots: s.MaxSlots, CatchUpWindow: DefaultStandingCatchUp}
 	if s.Task == "" || utf8.RuneCountInString(s.Task) > maxStandingTask {
 		bad("task", "LENGTH")
 	}
@@ -125,6 +130,7 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		bad("everySeconds", "NO_SCHEDULE")
 	default:
 		out.Every = time.Duration(s.EverySeconds) * time.Second
+		out.CatchUpWindow = min(out.CatchUpWindow, out.Every)
 		if out.Every < MinStandingEvery || out.Every > MaxStandingHorizon {
 			bad("everySeconds", "RANGE")
 		}
