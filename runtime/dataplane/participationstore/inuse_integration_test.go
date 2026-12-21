@@ -89,7 +89,7 @@ func TestOnlyTheSweeperLearnsWhichNamesAreInUse(t *testing.T) {
 	w.exec(`CREATE ROLE ` + owner + ` NOLOGIN NOSUPERUSER NOBYPASSRLS`)
 	t.Cleanup(func() {
 		// The database is dropped after this, so its objects can go with the role.
-		for _, q := range []string{`DROP OWNED BY ` + owner, `DROP ROLE ` + owner} {
+		for _, q := range []string{`DROP OWNED BY ` + owner + ` CASCADE`, `DROP ROLE ` + owner} {
 			if _, err := w.admin.ExecContext(context.WithoutCancel(w.ctx), q); err != nil {
 				t.Errorf("%s: %v", q, err)
 			}

@@ -107,7 +107,7 @@ func TestTheFinderLeavesWhatWasWrittenOff(t *testing.T) {
 	w := newWorld(t)
 	own := w.leaves(testKey, "rbt-test-one")
 	w.closes(own)
-	w.change("one", `state = 'written_off'`)
+	w.writeOff("one")
 	w.finds("written off", w.finder())
 }
 
@@ -280,7 +280,7 @@ func TestWhatIsFinalHasNoNextCheck(t *testing.T) {
 				t.Fatal(err)
 			}
 		} else {
-			w.change("one", `state = 'written_off'`)
+			w.writeOff("one")
 		}
 		before := w.rows()
 		if err := errors.Join(

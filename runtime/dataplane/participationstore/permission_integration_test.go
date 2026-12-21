@@ -104,7 +104,7 @@ func TestWhatHasEndedIsNotRenewed(t *testing.T) {
 		},
 		"a written-off activation": func(w *world, own Ownership) {
 			w.closes(own)
-			w.change("one", `state = 'written_off'`)
+			w.writeOff("one")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
