@@ -197,7 +197,7 @@ QR-031 asks for at most 50 ms more setup time at the 95th percentile, with at le
 | Schedule, histogram, record, verdict | reused from `protocol/loadtest` |
 | Step mode | for SIP only |
 
-No new dependency, and no change to the rule that only `ims/isc` imports sipgo. CLI, MCP and UI: no change, because these are tools for developers and CI.
+No new dependency, and no change to the rule that only `ims/internal/isc` imports sipgo. CLI, MCP and UI: no change, because these are tools for developers and CI.
 
 ## 6. Order
 
