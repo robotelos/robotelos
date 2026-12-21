@@ -65,6 +65,7 @@ func TestAStoppedRunHasAFixedSentenceForEveryReasonThatSaysNoMoreThanItShould(t 
 		StopStandingBudget:    {"paused", "used up"},
 		StopStandingLate:      {"skipped this round", "too late"},
 		StopStandingFailed:    {"paused this schedule", "did not work"},
+		StopStandingLimit:     {"skipped this round", "as often as you allowed"},
 		StopApprovalWithdrawn: {"permission", "nothing was sent"},
 		StopCapabilityChanged: {"changed since i planned it", "nothing was sent"},
 		StopFrozen:            {"did not change", "nothing was changed"},

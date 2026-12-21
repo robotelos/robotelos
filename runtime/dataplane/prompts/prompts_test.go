@@ -195,3 +195,25 @@ func TestTheNarratorPromptTellsAGoalDoneAgain(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 31 or later", p.Version)
 	}
 }
+
+// A schedule that events start (ADR 0052 decisions 7 and 8) is planned with keys the request writes and told without them, and both
+// prompt versions moved with it.
+func TestThePromptsKnowSchedulesThatEventsStart(t *testing.T) {
+	planner, narrator := Planner(), Narrator()
+	for _, words := range []string{`"on"`, "never make a key up", `"maxPerDay"`} {
+		if !strings.Contains(planner.Text, words) {
+			t.Errorf("the planner prompt does not say %q", words)
+		}
+	}
+	for _, words := range []string{"STANDING_LIMIT", `"per_day"`, `never name the keys of "on"`} {
+		if !strings.Contains(narrator.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(planner.Version); err != nil || v < 15 {
+		t.Errorf("the planner prompt version is %q, want 15 or later", planner.Version)
+	}
+	if v, err := strconv.Atoi(narrator.Version); err != nil || v < 32 {
+		t.Errorf("the narrator prompt version is %q, want 32 or later", narrator.Version)
+	}
+}

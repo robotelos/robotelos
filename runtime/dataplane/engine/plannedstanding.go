@@ -35,6 +35,7 @@ func (e *Engine) standUp(ctx context.Context, st *runState, s taskplanner.Standi
 	g := Standing{
 		ID: standingIDOf(st.ID), AccountID: st.Account, ConversationID: st.Conversation, AgentID: st.Request.AgentID,
 		Text: s.Task, Origin: st.Request.Origin, Every: s.Every, Until: s.Until, MaxSlots: s.MaxSlots, CatchUpWindow: s.CatchUpWindow, Jitter: s.Jitter,
+		On: s.On, MaxPerPeriod: s.MaxPerDay,
 	}
 	if c := s.Calendar; c != nil {
 		days := make([]time.Weekday, len(c.Days))
@@ -54,7 +55,13 @@ func (e *Engine) standUp(ctx context.Context, st *runState, s taskplanner.Standi
 func standingFactData(s taskplanner.Standing, zone string) map[string]any {
 	data := map[string]any{"task": s.Task}
 	loc := time.UTC
-	if c := s.Calendar; c != nil {
+	switch c := s.Calendar; {
+	case len(s.On) > 0:
+		if l, err := time.LoadLocation(zone); err == nil && zone != "" {
+			loc = l
+		}
+		data["on"], data["per_day"] = s.On, s.MaxPerDay
+	case c != nil:
 		if l, err := time.LoadLocation(c.Zone); err == nil {
 			loc = l
 		}
@@ -63,7 +70,7 @@ func standingFactData(s taskplanner.Standing, zone string) map[string]any {
 			days[i] = strings.ToLower(time.Weekday(d).String())
 		}
 		data["at"], data["days"], data["zone"] = c.At, days, c.Zone
-	} else {
+	default:
 		if l, err := time.LoadLocation(zone); err == nil && zone != "" {
 			loc = l
 		}

@@ -521,6 +521,8 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 			return answer("I skipped this round because it was too late for it by the time I could act.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopStandingFailed:
 			return answer("I paused this schedule because the last round did not work.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopStandingLimit:
+			return answer("I skipped this round because it already ran as often as you allowed for now.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopNotAllowed:
 			return answer("I am not allowed to do that.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopApprovalWithdrawn:
@@ -541,6 +543,9 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 	if sc, ok := by[narrator.KindStandingCreated]; ok {
 		task, _ := sc.Data["task"].(string)
 		until, _ := sc.Data["until"].(string)
+		if on, ok := sc.Data["on"].([]any); ok && len(on) > 0 {
+			return answer(fmt.Sprintf("Set up: %s, each time it changes, at most %v times a day, until %s.", task, sc.Data["per_day"], until), narrator.AssertStandingCreated, sc.ID), nil
+		}
 		return answer("Set up: "+task+", until "+until+".", narrator.AssertStandingCreated, sc.ID), nil
 	}
 	if wn, ok := by[narrator.KindWorkNone]; ok {

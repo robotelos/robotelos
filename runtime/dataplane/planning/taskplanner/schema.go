@@ -198,6 +198,8 @@ func standingSchema() ordered {
 					}},
 					{"until", ordered{{"type", "string"}, {"maxLength", 32}}},
 					{"maxSlots", ordered{{"type", "integer"}, {"minimum", 0}, {"maximum", MaxStandingSlots}}},
+					{"on", ordered{{"type", "array"}, {"minItems", 1}, {"maxItems", MaxWatchKeys}, {"items", bounded(MaxKeyLength)}}},
+					{"maxPerDay", ordered{{"type", "integer"}, {"minimum", 1}, {"maximum", MaxStandingPerDay}}},
 				}},
 			}},
 		}},

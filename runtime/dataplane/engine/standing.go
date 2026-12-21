@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/pglock"
@@ -43,6 +44,7 @@ const (
 	slotSkippedBudget  = "SKIPPED_BUDGET"
 	slotSkippedLate    = "SKIPPED_LATE"   // found later than the catch-up window after its due time
 	slotSkippedFailed  = "SKIPPED_FAILED" // the round before it failed: the goal pauses instead
+	slotSkippedLimit   = "SKIPPED_LIMIT"  // an event came when the goal had made as many runs as its firing limit allows
 )
 
 // The policies of a standing goal.
@@ -68,9 +70,17 @@ type Standing struct {
 	// Every is the period; the first slot falls due one period after the goal was made. Until is the end, a time in the future.
 	Every time.Duration
 	// Calendar, instead of Every, makes the slots fall due by the calendar: the first at the first time the calendar names after the
-	// goal was made. Exactly one of Every and Calendar is set.
+	// goal was made. Exactly one of Every, Calendar and On is set.
 	Calendar *Calendar
-	Until    time.Time
+	// On, instead of Every or Calendar, makes a slot fall due for each observation of one of these keys within the horizon (ADR 0052
+	// decision 7): the slot is keyed by the key and the version of the event, so a duplicate event starts nothing.
+	On []string
+	// MaxPerPeriod and LimitPeriod are the firing limit of an event-triggered goal (ADR 0052 decision 8): at most MaxPerPeriod runs
+	// within any LimitPeriod; an event beyond is a skipped slot, told once per streak. Zero is DefaultStandingFirings a day; at most
+	// MaxStandingFirings.
+	MaxPerPeriod int
+	LimitPeriod  time.Duration
+	Until        time.Time
 	// MaxSlots is the budget: how many runs may be made in all. Zero sets none.
 	MaxSlots int
 	// CatchUp and Overlap are the policies; empty is CatchUpLatest and OverlapSkip.
@@ -88,6 +98,16 @@ type Standing struct {
 // MaxStandingJitter bounds the jitter of a standing goal.
 const MaxStandingJitter = time.Hour
 
+// The firing limit of an event-triggered standing goal: the default, the platform maximum and the default period.
+const (
+	DefaultStandingFirings = 4
+	MaxStandingFirings     = 96
+	DefaultStandingLimit   = 24 * time.Hour
+	// MaxStandingKeys bounds the keys of an event-triggered goal; MaxStandingKeyLength the length of one.
+	MaxStandingKeys      = 8
+	MaxStandingKeyLength = 200
+)
+
 // Stand records a standing goal. It connects as the application role, bound to the account by row level security, and is safe to call
 // again: created is false when the goal exists.
 func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error) {
@@ -95,8 +115,12 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 		return false, errors.New("engine: a standing goal needs an id, an account, a conversation and a text")
 	}
 	switch {
-	case s.Calendar != nil && s.Every != 0:
-		return false, errors.New("engine: a standing goal has a period or a calendar, not both")
+	case (s.Calendar != nil && s.Every != 0) || (len(s.On) > 0 && (s.Calendar != nil || s.Every != 0)):
+		return false, errors.New("engine: a standing goal has one of a period, a calendar and keys")
+	case len(s.On) > 0:
+		if err := checkStandingKeys(s.On); err != nil {
+			return false, err
+		}
 	case s.Calendar != nil:
 		if err := s.Calendar.check(); err != nil {
 			return false, err
@@ -115,6 +139,15 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	}
 	if s.MaxSlots < 0 {
 		return false, errors.New("engine: the budget of a standing goal is not negative")
+	}
+	if s.MaxPerPeriod == 0 {
+		s.MaxPerPeriod = DefaultStandingFirings
+	}
+	if s.LimitPeriod == 0 {
+		s.LimitPeriod = DefaultStandingLimit
+	}
+	if s.MaxPerPeriod < 1 || s.MaxPerPeriod > MaxStandingFirings || s.LimitPeriod < time.Minute || s.LimitPeriod > MaxStandingHorizon {
+		return false, errors.New("engine: the firing limit of a standing goal is from 1 to 96 runs within a minute to the horizon")
 	}
 	if s.CatchUp == "" {
 		s.CatchUp = CatchUpLatest
@@ -141,22 +174,31 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&now); err != nil {
 		return false, fmt.Errorf("engine: read the clock: %w", err)
 	}
-	every, first, calendar := sql.NullInt64{}, now.Add(s.Every), sql.NullString{}
-	if s.Calendar != nil {
+	every, first, calendar, keys := sql.NullInt64{}, now.Add(s.Every), sql.NullString{}, sql.NullString{}
+	switch {
+	case len(s.On) > 0:
+		raw, err := json.Marshal(s.On)
+		if err != nil {
+			return false, fmt.Errorf("engine: encode the keys of %s: %w", s.ID, err)
+		}
+		// Events make the slots; the schedule pass only ends the goal when its horizon passes.
+		first, keys = s.Until, sql.NullString{String: string(raw), Valid: true}
+	case s.Calendar != nil:
 		raw, err := json.Marshal(s.Calendar)
 		if err != nil {
 			return false, fmt.Errorf("engine: encode the calendar of %s: %w", s.ID, err)
 		}
 		first, calendar = s.Calendar.after(now), sql.NullString{String: string(raw), Valid: true}
-	} else {
+	default:
 		every = sql.NullInt64{Int64: int64(s.Every / time.Second), Valid: true}
 	}
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14)
+		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, trigger_keys, next_slot_at, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, max_per_period, limit_period_seconds)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, CASE WHEN $8::jsonb IS NULL THEN NULL ELSE ARRAY(SELECT jsonb_array_elements_text($8::jsonb)) END,
+		        $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		ON CONFLICT (standing_id) DO NOTHING`,
-		s.ID, s.AccountID, s.ConversationID, s.AgentID, string(body), every, calendar, first.UTC(), s.Until.UTC(), s.MaxSlots, s.CatchUp, s.Overlap,
-		int64(s.CatchUpWindow/time.Second), int64(s.Jitter/time.Second))
+		s.ID, s.AccountID, s.ConversationID, s.AgentID, string(body), every, calendar, keys, first.UTC(), s.Until.UTC(), s.MaxSlots, s.CatchUp, s.Overlap,
+		int64(s.CatchUpWindow/time.Second), int64(s.Jitter/time.Second), s.MaxPerPeriod, int64(s.LimitPeriod/time.Second))
 	if err != nil {
 		return false, fmt.Errorf("engine: stand %s: %w", s.ID, pglock.Classify(err))
 	}
@@ -169,6 +211,19 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 
 // MaxStandingHorizon bounds how far ahead a standing goal may end.
 const MaxStandingHorizon = 400 * 24 * time.Hour
+
+// checkStandingKeys checks the observation keys of an event-triggered standing goal.
+func checkStandingKeys(keys []string) error {
+	if len(keys) > MaxStandingKeys {
+		return errors.New("engine: a standing goal names at most 8 keys")
+	}
+	for _, k := range keys {
+		if k == "" || len(k) > MaxStandingKeyLength || strings.ContainsRune(k, 0) {
+			return errors.New("engine: a key of a standing goal has 1 to 200 characters")
+		}
+	}
+	return nil
+}
 
 // slotDue is one slot that has fallen due.
 type slotDue struct {
@@ -247,13 +302,14 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 		calendarRaw                                        []byte
 		next, until, now                                   time.Time
 		nextN                                              int64
+		onEvents                                           bool
 	)
 	err = tx.QueryRowContext(ctx, `
-		SELECT standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, next_slot, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, now()
+		SELECT standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, next_slot, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, trigger_keys IS NOT NULL, now()
 		  FROM robotelos_standing_goals
 		 WHERE status = 'ACTIVE' AND (next_slot_at <= now() OR until_at <= now())
 		 ORDER BY next_slot_at LIMIT 1 FOR UPDATE SKIP LOCKED`).
-		Scan(&id, &account, &conversation, &agent, &raw, &every, &calendarRaw, &next, &nextN, &until, &maxSlots, &catchUp, &overlap, &windowSeconds, &jitterSeconds, &now)
+		Scan(&id, &account, &conversation, &agent, &raw, &every, &calendarRaw, &next, &nextN, &until, &maxSlots, &catchUp, &overlap, &windowSeconds, &jitterSeconds, &onEvents, &now)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -267,7 +323,9 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 	period := time.Duration(every.Int64) * time.Second
 	step := func(t time.Time) time.Time { return t.Add(period) }
 	var due []slotDue
-	if calendarRaw != nil {
+	switch {
+	case onEvents: // events make its slots; it was claimed because its horizon passed
+	case calendarRaw != nil:
 		var cal Calendar
 		if err := json.Unmarshal(calendarRaw, &cal); err != nil {
 			return false, fmt.Errorf("engine: the calendar of standing goal %s cannot be read: %w", id, err)
@@ -277,7 +335,7 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 		if catchUp == CatchUpLatest {
 			due = dueSlotsLatestBy(next, nextN, step, now, until, maxSlotsPerPass)
 		}
-	} else {
+	default:
 		due = dueSlots(next, nextN, period, now, until, maxSlotsPerPass)
 		if catchUp == CatchUpLatest {
 			due = dueSlotsLatest(next, nextN, period, now, until, maxSlotsPerPass)
@@ -292,78 +350,23 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 		}
 		return true, nil
 	}
-	var spawned int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM robotelos_standing_slots WHERE standing_id = $1 AND decision = $2`, id, slotSpawned).Scan(&spawned); err != nil {
-		return false, fmt.Errorf("engine: count the slots of %s: %w", id, err)
-	}
-	var before string // the decision about the slot before the one being decided: a notice is made once per streak of the same skip
-	_ = tx.QueryRowContext(ctx, `SELECT decision FROM robotelos_standing_slots WHERE standing_id = $1 AND decision <> 'SKIPPED_CATCHUP' ORDER BY slot DESC LIMIT 1`, id).Scan(&before)
-
-	window := time.Duration(windowSeconds) * time.Second
-	failed, err := lastRoundFailed(ctx, tx, id)
+	g, err := loadSlotGoal(ctx, tx, id, account, conversation, agent, overlap, tmpl, maxSlots, time.Duration(jitterSeconds)*time.Second)
 	if err != nil {
 		return false, err
 	}
+	window := time.Duration(windowSeconds) * time.Second
 	paused, pauseReason := false, ""
 	last := due[len(due)-1]
 	for _, d := range due {
-		decision := slotSpawned
-		working := false
-		if overlap == OverlapSkip && (catchUp != CatchUpLatest || d.N == last.N) { // only where the switch would ask
-			if working, err = slotWorking(ctx, tx, id); err != nil {
+		if catchUp == CatchUpLatest && d.N != last.N {
+			if err := g.record(ctx, tx, d, slotSkippedCatchUp, "", nil); err != nil {
 				return false, err
 			}
+			continue
 		}
-		switch {
-		case catchUp == CatchUpLatest && d.N != last.N:
-			decision = slotSkippedCatchUp
-		case failed:
-			// The round before failed and waits for someone to look at it (Temporal's pause on failure): the goal pauses, it does not
-			// make round after round that fail the same way unseen.
-			decision, paused, pauseReason = slotSkippedFailed, true, "failure"
-		case window > 0 && now.Sub(d.Due) > window:
-			decision = slotSkippedLate
-		case maxSlots > 0 && spawned >= maxSlots:
-			decision, paused, pauseReason = slotSkippedBudget, true, "budget"
-		case working:
-			decision = slotSkippedOverlap
-		default:
-			full, err := e.conversationFull(ctx, tx, conversation)
-			if err != nil {
-				return false, err
-			}
-			if full {
-				decision = slotSkippedFull
-			}
-		}
-		runID := ""
-		if decision == slotSpawned {
-			r := tmpl
-			r.AccountID, r.ConversationID, r.AgentID = account, conversation, agent
-			r.TriggerEventID = fmt.Sprintf("standing/%s/%d", id, d.N)
-			r.Slot = &SlotRef{Standing: id, Slot: d.N}
-			r.Class = ClassBackground // the schedule started it: nobody waits for it now (robotelos/robotelos#772)
-			if runID, err = insertRunAfter(ctx, tx, r, jitterOf(id, d.N, time.Duration(jitterSeconds)*time.Second, step(d.Due).Sub(d.Due))); err != nil {
-				return false, err
-			}
-			spawned++
-		} else if reason := noticeFor(decision); reason != "" && before != decision {
-			r := tmpl
-			r.AccountID, r.ConversationID, r.AgentID = account, conversation, agent
-			r.TriggerEventID = fmt.Sprintf("standing/%s/%d/notice", id, d.N)
-			r.Notice = &Notice{Reason: reason}
-			r.Class = ClassBackground
-			if _, err = insertRunAfter(ctx, tx, r, 0); err != nil {
-				return false, err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, run_id)
-			VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')) ON CONFLICT (standing_id, slot) DO NOTHING`, id, d.N, account, d.Due, decision, runID); err != nil {
-			return false, fmt.Errorf("engine: decide slot %d of %s: %w", d.N, id, pglock.Classify(err))
-		}
-		if decision != slotSkippedCatchUp { // a silent skip does not break a streak
-			before = decision
+		late := window > 0 && now.Sub(d.Due) > window
+		if paused, pauseReason, err = g.decide(ctx, tx, d, late, step(d.Due).Sub(d.Due), nil); err != nil {
+			return false, err
 		}
 		if paused {
 			break
@@ -402,6 +405,8 @@ func noticeFor(decision string) string {
 		return "STANDING_LATE"
 	case slotSkippedFailed:
 		return "STANDING_FAILED"
+	case slotSkippedLimit:
+		return "STANDING_LIMIT"
 	}
 	return ""
 }
@@ -441,7 +446,7 @@ func lastRoundFailed(ctx context.Context, tx *sql.Tx, standing string) (bool, er
 }
 
 // conversationFull says that the conversation has as much open work as it may.
-func (e *Engine) conversationFull(ctx context.Context, tx *sql.Tx, conversation string) (bool, error) {
+func conversationFull(ctx context.Context, tx *sql.Tx, conversation string) (bool, error) {
 	if err := lockConversation(ctx, tx, conversation); err != nil {
 		return false, err
 	}

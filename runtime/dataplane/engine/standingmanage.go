@@ -35,11 +35,15 @@ var (
 
 // StandingView is a standing goal as a person is told about it.
 type StandingView struct {
-	Task   string         `json:"task"`
-	Every  map[string]any `json:"every,omitempty"`
-	At     string         `json:"at,omitempty"`
-	Days   []string       `json:"days,omitempty"`
-	Zone   string         `json:"zone,omitempty"`
+	Task  string         `json:"task"`
+	Every map[string]any `json:"every,omitempty"`
+	At    string         `json:"at,omitempty"`
+	Days  []string       `json:"days,omitempty"`
+	Zone  string         `json:"zone,omitempty"`
+	// On are the keys whose events start a round, and Limit how many rounds they may start within a period, for a goal that events
+	// start.
+	On     []string       `json:"on,omitempty"`
+	Limit  map[string]any `json:"limit,omitempty"`
 	Until  string         `json:"until"`
 	Status string         `json:"status"`
 	Reason string         `json:"reason,omitempty"`
@@ -50,7 +54,7 @@ type StandingView struct {
 // ListStanding lists the standing goals of a conversation that have not ended, oldest first.
 func ListStanding(ctx context.Context, db *sql.DB, account, conversation string) ([]StandingView, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT g.request, g.every_seconds, g.calendar, g.until_at, g.status, g.end_reason, g.max_slots,
+		SELECT g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
 		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED')
 		  FROM robotelos_standing_goals g
 		 WHERE g.account_id = $1 AND g.conversation_id = $2 AND g.status <> 'ENDED'
@@ -62,12 +66,13 @@ func ListStanding(ctx context.Context, db *sql.DB, account, conversation string)
 	out := []StandingView{}
 	for rows.Next() {
 		var (
-			raw, calRaw []byte
-			every       sql.NullInt64
-			until       time.Time
-			v           StandingView
+			raw, calRaw, keysRaw []byte
+			every                sql.NullInt64
+			limit, limitSeconds  int
+			until                time.Time
+			v                    StandingView
 		)
-		if err := rows.Scan(&raw, &every, &calRaw, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done); err != nil {
+		if err := rows.Scan(&raw, &every, &calRaw, &keysRaw, &limit, &limitSeconds, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done); err != nil {
 			return nil, fmt.Errorf("engine: read a schedule: %w", err)
 		}
 		var r Request
@@ -76,7 +81,13 @@ func ListStanding(ctx context.Context, db *sql.DB, account, conversation string)
 		}
 		v.Task = r.Text
 		loc := time.UTC
-		if calRaw != nil {
+		switch {
+		case keysRaw != nil && string(keysRaw) != "null":
+			if err := json.Unmarshal(keysRaw, &v.On); err != nil {
+				return nil, fmt.Errorf("engine: read the keys of a schedule: %w", err)
+			}
+			v.Limit = map[string]any{"runs": limit, "per": periodWords(time.Duration(limitSeconds) * time.Second)}
+		case calRaw != nil:
 			var c Calendar
 			if err := json.Unmarshal(calRaw, &c); err != nil {
 				return nil, fmt.Errorf("engine: read the calendar of a schedule: %w", err)
@@ -88,7 +99,7 @@ func ListStanding(ctx context.Context, db *sql.DB, account, conversation string)
 			for _, d := range c.Days {
 				v.Days = append(v.Days, strings.ToLower(d.String()))
 			}
-		} else {
+		default:
 			v.Every = periodWords(time.Duration(every.Int64) * time.Second)
 		}
 		v.Until = until.In(loc).Format("2006-01-02 15:04")
@@ -127,7 +138,7 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	defer func() { _ = tx.Rollback() }()
 	words := strings.ToLower(strings.TrimSpace(c.Words))
 	rows, err := tx.QueryContext(ctx, `
-		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, next_slot_at, max_slots, now()
+		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, trigger_keys IS NOT NULL, next_slot_at, max_slots, now()
 		  FROM robotelos_standing_goals
 		 WHERE account_id = $1 AND conversation_id = $2 AND status <> 'ENDED' AND strpos(lower(request->>'text'), $3) > 0
 		 FOR UPDATE`, c.Account, c.Conversation, words)
@@ -140,11 +151,12 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 		calRaw                   []byte
 		next, now                time.Time
 		maxSlots                 int
+		onEvents                 bool
 	}
 	var found []goal
 	for rows.Next() {
 		var g goal
-		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &g.calRaw, &g.next, &g.maxSlots, &g.now); err != nil {
+		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &g.calRaw, &g.onEvents, &g.next, &g.maxSlots, &g.now); err != nil {
 			_ = rows.Close()
 			return "", fmt.Errorf("engine: read the schedule: %w", err)
 		}
@@ -181,13 +193,16 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 				}
 				maxSlots += c.More
 			}
-			// The schedule goes on at its next time after now: the rounds it missed while paused are not made now.
-			step, err := scheduleStep(g.every, g.calRaw)
-			if err != nil {
-				return "", err
-			}
-			for !next.After(g.now) {
-				next = step(next)
+			// The schedule goes on at its next time after now: the rounds it missed while paused are not made now. A goal that events
+			// start has no next time; the events that came while it was paused started nothing.
+			if !g.onEvents {
+				step, err := scheduleStep(g.every, g.calRaw)
+				if err != nil {
+					return "", err
+				}
+				for !next.After(g.now) {
+					next = step(next)
+				}
 			}
 			status, reason = "ACTIVE", ""
 		}

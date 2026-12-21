@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -14,7 +15,9 @@ import (
 // A request for work that is kept, not done once ("every weekday at 7, brief me"), is answered with a standing schedule instead of a plan
 // of steps (epic robotelos/robotelos#592, plan 3.21). The answer names what each round asks for, in the person's words, and when the
 // rounds fall due: a period or a calendar. It names no capability: each round is a request of its own, planned and admitted against
-// the catalog when it falls due, so the schedule cannot carry a step past the checks a step goes through.
+// the catalog when it falls due, so the schedule cannot carry a step past the checks a step goes through. Instead of a time, the rounds
+// may fall due by events: "on" names observation keys, and each event about one of them makes a round, at most "maxPerDay" a day (ADR
+// 0052 decisions 7 and 8, robotelos/robotelos#836).
 //
 // Everything in it is typed and bounded by code. The model picks the words of the task and the numbers; the zone when the person names
 // none, the end when the person names none and the policies are code's.
@@ -39,6 +42,10 @@ const (
 	// DefaultStandingJitter spreads the starts of rounds on a calendar, which many people set to the same minute
 	// (robotelos/robotelos#827). A schedule by period starts when the person set it up, so it is spread already.
 	DefaultStandingJitter = time.Minute
+	// MaxStandingPerDay is the platform maximum of the rounds that events may start in a day; DefaultStandingPerDay applies when the
+	// person names none.
+	MaxStandingPerDay     = 96
+	DefaultStandingPerDay = 4
 	maxStandingTask       = maxStatement
 )
 
@@ -58,6 +65,10 @@ type StandingSpec struct {
 	Calendar     *StandingCalendar `json:"calendar,omitempty"`
 	Until        string            `json:"until,omitempty"`
 	MaxSlots     int               `json:"maxSlots,omitempty"`
+	// On, instead of EverySeconds or Calendar, are observation keys: an event about one of them makes a round. MaxPerDay bounds the
+	// rounds events make in a day; zero is DefaultStandingPerDay.
+	On        []string `json:"on,omitempty"`
+	MaxPerDay int      `json:"maxPerDay,omitempty"`
 }
 
 // StandingCalendar is a time of day ("07:00") on some days of the week (0 Sunday to 6 Saturday, empty is every day) in a zone, an IANA
@@ -75,6 +86,9 @@ type Standing struct {
 	Calendar *StandingCalendar
 	Until    time.Time
 	MaxSlots int
+	// On are the keys whose events make a round, and MaxPerDay the rounds they may make in a day, for a schedule that events start.
+	On        []string
+	MaxPerDay int
 	// CatchUpWindow is set by code: DefaultStandingCatchUp, or the period when that is shorter.
 	CatchUpWindow time.Duration
 	// Jitter is set by code: DefaultStandingJitter for a calendar, none for a period.
@@ -106,9 +120,31 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 	if s.Task == "" || utf8.RuneCountInString(s.Task) > maxStandingTask {
 		bad("task", "LENGTH")
 	}
+	if s.MaxPerDay != 0 && len(s.On) == 0 {
+		bad("maxPerDay", "NO_EVENTS")
+	}
 	switch {
 	case s.Calendar != nil && s.EverySeconds != 0:
 		bad("calendar", "TWO_SCHEDULES")
+	case len(s.On) > 0 && (s.Calendar != nil || s.EverySeconds != 0):
+		bad("on", "TWO_SCHEDULES")
+	case len(s.On) > 0:
+		if len(s.On) > MaxWatchKeys {
+			bad("on", "RANGE")
+		}
+		for _, k := range s.On {
+			if k == "" || len(k) > MaxKeyLength || strings.ContainsRune(k, 0) {
+				bad("on", "FORMAT")
+				break
+			}
+		}
+		out.On, out.MaxPerDay, out.CatchUpWindow = slices.Clone(s.On), s.MaxPerDay, 0
+		if out.MaxPerDay == 0 {
+			out.MaxPerDay = DefaultStandingPerDay
+		}
+		if out.MaxPerDay < 1 || out.MaxPerDay > MaxStandingPerDay {
+			bad("maxPerDay", "RANGE")
+		}
 	case s.Calendar != nil:
 		cal := *s.Calendar
 		cal.Days = slices.Clone(cal.Days)

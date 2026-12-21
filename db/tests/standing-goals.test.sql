@@ -1,8 +1,8 @@
--- pgTAP: standing goals and their slots (migration 20261219100000).
+-- pgTAP: standing goals and their slots (migrations 20261219100000 to 20261231100000).
 
 BEGIN;
 
-SELECT plan(21);
+SELECT plan(27);
 
 SELECT has_table('robotelos_standing_goals');
 SELECT has_table('robotelos_standing_slots');
@@ -80,6 +80,34 @@ SELECT throws_ok(
 SELECT col_is_null('robotelos_standing_slots', 'run_id', 'a slot that was skipped has no run');
 SELECT col_default_is('robotelos_standing_goals', 'failure_seen_slot', '0', 'a new standing goal has seen no failed round');
 SELECT col_default_is('robotelos_standing_goals', 'last_change_key', '', 'a new standing goal has no change of a person yet');
+
+-- Event-triggered standing goals (20261231100000): keys instead of a time, one slot per event, a firing limit.
+SELECT lives_ok(
+  $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, trigger_keys, next_slot_at, until_at)
+     VALUES ('std_8', 'acct_1', 'conv_1', '{}', ARRAY['permit/42'], now() + interval '1 day', now() + interval '1 day') $$,
+  'a standing goal that events start is stored'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, every_seconds, trigger_keys, next_slot_at, until_at)
+     VALUES ('std_9', 'acct_1', 'conv_1', '{}', 60, ARRAY['permit/42'], now(), now() + interval '1 day') $$,
+  '23514', NULL, 'a period and keys together are refused'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, trigger_keys, next_slot_at, until_at, max_per_period)
+     VALUES ('std_10', 'acct_1', 'conv_1', '{}', ARRAY['permit/42'], now(), now() + interval '1 day', 97) $$,
+  '23514', NULL, 'a firing limit above the platform maximum is refused'
+);
+SELECT col_default_is('robotelos_standing_goals', 'max_per_period', '4', 'the firing limit is four a day by default');
+SELECT lives_ok(
+  $$ INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, run_id, event_key, event_version)
+     VALUES ('std_8', 1, 'acct_1', now(), 'SPAWNED', 'run_8', 'permit/42', 3), ('std_8', 2, 'acct_1', now(), 'SKIPPED_LIMIT', NULL, 'permit/42', 4) $$,
+  'an event decides a slot, and one beyond the limit is skipped'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, event_key, event_version)
+     VALUES ('std_8', 3, 'acct_1', now(), 'SPAWNED', 'permit/42', 3) $$,
+  '23505', NULL, 'an event decides one slot'
+);
 
 SELECT * FROM finish();
 ROLLBACK;
