@@ -179,17 +179,28 @@ func (c *Client) Attach(ctx context.Context, bridge, id string) error {
 	}
 }
 
-// Attached reports whether the reserved channel belongs to the given bridge.
-func (c *Client) Attached(ctx context.Context, bridge, id string) (bool, error) {
-	if !validID.MatchString(bridge) || !validID.MatchString(id) {
-		return false, errors.New("asterisk: invalid bridge or channel ID")
+// Members returns the channels of everybody in the bridge. The list is complete, or there is an error.
+func (c *Client) Members(ctx context.Context, bridge string) ([]string, error) {
+	if !validID.MatchString(bridge) {
+		return nil, errors.New("asterisk: invalid bridge ID")
 	}
 	var info struct{ Channels []string }
-	_, err := c.call(ctx, http.MethodGet, []string{"bridges", bridge}, nil, &info)
-	if err != nil {
-		return false, err
+	if _, err := c.call(ctx, http.MethodGet, []string{"bridges", bridge}, nil, &info); err != nil {
+		return nil, err
 	}
-	return slices.Contains(info.Channels, id), nil
+	if info.Channels == nil {
+		return nil, errors.New("asterisk: the ARI response does not say who is in the bridge")
+	}
+	return info.Channels, nil
+}
+
+// Attached reports whether the reserved channel belongs to the given bridge.
+func (c *Client) Attached(ctx context.Context, bridge, id string) (bool, error) {
+	if !validID.MatchString(id) {
+		return false, errors.New("asterisk: invalid channel ID")
+	}
+	members, err := c.Members(ctx, bridge)
+	return slices.Contains(members, id), err
 }
 
 // Remove hangs up the assistant channel and leaves the human bridge in place.

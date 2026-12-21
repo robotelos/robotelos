@@ -89,6 +89,9 @@ const (
 // requestLimit bounds one request to the record or to the provider.
 const requestLimit = 5 * time.Second
 
+// assistantPrefix begins the name of each assistant's resource, of every installation.
+const assistantPrefix = "rbt-"
+
 // installationID has no dash, so that the names of one installation never begin like those of another.
 var installationID = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 
@@ -266,7 +269,7 @@ func ResourcePrefix(installation string) (string, error) {
 	if !installationID.MatchString(installation) {
 		return "", fmt.Errorf("%w: the ID of an installation has 1 to 32 characters a-z and 0-9", ErrDenied)
 	}
-	return "rbt-" + installation + "-", nil
+	return assistantPrefix + installation + "-", nil
 }
 
 // newResourceID returns a provider resource name that no caller can choose.

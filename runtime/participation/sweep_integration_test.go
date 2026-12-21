@@ -198,7 +198,8 @@ func (c *stoppedCall) swept(resource string) {
 	removed, looked := false, false
 	earliest := c.goTime.Add(labTiming.Command + labTiming.Settle)
 	for _, r := range requests {
-		if r.name != resource {
+		look := r.op == "look" && r.caller == childCaller // of its own invitation; it names no resource
+		if r.name != resource && !look {
 			c.t.Errorf("a request for something else: %+v", r)
 		}
 		if r.caller != replacementName {
