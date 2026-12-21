@@ -62,7 +62,7 @@ func TestTheSearchRemovesALeftoverOnTheMixer(t *testing.T) {
 
 	search, err := participation.NewLeftovers(participation.LeftoversConfig{
 		Finder: liveOnly(live), Media: lab.client, Installation: installation, Every: time.Second, Settle: 500 * time.Millisecond,
-		Parallel: 2, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Parallel: 2, Metrics: unheard{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -122,3 +122,9 @@ func TestListNamesOnlyOurAssistantNextToSIPPeople(t *testing.T) {
 	a.hears(t, []int{550, 850}, []int{350})
 	b.hears(t, []int{350, 850}, []int{550})
 }
+
+// unheard is a search metrics that nobody reads.
+type unheard struct{}
+
+func (unheard) Looked(bool)  {}
+func (unheard) Removed(bool) {}

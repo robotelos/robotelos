@@ -12,14 +12,21 @@ import (
 )
 
 // visit is one try to clean one call up. It calls claimed when it owns the call, and returns when nothing of the try is left. holdBack
-// says that the database has not stored when to look at the call again.
+// says that the database has not stored when to look at the call again. It tells the metrics how the visit ended, once, or not at all.
 //
 // The Call does the work: its loop removes the leftover and waits for the proof. The visit only waits, and gives the call back.
 func (s *Sweeper) visit(ctx context.Context, key participationstore.Key, claimed func()) (holdBack bool) {
+	var end visitEnd
+	defer func() {
+		if outcome, ok := end.outcome(); ok {
+			s.config.Metrics.Visited(outcome)
+		}
+	}()
 	over := time.NewTimer(s.config.Attempt)
 	defer over.Stop()
 	// The try is counted before the loop of the Call starts. Its cleanup could end the activation first, and an end is not counted.
 	count := func(ctx context.Context, owned participationstore.Ownership) {
+		end.claimed = true
 		claimed()
 		// Half of the lease is left for the cleanup and the first renewal, also when the database does not answer.
 		ctx, cancel := context.WithTimeout(ctx, min(requestLimit, time.Until(owned.ValidUntil)/2))
@@ -31,6 +38,7 @@ func (s *Sweeper) visit(ctx context.Context, key participationstore.Key, claimed
 		Renew: s.config.Renew, Dismissed: func(string) {}, Log: s.config.Log, // it brings no assistant in, so nobody has to be told
 	}, s.store, count)
 	if err != nil {
+		end.claimErr, end.stopping = err, ctx.Err() != nil
 		s.notClaimed(ctx, key, err)
 		return true
 	}
@@ -45,12 +53,15 @@ func (s *Sweeper) visit(ctx context.Context, key participationstore.Key, claimed
 	defer cancel()
 	err = call.Release(last)
 	if err == nil {
+		end.released = true
 		s.config.Log.Info("participation: the sweep has cleaned a call up", "call", key.Call)
 		return holdBack
 	}
 	call.stop()
 	<-call.stopped
-	if call.over.Load() {
+	// Read once, here: the end of ctx while the pause is stored must not hide that the try failed.
+	end.stopping, end.over = ctx.Err() != nil, call.over.Load()
+	if end.over {
 		return holdBack // the process that has it goes on
 	}
 	// The activation can have ended all the same, and then only the lease has to run out.
