@@ -42,8 +42,10 @@ func briefAfterWait(until, capability, input, fact, field string) string {
 // stand makes a standing goal in the conversation of a started client.
 func (w *world) stand(id, conv string, every, until time.Duration, tune func(*engine.Standing)) {
 	w.t.Helper()
-	s := engine.Standing{ID: id, AccountID: alice.Account, ConversationID: conv, AgentID: "concierge", Text: "Brief me on the camera price",
-		Every: every, Until: time.Now().Add(until)}
+	s := engine.Standing{
+		ID: id, AccountID: alice.Account, ConversationID: conv, AgentID: "concierge", Text: "Brief me on the camera price",
+		Every: every, Until: time.Now().Add(until),
+	}
 	if tune != nil {
 		tune(&s)
 	}
@@ -121,4 +123,67 @@ func TestSG_CancelledSlotDoesNotBlockTheNext(t *testing.T) {
 	})
 	w.exec(`UPDATE robotelos_engine_runs SET status = 'CANCELLED', wake_at = NULL WHERE request::jsonb ->> 'trigger_event_id' = 'standing/std_cancel/1'`)
 	w.eventually("the next slot to be made after the cancel", func() bool { return w.slots("std_cancel", "SPAWNED") >= 2 })
+}
+
+// A standing goal on a calendar (robotelos/robotelos#780): the first slot is the next time the calendar names, a due slot makes one run,
+// and the schedule then moves to the calendar's next local time, not by a fixed period. Two sources: a price and a permit status.
+func TestSG_ACalendarSlotMakesOneRunAndMovesToTheNextLocalTime(t *testing.T) {
+	for _, c := range []struct {
+		name, plan string
+		read       func(*world) map[string]engine.Provider
+	}{
+		{"price", briefPlan(), func(w *world) map[string]engine.Provider {
+			return map[string]engine.Provider{"shop.price.get": &Source{Answers: prices(900)}}
+		}},
+		{"status", briefItemPlan(), func(w *world) map[string]engine.Provider {
+			return map[string]engine.Provider{"catalog.item.get": &Source{Answers: []string{`{"status":"granted"}`}}}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, c.plan)
+			w.catalog = watchCatalog(t)
+			w.providers = c.read(w)
+			conv, err := w.client.Start(w.ctx, "concierge", "Briefings")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cal := &engine.Calendar{At: "07:00", Days: []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday}, Zone: "Europe/Berlin"}
+			w.stand("std_cal_"+c.name, conv.ID(), 0, 30*24*time.Hour, func(s *engine.Standing) { s.Calendar = cal })
+			id := "std_cal_" + c.name
+			first := w.str(`SELECT to_char(next_slot_at AT TIME ZONE 'Europe/Berlin', 'HH24:MI ID') FROM robotelos_standing_goals WHERE standing_id = '` + id + `'`)
+			if first[:5] != "07:00" || first[6:] == "6" || first[6:] == "7" {
+				t.Fatalf("the first slot is due at %q (local time, ISO day), want 07:00 on a weekday", first)
+			}
+			w.exec(`UPDATE robotelos_standing_goals SET next_slot_at = now() - interval '1 second' WHERE standing_id = '` + id + `'`)
+			w.start(w.engine("engine-1", engine.Hooks{}))
+			w.eventually("the due slot's run to be done", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`) == 1
+			})
+			if n := w.slots(id, "SPAWNED"); n != 1 {
+				t.Errorf("%d slots made a run, want 1", n)
+			}
+			next := w.str(`SELECT to_char(next_slot_at AT TIME ZONE 'Europe/Berlin', 'HH24:MI ID') || '/' || (next_slot_at > now())::text FROM robotelos_standing_goals WHERE standing_id = '` + id + `'`)
+			if next[:5] != "07:00" || next[6:7] == "6" || next[6:7] == "7" || next[8:] != "true" {
+				t.Errorf("the next slot is due at %q, want a later 07:00 on a weekday", next)
+			}
+		})
+	}
+}
+
+// A standing goal has a period or a calendar, and a calendar is checked before anything is stored.
+func TestSG_AStandingGoalNeedsOneGoodSchedule(t *testing.T) {
+	w := newWorld(t, briefPlan())
+	base := engine.Standing{ID: "std_bad", AccountID: alice.Account, ConversationID: "conv_x", Text: "Brief me", Until: time.Now().Add(time.Hour)}
+	both := base
+	both.Every, both.Calendar = time.Hour, &engine.Calendar{At: "07:00", Zone: "UTC"}
+	badZone := base
+	badZone.Calendar = &engine.Calendar{At: "07:00", Zone: "Nowhere/City"}
+	for name, s := range map[string]engine.Standing{"both": both, "bad zone": badZone} {
+		if _, err := engine.Stand(w.ctx, w.appDB(), s); err == nil {
+			t.Errorf("%s: the standing goal was stored", name)
+		}
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_standing_goals`); n != 0 {
+		t.Errorf("%d standing goals were stored", n)
+	}
 }

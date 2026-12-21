@@ -63,7 +63,10 @@ type Standing struct {
 	Origin Origin
 	// Every is the period; the first slot falls due one period after the goal was made. Until is the end, a time in the future.
 	Every time.Duration
-	Until time.Time
+	// Calendar, instead of Every, makes the slots fall due by the calendar: the first at the first time the calendar names after the
+	// goal was made. Exactly one of Every and Calendar is set.
+	Calendar *Calendar
+	Until    time.Time
 	// MaxSlots is the budget: how many runs may be made in all. Zero sets none.
 	MaxSlots int
 	// CatchUp and Overlap are the policies; empty is CatchUpLatest and OverlapSkip.
@@ -77,7 +80,14 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	if s.ID == "" || s.AccountID == "" || s.ConversationID == "" || s.Text == "" {
 		return false, errors.New("engine: a standing goal needs an id, an account, a conversation and a text")
 	}
-	if s.Every < time.Second || s.Every > 400*24*time.Hour {
+	switch {
+	case s.Calendar != nil && s.Every != 0:
+		return false, errors.New("engine: a standing goal has a period or a calendar, not both")
+	case s.Calendar != nil:
+		if err := s.Calendar.check(); err != nil {
+			return false, err
+		}
+	case s.Every < time.Second || s.Every > 400*24*time.Hour:
 		return false, errors.New("engine: the period of a standing goal is from one second to 400 days")
 	}
 	if !s.Until.After(time.Now()) || time.Until(s.Until) > MaxStandingHorizon {
@@ -107,11 +117,25 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, s.AccountID); err != nil {
 		return false, fmt.Errorf("engine: set account: %w", err)
 	}
+	var now time.Time // the first slot is computed from the clock of the database, as every later one is
+	if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&now); err != nil {
+		return false, fmt.Errorf("engine: read the clock: %w", err)
+	}
+	every, first, calendar := sql.NullInt64{}, now.Add(s.Every), sql.NullString{}
+	if s.Calendar != nil {
+		raw, err := json.Marshal(s.Calendar)
+		if err != nil {
+			return false, fmt.Errorf("engine: encode the calendar of %s: %w", s.ID, err)
+		}
+		first, calendar = s.Calendar.after(now), sql.NullString{String: string(raw), Valid: true}
+	} else {
+		every = sql.NullInt64{Int64: int64(s.Every / time.Second), Valid: true}
+	}
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, next_slot_at, until_at, max_slots, catch_up, overlap)
-		VALUES ($1, $2, $3, $4, $5, $6::integer, now() + make_interval(secs => $6::double precision), $7, $8, $9, $10)
+		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, until_at, max_slots, catch_up, overlap)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)
 		ON CONFLICT (standing_id) DO NOTHING`,
-		s.ID, s.AccountID, s.ConversationID, s.AgentID, string(body), int(s.Every/time.Second), s.Until.UTC(), s.MaxSlots, s.CatchUp, s.Overlap)
+		s.ID, s.AccountID, s.ConversationID, s.AgentID, string(body), every, calendar, first.UTC(), s.Until.UTC(), s.MaxSlots, s.CatchUp, s.Overlap)
 	if err != nil {
 		return false, fmt.Errorf("engine: stand %s: %w", s.ID, pglock.Classify(err))
 	}
@@ -134,9 +158,32 @@ type slotDue struct {
 // dueSlots lists the slots that have fallen due at now, from the first that is still undecided (due at next, numbered n), at most
 // most of them and none after until. A pure function of its arguments: the clock is the one that is passed in.
 func dueSlots(next time.Time, n int64, every time.Duration, now, until time.Time, most int) []slotDue {
+	return dueSlotsBy(next, n, func(t time.Time) time.Time { return t.Add(every) }, now, until, most)
+}
+
+// dueSlotsBy is dueSlots for any schedule: step is the due time of the slot after the one due at its argument.
+func dueSlotsBy(next time.Time, n int64, step func(time.Time) time.Time, now, until time.Time, most int) []slotDue {
 	var out []slotDue
-	for t := next; !t.After(now) && !t.After(until) && len(out) < most; t = t.Add(every) {
+	for t := next; !t.After(now) && !t.After(until) && len(out) < most; t = step(t) {
 		out = append(out, slotDue{N: n + int64(len(out)), Due: t})
+	}
+	return out
+}
+
+// dueSlotsLatestBy is dueSlotsLatest for any schedule. It walks every due slot, so it is for schedules whose slots are hours apart
+// (a calendar), not seconds: a calendar absent for the whole horizon walks about 400 slots.
+func dueSlotsLatestBy(next time.Time, n int64, step func(time.Time) time.Time, now, until time.Time, most int) []slotDue {
+	if most < 1 {
+		return nil
+	}
+	var out []slotDue
+	k := int64(0)
+	for t := next; !t.After(now) && !t.After(until); t = step(t) {
+		out = append(out, slotDue{N: n + k, Due: t})
+		k++
+		if len(out) > most {
+			out = out[1:]
+		}
 	}
 	return out
 }
@@ -174,16 +221,18 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 	var (
 		id, account, conversation, agent, catchUp, overlap string
 		raw                                                []byte
-		every, maxSlots                                    int
+		maxSlots                                           int
+		every                                              sql.NullInt64
+		calendarRaw                                        []byte
 		next, until, now                                   time.Time
 		nextN                                              int64
 	)
 	err = tx.QueryRowContext(ctx, `
-		SELECT standing_id, account_id, conversation_id, agent_id, request, every_seconds, next_slot_at, next_slot, until_at, max_slots, catch_up, overlap, now()
+		SELECT standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, next_slot, until_at, max_slots, catch_up, overlap, now()
 		  FROM robotelos_standing_goals
 		 WHERE status = 'ACTIVE' AND (next_slot_at <= now() OR until_at <= now())
 		 ORDER BY next_slot_at LIMIT 1 FOR UPDATE SKIP LOCKED`).
-		Scan(&id, &account, &conversation, &agent, &raw, &every, &next, &nextN, &until, &maxSlots, &catchUp, &overlap, &now)
+		Scan(&id, &account, &conversation, &agent, &raw, &every, &calendarRaw, &next, &nextN, &until, &maxSlots, &catchUp, &overlap, &now)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -194,9 +243,24 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 	if err := json.Unmarshal(raw, &tmpl); err != nil {
 		return false, fmt.Errorf("engine: the request of standing goal %s cannot be read: %w", id, err)
 	}
-	due := dueSlots(next, nextN, time.Duration(every)*time.Second, now, until, maxSlotsPerPass)
-	if catchUp == CatchUpLatest {
-		due = dueSlotsLatest(next, nextN, time.Duration(every)*time.Second, now, until, maxSlotsPerPass)
+	period := time.Duration(every.Int64) * time.Second
+	step := func(t time.Time) time.Time { return t.Add(period) }
+	var due []slotDue
+	if calendarRaw != nil {
+		var cal Calendar
+		if err := json.Unmarshal(calendarRaw, &cal); err != nil {
+			return false, fmt.Errorf("engine: the calendar of standing goal %s cannot be read: %w", id, err)
+		}
+		step = cal.after
+		due = dueSlotsBy(next, nextN, step, now, until, maxSlotsPerPass)
+		if catchUp == CatchUpLatest {
+			due = dueSlotsLatestBy(next, nextN, step, now, until, maxSlotsPerPass)
+		}
+	} else {
+		due = dueSlots(next, nextN, period, now, until, maxSlotsPerPass)
+		if catchUp == CatchUpLatest {
+			due = dueSlotsLatest(next, nextN, period, now, until, maxSlotsPerPass)
+		}
 	}
 	if len(due) == 0 { // the end has come
 		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_standing_goals SET status = 'ENDED', end_reason = 'until', updated_at = now() WHERE standing_id = $1`, id); err != nil {
@@ -279,7 +343,7 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_standing_goals SET next_slot_at = $2, next_slot = $3, status = $4, end_reason = $5, updated_at = now() WHERE standing_id = $1`,
-		id, last.Due.Add(time.Duration(every)*time.Second), last.N+1, status, reason); err != nil {
+		id, step(last.Due), last.N+1, status, reason); err != nil {
 		return false, fmt.Errorf("engine: advance standing goal %s: %w", id, pglock.Classify(err))
 	}
 	if err := tx.Commit(); err != nil {

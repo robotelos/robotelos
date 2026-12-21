@@ -465,3 +465,15 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 
 **Known limits.** pgTAP `compact-timers` was written and checked by hand with psql, not run with pgTAP. The soak runs about 25 seconds; a longer soak (hours, real providers) is for a deployed environment.
 
+
+### 3.20 Calendar schedules for standing goals (robotelos/robotelos#780)
+
+**Why.** A morning briefing is due "every weekday at 07:00" in the person's zone, and stays at 07:00 when daylight saving time changes. A fixed period cannot say that: 24 hours drifts by an hour twice a year and cannot skip weekends.
+
+**Design.** A standing goal has either a period (`every_seconds`) or a calendar (`calendar`: `at` as hh:mm, `days` as 0 to 6 with empty meaning every day, `zone` as an IANA name). A table CHECK makes it exactly one. `engine.Calendar.after` is the first time the calendar falls due after a given time, in its zone. The schedule of slots, the catch-up policies and the decision per slot are the same for both kinds: `SpawnDue` steps from one due time to the next with the calendar instead of adding the period. A local time that the spring change skips falls due just after the skip; one that the autumn change repeats falls due at its first. The first slot is computed from the database clock, like every later one.
+
+**Tests.** Unit: `TestACalendarFallsDueOnItsNextDay`, `TestACalendarKeepsItsLocalHourAcrossDaylightSavingTime` (23 and 25 hours between two slots across the Berlin changes of 2027), `TestACalendarIsChecked`, `TestDueSlotsLatestByACalendar`. Integration, two sources (a price and a permit status): `TestSG_ACalendarSlotMakesOneRunAndMovesToTheNextLocalTime`, and `TestSG_AStandingGoalNeedsOneGoodSchedule`. Mutation: stepping by a fixed hour instead of the calendar fails the integration test. pgTAP `standing-goals.test.sql` gains three assertions on the CHECK; not run here (no pgTAP).
+
+**Fit check (3.14).** Generic: a calendar knows times, days and zones, nothing of a briefing. Goal Manager, task planner, behavior tree and capability graph are unchanged: a slot is still an ordinary run, planned and admitted.
+
+**Limits.** The planner still cannot write a standing schedule (the open gap of 3.13); that is the next slice for #780. Holidays and "the last weekday of the month" are not expressible.
