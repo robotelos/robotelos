@@ -408,3 +408,16 @@ func TestTheSearchIsNotDoneWhenItsContextEndsDuringTheRemovals(t *testing.T) {
 		}
 	})
 }
+
+// The limits of the number of removals at once are themselves allowed.
+func TestTheSearchTakesTheLimitsOfTheRemovalsAtOnce(t *testing.T) {
+	virtual(t, func(w *world) {
+		for _, parallel := range []int{1, participationstore.MostStranded} {
+			c := leftoversConfig(w)
+			c.Parallel = parallel
+			if _, err := NewLeftovers(c); err != nil {
+				t.Errorf("%d at once: %v", parallel, err)
+			}
+		}
+	})
+}
