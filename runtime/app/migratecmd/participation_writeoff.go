@@ -103,17 +103,17 @@ func runStuckParticipations(ctx context.Context, env Env, limit int) error {
 	if limit < 1 || limit > mostStuckListed {
 		return clikit.Usagef("--limit is 1 to %d", mostStuckListed)
 	}
-	url, err := operatorURL(env)
+	at, err := operatorDatabase(env)
 	if err != nil {
 		return err
 	}
-	return redact(url, listStuck(ctx, env, url, limit))
+	return redact(at.url, listStuck(ctx, env, at, limit))
 }
 
-func listStuck(ctx context.Context, env Env, url string, limit int) error {
+func listStuck(ctx context.Context, env Env, at operatorAddress, limit int) error {
 	ctx, cancel := context.WithTimeout(ctx, operatorTimeout)
 	defer cancel()
-	s, err := openOperator(ctx, url)
+	s, err := openOperator(ctx, at)
 	if err != nil {
 		return err
 	}
@@ -162,17 +162,17 @@ func runWriteOffParticipation(ctx context.Context, env Env, r writeOffRequest) e
 	if err := w.Check(); err != nil {
 		return clikit.Usage(fmt.Errorf("%w\n%s", err, writeOffUsage))
 	}
-	url, err := operatorURL(env)
+	at, err := operatorDatabase(env)
 	if err != nil {
 		return err
 	}
-	return redact(url, writeOff(ctx, env, url, w, r.confirmed))
+	return redact(at.url, writeOff(ctx, env, at, w, r.confirmed))
 }
 
-func writeOff(ctx context.Context, env Env, url string, w participationstore.WriteOff, confirmed bool) error {
+func writeOff(ctx context.Context, env Env, at operatorAddress, w participationstore.WriteOff, confirmed bool) error {
 	ctx, cancel := context.WithTimeout(ctx, operatorTimeout)
 	defer cancel()
-	s, err := openOperator(ctx, url)
+	s, err := openOperator(ctx, at)
 	if err != nil {
 		return err
 	}
@@ -268,30 +268,29 @@ func yesNo(b bool) string {
 // the text are escaped, so that a value cannot fake a line of the output or reorder it.
 func safe(s string) string { return strconv.QuoteToGraphic(s) }
 
-// operatorURL returns the URL of the operator's login. The variable of the owner is never a fallback: an owner is no operator.
-func operatorURL(env Env) (string, error) {
+// operatorAddress is the database of the operator's login. Only where may be printed: url holds the password.
+type operatorAddress struct{ url, where string }
+
+// operatorDatabase reads the address of the operator's login. The variable of the owner is never a fallback: an owner is no operator.
+func operatorDatabase(env Env) (operatorAddress, error) {
 	url := env.Getenv(operatorURLVariable)
 	if url == "" {
-		return "", clikit.Usagef("%s is required", operatorURLVariable)
+		return operatorAddress{}, clikit.Usagef("%s is required", operatorURLVariable)
 	}
 	cfg, err := pgx.ParseConfig(url)
 	if err != nil {
-		return "", clikit.Usagef("%s is not a valid PostgreSQL connection string", operatorURLVariable)
+		return operatorAddress{}, clikit.Usagef("%s is not a valid PostgreSQL connection string", operatorURLVariable)
 	}
 	for _, other := range cfg.Fallbacks { // the output names the server, so there is one; the same server again is another TLS mode
 		if other.Host != cfg.Host || other.Port != cfg.Port {
-			return "", clikit.Usagef("%s names more than one server; name the primary only", operatorURLVariable)
+			return operatorAddress{}, clikit.Usagef("%s names more than one server; name the primary only", operatorURLVariable)
 		}
 	}
-	return url, nil
+	return operatorAddress{url: url, where: fmt.Sprintf("database %s on server %s:%d", safe(cfg.Database), cfg.Host, cfg.Port)}, nil
 }
 
-func openOperator(ctx context.Context, url string) (*operatorSession, error) {
-	cfg, err := pgx.ParseConfig(url)
-	if err != nil {
-		return nil, errors.New(operatorURLVariable + " is not a valid PostgreSQL connection string")
-	}
-	d, err := openDatabase(ctx, url)
+func openOperator(ctx context.Context, at operatorAddress) (*operatorSession, error) {
+	d, err := openDatabase(ctx, at.url)
 	if err != nil {
 		return nil, fmt.Errorf("this run changed nothing: %w", err)
 	}
@@ -300,10 +299,7 @@ func openOperator(ctx context.Context, url string) (*operatorSession, error) {
 		_ = d.Close()
 		return nil, fmt.Errorf("this run changed nothing: %w", err)
 	}
-	return &operatorSession{
-		op: op, closer: func() { _ = d.Close() },
-		where: fmt.Sprintf("database %s on server %s:%d", safe(cfg.Database), cfg.Host, cfg.Port),
-	}, nil
+	return &operatorSession{op: op, closer: func() { _ = d.Close() }, where: at.where}, nil
 }
 
 // explain says what an error of the store means. The phase decides, not the code: only the commit of a write-off leaves the
