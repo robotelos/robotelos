@@ -21,7 +21,10 @@
 // [Store.Postpone] store when such a call is looked at again.
 //
 // An [Operator] is the view of a person who writes an activation off when its media server is gone for good: a role and a record table
-// of their own, and two commands of robotelos-migrate. No process runs the sweep or the search yet, and the metrics are not built.
+// of their own, and two commands of robotelos-migrate. No process runs the sweep or the search yet.
+//
+// [Finder.Open] counts the open activations for the metrics of runtime/participation/participationmetrics, which no process exports
+// yet.
 //
 // The package runtime/participation uses the store for the record of a call. No process uses either package yet.
 package participationstore

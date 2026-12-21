@@ -44,7 +44,9 @@ type SweepConfig struct {
 	Attempt time.Duration
 	// RetryFirst is the pause after the first failed try of a call. It doubles with each one, up to RetryMost.
 	RetryFirst, RetryMost time.Duration
-	Log                   *slog.Logger
+	// Metrics hears the looks and the visits.
+	Metrics SweepMetrics
+	Log     *slog.Logger
 }
 
 func (c SweepConfig) check(longestWait time.Duration) error {
@@ -64,6 +66,7 @@ func (c SweepConfig) check(longestWait time.Duration) error {
 	}{
 		{c.Inventory != nil, "no inventory"},
 		{c.Log != nil, "no log"},
+		{c.Metrics != nil, "no metrics"},
 		{c.Renew > 0 && c.Every > 0, "the times between two renewals and between two looks are more than zero"},
 		{c.Parallel > 0 && c.Parallel <= participationstore.MostStranded, "the number of calls at once is 1 to 1000"},
 		{c.Attempt > longestWait+requestLimit, "an attempt is longer than the longest wait of the store and one request"},
@@ -232,6 +235,9 @@ func (r *round) look(ctx context.Context) {
 	defer cancel()
 	keys, err := r.finder.Stranded(limited, r.config.Provider, r.prefix, limit)
 	r.report(ctx, err)
+	if ctx.Err() == nil { // a look that the end cut short says nothing about the database
+		r.config.Metrics.Looked(err == nil)
+	}
 	if err == nil {
 		r.found(keys)
 	}

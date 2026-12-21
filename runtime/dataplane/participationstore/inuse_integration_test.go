@@ -84,19 +84,7 @@ func TestTheSweeperSeesWhichNamesAreInUseInEveryAccountAndOnEveryMediaServer(t *
 func TestOnlyTheSweeperLearnsWhichNamesAreInUse(t *testing.T) {
 	w := newWorld(t)
 	w.plant("account-one", "asterisk", "rbt-test-one", StateActive)
-	// The owner of the tables is no superuser here: row-level security is forced, so it sees no row either.
-	owner := "participation_owner_" + strings.ToLower(rand.Text())
-	w.exec(`CREATE ROLE ` + owner + ` NOLOGIN NOSUPERUSER NOBYPASSRLS`)
-	t.Cleanup(func() {
-		// The database is dropped after this, so its objects can go with the role.
-		for _, q := range []string{`DROP OWNED BY ` + owner + ` CASCADE`, `DROP ROLE ` + owner} {
-			if _, err := w.admin.ExecContext(context.WithoutCancel(w.ctx), q); err != nil {
-				t.Errorf("%s: %v", q, err)
-			}
-		}
-	})
-	w.exec(`DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO ` + owner + `', current_schema()); END $$`)
-	w.exec(`ALTER TABLE robotelos_participations OWNER TO ` + owner)
+	owner := w.tableOwner()
 	for name, options := range map[string]string{
 		"the controller without an account": "-c role=robotelos_participation",
 		"the controller of the account":     "-c role=robotelos_participation -c robotelos.account_id=account-one",
@@ -109,6 +97,25 @@ func TestOnlyTheSweeperLearnsWhichNamesAreInUse(t *testing.T) {
 	if got := w.inUse(w.finder(), "rbt-test-one"); !slices.Equal(got, []string{"rbt-test-one"}) {
 		t.Fatalf("the sweeper: %q", got)
 	}
+}
+
+// tableOwner makes a role that owns the table of the activations. It is no superuser: row-level security is forced, so it sees no row.
+func (w *world) tableOwner() string {
+	w.t.Helper()
+	t := w.t
+	owner := "participation_owner_" + strings.ToLower(rand.Text())
+	w.exec(`CREATE ROLE ` + owner + ` NOLOGIN NOSUPERUSER NOBYPASSRLS`)
+	t.Cleanup(func() {
+		// The database is dropped after this, so its objects can go with the role.
+		for _, q := range []string{`DROP OWNED BY ` + owner + ` CASCADE`, `DROP ROLE ` + owner} {
+			if _, err := w.admin.ExecContext(context.WithoutCancel(w.ctx), q); err != nil {
+				t.Errorf("%s: %v", q, err)
+			}
+		}
+	})
+	w.exec(`DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO ` + owner + `', current_schema()); END $$`)
+	w.exec(`ALTER TABLE robotelos_participations OWNER TO ` + owner)
+	return owner
 }
 
 // finderAs is a finder whose connections run with these options.
