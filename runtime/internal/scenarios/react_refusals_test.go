@@ -334,7 +334,7 @@ func TestStoredInputTheEngineRefusesIsNotSentAfterARestart(t *testing.T) {
 func TestAnOversizeResultIsStoredAsAMarker(t *testing.T) {
 	w := newWorld(t)
 	mock := w.mcpMock()
-	big := react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "big", ToolVersionID: "t3", TimeoutMS: 5000, ReadOnly: true, NeedsApproval: &noApproval}
+	big := react.Tool{ServerID: mcpServerID, ServerVersionID: "v1", Server: "mock", Name: "big", ToolVersionID: "t3", TimeoutMS: 5000, ReadOnly: true, NeedsApproval: &noApproval, InputSchema: anyObjectSchema}
 	w.agents = &fakeAgents{agent: reactAgent(big)}
 	sm := askThen("big", `{"bytes":70000}`, "The result was too large.")
 	w.start(w.reactEngine("engine-1", engine.Hooks{}, sm, mock.withTools))

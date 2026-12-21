@@ -145,7 +145,7 @@ func Admit(doc []byte, strategy string) (Config, React, error) {
 // CheckReact checks a read release against the rules of a react run, every one of which refuses the release for
 // good: a field it could not read (a mistyped value has its zero value, which could permit more than the release
 // meant), a model parameter other than a valid temperature, a tool that takes the name of fetch_skill or lacks a
-// server, a server id or name or a version, a missing input schema or one toolschema.Check refuses, and the skill rules of
+// server, a server id or name or a version, two tools of one name, a missing input schema or one toolschema.Check refuses, and the skill rules of
 // checkSkills. Every error matches ErrReactRule. It does not check the pin the release was chosen under.
 func CheckReact(c Config) (React, error) {
 	if len(c.Unreadable) > 0 {
@@ -168,6 +168,13 @@ func CheckReact(c Config) (React, error) {
 			return React{}, rule(PartTools, -1, "names a server without an id or a name", i)
 		case t.VersionID == "":
 			return React{}, rule(PartTools, -1, "has no versionId", i)
+		}
+		// A run finds a tool by its name alone: a name that two tools share links to neither, so every call to it
+		// would be settled as not linked. The names are compared exactly, as a run compares them.
+		for j, other := range c.Tools[:i] {
+			if other.Name == t.Name {
+				return React{}, rule(PartTools, -1, "share a name", j, i)
+			}
 		}
 		rt := ReactTool{
 			ServerID: t.Server.ID, ServerVersionID: t.Server.VersionID, Server: t.Server.Name,
