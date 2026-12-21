@@ -79,13 +79,17 @@ records before resolving relationships. Raw source frontmatter participates in
 ID and provenance validation, but raw source bodies are not loaded into the
 public projection model. The current Hugo projection publishes goals, functional
 requirements, 53 quality requirements, 14 constraints, 18 solution
-strategies, 22 building blocks and seven crosscutting concepts. The quality projection preserves legacy routes, scenario text,
+strategies, 22 building blocks, seven crosscutting concepts, 12 deployment
+nodes and six runtime scenarios. The quality projection preserves legacy routes, scenario text,
 specification status and testability. Constraint categories and strategy
 states are preserved. Strategy drivers and decisions are shown as
 references, with stable IDs for decision pages whose authority remains with
 the ADRs. The building-block and crosscutting-concept views preserve
 implementation locations, architecture states, applicability, dependencies
-and backlinks to other published specifications. The legacy public inventory
+and backlinks to other published specifications. The deployment view exposes
+containment, hosting, channels and protocols. Runtime scenarios show direction,
+ordering, messages and notes from the structured source steps. These views keep
+the architecture landing page's five legacy section anchors. The legacy public inventory
 enables the reviewed detail routes and their links. Local drafts and unlisted specifications in these sections
 stay outside the published view. The 150 functional
 requirements preserve the explicit YAML `null` values of both `delivery` and
@@ -136,7 +140,7 @@ in the output. It also rejects paths containing source-record IDs matching
 `SRC-NNN` and requires generated goal and functional-requirement pages. Go
 projection tests restrict generated architecture files to goal, functional
 requirement, quality requirement, constraint, solution strategy, building
-block and crosscutting concept routes.
+block, crosscutting concept, deployment node and runtime scenario routes.
 A separate opt-in backlog view consumes a
 reviewed public GitHub snapshot.
 

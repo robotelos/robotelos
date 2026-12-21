@@ -273,6 +273,90 @@ func TestRenderedBuildingBlocksAndConceptsRetainLegacyRoutes(t *testing.T) {
 	}
 }
 
+func TestRenderedRuntimeAndDeploymentPreserveStructuredRelations(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for route, index := range map[string]string{
+		"/page/deployment-nodes/":  "arc42/deployment/_index.md",
+		"/page/runtime-scenarios/": "arc42/runtime/_index.md",
+	} {
+		if len(files[index]) == 0 {
+			t.Errorf("missing legacy index %s", index)
+		}
+		for row := range strings.SplitSeq(string(inventory), "\n") {
+			name, _, _ := strings.Cut(row, "\t")
+			if strings.HasPrefix(name, route) && len(files[strings.Trim(name, "/")+".md"]) == 0 {
+				t.Errorf("missing reviewed route %s", name)
+			}
+		}
+	}
+	scenario := string(files["page/runtime-scenarios/RS-001-publish-and-roll-out-a-release.md"])
+	steps := []string{"publish an agent version", "compile the release", "create an AgentRollout", "desired state of the fleet", "manifest and release by digest"}
+	previous := -1
+	for _, step := range steps {
+		index := strings.Index(scenario, step)
+		if index <= previous {
+			t.Errorf("runtime step %q omitted or rearranged", step)
+		}
+		previous = index
+	}
+	for path, values := range map[string][]string{
+		"arc42/_index.md":            {"{#tile-a3}", "{#tile-a4}"},
+		"arc42/runtime/_index.md":    {"Steps: 7.", "Realizes: [FR-012]"},
+		"arc42/deployment/_index.md": {"Node type: container.", "Hosts: [BB-006]", "Connects to: [DN-006]"},
+		"page/runtime-scenarios/RS-001-publish-and-roll-out-a-release.md": {
+			"## Runtime steps", "state: current", "STK-004 → [BB-010]", "**Realizes:**",
+		},
+		"page/deployment-nodes/DN-007-web-ui-pod.md": {
+			"## Connections", "state: current", "technology: robotelos-ui image", "HTTPS",
+			"/page/deployment-nodes/DN-006-control-plane-pod/", "**Hosts:**",
+			"/page/building-blocks/BB-006-web-ui/", "/page/deployment-nodes/DN-001-kubernetes-cluster/",
+		},
+	} {
+		for _, expected := range values {
+			if !strings.Contains(string(files[path]), expected) {
+				t.Errorf("%s: missing %q", path, expected)
+			}
+		}
+	}
+}
+
+func TestArchitectureInteractionsPreserveEndpointAnnotations(t *testing.T) {
+	model := &Model{
+		Entities: map[string]*Entity{"BB-001": {ID: "BB-001", legacyPublicRoute: "/page/building-blocks/BB-001/"}},
+		aliases:  map[string]string{"BB-001": "BB-001"},
+	}
+	endpoint := "    [[BB-001#gateway|Gateway]]"
+	var output strings.Builder
+	writeArchitectureInteractions(&output, &Entity{
+		RuntimeSteps: []RuntimeStep{{From: endpoint, To: "[[BB-001]]", Message: "Begin", Note: "step note"}},
+		Deployment:   &DeploymentFields{Connections: []DeploymentConnection{{To: endpoint, Protocol: "HTTP", Note: "channel note"}}},
+	}, model)
+	for _, want := range []string{
+		"[Gateway](/page/building-blocks/BB-001/#gateway) → [BB-001]",
+		"Begin (step note)",
+		"[Gateway](/page/building-blocks/BB-001/#gateway) — HTTP (channel note)",
+	} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("missing %q in %s", want, output.String())
+		}
+	}
+}
+
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")

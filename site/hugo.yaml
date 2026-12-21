@@ -158,7 +158,7 @@ menu:
     - name: "Architecture views"
       parent: developers
       url: "/arc42/"
-      pre: "Building blocks, crosscutting concepts and solution strategies"
+      pre: "Building blocks, deployment, runtime and crosscutting concepts"
       weight: 8
     - identifier: ecosystem
       name: "Ecosystem"

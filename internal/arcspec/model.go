@@ -59,6 +59,8 @@ type Entity struct {
 	DeliveryCheckedTag      string
 	DeliveryCheckedRawValue string
 	Quality                 *QualityRequirementFields
+	RuntimeSteps            []RuntimeStep
+	Deployment              *DeploymentFields
 	legacyPublicRoute       string
 	Category                string
 	DesignState             string
@@ -82,6 +84,25 @@ type QualityRequirementFields struct {
 	Dimensions []string `yaml:"dimensions"`
 	Priority   string   `yaml:"priority"`
 	Testable   *bool    `yaml:"testable"`
+}
+
+// RuntimeStep preserves a directed, ordered interaction from a runtime scenario.
+type RuntimeStep struct {
+	From    string `yaml:"from"`
+	To      string `yaml:"to"`
+	Message string `yaml:"message"`
+	Note    string `yaml:"note"`
+}
+
+type DeploymentFields struct {
+	Technology  string                 `yaml:"technology"`
+	Connections []DeploymentConnection `yaml:"connects"`
+}
+
+type DeploymentConnection struct {
+	To       string `yaml:"to"`
+	Protocol string `yaml:"protocol"`
+	Note     string `yaml:"note"`
 }
 
 // Backlink records an inbound body or typed relationship edge.
@@ -779,7 +800,7 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		entity.Category = text("category")
 	}
 	switch entity.Type {
-	case "solution-strategy", "building-block", "crosscutting-concept":
+	case "solution-strategy", "building-block", "crosscutting-concept", "deployment-node", "runtime-scenario":
 		entity.DesignState = text("state")
 	}
 	if entity.Type == "crosscutting-concept" {
@@ -789,6 +810,22 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 	}
 	if entity.Type == "building-block" {
 		entity.CodeLocation = text("location")
+	}
+	switch entity.Type {
+	case "runtime-scenario":
+		var scenario struct {
+			Steps []RuntimeStep `yaml:"steps"`
+		}
+		if err := fields.Decode(&scenario); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: decode runtime scenario: %w", name, err)
+		}
+		entity.RuntimeSteps = scenario.Steps
+	case "deployment-node":
+		var deployment DeploymentFields
+		if err := fields.Decode(&deployment); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: decode deployment node: %w", name, err)
+		}
+		entity.Deployment = &deployment
 	}
 	if entity.Type == "quality-requirement" {
 		var quality QualityRequirementFields

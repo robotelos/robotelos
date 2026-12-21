@@ -25,7 +25,7 @@ for route in goals/ req42/functional-requirements/ arc42/; do
 done
 
 page="$output/arc42/index.html"
-for anchor in tile-a1 tile-a2 tile-a5; do
+for anchor in tile-a1 tile-a2 tile-a3 tile-a4 tile-a5; do
   if ! grep -Eq -- "id=\"?$anchor(\"|[[:space:]]|>)" "$page"; then
     printf 'legacy anchor %s is missing from %s\n' "$anchor" "$page" >&2
     exit 1
