@@ -1263,7 +1263,7 @@ Split in two. ST15 is done when both are; ST15a alone judges nothing in a real r
 - Judging before the end of the run plus one export interval is refused with the time to retry, and records no verdict.
 - The record holds one result per query and label set; `report.md` derives "Findings" from them. The judge itself gives numbers
   only; the links are added after it (b3, part 3c).
-- Tests: `protocol/loadtest/judge_test.go` against recorded Prometheus answers, `runtime/internal/dashboards/queries_test.go`.
+- Tests: `protocol/loadtest/judge_test.go` against recorded Prometheus answers, `runtime/internal/suites/dashboards/queries_test.go`.
 - Known gaps: the tolerances are first guesses. The queries were run against a local stack with ST15b2 before
   `claim_turn` was excluded from `store-operations`; the changed expression has not been run against a Prometheus. The suites
   they list are those of `robotelos-load` (records since ST15b1); no query lists a `cp-*` suite.
