@@ -479,8 +479,9 @@ func (e *Engine) askAbout(ctx context.Context, st *runState, aw behavior.AwaitRe
 			}
 		}
 	}
-	if step != nil && st.Request.Slot == nil {
-		// Work that a standing goal made is unattended: it asks, whatever was allowed. A person who said yes in advance to this kind of step, within bounds, is not asked again (allowance.go).
+	if step != nil {
+		// A person who said yes in advance to this kind of step, within bounds, is not asked again (allowance.go). Work that a standing
+		// goal made is unattended: only an allowance that names that goal covers it, and otherwise it asks.
 		if covered, err := e.coverByAllowance(ctx, st, step, aw); covered || err != nil {
 			return true, err
 		}

@@ -549,3 +549,15 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 **Fit check (3.14).** (a) Generic: keys, versions, slots and limits; no use case in the code, the words are in specs. (b) Goal Manager: unchanged; each round's run becomes one ordinary Goal. (c) Task planner: the only author of the schedule and of each round's steps. (d) Behavior tree: unchanged. (e) Capability graph: unchanged; an event only starts a round, which reads and acts through capabilities.
 
 **Limits.** The planner learns keys only from the request: a catalogue of the keys a source reports is not built. An allowance that names a standing goal comes with #837.
+
+### 3.28 An allowance for a standing goal (robotelos/robotelos#837, ADR 0052 decision 6)
+
+**Why.** "Every Friday, book our usual table, up to 4 people, until March" needs a round to write without asking, but a general yes in advance must never let a schedule write unasked.
+
+**Design.** An allowance may name a standing goal (`Allowance.Standing`, column `standing_id`, a foreign key). `Allow` refuses a name that is not a standing goal of the same account that the same person set up (`ErrAllowanceStanding`). A round of a standing goal looks only for allowances that name its goal; any other run looks only for allowances that name none. Everything else is as before (3.13): the conditions are judged on the input as it will be sent and again at the gate, a use is counted once per step and fingerprint, and a revoked or spent allowance makes the step ask. A round that no named allowance covers asks, and nothing is sent until the yes. Migration `20270101100000_allowance_standing.sql`.
+
+**Tests.** Integration `TestSA1` (an allowance naming the goal lets its round write once, within its bounds, without asking: one approval given by it, one use), `TestSA2` (a general allowance, one naming another standing goal, a named one whose bounds the step leaves, and none: the round asks, nothing is written before the yes, no use is counted, the yes writes once) and `TestSA3` (the person's own run does not use the named allowance; an allowance naming no goal, another person's or another account's goal is refused). Each with two unrelated writes: an order bounded by a price and an appointment bounded by a list of offices. pgTAP `allowances.test.sql` gains three assertions. Mutations killed (6 of 6): the standing goal not matched, a round that looks for general allowances, a named allowance usable by any run, and the owner check, its person and its account left out.
+
+**Fit check (3.14).** (a) Generic: an allowance names a goal, no use case. (b) Goal Manager: unchanged. (c) Task planner: unchanged; the round is planned as ever. (d) Behavior tree: unchanged; the approval node is given by the allowance as before. (e) Capability graph: unchanged.
+
+**Limits.** No production caller writes an allowance yet: an approval card that says "also next time, up to …" is ADR 0052 slice 6.
