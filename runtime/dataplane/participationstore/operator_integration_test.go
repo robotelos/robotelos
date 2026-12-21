@@ -582,3 +582,43 @@ func openHooked(t *testing.T, h hooked) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
+
+// The list is ordered by the time of the change to closing and not by the time of the request, and shows that time.
+func TestTheOperatorListsByTheTimeThatTheActivationBeganToClose(t *testing.T) {
+	w := newWorld(t)
+	o, _ := w.operator()
+	for resource, ago := range map[string][2]time.Duration{
+		"rbt-test-recent":  {time.Minute, 5 * time.Hour}, // the oldest request, but it began to close a minute ago
+		"rbt-test-middle":  {30 * time.Minute, time.Hour},
+		"rbt-test-no-time": {0, 2 * time.Hour}, // from before the column: it counts from its request
+	} {
+		w.plant("account-one", "asterisk", resource, StateClosing)
+		w.timesOf(resource, ago[0], ago[1])
+	}
+	w.plant("account-one", "asterisk", "rbt-test-active", StateActive)
+	got, err := o.Stuck(w.ctx, MostStuck)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("stuck: %+v, %v", got, err)
+	}
+	order := []string{got[0].Resource, got[1].Resource, got[2].Resource}
+	if want := []string{"rbt-test-no-time", "rbt-test-middle", "rbt-test-recent"}; strings.Join(order, ",") != strings.Join(want, ",") {
+		t.Fatalf("the order is %q, want %q", order, want)
+	}
+	for i, want := range []time.Duration{2 * time.Hour, 30 * time.Minute, time.Minute} {
+		if age := got[i].Now.Sub(got[i].Closing); age < want || age > want+time.Minute {
+			t.Errorf("%s: closing for %v, want about %v", got[i].Resource, age, want)
+		}
+	}
+	// Find says the same, and an activation that never closed has no such time.
+	if e, err := o.Find(w.ctx, Key{Account: "account-one", Call: callOf(w, "rbt-test-active"), Generation: 1}, "one"); err != nil || !e.Closing.IsZero() {
+		t.Errorf("an active activation: %+v, %v, want no closing time", e, err)
+	}
+}
+
+func callOf(w *world, resource string) (call string) {
+	w.t.Helper()
+	if err := w.admin.QueryRowContext(w.ctx, `SELECT call_id FROM robotelos_participations WHERE resource_id = $1`, resource).Scan(&call); err != nil {
+		w.t.Fatal(err)
+	}
+	return call
+}
