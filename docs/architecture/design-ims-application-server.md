@@ -82,7 +82,7 @@ The price: the AS does not see the hang-up. The participation controller must le
 
 ### D3. Where does the participation controller run?
 
-**Decided: in another process.** The AS is on the path of every call setup of a subscriber, so it stays small and has no access to the mixer, audio, models or the database. A fault in the assistant should then not stop phone calls. robotelos/robotelos#532 decides which process it is; the voice gateway is the natural candidate, because it already runs the voice session.
+**Decided: in another process.** The AS is on the path of every call setup of a subscriber, so it stays small and has no access to the mixer, audio, models or the database. A fault in the assistant should then not stop phone calls. It is a process of its own, not the voice gateway (decided on 2026-12-21, see [the participation controller](design-participation-controller.md), E1; not built yet).
 
 ### D4. How far do we trust the connection to the core?
 

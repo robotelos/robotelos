@@ -51,7 +51,9 @@ type LeftoversConfig struct {
 	Settle time.Duration
 	// Parallel is how many removals run at once.
 	Parallel int
-	Log      *slog.Logger
+	// Metrics hears the looks and the removals.
+	Metrics SearchMetrics
+	Log     *slog.Logger
 }
 
 func (c LeftoversConfig) check() error {
@@ -61,6 +63,7 @@ func (c LeftoversConfig) check() error {
 	}{
 		{c.Finder != nil && c.Media != nil, "no finder or no media server"},
 		{c.Log != nil, "no log"},
+		{c.Metrics != nil, "no metrics"},
 		{c.Settle > 0 && c.Every > 0, "the time between two looks and the settle time are more than zero"},
 		{c.Settle <= c.Every*9/10, "the shortest time between two looks is not shorter than the settle time"},
 		{c.Parallel > 0 && c.Parallel <= participationstore.MostStranded, "the number of removals at once is 1 to 1000"},
@@ -158,6 +161,9 @@ func (s *search) look(ctx context.Context) {
 		cancel()
 	}
 	s.report(ctx, err)
+	if ctx.Err() == nil { // a look that the end cut short says nothing about the media server or the database
+		s.config.Metrics.Looked(err == nil)
+	}
 	if err != nil {
 		s.sightings.failed()
 		return
@@ -211,7 +217,12 @@ func (s *search) remove(ctx context.Context, names []string) {
 			defer func() { <-places }()
 			limited, cancel := context.WithTimeout(ctx, requestLimit)
 			defer cancel()
-			if err := s.config.Media.Remove(limited, name); err != nil && ctx.Err() == nil {
+			err := s.config.Media.Remove(limited, name)
+			if ctx.Err() != nil { // the end cut the request short
+				return
+			}
+			s.config.Metrics.Removed(err == nil)
+			if err != nil {
 				s.config.Log.Warn("participation: a leftover was not removed; it is tried again at the next look", "resource", name, "error", err)
 			}
 		})
