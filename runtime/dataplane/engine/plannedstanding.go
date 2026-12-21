@@ -34,7 +34,7 @@ func (e *Engine) standUp(ctx context.Context, st *runState, s taskplanner.Standi
 	}
 	g := Standing{
 		ID: standingIDOf(st.ID), AccountID: st.Account, ConversationID: st.Conversation, AgentID: st.Request.AgentID,
-		Text: s.Task, Origin: st.Request.Origin, Every: s.Every, Until: s.Until, MaxSlots: s.MaxSlots, CatchUpWindow: s.CatchUpWindow,
+		Text: s.Task, Origin: st.Request.Origin, Every: s.Every, Until: s.Until, MaxSlots: s.MaxSlots, CatchUpWindow: s.CatchUpWindow, Jitter: s.Jitter,
 	}
 	if c := s.Calendar; c != nil {
 		days := make([]time.Weekday, len(c.Days))

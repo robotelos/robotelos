@@ -503,3 +503,13 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 **Fit check (3.14).** Generic: windows, slots and failures, no use case. Goal Manager, task planner, behavior tree and capability graph are unchanged: a failed round is a run paused by the existing stop, and the schedule only reads its status.
 
 **Limits.** Jitter, a buffer-one overlap policy and an idempotency key for outbound channels are recorded in ADR 0052 and not built. A paused standing goal has no resume path yet.
+
+### 3.23 Jitter for standing goals (robotelos/robotelos#827)
+
+**Why.** Many people set a schedule to the same minute ("every weekday at 7"). Without jitter every round starts at 07:00:00 and their model calls compete at once.
+
+**Design.** As Temporal, a bounded jitter, but only on the start of the work: the slot is still decided on time and exactly once (3.22), and the slot's run is stored with `wake_at` delayed by `jitterOf(standing, slot)`. The delay is derived from the slot (SHA-256), so every engine computes the same one; it lies in `[0, jitter_seconds]` and below the gap to the next slot. Column `jitter_seconds` (0 to 3600, migration `20261227100000_standing_jitter.sql`). The planner sets one minute for a calendar and none for a period (a period starts when the person set it up, so it is spread already).
+
+**Tests.** Unit `TestTheJitterOfASlotIsDerivedBoundedAndSpread`. Integration `TestSR5_JitterDelaysTheRunNotTheDecision` (two sources: the slot is decided at once, its run waits exactly the derived 1011 s, then makes one read and one message). Mutations killed: no delay, a delay of zero.
+
+**Outbound channels.** The idempotency key for outbound channels, listed as later in ADR 0052 decision 10, already exists: a notification is keyed `(event_id, destination_id)`, the channel gets that stable key on every attempt, and an outcome in doubt (`UNKNOWN`) is settled by the channel's `Lookup`, never by sending again (`notify/notifications.go`).

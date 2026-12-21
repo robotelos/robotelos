@@ -43,6 +43,9 @@ func TestAStandingScheduleGetsACatchUpWindow(t *testing.T) {
 	if cal.CatchUpWindow != time.Hour || short.CatchUpWindow != 30*time.Minute || long.CatchUpWindow != time.Hour {
 		t.Errorf("windows %v %v %v, want 1h, 30m and 1h", cal.CatchUpWindow, short.CatchUpWindow, long.CatchUpWindow)
 	}
+	if cal.Jitter != DefaultStandingJitter || short.Jitter != 0 {
+		t.Errorf("jitter %v and %v, want a minute on a calendar and none for a period", cal.Jitter, short.Jitter)
+	}
 }
 
 // An end written as a local time is read in the person's zone, and a named zone is kept.

@@ -5,7 +5,9 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,7 +79,14 @@ type Standing struct {
 	// CatchUpWindow is how late a slot may be found and still be made (Temporal's catch-up window): a slot found later is skipped
 	// as late and the person is told once per streak. Zero sets none.
 	CatchUpWindow time.Duration
+	// Jitter delays the start of each slot's run by up to this much, by an offset derived from the slot (Temporal's jitter), so that
+	// the rounds of many goals that fall due at the same minute do not all start at once. The decision about the slot is not delayed.
+	// Zero sets none; at most MaxStandingJitter.
+	Jitter time.Duration
 }
+
+// MaxStandingJitter bounds the jitter of a standing goal.
+const MaxStandingJitter = time.Hour
 
 // Stand records a standing goal. It connects as the application role, bound to the account by row level security, and is safe to call
 // again: created is false when the goal exists.
@@ -100,6 +109,9 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	}
 	if s.CatchUpWindow < 0 || s.CatchUpWindow > MaxStandingHorizon {
 		return false, errors.New("engine: the catch-up window of a standing goal is from zero to the horizon")
+	}
+	if s.Jitter < 0 || s.Jitter > MaxStandingJitter {
+		return false, errors.New("engine: the jitter of a standing goal is from zero to an hour")
 	}
 	if s.MaxSlots < 0 {
 		return false, errors.New("engine: the budget of a standing goal is not negative")
@@ -140,11 +152,11 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 		every = sql.NullInt64{Int64: int64(s.Every / time.Second), Valid: true}
 	}
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, until_at, max_slots, catch_up, overlap, catch_up_window_seconds)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13)
+		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14)
 		ON CONFLICT (standing_id) DO NOTHING`,
 		s.ID, s.AccountID, s.ConversationID, s.AgentID, string(body), every, calendar, first.UTC(), s.Until.UTC(), s.MaxSlots, s.CatchUp, s.Overlap,
-		int64(s.CatchUpWindow/time.Second))
+		int64(s.CatchUpWindow/time.Second), int64(s.Jitter/time.Second))
 	if err != nil {
 		return false, fmt.Errorf("engine: stand %s: %w", s.ID, pglock.Classify(err))
 	}
@@ -230,18 +242,18 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 	var (
 		id, account, conversation, agent, catchUp, overlap string
 		raw                                                []byte
-		maxSlots, windowSeconds                            int
+		maxSlots, windowSeconds, jitterSeconds             int
 		every                                              sql.NullInt64
 		calendarRaw                                        []byte
 		next, until, now                                   time.Time
 		nextN                                              int64
 	)
 	err = tx.QueryRowContext(ctx, `
-		SELECT standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, next_slot, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, now()
+		SELECT standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, next_slot, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, now()
 		  FROM robotelos_standing_goals
 		 WHERE status = 'ACTIVE' AND (next_slot_at <= now() OR until_at <= now())
 		 ORDER BY next_slot_at LIMIT 1 FOR UPDATE SKIP LOCKED`).
-		Scan(&id, &account, &conversation, &agent, &raw, &every, &calendarRaw, &next, &nextN, &until, &maxSlots, &catchUp, &overlap, &windowSeconds, &now)
+		Scan(&id, &account, &conversation, &agent, &raw, &every, &calendarRaw, &next, &nextN, &until, &maxSlots, &catchUp, &overlap, &windowSeconds, &jitterSeconds, &now)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -331,7 +343,7 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 			r.TriggerEventID = fmt.Sprintf("standing/%s/%d", id, d.N)
 			r.Slot = &SlotRef{Standing: id, Slot: d.N}
 			r.Class = ClassBackground // the schedule started it: nobody waits for it now (robotelos/robotelos#772)
-			if runID, err = e.insertRun(ctx, tx, r); err != nil {
+			if runID, err = e.insertRunAfter(ctx, tx, r, jitterOf(id, d.N, time.Duration(jitterSeconds)*time.Second, step(d.Due).Sub(d.Due))); err != nil {
 				return false, err
 			}
 			spawned++
@@ -445,8 +457,26 @@ func lockConversation(ctx context.Context, tx *sql.Tx, conversation string) erro
 	return nil
 }
 
+// jitterOf is the delay of the run of slot n of a standing goal: derived from the slot, so every engine computes the same one, in
+// [0, jitter], and below the period, so that a round never starts after the next one is due.
+func jitterOf(standing string, n int64, jitter, period time.Duration) time.Duration {
+	if period > 0 && jitter >= period {
+		jitter = period - time.Second
+	}
+	if jitter <= 0 {
+		return 0
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s/%d", standing, n)))
+	return time.Duration(binary.BigEndian.Uint64(sum[:8])%uint64(jitter/time.Second+1)) * time.Second
+}
+
 // insertRun stores a run in the caller's transaction, once: the run id is derived from the trigger event.
 func (e *Engine) insertRun(ctx context.Context, tx *sql.Tx, r Request) (string, error) {
+	return e.insertRunAfter(ctx, tx, r, 0)
+}
+
+// insertRunAfter is insertRun for a run that is first due after delay.
+func (e *Engine) insertRunAfter(ctx context.Context, tx *sql.Tx, r Request, delay time.Duration) (string, error) {
 	body, err := json.Marshal(r)
 	if err != nil {
 		return "", fmt.Errorf("engine: encode request: %w", err)
@@ -464,7 +494,7 @@ func (e *Engine) insertRun(ctx context.Context, tx *sql.Tx, r Request) (string, 
 	runID := RunID(r)
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at)
-		VALUES ($1, $2, $3, $4, $5, now()) ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body)); err != nil {
+		VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6)) ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), delay.Seconds()); err != nil {
 		return "", fmt.Errorf("engine: make run %s: %w", runID, pglock.Classify(err))
 	}
 	return runID, nil

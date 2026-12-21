@@ -36,7 +36,10 @@ const (
 	// DefaultStandingCatchUp is how late a round may be found and still be made (robotelos/robotelos#824): a briefing for 07:00 is
 	// of no use at 11:00. A schedule whose period is shorter gets its period instead.
 	DefaultStandingCatchUp = time.Hour
-	maxStandingTask        = maxStatement
+	// DefaultStandingJitter spreads the starts of rounds on a calendar, which many people set to the same minute
+	// (robotelos/robotelos#827). A schedule by period starts when the person set it up, so it is spread already.
+	DefaultStandingJitter = time.Minute
+	maxStandingTask       = maxStatement
 )
 
 // StandingAnswer is the answer of a model that sets up a standing schedule.
@@ -74,6 +77,8 @@ type Standing struct {
 	MaxSlots int
 	// CatchUpWindow is set by code: DefaultStandingCatchUp, or the period when that is shorter.
 	CatchUpWindow time.Duration
+	// Jitter is set by code: DefaultStandingJitter for a calendar, none for a period.
+	Jitter time.Duration
 }
 
 var clockTime = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
@@ -126,6 +131,7 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		}
 		slices.Sort(cal.Days)
 		out.Calendar = &cal
+		out.Jitter = DefaultStandingJitter
 	case s.EverySeconds == 0:
 		bad("everySeconds", "NO_SCHEDULE")
 	default:
