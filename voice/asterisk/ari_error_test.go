@@ -18,7 +18,7 @@ import (
 // query) or the credentials, because a process logs it.
 func TestTheErrorOfARequestHoldsNoURLAndNoCredentials(t *testing.T) {
 	const user, password = "ari-user-4711", "ari-password-4712"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done() // the request that never gets an answer
 	}))
 	defer server.Close()
@@ -60,8 +60,7 @@ func TestTheErrorOfARequestHoldsNoURLAndNoCredentials(t *testing.T) {
 			if tc.is != nil && !errors.Is(err, tc.is) {
 				t.Errorf("errors.Is(%v) is false for: %v", tc.is, err)
 			}
-			var urlErr *url.Error
-			if errors.As(err, &urlErr) {
+			if _, wrapped := errors.AsType[*url.Error](err); wrapped {
 				t.Errorf("the error still wraps a *url.Error: %v", err)
 			}
 		})

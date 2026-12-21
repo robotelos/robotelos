@@ -145,16 +145,16 @@ func (r *rig) environment() environment {
 			}
 			return sql.OpenDB(db)
 		},
-		listen: func(address string) (net.Listener, error) {
+		listen: func(string) (net.Listener, error) {
 			r.listened.Add(1)
 			if r.listenErr != nil {
 				return nil, r.listenErr
 			}
-			l, err := net.Listen("tcp", "127.0.0.1:0")
+			l, err := (&net.ListenConfig{}).Listen(r.t.Context(), "tcp", "127.0.0.1:0")
 			listenerLock.Lock()
 			r.listener = l
 			listenerLock.Unlock()
-			return l, err
+			return l, err //nolint:wrapcheck // a fake
 		},
 		prove: func(ctx context.Context, _ *participationstore.Store, _ *participationstore.Finder) error {
 			r.proved.Add(1)
@@ -463,12 +463,15 @@ func TestTheFirstSearchIsOneLogLine(t *testing.T) {
 func TestTheOwnerNameIsTheHostNameCutToWhatTheSweepAccepts(t *testing.T) {
 	long := strings.Repeat("h", 300)
 	for host, want := range map[string]string{
-		"host-1": "host-1", "  host-2 ": "host-2", "": "robotelos-participation",
+		"host-1": "host-1", "": "robotelos-participation",
 		long: strings.Repeat("h", 101), strings.Repeat("ä", 102): strings.Repeat("ä", 101),
 	} {
 		if got := ownerName(host); got != want {
 			t.Errorf("ownerName(%.10q...) = %.12q, want %.12q", host, got, want)
 		}
+	}
+	if got := ownerName("  host-2\t"); got != "host-2" {
+		t.Errorf("ownerName with spaces = %q", got)
 	}
 	if err := participationstore.CheckOwner(ownerName(long) + "-" + strings.Repeat("0", 26)); err != nil {
 		t.Errorf("the longest owner name with a suffix of the sweep is refused: %v", err)
@@ -486,5 +489,58 @@ func TestTelemetryThatCannotStartExitsWithTwo(t *testing.T) {
 	t.Setenv("OTEL_TRACES_EXPORTER", "no-such-exporter")
 	if code := Execute(); code != 2 {
 		t.Errorf("exit = %d, want 2", code)
+	}
+}
+
+func TestThePoolsAreOpenedWithoutConnectingAndKeepAllTheirConnections(t *testing.T) {
+	db := sqlOpener(noop.NewMeterProvider())("postgres://u:p@127.0.0.1:1/x", 6)
+	defer func() { _ = db.Close() }()
+	if got := db.Stats().MaxOpenConnections; got != 6 {
+		t.Errorf("max open = %d, want 6", got)
+	}
+	if db.Stats().OpenConnections != 0 {
+		t.Error("the pool connected at once")
+	}
+}
+
+func TestTheHealthAddressIsOpenedOnceAndAnOccupiedOneIsAnError(t *testing.T) {
+	l, err := listenHealth("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	if _, err := listenHealth(l.Addr().String()); err == nil {
+		t.Error("an occupied address is accepted")
+	}
+}
+
+func TestAHostNameThatCannotBeReadStillGivesAnOwner(t *testing.T) {
+	r := newRig(t)
+	env := r.environment()
+	env.hostname = func() (string, error) { return "", errors.New("no host name") }
+	cfg, problems := loadConfig(env.getenv)
+	if len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	p, err := build(cfg, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.close(env.log)
+}
+
+func TestAPoolThatDoesNotCloseIsLoggedAndThePoolsStayUnconnected(t *testing.T) {
+	r := newRig(t)
+	env := r.environment()
+	cfg, _ := loadConfig(env.getenv)
+	p, err := build(cfg, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.close(env.log)
+	p.callsDB = nil // a process that has no pool closes nothing
+	p.close(env.log)
+	if r.calls.connects.Load()+r.sweeper.connects.Load() != 0 {
+		t.Error("building connected")
 	}
 }
