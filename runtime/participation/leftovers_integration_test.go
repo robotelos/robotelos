@@ -45,7 +45,7 @@ func TestTheSearchRemovesAnAssistantThatTheDatabaseForgot(t *testing.T) {
 	}
 	l := &logs{}
 	search, err := NewLeftovers(LeftoversConfig{
-		Finder: b.finder(), Media: media, Installation: "test", Every: time.Second, Settle: 500 * time.Millisecond, Parallel: 2,
+		Finder: b.finder(), Media: media, Installation: "test", Every: time.Second, Settle: 500 * time.Millisecond, Parallel: 2, Metrics: &metricsRecorder{},
 		Log: slog.New(slog.NewTextHandler(l, nil)),
 	})
 	if err != nil {

@@ -141,6 +141,12 @@ components:
     paths:
       - runtime/participation
     mayImport: [rt-dataplane, voice]
+  # The metrics of the sweep and the search. A component of its own, so that only it imports the attribute names of
+  # runtime/internal/obs (rt-shared) and the package above knows no metric library.
+  - name: rt-participationmetrics
+    paths:
+      - runtime/participation/participationmetrics
+    mayImport: [rt-dataplane, rt-participation, rt-shared]
   # The development sandbox of restaurant and taxi providers (robotelos/robotelos#690, step 4). It lies below the data
   # plane's capabilities, but only the local stack of the CLI (cli/internal/devstack) links it.
   - name: sandbox
