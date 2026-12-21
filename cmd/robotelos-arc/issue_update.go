@@ -113,11 +113,16 @@ func readUpdateTarget(ctx context.Context, store issueTitleStore, request titleU
 	if err != nil {
 		return backlogIssue{}, err
 	}
-	expectedURL := "https://github.com/" + request.repository + "/issues/" + strconv.Itoa(request.number)
-	if issue.ID < 1 || issue.Number != request.number || issue.PullRequest != nil || !strings.EqualFold(issue.URL, expectedURL) {
+	if !matchesIssueIdentity(issue, request.repository, request.number) {
 		return backlogIssue{}, errors.New("GitHub response did not identify the requested issue")
 	}
 	return issue, nil
+}
+
+func matchesIssueIdentity(issue backlogIssue, repository string, number int) bool {
+	expectedURL := "https://github.com/" + repository + "/issues/" + strconv.Itoa(number)
+	return number > 0 && issue.ID > 0 && issue.Number == number &&
+		issue.PullRequest == nil && strings.EqualFold(issue.URL, expectedURL)
 }
 
 func (store ghBacklogIssueStore) readIssue(ctx context.Context, repository string, number int) (backlogIssue, error) {

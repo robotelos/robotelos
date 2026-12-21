@@ -54,9 +54,9 @@ type backlogIssue struct {
 
 type backlogIssueStore interface {
 	FindByRequestID(context.Context, string, string) ([]backlogIssue, error)
-	ValidateParentIssue(context.Context, string, int) error
+	ValidateParentIssue(context.Context, string, int) (backlogIssue, error)
 	Create(context.Context, string, string, string) (backlogIssue, error)
-	EnsureParentLink(context.Context, string, int, int64) error
+	EnsureParentLink(context.Context, string, backlogIssue, backlogIssue) error
 }
 
 type issueCreateInput struct {
@@ -152,7 +152,7 @@ func createBacklogIssue(ctx context.Context, store backlogIssueStore, input issu
 			return issueCreateResult{}, fmt.Errorf("pending request receipt exists for %q but no exact remote issue is visible; create is read-only until reconciliation or explicit reset", input.RequestID)
 		}
 		if input.ParentIssue > 0 {
-			if err := store.ValidateParentIssue(ctx, input.Repository, input.ParentIssue); err != nil {
+			if _, err := store.ValidateParentIssue(ctx, input.Repository, input.ParentIssue); err != nil {
 				return issueCreateResult{}, fmt.Errorf("validate parent issue before child create: %w", err)
 			}
 		}
@@ -200,11 +200,12 @@ func createBacklogIssue(ctx context.Context, store backlogIssueStore, input issu
 	if result.ReceiptError != "" {
 		return result, nil
 	}
-	if err := store.ValidateParentIssue(ctx, input.Repository, input.ParentIssue); err != nil {
+	parent, err := store.ValidateParentIssue(ctx, input.Repository, input.ParentIssue)
+	if err != nil {
 		result.LinkError = err.Error()
 		return result, nil
 	}
-	if err := store.EnsureParentLink(ctx, input.Repository, input.ParentIssue, issue.ID); err != nil {
+	if err := store.EnsureParentLink(ctx, input.Repository, parent, issue); err != nil {
 		result.LinkError = err.Error()
 		return result, nil
 	}
@@ -251,14 +252,6 @@ type ghBacklogIssueStore struct {
 
 func newGHBacklogIssueStore() ghBacklogIssueStore {
 	return ghBacklogIssueStore{runner: plan.NewGHStore().Runner}
-}
-
-func (store ghBacklogIssueStore) run(ctx context.Context, args []string, input []byte) ([]byte, error) {
-	runner := store.runner
-	if runner == nil {
-		runner = plan.NewGHStore().Runner
-	}
-	return runner.Run(ctx, args, input)
 }
 
 func (store ghBacklogIssueStore) runBounded(ctx context.Context, args []string, input []byte, maxBytes int) ([]byte, error) {
@@ -314,7 +307,7 @@ func (store ghBacklogIssueStore) Create(ctx context.Context, repository, title, 
 	if err != nil {
 		return backlogIssue{}, fmt.Errorf("encode GitHub issue create request: %w", err)
 	}
-	output, err := store.run(ctx, []string{"api", "-X", "POST", "repos/" + repository + "/issues", "--input", "-"}, input)
+	output, err := store.runBounded(ctx, []string{"api", "-X", "POST", "repos/" + repository + "/issues", "--input", "-", "--hostname", "github.com"}, input, issueSearchMaxResponseBytes)
 	if err != nil {
 		return backlogIssue{}, err
 	}
@@ -325,62 +318,89 @@ func (store ghBacklogIssueStore) Create(ctx context.Context, repository, title, 
 	return issue, nil
 }
 
-func (store ghBacklogIssueStore) ValidateParentIssue(ctx context.Context, repository string, parentNumber int) error {
+func (store ghBacklogIssueStore) ValidateParentIssue(ctx context.Context, repository string, parentNumber int) (backlogIssue, error) {
 	if !validBacklogRepository(repository) || parentNumber < 1 {
-		return errors.New("invalid parent issue")
+		return backlogIssue{}, errors.New("invalid parent issue")
 	}
-	output, err := store.run(ctx, []string{"api", "repos/" + repository + "/issues/" + strconv.Itoa(parentNumber)}, nil)
+	parent, err := store.readIssue(ctx, repository, parentNumber)
 	if err != nil {
-		return fmt.Errorf("read parent issue before child create: %w", err)
+		return backlogIssue{}, fmt.Errorf("read parent issue before child create: %w", err)
 	}
-	var parent backlogIssue
-	if err := json.Unmarshal(output, &parent); err != nil {
-		return fmt.Errorf("decode parent issue response: %w", err)
+	if !matchesIssueIdentity(parent, repository, parentNumber) {
+		return backlogIssue{}, fmt.Errorf("parent #%d is missing, invalid, or is a pull request", parentNumber)
 	}
-	if parent.Number != parentNumber || parent.ID < 1 || parent.PullRequest != nil {
-		return fmt.Errorf("parent #%d is missing, invalid, or is a pull request", parentNumber)
+	resource := "issues/" + strconv.Itoa(parentNumber) + "/sub_issues"
+	if _, err := store.listIssuePage(ctx, repository, resource, 1); err != nil {
+		return backlogIssue{}, fmt.Errorf("native GitHub sub-issue capability is unavailable: %w", err)
 	}
-	// Probe the native sub-issues endpoint before creating a child. Any error is
-	// intentionally fatal; metadata fallback would create two parent semantics.
-	if _, err := store.run(ctx, []string{"api", "repos/" + repository + "/issues/" + strconv.Itoa(parentNumber) + "/sub_issues?per_page=1"}, nil); err != nil {
-		return fmt.Errorf("native GitHub sub-issue capability is unavailable: %w", err)
+	return parent, nil
+}
+
+func (store ghBacklogIssueStore) EnsureParentLink(ctx context.Context, repository string, parent, child backlogIssue) error {
+	writeCtx, cancelWrite := context.WithTimeout(ctx, issueSearchMaxDuration)
+	defer cancelWrite()
+	if !validBacklogRepository(repository) || !matchesIssueIdentity(parent, repository, parent.Number) ||
+		!matchesIssueIdentity(child, repository, child.Number) || parent.ID == child.ID || parent.Number == child.Number {
+		return errors.New("invalid parent link request")
+	}
+	resource := "issues/" + strconv.Itoa(parent.Number) + "/sub_issues"
+	linked, err := store.hasParentLink(writeCtx, repository, resource, child.ID)
+	if err != nil {
+		return err
+	}
+	var postErr error
+	if !linked {
+		request, err := json.Marshal(struct {
+			SubIssueID int64 `json:"sub_issue_id"`
+		}{child.ID})
+		if err != nil {
+			return fmt.Errorf("encode GitHub sub-issue link request: %w", err)
+		}
+		endpoint := "repos/" + repository + "/" + resource
+		_, postErr = store.runBounded(writeCtx, []string{"api", "-X", "POST", endpoint, "--input", "-", "--hostname", "github.com"}, request, issueSearchMaxResponseBytes)
+	}
+	cancelWrite()
+	readCtx, cancelRead := context.WithTimeout(ctx, 15*time.Second)
+	defer cancelRead()
+	readErr := store.verifyParentLink(readCtx, repository, parent, child.Number)
+	if readErr == nil {
+		return nil
+	}
+	return errors.Join(errors.New("parent link was not verified"), postErr, readErr)
+}
+
+func (store ghBacklogIssueStore) verifyParentLink(ctx context.Context, repository string, parent backlogIssue, childNumber int) error {
+	endpoint := issueEndpoint(repository, childNumber) + "/parent"
+	output, err := store.runBounded(ctx, []string{"api", endpoint, "--hostname", "github.com"}, nil, issueSearchMaxResponseBytes)
+	if err != nil {
+		return fmt.Errorf("read native parent of issue #%d: %w", childNumber, err)
+	}
+	var observed backlogIssue
+	if err := json.Unmarshal(output, &observed); err != nil {
+		return fmt.Errorf("decode native parent of issue #%d: %w", childNumber, err)
+	}
+	if observed.ID != parent.ID || !matchesIssueIdentity(observed, repository, parent.Number) {
+		return fmt.Errorf("native parent of issue #%d differs from requested parent #%d", childNumber, parent.Number)
 	}
 	return nil
 }
 
-func (store ghBacklogIssueStore) EnsureParentLink(ctx context.Context, repository string, parentNumber int, childID int64) error {
-	ctx, cancel := context.WithTimeout(ctx, issueSearchMaxDuration)
-	defer cancel()
-	if !validBacklogRepository(repository) || parentNumber < 1 || childID < 1 {
-		return errors.New("invalid parent link request")
-	}
-	for page := 1; page <= issueSearchMaxPages+1; page++ {
-		issues, err := store.listIssuePage(ctx, repository, "issues/"+strconv.Itoa(parentNumber)+"/sub_issues", page)
+func (store ghBacklogIssueStore) hasParentLink(ctx context.Context, repository, resource string, childID int64) (bool, error) {
+	for page := 1; page <= issueSearchMaxPages; page++ {
+		issues, err := store.listIssuePage(ctx, repository, resource, page)
 		if err != nil {
-			return fmt.Errorf("list parent issue sub-issues page %d: %w", page, err)
+			return false, fmt.Errorf("list parent issue sub-issues page %d: %w", page, err)
 		}
 		for _, issue := range issues {
-			if issue.ID == childID {
-				return nil
+			if issue.ID == childID && issue.PullRequest == nil {
+				return true, nil
 			}
 		}
 		if len(issues) < issueSearchPageSize {
-			break
-		}
-		if page == issueSearchMaxPages {
-			return fmt.Errorf("parent has more than %d sub-issues; link lookup fails closed at the configured scan limit", issueSearchMaxPages*issueSearchPageSize)
+			return false, nil
 		}
 	}
-	request, err := json.Marshal(struct {
-		SubIssueID int64 `json:"sub_issue_id"`
-	}{childID})
-	if err != nil {
-		return fmt.Errorf("encode GitHub sub-issue link request: %w", err)
-	}
-	if _, err := store.run(ctx, []string{"api", "-X", "POST", "repos/" + repository + "/issues/" + strconv.Itoa(parentNumber) + "/sub_issues", "--input", "-"}, request); err != nil {
-		return fmt.Errorf("link child issue to parent: %w", err)
-	}
-	return nil
+	return false, fmt.Errorf("parent may have more than %d sub-issues; link lookup fails closed at the configured scan limit", issueSearchMaxPages*issueSearchPageSize)
 }
 
 func (store ghBacklogIssueStore) listIssuePage(ctx context.Context, repository, resource string, page int) ([]backlogIssue, error) {
@@ -391,7 +411,7 @@ func (store ghBacklogIssueStore) listIssuePage(ctx context.Context, repository, 
 	if !strings.Contains(resource, "?") {
 		endpoint = fmt.Sprintf("repos/%s/%s?per_page=%d&page=%d", repository, resource, issueSearchPageSize, page)
 	}
-	output, err := store.runBounded(ctx, []string{"api", endpoint}, nil, issueSearchMaxResponseBytes)
+	output, err := store.runBounded(ctx, []string{"api", endpoint, "--hostname", "github.com"}, nil, issueSearchMaxResponseBytes)
 	if err != nil {
 		return nil, err
 	}

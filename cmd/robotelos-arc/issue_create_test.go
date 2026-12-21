@@ -117,6 +117,36 @@ func TestIssueCreateCommandRequiresExplicitWriteAndReturnsJSON(t *testing.T) {
 	}
 }
 
+func TestIssueCreateReturnsChildJSONWithUnverifiedParentError(t *testing.T) {
+	root := writeSpecCommandFixture(t)
+	for _, name := range []string{"template-catalog.yaml", "trace-payload.schema.json"} {
+		path := filepath.Join("architecture", "backlog", "v1", name)
+		data, err := os.ReadFile(filepath.Join("..", "..", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeCommandFixture(t, root, path, data)
+	}
+	store := &fakeIssueStore{linkErr: errors.New("parent link was not verified")}
+	command := newIssueCreateCommandWithStore(&root, func() backlogIssueStore { return store })
+	var output bytes.Buffer
+	command.SetOut(&output)
+	command.SetErr(&bytes.Buffer{})
+	command.SetArgs([]string{
+		"--repo", "acme/repo", "--request-id", "epic-link-retry", "--type", "epic", "--title", "Consolidate architecture",
+		"--parent-issue", "4", "--section", "outcome=One source of truth.", "--section", "scope=In: tooling. Out: runtime.",
+		"--section", "acceptanceCriteria=AC-01: no hidden side effects",
+		"--trace", `{"schemaVersion":1,"kind":"epic","trace":{"goals":["GOAL-001"]}}`,
+	})
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "retry the same request ID") {
+		t.Fatalf("issue create error = %v", err)
+	}
+	var result issueCreateResult
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.ParentLinked || result.Number != 101 || result.URL == "" || result.LinkError == "" {
+		t.Fatalf("issue create partial result = %+v, %v", result, err)
+	}
+}
+
 func TestIssueCreateDryRunShowsExactBodyAndParentWithoutWrites(t *testing.T) {
 	root := writeSpecCommandFixture(t)
 	catalog, err := os.ReadFile(filepath.Join("..", "..", "architecture", "backlog", "v1", "template-catalog.yaml"))
@@ -321,25 +351,25 @@ func (store *fakeIssueStore) Create(_ context.Context, _, title, body string) (b
 	return issue, store.createErr
 }
 
-func (store *fakeIssueStore) EnsureParentLink(_ context.Context, _ string, _ int, childID int64) error {
+func (store *fakeIssueStore) EnsureParentLink(_ context.Context, _ string, _, child backlogIssue) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.links++
 	if store.parentLinks == nil {
 		store.parentLinks = map[string]bool{}
 	}
-	store.parentLinks[strconv.FormatInt(childID, 10)] = true
+	store.parentLinks[strconv.FormatInt(child.ID, 10)] = true
 	return store.linkErr
 }
 
-func (store *fakeIssueStore) ValidateParentIssue(_ context.Context, _ string, parentNumber int) error {
+func (store *fakeIssueStore) ValidateParentIssue(_ context.Context, _ string, parentNumber int) (backlogIssue, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.parentChecks++
 	if parentNumber < 1 {
-		return errors.New("invalid parent")
+		return backlogIssue{}, errors.New("invalid parent")
 	}
-	return store.parentErr
+	return backlogIssue{Number: parentNumber}, store.parentErr
 }
 
 var errCreateCommitted = errors.New("response lost after server committed create")
@@ -602,6 +632,34 @@ func TestGHBacklogIssueStoreRejectsNullPageResponse(t *testing.T) {
 	}
 }
 
+const testParentIssueJSON = `{"id":44,"number":4,"html_url":"https://github.com/acme/repo/issues/4"}`
+
+func testParentLinkIssues() (parent, child backlogIssue) {
+	return backlogIssue{ID: 44, Number: 4, URL: "https://github.com/acme/repo/issues/4"},
+		backlogIssue{ID: 303, Number: 18, URL: "https://github.com/acme/repo/issues/18"}
+}
+
+func TestGHBacklogValidateParentRequiresCanonicalIdentityAndArray(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		responses [][]byte
+	}{
+		{name: "wrong repository", responses: [][]byte{[]byte(strings.Replace(testParentIssueJSON, "acme/repo", "other/repo", 1))}},
+		{name: "malformed native listing", responses: [][]byte{[]byte(testParentIssueJSON), []byte("null")}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runner := &scriptedGHRunner{outputs: test.responses}
+			store := ghBacklogIssueStore{runner: runner}
+			if _, err := store.ValidateParentIssue(context.Background(), "acme/repo", 4); err == nil {
+				t.Fatal("invalid parent probe accepted")
+			}
+			if len(runner.args) != len(test.responses) {
+				t.Fatalf("unexpected calls: %v", runner.args)
+			}
+		})
+	}
+}
+
 func TestGHBacklogIssueStoreCapsPageBytesAndParentLinkScan(t *testing.T) {
 	oversized := bytes.Repeat([]byte("x"), issueSearchMaxResponseBytes+1)
 	store := ghBacklogIssueStore{runner: &scriptedGHRunner{outputs: [][]byte{oversized}}}
@@ -623,7 +681,8 @@ func TestGHBacklogIssueStoreCapsPageBytesAndParentLinkScan(t *testing.T) {
 	}
 	runner := &scriptedGHRunner{outputs: outputs}
 	store = ghBacklogIssueStore{runner: runner}
-	if err := store.EnsureParentLink(context.Background(), "acme/repo", 4, 99999); err == nil || !strings.Contains(err.Error(), "more than 2500 sub-issues") {
+	parent, child := testParentLinkIssues()
+	if err := store.EnsureParentLink(context.Background(), "acme/repo", parent, child); err == nil || !strings.Contains(err.Error(), "more than 2500 sub-issues") {
 		t.Fatalf("parent link scan error = %v", err)
 	}
 	if len(runner.args) != issueSearchMaxPages {
@@ -635,21 +694,24 @@ func TestGHBacklogIssueStoreWritesIssueAndIdempotentlyLinksParent(t *testing.T) 
 	runner := &scriptedGHRunner{outputs: [][]byte{
 		[]byte(`{"id":101,"number":17,"title":"Created","body":"body","html_url":"https://github.com/acme/repo/issues/17"}`),
 		[]byte(`[{"id":101,"number":17}]`),
+		[]byte(testParentIssueJSON),
 		[]byte(`[]`),
-		[]byte(`{"id":202}`),
+		[]byte(`{"id":303}`),
+		[]byte(testParentIssueJSON),
 	}}
 	store := ghBacklogIssueStore{runner: runner}
 	issue, err := store.Create(context.Background(), "acme/repo", "Created", "body")
 	if err != nil || issue.ID != 101 || issue.Number != 17 {
 		t.Fatalf("created issue = %+v, error = %v", issue, err)
 	}
-	if err := store.EnsureParentLink(context.Background(), "acme/repo", 4, issue.ID); err != nil {
+	parent, child := testParentLinkIssues()
+	if err := store.EnsureParentLink(context.Background(), "acme/repo", parent, issue); err != nil {
 		t.Fatalf("existing parent link: %v", err)
 	}
-	if err := store.EnsureParentLink(context.Background(), "acme/repo", 4, 303); err != nil {
+	if err := store.EnsureParentLink(context.Background(), "acme/repo", parent, child); err != nil {
 		t.Fatalf("new parent link: %v", err)
 	}
-	if len(runner.args) != 4 || runner.args[0][1] != "-X" || runner.args[0][2] != "POST" || !strings.Contains(runner.args[1][1], "page=1") || !strings.Contains(runner.args[2][1], "page=1") || runner.args[3][2] != "POST" {
+	if len(runner.args) != 6 || runner.args[0][1] != "-X" || runner.args[0][2] != "POST" || !strings.Contains(runner.args[1][1], "page=1") || !strings.Contains(runner.args[2][1], "/issues/17/parent") || !strings.Contains(runner.args[3][1], "page=1") || runner.args[4][2] != "POST" {
 		t.Fatalf("GitHub calls = %v", runner.args)
 	}
 	var createBody map[string]string
@@ -657,7 +719,51 @@ func TestGHBacklogIssueStoreWritesIssueAndIdempotentlyLinksParent(t *testing.T) 
 		t.Fatalf("create request body = %s, error = %v", runner.inputs[0], err)
 	}
 	var linkBody map[string]int64
-	if err := json.Unmarshal(runner.inputs[3], &linkBody); err != nil || linkBody["sub_issue_id"] != 303 {
-		t.Fatalf("parent link request body = %s, error = %v", runner.inputs[3], err)
+	if err := json.Unmarshal(runner.inputs[4], &linkBody); err != nil || linkBody["sub_issue_id"] != 303 {
+		t.Fatalf("parent link request body = %s, error = %v", runner.inputs[4], err)
+	}
+}
+
+func TestGHBacklogParentLinkVerifiesAmbiguousAndUnconfirmedWrites(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		postError error
+		readback  string
+		wantError bool
+	}{
+		{name: "lost response after commit", postError: errors.New("connection closed"), readback: testParentIssueJSON},
+		{name: "success without link", readback: strings.Replace(testParentIssueJSON, `"id":44`, `"id":45`, 1), wantError: true},
+		{name: "error without link", postError: errors.New("connection closed"), readback: `null`, wantError: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runner := &scriptedGHRunner{
+				outputs: [][]byte{[]byte(`[]`), []byte(`{"id":303}`), []byte(test.readback)},
+				errors:  []error{nil, test.postError},
+			}
+			store := ghBacklogIssueStore{runner: runner}
+			parent, child := testParentLinkIssues()
+			err := store.EnsureParentLink(context.Background(), "acme/repo", parent, child)
+			if (err != nil) != test.wantError || test.wantError && !strings.Contains(err.Error(), "parent link was not verified") {
+				t.Fatalf("parent link error = %v, want error %t", err, test.wantError)
+			}
+			if len(runner.args) != 3 || runner.args[1][2] != "POST" || !strings.Contains(runner.args[2][1], "/issues/18/parent") {
+				t.Fatalf("expected read, one POST, and readback: %v", runner.args)
+			}
+		})
+	}
+}
+
+func TestGHBacklogExistingChildRequiresMatchingParentIdentity(t *testing.T) {
+	runner := &scriptedGHRunner{outputs: [][]byte{
+		[]byte(`[{"id":303,"number":18}]`),
+		[]byte(strings.Replace(testParentIssueJSON, `"id":44`, `"id":45`, 1)),
+	}}
+	store := ghBacklogIssueStore{runner: runner}
+	parent, child := testParentLinkIssues()
+	if err := store.EnsureParentLink(context.Background(), "acme/repo", parent, child); err == nil || !strings.Contains(err.Error(), "parent link was not verified") {
+		t.Fatalf("mismatched parent verification = %v", err)
+	}
+	if len(runner.args) != 2 || !strings.Contains(runner.args[1][1], "/issues/18/parent") {
+		t.Fatalf("existing link should only perform reads: %v", runner.args)
 	}
 }

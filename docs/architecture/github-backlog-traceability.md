@@ -51,6 +51,13 @@ The canonical kind and section contract is [template-catalog.yaml](../../archite
 
 If the process stops while holding its local `.lock` directory, confirm that no writer remains before removing that lock directory. Never remove the pending request receipt as part of lock recovery. The receipt protects against a duplicate POST after a crash; resetting it is a separate explicit operation that repeats the remote lookup.
 
+After attempting a native parent link, the CLI reads the child's native
+parent endpoint and compares the returned issue identity with the parent
+checked before the write. A lost POST response is recoverable if the link
+is visible. An unconfirmed link returns the existing child in JSON and
+exits with a retryable error. Retry with the same create request ID so the
+CLI finds the child and checks the link before attempting another POST.
+
 ## Editing an issue title
 
 Preview a title update with `robotelos-arc issue update --repo owner/name --issue N --title "New title" --dry-run`. The command reads GitHub and prints the current and proposed title in JSON. To apply it, remove `--dry-run` and pass the exact current title in `--expect-title`. The CLI checks the target and prior title again before sending a PATCH containing only the title. It reads back the result, including after an ambiguous response. Repeating the operation when the desired title is present returns without a write.

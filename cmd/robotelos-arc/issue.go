@@ -104,9 +104,18 @@ func newIssueCreateCommandWithStore(rootDir *string, newStore func() backlogIssu
 			if result.LinkError != "" {
 				result.LinkError = "parent link incomplete; retry the same request ID to recover safely: " + result.LinkError
 			}
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
+			if err := writeJSON(cmd.OutOrStdout(), result); err != nil {
+				return err
+			}
+			if result.LinkError != "" {
+				cmd.SilenceUsage = true
+				return errors.New(result.LinkError)
+			}
+			if result.ReceiptError != "" {
+				cmd.SilenceUsage = true
+				return errors.New(result.ReceiptError)
+			}
+			return nil
 		},
 	}
 	command.Flags().StringVar(&repository, "repo", "", "target GitHub repository in owner/name form")
