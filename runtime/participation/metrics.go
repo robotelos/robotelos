@@ -13,7 +13,7 @@ import (
 type VisitOutcome string
 
 const (
-	// VisitCleaned: the call was given back, so its assistants are proven gone.
+	// VisitCleaned: the call was given back. Its assistant is proven gone, or an operator wrote it off during the visit.
 	VisitCleaned VisitOutcome = "cleaned"
 	// VisitFailed: the sweep owned the call, and the try ended without a confirmed release.
 	VisitFailed VisitOutcome = "failed"

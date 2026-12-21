@@ -231,11 +231,15 @@ func TestTheDryRunSaysSinceWhenTheActivationIsClosing(t *testing.T) {
 	}
 }
 
-func TestTheDryRunOfAnActivationThatNeverClosedShowsNoClosingTime(t *testing.T) {
+func TestTheDryRunShowsNoClosingTimeOfAnActivationThatIsNotClosing(t *testing.T) {
 	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 	var out bytes.Buffer
-	e := entryAt(now, func(e *participationstore.Entry) { e.State, e.Closing = participationstore.StateActive, time.Time{} })
-	if err := printEntry(&out, "database d on server s:5432", e); err != nil || strings.Contains(out.String(), "closing since") {
-		t.Errorf("%q, %v", out.String(), err)
+	active := entryAt(now, func(e *participationstore.Entry) { e.State, e.Closing = participationstore.StateActive, time.Time{} })
+	writtenOff := entryAt(now, func(e *participationstore.Entry) { e.State = participationstore.StateWrittenOff }) // it closes no more
+	for _, e := range []participationstore.Entry{active, writtenOff} {
+		out.Reset()
+		if err := printEntry(&out, "database d on server s:5432", e); err != nil || strings.Contains(out.String(), "closing since") {
+			t.Errorf("%s: %q, %v", e.State, out.String(), err)
+		}
 	}
 }

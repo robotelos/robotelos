@@ -229,7 +229,7 @@ func printEntry(w io.Writer, where string, e participationstore.Entry) error {
 `, safe(e.ActivationID), safe(e.Key.Call), e.Key.Generation, safe(e.Key.Account), where, e.Now.UTC().Format(time.RFC3339),
 		safe(e.State), safe(e.Provider), safe(e.Resource), safe(e.Observed), safe(e.Operation), e.Checks,
 		e.Created.UTC().Format(time.RFC3339), e.Changed.UTC().Format(time.RFC3339), settleText(e))
-	if err == nil && !e.Closing.IsZero() {
+	if err == nil && e.State == participationstore.StateClosing {
 		_, err = fmt.Fprintf(w, "  closing since %s (%s)\n", e.Closing.UTC().Format(time.RFC3339), closingFor(e))
 	}
 	if err == nil && e.Held {
