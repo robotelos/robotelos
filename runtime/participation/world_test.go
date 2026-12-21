@@ -305,6 +305,7 @@ type world struct {
 	provider *provider
 	told     *told
 	logs     *logs
+	metrics  *metricsRecorder
 	started  time.Time
 	call     *Call
 }
@@ -313,7 +314,7 @@ type world struct {
 func virtual(t *testing.T, test func(w *world)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		w := &world{t: t, store: newFakeStore(), provider: newProvider(), told: &told{}, logs: &logs{}}
+		w := &world{t: t, store: newFakeStore(), provider: newProvider(), told: &told{}, logs: &logs{}, metrics: &metricsRecorder{}}
 		test(w)
 		noSecret(t, "the log", w.logs.String())
 	})

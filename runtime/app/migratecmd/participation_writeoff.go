@@ -35,10 +35,12 @@ const (
 	sqlstateUndefinedObject = "42704"
 )
 
-const stuckParticipationsLong = `List the assistants in phone calls that nobody could prove gone: the activations in the state closing, the oldest
-first. A sweep tries to take each of them out again and again, once a process runs the sweep; none does yet. Use this
-command to find what write-off-participation is for. An assistant that is leaving a call right now is listed too, for some
-seconds. AGE counts from the request for the assistant, not from the moment it got stuck.
+const stuckParticipationsLong = `List the assistants in phone calls that nobody could prove gone: the activations in the state closing, the one that
+has been closing for longest first. A sweep tries to take each of them out again and again,
+once a process runs the sweep; none does yet. Use this command to find what write-off-participation is for. An assistant
+that is leaving a call right now is listed too, for some seconds. CLOSING FOR counts from the moment the activation began
+to close, on the clock of the database, not from the request for the assistant. An activation that began to close before
+the database kept that moment counts from its request: too long, never too short.
 
 The command shows what the database says, on the clock of the database. A process that holds the call (its lease runs) is
 marked held: it MAY go on trying to take the assistant out until the call ends.
@@ -101,17 +103,17 @@ func runStuckParticipations(ctx context.Context, env Env, limit int) error {
 	if limit < 1 || limit > mostStuckListed {
 		return clikit.Usagef("--limit is 1 to %d", mostStuckListed)
 	}
-	url, err := operatorURL(env)
+	at, err := operatorDatabase(env)
 	if err != nil {
 		return err
 	}
-	return redact(url, listStuck(ctx, env, url, limit))
+	return redact(at.url, listStuck(ctx, env, at, limit))
 }
 
-func listStuck(ctx context.Context, env Env, url string, limit int) error {
+func listStuck(ctx context.Context, env Env, at operatorAddress, limit int) error {
 	ctx, cancel := context.WithTimeout(ctx, operatorTimeout)
 	defer cancel()
-	s, err := openOperator(ctx, url)
+	s, err := openOperator(ctx, at)
 	if err != nil {
 		return err
 	}
@@ -135,11 +137,11 @@ func printStuck(w io.Writer, where string, entries []participationstore.Entry, l
 	held := false
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintf(tw, "stuck activations in %s, as of %s\n", where, entries[0].Now.UTC().Format(time.RFC3339))
-	_, _ = fmt.Fprintln(tw, "ACCOUNT\tCALL\tGEN\tACTIVATION\tPROVIDER\tRESOURCE\tOBSERVED\tCHECKS\tAGE\tHELD")
+	_, _ = fmt.Fprintln(tw, "ACCOUNT\tCALL\tGEN\tACTIVATION\tPROVIDER\tRESOURCE\tOBSERVED\tCHECKS\tCLOSING FOR\tHELD")
 	for _, e := range entries {
 		held = held || e.Held
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", safe(e.Key.Account), safe(e.Key.Call), e.Key.Generation,
-			safe(e.ActivationID), safe(e.Provider), safe(e.Resource), safe(e.Observed), e.Checks, age(e), yesNo(e.Held))
+			safe(e.ActivationID), safe(e.Provider), safe(e.Resource), safe(e.Observed), e.Checks, closingFor(e), yesNo(e.Held))
 	}
 	if err := tw.Flush(); err != nil {
 		return fmt.Errorf("print the list: %w", err)
@@ -148,7 +150,7 @@ func printStuck(w io.Writer, where string, entries []participationstore.Entry, l
 		_, _ = fmt.Fprintln(w, heldText)
 	}
 	if more {
-		_, _ = fmt.Fprintf(w, "there are more stuck activations than the %d shown (the oldest first); use --limit to see more\n", limit)
+		_, _ = fmt.Fprintf(w, "there are more stuck activations than the %d shown (the longest closing first); use --limit to see more\n", limit)
 	}
 	return nil
 }
@@ -160,17 +162,17 @@ func runWriteOffParticipation(ctx context.Context, env Env, r writeOffRequest) e
 	if err := w.Check(); err != nil {
 		return clikit.Usage(fmt.Errorf("%w\n%s", err, writeOffUsage))
 	}
-	url, err := operatorURL(env)
+	at, err := operatorDatabase(env)
 	if err != nil {
 		return err
 	}
-	return redact(url, writeOff(ctx, env, url, w, r.confirmed))
+	return redact(at.url, writeOff(ctx, env, at, w, r.confirmed))
 }
 
-func writeOff(ctx context.Context, env Env, url string, w participationstore.WriteOff, confirmed bool) error {
+func writeOff(ctx context.Context, env Env, at operatorAddress, w participationstore.WriteOff, confirmed bool) error {
 	ctx, cancel := context.WithTimeout(ctx, operatorTimeout)
 	defer cancel()
-	s, err := openOperator(ctx, url)
+	s, err := openOperator(ctx, at)
 	if err != nil {
 		return err
 	}
@@ -227,6 +229,9 @@ func printEntry(w io.Writer, where string, e participationstore.Entry) error {
 `, safe(e.ActivationID), safe(e.Key.Call), e.Key.Generation, safe(e.Key.Account), where, e.Now.UTC().Format(time.RFC3339),
 		safe(e.State), safe(e.Provider), safe(e.Resource), safe(e.Observed), safe(e.Operation), e.Checks,
 		e.Created.UTC().Format(time.RFC3339), e.Changed.UTC().Format(time.RFC3339), settleText(e))
+	if err == nil && e.State == participationstore.StateClosing {
+		_, err = fmt.Fprintf(w, "  closing since %s (%s)\n", e.Closing.UTC().Format(time.RFC3339), closingFor(e))
+	}
 	if err == nil && e.Held {
 		_, err = fmt.Fprintln(w, "  "+heldText)
 	}
@@ -246,7 +251,11 @@ func settleText(e participationstore.Entry) string {
 	return e.SettleAfter.UTC().Format(time.RFC3339)
 }
 
-func age(e participationstore.Entry) string { return e.Now.Sub(e.Created).Round(time.Second).String() }
+// closingFor is how long the activation has been closing, on the clock of the database. It does not count from the request: an
+// assistant that was active for hours and has just begun to close is new in this list.
+func closingFor(e participationstore.Entry) string {
+	return e.Now.Sub(e.Closing).Round(time.Second).String()
+}
 
 func yesNo(b bool) string {
 	if b {
@@ -259,30 +268,29 @@ func yesNo(b bool) string {
 // the text are escaped, so that a value cannot fake a line of the output or reorder it.
 func safe(s string) string { return strconv.QuoteToGraphic(s) }
 
-// operatorURL returns the URL of the operator's login. The variable of the owner is never a fallback: an owner is no operator.
-func operatorURL(env Env) (string, error) {
+// operatorAddress is the database of the operator's login. Only where may be printed: url holds the password.
+type operatorAddress struct{ url, where string }
+
+// operatorDatabase reads the address of the operator's login. The variable of the owner is never a fallback: an owner is no operator.
+func operatorDatabase(env Env) (operatorAddress, error) {
 	url := env.Getenv(operatorURLVariable)
 	if url == "" {
-		return "", clikit.Usagef("%s is required", operatorURLVariable)
+		return operatorAddress{}, clikit.Usagef("%s is required", operatorURLVariable)
 	}
 	cfg, err := pgx.ParseConfig(url)
 	if err != nil {
-		return "", clikit.Usagef("%s is not a valid PostgreSQL connection string", operatorURLVariable)
+		return operatorAddress{}, clikit.Usagef("%s is not a valid PostgreSQL connection string", operatorURLVariable)
 	}
 	for _, other := range cfg.Fallbacks { // the output names the server, so there is one; the same server again is another TLS mode
 		if other.Host != cfg.Host || other.Port != cfg.Port {
-			return "", clikit.Usagef("%s names more than one server; name the primary only", operatorURLVariable)
+			return operatorAddress{}, clikit.Usagef("%s names more than one server; name the primary only", operatorURLVariable)
 		}
 	}
-	return url, nil
+	return operatorAddress{url: url, where: fmt.Sprintf("database %s on server %s:%d", safe(cfg.Database), cfg.Host, cfg.Port)}, nil
 }
 
-func openOperator(ctx context.Context, url string) (*operatorSession, error) {
-	cfg, err := pgx.ParseConfig(url)
-	if err != nil {
-		return nil, errors.New(operatorURLVariable + " is not a valid PostgreSQL connection string")
-	}
-	d, err := openDatabase(ctx, url)
+func openOperator(ctx context.Context, at operatorAddress) (*operatorSession, error) {
+	d, err := openDatabase(ctx, at.url)
 	if err != nil {
 		return nil, fmt.Errorf("this run changed nothing: %w", err)
 	}
@@ -291,10 +299,7 @@ func openOperator(ctx context.Context, url string) (*operatorSession, error) {
 		_ = d.Close()
 		return nil, fmt.Errorf("this run changed nothing: %w", err)
 	}
-	return &operatorSession{
-		op: op, closer: func() { _ = d.Close() },
-		where: fmt.Sprintf("database %s on server %s:%d", safe(cfg.Database), cfg.Host, cfg.Port),
-	}, nil
+	return &operatorSession{op: op, closer: func() { _ = d.Close() }, where: at.where}, nil
 }
 
 // explain says what an error of the store means. The phase decides, not the code: only the commit of a write-off leaves the
