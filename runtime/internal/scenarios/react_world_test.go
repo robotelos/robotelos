@@ -21,7 +21,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/react"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // reactAgent is a release that runs react, with the given tools.

@@ -27,7 +27,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/releases"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // releaseRig is a gateway that serves released agents from a real data database next to the goal agent.

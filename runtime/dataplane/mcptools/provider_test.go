@@ -23,7 +23,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 const environment = "prod"

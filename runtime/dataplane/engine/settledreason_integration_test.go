@@ -13,8 +13,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/react"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // A settlement whose reason has no refusal text is not recorded: the run stops instead. A settlement for lack of a

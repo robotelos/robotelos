@@ -68,7 +68,7 @@ robotelos invitation accept <token>
 
 ## Database migrations
 
-The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repair`, `new`, `roles` and others, see `robotelos-migrate --help`) from the server archive; it embeds the engine, control and data chains. `ROBOTELOS_DATABASE_URL` is read from the environment. The rules are in [db/README.md](../db/README.md). The control epoch is rotated after a restore by `robotelos-control-plane rotate-epoch --yes`, a command of the control-plane binary that reads `ROBOTELOS_CONTROL_DATABASE_URL`. The epoch of the assistants in phone calls is another one: `robotelos-migrate rotate-participation-epoch --yes`. The CLI links no control-plane code.
+The CLI has no migration command. Use `robotelos-migrate` (`up`, `status`, `repair`, `new`, `roles` and others, see `robotelos-migrate --help`) from the server archive; it embeds the engine, control and data chains. `ROBOTELOS_DATABASE_URL` is read from the environment. The rules are in [db/README.md](../db/README.md). The control epoch is rotated after a restore by `robotelos-control-plane rotate-epoch --yes`, a command of the control-plane binary that reads `ROBOTELOS_CONTROL_DATABASE_URL`. The epoch of the assistants in phone calls is another one: `robotelos-migrate rotate-participation-epoch --yes`. An operator lists stuck assistants with `robotelos-migrate stuck-participations` and writes one off with `robotelos-migrate write-off-participation`; both read `ROBOTELOS_PARTICIPATION_OPERATOR_DATABASE_URL`. The CLI links no control-plane code.
 
 ## Local stack (`dev`)
 

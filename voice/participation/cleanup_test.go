@@ -6,6 +6,7 @@ package participation
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -76,10 +77,20 @@ func testCleanupUsesProviderEvidenceAfterLostRemoveReply(t *testing.T) {
 type fakeBridgeAttachment struct {
 	fakeInventory
 	attach func(context.Context, string, string) error
+	bridge []string // who is in the call
 }
 
 func (b *fakeBridgeAttachment) Attach(ctx context.Context, bridge, id string) error {
-	return b.attach(ctx, bridge, id)
+	if err := b.attach(ctx, bridge, id); err != nil {
+		return err
+	}
+	b.bridge = append(b.bridge, id)
+	return nil
+}
+
+// Members leaves out the one resource that was removed.
+func (b *fakeBridgeAttachment) Members(context.Context, string) ([]string, error) {
+	return slices.DeleteFunc(slices.Clone(b.bridge), func(id string) bool { return id == b.id }), nil
 }
 
 func TestAttachMediaFencesRevocationAndCompensates(t *testing.T) {
