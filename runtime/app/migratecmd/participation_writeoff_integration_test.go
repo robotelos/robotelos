@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -174,7 +175,7 @@ func TestStuckParticipationsListsWhatTheOperatorSeesAndIsReadOnly(t *testing.T) 
 	if res.code != 0 || res.stderr != "" {
 		t.Fatalf("%+v", res)
 	}
-	for _, want := range []string{"stuck activations in database ", "call-0000000000-old", "call-0000000000-new", `"rbt-evil\nstuck: none \u202e"`, "held: a process holds this call and MAY go on trying"} {
+	for _, want := range []string{"stuck activations in database ", "CLOSING FOR", "call-0000000000-old", "call-0000000000-new", `"rbt-evil\nstuck: none \u202e"`, "held: a process holds this call and MAY go on trying"} {
 		if !strings.Contains(res.stdout, want) {
 			t.Errorf("the list lacks %q:\n%s", want, res.stdout)
 		}
@@ -312,6 +313,54 @@ func TestWriteOffParticipationSaysThatTheActivationIsWrittenOffWhenOnlyTheOutput
 	}
 	if !strings.Contains(out.String(), "the activation IS written off; only the output failed") {
 		t.Fatalf("the failure does not say that the write-off happened: %q", out.String())
+	}
+}
+
+// Two operators write the same activation off. The second one read it before the first one had written.
+func TestTheSlowerOfTwoOperatorsSeesTheRecordOfTheFirst(t *testing.T) {
+	r := newWriteOffRig(t)
+	r.plant(t, "one", "closing", "rbt-1", settled)
+	var out, errOut bytes.Buffer
+	first := sync.OnceFunc(func() {
+		if res := runCLI(t, r.vars, args("one", "--yes")...); res.code != 0 {
+			t.Errorf("the first operator: %+v", res)
+		}
+	})
+	code := Run(context.Background(), append(args("one", "--yes"), "--operator", "John Operator"), Env{
+		Getenv: func(k string) string { return r.vars[k] },
+		Stdout: writerFunc(func(p []byte) (int, error) { // the first output comes after the second operator has read the activation
+			first()
+			return out.Write(p) //nolint:wrapcheck // a writer passes the error on as it is
+		}),
+		Stderr: &errOut, Now: time.Now,
+	})
+	if got := out.String(); code != 0 || errOut.Len() != 0 || strings.Contains(got, "John") ||
+		!strings.Contains(got, `already written off, the first record is shown; this run changed nothing: operator "Jane Operator"`) {
+		t.Fatalf("exit %d, %q, %q", code, got, errOut.String())
+	}
+	if n := r.records(t); n != 1 {
+		t.Errorf("%d records", n)
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// Without a screen to show it on, nothing is written off.
+func TestWriteOffParticipationChangesNothingWhenItCannotShowTheActivation(t *testing.T) {
+	r := newWriteOffRig(t)
+	r.plant(t, "one", "closing", "rbt-1", settled)
+	before := r.snapshot(t)
+	var out bytes.Buffer
+	for name, line := range map[string][]string{"activation": args("one", "--yes"), "stuck activations": {stuckCmd}} {
+		code := Run(context.Background(), line, Env{
+			Getenv: func(k string) string { return r.vars[k] },
+			Stdout: &failAfter{w: &out, failOn: name}, Stderr: &bytes.Buffer{}, Now: time.Now,
+		})
+		if code != 1 || r.snapshot(t) != before || r.records(t) != 0 {
+			t.Errorf("%s: exit %d, %d records", name, code, r.records(t))
+		}
 	}
 }
 
