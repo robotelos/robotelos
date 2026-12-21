@@ -77,14 +77,14 @@ func (m failingMeter) Int64ObservableGauge(name string, opts ...metric.Int64Obse
 	if m.gauge {
 		return nil, errors.New("no gauge")
 	}
-	return m.Meter.Int64ObservableGauge(name, opts...)
+	return m.Meter.Int64ObservableGauge(name, opts...) //nolint:wrapcheck // a fake
 }
 
 func (m failingMeter) RegisterCallback(f metric.Callback, o ...metric.Observable) (metric.Registration, error) {
 	if m.register {
 		return nil, errors.New("no callback")
 	}
-	return m.Meter.RegisterCallback(f, o...)
+	return m.Meter.RegisterCallback(f, o...) //nolint:wrapcheck // a fake
 }
 
 type failingProvider struct {
