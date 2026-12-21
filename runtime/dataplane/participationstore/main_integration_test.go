@@ -32,11 +32,12 @@ func (w withPostgres) Run() int { return pgtest.Run(w.m) }
 
 // world is a database of its own. A lease ends and a store epoch changes only when the test writes it.
 type world struct {
-	t     *testing.T
-	ctx   context.Context
-	admin *sql.DB // a superuser: sees every account, but the guards of the tables bind it too
-	url   string  // as the role robotelos_participation
-	store *Store
+	t        *testing.T
+	ctx      context.Context
+	admin    *sql.DB // a superuser: sees every account, but the guards of the tables bind it too
+	url      string  // as the role robotelos_participation
+	adminURL string
+	store    *Store
 }
 
 func newWorld(t *testing.T) *world {
@@ -45,7 +46,7 @@ func newWorld(t *testing.T) *world {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	t.Cleanup(cancel)
 	w := &world{
-		t: t, ctx: ctx, admin: pgtest.OpenDB(t, schema.Admin, 8),
+		t: t, ctx: ctx, admin: pgtest.OpenDB(t, schema.Admin, 8), adminURL: schema.Admin,
 		url: pgtest.WithParams(t, schema.Admin, "options", "-c role=robotelos_participation"),
 	}
 	w.store = w.open(w.url)
