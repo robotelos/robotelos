@@ -220,7 +220,14 @@ func TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises(t *testing.T) {
 			t.Errorf("run %s: %d reads for %d cycles: a cycle was recorded without a reading", run, src.Reads(), last)
 		}
 	}
-	if q := w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE crash_streak > 0 OR status = 'PAUSED'`); q != 0 {
+	// A goal is achieved before its run has reported it: wait for the runs to end, or a run that an engine is still finishing after a
+	// death would hold its streak until that engine gives the claim back.
+	w.eventually("every run to end", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'RUNNING'`) == 0
+	})
+	// A run that is done keeps the streak of the engine that finished it and then died before it gave the claim back: release is what
+	// resets the streak, and nothing claims a completed run again. That run was never held back, so only runs that are not done count.
+	if q := w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE (crash_streak > 0 AND status <> 'COMPLETED') OR status = 'PAUSED'`); q != 0 {
 		t.Errorf("%d runs were quarantined or paused by random deaths", q)
 	}
 }
