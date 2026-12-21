@@ -84,30 +84,62 @@ func TestNoNamesAreInUseWithoutAQuestion(t *testing.T) {
 	}
 }
 
-// A statement that returns no row at all is no answer, and not "nothing in use".
-func TestNoRowIsNoAnswer(t *testing.T) {
-	db := sql.OpenDB(noRows{})
-	t.Cleanup(func() { _ = db.Close() })
-	f, err := NewFinder(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if used, err := f.InUse(t.Context(), []string{"rbt-test-one"}); !errors.Is(err, ErrRefused) || used != nil {
-		t.Fatalf("%v, %v, want ErrRefused", used, err)
+// Who asks removes what is not in use. So an answer that is missing, broken or cut off is an error, and never a part of the names.
+func TestABrokenAnswerIsNoAnswer(t *testing.T) {
+	cut := errors.New("the connection broke")
+	inUse := []driver.Value{false, true, "rbt-test-one"}
+	for name, c := range map[string]struct {
+		answer answer
+		want   error // nil: any error
+	}{
+		"no row":                  {answer{end: io.EOF}, ErrRefused},
+		"cut off after a name":    {answer{rows: [][]driver.Value{inUse}, end: cut}, cut},
+		"cut off before any name": {answer{end: cut}, cut},
+		"a row nobody can read":   {answer{rows: [][]driver.Value{inUse, {"maybe", true, "rbt-test-two"}}, end: io.EOF}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := sql.OpenDB(c.answer)
+			t.Cleanup(func() { _ = db.Close() })
+			f, err := NewFinder(db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if used, err := f.InUse(t.Context(), []string{"rbt-test-one", "rbt-test-two"}); err == nil || used != nil || (c.want != nil && !errors.Is(err, c.want)) {
+				t.Fatalf("%v, %v, want no names and the error %v", used, err, c.want)
+			}
+		})
 	}
 }
 
-// noRows is a database whose every query returns no row.
-type noRows struct{}
+// answer is a database that gives the same answer to every query: the rows, and then end.
+type answer struct {
+	rows [][]driver.Value
+	end  error
+}
 
-func (noRows) Connect(context.Context) (driver.Conn, error) { return noRows{}, nil }
-func (noRows) Driver() driver.Driver                        { return nil }
-func (noRows) Prepare(string) (driver.Stmt, error)          { return noRows{}, nil }
-func (noRows) Close() error                                 { return nil }
-func (noRows) Begin() (driver.Tx, error)                    { return nil, errors.ErrUnsupported }
-func (noRows) CheckNamedValue(*driver.NamedValue) error     { return nil }
-func (noRows) NumInput() int                                { return -1 }
-func (noRows) Exec([]driver.Value) (driver.Result, error)   { return nil, errors.ErrUnsupported }
-func (noRows) Query([]driver.Value) (driver.Rows, error)    { return noRows{}, nil }
-func (noRows) Columns() []string                            { return []string{"recovery", "sweeper", "resource_id"} }
-func (noRows) Next([]driver.Value) error                    { return io.EOF }
+func (a answer) Connect(context.Context) (driver.Conn, error) { return a, nil }
+func (answer) Driver() driver.Driver                          { return nil }
+func (a answer) Prepare(string) (driver.Stmt, error)          { return a, nil }
+func (answer) Close() error                                   { return nil }
+func (answer) Begin() (driver.Tx, error)                      { return nil, errors.ErrUnsupported }
+func (answer) CheckNamedValue(*driver.NamedValue) error       { return nil }
+func (answer) NumInput() int                                  { return -1 }
+func (answer) Exec([]driver.Value) (driver.Result, error)     { return nil, errors.ErrUnsupported }
+func (a answer) Query([]driver.Value) (driver.Rows, error)    { return &cursor{answer: a}, nil }
+
+// cursor reads one answer.
+type cursor struct {
+	answer
+	read int
+}
+
+func (*cursor) Columns() []string { return []string{"recovery", "sweeper", "resource_id"} }
+
+func (c *cursor) Next(row []driver.Value) error {
+	if c.read == len(c.rows) {
+		return c.end
+	}
+	copy(row, c.rows[c.read])
+	c.read++
+	return nil
+}
