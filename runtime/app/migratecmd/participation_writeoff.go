@@ -283,8 +283,10 @@ func openOperator(ctx context.Context, url string) (*operatorSession, error) {
 		_ = d.Close()
 		return nil, fmt.Errorf("this run changed nothing: %w", err)
 	}
-	return &operatorSession{op: op, closer: func() { _ = d.Close() },
-		where: fmt.Sprintf("database %s on server %s:%d", safe(cfg.Database), cfg.Host, cfg.Port)}, nil
+	return &operatorSession{
+		op: op, closer: func() { _ = d.Close() },
+		where: fmt.Sprintf("database %s on server %s:%d", safe(cfg.Database), cfg.Host, cfg.Port),
+	}, nil
 }
 
 // explain says what an error of the store means. The phase decides, not the code: only the commit of a write-off leaves the

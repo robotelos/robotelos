@@ -36,7 +36,7 @@ const (
 	sqlstateCheck      = "23514"
 )
 
-// ErrUnknown: the commit of a write-off failed, so it is not known whether the activation is written off. Running the same write-off
+// ErrUnknown says that the commit of a write-off failed, so it is not known whether the activation is written off. Running the same write-off
 // again reads the record when there is one, and writes the activation off when there is none. An error before the commit leaves
 // nothing changed by this run.
 var ErrUnknown = errors.New("the result of the write-off is not known")

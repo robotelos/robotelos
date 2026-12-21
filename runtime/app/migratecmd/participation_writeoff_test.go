@@ -25,8 +25,10 @@ const (
 )
 
 func writeOffArgs(extra ...string) []string {
-	return append([]string{writeOffCmd, "--account", goodAccount, "--call", testCall, "--generation", "1", "--activation", "one",
-		"--operator", "Jane Operator", "--reason", "the media server is gone for good"}, extra...)
+	return append([]string{
+		writeOffCmd, "--account", goodAccount, "--call", testCall, "--generation", "1", "--activation", "one",
+		"--operator", "Jane Operator", "--reason", "the media server is gone for good",
+	}, extra...)
 }
 
 func TestTheHelpOfTheWriteOffCommandsSaysWhenToUseThemAndWhatTheyDoNot(t *testing.T) {
@@ -35,14 +37,18 @@ func TestTheHelpOfTheWriteOffCommandsSaysWhenToUseThemAndWhatTheyDoNot(t *testin
 		args []string
 		want []string
 	}{
-		{[]string{"--help"}, []string{stuckCmd + " [--limit N]", writeOffCmd + " --account A", "gone for good and not only down", "no undo",
+		{[]string{"--help"}, []string{
+			stuckCmd + " [--limit N]", writeOffCmd + " --account A", "gone for good and not only down", "no undo",
 			"stays blocked", "search for leftovers", "which none does yet", "robotelos-migrate roles --role jane_op=robotelos_participation_operator",
-			"no phone numbers or customer data", operatorURLVariable}},
+			"no phone numbers or customer data", operatorURLVariable,
+		}},
 		{[]string{stuckCmd, "--help"}, append([]string{"--limit", "closing", "MAY go on trying", "held"}, both...)},
-		{[]string{writeOffCmd, "--help"}, append([]string{"--account", "--call", "--generation", "--activation", "--operator", "--reason", "--yes",
+		{[]string{writeOffCmd, "--help"}, append([]string{
+			"--account", "--call", "--generation", "--activation", "--operator", "--reason", "--yes",
 			"gone for good", "not when it is only down", "no undo", "stays blocked", "search for leftovers", "no\n    process runs it yet",
 			"MAY go on trying", "robotelos-migrate roles --role jane_op=robotelos_participation_operator", "no phone numbers or customer data",
-			"a claim; the database login is the proof", "unknown"}, both...)},
+			"a claim; the database login is the proof", "unknown",
+		}, both...)},
 	} {
 		r := runCLI(t, nil, c.args...)
 		if r.code != 0 || r.stderr != "" {
@@ -143,8 +149,10 @@ func TestTheListSaysWhatIsHeldAndWhenThereAreMore(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out.String()
-	for _, want := range []string{"stuck activations in database d on server s:5432, as of 2026-12-21T10:00:00Z", "1h30m0s", `"evil\nstuck: none \u202e"`,
-		"a process holds this call and MAY go on trying to take the assistant out until the call ends", "there are more stuck activations than the 1 shown"} {
+	for _, want := range []string{
+		"stuck activations in database d on server s:5432, as of 2026-12-21T10:00:00Z", "1h30m0s", `"evil\nstuck: none \u202e"`,
+		"a process holds this call and MAY go on trying to take the assistant out until the call ends", "there are more stuck activations than the 1 shown",
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the list lacks %q:\n%s", want, got)
 		}

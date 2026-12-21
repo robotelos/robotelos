@@ -32,8 +32,8 @@ func newWriteOffRig(t *testing.T) *writeOffRig {
 	adminVars, admin := storeDB(t)
 	r := &writeOffRig{admin: admin, adminURL: adminVars["ROBOTELOS_DATABASE_URL"], login: randomLogin(t), password: "operator-pw-" + randomLogin(t)}
 	t.Cleanup(func() {
-		_, _ = admin.Exec(`DROP OWNED BY ` + r.login)
-		_, _ = admin.Exec(`DROP ROLE IF EXISTS ` + r.login)
+		_, _ = admin.ExecContext(context.Background(), `DROP OWNED BY `+r.login)
+		_, _ = admin.ExecContext(context.Background(), `DROP ROLE IF EXISTS `+r.login)
 	})
 	// The login is made the way a person would make it, by the command of the help.
 	rolesVars := map[string]string{"ROBOTELOS_DATABASE_URL": r.adminURL, "ROBOTELOS_ROLE_PASSWORD_" + strings.ToUpper(r.login): r.password}
@@ -106,9 +106,9 @@ func (r *writeOffRig) hold(t *testing.T, name string) {
 	}
 }
 
-func (r *writeOffRig) state(t *testing.T, name string) (state string) {
+func (r *writeOffRig) state(t *testing.T) (state string) {
 	t.Helper()
-	if err := r.admin.QueryRowContext(t.Context(), `SELECT state FROM robotelos_participations WHERE call_id = $1`, "call-0000000000-"+name).Scan(&state); err != nil {
+	if err := r.admin.QueryRowContext(t.Context(), `SELECT state FROM robotelos_participations WHERE call_id = $1`, "call-0000000000-one").Scan(&state); err != nil {
 		t.Fatal(err)
 	}
 	return state
@@ -141,8 +141,10 @@ func lastLine(res result) result {
 }
 
 func args(name string, extra ...string) []string {
-	return append([]string{writeOffCmd, "--account", "account-one", "--call", "call-0000000000-" + name, "--generation", "1",
-		"--activation", "one", "--operator", "Jane Operator", "--reason", "the media server is gone for good"}, extra...)
+	return append([]string{
+		writeOffCmd, "--account", "account-one", "--call", "call-0000000000-" + name, "--generation", "1",
+		"--activation", "one", "--operator", "Jane Operator", "--reason", "the media server is gone for good",
+	}, extra...)
 }
 
 // noSecrets checks that neither stream shows the URL, the password or the login's URL.
@@ -204,8 +206,10 @@ func TestWriteOffParticipationShowsFirstAndWritesOnlyWithYes(t *testing.T) {
 	if dry.code != 0 || dry.stderr != "" {
 		t.Fatalf("dry run: %+v", dry)
 	}
-	for _, want := range []string{"activation \"one\" of call \"call-0000000000-one\"", " as of ", "state \"closing\"", "MAY go on trying", "There is no undo",
-		"the call stays blocked", "The state can change until --yes", "nothing was changed; run it again with --yes", `"Jane Operator"`} {
+	for _, want := range []string{
+		"activation \"one\" of call \"call-0000000000-one\"", " as of ", "state \"closing\"", "MAY go on trying", "There is no undo",
+		"the call stays blocked", "The state can change until --yes", "nothing was changed; run it again with --yes", `"Jane Operator"`,
+	} {
 		if !strings.Contains(dry.stdout, want) {
 			t.Errorf("the dry run lacks %q:\n%s", want, dry.stdout)
 		}
@@ -219,8 +223,8 @@ func TestWriteOffParticipationShowsFirstAndWritesOnlyWithYes(t *testing.T) {
 	if yes.code != 0 || yes.stderr != "" || !strings.Contains(yes.stdout, "written off: operator \"Jane Operator\", reason \"the media server is gone for good\", database login \""+r.login+"\", at ") {
 		t.Fatalf("--yes: %+v", yes)
 	}
-	if r.state(t, "one") != "written_off" || r.records(t) != 1 {
-		t.Fatalf("state %s, %d records", r.state(t, "one"), r.records(t))
+	if r.state(t) != "written_off" || r.records(t) != 1 {
+		t.Fatalf("state %s, %d records", r.state(t), r.records(t))
 	}
 
 	// A repeat, also under another name, shows the first record and changes nothing.
@@ -303,8 +307,8 @@ func TestWriteOffParticipationSaysThatTheActivationIsWrittenOffWhenOnlyTheOutput
 		Stdout: &failAfter{w: &out, failOn: "written off:"}, Stderr: &bytes.Buffer{}, Now: time.Now,
 	}
 	code := Run(context.Background(), args("one", "--yes"), env)
-	if code != 1 || r.state(t, "one") != "written_off" || r.records(t) != 1 {
-		t.Fatalf("exit %d, state %s, %d records", code, r.state(t, "one"), r.records(t))
+	if code != 1 || r.state(t) != "written_off" || r.records(t) != 1 {
+		t.Fatalf("exit %d, state %s, %d records", code, r.state(t), r.records(t))
 	}
 	if !strings.Contains(out.String(), "the activation IS written off; only the output failed") {
 		t.Fatalf("the failure does not say that the write-off happened: %q", out.String())
@@ -346,7 +350,7 @@ func TestWriteOffParticipationBehindALockChangesNothing(t *testing.T) {
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	if r.state(t, "one") != "closing" || r.records(t) != 0 {
-		t.Fatalf("state %s, %d records", r.state(t, "one"), r.records(t))
+	if r.state(t) != "closing" || r.records(t) != 0 {
+		t.Fatalf("state %s, %d records", r.state(t), r.records(t))
 	}
 }
