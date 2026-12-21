@@ -167,10 +167,10 @@ Header values may hold UTF-8, and folded header lines are allowed. They are sent
 | --- | --- |
 | `cmd/robotelos-ims-as` | Entry point only |
 | `ims/app` | Configuration, start, stop, health |
-| `ims/isc` | The SIP adapter: checks and forwarding. The only package that imports sipgo (ADR 0051, decision 3). With D1 option A it uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport and transactions stay unused. ADR 0051 expects them from sipgo, so it gets a note about this. |
+| `ims/internal/isc` | The SIP adapter: checks and forwarding. The only package that imports sipgo (ADR 0051, decision 3). With D1 option A it uses only the message package `sipgo/sip` and reads the UDP socket itself. sipgo's transport and transactions stay unused. ADR 0051 expects them from sipgo, so it gets a note about this. |
 
 - New component `ims` in `internal/architecture/components.yaml` with the paths `ims` and `cmd/robotelos-ims-as`. It may import only `internal`, and `otelsetup` if the counters use it.
-- A test in `internal/architecture` allows the sipgo import only in `ims/isc`. Lab code under `scripts/testdata` is excepted (ADR 0051).
+- A test in `internal/architecture` allows the sipgo import only in `ims/internal/isc`. Lab code under `scripts/testdata` is excepted (ADR 0051).
 - `go.mod` gets sipgo v1.7.5, and `github.com/gobwas/ws` v1.5.0 and `github.com/gobwas/httphead` v0.1.0 (both indirect). `github.com/icholy/digest` from the table in ADR 0051 is not needed, because only `sipgo/sip` is imported. The license script, `govulncheck` and `make check` run again, and ADR 0051 records the result.
 
 | Setting | Meaning | Rule |
@@ -230,7 +230,7 @@ Each test is written first and must fail first.
 - Repeated read errors end with status 1. After SIGTERM the AS reports not ready, still forwards, and ends after the configured time.
 - A status request gets 200, and 503 while stopping, with the name, the listener's IP address and any IP address on a listener for all addresses. One from an unknown sender gets no answer. One with a further `Route` entry is passed on.
 - `/healthz`, `/readyz` and the counters. Logs contain no phone number, address, Call-ID or parser text.
-- Only `ims/isc` imports sipgo.
+- Only `ims/internal/isc` imports sipgo.
 - Missing or invalid settings end with status 2 and open no socket. An occupied port ends with status 1 and readiness is never reported.
 - A fuzz test for the packet handler, a benchmark for one message, and a check that no goroutine remains after stop.
 

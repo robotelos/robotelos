@@ -299,7 +299,7 @@ FUZZ_TARGETS = \
 	.:runtime/controlplane/internal/secretstore:FuzzValidRef \
 	.:runtime/controlplane/internal/secretstore:FuzzPutGet \
 	.:runtime/controlplane/core/page:FuzzBeginNeverPanicsAndRefusesWithAnInvalidArgument \
-	.:ims/isc:FuzzHandlePacket \
+	.:ims/internal/isc:FuzzHandlePacket \
 	.:voice/softphone:FuzzReadReginfo \
 	.:voice/softphone:FuzzReadStun \
 	.:client/promptpatch:FuzzMerge \
