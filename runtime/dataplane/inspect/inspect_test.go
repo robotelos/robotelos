@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 // A minimal SQL driver that answers the questions of the reader from a table of canned rows, so

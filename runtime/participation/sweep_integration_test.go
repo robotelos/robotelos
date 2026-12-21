@@ -15,7 +15,7 @@ import (
 
 	"github.com/robotelos/robotelos/faultkit/wait"
 	"github.com/robotelos/robotelos/runtime/dataplane/participationstore"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 	"github.com/robotelos/robotelos/voice/participation"
 )
 

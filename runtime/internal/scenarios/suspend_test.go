@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // suspendRequest is the person's wish to wait, as the application records it.

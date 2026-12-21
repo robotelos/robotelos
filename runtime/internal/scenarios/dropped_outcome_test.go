@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 // Answers of the planner to a change of the table. Every time is one of the old goal statement ("19:00 or 20:00"): a time nobody said
