@@ -170,6 +170,28 @@ TARGET. Each point names the document that decides it, and this document only po
 2. **Trace shape of a run.** Built today: every claim of a run is a trace of its own, linked to the request that made the run (the paragraph above). Decided by the owner on 2026-11-25: one trace per run. A run-level trace context is created at submit, each claim's span is a child of it, and each Operation attempt records its span context so that a retry links to the attempt before it. This needs an additive nullable column for the span context on `robotelos_engine_operations`; the run row's `traceparent` stays the link to the request trace. Authority: ADR 0024.
 3. **Unchanged rule.** No tool, server, model or account name as a metric attribute (owner decision of 2026-11-25, with point 2). As built: a metric attribute outside the list `obs.Allowed` fails the component's `obstest` check.
 
+### Assistants in phone calls (built, exported by no process yet)
+
+Instruments of `runtime/participation/participationmetrics`, which imports only the OpenTelemetry API and the attribute names of `runtime/internal/obs`. `New` creates all seven, `Watch` registers the callback of the two gauges, and `Sweep()` and `Search()` give the interfaces that `participation.SweepConfig` and `LeftoversConfig` need. **No process creates them yet:** no process runs the sweep or the search, and none reads the activations, so these metrics appear in no deployment, and there is no dashboard and no alert rule for them. The test of the catalog (`runtime/internal/suites/dashboards`) knows the names.
+
+| Metric | Type, unit | Attributes | Question it answers |
+|---|---|---|---|
+| `robotelos.participation.activations` | ObservableGauge `{activation}` | `robotelos.state` (reserved, active, closing, written_off) | How many assistants are open, and how many cannot be proven gone (`closing`, `written_off`)? All four states are reported each time, also with zero, so that a series does not vanish. |
+| `robotelos.participation.closing.oldest_age` | ObservableGauge `s` | none | How long has the oldest closing activation been closing? The signal for an alarm. Zero without one. |
+| `robotelos.participation.reads` | Counter `{read}` | `robotelos.result` (ok, error) | Can the two gauges be trusted? |
+| `robotelos.participation.sweep.looks` | Counter `{look}` | `robotelos.result` (ok, error) | Does the sweep see the database? Each look counts, and none after the context of the sweep ended. |
+| `robotelos.participation.sweep.visits` | Counter `{visit}` | `robotelos.outcome` (cleaned, failed, not_claimed, taken_over) | Does the sweep get calls clean? One outcome for each visit. `cleaned`: the call was given back (also when the process ends meanwhile); its assistant is proven gone, or an operator wrote it off during the visit. `taken_over`: another process has the call. `not_claimed`: the claim failed. `failed`: the sweep owned the call and the try ended without a confirmed release. A visit that the end of the process cut short before it was given back has none. |
+| `robotelos.participation.leftovers.looks` | Counter `{look}` | `robotelos.result` (ok, error) | Does the search see the media server and the database? |
+| `robotelos.participation.leftovers.removals` | Counter `{removal}` | `robotelos.result` (ok, error) | Does the search have to remove anything, and does that work? One count for each request to the media server; `ok` is no proof that the resource is gone. |
+
+- **Same number in each process, so use `max`.** Every process that registers the gauges reads one database, so each reports the same count. A panel takes `max` over the processes, never `sum`.
+- **A failed read leaves a gap.** Both gauges report nothing, never an old value, and `reads{result=error}` grows. The callback returns no error, because the SDK joins the errors of the callbacks into the error of the collection, and the periodic reader exports nothing when a collection fails (`sdk/metric` v1.47.0, `pipeline.go` `produce`, and `periodic_reader.go` `collectAndExport`). The cause is logged once when reads begin to fail (Error) and once when they work again (Info).
+- **The read has a limit of 2 s** of its own: a Prometheus scrape brings none, and a database that hangs must not hold the export of the process.
+- **Two collections at once** are safe: one read for each collection, no cache.
+- **Limit: the age is that of `closing` only.** A reserved or active activation of a process that died counts as reserved or active until a sweep claims it and closes it. While no sweep runs, these gauges do not show it as stuck.
+- No account, call, activation, resource, media server or operator is an attribute.
+- Tested on PostgreSQL with the real sweep and a media server that is gone (`participationmetrics/chain_integration_test.go`): reserved, then closing with an age, then written off.
+
 ### Go runtime (built)
 
 Where metrics are exported, `otelsetup` starts `go.opentelemetry.io/contrib/instrumentation/runtime`, so every process reports

@@ -30,6 +30,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/suites/dashboards"
+	"github.com/robotelos/robotelos/runtime/participation/participationmetrics"
 )
 
 // recorded is what a constructor said about an instrument.
@@ -150,6 +151,7 @@ var instrumented = []string{
 	"runtime/dataplane/models",
 	"runtime/dataplane/usagegate",
 	"runtime/dataplane/usagerecord",
+	"runtime/participation/participationmetrics",
 }
 
 // catalog runs every instrument constructor and returns the series Prometheus will know.
@@ -170,11 +172,15 @@ func catalog(t *testing.T) map[string]bool {
 	usageworker.CreateInstruments(r)
 	usagerecord.CreateInstruments(p)
 	usagegate.CreateInstruments(r)
+	if _, err := participationmetrics.New(r); err != nil {
+		t.Fatal(err)
+	}
 
 	// One name of each source, so that a constructor that stopped creating is noticed here.
 	for _, n := range []string{
 		"robotelos.commands", "robotelos.engine.runs", "robotelos.agent.turns", "robotelos.model.calls",
 		"robotelos.inspect.requests", "robotelos.fleet.reconciles", "robotelos.promotions",
+		"robotelos.participation.activations", "robotelos.participation.sweep.visits",
 	} {
 		if _, ok := r.got[n]; !ok {
 			t.Errorf("no constructor created %s", n)
