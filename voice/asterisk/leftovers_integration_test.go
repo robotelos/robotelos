@@ -11,7 +11,10 @@ import (
 	"io"
 	"log/slog"
 	prng "math/rand/v2"
+	"net/netip"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,4 +84,41 @@ func TestTheSearchRemovesALeftoverOnTheMixer(t *testing.T) {
 	drain(t, a, b)
 	a.hears(t, []int{mediatest.ToneB, 850}, []int{mediatest.ToneA})
 	b.hears(t, []int{mediatest.ToneA, 850}, []int{mediatest.ToneB})
+}
+
+// TestListNamesOnlyOurAssistantNextToSIPPeople: two people who came in over SIP are in the bridge with a live assistant. List returns
+// the name of the assistant and nothing of the people, who have names that Asterisk made.
+func TestListNamesOnlyOurAssistantNextToSIPPeople(t *testing.T) {
+	address := os.Getenv("ROBOTELOS_TEST_ASTERISK_SIP")
+	if address == "" {
+		t.Skip("set ROBOTELOS_TEST_ASTERISK_SIP to the isolated SIP lab listener")
+	}
+	sip, err := netip.ParseAddrPort(address)
+	if err != nil || !sip.Addr().Unmap().IsLoopback() || sip.Port() == 0 {
+		t.Fatal("ROBOTELOS_TEST_ASTERISK_SIP must be a loopback address and port")
+	}
+	lab := startMixerLab(t)
+	a := dialLab(t, lab.ctx, sip, lab.extension, "a", 350, 1)
+	lab.attachHuman(t)
+	b := dialLab(t, lab.ctx, sip, lab.extension, "b", 550, 2)
+	lab.attachHuman(t)
+	prefix := fmt.Sprintf("rbt-s%010d-", prng.Uint32())
+	live := prefix + "live"
+	addMarker(t, lab.ctx, lab.client, lab.bridge, live, lab.host, 850, 3)
+	members, err := lab.client.Members(lab.ctx, lab.bridge)
+	if err != nil || len(members) != 3 || !slices.Contains(members, live) {
+		t.Fatalf("in the bridge are %q, want two people and %s: %v", members, live, err)
+	}
+	for _, name := range members {
+		if name != live && strings.HasPrefix(name, "rbt-") {
+			t.Fatalf("a person is named %q", name)
+		}
+	}
+	got, err := lab.client.List(lab.ctx, prefix)
+	if err != nil || !slices.Equal(got, []string{live}) {
+		t.Fatalf("listed %q, want only %q: %v", got, live, err)
+	}
+	drain(t, a, b)
+	a.hears(t, []int{550, 850}, []int{350})
+	b.hears(t, []int{350, 850}, []int{550})
 }

@@ -270,7 +270,7 @@ func (s *simulated) guest(key participationstore.Key) {
 // doomed owns a call, brings an assistant in, and then its rows vanish while the assistant is live, as after a restore of the
 // database. Nothing but the search for leftovers knows the assistant afterwards.
 func (s *simulated) doomed(key participationstore.Key) {
-	name := fmt.Sprintf("doomed %s", key.Call)
+	name := "doomed " + key.Call
 	ctx, cancel := context.WithCancel(s.process(name))
 	defer cancel()
 	call, a := s.invites(ctx, key)
