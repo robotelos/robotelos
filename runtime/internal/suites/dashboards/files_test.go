@@ -17,7 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/robotelos/robotelos/internal/repo"
-	"github.com/robotelos/robotelos/runtime/internal/dashboards"
+	"github.com/robotelos/robotelos/runtime/internal/suites/dashboards"
 )
 
 func deployDev(tb testing.TB) string {

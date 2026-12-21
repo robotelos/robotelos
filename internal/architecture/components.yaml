@@ -198,7 +198,7 @@ components:
       - runtime/internal/pgtest
       - runtime/internal/testkit
       - runtime/internal/scenarios
-      - runtime/internal/dashboards
+      - runtime/internal/suites/dashboards
       - runtime/internal/controlplane/platformtest
       - runtime/controlplane/platformtest/stack
       - runtime/internal/obs/obstest

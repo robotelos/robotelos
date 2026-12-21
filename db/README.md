@@ -22,7 +22,7 @@ The migrations were rewritten once, in place, with the Robotelos names (`robotel
 
 A second, smaller exception was made on 2026-12-02: comments in two control-plane migrations (`20261117100001_control_plane_resources.sql` and `20261118150001_permissions.sql`) were reworded once more before the first public release. Only comments changed, not one statement, but the checksum is the hash of the raw file, so a development database migrated since 2026-12-02 is refused by the checksum and must be recreated (delete the `robotelos-postgres` volume). Applied migrations are immutable from now on.
 
-Every `CREATE ROLE` sits in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation` block, because roles are cluster-wide and two chains create `robotelos_app` and `robotelos_engine`. `runtime/internal/migraterace` runs both chains at once twenty times and forces the collision once (`make test-integration`).
+Every `CREATE ROLE` sits in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation` block, because roles are cluster-wide and two chains create `robotelos_app` and `robotelos_engine`. `runtime/internal/suites/migraterace` runs both chains at once twenty times and forces the collision once (`make test-integration`).
 
 Three chains, three sets of pgTAP tests (ADR 0013). A database holds the engine chain with the control chain (one installation with one database; the default of `robotelos-migrate up`), the engine chain with the data chain (the data database, see below), or one chain alone; the control chain and the data chain never share one. `ROBOTELOS_MIGRATIONS_DIR` names one directory or a path list instead of the embedded chains.
 
