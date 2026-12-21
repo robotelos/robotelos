@@ -201,7 +201,7 @@ func (s *simulated) invites(ctx context.Context, key participationstore.Key) (*C
 	s.owners[key] = append(s.owners[key], call)
 	s.mu.Unlock()
 	scope := testScope(key)
-	session, err := participation.New(ctx, scope, call, "test", time.Hour, 8) // nobody renews it here
+	session, err := participation.New(ctx, scope, call, "test", 24*time.Hour, 8) // nobody renews it here, so it outlasts the longest wait of a guest
 	if err != nil {
 		s.t.Error(err)
 		return call, nil
