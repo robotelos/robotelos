@@ -89,6 +89,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | `cmd/robotelos-mcp-server` | Serves the Control API to MCP clients over streamable HTTP; forwards the caller's token to the gRPC API. |
 | `cmd/robotelos-fleet-agent` | Synchronizes releases and optionally projects pool intent. |
 | `cmd/robotelos-operator` | Reconciles pool resources in Kubernetes. |
+| `cmd/robotelos-participation` | The participation process (logic in `runtime/participation/participationapp`): runs the sweep for calls whose owner stopped and the search for leftovers on the media server, and exports their metrics. No assistant can come in through it, and nothing deploys it yet (no image, no chart). |
 | `cmd/robotelos-ims-as` | The IMS Application Server (logic in `ims/`): takes call setups from the IMS core, checks them and hands them back over UDP. No assistant joins a call yet, and it has not run against an IMS core yet. |
 | `evalkit/cmd/robotelos-e2e` | Drives scenario specs against a deployed Robotelos over a network transport. |
 | `evalkit/cmd/robotelos-eval` | Measures the interpreter against labelled cases on a live model. |

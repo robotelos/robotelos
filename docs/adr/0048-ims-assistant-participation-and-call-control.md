@@ -84,7 +84,7 @@ The plan, the epic and the architecture pages (ARC) use other names than the cod
 | It did not work | failed | **Decided 2026-12-16:** no state "failed", also not in the [stored model](../architecture/design-durable-participation.md#3-what-is-stored). In the code today: a refused `Reserve` returns only an error. After a failed create or attach, the caller gets an error and the state becomes `closing` or `ended` through cleanup. |
 | The provider's result is unknown | "uncertain", `UNKNOWN` (robotelos/robotelos#533) | **Decided 2026-12-16:** no state of its own. The [stored model](../architecture/design-durable-participation.md#3-what-is-stored) has `observed = unknown` beside the state. In the code today: the record keeps `Unclear`, and the place in the call stays taken until the settle time has passed and the provider does not show the resource. |
 
-The names come from [session.go](../../voice/participation/session.go) and [cleanup.go](../../voice/participation/cleanup.go). The last two rows follow the stored model of robotelos/robotelos#533. Its tables exist; this code does not know them. `runtime/participation` connects the two, and no process uses it yet. This ADR changes no code.
+The names come from [session.go](../../voice/participation/session.go) and [cleanup.go](../../voice/participation/cleanup.go). The last two rows follow the stored model of robotelos/robotelos#533. Its tables exist; this code does not know them. `runtime/participation` connects the two; `robotelos-participation` uses it for the sweep and the search, nothing deploys that process yet, and no process lets an assistant in. This ADR changes no code.
 
 In point 4 above, "inactive" means "not active". It is not a state.
 

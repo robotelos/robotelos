@@ -72,6 +72,8 @@ override:
     threshold: 100
   - path: ^runtime/participation$
     threshold: 98
+  - path: ^runtime/participation/participationapp$
+    threshold: 98
 
 exclude:
   paths:
