@@ -31,3 +31,9 @@ for anchor in tile-a1 tile-a2 tile-a3 tile-a4 tile-a5; do
     exit 1
   fi
 done
+
+page="$output/decisions/index.html"
+if ! grep -Eq -- 'id="?decisions-table("|[[:space:]]|>)' "$page"; then
+  printf 'legacy anchor decisions-table is missing from %s\n' "$page" >&2
+  exit 1
+fi

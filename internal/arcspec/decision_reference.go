@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"regexp"
 	"strings"
 )
@@ -17,12 +18,23 @@ var canonicalADRProvenance = regexp.MustCompile(`(?m)^> follows \[\[MADR\]\]\. M
 
 type adrReference struct {
 	file   string
+	number string
 	status string
 }
 
 // UseCanonicalADRReferences links documented mirrors to the authoritative
 // repository ADRs. Unmapped decisions remain stable IDs in rendered views.
-func (model *Model) UseCanonicalADRReferences(adrFiles fs.FS) error {
+func (model *Model) UseCanonicalADRReferences(directory string) error {
+	if err := rejectSymlinkAncestors(directory); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("inspect canonical ADR directory: %w", err)
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("open canonical ADR directory: %w", err)
+	}
+	if root != nil {
+		defer func() { _ = root.Close() }()
+	}
 	references := make(map[string]adrReference)
 	for _, entity := range sortedEntities(model, "decision-record") {
 		provenance := canonicalADRProvenance.FindAllStringSubmatch(entity.Body, 2)
@@ -30,14 +42,26 @@ func (model *Model) UseCanonicalADRReferences(adrFiles fs.FS) error {
 			continue
 		}
 		file := provenance[0][1]
-		data, err := fs.ReadFile(adrFiles, file)
+		number, _, _ := strings.Cut(file, "-")
+		references[entity.ID] = adrReference{number: number}
+		if root == nil {
+			continue
+		}
+		info, err := root.Lstat(file)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
+			return fmt.Errorf("inspect canonical ADR %s: %w", file, err)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("canonical ADR %s is not a regular file", file)
+		}
+		data, err := root.ReadFile(file)
+		if err != nil {
 			return fmt.Errorf("read canonical ADR %s: %w", file, err)
 		}
-		references[entity.ID] = adrReference{file: file, status: readADRStatus(string(data))}
+		references[entity.ID] = adrReference{file: file, number: number, status: readADRStatus(string(data))}
 	}
 	model.adrReferences = references
 	return nil

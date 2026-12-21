@@ -171,7 +171,7 @@ func TestRenderedConstraintsAndStrategiesMatchLegacyRoutes(t *testing.T) {
 	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.UseCanonicalADRReferences(os.DirFS(filepath.Join(root, "..", "docs", "adr"))); err != nil {
+	if err := model.UseCanonicalADRReferences(filepath.Join(root, "..", "docs", "adr")); err != nil {
 		t.Fatal(err)
 	}
 	files, err := RenderViews(model)
@@ -354,6 +354,109 @@ func TestArchitectureInteractionsPreserveEndpointAnnotations(t *testing.T) {
 		if !strings.Contains(output.String(), want) {
 			t.Errorf("missing %q in %s", want, output.String())
 		}
+	}
+}
+
+func TestDecisionViewsKeepHistoricalRoutesAndCanonicalADRIdentity(t *testing.T) {
+	root := filepath.Join("..", "..")
+	model, err := LoadModel(filepath.Join(root, "architecture", "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "architecture", "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseCanonicalADRReferences(filepath.Join(root, "docs", "adr")); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := string(files["decisions/_index.md"])
+	for row := range strings.SplitSeq(string(inventory), "\n") {
+		route, _, _ := strings.Cut(row, "\t")
+		if !strings.HasPrefix(route, "/page/decisions/") {
+			continue
+		}
+		page := string(files[strings.Trim(route, "/")+".md"])
+		if !strings.Contains(index, "]("+route+")") || !strings.Contains(page, canonicalADRURL) {
+			t.Errorf("missing legacy decision route or authoritative ADR for %s", route)
+		}
+	}
+	for name, adr := range map[string]string{
+		"DR-035-monorepo-application-and-module-boundaries":      "0033-monorepo-application-boundaries.md",
+		"DR-036-the-robotelos-assistant-starts-as-a-react-agent": "0033-robotelos-assistant-starts-as-a-react-agent.md",
+	} {
+		page := string(files["page/decisions/"+name+".md"])
+		if !strings.Contains(index, "[ADR 0033]("+canonicalADRURL+adr+")") ||
+			!strings.Contains(page, "[ADR 0033]("+canonicalADRURL+adr+")") || !strings.Contains(page, "**Canonical ADR status:**") ||
+			strings.Contains(page, "## Context and Problem Statement") {
+			t.Errorf("page for %s did not resolve to its authoritative ADR: %s", name, page)
+		}
+	}
+}
+
+func TestDecisionWithoutAuthoritativeADRDoesNotRenderHistoricalMirror(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/decisions/DR-001-decision.md", "---\nid: DR-001\ntype: decision-record\ntitle: First decision\nstatus: draft\n---\n> follows [[MADR]]. Mirrors robotelos [ADR 0001](https://github.com/robotelos/robotelos/blob/main/docs/adr/0001-missing.md); the ADR is the authority\n\nHistorical mirror content.\n")
+	model, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := "public_route_custom_domain\tartifact_path\n/page/decisions/DR-001-decision/\tpage/decisions/DR-001-decision/index.html\n"
+	if err := model.UseLegacyPublicRoutes(strings.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	adrRoot := t.TempDir()
+	if err := model.UseCanonicalADRReferences(adrRoot); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(files["page/decisions/DR-001-decision.md"])
+	if !strings.Contains(page, "Canonical ADR reference unavailable.") ||
+		!strings.Contains(page, "**ADR reference:** ADR 0001") || strings.Contains(page, canonicalADRURL) ||
+		strings.Contains(page, "Historical mirror content.") {
+		t.Fatalf("missing ADR should preserve only the reviewed reference: %s", page)
+	}
+	if err := os.WriteFile(filepath.Join(adrRoot, "0001-missing.md"), []byte("# ADR 0001\n\n## Decision\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseCanonicalADRReferences(adrRoot); err != nil {
+		t.Fatal(err)
+	}
+	files, err = RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = string(files["page/decisions/DR-001-decision.md"])
+	if !strings.Contains(page, "Canonical ADR status unspecified.") || !strings.Contains(page, canonicalADRURL+"0001-missing.md") {
+		t.Fatalf("status should be reported as unspecified at the canonical ADR: %s", page)
+	}
+}
+
+func TestDecisionReferenceRejectsSymlinkedADR(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(t.TempDir(), "outside.md")
+	if err := os.WriteFile(target, []byte("- **Status:** outside checkout\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, "0001-linked.md")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	model := &Model{Entities: map[string]*Entity{"DR-001": {
+		ID: "DR-001", Type: "decision-record",
+		Body: "> follows [[MADR]]. Mirrors robotelos [ADR 0001](https://github.com/robotelos/robotelos/blob/main/docs/adr/0001-linked.md); the ADR is the authority",
+	}}}
+	if err := model.UseCanonicalADRReferences(root); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("symlinked ADR should be rejected: %v", err)
 	}
 }
 

@@ -36,6 +36,7 @@ var legacyProjections = [...]legacyProjection{
 	{entityType: "deployment-node", folder: "deployment-nodes", indexPath: "arc42/deployment/_index.md", title: "Deployment View", anchor: "tile-a3"},
 	{entityType: "runtime-scenario", folder: "runtime-scenarios", indexPath: "arc42/runtime/_index.md", title: "Runtime View", anchor: "tile-a4"},
 	{entityType: "crosscutting-concept", folder: "crosscutting-concepts", indexPath: "arc42/concepts/_index.md", title: "Crosscutting Concepts", anchor: "tile-a5"},
+	{entityType: "decision-record", folder: "decisions", indexPath: "decisions/_index.md", title: "Architecture Decisions"},
 }
 
 // UseLegacyPublicRoutes enables only supported detail pages in the reviewed
@@ -104,6 +105,9 @@ func renderArchitectureIndex(files map[string][]byte) {
 		}
 		fmt.Fprintf(&body, "## [%s](/%s/) {#%s}\n\n", projection.title, path.Dir(projection.indexPath), projection.anchor)
 	}
+	if len(files["decisions/_index.md"]) > 0 {
+		body.WriteString("## [Architecture decisions](/decisions/)\n\n")
+	}
 	if body.Len() != 0 {
 		files["arc42/_index.md"] = frontmatter(map[string]any{"title": "Architecture views"}, body.String())
 	}
@@ -134,6 +138,17 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 				fmt.Fprintf(&index, " Realizes: %s.", renderTargets(targets, model))
 			}
 			index.WriteByte('\n')
+		}
+	case "decision-record":
+		index.WriteString("## Decision records {#decisions-table}\n\n")
+		for _, entity := range entities {
+			reference := model.adrReferences[entity.ID]
+			fmt.Fprintf(&index, "- [%s](%s) — %s. Imported record status: %s. ",
+				entity.ID, entity.legacyPublicRoute, backlogText(entity.Title), specificationStatus(entity))
+			if label := canonicalADRLabel(reference); label != "" {
+				fmt.Fprintf(&index, "%s. ", label)
+			}
+			fmt.Fprintln(&index, canonicalDecisionStatus(reference))
 		}
 	default:
 		for _, entity := range entities {
@@ -393,11 +408,13 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	if entity.SourcesState != RelationAbsent {
 		setRelationMetadata(metadata, "sources", entity.SourcesState, entity.Sources)
 	}
-	body := string(escapeMarkdownPlaceholders([]byte(rewriteWikiLinks(entity, model))))
-	body = strings.TrimSpace(body)
 	var content strings.Builder
 	if entity.legacyPublicRoute != "" {
-		fmt.Fprintf(&content, "**Specification status:** %s\n\n", specificationStatus(entity))
+		statusLabel := "Specification status"
+		if entity.Type == "decision-record" {
+			statusLabel = "Imported record status"
+		}
+		fmt.Fprintf(&content, "**%s:** %s\n\n", statusLabel, specificationStatus(entity))
 		if entity.Category != "" {
 			fmt.Fprintf(&content, "**Category:** %s\n\n", backlogText(entity.Category))
 		}
@@ -423,9 +440,14 @@ func renderEntity(entity *Entity, model *Model) []byte {
 			fmt.Fprintf(&content, "**Marked testable in the specification:** %t\n\n", *quality.Testable)
 		}
 	}
-	if body != "" {
-		content.WriteString(body)
-		content.WriteString("\n\n")
+	if entity.Type == "decision-record" {
+		writeDecisionReference(&content, model.adrReferences[entity.ID])
+	} else {
+		body := strings.TrimSpace(string(escapeMarkdownPlaceholders([]byte(rewriteWikiLinks(entity, model)))))
+		if body != "" {
+			content.WriteString(body)
+			content.WriteString("\n\n")
+		}
 	}
 	content.WriteString("## Relationships\n\n")
 	if entity.Type == "functional-requirement" {
@@ -497,6 +519,39 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	return frontmatter(metadata, content.String())
 }
 
+func canonicalDecisionStatus(reference adrReference) string {
+	switch {
+	case reference.file == "":
+		return "Canonical ADR reference unavailable."
+	case reference.status == "":
+		return "Canonical ADR status unspecified."
+	default:
+		return "Canonical ADR status: " + backlogText(reference.status)
+	}
+}
+
+func canonicalADRLabel(reference adrReference) string {
+	if reference.number == "" {
+		return ""
+	}
+	label := "ADR " + reference.number
+	if reference.file != "" {
+		return "[" + label + "](" + canonicalADRURL + reference.file + ")"
+	}
+	return label
+}
+
+func writeDecisionReference(output *strings.Builder, reference adrReference) {
+	if label := canonicalADRLabel(reference); label != "" {
+		fmt.Fprintf(output, "**ADR reference:** %s\n\n", label)
+	}
+	if reference.status != "" {
+		fmt.Fprintf(output, "**Canonical ADR status:** %s\n\n", backlogText(reference.status))
+	} else {
+		fmt.Fprintf(output, "%s\n\n", canonicalDecisionStatus(reference))
+	}
+}
+
 func writeLegacyRelations(output *strings.Builder, entity *Entity, model *Model) {
 	if entity.AppliesToWholeSystem {
 		output.WriteString("**Applies to:** Whole system.\n\n")
@@ -521,6 +576,7 @@ func writeLegacyRelations(output *strings.Builder, entity *Entity, model *Model)
 		{"hosts", "Hosts"},
 		{"realizes", "Realizes"},
 		{"shaped-by", "Decisions"},
+		{"amends", "Amends"},
 		{"superseded-by", "Superseded by"},
 	} {
 		targets := legacyTargets(entity, field.relation)

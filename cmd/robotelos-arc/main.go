@@ -128,7 +128,7 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 			if err := useLegacyPublicRoutes(*rootDir, model); err != nil {
 				return err
 			}
-			if err := model.UseCanonicalADRReferences(os.DirFS(filepath.Join(*rootDir, "docs", "adr"))); err != nil {
+			if err := model.UseCanonicalADRReferences(filepath.Join(*rootDir, "docs", "adr")); err != nil {
 				return err
 			}
 			views, err := arcspec.RenderViews(model)
