@@ -257,11 +257,15 @@ func TestALoginThatIsNoOperatorGetsAnErrorAndNeverAnEmptyList(t *testing.T) {
 	// One person or process, one job: a member of the controller role as well is refused, also when it does not inherit the role.
 	asController, asControllerName := w.login("robotelos_participation_operator", "NOSUPERUSER NOBYPASSRLS")
 	w.exec("GRANT robotelos_participation TO " + asControllerName + " WITH INHERIT FALSE")
+	// It works as the plain role of the operators, but the login of the session is a controller too.
+	bothURL, _ := w.loginURL("robotelos_participation_operator, robotelos_participation", "NOSUPERUSER NOBYPASSRLS")
+	behindARole := pgtest.OpenDB(t, pgtest.WithParams(t, bothURL, "options", "-c role=robotelos_participation_operator"), 2)
 	for name, db := range map[string]*sql.DB{
 		"the controller":                    pool(w.login("robotelos_participation", "NOSUPERUSER NOBYPASSRLS")),
 		"the sweeper":                       pool(w.login("robotelos_participation_sweeper", "NOSUPERUSER NOBYPASSRLS")),
 		"an operator that is a controller":  pool(w.login("robotelos_participation_operator, robotelos_participation", "NOSUPERUSER NOBYPASSRLS")),
 		"a controller without inheritance":  asController,
+		"a controller behind the role":      behindARole,
 		"a login of no group":               pool(w.login("", "NOSUPERUSER NOBYPASSRLS")),
 		"a superuser in the group":          pool(w.login("robotelos_participation_operator", "SUPERUSER")),
 		"one that bypasses the RLS":         pool(w.login("robotelos_participation_operator", "NOSUPERUSER BYPASSRLS")),

@@ -36,9 +36,9 @@ const (
 )
 
 const stuckParticipationsLong = `List the assistants in phone calls that nobody could prove gone: the activations in the state closing, the oldest
-first. The sweep tries to take each of them out for ever. Use it to find what write-off-participation is for. An assistant
-that is leaving a call right now is listed too, for some seconds. AGE counts from the request for the assistant, not from
-the moment it got stuck.
+first. A sweep tries to take each of them out again and again, once a process runs the sweep; none does yet. Use this
+command to find what write-off-participation is for. An assistant that is leaving a call right now is listed too, for some
+seconds. AGE counts from the request for the assistant, not from the moment it got stuck.
 
 The command shows what the database says, on the clock of the database. A process that holds the call (its lease runs) is
 marked held: it MAY go on trying to take the assistant out until the call ends.
@@ -53,7 +53,7 @@ Environment:
 
 const writeOffLong = `Write one activation off: the assistant of a phone call cannot be proved gone, and it never will be. Use it when the
 media server is gone for good (destroyed or never coming back), not when it is only down: a down server can come back and
-answer, and the sweep then removes the assistant by itself.
+answer, and the sweep can then remove the assistant and prove it, once a process runs the sweep; none does yet.
 
 What it does: it records your name, the reason and your database login, and sets the state of the activation from closing
 to written_off. It writes nothing else, and only a closing activation whose settle time has passed. Without --yes it only
@@ -265,8 +265,14 @@ func operatorURL(env Env) (string, error) {
 	if url == "" {
 		return "", clikit.Usagef("%s is required", operatorURLVariable)
 	}
-	if _, err := pgx.ParseConfig(url); err != nil {
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
 		return "", clikit.Usagef("%s is not a valid PostgreSQL connection string", operatorURLVariable)
+	}
+	for _, other := range cfg.Fallbacks { // the output names the server, so there is one; the same server again is another TLS mode
+		if other.Host != cfg.Host || other.Port != cfg.Port {
+			return "", clikit.Usagef("%s names more than one server; name the primary only", operatorURLVariable)
+		}
 	}
 	return url, nil
 }

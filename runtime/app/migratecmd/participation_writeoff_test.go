@@ -42,8 +42,9 @@ func TestTheHelpOfTheWriteOffCommandsSaysWhenToUseThemAndWhatTheyDoNot(t *testin
 			"stays blocked", "search for leftovers", "which none does yet", "robotelos-migrate roles --role jane_op=robotelos_participation_operator",
 			"no phone numbers or customer data", operatorURLVariable,
 		}},
-		{[]string{stuckCmd, "--help"}, append([]string{"--limit", "closing", "MAY go on trying", "held"}, both...)},
+		{[]string{stuckCmd, "--help"}, append([]string{"--limit", "closing", "once a process runs the sweep; none does yet", "MAY go on trying", "held"}, both...)},
 		{[]string{writeOffCmd, "--help"}, append([]string{
+			"once a process runs the sweep; none does yet",
 			"--account", "--call", "--generation", "--activation", "--operator", "--reason", "--yes",
 			"gone for good", "not when it is only down", "no undo", "stays blocked", "search for leftovers", "no\n    process runs it yet",
 			"MAY go on trying", "robotelos-migrate roles --role jane_op=robotelos_participation_operator", "no phone numbers or customer data",
@@ -81,6 +82,7 @@ func TestTheWriteOffCommandsAreUsageErrorsWhenTheyAreUsedWrongly(t *testing.T) {
 		{ownerOnly, writeOffArgs("--yes"), operatorURLVariable + " is required"},
 		{map[string]string{operatorURLVariable: "::not a url"}, []string{stuckCmd}, "not a valid PostgreSQL connection string"},
 		{map[string]string{operatorURLVariable: "::not a url"}, writeOffArgs(), "not a valid PostgreSQL connection string"},
+		{map[string]string{operatorURLVariable: "postgres://jane@one:5432,two:5432/robotelos_data"}, writeOffArgs(), "names more than one server"},
 		{url, []string{writeOffCmd, "--call", testCall, "--generation", "1", "--activation", "a", "--operator", "n", "--reason", "r"}, "the account"},
 		{url, []string{writeOffCmd, "--account", "a", "--generation", "1", "--activation", "a", "--operator", "n", "--reason", "r"}, "the call"},
 		{url, []string{writeOffCmd, "--account", "a", "--call", testCall, "--activation", "a", "--operator", "n", "--reason", "r"}, "generation"},
