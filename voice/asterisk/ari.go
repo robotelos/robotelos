@@ -194,6 +194,36 @@ func (c *Client) Members(ctx context.Context, bridge string) ([]string, error) {
 	return info.Channels, nil
 }
 
+// listLimit bounds the answer of [Client.List], which names every channel on the server.
+const listLimit = 8 << 20
+
+// List returns the IDs of all channels on the server whose ID starts with prefix. The list is complete, or there is an error. The
+// answer of Asterisk also holds the callers of people, with their phone numbers: only the ID is read, and nothing else is kept.
+func (c *Client) List(ctx context.Context, prefix string) ([]string, error) {
+	if !validID.MatchString(prefix) {
+		return nil, errors.New("asterisk: invalid channel prefix")
+	}
+	var channels []struct {
+		ID *string `json:"id"`
+	}
+	if _, err := c.callUpTo(ctx, http.MethodGet, []string{"channels"}, nil, &channels, listLimit); err != nil {
+		return nil, err
+	}
+	if channels == nil {
+		return nil, errors.New("asterisk: the ARI response does not list the channels")
+	}
+	found := []string{}
+	for _, channel := range channels {
+		if channel.ID == nil {
+			return nil, errors.New("asterisk: the ARI response lists a channel without its ID")
+		}
+		if strings.HasPrefix(*channel.ID, prefix) {
+			found = append(found, *channel.ID)
+		}
+	}
+	return found, nil
+}
+
 // Attached reports whether the reserved channel belongs to the given bridge.
 func (c *Client) Attached(ctx context.Context, bridge, id string) (bool, error) {
 	if !validID.MatchString(id) {
@@ -217,6 +247,11 @@ func (c *Client) Remove(ctx context.Context, id string) error {
 }
 
 func (c *Client) call(ctx context.Context, method string, path []string, query url.Values, out any) (int, error) {
+	return c.callUpTo(ctx, method, path, query, out, 64<<10)
+}
+
+// callUpTo reads at most limit bytes of the answer. A longer one is an error.
+func (c *Client) callUpTo(ctx context.Context, method string, path []string, query url.Values, out any, limit int64) (int, error) {
 	uri := c.base.JoinPath(path...)
 	uri.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, method, uri.String(), http.NoBody)
@@ -232,7 +267,7 @@ func (c *Client) call(ctx context.Context, method string, path []string, query u
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return res.StatusCode, &StatusError{Code: res.StatusCode}
 	}
-	body := io.LimitReader(res.Body, 64<<10)
+	body := io.LimitReader(res.Body, limit)
 	if out == nil {
 		_, err = io.Copy(io.Discard, body)
 	} else {

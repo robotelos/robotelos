@@ -16,7 +16,8 @@
 // which one was begun ends only after a look at the media server ([Store.StartLook], [Store.End]). The caller sends the commands and
 // looks; this package only keeps the record.
 //
-// [Finder] finds the calls of a stopped owner in all accounts, with a login of its own that only reads. [Store.StartCheck] and
+// [Finder] finds the calls of a stopped owner in all accounts, with a login of its own that only reads, and which resource names belong
+// to an open activation ([Finder.InUse]). [Store.StartCheck] and
 // [Store.Postpone] store when such a call is looked at again.
 //
 // The package runtime/participation uses the store for the record of a call. No process uses either package yet.

@@ -146,6 +146,24 @@ func (p *provider) Members(ctx context.Context, bridge string) ([]string, error)
 	return <-found, nil
 }
 
+// List is a look at every resource. It touches none, so the journal names none.
+func (p *provider) List(ctx context.Context, prefix string) ([]string, error) {
+	found := make(chan []string, 2) // a command can take effect twice
+	if err := p.request(ctx, "list", "", func() {
+		names := []string{}
+		for id, is := range p.present {
+			if is && strings.HasPrefix(id, prefix) {
+				names = append(names, id)
+			}
+		}
+		slices.Sort(names)
+		found <- names
+	}); err != nil {
+		return nil, err
+	}
+	return <-found, nil
+}
+
 // join puts somebody into a bridge whom no tested process knows.
 func (p *provider) join(bridge, id string) {
 	p.mu.Lock()
