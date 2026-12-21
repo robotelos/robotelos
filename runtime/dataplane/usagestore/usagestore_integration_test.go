@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 	"github.com/robotelos/robotelos/usagestore"
 )
 

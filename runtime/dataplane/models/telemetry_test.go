@@ -25,7 +25,7 @@ import (
 	protocoltelemetry "github.com/robotelos/robotelos/protocol/telemetry"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 func spanAttr(t *testing.T, o *obstest.Observer, name string) map[attribute.Key]string {

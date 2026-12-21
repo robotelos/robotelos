@@ -159,7 +159,7 @@ A gateway test with a fake clock and a fake recorder: a 150 s call writes 60, 60
 
 - [ ] `go test -count=1 ./voice/...` passes with the tests above.
 - [ ] Given three segment rows of one call in the inbox, when the usage worker forwards them, then the Usage report shows the call's total minutes (`go test -tags=integration -count=1 ./runtime/controlplane/usage/...`).
-- [ ] The pgTAP suite accepts a segment row from `robotelos_voice` (`go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/pgtap`).
+- [ ] The pgTAP suite accepts a segment row from `robotelos_voice` (`go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/suites/pgtap`).
 - [ ] *(negative)* A segment row written twice with the same key is stored once; a voice row with tokens is still refused by the policy.
 
 Related: slice S8 status row ("periodic segment rows are the fix").
@@ -260,7 +260,7 @@ Service tests: a non-administrator is refused before any write; the override win
 ### Acceptance
 
 - [ ] `go test -tags=integration -count=1 ./runtime/controlplane/usage/...` and `go test ./mcpserver/mcpapi/... ./cli/...` pass.
-- [ ] `go test -tags=integration -count=1 -run TestPgTAPControlDatabase ./runtime/internal/pgtap` passes with the new table's policies.
+- [ ] `go test -tags=integration -count=1 -run TestPgTAPControlDatabase ./runtime/internal/suites/pgtap` passes with the new table's policies.
 - [ ] `make generate && make generate-check && make openapi-check && make sdk-ts-check` is clean.
 - [ ] *(negative)* A workspace owner calling the override gets `PermissionDenied` and the stored override is unchanged.
 
@@ -295,7 +295,7 @@ Integration tests with the fake meter: `bill_overage` publishes nothing; `block`
 ### Acceptance
 
 - [ ] `go test -tags=integration -count=1 ./runtime/controlplane/usage/...` passes with the tests above.
-- [ ] `go test -tags=integration -count=1 -run TestPgTAPControlDatabase ./runtime/internal/pgtap` passes: a fleet reads allowances of its granted accounts only.
+- [ ] `go test -tags=integration -count=1 -run TestPgTAPControlDatabase ./runtime/internal/suites/pgtap` passes: a fleet reads allowances of its granted accounts only.
 - [ ] *(negative)* A state computed before the published one never replaces it, allowances included (worker test).
 - [ ] *(review)* A cancelled account whose plan said `block` (no entitlement, S3 finding) is published as the owner decided in O7 (recommended: `block` with balance zero), and its member budgets still block; the test asserts the decision.
 
@@ -330,7 +330,7 @@ pgTAP: platform roles cannot read the new tables directly; voice reads only its 
 
 - [ ] `make generate && make generate-check` is clean.
 - [ ] `go test ./fleet/... ./fleetlink/... ./operator/... ./runtime/dataplane/usagegate/...` passes.
-- [ ] `go test -tags=integration -count=1 ./usagestore/... ./runtime/controlplane/fleetsync` and `go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/pgtap` pass.
+- [ ] `go test -tags=integration -count=1 ./usagestore/... ./runtime/controlplane/fleetsync` and `go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/suites/pgtap` pass.
 - [ ] Given a blocking account on the fake meter, when one pass and one copy run, then its balance, buffer and reset are in the data database (whole-path test).
 - [ ] *(negative)* A fleet not granted the account receives none of its allowance.
 
@@ -396,11 +396,11 @@ A server test with a fake admission: zero agent calls, one outcome carrying the 
 
 ### Files and packages likely touched
 
-`protocol/usage/` (the port), `protocol/server/server.go` (`runTurn`, `:576`), `runtime/dataplane/usagegate/`, `usagestore/`, `runtime/dataplane/gateway/gateway.go`, `runtime/internal/dashboards/dashboards.go`, both alert-rule files, `docs/architecture/protocol-v1-proposal.md` (if the wire changes).
+`protocol/usage/` (the port), `protocol/server/server.go` (`runTurn`, `:576`), `runtime/dataplane/usagegate/`, `usagestore/`, `runtime/dataplane/gateway/gateway.go`, `runtime/internal/suites/dashboards/dashboards.go`, both alert-rule files, `docs/architecture/protocol-v1-proposal.md` (if the wire changes).
 
 ### Acceptance
 
-- [ ] `go test ./protocol/... ./runtime/dataplane/usagegate/... ./runtime/internal/dashboards/...` passes.
+- [ ] `go test ./protocol/... ./runtime/dataplane/usagegate/... ./runtime/internal/suites/dashboards/...` passes.
 - [ ] `go test -tags=integration -count=1 ./runtime/dataplane/gateway/... ./usagestore/...` passes.
 - [ ] Given a blocking account with 100 credits and a turn whose bound is 341, when the turn is claimed, then the conversation shows the refusal with feature `ai_credits` and the reset time, and no usage row exists for the turn.
 - [ ] `make helm-check` passes with the new alert rule in both files.
@@ -438,7 +438,7 @@ pgTAP: a take repeated with the same key is one lease; attempt 2 supersedes atte
 
 ### Acceptance
 
-- [ ] `go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/pgtap` passes; applying the migration twice works (`go test ./runtime/internal/migrate/...`, `go test -tags=integration -count=1 ./runtime/internal/migraterace`).
+- [ ] `go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/suites/pgtap` passes; applying the migration twice works (`go test ./runtime/internal/migrate/...`, `go test -tags=integration -count=1 ./runtime/internal/suites/migraterace`).
 - [ ] `go test -race -tags=integration -count=1 ./usagestore/...` passes: exactly 5 of 20 concurrent takes succeed.
 - [ ] `go test ./protocol/...` passes: the lease is closed on success, failure and approval wait, renewed by the heartbeat, and not closed by a worker that lost its claim.
 - [ ] *(negative)* A worker whose claim was taken over cannot close or extend the new attempt's lease.
@@ -469,12 +469,12 @@ A PostgreSQL test: a turn that spent more than its bound counts its spend; spend
 
 ### Files and packages likely touched
 
-The take function and its migration, `usagestore/`, `runtime/controlplane/usage/limits.go`, `runtime/dataplane/usagegate/`, `runtime/internal/dashboards/dashboards.go`, both alert-rule files, `runtime/internal/retention/` (only if deletion was decided).
+The take function and its migration, `usagestore/`, `runtime/controlplane/usage/limits.go`, `runtime/dataplane/usagegate/`, `runtime/internal/suites/dashboards/dashboards.go`, both alert-rule files, `runtime/internal/retention/` (only if deletion was decided).
 
 ### Acceptance
 
 - [ ] `go test -tags=integration -count=1 ./usagestore/... ./runtime/controlplane/usage/...` passes.
-- [ ] `go test ./runtime/internal/dashboards/...` passes with the new metric names; `make helm-check` passes.
+- [ ] `go test ./runtime/internal/suites/dashboards/...` passes with the new metric names; `make helm-check` passes.
 - [ ] Given a closed turn that spent 300 credits on a balance of 1000, when another turn is admitted before the next publish, then it sees 700 available, and after the next publish it still sees 700.
 - [ ] *(negative)* A held lease is never removed by retention.
 
@@ -542,7 +542,7 @@ A gateway test with a fake lease store: a refused start creates no room and writ
 ### Acceptance
 
 - [ ] `go test -count=1 ./voice/...` passes with the tests above.
-- [ ] `go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/pgtap` passes: `robotelos_voice` can take a lease for its own account only.
+- [ ] `go test -tags=integration -count=1 -run TestPgTAP ./runtime/internal/suites/pgtap` passes: `robotelos_voice` can take a lease for its own account only.
 - [ ] *(negative)* A start request for another account than the one in the role's setting cannot take a lease.
 
 Related: issues 3, 5, 8, 11.

@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/internal/pgdsn"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 const idleSettingSQL = `SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'`

@@ -68,3 +68,61 @@ func (f *Finder) Stranded(ctx context.Context, provider, prefix string, limit in
 	}
 	return keys, nil
 }
+
+// inUseQuery answers in one statement, from one snapshot: whether this is a read copy, whether the login works as the sweeper, and the
+// names that belong to an open activation. The first two come in a row of their own when no name matches. The condition on the state
+// is served by a partial index without the ended rows, so the open rows are read and not the ended ones.
+const inUseQuery = `
+	SELECT s.recovery, s.sweeper, p.resource_id
+	  FROM (SELECT pg_catalog.pg_is_in_recovery() AS recovery,
+	               pg_catalog.pg_has_role(current_user, 'robotelos_participation_sweeper', 'USAGE') AS sweeper) s
+	  LEFT JOIN robotelos_participations p ON p.state NOT IN ('ended', 'written_off') AND p.resource_id = ANY ($1::text[])`
+
+// InUse returns which of names belong to an activation that is open, that is neither ended nor written off: on any media server and in
+// any account, so that a wrong name of the media server in a configuration does not make a live assistant look unused. Without names
+// it asks nothing.
+//
+// It never fails open. Row-level security would show another login no rows and no error, so a login that does not work as the role
+// robotelos_participation_sweeper gets an error, whatever the rows say. A read copy can be behind, so it gets an error too. A superuser
+// passes the check and is not bound by row-level security: it gets the true answer.
+//
+// The answer can only be trusted when every process that creates resources with this installation's names records them in this
+// database first. The record in memory of labs and tests does not. And a database with the right tables that is the wrong one, empty,
+// or reached through a wrong search_path cannot be told apart from a restore: none of its names are in use. This is an accepted limit
+// (the product owner, 2026-12-21; docs/architecture/design-durable-participation.md, section 5).
+func (f *Finder) InUse(ctx context.Context, names []string) (map[string]struct{}, error) {
+	used := map[string]struct{}{}
+	if len(names) == 0 {
+		return used, nil
+	}
+	rows, err := f.db.QueryContext(ctx, inUseQuery, names)
+	if err != nil {
+		return nil, fmt.Errorf("find the names in use: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	answered := false
+	for rows.Next() {
+		var recovery, sweeper bool
+		var name sql.NullString
+		if err := rows.Scan(&recovery, &sweeper, &name); err != nil {
+			return nil, fmt.Errorf("read a name in use: %w", err)
+		}
+		switch {
+		case recovery:
+			return nil, fmt.Errorf("find the names in use: %w: the database is a read copy", ErrRefused)
+		case !sweeper:
+			return nil, fmt.Errorf("find the names in use: %w: the login does not work as the sweeper", ErrRefused)
+		}
+		answered = true
+		if name.Valid {
+			used[name.String] = struct{}{}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read the names in use: %w", err)
+	}
+	if !answered { // the statement always returns a row, so this is a broken connection or driver
+		return nil, fmt.Errorf("find the names in use: %w: no answer", ErrRefused)
+	}
+	return used, nil
+}

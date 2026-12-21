@@ -49,7 +49,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Scenario B, through the conversation protocol and against the real system: the data plane (gateway and engine, its own

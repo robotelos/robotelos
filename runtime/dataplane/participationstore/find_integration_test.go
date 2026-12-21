@@ -16,7 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 const testPrefix = "rbt-test-"
@@ -107,7 +107,7 @@ func TestTheFinderLeavesWhatWasWrittenOff(t *testing.T) {
 	w := newWorld(t)
 	own := w.leaves(testKey, "rbt-test-one")
 	w.closes(own)
-	w.change("one", `state = 'written_off'`)
+	w.writeOff()
 	w.finds("written off", w.finder())
 }
 
@@ -280,7 +280,7 @@ func TestWhatIsFinalHasNoNextCheck(t *testing.T) {
 				t.Fatal(err)
 			}
 		} else {
-			w.change("one", `state = 'written_off'`)
+			w.writeOff()
 		}
 		before := w.rows()
 		if err := errors.Join(

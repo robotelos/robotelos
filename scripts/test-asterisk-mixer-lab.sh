@@ -55,9 +55,11 @@ curl --silent --show-error --fail --retry 5 --retry-connrefused --retry-max-time
   --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/asterisk/info" >/dev/null
 export ROBOTELOS_TEST_TELEPHONY_EVIDENCE="${ROBOTELOS_TEST_TELEPHONY_EVIDENCE:-$RUNNER_TEMP/telephony-evidence.json}"
 test_log="$(mktemp)"
-go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|ExternalMediaMixerWithNativeTransport|ParticipationOnExternalMediaMixer|SIPCallMixer|NativeGatewayInSIPCall)$' -v -count=1 | tee "$test_log"
+go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|ExternalMediaMixerWithNativeTransport|ParticipationOnExternalMediaMixer|MembersShowAnAttachAtOnce|NoSecondAssistantOnTheMixer|TheSearchRemovesALeftoverOnTheMixer|SIPCallMixer|ListNamesOnlyOurAssistantNextToSIPPeople|NativeGatewayInSIPCall)$' -v -count=1 | tee "$test_log"
 # go test also succeeds when a test is skipped or no longer matches the pattern.
-for name in TestExternalMediaMixerWithNativeTransport TestParticipationOnExternalMediaMixer; do
+for name in TestExternalMediaMixerWithNativeTransport TestParticipationOnExternalMediaMixer \
+  TestMembersShowAnAttachAtOnce TestNoSecondAssistantOnTheMixer TestTheSearchRemovesALeftoverOnTheMixer \
+  TestListNamesOnlyOurAssistantNextToSIPPeople; do
   if ! grep -q "^--- PASS: $name " "$test_log"; then
     echo "$name did not run and pass" >&2
     exit 1

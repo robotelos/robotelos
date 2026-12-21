@@ -12,7 +12,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/testkit"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/testkit"
 )
 
 // bump changes a fleet's revision the way the reconciler does, in a transaction of its own.
