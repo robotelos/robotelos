@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/dashboards"
+	"github.com/robotelos/robotelos/runtime/internal/suites/dashboards"
 )
 
 func TestSeriesNamesFollowThePrometheusTranslation(t *testing.T) {

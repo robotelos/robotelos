@@ -14,7 +14,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 // Issue #293, part B-i: a paused run is marked revisable only when it stopped for a business reason a revised plan could take up, after

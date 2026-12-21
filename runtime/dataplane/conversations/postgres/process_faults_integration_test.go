@@ -25,7 +25,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/store"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Not built on Windows: SIGSTOP and SIGCONT do not exist there.
