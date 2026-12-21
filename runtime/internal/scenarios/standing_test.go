@@ -85,6 +85,10 @@ func TestSG2_ManyEnginesMakeExactlyOneRunPerSlot(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE request::jsonb ->> 'trigger_event_id' LIKE 'standing/std_sg2/%' AND request::jsonb -> 'notice' IS NULL`); n != 4 {
 		t.Errorf("%d runs of slots, want 4", n)
 	}
+	// The runs of a schedule and its notices are background work: nobody waits for them (robotelos/robotelos#772).
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE request::jsonb ->> 'trigger_event_id' LIKE 'standing/std_sg2/%' AND request::jsonb ->> 'class' IS DISTINCT FROM 'background'`); n != 0 {
+		t.Errorf("%d runs of the standing goal are not background work", n)
+	}
 	if shop.Reads() != 4 || w.model.Calls() != 4 {
 		t.Errorf("%d reads and %d planning calls, want 4 each", shop.Reads(), w.model.Calls())
 	}

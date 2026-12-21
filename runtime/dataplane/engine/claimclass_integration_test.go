@@ -173,3 +173,32 @@ func TestSubmitRefusesAnUnknownClass(t *testing.T) {
 		t.Fatal("a request of an unknown class was accepted")
 	}
 }
+
+// A run a person started whose plan watches a source is background work: nobody waits for its readings.
+func TestARunThatWatchesIsClaimedAfterAnInteractiveRun(t *testing.T) {
+	r := newClassRig(t)
+	watching := r.run("watching", ClassInteractive, 5*time.Second)
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_engine_runs SET plan = $2 WHERE run_id = $1`,
+		watching, `{"steps":[{"key":"price","watch":{"every":"1h"}}]}`); err != nil {
+		t.Fatal(err)
+	}
+	person := r.run("person", ClassInteractive, time.Second)
+	if got := r.claimOne(r.engine("engine-A"), watching, person); got != person {
+		t.Fatalf("the first claim took %q, want the interactive run %s", got, person)
+	}
+}
+
+// A background run with a person's command pending is not held back behind interactive runs.
+func TestABackgroundRunWithAPendingCommandIsNotHeldBack(t *testing.T) {
+	r := newClassRig(t)
+	bg := r.run("bg", ClassBackground, 5*time.Second)
+	if _, err := r.admin.ExecContext(r.ctx, `
+		INSERT INTO robotelos_engine_commands (command_id, account_id, conversation_id, run_id, kind, reason)
+		VALUES ('cmd_bg', 'acct_1', 'conv_bg', $1, 'ABANDON', 'the person asked')`, bg); err != nil {
+		t.Fatal(err)
+	}
+	person := r.run("person", ClassInteractive, time.Second)
+	if got := r.claimOne(r.engine("engine-A"), bg, person); got != bg {
+		t.Fatalf("the first claim took %q, want the background run with the person's stop %s", got, bg)
+	}
+}
