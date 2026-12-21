@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // The engine role serves its probes and its profiles while it runs, and neither after it stopped.

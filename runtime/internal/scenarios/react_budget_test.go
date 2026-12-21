@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 // These tests pin the step limit: the step after the limit is final, offers no tools and its text

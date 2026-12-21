@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // An observation is an event about a key. It wakes the runs whose watch names the key, brings their next reading forward and decides

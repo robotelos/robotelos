@@ -16,7 +16,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 func attrOf(s sdktrace.ReadOnlySpan, k attribute.Key) (string, bool) {

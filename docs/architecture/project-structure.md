@@ -153,8 +153,8 @@ tokens for CLI and MCP), `cliauth`, `cliconfig`, `promptcontract`, `entityname`.
 | `evalkit/reportstore`, `evalkit/reportstore/reportstoretest` | Stored end-to-end reports and the store's conformance suite. |
 | `controlagents` | Negative controls: protocol agents that are wrong on purpose (devtools builds only). |
 | `devstack` | A complete local instance for testing (`robotelos dev up`). |
-| `mcpmock`, `pgtest`, `pgtap`, `migrate` | MCP mock server; PostgreSQL for integration tests; the pgTAP runner; the migration runner. |
-| `obs`, `obs/obstest` | Shared OpenTelemetry attribute names and the bounded-attribute checks (ADR 0006). |
+| `mcpmock`, `testsupport/pgtest`, `pgtap`, `migrate` | MCP mock server; PostgreSQL for integration tests; the pgTAP runner; the migration runner. |
+| `obs`, `testsupport/obstest` | Shared OpenTelemetry attribute names and the bounded-attribute checks (ADR 0006). |
 | `platform/config`, `platform/httpserver`, `platform/roles` | Process configuration, HTTP server with graceful shutdown, the role runner (ADR 0011). |
 
 ## 5. `protocol/`

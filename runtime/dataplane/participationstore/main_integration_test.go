@@ -17,7 +17,7 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/robotelos/robotelos/faultkit/wait"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // On Windows go-winio, which the Docker client behind Testcontainers uses, keeps one goroutine for the life of the process.
