@@ -8,9 +8,10 @@ GOLANGCI_LINT ?= golangci-lint
 GO_TEST_COVERAGE ?= go run github.com/vladopajic/go-test-coverage/v2@v2.23.0
 GAPS ?= 30
 .DEFAULT_GOAL := test
-APP_BINARIES := robotelos robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-chat robotelos-mcpmock robotelos-ims-as
-# robotelos-ims-as has no container image yet (docs/architecture/design-ims-application-server.md, section 6).
-IMAGE_BINARIES := $(filter-out robotelos-ims-as,$(APP_BINARIES))
+APP_BINARIES := robotelos robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-chat robotelos-mcpmock robotelos-participation robotelos-ims-as
+# robotelos-ims-as has no container image yet (docs/architecture/design-ims-application-server.md, section 6). robotelos-participation has
+# none either: nothing deploys it yet (robotelos/robotelos#532).
+IMAGE_BINARIES := $(filter-out robotelos-participation robotelos-ims-as,$(APP_BINARIES))
 DIST_DIR ?= dist
 IMAGE_PREFIX ?= robotelos
 IMAGE_TAG ?= dev
@@ -164,7 +165,7 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/suites/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/participation/participationmetrics ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/dataplane/mcpconn ./runtime/internal/domain/selector ./cli ./runtime/internal/suites/pgtap ./runtime/internal/obs ./runtime/dataplane/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
+	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/suites/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/participation/participationmetrics ./runtime/participation/participationapp ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/dataplane/mcpconn ./runtime/internal/domain/selector ./cli ./runtime/internal/suites/pgtap ./runtime/internal/obs ./runtime/dataplane/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
@@ -243,7 +244,7 @@ test-faults:
 		-run 'Chaos|Crash|Concurrent|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/dataplane/conversations/postgres
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
 		-run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/scenarios
-	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) ./runtime/dataplane/participationstore ./runtime/participation
+	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) ./runtime/dataplane/participationstore ./runtime/participation ./runtime/participation/participationapp
 
 # The services of the web slices under the race detector, with their integration tests on PostgreSQL: the concurrent
 # updates, creates, copies and deletes, and the one-time links. Needs Docker or Podman.
