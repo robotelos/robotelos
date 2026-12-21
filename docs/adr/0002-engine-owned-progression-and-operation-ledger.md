@@ -132,3 +132,14 @@ a half-finished execution may already have changed the outside world. Failing re
 available as an explicit operator or policy decision. Not yet specified: the attempt bound,
 the reason codes, the `PAUSED` row in the execution state machine, and the resume command;
 these belong to the engine slice design.
+
+Compaction of watch readings was added on 2026-12-20, accepted by the project owner (epic
+robotelos/robotelos#592, M7, R7; `runtime/dataplane/engine/compact.go`). The Operation ledger
+is append-only, with one exception. When a run parks between two readings, these readings of a
+watch step are deleted: the settled ones (SUCCEEDED or FAILED) that lie below the tail a
+decision can read (the latest max(confirm, frozenAfter, failure limit) + 1 cycles) and that are
+not the watch's baseline. A reading in doubt is never deleted. The engine has no DELETE on the
+ledger and deletes only through `robotelos_compact_watch`. So the inspect history of a long
+watch shows the baseline and the tail, and `shared_from` may name a lead that was compacted.
+This answers the open question "how long loops are compacted" for watch steps; model calls and
+other effects keep the full ledger.

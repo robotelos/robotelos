@@ -1,0 +1,53 @@
+-- pgTAP: standing goals and their slots (migration 20261219100000).
+
+BEGIN;
+
+SELECT plan(13);
+
+SELECT has_table('robotelos_standing_goals');
+SELECT has_table('robotelos_standing_slots');
+SELECT col_is_pk('robotelos_standing_slots', ARRAY['standing_id', 'slot'], 'a slot is decided once');
+
+SELECT is_empty(
+  $$ SELECT c.relname FROM pg_class c
+      WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind = 'r'
+        AND c.relname IN ('robotelos_standing_goals', 'robotelos_standing_slots')
+        AND NOT (c.relrowsecurity AND c.relforcerowsecurity) $$,
+  'row level security is enabled and forced on both tables'
+);
+SELECT policies_are('robotelos_standing_goals', ARRAY['account_isolation', 'engine_all']);
+SELECT policies_are('robotelos_standing_slots', ARRAY['account_isolation', 'engine_all']);
+SELECT table_privs_are('robotelos_standing_slots', 'robotelos_app', ARRAY['SELECT'], 'the application only reads the slots of its own account');
+
+INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, every_seconds, next_slot_at, until_at)
+VALUES ('std_1', 'acct_1', 'conv_1', '{}', 60, now(), now() + interval '1 day');
+
+SELECT lives_ok(
+  $$ INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, run_id)
+     VALUES ('std_1', 1, 'acct_1', now(), 'SPAWNED', 'run_1') $$,
+  'a slot can be decided'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision)
+     VALUES ('std_1', 1, 'acct_1', now(), 'SKIPPED_OVERLAP') $$,
+  '23505', NULL, 'a slot is not decided twice'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision)
+     VALUES ('std_1', 2, 'acct_1', now(), 'LATER') $$,
+  '23514', NULL, 'a decision that does not exist is refused'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, every_seconds, next_slot_at, until_at)
+     VALUES ('std_2', 'acct_1', 'conv_1', '{}', 0, now(), now() + interval '1 day') $$,
+  '23514', NULL, 'a period of no time is refused'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, every_seconds, next_slot_at, until_at, catch_up)
+     VALUES ('std_3', 'acct_1', 'conv_1', '{}', 60, now(), now() + interval '1 day', 'never') $$,
+  '23514', NULL, 'a catch-up policy that does not exist is refused'
+);
+SELECT col_is_null('robotelos_standing_slots', 'run_id', 'a slot that was skipped has no run');
+
+SELECT * FROM finish();
+ROLLBACK;

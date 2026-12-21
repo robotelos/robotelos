@@ -168,3 +168,17 @@ func TestTheNarratorPromptTellsAGuessNotTakenByVoice(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 26 or later", p.Version)
 	}
 }
+
+// A run that used up its budget of model calls (robotelos/robotelos#771) has its own words, which never name a number or a cost, and
+// the prompt version moved with them.
+func TestTheNarratorPromptTellsASpentBudget(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"BUDGET_SPENT", "used up what one task is allowed to use", "do not name a number of calls or a cost"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 28 {
+		t.Errorf("the narrator prompt version is %q, want 28 or later", p.Version)
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +28,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/protocoltest/telephony"
 	"github.com/robotelos/robotelos/voice"
 	"github.com/robotelos/robotelos/voice/gateway"
+	"github.com/robotelos/robotelos/voice/mediatest"
 	"github.com/robotelos/robotelos/voice/participation"
 	"github.com/robotelos/robotelos/voice/rtp"
 )
@@ -308,6 +310,84 @@ func assertAllocationAndAttachRollback(t *testing.T, lab mixerLab, controller *p
 	}
 	a.hears(t, []int{550}, []int{350, 850})
 	b.hears(t, []int{350}, []int{550, 850})
+}
+
+// otherWithAttach brings another assistant in directly after the attach, before the look that follows it.
+type otherWithAttach struct {
+	*Client
+	enter func()
+}
+
+func (p otherWithAttach) Attach(ctx context.Context, bridge, id string) error {
+	err := p.Client.Attach(ctx, bridge, id)
+	p.enter()
+	return err
+}
+
+// TestNoSecondAssistantOnTheMixer: an assistant of another installation is in the bridge, before the attach or directly after it. Ours
+// leaves without a frame, and the other one and the people go on.
+func TestNoSecondAssistantOnTheMixer(t *testing.T) {
+	for name, before := range map[string]bool{"before the attach": true, "after the attach": false} {
+		t.Run(name, func(t *testing.T) {
+			lab := startMixerLab(t)
+			a, b := lab.addHumans(t)
+			otherID := "rbt-other-" + lab.suffix
+			enter := func() { addMarker(t, lab.ctx, lab.client, lab.bridge, otherID, lab.host, 850, 3) }
+
+			scope := participation.Scope{
+				Call: lab.bridge, Owner: participation.Subject{Tenant: "acct_lab", Principal: "par_alice"},
+				Other: participation.Subject{Tenant: "lab-guests", Principal: "par_other"}, Agent: "mock", Audience: "shared-lab",
+			}
+			session, err := participation.New(lab.ctx, scope, labRecord(t), "lab", time.Minute, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := session.Consent(scope.Owner, true); err != nil {
+				t.Fatal(err)
+			}
+			revision, err := session.Consent(scope.Other, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			activation, _, err := session.Reserve(scope.Owner, participation.Request{
+				ID: "second", Scope: scope, Grant: "grant", ConsentRevision: revision,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := activation.ConfirmAnnouncement(); err != nil { // nobody gets a notice here
+				t.Fatal(err)
+			}
+			_, destination, err := openLeg(t, lab.client, activation.ResourceID(), lab.host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := activation.AllocateResource(lab.ctx, lab.client, func(ctx context.Context, id string) error {
+				return lab.client.Create(ctx, id, destination)
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			provider := participation.BridgeAttachment(lab.client)
+			if before {
+				enter()
+			} else {
+				provider = otherWithAttach{lab.client, enter}
+			}
+			media, err := activation.AttachMedia(lab.ctx, lab.bridge, provider)
+			if media != nil || !errors.Is(err, participation.ErrOtherAssistant) || errors.Is(err, participation.ErrCleanupUnconfirmed) {
+				t.Fatalf("attach next to another assistant: media=%v err=%v", media, err)
+			}
+			members, err := lab.client.Members(lab.ctx, lab.bridge)
+			slices.Sort(members)
+			if want := []string{"a-" + lab.suffix, "b-" + lab.suffix, otherID}; err != nil || !slices.Equal(members, want) {
+				t.Fatalf("in the bridge are %q, want %q: %v", members, want, err)
+			}
+			drain(t, a, b)
+			a.hears(t, []int{mediatest.ToneB, 850}, []int{mediatest.ToneA})
+			b.hears(t, []int{mediatest.ToneA, 850}, []int{mediatest.ToneB})
+		})
+	}
 }
 
 type lostAttachReply struct{ *Client }
