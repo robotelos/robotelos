@@ -1,0 +1,161 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package taskplanner
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"time"
+	"unicode/utf8"
+)
+
+// A request for work that is kept, not done once ("every weekday at 7, brief me"), is answered with a standing schedule instead of a plan
+// of steps (epic robotelos/robotelos#592, plan 3.21). The answer names what each round asks for, in the person's words, and when the
+// rounds fall due: a period or a calendar. It names no capability: each round is a request of its own, planned and admitted against
+// the catalog when it falls due, so the schedule cannot carry a step past the checks a step goes through.
+//
+// Everything in it is typed and bounded by code. The model picks the words of the task and the numbers; the zone when the person names
+// none, the end when the person names none and the policies are code's.
+
+// StatusStanding is the status of an answer that sets up a standing schedule.
+const StatusStanding = "STANDING"
+
+// CodeStanding marks a standing schedule that is not allowed: no task or one too long, no schedule or two, a period out of range, a
+// calendar that cannot be read, an end that is past or beyond the horizon, or a budget out of range. The path names the field.
+const CodeStanding Code = "BAD_STANDING"
+
+// Bounds of a standing schedule that the planner writes. A round is a whole run with its own planning, so the shortest period is far
+// longer than that of a watch, which only reads.
+const (
+	MinStandingEvery       = 15 * time.Minute
+	MaxStandingHorizon     = 400 * 24 * time.Hour
+	DefaultStandingHorizon = 90 * 24 * time.Hour // the end of a schedule whose request names none; the person is told it
+	MaxStandingSlots       = 1000
+	maxStandingTask        = maxStatement
+)
+
+// StandingAnswer is the answer of a model that sets up a standing schedule.
+type StandingAnswer struct {
+	PlanFormat string       `json:"planFormat"`
+	Status     string       `json:"status"`
+	Standing   StandingSpec `json:"standing"`
+}
+
+// StandingSpec is a standing schedule: Task is what each round asks for, EverySeconds or Calendar is when the rounds fall due, Until is
+// the end and MaxSlots the number of rounds (zero sets none). Until is a local date and time without a zone, as every time the planner
+// writes, or an RFC 3339 time; empty, code sets DefaultStandingHorizon.
+type StandingSpec struct {
+	Task         string            `json:"task"`
+	EverySeconds int               `json:"everySeconds,omitempty"`
+	Calendar     *StandingCalendar `json:"calendar,omitempty"`
+	Until        string            `json:"until,omitempty"`
+	MaxSlots     int               `json:"maxSlots,omitempty"`
+}
+
+// StandingCalendar is a time of day ("07:00") on some days of the week (0 Sunday to 6 Saturday, empty is every day) in a zone, an IANA
+// name. The model writes the zone only when the person names one; otherwise code sets the person's.
+type StandingCalendar struct {
+	At   string `json:"at"`
+	Days []int  `json:"days,omitempty"`
+	Zone string `json:"zone,omitempty"`
+}
+
+// Standing is a checked standing schedule, ready to be stored: the zone and the end are set and the end is a time.
+type Standing struct {
+	Task     string
+	Every    time.Duration
+	Calendar *StandingCalendar
+	Until    time.Time
+	MaxSlots int
+}
+
+var clockTime = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+// CheckStanding checks a standing schedule against the time and zone of the request and fills in what is code's to fill: the zone of a
+// calendar and the end when none is named. It returns every fault at once.
+func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
+	var issues []Issue
+	bad := func(path, detail string) {
+		issues = append(issues, Issue{Code: CodeStanding, Path: "standing." + path, Detail: detail})
+	}
+	zone := w.Zone
+	if zone == "" {
+		zone = "UTC"
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		loc, zone = time.UTC, "UTC"
+	}
+	now := w.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	out := Standing{Task: s.Task, MaxSlots: s.MaxSlots}
+	if s.Task == "" || utf8.RuneCountInString(s.Task) > maxStandingTask {
+		bad("task", "LENGTH")
+	}
+	switch {
+	case s.Calendar != nil && s.EverySeconds != 0:
+		bad("calendar", "TWO_SCHEDULES")
+	case s.Calendar != nil:
+		cal := *s.Calendar
+		cal.Days = slices.Clone(cal.Days)
+		if cal.Zone == "" {
+			cal.Zone = zone
+		}
+		if !clockTime.MatchString(cal.At) {
+			bad("calendar.at", "FORMAT")
+		}
+		seen := map[int]bool{}
+		for _, d := range cal.Days {
+			if d < 0 || d > 6 || seen[d] {
+				bad("calendar.days", "RANGE")
+				break
+			}
+			seen[d] = true
+		}
+		if _, err := time.LoadLocation(cal.Zone); err != nil {
+			bad("calendar.zone", "FORMAT")
+		}
+		slices.Sort(cal.Days)
+		out.Calendar = &cal
+	case s.EverySeconds == 0:
+		bad("everySeconds", "NO_SCHEDULE")
+	default:
+		out.Every = time.Duration(s.EverySeconds) * time.Second
+		if out.Every < MinStandingEvery || out.Every > MaxStandingHorizon {
+			bad("everySeconds", "RANGE")
+		}
+	}
+	if s.Until == "" {
+		out.Until = now.Add(DefaultStandingHorizon)
+	} else if until, err := readUntil(s.Until, loc); err != nil {
+		bad("until", "FORMAT")
+	} else if !until.After(now) || until.Sub(now) > MaxStandingHorizon {
+		bad("until", "RANGE")
+	} else {
+		out.Until = until
+	}
+	if s.MaxSlots < 0 || s.MaxSlots > MaxStandingSlots {
+		bad("maxSlots", "RANGE")
+	}
+	return out, issues
+}
+
+// readUntil reads an end as the planner writes a time: a local date and time, read in loc, or an RFC 3339 time.
+func readUntil(s string, loc *time.Location) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
+		if t, err := time.ParseInLocation(layout, s, loc); err == nil {
+			if layout == "2006-01-02" {
+				t = t.AddDate(0, 0, 1).Add(-time.Second) // a day as an end means the whole day
+			}
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("taskplanner: the end %q is not a time", s)
+}

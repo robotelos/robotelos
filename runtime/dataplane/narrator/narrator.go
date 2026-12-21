@@ -74,6 +74,9 @@ const (
 	// asked again as often as allowed without being heard in full (robotelos/robotelos#522, part 3b): the person is asked to type it. It
 	// carries no data and has no fixed sentence.
 	KindGuessSpokenGaveUp = "guess.spoken_gave_up"
+	// KindStandingCreated says that work that is kept was set up: each round does task, on a schedule, until an end (epic
+	// robotelos/robotelos#592). data {"task", "until", "rounds"?, and "every" {"value", "unit"} or "at", "days", "zone"}. Nothing was done yet.
+	KindStandingCreated = "standing.created"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -156,6 +159,8 @@ const (
 	AssertSpokenYesGaveUp = "SPOKEN_YES_GAVE_UP"
 	// AssertGuessSpokenGaveUp: the message says that nothing of it was taken by voice and asks the person to type it.
 	AssertGuessSpokenGaveUp = "GUESS_SPOKEN_GAVE_UP"
+	// AssertStandingCreated: the message says what was set up, when it falls due and until when.
+	AssertStandingCreated = "STANDING_CREATED"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -235,6 +240,7 @@ var needs = map[string][]string{
 	AssertSpokenYesGaveUp:   {KindSpokenYesGaveUp},
 	// A spoken guess that was not taken after its question was asked again as often as allowed (robotelos/robotelos#522, part 3b).
 	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},
+	AssertStandingCreated:   {KindStandingCreated},
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -243,7 +249,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
-	AssertGuessSpokenGaveUp,
+	AssertGuessSpokenGaveUp, AssertStandingCreated,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -364,6 +370,14 @@ func Fallback(f Fact) (text string, ok bool) {
 	}
 	if f.Kind == KindWorkLimit {
 		return "I have too much open at once. Finish or drop something first, then ask me again.", true
+	}
+	if f.Kind == KindStandingCreated {
+		// What and when are the model's to say in the person's language; the fixed words say only that it was set up and the end.
+		until, _ := f.Data["until"].(string)
+		if until == "" {
+			return "", false
+		}
+		return "Set up: I will do this on the schedule you asked for, until " + until + ".", true
 	}
 	if f.Kind == KindWhichWork {
 		var works []string

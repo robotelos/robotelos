@@ -37,8 +37,9 @@ type planCall struct {
 const (
 	reportNeedsInput   = "r/plan/needs_input"
 	reportUnsupported  = "r/plan/unsupported"
-	reportNotice       = "r/plan/notice"  // a standing goal tells the person that a slot was skipped, or that the goal stopped
-	reportBlocked      = "r/plan/blocked" // the person was asked as often as allowed and still did not give the values
+	reportNotice       = "r/plan/notice"   // a standing goal tells the person that a slot was skipped, or that the goal stopped
+	reportBlocked      = "r/plan/blocked"  // the person was asked as often as allowed and still did not give the values
+	reportStanding     = "r/plan/standing" // a standing schedule was set up: the person is told what, when and until when
 	planningKeyPrefix  = "m"
 	planningReportRoot = "r/plan/"
 )
@@ -159,6 +160,8 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))
 	case taskplanner.DecideUnsupported:
 		return true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": d.Reason}))
+	case taskplanner.DecideStanding:
+		return true, e.standUp(ctx, st, *d.Standing)
 	case taskplanner.DecidePlan, taskplanner.DecideLegacy:
 		plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
 		if err != nil {
