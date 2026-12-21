@@ -48,7 +48,7 @@ func (b *logBuffer) String() string {
 // fakeDB is a database that answers every question with no rows. It counts what it is asked.
 type fakeDB struct {
 	connects, queries atomic.Int64
-	pingErr           error
+	pingErr, closeErr error
 	// hold, when set, is waited for by every query, which then ignores its context like a driver that hangs.
 	hold chan struct{}
 }
@@ -63,7 +63,7 @@ func (f *fakeDB) Driver() driver.Driver { return nil }
 type fakeConn struct{ db *fakeDB }
 
 func (c *fakeConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not supported") }
-func (c *fakeConn) Close() error                        { return nil }
+func (c *fakeConn) Close() error                        { return c.db.closeErr }
 func (c *fakeConn) Begin() (driver.Tx, error)           { return nil, errors.New("not supported") }
 func (c *fakeConn) Ping(context.Context) error          { return c.db.pingErr }
 func (c *fakeConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {

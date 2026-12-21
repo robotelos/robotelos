@@ -102,7 +102,7 @@ func (p *proof) ask(ctx context.Context, what, query string, args []any, dest ..
 // an ErrRefused from [facts.refusal] and not a permission error.
 type facts struct {
 	recovery bool // a read copy can be behind
-	works    bool // current_user works as its role: a member that inherits or may SET ROLE
+	works    bool // current_user has the rights of its role without SET ROLE (USAGE): a member that inherits them
 	bound    bool // neither current_user nor session_user is a superuser or bypasses row-level security
 	alone    bool // neither is a member of any role except itself and its own role
 	owns     bool // one of them owns a participation table, which row-level security would not bind
@@ -120,7 +120,7 @@ const factsQuery = `
 	       EXISTS (SELECT FROM pg_catalog.pg_class c
 	                WHERE c.oid = ANY (ARRAY[pg_catalog.to_regclass('robotelos_participation_store'), pg_catalog.to_regclass('robotelos_participation_calls'),
 	                                         pg_catalog.to_regclass('robotelos_participations'), pg_catalog.to_regclass('robotelos_participation_write_offs')]::oid[])
-	                  AND c.relowner IN (current_user::pg_catalog.regrole::oid, session_user::pg_catalog.regrole::oid)),
+	                  AND c.relowner IN (SELECT oid FROM pg_catalog.pg_roles WHERE rolname IN (current_user, session_user))),
 	       pg_catalog.to_regclass('robotelos_schema_migrations') IS NOT NULL,
 	       pg_catalog.to_regclass('robotelos_participations')::oid::bigint`
 

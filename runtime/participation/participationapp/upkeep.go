@@ -27,6 +27,8 @@ type upkeep struct {
 	parts []part
 	// watch registers the gauges and returns the function that unregisters them. It is nil in tests of the rules of run.
 	watch func() (stop func() error, err error)
+	// early is called when a part ends before it was asked to, before the other parts are told to stop. It is nil in most tests.
+	early func()
 }
 
 // upkeepParts are what newUpkeep builds from.
@@ -115,6 +117,9 @@ func (u *upkeep) run(ctx context.Context) (result error) {
 	for range u.parts {
 		e := <-endings
 		if ctx.Err() == nil { // nobody asked it to end
+			if u.early != nil {
+				u.early()
+			}
 			cancel(fmt.Errorf("the %s ended early", e.name))
 			failures = append(failures, fmt.Errorf("the %s ended before it was asked to: %w", e.name, orEnded(e.err)))
 		} else if e.err != nil {

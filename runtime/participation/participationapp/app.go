@@ -81,7 +81,8 @@ func sqlOpener(meter metric.MeterProvider) func(string, int) *sql.DB {
 	return func(url string, conns int) *sql.DB {
 		db := obs.OpenSQL(url, obs.Providers{Meter: meter})
 		db.SetMaxOpenConns(conns)
-		db.SetMaxIdleConns(conns) // a pool that closes idle connections would connect again for each look
+		db.SetMaxIdleConns(conns)        // a pool that closes idle connections would connect again for each look
+		db.SetConnMaxLifetime(time.Hour) // as the pools of the data plane: a connection is renewed, so a changed server or proxy is met
 		return db
 	}
 }
@@ -233,6 +234,7 @@ func serve(ctx context.Context, cfg config, env environment, p *process) int {
 		defer close(webEnded)
 		if err := web.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			webFailure = fmt.Errorf("the health address failed: %w", err)
+			ready.Store(false) // the process is on its way down: no new traffic
 			endUpkeep()
 		}
 	}()
@@ -257,6 +259,8 @@ func serve(ctx context.Context, cfg config, env environment, p *process) int {
 		return failed(ctx, env.log, "the process cannot start", err)
 	}
 
+	// A part that ends early takes readiness away at once, before the other parts have stopped, which can take a while.
+	p.upkeep.early = func() { ready.Store(false) }
 	ready.Store(true)
 	env.log.Info("participation process ready")
 	signalled := make(chan struct{})

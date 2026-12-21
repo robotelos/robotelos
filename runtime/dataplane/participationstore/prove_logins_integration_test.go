@@ -461,3 +461,48 @@ func TestAnIdleLimitThatPostgreSQLRefusesIsAnErrorOfTheBeginning(t *testing.T) {
 		t.Fatal("a negative idle limit was taken")
 	}
 }
+
+// quotedRole makes a login whose name needs quotes (capital letters and a hyphen) in one of the two agreed roles. It returns the name
+// as SQL has to write it, and the name itself for the URL.
+func (r *loginRig) quotedRole(base, password, in string) (sqlName, name string) {
+	r.t.Helper()
+	name = "Pl-" + strings.TrimPrefix(randomRole(r.t), "pl_") + "-" + base
+	sqlName = `"` + name + `"`
+	r.exec(`CREATE ROLE ` + sqlName + ` LOGIN PASSWORD '` + password + `' IN ROLE ` + in)
+	r.t.Cleanup(func() { r.dropRole(sqlName) })
+	return sqlName, name
+}
+
+// A login whose name needs quotes is no problem: the name is read as a name, never as an identifier.
+func TestProveLoginsAcceptsRightLoginsWhoseNamesNeedQuotes(t *testing.T) {
+	r := newLoginRig(t)
+	_, calls := r.quotedRole("Calls", callsPassword, "robotelos_participation")
+	_, search := r.quotedRole("Search", searchPassword, "robotelos_participation_sweeper")
+	if err := r.proof(r.as(calls, callsPassword), r.as(search, searchPassword)); err != nil {
+		t.Fatalf("two right logins with quoted names: %v", err)
+	}
+}
+
+// An owner whose name needs quotes is found, also when SET ROLE hides it as current_user.
+func TestProveLoginsRefusesAnOwnerWhoseNameNeedsQuotes(t *testing.T) {
+	for _, setRole := range []bool{false, true} {
+		name := "plain"
+		if setRole {
+			name = "hidden by SET ROLE"
+		}
+		t.Run(name, func(t *testing.T) {
+			r := newLoginRig(t)
+			quoted, calls := r.quotedRole("Calls", callsPassword, "robotelos_participation")
+			r.exec(`ALTER TABLE robotelos_participation_calls OWNER TO ` + quoted)
+			callsURL := r.as(calls, callsPassword)
+			if setRole {
+				callsURL = r.as(calls, callsPassword, "options", "-c role=robotelos_participation")
+			}
+			_, searchURL := r.agreed()
+			err := r.proof(callsURL, searchURL)
+			if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "the login of the calls owns the participation tables") {
+				t.Fatalf("got %v, want a refusal that the owner owns the tables", err)
+			}
+		})
+	}
+}

@@ -35,15 +35,16 @@
 // OTEL_METRICS_EXPORTER (for example prometheus with OTEL_EXPORTER_PROMETHEUS_PORT, or otlp). The instruments are those of
 // runtime/participation/participationmetrics.
 //
-// Start. The settings and the rules of the store, the sweep and the search are checked first, before any socket to a database or to the
-// media server is opened. Then the health address opens: /healthz answers 200 from then on, and /readyz 503 until the start is done. The
+// Start. The settings and the rules of the store, the sweep and the search are checked first, before any socket to a database, to the
+// media server or for the health address is opened. Then the health address opens: /healthz answers 200 from then on, and /readyz 503 until the start is done. The
 // two databases must answer and the two logins must be proved, together within 10 s. Nothing else starts before the proof. A media server
 // that does not answer does not stop the start: the sweep and the search report it and go on. /readyz does not wait for the first
 // search; the end of the first search is one log line.
 //
 // Stop. On SIGTERM or an interrupt /readyz goes away first. Then the sweep and the search end: each waits for at most two requests to
-// the database and one to the media server (5 s each). The gauges are unregistered, the health server stops (2 s), the pools close, and the
-// telemetry is flushed (5 s). That is 22 s at most, so the grace period of the process is at least 30 s.
+// the database and one to the media server (5 s each). The gauges are unregistered, which can wait 2 s for a read that is running, the
+// health server stops (2 s), the pools close, and the telemetry is flushed (5 s). That is about 24 s at most, so the grace period of the
+// process is at least 30 s.
 //
 // Pools. The calls login has twice SWEEP_PARALLEL connections, the sweeper login three. All of them are kept.
 //
