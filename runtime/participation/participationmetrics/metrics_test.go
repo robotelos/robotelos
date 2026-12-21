@@ -24,7 +24,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/participation"
 )
 
-// fakeReader is the database. The method Open of the real Finder is built elsewhere.
+// fakeReader is the database. chain_integration_test.go has the real one.
 type fakeReader struct {
 	mu    sync.Mutex
 	open  participationstore.Open

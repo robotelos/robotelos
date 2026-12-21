@@ -190,6 +190,7 @@ Instruments of `runtime/participation/participationmetrics`, which imports only 
 - **Two collections at once** are safe: one read for each collection, no cache.
 - **Limit: the age is that of `closing` only.** A reserved or active activation of a process that died counts as reserved or active until a sweep claims it and closes it. While no sweep runs, these gauges do not show it as stuck.
 - No account, call, activation, resource, media server or operator is an attribute.
+- Tested on PostgreSQL with the real sweep and a media server that is gone (`participationmetrics/chain_integration_test.go`): reserved, then closing with an age, then written off.
 
 ### Go runtime (built)
 

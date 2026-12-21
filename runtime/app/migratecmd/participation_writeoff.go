@@ -36,10 +36,11 @@ const (
 )
 
 const stuckParticipationsLong = `List the assistants in phone calls that nobody could prove gone: the activations in the state closing, the one that
-has been closing for longest first. A sweep tries to take each of them out again and again, once a process runs the sweep; none does yet. Use this
-command to find what write-off-participation is for. An assistant that is leaving a call right now is listed too, for some
-seconds. CLOSING FOR counts from the moment the activation began to close, on the clock of the database, not from the
-request for the assistant. A row from before that moment was kept counts from its request: too long, never too short.
+has been closing for longest first. A sweep tries to take each of them out again and again,
+once a process runs the sweep; none does yet. Use this command to find what write-off-participation is for. An assistant
+that is leaving a call right now is listed too, for some seconds. CLOSING FOR counts from the moment the activation began
+to close, on the clock of the database, not from the request for the assistant. An activation that began to close before
+the database kept that moment counts from its request: too long, never too short.
 
 The command shows what the database says, on the clock of the database. A process that holds the call (its lease runs) is
 marked held: it MAY go on trying to take the assistant out until the call ends.

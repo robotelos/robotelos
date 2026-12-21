@@ -130,9 +130,9 @@ func checkLine(name, value string, most int) error {
 	return nil
 }
 
-// Stuck returns at most limit activations in the state closing, the one that has been closing for longest first. Each of them is one that the sweep still tries to
-// take out. Row-level security would show another login no rows and no error, so a login that does not work as the operator gets
-// an error, and never an empty list.
+// Stuck returns at most limit activations in the state closing, the one that has been closing for longest first. Each of them is one
+// that a sweep still tries to take out. Row-level security would show another login no rows and no error, so a login that does not
+// work as the operator gets an error, and never an empty list.
 func (o *Operator) Stuck(ctx context.Context, limit int) ([]Entry, error) {
 	if limit < 1 || limit > MostStuck {
 		return nil, fmt.Errorf("%w: the limit is 1 to %d", ErrInvalid, MostStuck)
