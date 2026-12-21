@@ -25,7 +25,8 @@ import (
 func sweepConfig(p *provider, l *logs) SweepConfig {
 	return SweepConfig{
 		Owner: "sweeper", Installation: "test", Provider: "media", Inventory: p, Renew: 2 * time.Second, Every: time.Second, Parallel: 8,
-		Attempt: 20 * time.Second, RetryFirst: time.Second, RetryMost: 30 * time.Second, Log: slog.New(slog.NewTextHandler(l, nil)),
+		Attempt: 20 * time.Second, RetryFirst: time.Second, RetryMost: 30 * time.Second, Metrics: &metricsRecorder{},
+		Log: slog.New(slog.NewTextHandler(l, nil)),
 	}
 }
 
@@ -36,6 +37,7 @@ func (w *world) sweep(ctx context.Context, changes ...func(*SweepConfig)) (stop 
 		w.started = time.Now()
 	}
 	config := sweepConfig(w.provider, w.logs)
+	config.Metrics = w.metrics
 	for _, change := range changes {
 		change(&config)
 	}
@@ -196,6 +198,7 @@ func TestASweeperNeedsACompleteConfiguration(t *testing.T) {
 			"the first pause is the longest":     func(c *SweepConfig) { c.RetryMost = c.RetryFirst - 1 },
 			"a pause that the tables refuse":     func(c *SweepConfig) { c.RetryMost = time.Hour + 1 },
 			"no log":                             func(c *SweepConfig) { c.Log = nil },
+			"no metrics":                         func(c *SweepConfig) { c.Metrics = nil },
 		} {
 			bad := good
 			change(&bad)
