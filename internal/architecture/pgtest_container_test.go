@@ -17,11 +17,11 @@ import (
 const postgresContainerModule = "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 // TestOnlyPgtestStartsPostgresContainers keeps one PostgreSQL container per test binary. A test that
-// imports the Testcontainers postgres module starts its own container and bypasses runtime/internal/pgtest,
+// imports the Testcontainers postgres module starts its own container and bypasses runtime/internal/testsupport/pgtest,
 // which shares one container and honours ROBOTELOS_TEST_DATABASE_URL.
 func TestOnlyPgtestStartsPostgresContainers(t *testing.T) {
 	root := repo.Path(t)
-	pgtestDir := filepath.Join(root, "runtime", "internal", "pgtest")
+	pgtestDir := filepath.Join(root, "runtime", "internal", "testsupport", "pgtest")
 	skip := map[string]bool{".git": true, ".worktrees": true, "vendor": true, "node_modules": true, "testdata": true}
 	checked := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

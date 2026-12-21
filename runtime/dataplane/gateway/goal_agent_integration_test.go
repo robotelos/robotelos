@@ -17,7 +17,7 @@ import (
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // fakeOllama stands in for the model server. It answers the interpreter's prompt with a social

@@ -102,7 +102,7 @@ first version are gone. `order_by` takes name, updated_at, created_at and scope 
 
 ## Verification
 
-`go test -tags=integration ./runtime/controlplane/platformapi ./runtime/controlplane/internal/{skills,server} ./runtime/cmd/robotelos ./mcpserver/mcpapi ./runtime/internal/pgtap`, `go test ./...`, `make check`. pgTAP: `db/control/tests/skills.test.sql` (83).
+`go test -tags=integration ./runtime/controlplane/platformapi ./runtime/controlplane/internal/{skills,server} ./runtime/cmd/robotelos ./mcpserver/mcpapi ./runtime/internal/suites/pgtap`, `go test ./...`, `make check`. pgTAP: `db/control/tests/skills.test.sql` (83).
 
 ## The pages (done 2026-11-24)
 
