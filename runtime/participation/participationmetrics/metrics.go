@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package participationmetrics reports how many assistants in phone calls cannot be proven gone, and since when, and what the sweep and
-// the search for leftovers do. It imports only the OpenTelemetry API (docs/architecture/observability.md, principle 1). No process
-// installs it yet.
+// the search for leftovers do. It imports only the OpenTelemetry API (docs/architecture/observability.md, principle 1). The process robotelos-participation
+// installs it; nothing deploys that process yet.
 //
 // No attribute names an account, a call, an activation, a resource, a media server or an operator.
 package participationmetrics
