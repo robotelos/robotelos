@@ -39,11 +39,18 @@ Flags for up:
                       plane never receives it. A URL given as a flag value is refused: it would be visible in process lists.
   --sandbox ADDR      devtools build only: the sandbox of the table and the taxi, a loopback address (default 127.0.0.1:8793; "off" starts none)
 
-Control plane (accounts, reconciler and fleets roles, all on loopback), only with --issuer-url. Without it up runs the data
-plane alone, and any of these flags is refused:
-  --issuer-url URL    the OIDC identity provider (plain http only on localhost, 127.0.0.1 or ::1)
-  --oidc-client-id ID the client of the accounts role (default robotelos-web)
-  --oidc-client-secret-file FILE  file with that client's secret; else ROBOTELOS_DEV_OIDC_CLIENT_SECRET. No flag takes the
+Control plane (accounts, reconciler and fleets roles, all on loopback). By default up also starts a Keycloak container
+(robotelos-dev-keycloak, 127.0.0.1 only) with a realm generated from the state directory and one user, dev
+(dev@robotelos.localhost), whose password is in credentials/dev-user-password; the dev user is platform administrator.
+The container is made again at each start, so sign in again after a restart.
+  --no-control-plane  run the data plane alone (no control plane, no identity provider, no second database)
+  --keycloak-port N   host port of the built-in Keycloak on 127.0.0.1 (default 8081)
+  --issuer-url URL    an OIDC identity provider of your own instead of the built-in Keycloak (plain http only on
+                      localhost, 127.0.0.1 or ::1); no container is started and no user is seeded
+With an existing data database (--database-url-file) and neither --issuer-url nor --control-database-url-file, up runs the
+data plane alone, as before. Where the control plane does not start, its flags are refused.
+  --oidc-client-id ID the client of the accounts role at --issuer-url (default robotelos-web)
+  --oidc-client-secret-file FILE  with --issuer-url: that client's secret; else ROBOTELOS_DEV_OIDC_CLIENT_SECRET. No flag takes the
                       value; it reaches the control plane only through its environment and config/control-plane.env (owner-only)
   --web ADDR          sign-in, web API and /healthz (default 127.0.0.1:8090; 127.0.0.1 or localhost only)
   --fleet-grpc ADDR   fleet coordinator gRPC without TLS (default 127.0.0.1:8443; loopback only)
@@ -53,7 +60,7 @@ plane alone, and any of these flags is refused:
   --control-database-url-file FILE
                       an existing PostgreSQL for the control plane instead of its container (or ROBOTELOS_DEV_CONTROL_DATABASE_URL);
                       required with --database-url-file, and never the same server as the data database
-up checks that <issuer>/.well-known/openid-configuration answers and names the same issuer before it starts anything.
+With --issuer-url, up checks that <issuer>/.well-known/openid-configuration answers and names the same issuer before it starts anything.
 The control plane has its own PostgreSQL (container robotelos-dev-control-postgres, volume robotelos-dev-control-pgdata,
 database robotelos_control) with its own logins, a credential key in credentials/credential-key (made once, kept) and a file
 secret store in secret-store/ (never deleted, also not by dev down --volumes).
@@ -104,6 +111,8 @@ func devCommand(cmd *cobra.Command, sub string, getenv func(string) string) comm
 	flags.StringSliceVar(&o.PlatformAdmins, "platform-admin", nil, "Robotelos user ids (UUIDs) that administer the platform (default none)")
 	flags.IntVar(&o.ControlPostgresPort, "control-postgres-port", 0, "host port of the control plane's PostgreSQL on 127.0.0.1 (default 5434)")
 	controlURLFile := flags.String("control-database-url-file", "", "file holding the owner URL of an existing PostgreSQL for the control plane (or set ROBOTELOS_DEV_CONTROL_DATABASE_URL)")
+	flags.BoolVar(&o.NoControlPlane, "no-control-plane", false, "run the data plane alone: no control plane, no identity provider")
+	flags.IntVar(&o.KeycloakPort, "keycloak-port", 0, "host port of the built-in Keycloak on 127.0.0.1 (default 8081); not with --issuer-url")
 	volumes := flags.Bool("volumes", false, "down: also delete the database volume")
 	var format *string
 	if sub == "status" {
@@ -130,12 +139,14 @@ func devCommand(cmd *cobra.Command, sub string, getenv func(string) string) comm
 		}
 		o.StateDir = devstack.DefaultStateDir(configPath)
 		if sub == "up" || sub == "doctor" {
-			// The files of the control plane are read only with an issuer; without one, a file flag is refused unread.
-			if o.IssuerURL == "" {
-				for _, f := range []string{"oidc-client-secret-file", "control-database-url-file"} {
-					if flags.Changed(f) {
-						return fmt.Errorf("--%s belongs to the control plane, which starts only with --issuer-url; nothing was started", f)
-					}
+			// A file of the control plane is refused unread where it has no use: the client secret file belongs to --issuer-url,
+			// the control database file to a control plane.
+			if o.IssuerURL == "" && flags.Changed("oidc-client-secret-file") {
+				return errors.New("--oidc-client-secret-file belongs to an identity provider given with --issuer-url; the built-in Keycloak makes its own client; nothing was started")
+			}
+			if o.NoControlPlane {
+				if flags.Changed("control-database-url-file") {
+					return errors.New("--control-database-url-file belongs to the control plane, which --no-control-plane does not start; nothing was started")
 				}
 			} else if o.ControlDatabaseURL, err = resolveControlDatabaseURL(*controlURLFile, getenv); err != nil {
 				return err

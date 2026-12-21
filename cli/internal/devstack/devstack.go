@@ -79,6 +79,14 @@ type Options struct {
 	ControlContainerName string // Docker container of the control database; default robotelos-dev-control-postgres
 	ControlVolumeName    string // its volume; default robotelos-dev-control-pgdata
 
+	// NoControlPlane runs the data plane alone, as before the control plane joined dev up.
+	NoControlPlane bool
+	// KeycloakPort is the host port of the built-in Keycloak on 127.0.0.1 (default 8081); only without IssuerURL.
+	KeycloakPort          int
+	KeycloakContainerName string        // default robotelos-dev-keycloak
+	KeycloakImage         string        // default the pinned Keycloak release
+	KeycloakReadyTimeout  time.Duration // how long up waits for its discovery document; default 3 minutes
+
 	// waitDatabase waits until PostgreSQL accepts connections at addr; a test replaces it.
 	waitDatabase func(ctx context.Context, addr string) error
 	// probeIssuer checks that the issuer answers with its discovery document; a test replaces it.
@@ -147,6 +155,18 @@ func (o Options) withDefaults() Options {
 	}
 	if o.ControlVolumeName == "" {
 		o.ControlVolumeName = "robotelos-dev-control-pgdata"
+	}
+	if o.KeycloakPort == 0 {
+		o.KeycloakPort = defaultKeycloakPort
+	}
+	if o.KeycloakContainerName == "" {
+		o.KeycloakContainerName = defaultKeycloakContainer
+	}
+	if o.KeycloakImage == "" {
+		o.KeycloakImage = defaultKeycloakImage
+	}
+	if o.KeycloakReadyTimeout == 0 {
+		o.KeycloakReadyTimeout = defaultKeycloakReady
 	}
 	if o.probeIssuer == nil {
 		o.probeIssuer = fetchIssuer
@@ -254,7 +274,11 @@ func Up(ctx context.Context, o Options, logger *slog.Logger, stdout io.Writer) e
 	if err != nil {
 		return err
 	}
-	if o.controlPlane() {
+	if o.builtinKeycloak() {
+		if err := requireDocker(ctx); err != nil {
+			return errNoDockerForKeycloak(err)
+		}
+	} else if o.controlPlane() {
 		if err := checkIssuer(ctx, o.IssuerURL, o.probeIssuer); err != nil {
 			return err
 		}
@@ -299,6 +323,12 @@ func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supe
 			return err
 		}
 	}
+	if o.builtinKeycloak() {
+		// Early, so that Keycloak starts while the migrations run.
+		if err := startKeycloak(ctx, o, &st, logger); err != nil {
+			return err
+		}
+	}
 	logger.Info("waiting for PostgreSQL", "address", dbAddr)
 	if err := o.waitDatabase(ctx, dbAddr); err != nil {
 		return err
@@ -322,6 +352,21 @@ func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supe
 		if err := migrateServer(ctx, sup, bins[migrateBinary], "control", controlOwner, o.controlRoleDir(), controlLogins); err != nil {
 			return err
 		}
+	}
+	builtin := o.builtinKeycloak()
+	if builtin {
+		if err := seedDevIdentity(ctx, sup, bins[migrateBinary], controlOwner, o, st); err != nil {
+			return err
+		}
+		if err := writeSecret(o.devUserPasswordFile(), []byte(st.DevUserPassword+"\n")); err != nil {
+			return err
+		}
+		logger.Info("waiting for Keycloak", "issuer", o.keycloakIssuer())
+		if err := waitKeycloak(ctx, o); err != nil {
+			return err
+		}
+		o.IssuerURL, o.OIDCClientSecret = o.keycloakIssuer(), st.KeycloakClientSecret
+		o.PlatformAdmins = append([]string{st.DevUserID}, o.PlatformAdmins...)
 	}
 
 	for _, w := range []struct {
@@ -392,11 +437,20 @@ func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supe
 			_, _ = fmt.Fprintf(stdout, "  Control API gRPC      %s\n", o.ControlAPIAddr)
 		}
 		_, _ = fmt.Fprintf(stdout, "  identity provider     %s\n", o.IssuerURL)
+		if builtin {
+			_, _ = fmt.Fprintf(stdout, "  Keycloak              container %s (recreated at each start: sign in again after a restart)\n", o.KeycloakContainerName)
+			_, _ = fmt.Fprintf(stdout, "  dev user              %s (%s), password in %s\n", devUserName, devUserEmail, o.devUserPasswordFile())
+			_, _ = fmt.Fprintf(stdout, "  sign in (CLI)         robotelos context set dev-admin --api %s --issuer %s --web http://%s --login --use, then robotelos login\n",
+				o.ControlAPIAddr, o.IssuerURL, o.WebAddr)
+		}
 		if len(o.PlatformAdmins) == 0 {
 			_, _ = fmt.Fprintf(stdout, "  platform admin        none (name one with --platform-admin <Robotelos user id>)\n")
 		} else {
 			_, _ = fmt.Fprintf(stdout, "  platform admin        %s\n", strings.Join(o.PlatformAdmins, ","))
 		}
+	}
+	if !o.controlPlane() && !o.NoControlPlane {
+		_, _ = fmt.Fprintf(stdout, "  control plane         not started: the data database is external and neither --issuer-url nor --control-database-url-file is given\n")
 	}
 	_, _ = fmt.Fprintf(stdout, "  context               %s (current; token in %s)\n", o.ContextName, o.tokenFile())
 	_, _ = fmt.Fprintf(stdout, "\nTry it:  robotelos context current   (then any client with the token)\n")
@@ -642,6 +696,25 @@ func Down(ctx context.Context, o Options, removeData bool, stdout io.Writer) err
 		return fmt.Errorf("read the state to find the control database container: %w", err)
 	}
 	rec := st.ControlContainer
+	if hasState && st.KeycloakContainer != "" {
+		// The built-in Keycloak is removed whatever the databases are; without a record no Docker call is made for it.
+		if err := requireDocker(ctx); err != nil {
+			return err
+		}
+		removed, err := removeIfExists(ctx, st.KeycloakContainer)
+		if err != nil {
+			return err
+		}
+		if removed {
+			_, _ = fmt.Fprintf(stdout, "removed container %s\n", st.KeycloakContainer)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "container %s does not exist\n", st.KeycloakContainer)
+		}
+		st.KeycloakContainer, st.KeycloakPort = "", 0
+		if err := saveState(o.StateDir, st); err != nil {
+			return err
+		}
+	}
 	if external {
 		// An external data database implies an external control database, so nothing here is ours to remove: no Docker at all.
 		_, _ = fmt.Fprintln(stdout, "the database is external (--database-url-file or ROBOTELOS_DEV_DATABASE_URL): nothing to remove")
@@ -718,6 +791,24 @@ func Status(ctx context.Context, o Options, stdout io.Writer) error {
 				status = "not created (run robotelos dev up)"
 			}
 			_, _ = fmt.Fprintf(stdout, "%s %s: %s\n", c.label, c.name, status)
+		}
+	}
+	if st.KeycloakContainer != "" {
+		if err := requireDocker(ctx); err != nil {
+			return err
+		}
+		status, err := containerStatus(ctx, st.KeycloakContainer)
+		if err != nil {
+			return err
+		}
+		if status == "" {
+			status = "not created"
+		}
+		// The port is the one up published, from the state; a state from before it was recorded has none, and no URL is guessed.
+		if st.KeycloakPort != 0 {
+			_, _ = fmt.Fprintf(stdout, "Keycloak container %s: %s (http://127.0.0.1:%d/realms/%s)\n", st.KeycloakContainer, status, st.KeycloakPort, keycloakRealm)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "Keycloak container %s: %s\n", st.KeycloakContainer, status)
 		}
 	}
 	lines := processLines(o)

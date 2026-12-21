@@ -84,13 +84,13 @@ func TestDoctorReportsTheIdentityProviderWithTheOtherFailures(t *testing.T) {
 		}
 		return nil
 	}
-	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev")}.withDefaults()
+	o := Options{ConfigPath: filepath.Join(dir, "config"), StateDir: filepath.Join(dir, "dev"), NoControlPlane: true}.withDefaults()
 	p := fakeProbes()
 	p.PortFree = busy
 	asked := false
 	p.Issuer = func(context.Context, string) error { asked = true; return nil }
 	results := Doctor(context.Background(), o, p)
-	// Without an issuer there is no control plane (A1): none of its checks runs, and nothing is probed.
+	// With --no-control-plane none of its checks runs, and nothing is probed.
 	for _, r := range results {
 		if strings.Contains(r.Name, "control") || r.Name == "fleet grpc port" || r.Name == "identity provider" {
 			t.Errorf("a control plane check without an issuer: %+v", r)
@@ -99,6 +99,21 @@ func TestDoctorReportsTheIdentityProviderWithTheOtherFailures(t *testing.T) {
 	if asked {
 		t.Fatal("there is no issuer to probe")
 	}
+
+	// The default path: the built-in Keycloak, which needs Docker and its port.
+	o.NoControlPlane = false
+	if r := resultByName(t, Doctor(context.Background(), o, p), "identity provider"); !r.OK || !strings.Contains(r.Detail, "built-in Keycloak on 127.0.0.1:8081") {
+		t.Fatalf("the built-in Keycloak must be checked: %+v", r)
+	}
+	p.DockerVersion = func(context.Context) (string, error) { return "", errors.New("daemon not running") }
+	if r := resultByName(t, Doctor(context.Background(), o, p), "identity provider"); r.OK || !strings.Contains(r.Detail, "--issuer-url") || !strings.Contains(r.Detail, "--no-control-plane") {
+		t.Fatalf("without Docker the identity provider fails and names both ways out: %+v", r)
+	}
+	if asked {
+		t.Fatal("the built-in Keycloak is not probed by doctor")
+	}
+	p = fakeProbes()
+	p.PortFree = busy
 
 	o.IssuerURL = testIssuer
 	p.Issuer = func(_ context.Context, issuer string) error { return errors.New("cannot reach " + issuer) }

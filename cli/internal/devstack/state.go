@@ -43,6 +43,17 @@ type State struct {
 	// ControlContainer records that dev up uses a container for the control database, with its names. It is written before the
 	// container is created, and dev down calls Docker for the control database only for what it names.
 	ControlContainer ContainerRecord `json:"control_container,omitzero"`
+	// KeycloakClientSecret and DevUserPassword are the web client's secret and the dev user's password in the built-in Keycloak.
+	KeycloakClientSecret string `json:"keycloak_client_secret,omitempty"`
+	DevUserPassword      string `json:"dev_user_password,omitempty"`
+	// KeycloakUserID is the dev user's id in Keycloak (its subject); DevUserID its Robotelos user id. Both random, made once.
+	KeycloakUserID string `json:"keycloak_user_id,omitempty"`
+	DevUserID      string `json:"dev_user_id,omitempty"`
+	// KeycloakContainer records the built-in Keycloak's container, written before it is created; dev down removes only it.
+	KeycloakContainer string `json:"keycloak_container,omitempty"`
+	// KeycloakPort is the host port the built-in Keycloak publishes, saved before its container is created; status prints it. A state
+	// from before it was recorded has 0, and status then prints no URL.
+	KeycloakPort int `json:"keycloak_port,omitempty"`
 }
 
 // ContainerRecord names a Docker container and its volume that the stack created.
@@ -131,6 +142,8 @@ func (s *State) laterPasswords() []struct {
 		{"control_password", &s.ControlPassword},
 		{"fleet_password", &s.FleetPassword},
 		{"control_postgres_password", &s.ControlPostgresPassword},
+		{"keycloak_client_secret", &s.KeycloakClientSecret},
+		{"dev_user_password", &s.DevUserPassword},
 	}
 }
 
@@ -146,6 +159,17 @@ func (s *State) addMissingPasswords() (bool, error) {
 			return false, fmt.Errorf("generate the %s: %w", strings.ReplaceAll(p.name, "_", " "), err)
 		}
 		*p.dst = hex.EncodeToString(b)
+		added = true
+	}
+	for _, id := range []*string{&s.KeycloakUserID, &s.DevUserID} {
+		if *id != "" {
+			continue
+		}
+		v, err := randomUUID()
+		if err != nil {
+			return false, err
+		}
+		*id = v
 		added = true
 	}
 	return added, nil
@@ -179,6 +203,17 @@ func (s State) validate() error {
 	}
 	if r := s.ControlContainer; !r.zero() && (!dockerNameRe.MatchString(r.Container) || !dockerNameRe.MatchString(r.Volume)) {
 		return errors.New("control_container must name a Docker container and volume")
+	}
+	if s.KeycloakContainer != "" && !dockerNameRe.MatchString(s.KeycloakContainer) {
+		return errors.New("keycloak_container must name a Docker container")
+	}
+	if s.KeycloakPort < 0 || s.KeycloakPort > 65535 {
+		return errors.New("keycloak_port must be a port")
+	}
+	for name, v := range map[string]string{"keycloak_user_id": s.KeycloakUserID, "dev_user_id": s.DevUserID} {
+		if v != "" && !uuidRe.MatchString(v) {
+			return fmt.Errorf("%s must be a UUID", name)
+		}
 	}
 	return nil
 }
