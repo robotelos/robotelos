@@ -400,12 +400,13 @@ func (l *lab) orphan() string {
 	return id
 }
 
-// ended is the number of rows whose activation has ended, and open of those that have not.
+// ended is the number of rows whose activation has ended.
 func (l *lab) ended() int {
 	return l.count(`SELECT count(*) FROM robotelos_participations WHERE state = 'ended'`)
 }
 
-func (l *lab) open2() int {
+// unfinished is the number of rows whose activation has not ended.
+func (l *lab) unfinished() int {
 	return l.count(`SELECT count(*) FROM robotelos_participations WHERE state <> 'ended'`)
 }
 
@@ -531,6 +532,12 @@ func (c *child) status(path string) int {
 	return res.StatusCode
 }
 
+// addressTaken says that the output of a child shows that somebody took one of its ports.
+func addressTaken(out string) bool {
+	out = strings.ToLower(out)
+	return strings.Contains(out, "address already in use") || strings.Contains(out, "only one usage of each socket address")
+}
+
 // startReady starts a child and waits for its readiness. A port that somebody took meanwhile is tried again with other ports.
 func (l *lab) startReady(t *testing.T, change func(s settings)) *child {
 	t.Helper()
@@ -543,9 +550,7 @@ func (l *lab) startReady(t *testing.T, change func(s settings)) *child {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		out := strings.ToLower(c.out.String())
-		taken := strings.Contains(out, "address already in use") || strings.Contains(out, "only one usage of each socket address")
-		if !c.exited() || !taken || attempt == 3 {
+		if !c.exited() || !addressTaken(c.out.String()) || attempt == 3 {
 			t.Fatalf("the process is not ready (ended: %t); output:\n%s", c.exited(), c.log())
 		}
 	}
@@ -622,7 +627,7 @@ func TestTheProcessCleansUpTheCallOfADeadOwner(t *testing.T) {
 	person := "person-" + rand.Text()
 	l.ari.add(person)
 	c := l.startReady(t, nil)
-	wait.Eventually(t, "the end of the activation", childWait, func() bool { return l.ended() == 1 && l.open2() == 0 })
+	wait.Eventually(t, "the end of the activation", childWait, func() bool { return l.ended() == 1 && l.unfinished() == 0 })
 	l.waitGone(t, "the removal of the channel", resource)
 	wait.Eventually(t, "the visit and no open activation in the metrics", childWait, func() bool {
 		visits, _ := c.metric("robotelos_participation_sweep_visits_total", `outcome="cleaned"`)
@@ -676,7 +681,7 @@ func TestTwoProcessesCleanUpSeveralLeftoversWithoutAnError(t *testing.T) {
 		resources = append(resources, l.orphan())
 	}
 	first, second := l.startReady(t, nil), l.startReady(t, nil)
-	wait.Eventually(t, "every activation ended", childWait, func() bool { return l.ended() == 8 && l.open2() == 0 })
+	wait.Eventually(t, "every activation ended", childWait, func() bool { return l.ended() == 8 && l.unfinished() == 0 })
 	l.waitGone(t, "the removal of every channel", resources...)
 	for i, c := range []*child{first, second} {
 		if c.exited() || c.status("/readyz") != http.StatusOK {
@@ -710,7 +715,7 @@ func TestTheOtherProcessFinishesAfterOneIsKilledInARemoval(t *testing.T) {
 		t.Errorf("the killed process ended with 0 or too late")
 	}
 	wait.Eventually(t, "the other process finishes the call after the lease", childWait, func() bool {
-		return l.ended() == 1 && l.open2() == 0 && !l.ari.has(resource)
+		return l.ended() == 1 && l.unfinished() == 0 && !l.ari.has(resource)
 	})
 	if survivor.exited() {
 		t.Errorf("the other process ended with %d; output:\n%s", survivor.code, survivor.log())
@@ -753,7 +758,7 @@ func TestTheProcessSurvivesALostDatabaseAndGoesOn(t *testing.T) {
 	cut1.Heal()
 	cut2.Heal()
 	wait.Eventually(t, "the late call and the late leftover are cleaned up", childWait, func() bool {
-		return l.ended() == 1 && l.open2() == 1 && !l.ari.has(late) && !l.ari.has(lateOrphan) // the live call stays open
+		return l.ended() == 1 && l.unfinished() == 1 && !l.ari.has(late) && !l.ari.has(lateOrphan) // the live call stays open
 	})
 	wait.Eventually(t, "the sweep and the search say that they look again", childWait, func() bool {
 		out := c.out.String()
@@ -771,20 +776,33 @@ func TestTheProcessEndsWithOneAndAsksNothingWhenTheDatabaseOrTheLoginsAreWrong(t
 	t.Parallel()
 	l := newLab(t)
 	unreachable := "127.0.0.1:" + port(t) // nobody listens
-	for name, change := range map[string]func(s settings){
-		"the two logins swapped": func(s settings) {
+	for name, tc := range map[string]struct {
+		change func(s settings)
+		reason string
+	}{
+		"the two logins swapped": {func(s settings) {
 			s[envDatabaseURL], s[envSweeperDatabaseURL] = l.login(l.search, searchPassword, ""), l.login(l.calls, callsPassword, "")
-		},
-		"a database that does not answer": func(s settings) {
+		}, "the logins are not proved"},
+		"a database that does not answer": {func(s settings) {
 			s[envDatabaseURL], s[envSweeperDatabaseURL] = l.login(l.calls, callsPassword, unreachable), l.login(l.search, searchPassword, unreachable)
-		},
-		"a wrong password": func(s settings) { s[envDatabaseURL] = l.login(l.calls, "pw-wrong-0000", "") },
+		}, "does not answer"},
+		"a wrong password": {func(s settings) { s[envDatabaseURL] = l.login(l.calls, "pw-wrong-0000", "") }, "does not answer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c := l.spawn(t, change)
-			if code := c.exit(childWait); code != 1 {
-				t.Fatalf("exit = %d, want 1; output:\n%s", code, c.log())
+			// An occupied health port also gives exit 1: try again with other ports, as startReady does.
+			var c *child
+			for attempt := 1; ; attempt++ {
+				c = l.spawn(t, tc.change)
+				if code := c.exit(childWait); code != 1 {
+					t.Fatalf("exit = %d, want 1; output:\n%s", code, c.log())
+				}
+				if !addressTaken(c.out.String()) || attempt == 3 {
+					break
+				}
+			}
+			if !strings.Contains(c.out.String(), tc.reason) {
+				t.Errorf("the output does not give the reason %q; output:\n%s", tc.reason, c.log())
 			}
 			if strings.Contains(c.out.String(), "pw-wrong-0000") {
 				t.Error("the output holds the wrong password")

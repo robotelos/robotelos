@@ -64,7 +64,7 @@ func (a *asteriskLab) client(app string) *asterisk.Client {
 	return c
 }
 
-// post sends a request that asterisk.Client has no method for.
+// do sends a request that asterisk.Client has no method for.
 func (a *asteriskLab) do(method, path string, query url.Values) {
 	a.t.Helper()
 	req, err := http.NewRequestWithContext(a.ctx, method, a.ari+path+"?"+query.Encode(), http.NoBody)
@@ -154,6 +154,7 @@ func (a *asteriskLab) leg(c *asterisk.Client, id string) {
 func TestTheProcessCleansUpOnTheRealAsterisk(t *testing.T) {
 	a := newAsteriskLab(t)
 	l := newLab(t)
+	binary(t) // build before the legs exist: the build takes time
 	suffix := strings.ToLower(rand.Text()[:10])
 	installation := "r" + suffix // a random installation: no other lab shares it
 	prefix := "rbt-" + installation + "-"
@@ -200,10 +201,23 @@ func TestTheProcessCleansUpOnTheRealAsterisk(t *testing.T) {
 	call := newCall()
 	l.openAs("stopped", call, dead)
 	l.exec(`UPDATE robotelos_participation_calls SET lease_until = clock_timestamp() - interval '1 second' WHERE call_id = '` + call + `'`)
+	// Asterisk itself could drop a leg between the check above and the start of the process, and the test would stay green. Both legs
+	// and the first leg in the bridge have to hold at every look for about 3 s, directly before the start.
+	for range 10 {
+		for _, id := range []string{dead, orphan} {
+			if ok, err := clientB.Exists(a.ctx, id); err != nil || !ok {
+				t.Fatalf("%s is gone before the start of the process: %v, %v", id, ok, err)
+			}
+		}
+		if members, err := clientB.Members(a.ctx, bridge); err != nil || !slices.Contains(members, dead) {
+			t.Fatalf("the first leg left the bridge before the start of the process: %q, %v", members, err)
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
 	c := l.startReady(t, func(s settings) {
 		s[envARIURL], s[envARIUser], s[envARIPassword], s[envInstallation] = a.ari, a.user, a.password, installation
 	})
-	wait.Eventually(t, "the end of the row", childWait, func() bool { return l.ended() == 1 && l.open2() == 0 })
+	wait.Eventually(t, "the end of the row", childWait, func() bool { return l.ended() == 1 && l.unfinished() == 0 })
 	gone := func(id string) bool {
 		ok, err := clientB.Exists(a.ctx, id)
 		return err == nil && !ok
