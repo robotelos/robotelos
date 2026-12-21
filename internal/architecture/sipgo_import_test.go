@@ -133,7 +133,26 @@ func TestSipgoImportCheckReportsAnImportOutsideTheAdapter(t *testing.T) {
 // The Application Server is built with the other binaries, but is no part of a release yet and has no container image
 // (issue 542).
 func TestTheIMSApplicationServerIsBuiltButNotReleased(t *testing.T) {
-	const name = "robotelos-ims-as"
+	assertBuiltButNotReleased(t, "robotelos-ims-as", " robotelos-ims-as\n")
+}
+
+// The participation process is built with the other binaries, but nothing deploys it yet: no image, no chart, no release
+// (robotelos/robotelos#532).
+func TestTheParticipationProcessIsBuiltButNotReleased(t *testing.T) {
+	// It stands before robotelos-ims-as, which has to stay last on the line (the test above looks for it there).
+	assertBuiltButNotReleased(t, "robotelos-participation", " robotelos-participation robotelos-ims-as\n")
+	// Its image is filtered out of the list of images, like that of the Application Server.
+	data, err := os.ReadFile(repo.Path(t, "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "IMAGE_BINARIES := $(filter-out robotelos-participation robotelos-ims-as,$(APP_BINARIES))") {
+		t.Error("the Makefile builds an image of robotelos-participation")
+	}
+}
+
+func assertBuiltButNotReleased(t *testing.T, name, makefileWant string) {
+	t.Helper()
 	read := func(file string) string {
 		t.Helper()
 		data, err := os.ReadFile(repo.Path(t, filepath.FromSlash(file)))
@@ -142,7 +161,7 @@ func TestTheIMSApplicationServerIsBuiltButNotReleased(t *testing.T) {
 		}
 		return string(data)
 	}
-	for file, want := range map[string]string{"Makefile": " " + name + "\n", "scripts/check.ps1": "'" + name + "'"} {
+	for file, want := range map[string]string{"Makefile": makefileWant, "scripts/check.ps1": "'" + name + "'"} {
 		if !strings.Contains(strings.ReplaceAll(read(file), "\r\n", "\n"), want) {
 			t.Errorf("%s does not list %s", file, name)
 		}

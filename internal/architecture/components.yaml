@@ -147,6 +147,13 @@ components:
     paths:
       - runtime/participation/participationmetrics
     mayImport: [rt-dataplane, rt-participation, rt-shared]
+  # The process robotelos-participation (robotelos/robotelos#532): it runs the sweep and the search for leftovers and exports their
+  # metrics. It joins the pieces above, the media server client and the telemetry setup, and nothing imports it.
+  - name: rt-participation-app
+    paths:
+      - runtime/participation/participationapp
+      - cmd/robotelos-participation
+    mayImport: [internal, otelsetup, rt-dataplane, rt-participation, rt-participationmetrics, rt-shared, voice]
   # The development sandbox of restaurant and taxi providers (robotelos/robotelos#690, step 4). It lies below the data
   # plane's capabilities, but only the local stack of the CLI (cli/internal/devstack) links it.
   - name: sandbox
