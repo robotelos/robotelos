@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // An allowance for a standing goal (ADR 0052 decision 6, robotelos/robotelos#837, plan 3.28). A round of a standing goal runs while
