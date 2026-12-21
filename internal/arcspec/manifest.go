@@ -81,13 +81,14 @@ func GenerateManifest(ctx context.Context, sourceRepo, ref, destinationRoot stri
 			importTarget = string(importedData)
 		}
 		previousEntry, hasPrevious := previousByPath[pathBytes]
+		owner, license := classifyImportOwnership(pathBytes, sourceOID)
 		entry := Entry{
 			SourcePath: pathBytes, DestinationPath: destination,
 			SourceGitMode: mode, SourceBlobOID: sourceOID, SourceSymlinkTarget: sourceTarget,
 			ImportGitMode: importMode, ImportBlobOID: gitBlobOID(importedData), ImportSymlinkTarget: importTarget,
 			SourceSizeBytes: sourceSize, ImportSizeBytes: int64(len(importedData)),
 			FileKind:     classifyFileKind(pathBytes, mode),
-			ContentOwner: classifyContentOwner(pathBytes), LicenseScope: classifyLicenseScope(pathBytes),
+			ContentOwner: owner, LicenseScope: license,
 		}
 		changed := sourceModeAndBlobDiffer(entry)
 		if changed {

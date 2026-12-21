@@ -131,7 +131,15 @@ SPDX-License-Identifier = "Apache-2.0"
 # ABOUT-SYSTEMS42.md, including req42 and arc42 attribution.
 [[annotations]]
 path = [
-  "architecture/arc/_system/**",
+  "architecture/arc/_system/README.md",
+  "architecture/arc/_system/anchors/**",
+  "architecture/arc/_system/dashboard.yaml",
+  "architecture/arc/_system/index.md",
+  "architecture/arc/_system/metamodel/**",
+  "architecture/arc/_system/templates/**",
+  "architecture/arc/_system/wiki.yaml",
+  "architecture/arc/_system/workflows/**",
+  "architecture/arc/_system/writing-style.md",
   "architecture/arc/docs/**",
   "architecture/arc/.agents/skills/**",
   "architecture/arc/AGENTS.md",
@@ -139,6 +147,42 @@ path = [
 ]
 SPDX-FileCopyrightText = "Systems42 contributors"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# Original sources verified against Systems42 Dashboard v0.24.0.
+# Reviewed local changes to the scripts are listed in the import manifest.
+[[annotations]]
+path = [
+  "architecture/LICENSE-Systems42-MIT.txt",
+  "architecture/arc/Makefile",
+  "architecture/arc/_system/scripts/concept-cluster-audit.py",
+  "architecture/arc/_system/scripts/delivery.py",
+  "architecture/arc/_system/scripts/fr_hierarchy.py",
+  "architecture/arc/_system/scripts/key_migration.py",
+  "architecture/arc/_system/scripts/metamodel-lint.py",
+  "architecture/arc/_system/scripts/metamodel.py",
+  "architecture/arc/_system/scripts/migrate-decisions.py",
+  "architecture/arc/_system/scripts/migrate-domain-terms.py",
+  "architecture/arc/_system/scripts/migrate-keys.py",
+  "architecture/arc/_system/scripts/migrate-requirements.py",
+  "architecture/arc/_system/scripts/migrate-roadmap.py",
+  "architecture/arc/_system/scripts/migrate-stereotypes.py",
+  "architecture/arc/_system/scripts/new-page.py",
+  "architecture/arc/_system/scripts/new-project.sh",
+  "architecture/arc/_system/scripts/roadmap.py",
+  "architecture/arc/_system/scripts/stereotype_migration.py",
+  "architecture/arc/_system/scripts/test-new-project.sh",
+  "architecture/arc/_system/scripts/tests/test_delivery.py",
+  "architecture/arc/_system/scripts/tests/test_domain_migration.py",
+  "architecture/arc/_system/scripts/tests/test_key_migration.py",
+  "architecture/arc/_system/scripts/tests/test_metamodel_lint.py",
+  "architecture/arc/_system/scripts/tests/test_new_page.py",
+  "architecture/arc/_system/scripts/tests/test_roadmap_migration.py",
+  "architecture/arc/_system/scripts/tests/test_skill_contract.py",
+  "architecture/arc/_system/scripts/tests/test_stereotype_migration.py",
+  "architecture/arc/dashboard.sh",
+]
+SPDX-FileCopyrightText = "2026 systems42 contributors"
+SPDX-License-Identifier = "MIT"
 
 # These retained source paths have no declared license or copyright scope in
 # either source notice. This custom reference is a review marker, not a license
@@ -151,8 +195,6 @@ path = [
   "architecture/arc/CHANGELOG.md",
   "architecture/arc/CLAUDE.md",
   "architecture/arc/CNAME",
-  "architecture/arc/Makefile",
-  "architecture/arc/dashboard.sh",
 ]
 SPDX-FileCopyrightText = "NOASSERTION"
 SPDX-License-Identifier = "LicenseRef-Review-Required"

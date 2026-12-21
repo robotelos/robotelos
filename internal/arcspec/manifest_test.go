@@ -13,6 +13,60 @@ import (
 	"testing"
 )
 
+func TestImportLicensesTrackProvenSystems42Code(t *testing.T) {
+	file, err := os.Open(filepath.Join("..", "..", "architecture", "arc-import-manifest.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	entries, err := ReadManifest(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mitFiles int
+	for _, entry := range entries {
+		owner, scope := classifyImportOwnership(entry.SourcePath, entry.SourceBlobOID)
+		if owner != entry.ContentOwner || scope != entry.LicenseScope {
+			t.Errorf("%s: generated ownership %q, license %q; manifest has %q, %q",
+				entry.SourcePath, owner, scope, entry.ContentOwner, entry.LicenseScope)
+		}
+		if strings.HasPrefix(scope, "MIT ") {
+			mitFiles++
+		}
+	}
+	if mitFiles != 27 {
+		t.Fatalf("documented MIT file count = %d, want 27", mitFiles)
+	}
+	for _, path := range []string{"Makefile", "_system/scripts/new-project.sh", "_system/scripts/unknown.py"} {
+		if _, scope := classifyImportOwnership(path, strings.Repeat("a", 40)); !strings.HasPrefix(scope, "review required;") {
+			t.Errorf("%s: unreviewed content classified as %s", path, scope)
+		}
+	}
+}
+
+func TestSystems42CopiedScriptsCarryTheCompleteMITNotice(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	notice, err := os.ReadFile(filepath.Join(root, "LICENSE-Systems42-MIT.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile(filepath.Join(root, "arc", "_system", "scripts", "new-project.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var embedded strings.Builder
+	for line := range strings.SplitSeq(strings.TrimSuffix(string(notice), "\n"), "\n") {
+		if line != "" {
+			embedded.WriteString("# " + line + "\n")
+		} else {
+			embedded.WriteString("#\n")
+		}
+	}
+	if !strings.Contains(string(script), embedded.String()) {
+		t.Fatal("the legacy script copied by new and sync must retain the complete MIT notice")
+	}
+}
+
 func TestGenerateManifestIsDeterministicAndVerifiesDestination(t *testing.T) {
 	source := gitFixture(t, map[string][]byte{
 		"README.md":                []byte("source readme\n"),

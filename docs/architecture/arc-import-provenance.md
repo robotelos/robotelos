@@ -14,7 +14,7 @@ The architecture source tree was imported verbatim in commit
 [`robotelos/robotelos-arc` revision `e764f6decd15fd374111867e5f877e4dae504421`](https://github.com/robotelos/robotelos-arc/tree/e764f6decd15fd374111867e5f877e4dae504421).
 Its source Git tree is `cfde883b2ae664b95565804c280fa0cd1d80cb70`. The imported
 tree in that commit matched that object exactly: 714 tracked entries, including
-600 Markdown files and seven symbolic links. Seven reviewed follow-up
+600 Markdown files and seven symbolic links. Eight reviewed follow-up
 adaptations are recorded in the manifest. The AGENTS.md adaptation corrects a
 stale example link to the current FR-001 filename. Three frontmatter fixes
 restore the missing `sources` key in GOAL-012, GOAL-013 and CTX-001 so their
@@ -24,7 +24,9 @@ attribution. The `drivers` metamodel and solution-strategy type now explicitly
 allow functional requirements, matching the preserved FR links already used by
 SOL-013 through SOL-018; this clarifies existing corpus semantics without
 changing those links or IDs. A Python test assertion now checks for an invalid
-date finding without relying on version-specific `datetime` wording. The parallel
+date finding without relying on version-specific `datetime` wording. The
+legacy project bootstrap script carries the upstream MIT notice in comments
+so copies of the scripts directory retain it. The parallel
 [`arc-import-manifest.tsv`](../../architecture/arc-import-manifest.tsv) records
 each original and destination path, source and imported Git modes/blob IDs/byte
 sizes, file kind, source-stated license/ownership scope where present, and an
@@ -103,18 +105,28 @@ validation both pass with that clarification.
 
 The source README assigns `wiki/`, `raw/`, `brand/`, `custom/`, and its own
 content to Robotelos contributors under Apache-2.0. `ABOUT-SYSTEMS42.md` assigns
-`_system/`, `docs/`, `.agents/skills/`, and `AGENTS.md` to Systems42 contributors
-under CC BY-SA 4.0, with req42 and arc42 attribution. The `.claude/skills/`
-entries are symlinks to the skill files and retain those notices. The snapshot
-preserves both root license documents and the scope descriptions verbatim.
+the Systems42 method and agent files to Systems42 contributors under CC BY-SA
+4.0 with req42 and arc42 attribution. The original source notices and
+`.claude/skills/` symlinks are preserved.
 
-The source README does not define the ownership and license scope for every
-root-level workflow, editor setting, helper, theme, or third-party asset. Those
-manifest rows are marked `review required; retain source bytes and notices`.
-They must be classified before copying them into generated public output or
-adapting them. This unresolved classification does not change the license of
-the source files. The 29 rows remain in the architecture source tree and are
-outside the Hugo publication allowlist. `site/scripts/assert-architecture-publication.sh`
+The 25 source files in `_system/scripts/`, plus `dashboard.sh` and
+`Makefile`, have identical Git blobs at the pinned Robotelos-arc import and
+[Systems42 Dashboard v0.24.0](https://github.com/systems42-org/systems42-dashboard/tree/24e737644cd3c01eda7e784e6157015c9a6946a1).
+The dashboard's root license specifically assigns MIT to those paths. The
+import manifest records the MIT grant against the original blobs, including
+those of the adapted Python test and the legacy project bootstrap script. The complete upstream copyright
+and license notice is retained in
+[`architecture/LICENSE-Systems42-MIT.txt`](../../architecture/LICENSE-Systems42-MIT.txt).
+The generator uses the reviewed source path and blob together. A future
+source change requires fresh evidence before it receives the same annotation.
+
+The source notices do not establish the scope of every retained workflow,
+editor setting, theme, or third-party asset. The 27 remaining manifest rows
+marked `review required; retain source bytes and notices` preserve any
+embedded third-party notices and stay outside the Hugo publication
+allowlist. Review their complete license scope before adapting them or
+adding them to public output.
+`site/scripts/assert-architecture-publication.sh`
 scans every emitted artifact path, rejects a symlinked output root and all
 emitted symlinks, and rejects `raw`,
 `_system`, `.agents`, `.claude`, `.obsidian`, `architecture/arc`, or `AGENTS.md` anywhere
