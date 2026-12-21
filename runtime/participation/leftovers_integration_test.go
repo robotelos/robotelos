@@ -65,7 +65,11 @@ func TestTheSearchRemovesAnAssistantThatTheDatabaseForgot(t *testing.T) {
 	wait.Eventually(t, "the end of the live audio and of its resource", time.Minute, func() bool {
 		return liveAudio.Play(nil) != nil && liveMedia.Err() != nil && !media.has(live.ResourceID())
 	})
-	<-search.Searched()
+	select {
+	case <-search.Searched():
+	case <-time.After(time.Minute):
+		t.Fatalf("the search did not look twice; the log: %s", l)
+	}
 	second := started(t, store, newKey(), media) // the first owner keeps its call; the bridge is the same, and the look before the attach would refuse
 	later, laterMedia := invite(second, "two")
 	time.Sleep(3 * time.Second) // three looks
