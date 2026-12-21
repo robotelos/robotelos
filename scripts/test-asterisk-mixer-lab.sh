@@ -65,4 +65,11 @@ for name in TestExternalMediaMixerWithNativeTransport TestParticipationOnExterna
     exit 1
   fi
 done
+# The built participation process against this Asterisk. pgtest starts its own PostgreSQL, which needs Docker (the CI host has it).
+process_log="$(mktemp)"
+go test -tags integration ./runtime/participation/participationapp -run '^TestTheProcessCleansUpOnTheRealAsterisk$' -v -count=1 | tee "$process_log"
+if ! grep -q "^--- PASS: TestTheProcessCleansUpOnTheRealAsterisk " "$process_log"; then
+  echo "TestTheProcessCleansUpOnTheRealAsterisk did not run and pass" >&2
+  exit 1
+fi
 go run ./evalkit/cmd/robotelos-e2e telephony --require-admission "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE" | tee "${ROBOTELOS_TEST_TELEPHONY_GRADE:-$RUNNER_TEMP/telephony-grade.json}"
