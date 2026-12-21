@@ -52,10 +52,11 @@
 // telemetry setup that fails. 1 for everything from the proof of the logins on (a refused login, a schema that is too old, a read copy, a
 // database that does not answer), for an occupied health address, and for a part that ends before it was asked to.
 //
-// Accepted limits (the product owner, 2026-12-21; see Leftovers in runtime/participation). With the right installation ID on a wrong or
-// empty database, the search removes the live assistants of this installation, and the proof of the logins cannot see that. Nobody checks
-// that PROVIDER and the ARI address name the same server: with a wrong address, the answer "not found" ends the row while the assistant
-// is still in the call.
+// Accepted limit (the product owner, 2026-12-21; see Leftovers in runtime/participation). With the right installation ID on a wrong or
+// empty database, the search removes the live assistants of this installation, and the proof of the logins cannot see that.
+//
+// Open limit. Nobody checks that PROVIDER and the ARI address name the same server: with a wrong address, the answer "not found" ends the
+// row of a stopped owner while its assistant is still in the call. It has to be decided before a process with this package is deployed.
 //
 // Logs hold no URL, no password and no person. An error of the database driver can name host and user, never a password.
 package participationapp
