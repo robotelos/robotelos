@@ -17,7 +17,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/observeingress"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Signed observation ingress (ADR 0052 decision 3, robotelos/robotelos#834, plan 3.25). A source signs each delivery with its secret
