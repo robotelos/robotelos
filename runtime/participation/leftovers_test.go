@@ -21,7 +21,8 @@ import (
 func leftoversConfig(w *world) LeftoversConfig {
 	return LeftoversConfig{
 		Finder: w.store, Media: w.provider, Installation: "test", Every: 10 * time.Second, Settle: 5 * time.Second, Parallel: 2,
-		Log: slog.New(slog.NewTextHandler(w.logs, nil)),
+		Metrics: w.metrics,
+		Log:     slog.New(slog.NewTextHandler(w.logs, nil)),
 	}
 }
 
@@ -347,6 +348,7 @@ func TestTheSearchNeedsEachValueAndRunsOnce(t *testing.T) {
 			"no finder":                   func(c *LeftoversConfig) { c.Finder = nil },
 			"no media server":             func(c *LeftoversConfig) { c.Media = nil },
 			"no log":                      func(c *LeftoversConfig) { c.Log = nil },
+			"no metrics":                  func(c *LeftoversConfig) { c.Metrics = nil },
 			"no installation":             func(c *LeftoversConfig) { c.Installation = "" },
 			"an installation with a dash": func(c *LeftoversConfig) { c.Installation = "a-b" },
 			"no time between two looks":   func(c *LeftoversConfig) { c.Every = 0 },

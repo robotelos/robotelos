@@ -135,7 +135,7 @@ func entryAt(now time.Time, mutate func(*participationstore.Entry)) participatio
 	e := participationstore.Entry{
 		Key: participationstore.Key{Account: "account-one", Call: "call-1", Generation: 1}, ActivationID: "one",
 		State: participationstore.StateClosing, Provider: "asterisk", Resource: "rbt-1", Observed: participationstore.Unknown, Checks: 3,
-		Created: now.Add(-90 * time.Minute), Changed: now.Add(-time.Minute), Now: now,
+		Created: now.Add(-90 * time.Minute), Closing: now.Add(-20 * time.Minute), Changed: now.Add(-time.Minute), Now: now,
 	}
 	if mutate != nil {
 		mutate(&e)
@@ -152,12 +152,15 @@ func TestTheListSaysWhatIsHeldAndWhenThereAreMore(t *testing.T) {
 	}
 	got := out.String()
 	for _, want := range []string{
-		"stuck activations in database d on server s:5432, as of 2026-12-21T10:00:00Z", "1h30m0s", `"evil\nstuck: none \u202e"`,
+		"stuck activations in database d on server s:5432, as of 2026-12-21T10:00:00Z", "CLOSING FOR", "20m0s", `"evil\nstuck: none \u202e"`,
 		"a process holds this call and MAY go on trying to take the assistant out until the call ends", "there are more stuck activations than the 1 shown",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the list lacks %q:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "1h30m0s") || strings.Contains(got, "AGE") {
+		t.Errorf("the list counts from the request, not from the change to closing:\n%s", got)
 	}
 	if strings.Count(got, "\n") != 5 || strings.Contains(got, "\u202e") {
 		t.Errorf("a value changed the shape of the list:\n%q", got)
@@ -213,6 +216,30 @@ func TestAnErrorOfTheStoreSaysWhetherTheRunChangedAnything(t *testing.T) {
 		}
 		if c.unknown && strings.Contains(got.Error(), "changed nothing") {
 			t.Errorf("%s: %q says that nothing changed", c.name, got)
+		}
+	}
+}
+
+func TestTheDryRunSaysSinceWhenTheActivationIsClosing(t *testing.T) {
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	var out bytes.Buffer
+	if err := printEntry(&out, "database d on server s:5432", entryAt(now, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "closing since 2026-12-21T09:40:00Z (20m0s)") {
+		t.Errorf("the activation shows no closing time:\n%s", got)
+	}
+}
+
+func TestTheDryRunShowsNoClosingTimeOfAnActivationThatIsNotClosing(t *testing.T) {
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	var out bytes.Buffer
+	active := entryAt(now, func(e *participationstore.Entry) { e.State, e.Closing = participationstore.StateActive, time.Time{} })
+	writtenOff := entryAt(now, func(e *participationstore.Entry) { e.State = participationstore.StateWrittenOff }) // it closes no more
+	for _, e := range []participationstore.Entry{active, writtenOff} {
+		out.Reset()
+		if err := printEntry(&out, "database d on server s:5432", e); err != nil || strings.Contains(out.String(), "closing since") {
+			t.Errorf("%s: %q, %v", e.State, out.String(), err)
 		}
 	}
 }
