@@ -13,8 +13,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/robotelos/robotelos/mcpmock"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 
 // A call that fails before its tools/call was sent says ErrNotSent: an incomplete key, no connection, a

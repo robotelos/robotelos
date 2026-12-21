@@ -1,0 +1,42 @@
+{
+  "id": "proactive-fire-denied-status",
+  "version": 1,
+  "use_case": "watch something",
+  "goal": "a watch stops, once and with a reason, when the account may no longer use what it reads",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the permit is approved",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "not allowed",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "not_authorized"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 20
+  }
+}

@@ -167,7 +167,7 @@ func TestRefersToMockToolingMain(t *testing.T) {
 		"./cmd/robotelos-mcpmock":          false,
 		"./runtime/cmd/mcpmockery":         false,
 		"":                                 false,
-		"./runtime/app/mcpmock/main.go":    false,
+		"./mcpmock/app/main.go":            false,
 		"./cmd/robotelos-mcp-server":       false,
 		"./runtime/cmd/mcpmock-other/x.go": false,
 	} {

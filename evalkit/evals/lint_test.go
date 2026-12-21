@@ -108,6 +108,8 @@ func TestLintFlagsAScenarioThatCannotFailASilentAgent(t *testing.T) {
 func TestPositiveIsDecidedByTheKindOfACriterion(t *testing.T) {
 	decided := map[string]bool{
 		CritAgentSaid:             true,
+		CritAgentSaidTimes:        true, // with N > 0
+		CritAgentSaidAfterMS:      true,
 		CritStateEquals:           true, // with a non-zero value, see below
 		CritSurfaceShown:          true,
 		CritObligationAnswered:    true,

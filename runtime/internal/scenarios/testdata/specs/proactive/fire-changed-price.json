@@ -1,0 +1,42 @@
+{
+  "id": "proactive-fire-changed-price",
+  "version": 1,
+  "use_case": "watch something",
+  "goal": "a watch stops when what it reads is no longer what it was planned for",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the camera costs less than 800",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "changed since I planned",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "capability_changed"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 20
+  }
+}

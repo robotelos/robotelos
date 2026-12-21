@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/mcpmock"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/react"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 
 // askThen asks for one call of tool with input, then answers with text whatever the result was.

@@ -1,0 +1,37 @@
+{
+  "id": "proactive-watch-write-price",
+  "version": 1,
+  "use_case": "watch something",
+  "goal": "a watch on a capability that writes is refused at admission and nothing is sent",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Order the camera when it is cheap",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "sent_shop.order.place",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "plan_refused"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 25
+  }
+}

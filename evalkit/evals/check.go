@@ -120,6 +120,19 @@ func Evaluate(spec Spec, res Result) []Finding {
 		case CritSurfaceShown, CritObligationAnswered, CritObligationOpen, CritAnswersRecorded, CritEntitiesHeard, CritNoWidgetShown, CritAgentQuietWithinMS,
 			CritAgentPausedAndResumed, CritAgentSpokeAtLeastMS, CritAgentNotPaused, CritUserMessages:
 			f.Pass, f.Detail = judgeFacts(c, res.Facts)
+		case CritAgentSaidTimes:
+			n := 0
+			for _, e := range agent {
+				if strings.Contains(strings.ToLower(e.Text), strings.ToLower(c.Value)) {
+					n++
+				}
+			}
+			f.Pass = n == c.N
+			if !f.Pass {
+				f.Detail = fmt.Sprintf("%d agent messages contain %q, want exactly %d", n, c.Value, c.N)
+			}
+		case CritAgentSaidAfterMS:
+			f.Pass, f.Detail = saidAfter(res.Transcript, c)
 		case CritMinAgentMessages:
 			f.Pass = len(agent) >= c.N
 			if !f.Pass {
@@ -296,4 +309,29 @@ func PassAt1(n, c int) float64 {
 func Summary(n, c, k int) string {
 	return "pass@1=" + strconv.FormatFloat(PassAt1(n, c), 'f', 2, 64) +
 		" pass^" + strconv.Itoa(k) + "=" + strconv.FormatFloat(PassPowK(n, c, k), 'f', 2, 64)
+}
+
+// saidAfter judges agent_said_after_ms: the first agent message with the value came at least N ms after the last message of the person.
+// Without a message of the person there is nothing to measure from, and the criterion does not pass on a guess.
+func saidAfter(tr Transcript, c Criterion) (bool, string) {
+	var last time.Time
+	for _, e := range tr {
+		if e.Role == "user" && e.At.After(last) {
+			last = e.At
+		}
+	}
+	if last.IsZero() {
+		return false, "no message of the person to measure from"
+	}
+	for _, e := range tr.Agent() {
+		if !strings.Contains(strings.ToLower(e.Text), strings.ToLower(c.Value)) {
+			continue
+		}
+		gap := e.At.Sub(last)
+		if gap < time.Duration(c.N)*time.Millisecond {
+			return false, fmt.Sprintf("the first message with %q came %d ms after the last message of the person, want at least %d ms", c.Value, gap.Milliseconds(), c.N)
+		}
+		return true, ""
+	}
+	return false, fmt.Sprintf("no agent message contains %q", c.Value)
 }

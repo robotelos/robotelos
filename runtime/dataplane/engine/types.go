@@ -162,6 +162,9 @@ var ErrRefused = errors.New("engine: the provider refused the call; nothing was 
 type Hooks struct {
 	AfterIntent   func(opKey string) error // the Operation is committed, nothing is sent yet
 	AfterDispatch func(opKey string) error // the provider was called, the result is not recorded
+	// NoWatch makes the engine behave as one that predates the watch step: it does not claim a run whose plan has one (RunOnce). It
+	// is the seam for the test of a deploy in which old and new engines run side by side.
+	NoWatch bool
 }
 
 // ErrCrash is returned by a hook to simulate the process dying.
@@ -193,6 +196,9 @@ type Config struct {
 	// ModelTimeout bounds one model call of a run; zero selects DefaultModelTimeout. A call that
 	// outlives it has failed: its outcome is unknown, and it is asked again up to the usual limit.
 	ModelTimeout time.Duration
+	// MaxModelCalls is the budget of model calls of one run; zero selects DefaultMaxModelCalls. A run that has made this many makes
+	// no further one and ends with the reason BUDGET_SPENT, never ACHIEVED (robotelos/robotelos#771).
+	MaxModelCalls int
 	// AbandonPoll is how often a person's stop is looked for while a call is in flight; zero selects 500 ms.
 	AbandonPoll time.Duration
 	// ReleaseTimeout bounds giving a claim back, also after ctx ended; zero selects DefaultReleaseTimeout.
@@ -200,6 +206,12 @@ type Config struct {
 	// AnswerGrace is how long an answer that arrived may still take to be recorded after ctx ended; zero selects
 	// DefaultAnswerGrace.
 	AnswerGrace time.Duration
+	// MaxCrashes is how many engines in a row may die while they work on one run before the run is quarantined; zero selects
+	// DefaultMaxCrashes (quarantine.go).
+	MaxCrashes int
+	// WatchJitter is the most by which the next reading of a watch is put off, so that watches that began together do not read
+	// together for ever (spread.go). Zero puts nothing off.
+	WatchJitter time.Duration
 	Model       Model
 	Catalog     taskplanner.Catalog // what a plan may call
 	Policy      taskplanner.Policy
@@ -224,6 +236,10 @@ type Config struct {
 	InputTTL time.Duration
 	// ApprovalTTL is how long an approval waits for the person's yes or no; zero selects DefaultApprovalTTL.
 	ApprovalTTL time.Duration
+	// BackgroundWait is the fairness bound of the claim (robotelos/robotelos#772): a due background run is claimed after every due
+	// interactive run, until it has been due this long; from then on it is claimed by its due time like any other. Zero selects
+	// DefaultBackgroundWait.
+	BackgroundWait time.Duration
 	// Telemetry is where the engine records spans and metrics; the zero value selects the
 	// process-wide providers, which do nothing without an SDK.
 	Telemetry obs.Providers

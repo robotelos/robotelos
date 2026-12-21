@@ -479,6 +479,12 @@ func (e *Engine) askAbout(ctx context.Context, st *runState, aw behavior.AwaitRe
 			}
 		}
 	}
+	if step != nil && st.Request.Slot == nil {
+		// Work that a standing goal made is unattended: it asks, whatever was allowed. A person who said yes in advance to this kind of step, within bounds, is not asked again (allowance.go).
+		if covered, err := e.coverByAllowance(ctx, st, step, aw); covered || err != nil {
+			return true, err
+		}
+	}
 	err := e.openApproval(ctx, st, aw)
 	if step != nil {
 		if handled, done, rerr := e.bookingRefusal(ctx, st, step.Key, err); handled {
