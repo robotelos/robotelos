@@ -55,7 +55,7 @@ COMMIT;
 
 BEGIN;
 
-SELECT plan(444);
+SELECT plan(465);
 
 -- pgTAP keeps its results in temporary tables owned by the session user. The role switches below need access to them.
 DO $$
@@ -266,7 +266,7 @@ SELECT columns_are('robotelos_participation_calls', ARRAY['account_id', 'call_id
   'store_epoch', 'authority_revision', 'event_cursor', 'created_at', 'updated_at']);
 SELECT columns_are('robotelos_participations', ARRAY['account_id', 'call_id', 'generation', 'activation_id', 'owner_epoch', 'request_digest', 'principal',
   'agent_id', 'audience', 'grant_id', 'consent_revision', 'permission_until', 'provider', 'resource_id', 'state', 'wanted', 'observed',
-  'operation', 'operation_epoch', 'operation_deadline', 'settle_after', 'next_check', 'checks', 'created_at', 'updated_at', 'ended_at']);
+  'operation', 'operation_epoch', 'operation_deadline', 'settle_after', 'next_check', 'checks', 'created_at', 'updated_at', 'ended_at', 'closing_at']);
 SELECT col_is_pk('robotelos_participation_calls', ARRAY['account_id', 'call_id', 'generation']);
 SELECT col_is_pk('robotelos_participations', ARRAY['account_id', 'call_id', 'generation', 'activation_id']);
 SELECT fk_ok('robotelos_participations', ARRAY['account_id', 'call_id', 'generation'],
@@ -279,7 +279,7 @@ SELECT set_eq(
                            'robotelos_participations'::regclass)
         AND a.attnum > 0 AND NOT a.attisdropped AND NOT a.attnotnull $$,
   ARRAY['robotelos_participation_calls.lease_until', 'robotelos_participations.operation_deadline', 'robotelos_participations.settle_after',
-        'robotelos_participations.next_check', 'robotelos_participations.ended_at'],
+        'robotelos_participations.next_check', 'robotelos_participations.ended_at', 'robotelos_participations.closing_at'],
   'only these columns may be empty');
 SELECT has_index('robotelos_participation_calls', 'robotelos_participation_calls_lease_idx', ARRAY['lease_until']);
 SELECT has_index('robotelos_participations', 'robotelos_participations_next_check_idx', ARRAY['next_check']);
@@ -326,7 +326,7 @@ SELECT set_eq($$ SELECT t_columns('robotelos_participation', 'robotelos_particip
 SELECT set_eq($$ SELECT t_columns('robotelos_participation_sweeper', 'robotelos_participation_calls', 'SELECT') $$,
   ARRAY['account_id', 'call_id', 'generation', 'owner', 'epoch', 'lease_until', 'store_epoch'], 'what the sweeper reads of a call');
 SELECT set_eq($$ SELECT t_columns('robotelos_participation_sweeper', 'robotelos_participations', 'SELECT') $$,
-  ARRAY['account_id', 'call_id', 'generation', 'provider', 'resource_id', 'state', 'settle_after', 'next_check', 'created_at'],
+  ARRAY['account_id', 'call_id', 'generation', 'provider', 'resource_id', 'state', 'settle_after', 'next_check', 'created_at', 'closing_at'],
   'what the sweeper reads of an activation: no owner epoch, principal, agent, audience or grant');
 SELECT is_empty(
   $$ SELECT p, t FROM unnest(ARRAY['INSERT', 'UPDATE']) p, unnest(ARRAY['robotelos_participation_calls', 'robotelos_participations']) t
@@ -1138,7 +1138,7 @@ SELECT is_empty(
   'no other role, not the controller and not the sweeper, has a right on the records');
 SELECT set_eq($$ SELECT t_columns('robotelos_participation_operator', 'robotelos_participations', 'SELECT') $$,
   ARRAY['account_id', 'call_id', 'generation', 'activation_id', 'provider', 'resource_id', 'state', 'wanted', 'observed', 'operation',
-        'settle_after', 'next_check', 'checks', 'created_at', 'updated_at'],
+        'settle_after', 'next_check', 'checks', 'created_at', 'updated_at', 'closing_at'],
   'what the operator reads of an activation: not who asked, the agent, the audience, the grant or the digest');
 SELECT set_eq($$ SELECT t_columns('robotelos_participation_operator', 'robotelos_participations', 'UPDATE') $$,
   ARRAY['state', 'updated_at'], 'the operator changes the state of an activation and nothing else');
@@ -1303,6 +1303,86 @@ SELECT results_eq($$ SELECT state FROM pg_temp.robotelos_participations $$, $$ V
 DROP TABLE pg_temp.robotelos_participations;
 SELECT results_eq($$ SELECT state FROM robotelos_participations WHERE call_id = 'call-0000000000-att2' $$, $$ VALUES ('written_off') $$,
   'the real activation is written off');
+RESET ROLE;
+
+-- Since when an activation is closing ------------------------------------------------------------------------------------------------
+-- closing_at is set by a trigger of the database, once, when the state becomes "closing". Nobody can give it, and no later change moves it.
+
+CREATE FUNCTION t_closing(name text) RETURNS timestamptz LANGUAGE sql AS $$
+    SELECT closing_at FROM robotelos_participations WHERE call_id = 'call-0000000000-' || name;
+$$;
+
+-- A new activation that carries a time in closing_at, as a forged request would.
+CREATE FUNCTION t_join_forged(name text) RETURNS void LANGUAGE sql AS $$
+    INSERT INTO robotelos_participations (account_id, call_id, generation, activation_id, request_digest, principal, agent_id, audience,
+                                          grant_id, consent_revision, permission_until, provider, resource_id, owner_epoch, closing_at)
+    VALUES (current_setting('robotelos.account_id'), 'call-0000000000-' || name, 1, 'one', 'digest', 'person', 'agent', 'both',
+            'grant', 1, clock_timestamp() + interval '10 seconds', 'asterisk', 'rbt-forged-' || name, t_epoch(name), now() - interval '1 day');
+$$;
+
+SELECT has_trigger('robotelos_participations', 'robotelos_participations_closing_since');
+SELECT is((SELECT proconfig FROM pg_proc WHERE proname = 'robotelos_participations_closing_since' AND pronamespace = current_schema()::regnamespace),
+  ARRAY['search_path=' || current_schema() || ', pg_temp'], 'the function that sets closing_at has a fixed search path, with pg_temp last');
+SELECT is((SELECT tgtype::int FROM pg_trigger WHERE tgname = 'robotelos_participations_closing_since' AND tgrelid = 'robotelos_participations'::regclass),
+  23, 'the trigger runs before each insert or update of a row');
+
+SET LOCAL ROLE robotelos_participation;
+SELECT set_config('robotelos.account_id', 'a', true);
+SELECT t_open('cs1');
+SELECT is(t_closing('cs1'), NULL, 'a reserved activation is not closing');
+SELECT t_call('cs2');
+SELECT t_join_forged('cs2');
+SELECT is(t_closing('cs2'), NULL, 'a time given at insert is ignored');
+SELECT t_active('cs3');
+SELECT is(t_closing('cs3'), NULL, 'an active activation is not closing');
+
+SELECT set_config('robotelos_test.t0', clock_timestamp()::text, false);
+SELECT pg_sleep(0.01);
+SELECT t_to('cs1', 'closing');
+SELECT ok(t_closing('cs1') > now() AND t_closing('cs1') >= current_setting('robotelos_test.t0')::timestamptz AND t_closing('cs1') <= clock_timestamp(),
+  'the time is that of the change to closing, on the clock of the database');
+SELECT t_to('cs3', 'closing');
+SELECT ok(t_closing('cs3') > now() AND t_closing('cs3') >= current_setting('robotelos_test.t0')::timestamptz AND t_closing('cs3') <= clock_timestamp(),
+  'an active activation that begins to close gets the time too');
+SELECT set_config('robotelos_test.c1', t_closing('cs1')::text, false);
+SELECT set_config('robotelos_test.c3', t_closing('cs3')::text, false);
+
+SELECT pg_sleep(0.01);
+SELECT t_set('cs1', 'state = ''closing''');
+SELECT is(t_closing('cs1'), current_setting('robotelos_test.c1')::timestamptz, 'closing again keeps the time');
+SELECT t_set('cs1', 'checks = checks + 1, next_check = clock_timestamp() + interval ''1 hour''');
+SELECT is(t_closing('cs1'), current_setting('robotelos_test.c1')::timestamptz, 'a postponed check keeps the time');
+SELECT throws_ok($$ SELECT t_set('cs1', 'closing_at = now()') $$, '42501', 'permission denied for table robotelos_participations',
+  'the controller cannot change the time');
+
+RESET ROLE;
+UPDATE robotelos_participations SET closing_at = '2001-01-01 00:00:00+00' WHERE call_id = 'call-0000000000-cs1';
+SELECT is(t_closing('cs1'), current_setting('robotelos_test.c1')::timestamptz, 'a time given at update is ignored, also for a superuser');
+UPDATE robotelos_participations SET closing_at = NULL WHERE call_id = 'call-0000000000-cs1';
+SELECT is(t_closing('cs1'), current_setting('robotelos_test.c1')::timestamptz, 'the time cannot be emptied');
+
+SET LOCAL ROLE robotelos_participation_sweeper;
+SELECT set_config('robotelos.account_id', '', true);
+SELECT is(t_closing('cs1'), current_setting('robotelos_test.c1')::timestamptz, 'the sweeper reads the time');
+SELECT throws_ok($$ SELECT updated_at FROM robotelos_participations $$, '42501', 'permission denied for table robotelos_participations',
+  'the sweeper still cannot read updated_at');
+SELECT throws_ok($$ UPDATE robotelos_participations SET closing_at = now() $$, '42501', 'permission denied for table robotelos_participations',
+  'the sweeper cannot change the time');
+
+SET LOCAL ROLE robotelos_participation_operator;
+SELECT set_config('robotelos.account_id', '', true);
+SELECT is(t_closing('cs1'), current_setting('robotelos_test.c1')::timestamptz, 'the operator reads the time');
+SELECT throws_ok($$ UPDATE robotelos_participations SET closing_at = now() $$, '42501', 'permission denied for table robotelos_participations',
+  'the operator cannot change the time');
+SELECT lives_ok($$ SELECT t_record('cs1') $$, 'the operator writes the activation off');
+SELECT is(t_closing('cs1'), current_setting('robotelos_test.c1')::timestamptz, 'a write-off keeps the time');
+
+SET LOCAL ROLE robotelos_participation;
+SELECT set_config('robotelos.account_id', 'a', true);
+SELECT t_settled('cs3');
+SELECT t_finish('cs3', 'absent');
+SELECT t_to('cs3', 'ended');
+SELECT is(t_closing('cs3'), current_setting('robotelos_test.c3')::timestamptz, 'the end of the activation keeps the time');
 RESET ROLE;
 
 SELECT * FROM finish();
