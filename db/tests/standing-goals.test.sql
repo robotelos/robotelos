@@ -2,7 +2,7 @@
 
 BEGIN;
 
-SELECT plan(19);
+SELECT plan(21);
 
 SELECT has_table('robotelos_standing_goals');
 SELECT has_table('robotelos_standing_slots');
@@ -78,6 +78,8 @@ SELECT throws_ok(
   '23505', NULL, 'a slot is decided once'
 );
 SELECT col_is_null('robotelos_standing_slots', 'run_id', 'a slot that was skipped has no run');
+SELECT col_default_is('robotelos_standing_goals', 'failure_seen_slot', '0', 'a new standing goal has seen no failed round');
+SELECT col_default_is('robotelos_standing_goals', 'last_change_key', '', 'a new standing goal has no change of a person yet');
 
 SELECT * FROM finish();
 ROLLBACK;

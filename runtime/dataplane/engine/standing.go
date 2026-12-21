@@ -407,24 +407,30 @@ func noticeFor(decision string) string {
 }
 
 // slotWorking says that a run of an earlier slot of the standing goal is still running or paused. A run that was cancelled or completed
-// does not count.
+// does not count, nor does a failed round the person resumed the goal after (failure_seen_slot): it waits for someone to look at it,
+// and would otherwise hold back every round after the resume.
 func slotWorking(ctx context.Context, tx *sql.Tx, standing string) (bool, error) {
 	var open int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT count(*) FROM robotelos_standing_slots s JOIN robotelos_engine_runs r ON r.run_id = s.run_id
-		 WHERE s.standing_id = $1 AND s.decision = 'SPAWNED' AND r.status IN ('RUNNING', 'PAUSED')`, standing).Scan(&open); err != nil {
+		 WHERE s.standing_id = $1 AND s.decision = 'SPAWNED' AND r.status IN ('RUNNING', 'PAUSED')
+		   AND NOT (r.status = 'PAUSED' AND s.slot <= (SELECT failure_seen_slot FROM robotelos_standing_goals WHERE standing_id = $1))`,
+		standing).Scan(&open); err != nil {
 		return true, fmt.Errorf("engine: look for working slots of %s: %w", standing, err)
 	}
 	return open > 0, nil
 }
 
-// lastRoundFailed says that the run of the latest slot that made one stopped and was paused for someone to look at. A run that waits for
+// lastRoundFailed says that the run of the latest slot that made one stopped and was paused for someone to look at, unless the person
+// resumed the goal after it (failure_seen_slot). A run that waits for
 // the person, or that the person paused, is RUNNING; one that the person cancelled is CANCELLED: neither is a failure.
 func lastRoundFailed(ctx context.Context, tx *sql.Tx, standing string) (bool, error) {
 	var status string
 	err := tx.QueryRowContext(ctx, `
 		SELECT r.status FROM robotelos_standing_slots s JOIN robotelos_engine_runs r ON r.run_id = s.run_id
-		 WHERE s.standing_id = $1 AND s.decision = 'SPAWNED' ORDER BY s.slot DESC LIMIT 1`, standing).Scan(&status)
+		 WHERE s.standing_id = $1 AND s.decision = 'SPAWNED'
+		   AND s.slot > (SELECT failure_seen_slot FROM robotelos_standing_goals WHERE standing_id = $1)
+		 ORDER BY s.slot DESC LIMIT 1`, standing).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

@@ -481,7 +481,11 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("reminders: %w", err)
 	}
-	catalog, providers, closeProviders, err := catalogAndProviders(cfg, reminders)
+	schedules, err := capabilities.NewSchedules(engineDB)
+	if err != nil {
+		return nil, nil, fmt.Errorf("schedules: %w", err)
+	}
+	catalog, providers, closeProviders, err := catalogAndProviders(cfg, reminders, schedules)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -521,8 +525,13 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 
 // catalogAndProviders is what the engine can plan with and run: the product's capabilities, and the
 // ones that exist for tests when the operator asked for them.
-func catalogAndProviders(cfg EngineConfig, reminders engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
+func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
 	providers := map[string]engine.Provider{capabilities.ReminderCreate: reminders}
+	if schedules != nil {
+		for _, id := range []string{capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.ScheduleEnd} {
+			providers[id] = schedules
+		}
+	}
 	closer := func() {}
 	remotes := []struct{ capability, url, what string }{
 		{capabilities.RestaurantReserve, cfg.RestaurantURL, "restaurant reservation"},
