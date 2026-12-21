@@ -80,8 +80,9 @@ func (c LeftoversConfig) check() error {
 // It relies on this: every process that creates resources with this installation ID records them in this database first. The record
 // in memory of labs and tests does not, so they must not share an installation ID with a search.
 //
-// Open point, which waits for the word of the product owner: a process with the right installation ID on a wrong or empty database, or
-// with a wrong search_path, cannot tell this from a restore and removes the live assistants of that installation.
+// Accepted limit (the product owner, 2026-12-21; docs/architecture/design-durable-participation.md, section 5): a process with the
+// right installation ID on a wrong or empty database, or with a wrong search_path, cannot tell this from a restore and removes the
+// live assistants of that installation.
 type Leftovers struct {
 	config   LeftoversConfig
 	prefix   string

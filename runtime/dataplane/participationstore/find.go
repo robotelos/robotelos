@@ -71,7 +71,7 @@ func (f *Finder) Stranded(ctx context.Context, provider, prefix string, limit in
 
 // inUseQuery answers in one statement, from one snapshot: whether this is a read copy, whether the login works as the sweeper, and the
 // names that belong to an open activation. The first two come in a row of their own when no name matches. The condition on the state
-// is the one of the index robotelos_participations_next_check_idx, so only open rows are read.
+// is served by a partial index without the ended rows, so the open rows are read and not the ended ones.
 const inUseQuery = `
 	SELECT s.recovery, s.sweeper, p.resource_id
 	  FROM (SELECT pg_catalog.pg_is_in_recovery() AS recovery,
@@ -88,8 +88,8 @@ const inUseQuery = `
 //
 // The answer can only be trusted when every process that creates resources with this installation's names records them in this
 // database first. The record in memory of labs and tests does not. And a database with the right tables that is the wrong one, empty,
-// or reached through a wrong search_path cannot be told apart from a restore: none of its names are in use. That is an open point; it
-// waits for the word of the product owner (docs/architecture/design-durable-participation.md, section 6).
+// or reached through a wrong search_path cannot be told apart from a restore: none of its names are in use. This is an accepted limit
+// (the product owner, 2026-12-21; docs/architecture/design-durable-participation.md, section 5).
 func (f *Finder) InUse(ctx context.Context, names []string) (map[string]struct{}, error) {
 	used := map[string]struct{}{}
 	if len(names) == 0 {
