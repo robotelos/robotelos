@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	testkitPackage    = "github.com/robotelos/robotelos/runtime/internal/testkit"
+	testkitPackage    = "github.com/robotelos/robotelos/runtime/internal/testsupport/testkit"
 	mediatestPackage  = "github.com/robotelos/robotelos/voice/mediatest"
 	recordtestPackage = "github.com/robotelos/robotelos/voice/participation/recordtest"
 )
@@ -70,7 +70,7 @@ func testOnlyImportViolations(root string) (violations []string, checked int, er
 }
 
 // TestOnlyTestFilesImportTestHelpers keeps test helpers out of production code: only _test.go files
-// may import runtime/internal/testkit, voice/mediatest and voice/participation/recordtest.
+// may import runtime/internal/testsupport/testkit, voice/mediatest and voice/participation/recordtest.
 func TestOnlyTestFilesImportTestHelpers(t *testing.T) {
 	violations, checked, err := testOnlyImportViolations(repo.Path(t))
 	if err != nil {
@@ -81,6 +81,23 @@ func TestOnlyTestFilesImportTestHelpers(t *testing.T) {
 	}
 	for _, v := range violations {
 		t.Errorf("%s: only _test.go files may use it", v)
+	}
+}
+
+// TestTestOnlyPackagesExist keeps the guard from going empty: each listed package must be a directory with Go files,
+// so a move of a helper without an update of the list fails here instead of passing unnoticed.
+func TestTestOnlyPackagesExist(t *testing.T) {
+	root := repo.Path(t)
+	const module = "github.com/robotelos/robotelos/"
+	for _, p := range testOnlyPackages {
+		dir := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(p, module)))
+		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(p, module) || len(files) == 0 {
+			t.Errorf("test helper package %s has no Go files at %s: update testOnlyPackages", p, dir)
+		}
 	}
 }
 

@@ -103,7 +103,7 @@ table that loaded every model must page; `include_archived` and `query` are part
 
 ## Verification
 
-`go test -tags=integration ./runtime/controlplane/{models,platformapi,agents,deploy,fleetsync} ./runtime/controlplane/internal/{e2e,reconcile,server} ./runtime/internal/controlplane/intake ./runtime/cmd/robotelos ./runtime/internal/pgtap ./runtime/internal/migrate`, `go test ./...`, `make check`. pgTAP: `db/control/tests/ai-models.test.sql` and `credential-links.test.sql`.
+`go test -tags=integration ./runtime/controlplane/{models,platformapi,agents,deploy,fleetsync} ./runtime/controlplane/internal/{e2e,reconcile,server} ./runtime/internal/controlplane/intake ./runtime/cmd/robotelos ./runtime/internal/suites/pgtap ./runtime/internal/migrate`, `go test ./...`, `make check`. pgTAP: `db/control/tests/ai-models.test.sql` and `credential-links.test.sql`.
 
 ## The pages (done 2026-11-24)
 

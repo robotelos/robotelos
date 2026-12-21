@@ -4,7 +4,8 @@
 // Package releaseadmit is the pure reading of a compiled release artifact and the admission of a react release. It
 // uses the standard library only, so the control plane, which publishes a release, runs these rules today and the
 // data plane, which runs one, can take the very same rules over in a later slice (#470). Publish-time admission runs
-// in the control plane today; the data plane still refuses every react release. It verifies no digest and checks no schema version; the caller does both before it reads.
+// in the control plane today; the data plane applies the run-time rules behind its closed strategy gates
+// (split.CheckRunnable) and still refuses every react release as not wired for execution. It verifies no digest and checks no schema version; the caller does both before it reads.
 package releaseadmit
 
 import (

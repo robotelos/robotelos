@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 // toolRig is a hookRig whose Operation has the given state and attempt, with a fresh observer.

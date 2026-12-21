@@ -26,8 +26,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/domain/executions"
 	"github.com/robotelos/robotelos/runtime/internal/persistence"
 	"github.com/robotelos/robotelos/runtime/internal/persistence/postgres"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
 	"github.com/robotelos/robotelos/runtime/internal/platform/config"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // TestSubstrateExecutionEndToEnd submits a Runtime command, persists its

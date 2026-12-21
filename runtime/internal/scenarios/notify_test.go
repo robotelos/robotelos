@@ -22,7 +22,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/transport"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/notify"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // FakeChannel is a messaging provider (WhatsApp, a push service) as the scenarios need it. It is not a mock of

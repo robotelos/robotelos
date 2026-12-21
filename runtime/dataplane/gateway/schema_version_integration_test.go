@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // The data database holds the data chain beside the engine chain, so a later data migration can be the newest recorded

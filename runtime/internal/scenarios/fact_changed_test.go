@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 // TableAndTaxi books a table, and then a taxi that needs the person's yes and does not depend on the table

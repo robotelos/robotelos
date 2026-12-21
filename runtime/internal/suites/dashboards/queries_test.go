@@ -10,7 +10,7 @@ import (
 
 	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol/loadtest"
-	"github.com/robotelos/robotelos/runtime/internal/dashboards"
+	"github.com/robotelos/robotelos/runtime/internal/suites/dashboards"
 )
 
 // The queries a run is judged by (docs/architecture/stress-test-plan.md, ST15) ask only for

@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // world seeds two accounts with one conversation each, and returns a reader as the application.
