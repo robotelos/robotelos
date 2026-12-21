@@ -250,18 +250,28 @@ func (c *Client) call(ctx context.Context, method string, path []string, query u
 	return c.callUpTo(ctx, method, path, query, out, 64<<10)
 }
 
+// withoutURL drops the *url.Error that net/http puts around a failure. It repeats the whole URL, and a caller logs the error: the URL
+// is not for a log. What it wrapped stays, with the host and port that the network error names, so errors.Is for a canceled context or
+// a deadline still works.
+func withoutURL(err error) error {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		return urlErr.Err
+	}
+	return err
+}
+
 // callUpTo reads at most limit bytes of the answer. A longer one is an error.
 func (c *Client) callUpTo(ctx context.Context, method string, path []string, query url.Values, out any, limit int64) (int, error) {
 	uri := c.base.JoinPath(path...)
 	uri.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, method, uri.String(), http.NoBody)
 	if err != nil {
-		return 0, fmt.Errorf("asterisk: create ARI request: %w", err)
+		return 0, fmt.Errorf("asterisk: create ARI request: %w", withoutURL(err))
 	}
 	req.SetBasicAuth(c.user, c.password)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("asterisk: %s ARI request: %w", method, err)
+		return 0, fmt.Errorf("asterisk: %s ARI request: %w", method, withoutURL(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
