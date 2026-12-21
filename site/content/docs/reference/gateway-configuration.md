@@ -31,6 +31,7 @@ The gateway reads its configuration from the environment at startup and validate
 | `ROBOTELOS_GATEWAY_TURN_LEASE` | `30s` | A turn not finished within this time is claimed again |
 | `ROBOTELOS_GATEWAY_MAX_TURN_ATTEMPTS` | `3` | After this many attempts the turn ends as failed |
 | `ROBOTELOS_GATEWAY_MAX_CONNS` | `20` | Connection pool size per role |
+| `ROBOTELOS_GATEWAY_OBSERVATION_KEYS_FILE` | unset | switches on `POST /v1/observations/{source}/{account}`, the signed door through which a source tells Robotelos that something changed (ADR 0052 decision 3). The file is JSON, `{"sources":[{"source":"shop","account":"acct_1","secrets":["..."]}]}`, secrets of at least 32 bytes, two while a source rotates; it is read again when it changes, and a broken file refuses every delivery. A source signs with headers `Robotelos-Timestamp` (unix seconds, within 5 minutes), `Robotelos-Delivery` (its id; a repeat is stored once) and `Robotelos-Signature: v1=<hex HMAC-SHA256 of "v1:<timestamp>:<source>:<account>:<delivery>:" + body>`; the body is `{"key":...,"version":...,"value":{...}}` |
 | `ROBOTELOS_GATEWAY_MOCK_AGENT_DELAY` | `0` | Artificial reply delay of the mock agent |
 | `ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE` | `false` | Allows an application role that can bypass row level security. Only for local experiments |
 

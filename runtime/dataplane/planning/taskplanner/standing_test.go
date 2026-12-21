@@ -43,6 +43,9 @@ func TestAStandingScheduleGetsACatchUpWindow(t *testing.T) {
 	if cal.CatchUpWindow != time.Hour || short.CatchUpWindow != 30*time.Minute || long.CatchUpWindow != time.Hour {
 		t.Errorf("windows %v %v %v, want 1h, 30m and 1h", cal.CatchUpWindow, short.CatchUpWindow, long.CatchUpWindow)
 	}
+	if cal.Jitter != DefaultStandingJitter || short.Jitter != 0 {
+		t.Errorf("jitter %v and %v, want a minute on a calendar and none for a period", cal.Jitter, short.Jitter)
+	}
 }
 
 // An end written as a local time is read in the person's zone, and a named zone is kept.
@@ -85,6 +88,14 @@ func TestAStandingScheduleIsBounded(t *testing.T) {
 		"no time":       {StandingSpec{Task: "x", EverySeconds: 3600, Until: "next spring"}, "standing.until"},
 		"budget":        {StandingSpec{Task: "x", EverySeconds: 3600, MaxSlots: MaxStandingSlots + 1}, "standing.maxSlots"},
 		"negative":      {StandingSpec{Task: "x", EverySeconds: 3600, MaxSlots: -1}, "standing.maxSlots"},
+		"time and keys": {StandingSpec{Task: "x", EverySeconds: 3600, On: []string{"permit/42"}}, "standing.on"},
+		"keys and days": {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00"}, On: []string{"permit/42"}}, "standing.on"},
+		"many keys":     {StandingSpec{Task: "x", On: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}, "standing.on"},
+		"empty key":     {StandingSpec{Task: "x", On: []string{""}}, "standing.on"},
+		"long key":      {StandingSpec{Task: "x", On: []string{strings.Repeat("k", MaxKeyLength+1)}}, "standing.on"},
+		"nul key":       {StandingSpec{Task: "x", On: []string{"a\x00b"}}, "standing.on"},
+		"per day":       {StandingSpec{Task: "x", On: []string{"a"}, MaxPerDay: MaxStandingPerDay + 1}, "standing.maxPerDay"},
+		"limit no keys": {StandingSpec{Task: "x", EverySeconds: 3600, MaxPerDay: 2}, "standing.maxPerDay"},
 	}
 	for name, c := range cases {
 		_, issues := CheckStanding(c.spec, standingWhen)
@@ -119,7 +130,7 @@ func TestAStandingAnswerIsStrictAndInTheSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"enum":["STANDING"]`, `"everySeconds"`, `"calendar"`, `"maxSlots"`} {
+	for _, want := range []string{`"enum":["STANDING"]`, `"everySeconds"`, `"calendar"`, `"maxSlots"`, `"on"`, `"maxPerDay"`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("the schema has no %s", want)
 		}
@@ -132,5 +143,30 @@ func TestARevisionCannotSetUpASchedule(t *testing.T) {
 	d := NextRevisionFor([]json.RawMessage{standingAnswer(`{"task":"x","everySeconds":3600}`)}, cat, standingWhen, Plan{}, nil)
 	if d.Kind != DecideAsk || len(d.Feedback) != 1 || d.Feedback[0].Detail != "NOT_IN_REVISION" {
 		t.Errorf("decision %+v, want the standing answer given back", d)
+	}
+}
+
+// A schedule that events start (ADR 0052 decisions 7 and 8) keeps its keys, gets the default firing limit, and is neither late nor
+// spread: an event is acted on when it comes.
+func TestAScheduleThatEventsStartGetsTheDefaultLimit(t *testing.T) {
+	cat := answerRegistry(t)
+	d := NextPlanningFor([]json.RawMessage{standingAnswer(`{"task":"Tell me what changed","on":["permit/42","stock/sku-7"]}`)}, cat, standingWhen)
+	if d.Kind != DecideStanding || d.Standing == nil {
+		t.Fatalf("decision %+v, want a standing schedule", d)
+	}
+	s := d.Standing
+	if len(s.On) != 2 || s.On[0] != "permit/42" || s.On[1] != "stock/sku-7" || s.MaxPerDay != DefaultStandingPerDay {
+		t.Errorf("schedule %+v, want both keys and %d a day", s, DefaultStandingPerDay)
+	}
+	if s.Every != 0 || s.Calendar != nil || s.CatchUpWindow != 0 || s.Jitter != 0 {
+		t.Errorf("schedule %+v, want no time, no window and no jitter", s)
+	}
+	named, issues := CheckStanding(StandingSpec{Task: "x", On: []string{"a"}, MaxPerDay: 1}, standingWhen)
+	if len(issues) > 0 || named.MaxPerDay != 1 {
+		t.Errorf("a named limit %+v %v, want 1 a day", named, issues)
+	}
+	top, issues := CheckStanding(StandingSpec{Task: "x", On: []string{"a", "b", "c", "d", "e", "f", "g", "h"}, MaxPerDay: MaxStandingPerDay}, standingWhen)
+	if len(issues) > 0 || top.MaxPerDay != MaxStandingPerDay {
+		t.Errorf("the bounds were refused: %+v %v", top, issues)
 	}
 }

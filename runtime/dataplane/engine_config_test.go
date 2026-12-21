@@ -205,7 +205,7 @@ func TestTheTestCapabilitiesAreOffUnlessTheOperatorAsksAndMustBeABoolean(t *test
 // With the flag the engine can plan and run test.hold; without it the capability does not exist for
 // the planner, whatever a person asks.
 func TestTheEngineOffersTheHoldCapabilityOnlyWhenTheOperatorAsksForTestCapabilities(t *testing.T) {
-	reg, providers, _, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil)
+	reg, providers, _, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestTheEngineOffersTheHoldCapabilityOnlyWhenTheOperatorAsksForTestCapabilit
 	if _, ok := providers[capabilities.TestHold]; ok {
 		t.Error("and no provider for it")
 	}
-	reg, providers, _, err = catalogAndProviders(EngineConfig{Zone: "UTC", TestCapabilities: true}, nil)
+	reg, providers, _, err = catalogAndProviders(EngineConfig{Zone: "UTC", TestCapabilities: true}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestOneOfTheTwoAuthoringSettingsAloneAndABadKeyAreRefusedAtStartup(t *testi
 }
 
 func TestAgentAuthoringIsOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForIt(t *testing.T) {
-	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil)
+	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestAgentAuthoringIsOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForIt(t 
 	}
 
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
-	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil)
+	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestACapabilityWithoutAProviderIsNotOffered(t *testing.T) {
 		"both":             {EngineConfig{Zone: "UTC", RestaurantURL: "http://127.0.0.1:1", TaxiURL: "http://127.0.0.1:2"}, true, true},
 		"tests and a taxi": {EngineConfig{Zone: "UTC", TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false, true},
 	} {
-		reg, providers, _, err := catalogAndProviders(tc.cfg, nil)
+		reg, providers, _, err := catalogAndProviders(tc.cfg, nil, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -416,7 +416,7 @@ func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTh
 		}
 		return out
 	}
-	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil)
+	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +427,7 @@ func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTh
 	}
 
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
-	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil)
+	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestTheCancelOfATableIsOfferedOnlyForTestsAndOnlyWithTheRestaurant(t *testi
 		"tests, a taxi only":       {EngineConfig{Zone: "UTC", TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false},
 		"product, nothing offered": {EngineConfig{Zone: "UTC"}, false},
 	} {
-		reg, providers, _, err := catalogAndProviders(tc.cfg, nil)
+		reg, providers, _, err := catalogAndProviders(tc.cfg, nil, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -586,5 +586,34 @@ func TestTheMCPProviderExistsOnlyWithTargets(t *testing.T) {
 	defer closeAssembled(withMCP, services2)()
 	if !slices.Contains(withMCP.Capabilities, steps.ToolKindMCP) {
 		t.Errorf("with MCP the engine has no provider under %s: %v", steps.ToolKindMCP, withMCP.Capabilities)
+	}
+}
+
+// The schedule capabilities are offered exactly when the engine has their provider: a catalog never offers what it cannot run.
+func TestTheEngineOffersTheScheduleCapabilitiesWithTheirProvider(t *testing.T) {
+	ids := []string{capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.ScheduleEnd}
+	reg, providers, _, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if _, ok := reg.Lookup(id); ok {
+			t.Errorf("%s is offered without its provider", id)
+		}
+		if _, ok := providers[id]; ok {
+			t.Errorf("%s has a provider that was not given", id)
+		}
+	}
+	var schedules engine.Provider = &capabilities.Schedules{} // never called: the catalog only asks that there is a provider
+	for _, cfg := range []EngineConfig{{Zone: "UTC"}, {Zone: "UTC", TestCapabilities: true}} {
+		reg, providers, _, err = catalogAndProviders(cfg, nil, schedules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range ids {
+			if _, ok := reg.Lookup(id); !ok || providers[id] != schedules {
+				t.Errorf("%s is not offered with its provider (test capabilities %v)", id, cfg.TestCapabilities)
+			}
+		}
 	}
 }

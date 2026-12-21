@@ -1,11 +1,11 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: allowances (migration 20261221110000).
+-- pgTAP: allowances (migrations 20261221110000 and 20270101100000).
 
 BEGIN;
 
-SELECT plan(11);
+SELECT plan(14);
 
 SELECT has_table('robotelos_allowances');
 SELECT has_table('robotelos_allowance_uses');
@@ -44,6 +44,21 @@ INSERT INTO robotelos_allowance_uses (allowance_id, run_id, node_key, fingerprin
 SELECT throws_ok(
   $$ INSERT INTO robotelos_allowance_uses (allowance_id, run_id, node_key, fingerprint, account_id) VALUES ('alw_1', 'run_1', 'await:order', 'f', 'acct_1') $$,
   '23505', NULL, 'a use is counted once for a step and its fingerprint'
+);
+
+-- An allowance may name a standing goal whose rounds alone use it (20270101100000).
+SELECT has_column('robotelos_allowances', 'standing_id', 'an allowance can name a standing goal');
+INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, trigger_keys, next_slot_at, until_at)
+VALUES ('std_alw', 'acct_1', 'conv_1', '{}', ARRAY['price/camera'], now() + interval '1 day', now() + interval '1 day');
+SELECT lives_ok(
+  $$ INSERT INTO robotelos_allowances (allowance_id, account_id, principal_id, capability, conds, valid_until, max_uses, standing_id)
+     VALUES ('alw_std', 'acct_1', 'p_1', 'shop.order.place', '[]', now() + interval '1 day', 1, 'std_alw') $$,
+  'an allowance names a standing goal'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_allowances (allowance_id, account_id, principal_id, capability, conds, valid_until, max_uses, standing_id)
+     VALUES ('alw_nostd', 'acct_1', 'p_1', 'shop.order.place', '[]', now() + interval '1 day', 1, 'std_none') $$,
+  '23503', NULL, 'an allowance cannot name a standing goal that does not exist'
 );
 
 SELECT * FROM finish();

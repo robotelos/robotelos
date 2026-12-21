@@ -64,6 +64,9 @@ type CapabilityDef struct {
 	// owner of the capability. It lets the engine tell that a step that books the same thing again after a cancel is a new booking and not a
 	// repeat (docs/architecture/design-superseding-capabilities.md). It is no part of the capability's protocol shape (ADR 0019).
 	Supersedes []Supersede `json:"supersedes,omitempty"`
+	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
+	// owner of the capability declares it; it is no part of what the model is shown.
+	Lasting *Lasting `json:"lasting,omitempty"`
 }
 
 // PortType is the semantic type of an input or an output: a stable name of a kind of fact ("thing.version") and the inputs that say which

@@ -291,3 +291,40 @@ func TestSR4_AFailedRoundPausesTheScheduleAndTellsOnce(t *testing.T) {
 		})
 	}
 }
+
+// SR5: with jitter, the slot is decided on time and once; only its run waits, by the delay derived from the slot (1011 s for slot 1 of
+// std_jit with an hour of jitter), and then makes one read and one message. Two sources.
+func TestSR5_JitterDelaysTheRunNotTheDecision(t *testing.T) {
+	for _, c := range []struct {
+		name, plan, capability string
+		read                   func() *Source
+	}{
+		{"price", briefPlan(), "shop.price.get", func() *Source { return &Source{Answers: prices(900)} }},
+		{"permit", briefItemPlan(), "catalog.item.get", func() *Source { return &Source{Answers: []string{`{"status":"granted"}`}} }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := c.read()
+			w, conv := standingRig(t, c.plan, map[string]engine.Provider{c.capability: src})
+			w.stand("std_jit", conv, 4*time.Hour, 48*time.Hour, func(s *engine.Standing) { s.Jitter = time.Hour; s.MaxSlots = 1 })
+			w.exec(`UPDATE robotelos_standing_goals SET next_slot_at = now() WHERE standing_id = 'std_jit'`)
+			w.start(w.engine("engine-1", engine.Hooks{}))
+			w.eventually("the slot to be decided", func() bool { return w.slots("std_jit", "SPAWNED") == 1 })
+			if delay := w.count(`SELECT round(extract(epoch FROM r.wake_at - s.decided_at))::int
+				FROM robotelos_standing_slots s JOIN robotelos_engine_runs r ON r.run_id = s.run_id WHERE s.standing_id = 'std_jit'`); delay != 1011 {
+				t.Errorf("the run waits %ds after the decision, want the slot's 1011s", delay)
+			}
+			time.Sleep(time.Second)
+			if src.Reads() != 0 || w.model.Calls() != 0 {
+				t.Fatalf("%d reads and %d planning calls before the run is due, want none", src.Reads(), w.model.Calls())
+			}
+			w.exec(`UPDATE robotelos_engine_runs SET wake_at = now()`) // the delay has passed
+			w.eventually("the round to be done", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`) == 1
+			})
+			if src.Reads() != 1 || w.saidTimes(nil, "Done:") != 1 {
+				t.Errorf("%d reads and %d messages, want 1 each", src.Reads(), w.saidTimes(nil, "Done:"))
+			}
+			w.noSlotTwiceNorLost("std_jit", 4*time.Hour)
+		})
+	}
+}

@@ -278,7 +278,7 @@ func (e *Engine) adoptWith(ctx context.Context, st *runState, plan taskplanner.P
 	goalID := "goal_" + strings.TrimPrefix(st.ID, "run_")
 	g, evs, err := goals.Propose(goals.ProposeInput{
 		ID: goalID, AccountID: st.Account, ConversationID: st.Conversation,
-		Objective: plan.Goal.Statement, Criteria: plan.Goal.Criteria, Now: now,
+		Objective: plan.Goal.Statement, Criteria: plan.Goal.Criteria, Follows: st.Request.Follows, Now: now,
 	})
 	if err != nil {
 		return e.stop(ctx, st, "goal_refused", "the goal was refused: "+err.Error(), stopInternal)

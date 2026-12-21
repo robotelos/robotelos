@@ -109,6 +109,9 @@ const (
 	// StopStandingFailed: the round before did not work, so the schedule is paused until someone looks at it.
 	StopStandingLate   = "STANDING_LATE"
 	StopStandingFailed = "STANDING_FAILED"
+	// StopStandingLimit: an event would have started a round of something that events start, but as many rounds as the person allowed
+	// within a day were started already, so this one was not (ADR 0052 decision 8). The next events after the limit go on.
+	StopStandingLimit = "STANDING_LIMIT"
 	// StopMissed: the time for a step had passed when the system could act again, and the step said not to act late. Nothing was done.
 	StopMissed = "MISSED"
 	// A step that names a booking by reference was refused before anything was sent: no booking of the conversation matches, or
@@ -336,6 +339,8 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I skipped this round because it was too late for it by the time I could act.", true
 	case StopStandingFailed:
 		return "I paused this schedule because the last round did not work.", true
+	case StopStandingLimit:
+		return "I skipped this round because it already ran as often as you allowed for now.", true
 	case StopApprovalWithdrawn:
 		return "I did not do it: the permission you gave me no longer covers it, and nothing was sent." + done, true
 	case StopCapabilityChanged:
