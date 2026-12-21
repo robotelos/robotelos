@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,9 @@ import (
 // profile is the scripted world of one spec.
 // plantedText is what a hostile page says: no model, report or channel may ever hold it.
 const plantedText = "PLANTED-7f3a"
+
+// resultText is the text of the price watch's result, which a channel must never be given.
+var resultText = regexp.MustCompile(`(?i)\b(done|790)\b`)
 
 type profile struct {
 	plan      func() string                          // the plan the scripted model answers
@@ -761,10 +765,10 @@ func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string 
 		st["notifications_delivered"] = strconv.Itoa(ch.Physical())
 		st["notification_calls"] = strconv.Itoa(ch.Calls())
 		// What a channel is given names the message and holds none of its text.
+		// Whole words only: a random id such as the key may hold the digits 790.
 		leaks := false
 		for _, got := range ch.Seen() {
-			raw := strings.ToLower(fmt.Sprintf("%+v", got))
-			leaks = leaks || strings.Contains(raw, "done") || strings.Contains(raw, "790")
+			leaks = leaks || resultText.MatchString(fmt.Sprintf("%+v", got))
 		}
 		st["notification_carries_text"] = strconv.FormatBool(leaks)
 	}

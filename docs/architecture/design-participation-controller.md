@@ -5,11 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the participation controller
 
-> Status: TARGET (E1 to E5 of section 2 agreed by the owner on 2026-12-21, robotelos/robotelos#532). Nothing is built yet. The statements about the code were checked by reading `main` at 5c85801d; no test was run for them.
+> Status: TARGET (E1 to E5 of section 2 agreed by the owner on 2026-12-21, robotelos/robotelos#532). C1a is built: `robotelos-participation` runs the sweep and the search and exports their metrics; nothing deploys it yet, and no assistant can come in. Everything else is open. The statements about the code in sections 1 and 2 describe `main` at 5c85801d, before C1a.
 
 ## 1. Why
 
-A person should be able to bring their assistant into a running phone call and send it out again. The parts exist as libraries ([durable participation](design-durable-participation.md)): the record on PostgreSQL, the looks around the attach, the renewal of the permission, the sweep, the search for leftovers, the metrics and the native audio session. No process uses them. Only the lab program (`voice/phonelab`) puts an assistant into a call, with a record in memory and an authority that always says yes.
+A person should be able to bring their assistant into a running phone call and send it out again. The parts exist as libraries ([durable participation](design-durable-participation.md)): the record on PostgreSQL, the looks around the attach, the renewal of the permission, the sweep, the search for leftovers, the metrics and the native audio session. Since C1a, `robotelos-participation` runs the sweep, the search and the metrics. No process of the product uses the other parts. Only the lab program (`voice/phonelab`) puts an assistant into a call, with a record in memory and an authority that always says yes.
 
 Missing are one process that joins the parts, and a proof of who may invite.
 
@@ -113,9 +113,9 @@ When another process holds the call and the record has no row yet, the answer is
 
 **Shutdown.** Take no more invitations, dismiss all visits, wait for the proof with a limit, give the calls back, then end the upkeep. An assistant is not handed over to another process. What is left after the limit, or after a crash, is taken out by the sweep of another replica or of the restarted process.
 
-**Database.** Two logins, as agreed. At the start the process checks each login like the operator's login is checked today: no superuser, no bypass of row-level security, no member of another role. It also checks the version of the tables, and that both logins see the same database. None of this exists for these two logins yet. Every request carries its account, so one process serves several accounts and sees one at a time, except the search.
+**Database.** Two logins, as agreed. At the start the process checks each login like the operator's login is checked today: no superuser, no bypass of row-level security, no member of another role. It also checks the version of the tables, and that both logins see the same database. Built in C1a (`participationstore.ProveLogins`). Every request carries its account, so one process serves several accounts and sees one at a time, except the search.
 
-**Media server.** The process registers its own application at Asterisk, one for each replica, and is not ready to take invitations without that connection. By reading the source of Asterisk 20.6, the leg of a stopped replica stays in the room and can be listed and removed by the others; C1a shows it.
+**Media server.** The process registers its own application at Asterisk, one for each replica, and is not ready to take invitations without that connection. By reading the source of Asterisk 20.6, the leg of a stopped replica stays in the room and can be listed and removed by the others. C1a showed it in a lab on Asterisk 20.6.0 (`TestTheProcessCleansUpOnTheRealAsterisk`), with two legs. The first leg had a row: it stayed in the bridge of the other application after its WebSocket had closed, and the sweep removed it through the name in its row. The second leg was in no bridge and had no row: the search found it by listing and removed it. The test was run locally on Asterisk 20.6.0; it is part of the Asterisk mixer lab job.
 
 ## 6. What an operator sets
 
@@ -127,7 +127,7 @@ Logs never contain a grant, a person or what was said.
 
 | Step | Content | Proof |
 | --- | --- | --- |
-| C1a | The process with the upkeep: sweep, search, database checks, metrics, health. No assistant can come in | Child processes on PostgreSQL and the lab's Asterisk: a leftover of a killed owner is removed and the metrics show it, with one and with two such processes; each wrong login is refused |
+| C1a (built) | The process with the upkeep: sweep, search, database checks, metrics, health. No assistant can come in | Child processes on PostgreSQL and the lab's Asterisk: a leftover of a killed owner is removed and the metrics show it, with one and with two such processes; each wrong login is refused |
 | C1b | Dashboard and alerts | The queries match the metrics that the process really exports |
 | C2 | The grant: format, verifier, refusals, and the comparison of the whole request in the store. A test issuer only in test code | Each wrong field alone is refused; keys change |
 | C3a | Room, notice, conversations and call source as ports, taken out of the lab program | The spoken lab call stays green; the notice on the real Asterisk |

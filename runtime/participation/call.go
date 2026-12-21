@@ -12,7 +12,7 @@
 // A [Sweeper] finds the calls whose owner stopped, claims each one as any owner does, and gives it back when the Call has removed the
 // leftover. It knows only what the database knows.
 //
-// What this package does not do: no process uses it yet. It does not look who else is in the call before an attach, does not
+// What this package does not do: only robotelos-participation uses it, for the sweep and the search, and no process lets an assistant in. It does not look who else is in the call before an attach, does not
 // list the resources of the media server, and gives no operator a way to write an activation off (slice P3b). The
 // permission is renewed by [participation.Keep] and not by the loop here.
 //
