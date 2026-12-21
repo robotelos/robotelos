@@ -17,7 +17,7 @@ Notation: `ri/` = `runtime/internal/`; `tp/` = `runtime/dataplane/planning/taskp
 ### Definition of done for every slice (the sub-boxes of each task stand for these)
 
 1. **Red**: write the slice's first test, run it, paste the failing output into your report.
-2. **Red (telemetry)**: write the slice's telemetry test (`ri/obs/obstest`: the value, `UnboundedMetricAttributes()` empty, `Leaks(...)` empty, as `ri/scenarios/telemetry_test.go` does), see it fail. Slices that say "telemetry: none" skip this.
+2. **Red (telemetry)**: write the slice's telemetry test (`runtime/internal/testsupport/obstest`: the value, `UnboundedMetricAttributes()` empty, `Leaks(...)` empty, as `ri/scenarios/telemetry_test.go` does), see it fail. Slices that say "telemetry: none" skip this.
 3. **Green**: the smallest change that passes both; paste the passing output.
 4. **Gate**: `./scripts/check.ps1`; the coverage command for the touched package (no floor lowered, no exclusion added).
 5. **Headers and tree**: `pwsh scripts/license-headers.ps1 -Fix`, then `git status`: it touched only your files.
