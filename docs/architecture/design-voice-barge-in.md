@@ -403,7 +403,7 @@ Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply
 | Capability | CLI | MCP | `ui/` and console |
 |---|---|---|---|
 | V3a barge-in | No voice channel | No voice channel | Voice pane: no change expected |
-| V3b marker (visible) | `robotelos-chat` shows "(interrupted)" and the heard text | Return it on the message (not verified: no conversation tool was found in `runtime/app/mcpserver`) | Show it |
+| V3b marker (visible) | `robotelos-chat` shows "(interrupted)" and the heard text | Return it on the message (not verified: no conversation tool was found in `mcpserver`) | Show it |
 
 ## 6. Tests
 

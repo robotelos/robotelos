@@ -18,7 +18,7 @@ formatters:
         - github.com/robotelos/robotelos
 
 # The lint sees the files of the tag devtools (the sandbox of the local stack). The files for the release build
-# (//go:build !devtools: sandbox_release.go and release_test.go in runtime/internal/devstack) stay unlinted.
+# (//go:build !devtools: sandbox_release.go and release_test.go in cli/internal/devstack) stay unlinted.
 # The tag imslab brings in the calls of the IMS lab (ims/lab). They are for Linux only, so a lint on Windows skips them.
 run:
   build-tags:
@@ -94,21 +94,27 @@ linters:
               desc: shared domain packages cannot depend on a plane
             - pkg: github.com/robotelos/robotelos/runtime/dataplane
               desc: shared domain packages cannot depend on a plane
-            - pkg: github.com/robotelos/robotelos/runtime/internal/devstack
-              desc: the embedded local stack belongs to the explicit dev command
+            - pkg: github.com/robotelos/robotelos/cli$
+              desc: domain packages do not import the CLI or its embedded local stack
+            - pkg: github.com/robotelos/robotelos/cli/
+              desc: domain packages do not import the CLI or its embedded local stack
             - pkg: github.com/robotelos/robotelos/runtime/app/
               desc: domain packages do not import application or management-client code
-            - pkg: github.com/robotelos/robotelos/runtime/internal/mcpapi
+            - pkg: github.com/robotelos/robotelos/mcpmock$
+              desc: domain packages do not import the mock MCP server
+            - pkg: github.com/robotelos/robotelos/mcpmock/
+              desc: domain packages do not import the mock MCP server
+            - pkg: github.com/robotelos/robotelos/mcpserver
               desc: domain packages do not import management clients
             - pkg: github.com/robotelos/robotelos/client
               desc: domain packages do not import management clients
         management-clients:
           files:
             - '**/client/**.go'
-            - '**/runtime/app/cli/**.go'
+            - '**/cli/**.go'
+            - '!**/cli/internal/devstack/**.go'
             - '**/cmd/robotelos/**.go'
-            - '**/runtime/internal/mcpapi/**.go'
-            - '**/runtime/app/mcpserver/**.go'
+            - '**/mcpserver/**.go'
             - '**/cmd/robotelos-mcp-server/**.go'
             - '!$test'
           deny:
@@ -134,6 +140,18 @@ linters:
           deny:
             - pkg: github.com/robotelos/robotelos/runtime/
               desc: public contracts and clients cannot import runtime implementation
+            - pkg: github.com/robotelos/robotelos/mcpserver
+              desc: public contracts and clients cannot import the MCP server deployment unit
+            - pkg: github.com/robotelos/robotelos/evalkit
+              desc: public contracts and clients cannot import the evaluation kit
+            - pkg: github.com/robotelos/robotelos/cli$
+              desc: public contracts and clients cannot import the CLI deployment unit
+            - pkg: github.com/robotelos/robotelos/cli/
+              desc: public contracts and clients cannot import the CLI deployment unit
+            - pkg: github.com/robotelos/robotelos/mcpmock$
+              desc: public contracts and clients cannot import the mock MCP server
+            - pkg: github.com/robotelos/robotelos/mcpmock/
+              desc: public contracts and clients cannot import the mock MCP server
         kubernetes-adapters:
           files:
             - '$all'

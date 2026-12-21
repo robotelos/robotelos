@@ -29,6 +29,8 @@ const rootLong = `robotelos-migrate applies the SQL migrations to PostgreSQL.
   robotelos-migrate dev-grants
   robotelos-migrate dev-identity --issuer URL --subject SUBJECT --user-id UUID --email EMAIL
   robotelos-migrate rotate-participation-epoch --yes
+  robotelos-migrate stuck-participations [--limit N]
+  robotelos-migrate write-off-participation --account A --call C --generation G --activation ID --operator NAME --reason TEXT [--yes]
   robotelos-migrate --version
 
 CHAIN is engine, control or data; all three are embedded in the binary, so the command works from any
@@ -56,6 +58,14 @@ participation controllers, after every restore and after every failover that can
 controllers first; the help of the command has the two orders. It is not for the control database
 (robotelos-control-plane rotate-epoch is).
 
+stuck-participations lists the assistants in phone calls that nobody could prove gone (the activations that stay in the
+state closing). write-off-participation writes one of them off, with a name and a reason. Use it only when the media
+server is gone for good and not only down. There is no undo, the call stays blocked for a new assistant, and if the
+server comes back the search for leftovers removes the assistant once a process runs that search, which none does yet.
+Both read ROBOTELOS_PARTICIPATION_OPERATOR_DATABASE_URL and no other URL: one login per person, made with
+robotelos-migrate roles --role jane_op=robotelos_participation_operator. Put no phone numbers or customer data into the
+reason.
+
 Environment:
   ROBOTELOS_DATABASE_URL     PostgreSQL connection string (read from the environment only)
   ROBOTELOS_MIGRATIONS_DIR   read the migrations from this directory or path list on disk instead of the embedded
@@ -63,6 +73,8 @@ Environment:
   ROBOTELOS_ROLE_PASSWORD_<LOGIN>
                              the password of the login role LOGIN (upper case) for roles
   ROBOTELOS_ENVIRONMENT      development, required by dev-grants and dev-identity
+  ROBOTELOS_PARTICIPATION_OPERATOR_DATABASE_URL
+                             the URL of an operator login, for stuck-participations and write-off-participation
 
 Exit status: 0 on success and for help, 1 when a migration or the database failed (reported as one JSON line on
 standard output), 2 for a usage or configuration mistake (one line on standard error).`
@@ -307,7 +319,8 @@ Environment:
 		return runRotateParticipationEpoch(cmd.Context(), env, *rotateConfirmed)
 	})
 
-	root.AddCommand(up, status, repair, create, roles, waitCmd, fleets, devGrants, devIdentityCmd, rotate)
+	stuck, writeOff := newWriteOffCommands(env)
+	root.AddCommand(up, status, repair, create, roles, waitCmd, fleets, devGrants, devIdentityCmd, rotate, stuck, writeOff)
 	return root
 }
 

@@ -74,6 +74,9 @@ const (
 	// asked again as often as allowed without being heard in full (robotelos/robotelos#522, part 3b): the person is asked to type it. It
 	// carries no data and has no fixed sentence.
 	KindGuessSpokenGaveUp = "guess.spoken_gave_up"
+	// KindStandingCreated says that work that is kept was set up: each round does task, on a schedule, until an end (epic
+	// robotelos/robotelos#592). data {"task", "until", "rounds"?, and "every" {"value", "unit"} or "at", "days", "zone"}. Nothing was done yet.
+	KindStandingCreated = "standing.created"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -85,6 +88,25 @@ const (
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
 	StopExpired    = "EXPIRED"  // the person did not answer in time
+	// StopWatchEnded: a watch reached its end without the condition it waited for. Nobody was asked anything; time ran out.
+	StopWatchEnded = "WATCH_ENDED"
+	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
+	StopUnobservable = "UNOBSERVABLE"
+	// StopFrozen: what a watch read was the same in as many readings as it allowed, so the source is not alive. Nothing was changed.
+	StopFrozen = "FROZEN"
+	// StopQuarantined: the work stopped the system that carried it out several times in a row, so it was paused for someone to look at.
+	StopQuarantined = "QUARANTINED"
+	// StopCapabilityChanged: what a step could do was not what the plan was made for when it was to be sent. Nothing was sent.
+	StopCapabilityChanged = "CAPABILITY_CHANGED"
+	// StopApprovalWithdrawn: the permission given in advance no longer covers a step that was to be sent. Nothing was sent.
+	StopApprovalWithdrawn = "APPROVAL_WITHDRAWN"
+	// The reasons a standing goal tells the person that a slot was not made: the one before it was still working, the conversation
+	// had as much open work as it may, or the budget was spent (and the goal is paused). Nothing was changed.
+	StopStandingOverlap = "STANDING_OVERLAP"
+	StopStandingFull    = "STANDING_FULL"
+	StopStandingBudget  = "STANDING_BUDGET"
+	// StopMissed: the time for a step had passed when the system could act again, and the step said not to act late. Nothing was done.
+	StopMissed = "MISSED"
 	// A step that names a booking by reference was refused before anything was sent: no booking of the conversation matches, or
 	// several do (data "bookings": the facts of each, never an id).
 	StopBookingUnknown   = "BOOKING_UNKNOWN"
@@ -99,6 +121,9 @@ const (
 	StopChanged = "CHANGED"
 	// StopUnmet: the steps were carried out, but what the person asked for was not fully reached (robotelos/robotelos#293).
 	StopUnmet = "UNMET"
+	// StopBudgetSpent: the work used up what one task may use (its model calls) and was stopped before it was finished
+	// (robotelos/robotelos#771). Only the system sets it.
+	StopBudgetSpent = "BUDGET_SPENT"
 )
 
 // DataCancelRefused is the key of a work.stopped fact with the reason REFUSED that says a cancellation was refused by the provider with its
@@ -134,6 +159,8 @@ const (
 	AssertSpokenYesGaveUp = "SPOKEN_YES_GAVE_UP"
 	// AssertGuessSpokenGaveUp: the message says that nothing of it was taken by voice and asks the person to type it.
 	AssertGuessSpokenGaveUp = "GUESS_SPOKEN_GAVE_UP"
+	// AssertStandingCreated: the message says what was set up, when it falls due and until when.
+	AssertStandingCreated = "STANDING_CREATED"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -213,6 +240,7 @@ var needs = map[string][]string{
 	AssertSpokenYesGaveUp:   {KindSpokenYesGaveUp},
 	// A spoken guess that was not taken after its question was asked again as often as allowed (robotelos/robotelos#522, part 3b).
 	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},
+	AssertStandingCreated:   {KindStandingCreated},
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -221,7 +249,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
-	AssertGuessSpokenGaveUp,
+	AssertGuessSpokenGaveUp, AssertStandingCreated,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -281,10 +309,33 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	case StopUnmet:
 		// Not a refusal and not a fault of ours: what was done is said, and that it is not undone.
 		return "I did what was planned, but it did not reach what you asked for, so I stopped here." + done, true
+	case StopBudgetSpent:
+		// Not a refusal and not a fault of the person: the work is not finished, and what was done is said.
+		return "I stopped before it was finished, because this task used up the work it is allowed." + done, true
 	case StopDeclined:
 		return "I did not do it, as you said no." + done, true
 	case StopExpired:
 		return "I did not do it, because I did not get an answer in time." + done, true
+	case StopWatchEnded:
+		return "I stopped watching: what you waited for did not happen before the end of the time I was given." + done, true
+	case StopMissed:
+		return "I did not do it: the time for it had passed while I could not act, and doing it late was not what you asked." + done, true
+	case StopUnobservable:
+		return "I stopped watching because I could not read it, and nothing was changed." + done, true
+	case StopStandingOverlap:
+		return "I skipped this round because the one before it was still running.", true
+	case StopStandingFull:
+		return "I skipped this round because you have too much work open at once.", true
+	case StopStandingBudget:
+		return "I paused this because the number of rounds you allowed is used up.", true
+	case StopApprovalWithdrawn:
+		return "I did not do it: the permission you gave me no longer covers it, and nothing was sent." + done, true
+	case StopCapabilityChanged:
+		return "I did not do it: what it can do changed since I planned it, and nothing was sent." + done, true
+	case StopFrozen:
+		return "I stopped watching: what I read did not change for as long as I allowed, so the source looks dead, and nothing was changed." + done, true
+	case StopQuarantined:
+		return "I paused this because working on it kept failing on my side; someone needs to look at it before it goes on." + done, true
 	case StopBookingUnknown:
 		return "I did not do it: I found no booking that matches what you named." + done, true
 	case StopBookingAmbiguous:
@@ -319,6 +370,14 @@ func Fallback(f Fact) (text string, ok bool) {
 	}
 	if f.Kind == KindWorkLimit {
 		return "I have too much open at once. Finish or drop something first, then ask me again.", true
+	}
+	if f.Kind == KindStandingCreated {
+		// What and when are the model's to say in the person's language; the fixed words say only that it was set up and the end.
+		until, _ := f.Data["until"].(string)
+		if until == "" {
+			return "", false
+		}
+		return "Set up: I will do this on the schedule you asked for, until " + until + ".", true
 	}
 	if f.Kind == KindWhichWork {
 		var works []string

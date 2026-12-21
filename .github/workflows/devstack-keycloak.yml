@@ -8,8 +8,8 @@ name: Dev stack Keycloak
 on:
   pull_request:
     paths:
-      - 'runtime/internal/devstack/**'
-      - 'runtime/internal/cliconfig/**'
+      - 'cli/internal/devstack/**'
+      - 'cli/internal/cliconfig/**'
       - 'runtime/app/migratecmd/**'
       - 'internal/filelock/**'
       - 'internal/netaddr/**'
@@ -20,8 +20,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'runtime/internal/devstack/**'
-      - 'runtime/internal/cliconfig/**'
+      - 'cli/internal/devstack/**'
+      - 'cli/internal/cliconfig/**'
       - 'runtime/app/migratecmd/**'
       - 'internal/filelock/**'
       - 'internal/netaddr/**'
@@ -57,5 +57,5 @@ jobs:
           ROBOTELOS_DEVSTACK_DOCKER: '1'
         run: |
           set -euo pipefail
-          go test -v -count=1 -tags=integration,devtools -run '^TestTheBuiltInKeycloakWithRealDocker$' ./runtime/internal/devstack/ | tee "$RUNNER_TEMP/devstack-keycloak.txt"
+          go test -v -count=1 -tags=integration,devtools -run '^TestTheBuiltInKeycloakWithRealDocker$' ./cli/internal/devstack/ | tee "$RUNNER_TEMP/devstack-keycloak.txt"
           grep -q '^--- PASS: TestTheBuiltInKeycloakWithRealDocker ' "$RUNNER_TEMP/devstack-keycloak.txt"

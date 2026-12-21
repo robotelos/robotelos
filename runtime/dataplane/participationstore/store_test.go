@@ -48,6 +48,8 @@ func TestNewRefusesTimesThatTheTablesOrTheOwnerCannotKeep(t *testing.T) {
 		"margin as long as the lease":     func(x *Timing) { x.Margin = x.Lease },
 		"lease of more than one hour":     func(x *Timing) { x.Lease = time.Hour + 1 },
 		"command and settle over an hour": func(x *Timing) { x.Command, x.Settle = 40*time.Minute, 21*time.Minute },
+		// Half the lease bounds an idle transaction, and zero milliseconds would turn that bound off.
+		"half the lease under 1 ms": func(x *Timing) { x.Lease, x.Margin = 2*time.Millisecond-1, time.Microsecond },
 	} {
 		timing := testTiming
 		change(&timing)
@@ -59,6 +61,11 @@ func TestNewRefusesTimesThatTheTablesOrTheOwnerCannotKeep(t *testing.T) {
 	edge.Lease, edge.Command, edge.Settle = time.Hour, 40*time.Minute, 20*time.Minute
 	if _, err := New(db, edge); err != nil {
 		t.Errorf("exactly one hour was refused: %v", err)
+	}
+	shortest := testTiming
+	shortest.Lease, shortest.Margin = 2*time.Millisecond, time.Microsecond
+	if _, err := New(db, shortest); err != nil {
+		t.Errorf("a lease of 2 ms, whose half is 1 ms, was refused: %v", err)
 	}
 }
 

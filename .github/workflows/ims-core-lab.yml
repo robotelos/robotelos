@@ -69,7 +69,7 @@ jobs:
         timeout-minutes: 5
         run: |
           verdict="$RUNNER_TEMP/ims-lab-verdict.json"
-          go run ./runtime/cmd/robotelos-e2e telephony --profile ims-ordinary-calls \
+          go run ./evalkit/cmd/robotelos-e2e telephony --profile ims-ordinary-calls \
             "deploy/ims-lab/results/$RUN_NAME/telephony-run.json" > "$verdict" || true
           jq . "$verdict"
           jq --exit-status --arg commit "$ROBOTELOS_COMMIT" '

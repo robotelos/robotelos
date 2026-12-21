@@ -50,6 +50,7 @@ type Answer struct {
 	Plan        *PlanAnswer
 	Clarify     *Clarification
 	Unsupported *Unsupported
+	Standing    *StandingAnswer
 }
 
 // PlanAnswer is the plan a model proposes: a goal statement and independent steps.
@@ -154,6 +155,12 @@ func DecodeAnswer(raw []byte) (Answer, error) {
 			return Answer{}, err
 		}
 		return Answer{Status: StatusUnsupported, Unsupported: &u}, nil
+	case StatusStanding:
+		var st StandingAnswer
+		if err := strict(raw, &st); err != nil {
+			return Answer{}, err
+		}
+		return Answer{Status: StatusStanding, Standing: &st}, nil
 	}
 	return Answer{}, fmt.Errorf("%w: the status is %q", ErrMalformed, head.Status)
 }

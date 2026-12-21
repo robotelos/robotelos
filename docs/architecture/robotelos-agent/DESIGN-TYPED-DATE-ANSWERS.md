@@ -62,7 +62,7 @@ Drops against prompt 13, each 2 of 2 runs: `accepted-mail-de` and `accepted-pay-
 
 ## Measured
 
-2026-11-26, `qwen3:8b` on a local Ollama, prompt `interaction-interpreter@17#f185409ca62d`, the answer schema with `day` and `time` only while a date is asked. Baselines in `runtime/internal/evalkit/testdata/baselines/`; a report now keeps what the model wrote for a wrong value (`said`).
+2026-11-26, `qwen3:8b` on a local Ollama, prompt `interaction-interpreter@17#f185409ca62d`, the answer schema with `day` and `time` only while a date is asked. Baselines in `evalkit/testdata/baselines/`; a report now keeps what the model wrote for a wrong value (`said`).
 
 | Set (k=3) | All cases | Cases also in the baseline of `afa16998` (prompt 16) | Same cases before |
 |---|---|---|---|

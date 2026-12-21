@@ -11,7 +11,7 @@ B's own rollout proposal (`feat/rollout`, `rollout-slice.md`, a document only) a
 (A) this worktree: `docs/architecture/{hybrid-control-plane-prd,hybrid-control-plane-implementation-plan,control-plane-poc}.md`,
 ADR 0011, 0012, 0013, 0016; `db/control/migrations/*` (24 files), `db/data/migrations/*`, `db/README.md`;
 `runtime/controlplane/{core,agents,deploy,platformapi,releases,apiserver} runtime/controlplane/internal/server`, `runtime/controlplane/internal/web/auth`,
-`runtime/internal/mcpapi`, `runtime/cmd/robotelos`, `api/proto/robotelos/controlplane/v1/{accounts,platform}.proto`, `apps/console`, `platform/`.
+`mcpserver/mcpapi`, `runtime/cmd/robotelos`, `api/proto/robotelos/controlplane/v1/{accounts,platform}.proto`, `apps/console`, `platform/`.
 (B) exported with `git archive` into a scratch directory, not into any worktree: `origin/feat/agents` (the five Go slices, stacked) and
 `origin/feat/ui-agents` (the UI); the handoff and plan documents of line B, `{prompts,skills,mcp-servers,agents}-slice.md`;
 their migrations `20261117110000` to `20261118110000`, protos, services, adapters, MCP tools, CLI, tests.
@@ -263,7 +263,7 @@ detail (B's tests cover the API side; A's `core.Audit` details are free-form and
 | `runtime/controlplane/apiserver/apiserver.go` | unchanged signature, `New(authenticate, accounts, logger)` | `NewWithServices(Services{Accounts, Models, Prompts, Skills, McpServers, Agents})` + protovalidate interceptor | Take A's `New`, add the protovalidate interceptor to it; drop `Services`. |
 | `runtime/controlplane/internal/web/auth/controlapi.go`, `oidc.go` | `Extension` list | five hard-coded `Register*Handler` blocks, `newControlGatewayWithServices` | Take A's `Extension`; B's services register through one. |
 | `runtime/controlplane/internal/server/accounts.go`, `native.go` | `buildPlatform` (agents, deploy, audit, fleet events, fleets), `startNativeAPI(... platform ...)` | builds five services, reads `ROBOTELOS_WEB_CREDENTIAL_KEY_FILE`, `ROBOTELOS_MCP_EGRESS_ALLOW(_HTTP)`, passes them to `NewWithServices` and `startNativeAPI` | Put B's construction in a new file `server/authoring.go` returning a `platformapi`-style `Services`; one line in `accounts.go` and `native.go`. |
-| `runtime/internal/mcpapi/mcpapi.go` | unchanged (ten account tools) | 5 new files + generic helpers, parity tests | Take B's generator pattern, adapt agents to A's RPC names. |
+| `mcpserver/mcpapi/mcpapi.go` | unchanged (ten account tools) | 5 new files + generic helpers, parity tests | Take B's generator pattern, adapt agents to A's RPC names. |
 | `runtime/cmd/robotelos/api.go`, `accountcmds.go` | `platformClients`, `dial` for platform services | `apiRuntime` struct with the five new clients | Merge by hand: one struct for all clients. |
 | `runtime/dataplane/gateway/config.go` | `RequiredSchemaVersion = "20261118300000"`, a test keeps it equal to the newest file in **both** `db/migrations` and `db/control/migrations` | `"20261118110000"` | Take A's rule; the constant becomes the newest port migration (every step bumps it). |
 | `Makefile` (`test-integration` list) | adds agents, deploy, fleets, fleetsync, fleetevents, reconcile, platformapi, platformtest, e2e, ... | adds models, prompts, skills, mcpservers, agents; `test-faults` | union of lists. |
@@ -511,7 +511,7 @@ decided the model below. The design and its rules are in [mcp-servers-slice.md](
 | Layer | What | Where |
 |---|---|---|
 | Database | A server version is the **contract and the catalog** (`mcp_server_versions`, `mcp_server_version_tools`), with no address and no credential. A **binding** per server and environment holds the address and the **reference** of the credential in immutable versions (`mcp_server_bindings`, `mcp_server_binding_versions`). `mcp_tools` and `mcp_tool_versions` altered; health checks per binding; test calls stored before they run and finished once, with the server version and the binding version; `skill_version_tools`. One policy per command, `mcp.manage` and `mcp.read` in the database. The migration was rewritten in place (unpushed) | `db/control/migrations/20261118360000_mcp_servers.sql`, `db/control/tests/mcp-servers.test.sql` (151) |
-| Client | The MCP client with its egress guard and the mock MCP server, ported unchanged | `runtime/internal/mcpclient`, `runtime/internal/mcpmock` |
+| Client | The MCP client with its egress guard and the mock MCP server, ported unchanged | `runtime/internal/mcpclient`, `mcpmock` (top level) |
 | Service | `mcpservers` on `core.InTx`, audit and outbox; the lock on update, archive, unarchive and delete of a server and on update and delete of a binding; a server version only for a change of the contract or of the catalog; sync, health and test calls through a binding | `runtime/controlplane/internal/mcpservers` |
 | Credential | The kind of the intake for `secret://mcp-bindings/<binding id>`; never a value through the API, the MCP tools or the CLI flags | `mcpservers.CredentialKind`, `secretintake` |
 | API | `mcp_servers.proto` (18 RPCs, protovalidate, `VERSION_CONFLICT`), the errors of the client mapped to codes | `api/proto/robotelos/controlplane/v1/mcp_servers.proto`, `platformapi/mcpservers.go` |

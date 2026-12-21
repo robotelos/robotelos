@@ -14,7 +14,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol/client/dial"
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 func inspectGet(t *testing.T, base, token, conversation string) (int, string) {

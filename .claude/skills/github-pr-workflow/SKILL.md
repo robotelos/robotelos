@@ -89,7 +89,7 @@ commands and their results, and the risks and rollback. Say what you did not ver
 
 ## Required checks
 
-CI on the pull request runs: `test` (formatting, vet, race tests), `golangci-lint`, `govulncheck`,
+CI on the pull request runs: `test` (formatting, vet), `race detector` (two jobs), `golangci-lint`, `govulncheck`,
 `integration (PostgreSQL via Testcontainers)`, `protobuf generation`, `reuse lint`,
 `source headers`, and `dependency licenses`. Report each one; do not describe a check as passing
 until it has.

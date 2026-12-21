@@ -16,7 +16,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Gap (a) of design-cancel-with-approval.md, 3.7: while the person's question about a superseding step is open, another run of the lineage

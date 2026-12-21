@@ -123,3 +123,11 @@ func TestTheFixedQuestionForABookingStatesItsFactsOrDoesNotAsk(t *testing.T) {
 		t.Errorf("a step that is not about a booking changed its fixed question: %q", text)
 	}
 }
+
+// A run that used up its budget (robotelos/robotelos#771) is told in plain words: not finished, no code, no number, no fault.
+func TestASpentBudgetHasItsOwnFixedSentence(t *testing.T) {
+	text, ok := StoppedFallback(Fact{Kind: KindWorkStopped, Data: map[string]any{"reason": StopBudgetSpent, "effects": []any{}}})
+	if !ok || !strings.Contains(text, "before it was finished") || strings.Contains(text, StopBudgetSpent) || strings.Contains(text, "wrong") {
+		t.Errorf("the fixed sentence is %q, %v", text, ok)
+	}
+}

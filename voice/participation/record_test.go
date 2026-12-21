@@ -40,7 +40,7 @@ func TestEachStepIsWrittenBeforeItIsTaken(t *testing.T) {
 		}
 		want := []string{
 			"reserve", "begin create", "> create", "finish create present",
-			"begin attach", "> attach", "finish attach present", "activate",
+			"> look", "begin attach", "> attach", "finish attach present", "> look", "activate",
 			"> remove", "close", "confirm", "confirm", "> exists",
 		}
 		if got := r.all(); !slices.Equal(got, want) {

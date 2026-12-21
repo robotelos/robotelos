@@ -21,7 +21,7 @@ The story texts below are the ones of 2026-11-21 with their dated status notes. 
 
 | Story | State | Evidence (code or ledger) | What is left, and where it continues |
 |---|---|---|---|
-| MA-E2E-01 durable barriers in scenario specs | In part | required branches and `obligation_open` in `runtime/internal/evalkit/evals/spec.go`; ledger P07; draft read-back for name and model-version pin only | Receipt, revision and operation/effect criteria as JSON criteria of the runner. The runner is being reworked by the eval platform (ledger E11a to E19a, E19b to E19d): continue there, not here |
+| MA-E2E-01 durable barriers in scenario specs | In part | required branches and `obligation_open` in `evalkit/evals/spec.go`; ledger P07; draft read-back for name and model-version pin only | Receipt, revision and operation/effect criteria as JSON criteria of the runner. The runner is being reworked by the eval platform (ledger E11a to E19a, E19b to E19d): continue there, not here |
 | MA-E2E-02 scripted model fixtures | In part | Scenario B runs with only the model scripted (ledger I14; `internal/modelstest`) | A fixture selectable per spec with visible failure on mismatch, exhaustion and unused entries: not verified as built. `evals/cassette.go` exists and is used by a test only; the measurement design plans a replay lane on it |
 | MA-API-01 idempotent agent draft command | **Done** | ledger I01; `db/control/migrations/20261122101500_agent_create_command_receipts.sql` | The MCP tool forwards a command id the caller supplies (MA-PARITY-01); the CLI sends none, `apply` is idempotent by name |
 | MA-AGENT-01 resume a billing draft goal after model input | **Done in the deterministic lane** | ledger I14 (five tests over the real stack) and E14 (the same Goal across question and answer on the open-slot path); `runtime/controlplane/internal/e2e/authoring_scenario_test.go` | A real model on Scenario B (never run); the capability offered per release instead of per deployment (MA-CAP-01) |
@@ -59,15 +59,15 @@ limit, a satisfied branch, an omitted `required` field, an older JSON spec, the
 open-obligation criterion through the existing network runner, and generated
 gateway pagination/authentication/draft mapping with the API fake.
 
-- **Objective / component:** Extend `runtime/internal/evalkit/evals.Spec` and
-  `runtime/internal/evalkit/e2e.Run` for receipt, goal/task revision, obligation,
+- **Objective / component:** Extend `evalkit/evals.Spec` and
+  `evalkit/e2e.Run` for receipt, goal/task revision, obligation,
   operation/effect, and public API read-back barriers.
-- **Current references:** `runtime/internal/evalkit/evals/spec.go`, `check.go`;
-  `runtime/internal/evalkit/e2e/e2e.go`; current JSON in
-  `runtime/internal/evalkit/e2e/testdata/specs/`; `runtime/cmd/robotelos-e2e`.
+- **Current references:** `evalkit/evals/spec.go`, `check.go`;
+  `evalkit/e2e/e2e.go`; current JSON in
+  `evalkit/e2e/testdata/specs/`; `evalkit/cmd/robotelos-e2e`.
 - **Proposed changes / files:** Add optional JSON fields and evaluators in
-  `runtime/internal/evalkit/evals`; implement barrier polling/timeout reporting in
-  `runtime/internal/evalkit/e2e`; add focused specs/tests. Preserve all existing keys
+  `evalkit/evals`; implement barrier polling/timeout reporting in
+  `evalkit/e2e`; add focused specs/tests. Preserve all existing keys
   and meanings.
 - **Dependencies:** Planning review accepted.
 - **Acceptance / tests:** Old corpus decodes unchanged; old assertions still
@@ -82,10 +82,10 @@ gateway pagination/authentication/draft mapping with the API fake.
 
 - **Objective / component:** Make deterministic planner/interpreter fixtures
   selectable per spec without replacing current test seams.
-- **Current references:** `runtime/internal/evalkit`; `runtime/dataplane/e2e_integration_test.go`;
+- **Current references:** `evalkit`; `runtime/dataplane/e2e_integration_test.go`;
   `runtime/internal/scenarios/fakes.go`; model ports in `runtime/internal`.
 - **Proposed changes / files:** Add fixture manifest and model cassette support
-  under `runtime/internal/evalkit/evals` or existing testdata; wire through dataplane
+  under `evalkit/evals` or existing testdata; wire through dataplane
   integration setup.
 - **Dependencies:** MA-E2E-01; review of structured output contracts.
 - **Acceptance / tests:** Fixture scripts model responses only; real goal path,
@@ -171,7 +171,7 @@ check in the runner.
 - **Objective / component:** Route deployed-agent status question through
   public read capability and avoid creating durable work.
 - **Current references:** `runtime/dataplane/goalagent`; capability registry;
-  `runtime/controlplane/agents`; `runtime/internal/evalkit/e2e`.
+  `runtime/controlplane/agents`; `evalkit/e2e`.
 - **Proposed changes / files:** Add minimal query path to the assistant
   composition using same release/authorization resolution; no Goal creation.
 - **Dependencies:** MA-E2E-01, MA-AGENT-01 or shared routing contract, release
@@ -219,7 +219,7 @@ check in the runner.
   same public effect identity, idempotency, approval and reconciliation rules
   as every other platform agent.
 - **Current references:** `runtime/dataplane/engine`; provider contracts in
-  `runtime/dataplane/capabilities`; `runtime/internal/evalkit/e2e/effects_test.go`;
+  `runtime/dataplane/capabilities`; `evalkit/e2e/effects_test.go`;
   Control API receipts.
 - **Proposed changes / files:** Add authoring adapter binding to shared effect
   authority only if current API operation is not already authoritative. Keep
@@ -261,7 +261,7 @@ check in the runner.
 - **Objective / component:** Produce a bounded evidence-based comparison for
   matched diagnostics tasks, without changing platform architecture.
 - **Current references:** MA-REACT-01 and scenario X; existing eval reporting
-  in `runtime/internal/evalkit` and `runtime/internal/evalkit/e2e`.
+  in `evalkit` and `evalkit/e2e`.
 - **Proposed changes / files:** Add comparison manifest/report support or
   checked-in report artifact in the agreed evaluation location.
 - **Dependencies:** MA-REACT-01 and stable evaluation prompts/fixtures.
@@ -277,7 +277,7 @@ check in the runner.
 **Status (2026-11-26): built.** The `Agent` manifest of `robotelos apply` takes `spec.strategy: goal_task|react`; the MCP tools `create_agent` and `update_agent_draft` take `strategy`, and `create_agent` forwards a `command_id` that the caller supplies (it never makes one up); `apply` refuses every `apiVersion` other than `robotelos.io/v1`, also a missing one. The web UI (`ui/`) has no strategy control: it keeps the strategy a draft holds and cannot choose one.
 
 - **Objective / component:** The execution strategy of an agent (`goal_task` or `react`) can be authored through every surface, as the parity rule of the authoring contract requires ([ROBOTELOS-AGENT-SDK-DESIGN.md](ROBOTELOS-AGENT-SDK-DESIGN.md)); a retried create through the MCP tool is idempotent.
-- **Files:** `runtime/cmd/robotelos/platformcmds.go` (manifest key `spec.strategy`), `runtime/cmd/robotelos/resources.go` (`buildApplyAgent`; refuse an `apiVersion` other than `robotelos.io/v1`), `runtime/cmd/robotelos/agentcmds_test.go`; `runtime/internal/mcpapi/agents.go` (tool input `strategy`, `command_id`) and its tests.
+- **Files:** `runtime/cmd/robotelos/platformcmds.go` (manifest key `spec.strategy`), `runtime/cmd/robotelos/resources.go` (`buildApplyAgent`; refuse an `apiVersion` other than `robotelos.io/v1`), `runtime/cmd/robotelos/agentcmds_test.go`; `mcpserver/mcpapi/agents.go` (tool input `strategy`, `command_id`) and its tests.
 - **First failing test:** `TestApplyAgentSendsTheStrategyOfTheManifest` in `runtime/cmd/robotelos` (a manifest with `spec.strategy: react` reaches `CreateAgent` with the enum value; today the strict decoder refuses the key). Then `TestApplyRefusesAnUnknownApiVersion`, `TestTheCreateAgentToolSendsStrategyAndCommandId`, `TestTheSameCommandIdThroughTheToolCreatesOneAgent` (integration, real Control API).
 - **Decided by default in the consolidation (the owner may reverse):** the strategy is a scalar key, not an object; `apiVersion: robotelos.io/v1` is the only accepted value; the MCP `create_agent` tool sends a command id, the CLI does not (`apply` is idempotent by name).
 - **Dependencies:** none. The visibility key of the manifest and the tool comes with ReAct task 16a, not here.
@@ -351,7 +351,7 @@ check in the runner.
 
 - **Objective:** `apply -f` creates, updates or leaves unchanged one prompt by name; the file envelope (strict decode, scope in `metadata`) is shared by later kinds; `prompt create` and `prompt update` are removed; the parity tests accept an apply kind as the way for Create and Update.
 - **Dependencies:** MA-DECL-01; MA-PARITY-01 (`apiVersion` check); MA-DECL-34 (writer, time and surface in the report; not built, so the apply line names version and `updated_at` only). MA-DECL-22 and MA-DECL-33 are not prerequisites: apply never sends a new name, and the rename of `AgentRelease` does not touch prompts. DO2 "rest" and DO20: see the status below. (DO6, DO7, DO9, DO11 decided.) Exact-name lookup was missing from the plan; it is done client-side over `ListPrompts`, which matches by substring.
-- **Status (2026-12-06):** built for the `Prompt` kind only, through `apply -f` (issue #184). `prompt create` and `prompt update` are removed from the CLI (`prompt create` and `prompt update` now answer "unknown command" with a pointer to `apply -f`; `Prompts/CreatePrompt` and `Prompts/UpdatePrompt` map to `apply Prompt` in the parity test). Owner decisions of 2026-12-06: the file wins on apply; `metadata.generation` is an optional precondition equal to the prompt's version (refused, nothing written, when it differs); the CLI comes first, the MCP and UI form comes in MA-DECL-32. DO2 "rest" is decided for `Prompt` as above and stays open for the other kinds; DO20 is deferred to MA-DECL-32. Known gap: until MA-DECL-22 the CLI cannot rename a prompt. Not built: Skill, Model, McpServer, McpServerBinding. Tests run (2026-12-06): `go test ./runtime/app/cli`, with the integration tests of the prompt apply (create, personal scope, the same file twice keeps version and `updated_at`, a description-only change keeps the version and moves `updated_at`) against a real PostgreSQL; `make check` is run by CI.
+- **Status (2026-12-06):** built for the `Prompt` kind only, through `apply -f` (issue #184). `prompt create` and `prompt update` are removed from the CLI (`prompt create` and `prompt update` now answer "unknown command" with a pointer to `apply -f`; `Prompts/CreatePrompt` and `Prompts/UpdatePrompt` map to `apply Prompt` in the parity test). Owner decisions of 2026-12-06: the file wins on apply; `metadata.generation` is an optional precondition equal to the prompt's version (refused, nothing written, when it differs); the CLI comes first, the MCP and UI form comes in MA-DECL-32. DO2 "rest" is decided for `Prompt` as above and stays open for the other kinds; DO20 is deferred to MA-DECL-32. Known gap: until MA-DECL-22 the CLI cannot rename a prompt. Not built: Skill, Model, McpServer, McpServerBinding. Tests run (2026-12-06): `go test ./cli`, with the integration tests of the prompt apply (create, personal scope, the same file twice keeps version and `updated_at`, a description-only change keeps the version and moves `updated_at`) against a real PostgreSQL; `make check` is run by CI.
 - **First failing test:** `TestApplyCreatesAPromptFromAFile`; then `TestApplyingTheSamePromptAgainChangesNothing`.
 - **Acceptance:** create, update and no-op are proven; a second apply creates no version; the write precondition follows DO2 (the file wins and the output reports what it overwrote); a name without scope resolves (prompt names are unique per account since issue #227); the removed commands are gone and the parity test is green.
 
@@ -371,7 +371,7 @@ check in the runner.
 
 ### MA-DECL-04 — `get -o yaml` round-trip and `name@version` references
 
-- **Status (2026-12-06, issue #219):** built in part. `get prompt|model|skill|mcp-server [NAME] -o yaml` writes a file that `apply -f` (also `-f -`) reads back as `unchanged`; apply ignores a top-level `status`. Tests run: the unit tests and the PostgreSQL integration tests of `runtime/app/cli` (`Get|Apply`). Not built: `name@version` references. `get agent -o yaml` is built in issue #226 (MA-DECL-12) with ids, not names; names with `name@version` in the printed Agent file wait for this story.
+- **Status (2026-12-06, issue #219):** built in part. `get prompt|model|skill|mcp-server [NAME] -o yaml` writes a file that `apply -f` (also `-f -`) reads back as `unchanged`; apply ignores a top-level `status`. Tests run: the unit tests and the PostgreSQL integration tests of `cli` (`Get|Apply`). Not built: `name@version` references. `get agent -o yaml` is built in issue #226 (MA-DECL-12) with ids, not names; names with `name@version` in the printed Agent file wait for this story.
 
 - **Objective:** `get prompt NAME -o yaml` re-applies as a no-op; an `Agent` references a prompt or personality by name with optional version, resolved by the server at apply time and shown in the output and in `status`.
 - **Dependencies:** MA-DECL-02, MA-DECL-03, MA-DECL-14; DO1.
@@ -442,7 +442,7 @@ check in the runner.
 
 ### MA-DECL-10 — `delete KIND NAME`
 
-- **Status (2026-12-10): built for the CLI** (issue #220; unit tests and the PostgreSQL integration tests in `runtime/app/cli/deletekinds*_test.go`, not a live cluster): `robotelos delete prompt NAME`; the answer is also read from piped standard input (issue #360; an empty answer deletes nothing and fails); the MCP tools and the UI form wait for MA-DECL-32.
+- **Status (2026-12-10): built for the CLI** (issue #220; unit tests and the PostgreSQL integration tests in `cli/deletekinds*_test.go`, not a live cluster): `robotelos delete prompt NAME`; the answer is also read from piped standard input (issue #360; an empty answer deletes nothing and fails); the MCP tools and the UI form wait for MA-DECL-32.
 - **Objective:** Delete a resource by kind and name; this story builds the command for `Prompt`. The other kinds are MA-DECL-15 and 16.
 - **Dependencies:** MA-DECL-02. (DO9, DO13 decided.)
 - **First failing test:** `TestDeletePromptByNameSendsThePreconditionOfDO13`.
@@ -646,9 +646,9 @@ check in the runner.
 
 - **Objective / component:** Cover local real WebRTC speech, text handoff and
   interruption with durable execution independently recoverable.
-- **Current references:** `runtime/internal/evalkit/e2e/voice_test.go`;
+- **Current references:** `evalkit/e2e/voice_test.go`;
   `runtime/dataplane/live_voice_integration_test.go`;
-  `runtime/internal/evalkit/e2e/httpchannel.go`.
+  `evalkit/e2e/httpchannel.go`.
 - **Proposed changes / files:** Add L/R specs and event barriers; connect local
   speech services in the existing voice lane without making media session own
   Goal lifetime.

@@ -52,7 +52,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
@@ -523,7 +523,7 @@ func buildPlatform(ctx context.Context, cfg accountsConfig, pool *pgxpool.Pool, 
 				controlPool.Close()
 				return platformapi.Services{}, nil, nil, fmt.Errorf("configure the metering client: %w", err)
 			}
-			if services.Usage, err = usage.NewService(pool, controlPool, meter, func(id string) bool { return admins[id] }); err != nil {
+			if services.Usage, err = usage.NewService(pool, controlPool, meter, func(id string) bool { return admins[id] }, usage.WithMeterTimeout(meterTimeout)); err != nil {
 				controlPool.Close()
 				return platformapi.Services{}, nil, nil, err
 			}

@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/accounts"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // devIdentityRig is a control database whose tables belong to a login that is no superuser, as with an external control database:

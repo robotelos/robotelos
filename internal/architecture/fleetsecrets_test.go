@@ -19,7 +19,7 @@ const fleetSecretsTree = "runtime/dataplane/fleetsecrets/"
 
 // TestFleetSecretsIsNeutral keeps the envelope store a leaf below the data plane: it imports nothing of the control plane, no
 // other package of the data plane (only its own tree), no Kubernetes type and no Substrate type. Who may import it is
-// TestOnlyNamedPackagesImportFleetSecretsAndMCPEgress.
+// TestOnlyNamedPackagesImportTheGuardedPackages.
 func TestFleetSecretsIsNeutral(t *testing.T) {
 	dir := filepath.Join(repoRoot(t), filepath.FromSlash(fleetSecretsTree))
 	banned := []string{

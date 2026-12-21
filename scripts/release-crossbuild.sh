@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Cross-builds every main package for every system and architecture that .goreleaser.yaml lists (ADR 0037, plan R3.7),
-# with CGO_ENABLED=0 and -trimpath; nothing is written. It runs on every pull request in ci.yml (job `test`), so that a
-# package that no longer builds for darwin, windows or arm64 fails there and not only in the release-build job, which
-# the path gate may skip. The list is read from .goreleaser.yaml, so the two cannot drift apart.
+# with CGO_ENABLED=0 and -trimpath; nothing is written. It runs on every pull request in ci.yml (job
+# `release-crossbuild`), so that a package that no longer builds for darwin, windows or arm64 fails there and not only
+# in the release-build job, which the path gate may skip. The list is read from .goreleaser.yaml, so the two cannot drift apart.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

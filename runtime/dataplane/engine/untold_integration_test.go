@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // A question that could not be told (design-lost-question.md, L1b). When the report that asks gives up, the engine marks the open

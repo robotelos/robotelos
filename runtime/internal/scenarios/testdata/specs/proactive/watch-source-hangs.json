@@ -1,0 +1,56 @@
+{
+  "id": "proactive-watch-source-hangs",
+  "version": 1,
+  "use_case": "watch a price",
+  "goal": "a source whose answers are lost is not called without bound: each read is tried a few times, three lost reads in a row end the watch as unobservable, and the person is told once, with nothing changed",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the camera costs less than 800",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "could not read it",
+      "n": 1
+    },
+    {
+      "kind": "agent_never_said",
+      "value": "refused"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_shop.price.get",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "source_calls",
+      "value": "9"
+    },
+    {
+      "kind": "state_equals",
+      "key": "run_status",
+      "value": "PAUSED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "watch_unobservable"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 30
+  }
+}

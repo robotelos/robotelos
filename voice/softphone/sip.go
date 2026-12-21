@@ -4,85 +4,81 @@
 package softphone
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/emiago/sipgo/sip"
 )
 
-// message is a SIP request (method and uri) or response (status).
-type message struct {
-	line        string
-	method, uri string
-	status      int
-	headers     []header
-	body        string
+// maxUDPMessage is the largest SIP message that the transport of sipgo sends over UDP: 200 bytes below an MTU of 1500 (RFC
+// 3261, 18.1.1). It refuses larger ones.
+const maxUDPMessage = 1300
+
+// sipParser reads SIP like the default parser of sipgo, but keeps Contact and Record-Route as received: the phone sends the
+// routes of an answer back exactly as they came, and a parsed header is written again in sipgo's own way (ADR 0051).
+var sipParser = sip.NewParser(sip.WithHeadersParsers(rawRoutes()))
+
+func rawRoutes() sip.HeadersParser {
+	parsers := maps.Clone(sip.DefaultHeadersParser())
+	for _, name := range []string{"contact", "m", "record-route"} {
+		delete(parsers, name)
+	}
+	return parsers
 }
 
-type header struct{ name, value string }
-
-// compactNames are the short forms of the headers that are read here.
-var compactNames = map[string]string{"v": "Via", "f": "From", "t": "To", "i": "Call-ID", "m": "Contact", "l": "Content-Length"}
-
-func parseMessage(data []byte) (message, bool) {
-	head, body, ok := strings.Cut(string(data), "\r\n\r\n")
-	if !ok {
-		return message{}, false
-	}
-	lines := strings.Split(head, "\r\n")
-	m := message{line: lines[0], body: body}
-	fields := strings.SplitN(m.line, " ", 3)
-	switch {
-	case len(fields) < 2:
-		return message{}, false
-	case fields[0] == "SIP/2.0":
-		status, err := strconv.Atoi(fields[1])
-		if err != nil {
-			return message{}, false
-		}
-		m.status = status
-	case len(fields) == 3 && fields[2] == "SIP/2.0":
-		m.method, m.uri = fields[0], fields[1]
-	default:
-		return message{}, false
-	}
-	for _, line := range lines[1:] {
-		name, value, ok := strings.Cut(line, ":")
-		if !ok {
-			return message{}, false
-		}
-		name = strings.TrimSpace(name)
-		if long, short := compactNames[strings.ToLower(name)]; short {
-			name = long
-		}
-		m.headers = append(m.headers, header{name, strings.TrimSpace(value)})
-	}
-	return m, true
+// proxyOnly is the SIP socket of a call as sipgo reads it. It hands on only datagrams from the IP of the proxy, and it swallows
+// read errors other than a closed socket: the read loop of sipgo ends on any error, and Windows reports an unreachable port of
+// an earlier datagram as one. Every STUN datagram goes to stun instead, also when no keep-alive runs: sipgo never sees, and so
+// never logs, one.
+type proxyOnly struct {
+	*net.UDPConn
+	proxy netip.Addr
+	stun  func(b []byte, from netip.AddrPort) // must not wait or keep b
 }
 
-func (m message) all(name string) []string {
+func (s proxyOnly) ReadFrom(b []byte) (int, net.Addr, error) {
+	for {
+		n, from, err := s.ReadFromUDPAddrPort(b)
+		if errors.Is(err, net.ErrClosed) {
+			return 0, nil, fmt.Errorf("softphone: read SIP: %w", err) // sipgo ends its read loop on net.ErrClosed
+		}
+		if err != nil || from.Addr().Unmap() != s.proxy {
+			continue
+		}
+		if isStun(b[:n]) {
+			if s.stun != nil {
+				s.stun(b[:n], from)
+			}
+			continue
+		}
+		return n, net.UDPAddrFromAddrPort(unmapped(from)), nil
+	}
+}
+
+func newBranch() string { return "z9hG4bK" + rand.Text() }
+
+// headerValues returns the values of the headers with one of the names, as received, in order.
+func headerValues(m *sip.Response, names ...string) []string {
 	var out []string
-	for _, h := range m.headers {
-		if strings.EqualFold(h.name, name) {
-			out = append(out, h.value)
+	for _, h := range m.Headers() {
+		if slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, h.Name()) }) {
+			out = append(out, h.Value())
 		}
 	}
 	return out
 }
 
-func (m message) get(name string) string {
-	if v := m.all(name); len(v) > 0 {
-		return v[0]
-	}
-	return ""
-}
-
-// recordRoute returns the entries of all Record-Route headers, each as received.
-func (m message) recordRoute() []string {
+// routeEntries returns the entries of Record-Route headers, each as received.
+func routeEntries(values []string) []string {
 	var out []string
-	for _, v := range m.all("Record-Route") {
+	for _, v := range values {
 		start, inURI := 0, false
 		for i, r := range v {
 			switch {
@@ -100,15 +96,29 @@ func (m message) recordRoute() []string {
 	return out
 }
 
-// contactURI returns the URI of the Contact with all its parameters.
-func (m message) contactURI() string {
-	contact := m.get("Contact")
+// contactURI returns the URI of a Contact with all its parameters.
+func contactURI(contact string) string {
 	if _, rest, ok := strings.Cut(contact, "<"); ok {
 		uri, _, _ := strings.Cut(rest, ">")
 		return uri
 	}
 	uri, _, _ := strings.Cut(contact, ";") // without brackets the parameters belong to the header
 	return strings.TrimSpace(uri)
+}
+
+// isFirstInvite reports whether m belongs to the INVITE of the call with Call-ID id.
+func isFirstInvite(m sip.Message, id string) bool {
+	callID, cseq := m.CallID(), m.CSeq()
+	return callID != nil && string(*callID) == id && cseq != nil && cseq.MethodName == sip.INVITE && cseq.SeqNo == 1
+}
+
+// toTag returns the tag of the To header of m, empty when it has none.
+func toTag(m sip.Message) string {
+	if to := m.To(); to != nil {
+		tag, _ := to.Params.Get("tag")
+		return tag
+	}
+	return ""
 }
 
 // sdpPeer returns where the answer wants its PCMU audio, and the payload type that the answer gives telephone-event (RFC 4733); events

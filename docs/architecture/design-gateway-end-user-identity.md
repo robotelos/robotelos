@@ -122,7 +122,7 @@ Today `refresh_auth` re-authenticates one token with the credential authenticato
 | A2A | `auth.HTTP(authn)`, no identity (`a2a_route.go:31`); reads only `p.Account` (`runtime/dataplane/internal/a2abinding/binding.go:118-137`) | new rules; a marked credential without a token is refused | read |
 | Inspect | `auth.HTTP(authn)` (`inspect_route.go:24`); participant is `p.ID` | new rules; participant is the end user | read |
 | Voice | the voice gateway dials with the person's own `RobotelosToken` (`voice/app/gatewaycmd/run.go:122`, `:133`), a direct login | none | read; not run |
-| MCP API | `runtime/app/mcpserver` talks to the Control API with its own clients (ADR 0029 decision 9), not to this gateway | none | read `main.go:95-98` only |
+| MCP API | `mcpserver` talks to the Control API with its own clients (ADR 0029 decision 9), not to this gateway | none | read `main.go:95-98` only |
 
 ## 8. Rights (requirement c)
 

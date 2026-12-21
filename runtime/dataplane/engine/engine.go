@@ -78,8 +78,14 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.ModelTimeout <= 0 {
 		cfg.ModelTimeout = DefaultModelTimeout
 	}
+	if cfg.MaxModelCalls <= 0 {
+		cfg.MaxModelCalls = DefaultMaxModelCalls
+	}
 	if cfg.AbandonPoll <= 0 {
 		cfg.AbandonPoll = 500 * time.Millisecond
+	}
+	if cfg.BackgroundWait <= 0 {
+		cfg.BackgroundWait = DefaultBackgroundWait
 	}
 	if cfg.ReleaseTimeout <= 0 {
 		cfg.ReleaseTimeout = DefaultReleaseTimeout
@@ -97,6 +103,13 @@ func New(cfg Config) (*Engine, error) {
 func (e *Engine) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
 		worked, err := e.RunOnce(ctx)
+		if !errors.Is(err, ErrCrash) { // a crashed engine does no more work
+			if spawned, serr := e.SpawnDue(ctx); serr != nil && ctx.Err() == nil {
+				e.log.Error("engine standing pass failed", "owner", e.cfg.Owner, "error", serr)
+			} else if spawned {
+				worked = true
+			}
+		}
 		switch {
 		case errors.Is(err, ErrCrash):
 			return err
@@ -124,7 +137,9 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 	var epoch int64
 	err := e.cfg.DB.QueryRowContext(ctx, `
 		UPDATE robotelos_engine_runs
-		SET epoch = epoch + 1, owner = $1, lease_until = now() + make_interval(secs => $2), updated_at = now()
+		SET epoch = epoch + 1, owner = $1, lease_until = now() + make_interval(secs => $2), updated_at = now(),
+		    -- A lease that is still set was not given back: the engine that held it died while it worked on the run (R3, quarantine.go).
+		    crash_streak = CASE WHEN lease_until IS NOT NULL THEN crash_streak + 1 ELSE crash_streak END
 		WHERE run_id = (
 			SELECT r.run_id FROM robotelos_engine_runs r
 			WHERE ((r.status = 'RUNNING'
@@ -144,9 +159,23 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			       OR (r.status = 'PAUSED' AND r.revisable AND (r.wake_at IS NULL OR r.wake_at <= now())
 			           AND EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind IN ('REPLAN', 'FACT_CHANGED') AND c.status = 'PENDING')))
 			  AND (r.lease_until IS NULL OR r.lease_until < now())
-			ORDER BY r.wake_at LIMIT 1
+			  -- A plan with a step this engine does not implement is left to an engine that does: an engine that ignored the step would
+			  -- do the rest of the plan and could achieve a goal, which is final, without what the step waits for.
+			  AND ($3 OR r.plan IS NULL OR NOT jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch'))
+			  -- A run that killed every engine that took it, even while it was being stopped, is parked for an operator (quarantine.go).
+			  AND r.crash_streak < $4
+			-- A run a person waits for comes first; background work waits behind it, but never longer than the fairness bound
+			-- (claimclass.go). Background work is a run a schedule started, or a run whose plan watches a source. A run with a person's
+			-- command pending, or woken by a command only (no wake time), keeps its place: a command is a person's.
+			ORDER BY ((COALESCE(r.request->>'class', '') = 'background'
+			           OR (r.plan IS NOT NULL AND jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch')))
+			          AND r.wake_at IS NOT NULL AND r.wake_at > now() - make_interval(secs => $5)
+			          AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING')),
+			         r.wake_at
+			LIMIT 1
 			FOR UPDATE SKIP LOCKED)
-		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds()).Scan(&runID, &epoch, &conversation, &traceparent)
+		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), !e.cfg.Hooks.NoWatch, parkAfter(e.cfg.MaxCrashes),
+		e.cfg.BackgroundWait.Seconds()).Scan(&runID, &epoch, &conversation, &traceparent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -173,6 +202,10 @@ type op struct {
 	// OutcomeCode is the evidence of how the Operation ended (issue #46): codeNotApplied,
 	// codeResultUnreadable, or empty.
 	OutcomeCode string
+	// UpdatedAt is when the Operation last changed, by the clock of the database.
+	UpdatedAt time.Time
+	// CreatedAt is when the Operation was stored, which is before it was sent.
+	CreatedAt time.Time
 }
 
 // The closed set of outcome codes of an Operation (migration 20261210120000).
@@ -187,13 +220,19 @@ const (
 
 type runState struct {
 	ID, Account, Conversation string
-	Request                   Request
-	GoalID                    string
-	CreatedAt                 time.Time
-	Plan                      *taskplanner.Plan
-	Status                    RunStatus
-	Epoch, Progress, FactSeq  int64
-	Ops                       map[string]op
+	// Now is the time of the database, read with the run when its plan has a watch: no decision about time uses the clock of the process.
+	Now                      time.Time
+	Request                  Request
+	GoalID                   string
+	CreatedAt                time.Time
+	Plan                     *taskplanner.Plan
+	Status                   RunStatus
+	Epoch, Progress, FactSeq int64
+	Ops                      map[string]op
+	// CrashStreak counts the claims in a row whose engine died before it gave the run back (quarantine.go).
+	CrashStreak int
+	// Jitter is Config.WatchJitter, for observe, which is a pure function of the state (spread.go).
+	Jitter time.Duration
 	// Lineage is the lineage root of the conversation, as stored on the run (COALESCE(lineage_root, conversation_id)): the supersede
 	// ledger, the key of a capability step and the supersede lock are scoped by it (design-cancel-with-approval.md 3.6).
 	Lineage string
@@ -207,6 +246,8 @@ type runState struct {
 	// PlanRevision the revision of the plan the run follows (the first is 1).
 	Replan       *replanCmd
 	PlanRevision int
+	// Observed is when an event last came for each key that a watch of the plan names (observation.go).
+	Observed map[string]time.Time
 	// Revisable is the mark of a PAUSED run that stopped for a business reason (revisableStop): a change of the person takes it up again.
 	Revisable bool
 	// OpenInputs are the steps of the plan that wait for the person's input: a step with an open obligation is not sent.
@@ -223,14 +264,14 @@ type runState struct {
 }
 
 func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
-	st := runState{ID: runID, Ops: map[string]op{}}
+	st := runState{ID: runID, Ops: map[string]op{}, Jitter: e.cfg.WatchJitter}
 	var request []byte
 	var goal sql.NullString
 	var plan []byte
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable
+		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable, crash_streak
 		FROM robotelos_engine_runs WHERE run_id = $1`, runID).
-		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable)
+		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable, &st.CrashStreak)
 	if err != nil {
 		return st, fmt.Errorf("engine: load run %s: %w", runID, err)
 	}
@@ -249,7 +290,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		st.Plan = &p
 	}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, '')
+		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, ''), updated_at, created_at
 		FROM robotelos_engine_operations WHERE run_id = $1`, runID)
 	if err != nil {
 		return st, fmt.Errorf("engine: load operations of %s: %w", runID, err)
@@ -259,7 +300,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		var o op
 		var input, result []byte
 		var resultDigest sql.NullString
-		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode); err != nil {
+		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode, &o.UpdatedAt, &o.CreatedAt); err != nil {
 			return st, fmt.Errorf("engine: scan operation: %w", err)
 		}
 		o.Input, o.Result, o.ResultDigest = input, result, resultDigest.String
@@ -270,6 +311,14 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	}
 	if st.Abandon, err = e.loadAbandon(ctx, runID); err != nil {
 		return st, err
+	}
+	if hasWatch(&st) {
+		if err := e.cfg.DB.QueryRowContext(ctx, `SELECT now()`).Scan(&st.Now); err != nil {
+			return st, fmt.Errorf("engine: read the time of %s: %w", runID, err)
+		}
+		if err := e.loadObserved(ctx, &st); err != nil {
+			return st, err
+		}
 	}
 	// Everything below is read for the goal path only: step takes a ReAct run to its strategy before it looks at any of it.
 	if st.Request.Strategy == steps.StrategyReact {
@@ -309,11 +358,20 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 		if st.Epoch != epoch {
 			return nil // taken over
 		}
+		if e.cfg.Hooks.NoWatch && hasWatch(&st) {
+			// The run was claimed without a plan and planned here, or the claim guard was not there: it is not this engine's to run.
+			e.release(ctx, runID, epoch, seen, true, time.Second)
+			return nil
+		}
 		if !originSet { // one origin for the claim, so that its calls are numbered once
 			ctx, originSet = withRunUsageOrigin(ctx, &st), true
 		}
 		seen = st.FactSeq
 		progressed, err := e.step(ctx, &st)
+		if errors.Is(err, errBudgetSpent) {
+			// The next thing the run would do is a model call beyond its budget: it is not made, the run stops and tells the person.
+			progressed, err = e.stop(ctx, &st, "budget_spent", fmt.Sprintf("the run used up its %d model calls", e.cfg.MaxModelCalls), stopBudgetSpent)
+		}
 		var retry *modelRetry
 		switch {
 		case errors.Is(err, errFenced):
@@ -356,7 +414,7 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 	}
 	_, err := e.cfg.DB.ExecContext(ctx, `
 		UPDATE robotelos_engine_runs
-		SET owner = '', lease_until = NULL, updated_at = now(),
+		SET owner = '', lease_until = NULL, updated_at = now(), crash_streak = 0,
 		    wake_at = CASE WHEN status = 'PAUSED' AND $4 AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
 		                        WHERE c.run_id = robotelos_engine_runs.run_id AND c.status = 'PENDING'
 		                          AND (c.kind = 'ABANDON' OR (robotelos_engine_runs.revisable AND c.kind IN ('REPLAN', 'FACT_CHANGED'))))
@@ -365,7 +423,7 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 		                   WHEN status <> 'RUNNING' THEN NULL
 		                   WHEN fact_seq <> $3 OR $4 THEN now() + make_interval(secs => $5)
 		                   ELSE (SELECT min(w.expires_at) FROM robotelos_engine_waits w
-		                          WHERE w.run_id = robotelos_engine_runs.run_id AND w.kind IN ('APPROVAL', 'INPUT') AND w.status = 'OPEN') END
+		                          WHERE w.run_id = robotelos_engine_runs.run_id AND w.kind IN ('APPROVAL', 'INPUT', 'TIMER') AND w.status = 'OPEN') END
 		WHERE run_id = $1 AND epoch = $2`, runID, epoch, seenFactSeq, again, delay)
 	if err != nil {
 		e.log.Error("engine: release failed; the lease will expire", "run", runID, "error", err)
@@ -389,6 +447,10 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			return true, e.resumeForChange(ctx, st)
 		}
 		return false, nil
+	}
+	// A run that killed the engines that took it does nothing more but say so and pause (R3): what it would do next is what killed them.
+	if quarantined(e.cfg.MaxCrashes, st) {
+		return e.stop(ctx, st, codeQuarantined, "the run stopped the engine that worked on it several times", stopQuarantined)
 	}
 	// A person who asked to stop comes before everything the run would do next.
 	if st.Abandon != nil {
@@ -533,6 +595,11 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	if changed, err := e.settleApprovals(ctx, st); changed || err != nil {
 		return changed, err
 	}
+	if hasWatch(st) {
+		if err := e.resolveDueTimers(ctx, st); err != nil {
+			return false, err
+		}
+	}
 	d, err := nextDecision(st)
 	if err != nil {
 		return false, err
@@ -548,6 +615,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	case len(d.Intents) > 0:
 		in := d.Intents[0] // one at a time: the tree is a sequence
 		key := opKeyFor(st.Plan, in.NodeKey)
+		if ob, watched := observations(st)[in.NodeKey]; watched {
+			key = cycleKey(key, ob.Cycle) // one Operation for each call of a watch
+		}
 		if in.Branch > 0 {
 			// The branches before this one were refused and nothing was done: this is the fallback.
 			e.tel.fallback(ctx, in.Capability, in.Branch)
@@ -598,6 +668,27 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		return true, err
 	case d.Status == behavior.Failure:
 		code, why := "operation_failed", stopRefused
+		if end := watchEnd(st); end != "" {
+			// A watch that ended without its condition says why, and is not a fault: the horizon passed, or nothing could be seen.
+			code, why = end, stopWatchEnded
+			switch end {
+			case watchUnobservable:
+				why = stopUnobservable
+			case watchFrozen:
+				why = stopFrozen
+			case watchMissed:
+				why = stopMissed
+			}
+			return e.stopWith(ctx, st, code, failedSteps(st), why, nil)
+		}
+		switch refusedAtFire(st) {
+		case codeNotAllowed:
+			return e.stopWith(ctx, st, "not_authorized", failedSteps(st), stopNotAllowed, nil)
+		case codeCapabilityChanged:
+			return e.stopWith(ctx, st, "capability_changed", failedSteps(st), stopCapabilityChanged, nil)
+		case codeApprovalWithdrawn:
+			return e.stopWith(ctx, st, "approval_withdrawn", failedSteps(st), stopApprovalWithdrawn, nil)
+		}
 		switch declined(st) {
 		case "REJECTED":
 			code, why = "approval_declined", stopDeclined
@@ -614,14 +705,23 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		return e.stopWith(ctx, st, code, failedSteps(st), why, extra)
 	}
-	return false, nil // running: an Operation is in flight; its result will wake the run
+	// Running: an Operation is in flight and its result will wake the run, or a watch waits for its next call and the run sleeps
+	// until then.
+	return false, e.parkObservations(ctx, st)
 }
 
 // nextDecision evaluates the tree of the run's plan against what the ledger and the approvals say of its leaves.
 func nextDecision(st *runState) (behavior.Decision, error) {
 	tree := behavior.Lower(*st.Plan)
 	outcomes := map[string]behavior.Outcome{}
+	watching := observations(st)
 	for nodeKey, n := range tree.Nodes {
+		if n.Kind == behavior.Observe {
+			if ob := watching[nodeKey]; ob.Set {
+				outcomes[nodeKey] = ob.Outcome
+			}
+			continue
+		}
 		if n.Kind != behavior.Capability {
 			continue
 		}
@@ -883,6 +983,9 @@ func (e *Engine) commit(ctx context.Context, st *runState, decision bool, fn fun
 // createOp commits the intent: the Operation exists in state AUTHORIZED before
 // anything is sent. A second create of the same key changes nothing.
 func (e *Engine) createOp(ctx context.Context, st *runState, o op) error {
+	if e.overBudget(st, o) {
+		return errBudgetSpent
+	}
 	err := e.decide(ctx, st, func(tx *sql.Tx) error { return e.insertOp(ctx, tx, st, o) })
 	if err != nil {
 		return err
@@ -1012,8 +1115,23 @@ func (e *Engine) retryOrFail(ctx context.Context, st *runState, o op) error {
 // fenced by the epoch, so a process that lost the run cannot send. It returns the attempt. An
 // Operation that is no longer AUTHORIZED was sent or settled since it was read: errStale.
 func (e *Engine) markDispatching(ctx context.Context, st *runState, o op) (int, error) {
+	return e.markDispatchingGated(ctx, st, o, nil)
+}
+
+// markDispatchingGated is markDispatching with a last check inside the same commit: when gate answers a code, nothing is marked and the
+// code is returned as a refusal. A check made here is serialised with whatever it locks, so a change that commits first is seen.
+func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, gate func(tx *sql.Tx) (string, error)) (int, error) {
 	attempt := o.Attempt + 1
 	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
+		if gate != nil {
+			code, gerr := gate(tx)
+			if gerr != nil {
+				return gerr
+			}
+			if code != "" {
+				return &refusal{code: code}
+			}
+		}
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_operations
 			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, updated_at = now()
@@ -1040,7 +1158,17 @@ func (e *Engine) markDispatching(ctx context.Context, st *runState, o op) (int, 
 // attempt is counted before the call, in a commit fenced by the epoch, so a process
 // that lost the run cannot send; the result is recorded after the call.
 func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
-	attempt, err := e.markDispatching(ctx, st, o)
+	code, err := e.fireGate(ctx, st, o)
+	if err != nil {
+		return err
+	}
+	if code != "" {
+		return e.refuseUnsent(ctx, st, o, code)
+	}
+	attempt, err := e.markDispatchingGated(ctx, st, o, e.lastGate(st, o))
+	if refused, ok := errors.AsType[*refusal](err); ok {
+		return e.refuseUnsent(ctx, st, o, refused.code)
+	}
 	if err != nil {
 		return err
 	}
@@ -1078,7 +1206,14 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 		return e.record(ctx, st, o, attempt, nil, fmt.Errorf("no provider for %s", o.Capability), true)
 	}
 	call := callFor(st, o, attempt)
+	every, share := e.shareable(st, o)
 	return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
+		if share {
+			// One reading of a source per window serves every watch of the same input (share.go).
+			if result, ok, err := e.sharedReading(callCtx, st, o, attempt, every); err != nil || ok {
+				return result, false, err
+			}
+		}
 		if typed, ok := p.(OutcomeProvider); ok {
 			outcome, providerErr := typed.InvokeOutcome(callCtx, call)
 			result, state, reason := interpretOutcome(outcome, providerErr)
@@ -1265,7 +1400,7 @@ func factsFor(p *taskplanner.Plan, o op, result json.RawMessage) (map[string]jso
 		return nil, nil
 	}
 	for _, s := range p.Steps {
-		if opKeyFor(p, "cap:"+s.Key) != o.Key || len(s.Produces) == 0 {
+		if opKeyFor(p, "cap:"+s.Key) != baseKey(o.Key) || len(s.Produces) == 0 {
 			continue
 		}
 		var fields map[string]json.RawMessage
@@ -1360,6 +1495,11 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts, "")
 	}
 	def, known := e.capDef(o.Capability)
+	if known && def.RetrySafe && isWatchCycle(o) && o.Attempt >= maxReadAttempts {
+		// A read of a watch whose answer was lost again and again. It only reads, so nothing was done: the cycle fails, and the watch
+		// counts it (three in a row end it as unobservable). Without this a source that loses every answer is called without bound.
+		return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, fmt.Sprintf("the answer was lost %d times", o.Attempt), nil, nil, codeNotApplied)
+	}
 	if known && def.RetrySafe {
 		if (o.Capability == ReportCapability || o.Capability == ProgressCapability) && o.Attempt >= MaxReportAttempts {
 			return e.setState(ctx, st, o, steps.StateFailed, fmt.Sprintf("given up after %d tries: %s", o.Attempt, o.Error))

@@ -243,6 +243,32 @@ Known limits (design 3.8 and 3.9):
 - A pause that keeps speech back for 10 s without two words ends, and that sound is then ignored.
 - The conversation must be opened with client kind `voice` (the gateway does), else spoken turns count as typed text.
 
+## Scenarios with two people (robotelos/robotelos#712)
+
+A spec with a `call` block is a call of two people: the user and the other person. A line with `"by": "other"` is said by the other
+person; the runner sends `by` in `/say` and nothing else about the line (its label `unaddressed` stays in the runner). The specs of
+`scripts/chain-specs-addressed` run by voice only (over text they are unrunnable) in the step `addressed_must_fail` of
+`scripts/chain-e2e.sh` (`chain-e2e.sh addressed` against a running stack). Today the gateway takes every line on the call, so the step
+expects the takes-all world of `addressedTable` in `evalkit/e2e/addressed_test.go`: each negative fails on exactly its
+criteria, `alone` passes. `chain-e2e.ps1` does not run these specs.
+
+On WebRTC the voice caller (`caller.RoomCall`) starts the gateway session as for one person and lets the other person join the same
+LiveKit room as a second participant, `other-<session>`, with a token of the caller's own LiveKit key. What differs from the phone
+lab (`phonelab`, SIP):
+
+- The assistant is in the room from the start: lines `before` and `after` cannot be said (a call block with them is a 400), and the
+  notice is not spoken.
+- Sending the assistant away (`dismiss`) lets the other person leave and stops the session; the hang-up after it does not stop it again.
+- The other person speaks during the call (the phone lab cannot). Its line counts as delivered only when the user's end received loud
+  audio of it from a participant that is not the agent; else the `say` is a 502 and the run a technical error.
+- The user's end takes only the audio of the participant of kind agent for the agent's speech; the other person's audio is not in the
+  timeline and not in a recording.
+- With the fake recognizer the caller forgets, on a call of two, the queued words that were not heard before it queues the next line
+  and at hang-up, so a line the gateway never transcribed cannot become the user's next utterance.
+
+Not covered: that speech not addressed to the agent does not interrupt it (barge-in by the other person). No spec says the other person
+talks over the agent.
+
 ## Recording test calls (caller side built; runner and CI not built)
 
 The simulated caller can record a test call so a failed run can be listened to

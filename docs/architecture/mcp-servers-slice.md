@@ -71,7 +71,7 @@ against an older server version stores nothing and asks to sync again. An archiv
 
 ## Calling out
 
-`runtime/internal/mcpclient` (with its egress guard) and `runtime/internal/mcpmock` come over from the old line unchanged (the released mock with authentication and a fixture file is [mcp-mock-server.md](mcp-mock-server.md)). The control plane **never dials directly**: every call goes through the
+`runtime/internal/mcpclient` (with its egress guard) and the mock MCP server (now `mcpmock`) come over from the old line unchanged (the released mock with authentication and a fixture file is [mcp-mock-server.md](mcp-mock-server.md)). The control plane **never dials directly**: every call goes through the
 client. **Egress** is https to public addresses only; the operator opens it with `ROBOTELOS_MCP_EGRESS_ALLOW` and `ROBOTELOS_MCP_EGRESS_ALLOW_HTTP=true`. The value of the credential of the binding
 is read from the secret store for one call, never stored or logged, and no transaction is open while the server is being called. A server that authenticates and whose binding has no
 credential is not called (`FAILED_PRECONDITION` that names the credential). The errors of the client are written for the caller and keep secrets out.
@@ -134,7 +134,7 @@ created_at (default name) and have a `query` (the name or the description); the 
 
 ## Verification
 
-`go test -tags=integration ./runtime/controlplane/{platformapi,agents} ./runtime/controlplane/internal/{mcpservers,skills,secretintake,server} ./runtime/cmd/robotelos ./runtime/internal/mcpapi ./runtime/internal/pgtap`,
+`go test -tags=integration ./runtime/controlplane/{platformapi,agents} ./runtime/controlplane/internal/{mcpservers,skills,secretintake,server} ./runtime/cmd/robotelos ./mcpserver/mcpapi ./runtime/internal/suites/pgtap`,
 `make test-race-control`, `make check`. pgTAP: `db/control/tests/mcp-servers.test.sql` (151, with the resolution function and the uniqueness of the default binding).
 
 ## The pages (done 2026-11-24)
@@ -148,6 +148,6 @@ tokens. The list reads the bindings of the rows of the page (N calls), or of eve
 it" (the other writer syncs the tools, which changes the catalog) and "the stored secret is never shown, and an empty field keeps it" (a title
 change keeps the version) follow "a new name, title or description is not a new version".
 
-**`get mcp-server`** (2026-12-06, issue #219, MA-DECL-04 in part): `robotelos get mcp-server [NAME] [-o text|json|yaml|name]` lists or reads MCP servers, archived ones included. `-o yaml` writes a file that `apply -f` reads back (`robotelos get mcp-server NAME -o yaml | robotelos apply -f -`): `spec` holds the keys apply reads, with names and never ids; the bindings come from the binding list as `{environment, url}`, and a `status` block (version, updatedAt, archived) that apply ignores; there is no `metadata.generation`. No `secretRef` or credential is printed in any format. Taken from unit tests and PostgreSQL integration tests run for this change (`go test ./runtime/app/cli`, `go test -tags=integration ./runtime/app/cli -run 'Get|Apply'`).
+**`get mcp-server`** (2026-12-06, issue #219, MA-DECL-04 in part): `robotelos get mcp-server [NAME] [-o text|json|yaml|name]` lists or reads MCP servers, archived ones included. `-o yaml` writes a file that `apply -f` reads back (`robotelos get mcp-server NAME -o yaml | robotelos apply -f -`): `spec` holds the keys apply reads, with names and never ids; the bindings come from the binding list as `{environment, url}`, and a `status` block (version, updatedAt, archived) that apply ignores; there is no `metadata.generation`. No `secretRef` or credential is printed in any format. Taken from unit tests and PostgreSQL integration tests run for this change (`go test ./cli`, `go test -tags=integration ./cli -run 'Get|Apply'`).
 
 Known limit of `get mcp-server`: a server whose last binding was deleted has `bindings: []`, so its file is written but apply refuses it (a file needs at least one binding). Known limit of `get skill`: two stored tool ids that resolve to the same {server, tool} are written twice, and apply refuses the file as listing the tool twice. Both were found in review and not fixed in issue #219.

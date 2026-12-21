@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // AnswerKey is the member of the root object that holds the answer. Providers that
@@ -156,7 +157,7 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 			}},
 		})
 	}
-	branches = append(branches, unsupported)
+	branches = append(branches, unsupported, standingSchema())
 
 	root := ordered{
 		{"type", "object"},
@@ -169,6 +170,38 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 		return nil, fmt.Errorf("taskplanner: encode the answer schema: %w", err)
 	}
 	return raw, nil
+}
+
+// standingSchema is the shape of an answer that sets up a standing schedule (standing.go). It names no capability, so it is the same
+// for every catalog. The bounds that depend on the time of the request are checked by CheckStanding.
+func standingSchema() ordered {
+	days := ordered{{"type", "array"}, {"maxItems", 7}, {"items", ordered{{"type", "integer"}, {"minimum", 0}, {"maximum", 6}}}}
+	return ordered{
+		{"type", "object"},
+		{"required", []string{"planFormat", "status", "standing"}},
+		{"additionalProperties", false},
+		{"properties", ordered{
+			{"planFormat", enum(FormatV2)},
+			{"status", enum(StatusStanding)},
+			{"standing", ordered{
+				{"type", "object"},
+				{"required", []string{"task"}},
+				{"additionalProperties", false},
+				{"properties", ordered{
+					{"task", bounded(maxStandingTask)},
+					{"everySeconds", ordered{{"type", "integer"}, {"minimum", int(MinStandingEvery / time.Second)}, {"maximum", int(MaxStandingHorizon / time.Second)}}},
+					{"calendar", ordered{
+						{"type", "object"},
+						{"required", []string{"at"}},
+						{"additionalProperties", false},
+						{"properties", ordered{{"at", ordered{{"type", "string"}, {"pattern", clockTime.String()}}}, {"days", days}, {"zone", bounded(64)}}},
+					}},
+					{"until", ordered{{"type", "string"}, {"maxLength", 32}}},
+					{"maxSlots", ordered{{"type", "integer"}, {"minimum", 0}, {"maximum", MaxStandingSlots}}},
+				}},
+			}},
+		}},
+	}
 }
 
 // requiredFields returns the required property names of an input schema, sorted.

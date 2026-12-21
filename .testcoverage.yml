@@ -52,7 +52,7 @@ override:
     threshold: 86
   - path: ^runtime/controlplane/internal/server$
     threshold: 42
-  - path: ^runtime/internal/devstack$
+  - path: ^cli/internal/devstack$
     threshold: 81
   - path: ^runtime/internal/mcpmock/pgfixtures$
     threshold: 100
@@ -62,7 +62,7 @@ override:
     threshold: 99
   - path: ^secretrevoke$
     threshold: 98
-  - path: ^runtime/internal/intakegrant$
+  - path: ^runtime/internal/domain/intakegrant$
     threshold: 96
   - path: ^runtime/dataplane/mcpegress$
     threshold: 100
@@ -71,6 +71,8 @@ override:
   - path: ^runtime/dataplane/participationstore$
     threshold: 100
   - path: ^runtime/participation$
+    threshold: 98
+  - path: ^runtime/participation/participationapp$
     threshold: 98
 
 exclude:

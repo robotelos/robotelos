@@ -60,7 +60,7 @@ items:
     name: "Lokale Entwicklung mit robotelos dev"
     level: available
     note: "doctor, up, status, down: PostgreSQL in Docker, Migrationen und ein Gateway."
-    evidence: "runtime/app/cli/dev.go, docs/getting-started/quickstart"
+    evidence: "cli/dev.go, docs/getting-started/quickstart"
   declarative-resources:
     name: "Deklarative Agenten, Versionen, Rollouts und Promotions"
     level: available
@@ -70,7 +70,7 @@ items:
     name: "Control API als MCP-Server"
     level: available
     note: "Authentifizierter MCP-Server über ausgewählte Control-API-Dienste."
-    evidence: "runtime/internal/mcpapi, cmd/robotelos-mcp-server"
+    evidence: "mcpserver/mcpapi, cmd/robotelos-mcp-server"
   opentelemetry:
     name: "OpenTelemetry-Traces und -Metriken"
     level: available
@@ -85,7 +85,7 @@ items:
     name: "Anmeldung über einen OpenID-Connect-Identitätsanbieter"
     level: experimental
     note: "Anmeldung über Ihren OIDC-Anbieter; die lokale Entwicklung nutzt weiterhin eine Token-Datei."
-    evidence: "runtime/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
+    evidence: "cli/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
   audit:
     name: "Audit-Trail für Änderungen an der Control Plane"
     level: available

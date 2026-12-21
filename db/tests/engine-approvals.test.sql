@@ -58,7 +58,7 @@ SELECT throws_ok(
 );
 SELECT throws_ok(
   $$ INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at)
-     VALUES ('w5', 'a', 'c9', 'r1', 'TIMER', 'x', '{}', 1, now()) $$,
+     VALUES ('w5', 'a', 'c9', 'r1', 'NO_SUCH_KIND', 'x', '{}', 1, now()) $$,
   '23514', NULL, 'a kind of wait that does not exist yet is still refused'
 );
 

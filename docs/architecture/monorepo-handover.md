@@ -27,7 +27,7 @@ persona matrix and `--user-temperature` on the Cobra commands of
 - `cmd/` holds the six release entry points. Application wiring lives in
   `runtime/app/` and `operator/app/`. `make binaries` and `make images` build
   the release artifacts.
-- The CLI uses Cobra defaults. `runtime/internal/cliconfig` loads CLI contexts.
+- The CLI uses Cobra defaults. `cli/internal/cliconfig` loads CLI contexts.
   `internal/serviceconfig` loads optional service YAML with environment overrides.
 - Shared management clients and patch helpers live in `client/`. The MCP
   executable uses the public Control API and stateless OIDC verification.

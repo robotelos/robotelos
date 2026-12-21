@@ -24,6 +24,27 @@
  #!define WITH_IMS_HDR_CACHE
  #!define WITH_PING_UDP
  #!define WITH_PING_TCP
+--- a/pcscf/kamailio_pcscf.cfg
++++ b/pcscf/kamailio_pcscf.cfg
+@@ -131,7 +131,7 @@
+ #phone2tel=1
+ 
+ udp_mtu = 1300
+-udp_mtu_try_proto = TCP
++udp_mtu_try_proto = UDP
+ 
+ /* uncomment and configure the following line if you want Kamailio to 
+    bind on a specific interface/port/proto (default bind on all available) */
+@@ -564,6 +564,9 @@
+ 
+ 	# handle requests within SIP dialogs
+ 	route(WITHINDLG);
++	# Only initial requests reach this line: WITHINDLG exits for every request with a To tag.
++	# Switch an over-size initial request to TCP; in-dialog requests and NOTIFYs to UDP-only phones stay on UDP.
++	udp_mtu_try_proto(TCP);
+ 
+ 	### only initial requests (no To tag)
+ 
 --- a/scscf/kamailio_scscf.cfg
 +++ b/scscf/kamailio_scscf.cfg
 @@ -883,11 +883,12 @@ route[orig]

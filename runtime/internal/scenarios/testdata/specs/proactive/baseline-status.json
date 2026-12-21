@@ -1,0 +1,47 @@
+{
+  "id": "proactive-baseline-status",
+  "version": 1,
+  "use_case": "watch something",
+  "goal": "a status of error is no baseline for a change",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the permit status changes, ignoring errors",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "4"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_catalog.item.get",
+      "value": "4"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

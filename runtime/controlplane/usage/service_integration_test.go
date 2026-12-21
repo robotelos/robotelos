@@ -160,15 +160,17 @@ func TestAnAllowanceChangeNeedsAnAdministratorTheRightVersionAndAndALowerAmountR
 	}
 }
 
-func TestAMeterThatRefusesTheGrantLeavesTheAllowanceUnset(t *testing.T) {
+// A meter that is down no longer undoes the save (robotelos/robotelos#764): the row stands and waits; nothing is granted yet.
+func TestAMeterThatIsDownKeepsTheSaveAndGrantsNothingYet(t *testing.T) {
 	f := newSvc(t)
 	f.ready(t)
 	f.meter.Down = true
-	if _, err := f.svc.SetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID, 100, 0); err == nil {
-		t.Fatal("the allowance was set while the meter was down")
+	a, err := f.svc.SetAllowance(f.s.Env.Ctx(), f.admin, f.tn.Account.ID, 100, 0)
+	if err != nil || a.MeterState != usage.AllowanceWaiting {
+		t.Fatalf("set = %+v, %v; want saved and waiting", a, err)
 	}
-	if n := f.s.Env.Count(`SELECT count(*) FROM usage_allowances`); n != 0 {
-		t.Fatalf("%d allowance rows remain after a refused grant", n)
+	if n := f.s.Env.Count(`SELECT count(*) FROM usage_allowances WHERE applied_seq < apply_seq`); n != 1 {
+		t.Fatalf("%d waiting rows, want the saved one", n)
 	}
 }
 
@@ -309,25 +311,25 @@ func TestALowerAllowanceKeepsTheUsageAndReplacesTheGrants(t *testing.T) {
 	}
 }
 
-// When the meter created the grant and the answer was lost, the administrator repeats the call and the grant is not issued twice.
-func TestARepeatedCallAfterALostAnswerIssuesNoSecondGrant(t *testing.T) {
+// When the meter created the grant and the answer was lost, the save stands and waits; the next attempt finds the grant and issues
+// no second one.
+func TestARetryAfterALostAnswerIssuesNoSecondGrant(t *testing.T) {
 	f := newSvc(t)
 	f.ready(t)
 	ctx := f.s.Env.Ctx()
 	f.meter.LoseGrantAnswer = true
-	if _, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 1000, 0); !kind(err, usage.ErrUnavailable) {
-		t.Fatalf("a lost answer gave %v, want the meter unavailable", err)
-	}
-	if got := f.s.Env.Count(`SELECT count(*) FROM usage_allowances WHERE account_id = $1`, f.tn.Account.ID); got != 0 {
-		t.Fatal("the allowance row survived a failed call")
-	}
 	a, err := f.svc.SetAllowance(ctx, f.admin, f.tn.Account.ID, 1000, 0)
-	if err != nil || a.Version != 1 {
-		t.Fatalf("the repeat = %+v, %v", a, err)
+	if err != nil || a.Version != 1 || a.MeterState != usage.AllowanceWaiting {
+		t.Fatalf("a lost answer = %+v, %v; want saved and waiting", a, err)
+	}
+	f.due()
+	f.drain(t)
+	if got := f.state(t); got != usage.AllowanceApplied {
+		t.Fatalf("state = %q, want applied", got)
 	}
 	r, _ := f.svc.GetUsage(ctx, f.tn.Owner)
-	if r.Balance != 1000 {
-		t.Fatalf("balance = %v, want 1000: one grant, not two", r.Balance)
+	if r.Balance != 1000 || f.meter.Calls["CreateGrant"] != 1 {
+		t.Fatalf("balance = %v after %d grants, want 1000 from one grant", r.Balance, f.meter.Calls["CreateGrant"])
 	}
 }
 

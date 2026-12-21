@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- A registered UDP-only phone subscribes to its own registration event (RFC 3680) and answers the first NOTIFY. -->
+<scenario name="Registration event over UDP">
+  <send retrans="500">
+    <![CDATA[
+SUBSCRIBE sip:[impu] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch];rport
+Max-Forwards: 70
+From: <sip:[impu]>;tag=[call_number]
+To: <sip:[impu]>
+Call-ID: [call_id]
+CSeq: 1 SUBSCRIBE
+Contact: <sip:[imsi]@[local_ip]:[local_port]>
+Route: [service_route]
+P-Preferred-Identity: <sip:[impu]>
+Event: reg
+Accept: application/reginfo+xml
+Expires: 600
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv response="100" optional="true"/>
+  <recv response="200" timeout="10000"/>
+  <recv request="NOTIFY" timeout="10000"/>
+  <send>
+    <![CDATA[
+SIP/2.0 200 OK
+[last_Via:]
+[last_From:]
+[last_To:]
+[last_Call-ID:]
+[last_CSeq:]
+Contact: <sip:[imsi]@[local_ip]:[local_port]>
+Content-Length: 0
+
+    ]]>
+  </send>
+</scenario>

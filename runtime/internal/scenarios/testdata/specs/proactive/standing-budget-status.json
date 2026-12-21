@@ -1,0 +1,67 @@
+{
+  "id": "proactive-standing-budget-status",
+  "version": 1,
+  "use_case": "keep a goal",
+  "goal": "a standing goal makes a run for each slot until its budget is spent, then pauses and says so once",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me the status of the permit every second, three times",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "used up",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "slots_spawned",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "slots_skipped_budget",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "standing_status",
+      "value": "PAUSED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "standing_end",
+      "value": "budget"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "model_calls",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "notices",
+      "value": "1"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

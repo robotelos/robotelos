@@ -8,9 +8,12 @@ The entry point for work on the agent platform is [robotelos-agent/README.md](ro
 
 ## 1. Current work
 
+Strategic carrier communications extension (proposed, not a prerequisite for the current IMS epic): [carrier multimedia communication strategy](carrier-multimedia-communication-strategy.md). Existing native IMS and principal-aware concierge decisions remain in force.
+
 | Line of work | Start at |
 |---|---|
 | Agent platform: the strategies `goal_task` and `react`, capabilities, planning, measurement | [robotelos-agent/README.md](robotelos-agent/README.md) |
+| Principal-aware shared concierge definitions | [principal-aware-concierge-plan.md](principal-aware-concierge-plan.md) |
 | Web UI status and open tasks | [web-ui-status.md](web-ui-status.md) |
 | Conversation protocol backlog | [protocol-slices.md](protocol-slices.md) |
 | Releases, snapshots, published images and charts, local installation | [release-and-publishing-plan.md](release-and-publishing-plan.md) |
@@ -64,7 +67,7 @@ is decided in ADR 0026 (Persistence of Task and Effect, [../adr/](../adr/)). **S
 
 | Word | Meanings, and which one to write |
 |---|---|
-| **catalog** | (a) The capability catalog: the set of capabilities a `goal_task` release may use. (b) `runtime/internal/evalkit/catalog`: the manifest of the acceptance scenarios S1 to S50. Write "capability catalog" or "scenario catalog". |
+| **catalog** | (a) The capability catalog: the set of capabilities a `goal_task` release may use. (b) `evalkit/internal/catalog`: the manifest of the acceptance scenarios S1 to S50. Write "capability catalog" or "scenario catalog". |
 | **SDK** | (a) The protocol SDKs (client, server, test, conformance): [sdk-strategy.md](sdk-strategy.md). (b) The agent authoring contract (AgentSpec, manifest, CLI): [robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md). (c) The directory `agent-sdk/`: not a supported surface (`execution-sdk/` was removed 2026-11-27); see [../README.md](../README.md), "Legacy scaffolding". |
 | **MCP** and **RoboCoP** | MCP is the Model Context Protocol. It appears in three roles: Robotelos as an MCP server ([mcp-clients.md](mcp-clients.md)), MCP servers as resources ([mcp-servers-slice.md](mcp-servers-slice.md)), MCP tools at run time (`react`). RoboCoP is the Robotelos Conversation Protocol ([protocol-v1-proposal.md](protocol-v1-proposal.md)); newer text also says "Robotelos Conversation API". |
 | **PRD** | [../PRD.md](../PRD.md) is the product PRD (it ends at section 12). [hybrid-control-plane-prd.md](hybrid-control-plane-prd.md) is the control plane PRD; ADR 0014 and ADR 0017 mean this one when they cite "PRD section 13" or "section 18". [robotelos-agent/ROBOTELOS-AGENT-PRD.md](robotelos-agent/ROBOTELOS-AGENT-PRD.md) is the agent platform PRD. Always name the file. |

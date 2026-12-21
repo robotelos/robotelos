@@ -21,7 +21,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformtest/fakes"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
 	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/testkit"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/testkit"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }

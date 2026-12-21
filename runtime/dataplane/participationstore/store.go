@@ -16,8 +16,17 @@
 // which one was begun ends only after a look at the media server ([Store.StartLook], [Store.End]). The caller sends the commands and
 // looks; this package only keeps the record.
 //
-// The package runtime/participation uses the store for the record of a call. Not built: the sweep that finds the calls of a stopped
-// owner. No process uses either package yet.
+// [Finder] finds the calls of a stopped owner in all accounts, with a login of its own that only reads, and which resource names belong
+// to an open activation ([Finder.InUse]). [Store.StartCheck] and
+// [Store.Postpone] store when such a call is looked at again.
+//
+// An [Operator] is the view of a person who writes an activation off when its media server is gone for good: a role and a record table
+// of their own, and two commands of robotelos-migrate. `robotelos-participation` runs the sweep and the search; nothing deploys it yet (no image, no chart).
+//
+// [Finder.Open] counts the open activations for the metrics of runtime/participation/participationmetrics, which `robotelos-participation`
+// exports.
+//
+// The package runtime/participation uses the store for the record of a call. `robotelos-participation` uses both packages for the sweep and the search, and no process lets an assistant in.
 package participationstore
 
 import (
@@ -26,6 +35,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -81,6 +91,10 @@ type Timing struct {
 	LockTimeout time.Duration
 }
 
+// idleLimit is how long a transaction of the store may wait for the next statement of its owner: half the lease. PostgreSQL ends
+// the session of an owner that froze inside a transaction, so that the lock on the call goes to the next owner (issue #750).
+func (t Timing) idleLimit() time.Duration { return t.Lease / 2 }
+
 // maxAhead is a rule of the tables: no time is further from now.
 const maxAhead = time.Hour
 
@@ -89,6 +103,9 @@ func (t Timing) check() error {
 		if d <= 0 || d > maxAhead {
 			return fmt.Errorf("%w: each time is more than zero and at most %v", ErrInvalid, maxAhead)
 		}
+	}
+	if t.idleLimit() < time.Millisecond { // PostgreSQL counts in milliseconds, and zero turns the limit off
+		return fmt.Errorf("%w: half the lease is at least 1ms", ErrInvalid)
 	}
 	if t.Margin >= t.Lease {
 		return fmt.Errorf("%w: the margin is shorter than the lease", ErrInvalid)
@@ -201,9 +218,12 @@ func (s *Store) tryInCall(ctx context.Context, key Key, missing error, fn func(t
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Both settings end with the transaction, so they do not stay on the connection of the pool.
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, key.Account); err != nil {
-		return fmt.Errorf("set account: %w", err)
+	// The settings end with the transaction, so they do not stay on the connection of the pool. The idle limit is in force before
+	// the first lock is taken: an owner that freezes inside the transaction keeps no lock for longer than it.
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('idle_in_transaction_session_timeout', $2, true),
+		set_config('robotelos.account_id', $1, true)`,
+		key.Account, strconv.FormatInt(s.timing.idleLimit().Milliseconds(), 10)); err != nil {
+		return fmt.Errorf("set account and idle limit: %w", err)
 	}
 	if err := pglock.SetLockTimeoutSQL(ctx, tx, s.timing.LockTimeout); err != nil {
 		return err

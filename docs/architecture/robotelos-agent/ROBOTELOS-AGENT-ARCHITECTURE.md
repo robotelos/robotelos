@@ -287,6 +287,8 @@ TARGET ([ADR 0023][adr23]): an agent directory in `protocol/server` that accepts
 
 The engine claims a run with a fence epoch and a lease, computes one decision from committed state, commits it only if epoch, progress version and fact sequence are unchanged, and dispatches Operations through providers. VERIFIED (`runtime/dataplane/engine`). It connects to PostgreSQL as its own role (`robotelos_engine`). The catalog, the providers, the policy and the models of the engine role come from process configuration and code today. VERIFIED (`engine_role.go`: `catalogAndProviders`, `allowAll`).
 
+Order of the claim (robotelos/robotelos#772): a run carries a class from its submission (`Request.Class`: interactive, the default, when a person's message started it; `background` when a schedule or an observation did). Among due runs the claim takes interactive runs first, then by due time; a background run that has been due longer than `Config.BackgroundWait` (default 30 s) is claimed by its due time like any other, so it cannot starve. A run woken only by a command (no due time) keeps its place. VERIFIED (`engine/claimclass.go`, `engine.go` RunOnce; `claimclass_integration_test.go`). Background work is a run of class `background` (the slots and notices of a standing goal, `SpawnDue`) and a run whose plan watches a source (a person started it, but nobody waits for its readings); a run with a pending command of a person is never background work. The unattended triggers of #294 and #597 submit their runs as `background` too.
+
 TARGET: the engine admits every run to the release its conversation is pinned to (`engine.AgentAdmitter`, already an interface and implemented by `configprovider.ForEngine`, VERIFIED) and takes instructions, model, strategy, capability list, tools, skills and limits from it.
 
 ### 5.3 Release store and the conversation's pin
@@ -440,7 +442,7 @@ The rules are [ADR 0006][adr06] and [`observability.md`](../observability.md), w
 - **Partly built, and first to complete (card D0).** Since 2026-12-13 each successful model call records the tokens its provider reports as `gen_ai.client.token.usage` (robotelos/robotelos#464); the column `usage` exists, but nothing writes it, so tokens are not stored per Operation. TARGET: the histogram `gen_ai.client.token.usage` with the one new allowed key `gen_ai.token.type`, and the usage of every model Operation in a nullable column `usage` of `robotelos_engine_operations`, so that tokens per goal is one ledger query for both strategies (decided by default, E-Q2). The usage is never a member of `result`: the planner's result is the model's raw answer, handed on and decoded strictly, so an extra member would break planning (VERIFIED: `runtime/dataplane/engine/planning.go`, `runtime/dataplane/planning/taskplanner/answer.go`). `NULL` means the provider reported no usage; absent is not zero. Field names are fixed in [`measurement-design.md`](../measurement-design.md).
 - **`react` instruments.** Steps per run, tool calls by `robotelos.tool.kind` and outcome, stops by reason, skill fetches, unavailable MCP servers; the duration of a tool call is read from the engine's Operation duration instrument, not from an instrument of its own. TARGET ([REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) section 3.13).
 - **Never a metric attribute:** a tool, server, capability or account name of a tenant, or a model name (model names come from tenants' releases). The model matrix lives in result files.
-- **Proof.** Every behaviour slice ships a telemetry test with `runtime/internal/obs/obstest` that asserts the value, no unbounded attribute and no leak of a planted argument or secret.
+- **Proof.** Every behaviour slice ships a telemetry test with `runtime/internal/testsupport/obstest` that asserts the value, no unbounded attribute and no leak of a planted argument or secret.
 
 ## 11. Evaluation
 
@@ -448,7 +450,7 @@ The single authority for metrics, the benchmark protocol, baselines and the meas
 
 ### 11.1 Two lanes that are never merged
 
-Deterministic acceptance uses a scripted model at the model boundary with real PostgreSQL, the real engine and real providers or their stubs; it proves behaviour. The live lane uses real models; it measures quality and latency and proves nothing about determinism. VERIFIED as two lanes (`runtime/internal/scenarios`, `runtime/internal/evalkit/e2e`, `runtime/internal/evalkit`). A result of one lane is never reported as a result of the other.
+Deterministic acceptance uses a scripted model at the model boundary with real PostgreSQL, the real engine and real providers or their stubs; it proves behaviour. The live lane uses real models; it measures quality and latency and proves nothing about determinism. VERIFIED as two lanes (`runtime/internal/scenarios`, `evalkit/e2e`, `evalkit`). A result of one lane is never reported as a result of the other.
 
 ### 11.2 Comparing the strategies
 

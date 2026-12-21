@@ -28,12 +28,15 @@ const (
 	DecideLegacy                          // a semantic-v1 proposal: validate and admit it as before
 	DecideClarify                         // tell the person which values are missing
 	DecideUnsupported                     // tell the person that the catalog cannot do this
+	DecideStanding                        // set up the standing schedule of Standing: the work is kept, a round at a time
 )
 
 // Decision is the outcome of looking at the answers so far.
 type Decision struct {
 	Kind     DecisionKind
 	Proposal Proposal // DecidePlan and DecideLegacy
+	// Standing is the checked schedule of DecideStanding.
+	Standing *Standing
 	// Revision is the plan of a revision, for DecidePlan of NextRevisionFor.
 	Revision Revision
 	Feedback []Issue // DecideAsk: codes and paths of the last answer, nothing else
@@ -158,6 +161,10 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 		a, err := DecodeAnswer(raw)
 		if err != nil {
 			return nil, Decision{}, err
+		}
+		if a.Status == StatusStanding {
+			// A change of work that runs is no request for a schedule: a schedule is set up by a request of its own.
+			return []Issue{{Code: CodeStanding, Path: "status", Detail: "NOT_IN_REVISION"}}, Decision{}, nil
 		}
 		if a.Status != StatusPlan {
 			return judge(raw, cat, w, retried)
@@ -302,6 +309,12 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 	case StatusUnsupported:
 		check = CheckUnsupported(*a.Unsupported)
 		ok = Decision{Kind: DecideUnsupported, Reason: a.Unsupported.Reason}
+	case StatusStanding:
+		s, issues := CheckStanding(a.Standing.Standing, w)
+		if len(issues) > 0 {
+			return issues, Decision{}, nil
+		}
+		return nil, Decision{Kind: DecideStanding, Standing: &s}, nil
 	}
 	if check == nil {
 		return nil, ok, nil

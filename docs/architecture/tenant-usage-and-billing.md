@@ -140,6 +140,33 @@ The agent sends a batch of rows with a **monotonic cursor per fleet**; the contr
 
 A service `Usage` in the Control API: `GetUsage(account_id)` returns the account's entitlements per feature with granted, used, remaining and state (`active`, `exhausted`, `expired`, `suspended`) and the traffic-class breakdown. The state `suspended` is kept in Robotelos (a reason and a time, because it is a commercial act). The caller needs the permission `usage.read`, held by owner and maintainer (`role_permissions`, as `audit.read` in `db/control/migrations/20261118180000_audit_permission.sql`). `SetAllowance`, `ListAllowances` and the correction call require the platform administrator, so a tenant can never grant itself quota; they create and list grants. An empty grant is unlimited and is never a zero (the prototype had a bug of this kind; it gets a test).
 
+**Saving an allowance (built, robotelos/robotelos#764).** `SetAllowance` holds no database transaction while the meter is called. It works in three steps:
+
+1. A short transaction checks the version, writes the row under a new `apply_seq` and claims it (a token and an end time) unless another caller holds an unended claim.
+2. With no transaction open, `usage.AllowanceApplier` brings the account's own grants to the new amount. It converges on the grants the meter holds.
+3. A short statement records the result. It is fenced on the token, the claimed `apply_seq` and an unended claim.
+
+The state is derived from the row and stored nowhere else:
+
+- applied when `applied_seq = apply_seq`
+- refused by the plan when `refused_seq = apply_seq`
+- waiting for the meter otherwise
+
+The API carries it as `UsageAllowance.meter_state`, and the admin card shows "Waiting for the meter" or "Refused: the plan manages this allowance".
+
+What happens when the meter does not apply the save:
+
+- **The meter is down, does not answer or fails otherwise:** the save stands and waits. The usage role's pass (`worker/allowances.go`) claims one waiting row at a time, applies it and records it, and backs it off from 5 s up to 5 minutes. It stops the pass at the first sign that the meter is down.
+- **A plan manages the account's grants:** the request restores the previous credits, version and `updated_*` (or removes a row that did not exist) and fails with FailedPrecondition as before. The restore is fenced, so it brings back nothing a newer save or a `ClearAllowance` changed. The restored row waits, and the pass confirms it or marks it refused and stops.
+
+`ReapplyAllowance` bumps `apply_seq` first, then claims, applies and records like a save. If it cannot do that, it leaves the row to the pass.
+
+`apply_seq` only grows, so a value is never reused, and a caller that claimed before a newer save or re-apply cannot mark the row applied.
+
+The claim lasts the apply deadline plus a 15 s margin. The apply deadline is 4 × the meter timeout: with the 15 s HTTP timeout that is 60 s, so the claim lasts 75 s. Records run under a 10 s bound.
+
+Limit: a control plane older than this change never bumps `apply_seq` and ignores claims, so one meter changer per account holds only after every replica runs this code.
+
 ### 5.5 Surfaces and tests
 
 - **UI:** `ui/app/workspace/[account]/usage` copied from `apps/web/app/workspace/[account]/usage` (page, loader on `controlApi`, view model and its unit test, table) with the minimal edits the other pages needed.
