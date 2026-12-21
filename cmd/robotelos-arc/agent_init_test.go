@@ -49,6 +49,74 @@ func TestAgentInitDryRunAndAllProfilesAreRepositoryLocal(t *testing.T) {
 	}
 }
 
+func TestAgentManagedContentPreview(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "AGENTS.md")
+	userContent := "Private user instructions.\n"
+	if err := os.WriteFile(path, []byte(userContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	init := newAgentInitCommand(&root)
+	init.SetArgs([]string{"--agent", "codex", "--dry-run", "--diff", "--json"})
+	var output bytes.Buffer
+	init.SetOut(&output)
+	if err := init.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := output.String(); strings.Contains(got, strings.TrimSpace(userContent)) ||
+		!strings.Contains(got, `"after":`) || !strings.Contains(got, "robotelos-managed:issue-workflow") ||
+		!strings.Contains(got, ".robotelos/agent-skills.json") {
+		t.Fatalf("unexpected preview: %s", got)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "AGENTS.md" {
+		t.Fatalf("preview created files or directories: %v, %v", entries, err)
+	}
+	install := newAgentInitCommand(&root)
+	install.SetArgs([]string{"--agent", "codex"})
+	install.SetOut(&bytes.Buffer{})
+	if err := install.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drift := bytes.Replace(data, []byte("robotelos-arc"), []byte("locally-edited-cli"), 1)
+	if err := os.WriteFile(path, drift, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	update := newAgentSkillsUpdateCommand(&root)
+	update.SetArgs([]string{"--dry-run", "--diff"})
+	update.SetOut(&output)
+	if err := update.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := output.String(); strings.Contains(got, "Private user instructions") ||
+		!strings.Contains(got, "conflict AGENTS.md") ||
+		!strings.Contains(got, "locally-edited-cli") || !strings.Contains(got, "robotelos-arc") {
+		t.Fatalf("unexpected drift preview: %s", got)
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, drift) {
+		t.Fatalf("preview changed drifted file: %v", err)
+	}
+}
+
+func TestAgentContentPreviewRequiresDryRun(t *testing.T) {
+	root := t.TempDir()
+	init := newAgentInitCommand(&root)
+	init.SetArgs([]string{"--agent", "codex", "--diff"})
+	if err := init.Execute(); err == nil || !strings.Contains(err.Error(), "requires --dry-run") {
+		t.Fatalf("init --diff: %v", err)
+	}
+	update := newAgentSkillsUpdateCommand(&root)
+	update.SetArgs([]string{"--diff"})
+	if err := update.Execute(); err == nil || !strings.Contains(err.Error(), "requires --dry-run") {
+		t.Fatalf("skills update --diff: %v", err)
+	}
+}
+
 func TestSkillsStatusAndRemovePreserveUserInstructions(t *testing.T) {
 	root := t.TempDir()
 	user := "# Existing instructions\nKeep this paragraph.\n"

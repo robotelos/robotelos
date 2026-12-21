@@ -26,9 +26,21 @@ installed on the current machine.
 
 ## Safe updates and recovery
 
-`robotelos-arc init --agent ... --dry-run --json` previews exact paths and
-conflicts. `init` and `skills update` preflight all managed paths before any
-write. Skill files are managed by full-file SHA-256. Instruction entry points
+`robotelos-arc init --agent ... --dry-run --json` previews paths and
+conflicts. Add `--diff` to that command or to `robotelos-arc skills update
+--dry-run` to review the current and proposed managed content. The preview
+covers owned skill files, owned marked instruction blocks and manifest
+content changes. It omits surrounding instruction text, unowned content,
+malformed blocks and current content with invalid UTF-8. The text format
+shows changed lines with control characters escaped. In JSON, each previewed
+change includes `diff.after` and, when the current managed content is
+available, `diff.before`. A manifest preview includes permission repairs and
+shows the current content as normalized JSON when it has the current bundle
+version.
+A proposed change on a conflict is for review only. The installer skips the
+entire write operation when preflight reports a conflict.
+
+`init` and `skills update` preflight all managed paths before any write. Skill files are managed by full-file SHA-256. Instruction entry points
 use a marked managed block; text outside that block remains user-owned and is
 preserved. Existing exact skill files or matching marked blocks require
 explicit `--adopt` before the installer claims them.

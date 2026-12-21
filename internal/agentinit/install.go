@@ -18,10 +18,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 )
 
 type Profile string
@@ -59,9 +61,15 @@ type manifest struct {
 }
 
 type Change struct {
-	Path   string `json:"path"`
-	Action string `json:"action"`
-	Reason string `json:"reason,omitempty"`
+	Path   string       `json:"path"`
+	Action string       `json:"action"`
+	Reason string       `json:"reason,omitempty"`
+	Diff   *ContentDiff `json:"diff,omitempty"`
+}
+
+type ContentDiff struct {
+	Before *string `json:"before,omitempty"`
+	After  string  `json:"after"`
 }
 
 type Report struct {
@@ -94,6 +102,7 @@ type fileState struct {
 	new     []byte
 	newMode os.FileMode
 	exists  bool
+	owned   bool
 	delete  bool
 	created bool
 }
@@ -184,18 +193,79 @@ func desiredFiles(profiles []Profile) ([]desiredFile, error) {
 	return files, nil
 }
 
-func PreviewInstall(root string, selected []Profile, adopt bool) (Report, error) {
+func PreviewInstall(root string, selected []Profile, adopt, includeDiff bool) (Report, error) {
 	profiles, err := normalizeProfiles(selected)
 	if err != nil {
 		return Report{}, err
 	}
-	states, next, report, err := prepareInstall(root, profiles, adopt)
+	return previewInstall(root, profiles, adopt, includeDiff, false)
+}
+
+func previewInstall(root string, selected []Profile, adopt, includeDiff, requireManifest bool) (Report, error) {
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return Report{}, fmt.Errorf("resolve repository root: %w", err)
+	}
+	previous, exists, before, mode, err := readManifestWithBytes(rootAbs)
+	if err != nil {
+		return Report{}, err
+	}
+	if requireManifest && !exists {
+		return Report{}, errors.New("no managed skill installation exists; use robotelos-arc init --agent to initialize")
+	}
+	states, next, report, err := prepareInstall(rootAbs, selected, adopt, previous, exists)
+	if err != nil || !includeDiff {
+		return report, err
+	}
+	for index, state := range states {
+		if report.Changes[index].Action != "unchanged" {
+			report.Changes[index].Diff = previewContent(state)
+		}
+	}
+	if report.Conflicts != 0 {
+		return report, nil
+	}
+	after, err := encodeManifest(next)
 	if err != nil {
 		return report, err
 	}
-	_ = states
-	_ = next
+	if bytes.Equal(before, after) && manifestPermissionsMatch(mode) {
+		return report, nil
+	}
+	change := Change{Path: manifestPath, Action: "create", Diff: &ContentDiff{After: string(after)}}
+	if exists {
+		change.Action = "update"
+		if !manifestPermissionsMatch(mode) {
+			change.Reason = "restore manifest permissions (0600 on POSIX)"
+		}
+		// A checkout may have arbitrary text in its previous bundle version.
+		if previous.BundleVersion == BundleVersion {
+			encoded, err := encodeManifest(previous)
+			if err != nil {
+				return report, err
+			}
+			change.Diff.Before = new(string(encoded))
+		}
+	}
+	report.Changes = append(report.Changes, change)
+	report.Changed++
 	return report, nil
+}
+
+func previewContent(state fileState) *ContentDiff {
+	before, after := state.old, state.new
+	hasBefore := state.exists && state.owned
+	if state.kind == "instruction-block" {
+		var found bool
+		before, found, _ = extractBlock(before)
+		hasBefore = hasBefore && found
+		after, _, _ = extractBlock(after)
+	}
+	diff := &ContentDiff{After: string(after)}
+	if hasBefore && utf8.Valid(before) {
+		diff.Before = new(string(before))
+	}
+	return diff
 }
 
 func Install(root string, selected []Profile, adopt bool) (Report, error) {
@@ -204,22 +274,29 @@ func Install(root string, selected []Profile, adopt bool) (Report, error) {
 		return Report{}, err
 	}
 	defer func() { _ = release() }()
-	return installLocked(root, selected, adopt)
+	profiles, err := normalizeProfiles(selected)
+	if err != nil {
+		return Report{}, err
+	}
+	return installLocked(root, profiles, adopt, false)
 }
 
 // installLocked mutates one repository after its caller has acquired the
 // checkout lock. Update uses it to keep manifest selection and writes atomic
 // with respect to other installer operations.
-func installLocked(root string, selected []Profile, adopt bool) (Report, error) {
-	manifestBefore, _, manifestExisted, err := readRegular(root, manifestPath, maxManifestBytes)
+func installLocked(root string, selected []Profile, adopt, requireManifest bool) (Report, error) {
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return Report{}, fmt.Errorf("resolve repository root: %w", err)
+	}
+	previous, manifestExisted, manifestBefore, _, err := readManifestWithBytes(rootAbs)
 	if err != nil {
 		return Report{}, err
 	}
-	profiles, err := normalizeProfiles(selected)
-	if err != nil {
-		return Report{}, err
+	if requireManifest && !manifestExisted {
+		return Report{}, errors.New("no managed skill installation exists; use robotelos-arc init --agent to initialize")
 	}
-	states, next, report, err := prepareInstall(root, profiles, adopt)
+	states, next, report, err := prepareInstall(rootAbs, selected, adopt, previous, manifestExisted)
 	if err != nil {
 		return report, err
 	}
@@ -230,16 +307,19 @@ func installLocked(root string, selected []Profile, adopt bool) (Report, error) 
 	if err != nil {
 		return report, err
 	}
-	manifestNow, _, manifestPresent, err := readRegular(root, manifestPath, maxManifestBytes)
+	manifestNow, manifestMode, manifestPresent, err := readRegular(rootAbs, manifestPath, maxManifestBytes)
 	if err != nil || manifestPresent != manifestExisted || !bytes.Equal(manifestNow, manifestBefore) {
 		rollbackErr := rollbackStates(root, applied)
 		return report, errors.Join(errors.New("skill manifest changed after install preflight"), err, rollbackErr)
 	}
-	manifestData, err := json.MarshalIndent(next, "", "  ")
+	manifestData, err := encodeManifest(next)
 	if err != nil {
-		return report, fmt.Errorf("encode skill manifest: %w", err)
+		rollbackErr := rollbackStates(root, applied)
+		return report, errors.Join(err, rollbackErr)
 	}
-	manifestData = append(manifestData, '\n')
+	if bytes.Equal(manifestNow, manifestData) && manifestPermissionsMatch(manifestMode) {
+		return report, nil
+	}
 	if err := atomicWrite(root, manifestPath, manifestData, 0o600); err != nil {
 		rollbackErr := rollbackStates(root, applied)
 		return report, errors.Join(fmt.Errorf("write skill manifest: %w", err), rollbackErr)
@@ -257,14 +337,7 @@ func Update(root string, adopt bool) (Report, error) {
 		return Report{}, err
 	}
 	defer func() { _ = release() }()
-	current, exists, err := readManifest(rootAbs)
-	if err != nil {
-		return Report{}, err
-	}
-	if !exists {
-		return Report{}, errors.New("no managed skill installation exists; use robotelos-arc init --agent to initialize")
-	}
-	return installLocked(rootAbs, current.Profiles, adopt)
+	return installLocked(rootAbs, nil, adopt, true)
 }
 
 func acquireInstallLock(root string) (func() error, error) {
@@ -298,19 +371,8 @@ func acquireInstallLock(root string) (func() error, error) {
 	}, nil
 }
 
-func PreviewUpdate(root string, adopt bool) (Report, error) {
-	rootAbs, err := filepath.Abs(root)
-	if err != nil {
-		return Report{}, fmt.Errorf("resolve repository root: %w", err)
-	}
-	current, exists, err := readManifest(rootAbs)
-	if err != nil {
-		return Report{}, err
-	}
-	if !exists {
-		return Report{}, errors.New("no managed skill installation exists; use robotelos-arc init --agent to initialize")
-	}
-	return PreviewInstall(rootAbs, current.Profiles, adopt)
+func PreviewUpdate(root string, adopt, includeDiff bool) (Report, error) {
+	return previewInstall(root, nil, adopt, includeDiff, true)
 }
 
 func Status(root string) (StatusReport, error) {
@@ -358,22 +420,11 @@ func DetectCandidates(root string) ([]Profile, error) {
 	return result, nil
 }
 
-func prepareInstall(root string, selected []Profile, adopt bool) ([]fileState, manifest, Report, error) {
-	rootAbs, err := filepath.Abs(root)
-	if err != nil {
-		return nil, manifest{}, Report{}, fmt.Errorf("resolve repository root: %w", err)
-	}
-	previous, hasManifest, err := readManifest(rootAbs)
+func prepareInstall(rootAbs string, selected []Profile, adopt bool, previous manifest, hasManifest bool) ([]fileState, manifest, Report, error) {
+	profiles := append(append([]Profile(nil), selected...), previous.Profiles...)
+	profiles, err := normalizeProfiles(profiles)
 	if err != nil {
 		return nil, manifest{}, Report{}, err
-	}
-	profiles := append([]Profile(nil), selected...)
-	if hasManifest {
-		profiles = append(profiles, previous.Profiles...)
-		profiles, err = normalizeProfiles(profiles)
-		if err != nil {
-			return nil, manifest{}, Report{}, err
-		}
 	}
 	desired, err := desiredFiles(profiles)
 	if err != nil {
@@ -434,7 +485,7 @@ func prepareInstall(root string, selected []Profile, adopt bool) ([]fileState, m
 }
 
 func inspectDesired(root string, item desiredFile, oldRecord fileRecord, hasManifest, adopt bool) (fileState, string, string, error) {
-	state := fileState{path: item.path, kind: item.kind, new: append([]byte(nil), item.data...), mode: 0o644}
+	state := fileState{path: item.path, kind: item.kind, owned: oldRecord.Path != "", new: append([]byte(nil), item.data...), mode: 0o644}
 	if err := rejectSymlinkPath(root, item.path); err != nil {
 		return state, "conflict", "symlink path rejected", fmt.Errorf("managed path %q: %w", item.path, err)
 	}
@@ -542,41 +593,57 @@ func replaceBlock(content, block []byte) []byte {
 	return []byte(prefix + string(block) + suffix)
 }
 
+func manifestPermissionsMatch(mode os.FileMode) bool {
+	if runtime.GOOS == "windows" {
+		// Windows Chmod only uses the owner-writable bit.
+		return mode&0o200 != 0
+	}
+	return mode == 0o600
+}
+
+func encodeManifest(value manifest) ([]byte, error) {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encode skill manifest: %w", err)
+	}
+	return append(data, '\n'), nil
+}
+
 func readManifest(root string) (manifest, bool, error) {
-	result, exists, _, err := readManifestWithBytes(root)
+	result, exists, _, _, err := readManifestWithBytes(root)
 	return result, exists, err
 }
 
-func readManifestWithBytes(root string) (manifest, bool, []byte, error) {
+func readManifestWithBytes(root string) (manifest, bool, []byte, os.FileMode, error) {
 	if err := rejectSymlinkPath(root, manifestPath); err != nil {
-		return manifest{}, false, nil, fmt.Errorf("skill manifest path: %w", err)
+		return manifest{}, false, nil, 0, fmt.Errorf("skill manifest path: %w", err)
 	}
-	data, _, exists, err := readRegular(root, manifestPath, maxManifestBytes)
+	data, mode, exists, err := readRegular(root, manifestPath, maxManifestBytes)
 	if err != nil {
-		return manifest{}, false, nil, fmt.Errorf("read skill manifest: %w", err)
+		return manifest{}, false, nil, 0, fmt.Errorf("read skill manifest: %w", err)
 	}
 	if !exists {
-		return manifest{}, false, nil, nil
+		return manifest{}, false, nil, 0, nil
 	}
 	var result manifest
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&result); err != nil {
-		return manifest{}, false, nil, fmt.Errorf("decode skill manifest: %w", err)
+		return manifest{}, false, nil, 0, fmt.Errorf("decode skill manifest: %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return manifest{}, false, nil, errors.New("skill manifest must contain exactly one JSON value")
+		return manifest{}, false, nil, 0, errors.New("skill manifest must contain exactly one JSON value")
 	}
 	if result.Version != manifestVersion || result.BundleVersion == "" {
-		return manifest{}, false, nil, fmt.Errorf("unsupported or malformed skill manifest version %d", result.Version)
+		return manifest{}, false, nil, 0, fmt.Errorf("unsupported or malformed skill manifest version %d", result.Version)
 	}
 	normalized, err := normalizeProfiles(result.Profiles)
 	if err != nil {
-		return manifest{}, false, nil, fmt.Errorf("invalid skill manifest profiles: %w", err)
+		return manifest{}, false, nil, 0, fmt.Errorf("invalid skill manifest profiles: %w", err)
 	}
 	if len(normalized) != len(result.Profiles) {
-		return manifest{}, false, nil, errors.New("skill manifest contains duplicate profiles")
+		return manifest{}, false, nil, 0, errors.New("skill manifest contains duplicate profiles")
 	}
 	expected := make(map[string]bool, len(normalized)*2)
 	for _, profile := range normalized {
@@ -585,20 +652,20 @@ func readManifestWithBytes(root string) (manifest, bool, []byte, error) {
 	}
 	for _, record := range result.Files {
 		if !expected[record.Path] || record.Kind != managedKind(record.Path) || !isSHA256(record.Hash) {
-			return manifest{}, false, nil, fmt.Errorf("manifest path %q is not part of its selected profiles", record.Path)
+			return manifest{}, false, nil, 0, fmt.Errorf("manifest path %q is not part of its selected profiles", record.Path)
 		}
 	}
 	if len(result.Files) != len(expected) {
-		return manifest{}, false, nil, errors.New("skill manifest does not describe every managed profile file")
+		return manifest{}, false, nil, 0, errors.New("skill manifest does not describe every managed profile file")
 	}
 	seen := make(map[string]bool, len(result.Files))
 	for _, record := range result.Files {
 		if seen[record.Path] {
-			return manifest{}, false, nil, fmt.Errorf("skill manifest repeats managed path %q", record.Path)
+			return manifest{}, false, nil, 0, fmt.Errorf("skill manifest repeats managed path %q", record.Path)
 		}
 		seen[record.Path] = true
 	}
-	return result, true, data, nil
+	return result, true, data, mode, nil
 }
 
 func managedKind(path string) string {
@@ -696,6 +763,11 @@ func readRegular(root, relative string, maxBytes int64) ([]byte, os.FileMode, bo
 	file, err := rootFS.Open(nativePath)
 	if err != nil {
 		return nil, 0, true, fmt.Errorf("open managed file %q: %w", relative, err)
+	}
+	opened, statErr := file.Stat()
+	if statErr != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		closeErr := file.Close()
+		return nil, 0, true, errors.Join(fmt.Errorf("managed file %q changed while opening", relative), statErr, closeErr)
 	}
 	data, readErr := io.ReadAll(io.LimitReader(file, maxBytes+1))
 	closeErr := file.Close()
@@ -899,7 +971,7 @@ func Remove(root string) error {
 	if err != nil {
 		return fmt.Errorf("resolve repository root: %w", err)
 	}
-	owned, exists, manifestBytes, err := readManifestWithBytes(rootAbs)
+	owned, exists, manifestBytes, _, err := readManifestWithBytes(rootAbs)
 	if err != nil || !exists {
 		return err
 	}

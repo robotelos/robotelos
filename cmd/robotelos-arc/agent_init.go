@@ -21,12 +21,15 @@ import (
 
 func newAgentInitCommand(rootDir *string) *cobra.Command {
 	var agents []string
-	var dryRun, asJSON, adopt, detect bool
+	var dryRun, asJSON, adopt, detect, diff bool
 	command := &cobra.Command{
 		Use:   "init",
 		Short: "Install repository-local Robotelos coding-agent instructions and skills",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if diff && (!dryRun || detect) {
+				return errors.New("--diff requires --dry-run without --detect")
+			}
 			if detect {
 				candidates, err := agentinit.DetectCandidates(*rootDir)
 				if err != nil {
@@ -48,7 +51,7 @@ func newAgentInitCommand(rootDir *string) *cobra.Command {
 			}
 			var report agentinit.Report
 			if dryRun {
-				report, err = agentinit.PreviewInstall(*rootDir, profiles, adopt)
+				report, err = agentinit.PreviewInstall(*rootDir, profiles, adopt, diff)
 			} else {
 				report, err = agentinit.Install(*rootDir, profiles, adopt)
 			}
@@ -66,6 +69,7 @@ func newAgentInitCommand(rootDir *string) *cobra.Command {
 	}
 	command.Flags().StringArrayVar(&agents, "agent", nil, "coding-agent profile: codex, claude-code, copilot, or all (repeatable)")
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "show planned file changes without writing")
+	command.Flags().BoolVar(&diff, "diff", false, "include before and proposed after content for managed files and blocks")
 	command.Flags().BoolVar(&asJSON, "json", false, "emit machine-readable JSON")
 	command.Flags().BoolVar(&adopt, "adopt", false, "adopt pre-existing exact managed files into the manifest")
 	command.Flags().BoolVar(&detect, "detect", false, "report repository-local candidate profiles without installing")
@@ -121,14 +125,17 @@ func newAgentSkillsStatusCommand(rootDir *string) *cobra.Command {
 }
 
 func newAgentSkillsUpdateCommand(rootDir *string) *cobra.Command {
-	var dryRun, asJSON, adopt bool
+	var dryRun, asJSON, adopt, diff bool
 	command := &cobra.Command{
 		Use: "update", Short: "Update eligible unmodified managed skills", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if diff && !dryRun {
+				return errors.New("--diff requires --dry-run")
+			}
 			var report agentinit.Report
 			var err error
 			if dryRun {
-				report, err = agentinit.PreviewUpdate(*rootDir, adopt)
+				report, err = agentinit.PreviewUpdate(*rootDir, adopt, diff)
 			} else {
 				report, err = agentinit.Update(*rootDir, adopt)
 			}
@@ -142,6 +149,7 @@ func newAgentSkillsUpdateCommand(rootDir *string) *cobra.Command {
 		},
 	}
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "show planned file changes without writing")
+	command.Flags().BoolVar(&diff, "diff", false, "include before and proposed after content for managed files and blocks")
 	command.Flags().BoolVar(&asJSON, "json", false, "emit machine-readable JSON")
 	command.Flags().BoolVar(&adopt, "adopt", false, "adopt pre-existing exact managed files into the manifest")
 	return command
@@ -245,8 +253,49 @@ func writeAgentReport(output io.Writer, report agentinit.Report, dryRun bool) er
 		if _, err := fmt.Fprintln(output, line); err != nil {
 			return err
 		}
+		if change.Diff != nil {
+			if err := writeAgentDiff(output, *change.Diff); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+func writeAgentDiff(output io.Writer, diff agentinit.ContentDiff) error {
+	var before []string
+	if diff.Before != nil {
+		before = contentLines(*diff.Before)
+	}
+	after := contentLines(diff.After)
+	// Drop unchanged leading and trailing lines before printing the changed region.
+	for len(before) > 0 && len(after) > 0 && before[0] == after[0] {
+		before, after = before[1:], after[1:]
+	}
+	for len(before) > 0 && len(after) > 0 && before[len(before)-1] == after[len(after)-1] {
+		before, after = before[:len(before)-1], after[:len(after)-1]
+	}
+	for _, line := range before {
+		if _, err := fmt.Fprintf(output, "  - %q\n", line); err != nil {
+			return err
+		}
+	}
+	for _, line := range after {
+		if _, err := fmt.Fprintf(output, "  + %q\n", line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func contentLines(content string) []string {
+	var lines []string
+	for line := range strings.SplitAfterSeq(content, "\n") {
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
 func writeJSON(output io.Writer, value any) error {

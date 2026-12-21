@@ -17,7 +17,7 @@ import (
 func TestInstallDryRunAndIdempotencyAcrossProfiles(t *testing.T) {
 	root := t.TempDir()
 	profiles := []Profile{ProfileCodex, ProfileClaudeCode, ProfileCopilot}
-	preview, err := PreviewInstall(root, profiles, false)
+	preview, err := PreviewInstall(root, profiles, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestInstallDryRunAndIdempotencyAcrossProfiles(t *testing.T) {
 	if _, err := Install(root, profiles, false); err != nil {
 		t.Fatal(err)
 	}
-	repeat, err := PreviewInstall(root, profiles, false)
+	repeat, err := PreviewInstall(root, profiles, false, false)
 	if err != nil || repeat.Changed != 0 || repeat.Conflicts != 0 {
 		t.Fatalf("repeat install is not a no-op: report=%+v err=%v", repeat, err)
 	}
@@ -58,12 +58,142 @@ func TestInstallPreservesUserFilesAndRejectsManagedDrift(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, skillPath(ProfileCodex)), []byte("user edit"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	preview, err := PreviewInstall(root, []Profile{ProfileCodex}, false)
+	preview, err := PreviewInstall(root, []Profile{ProfileCodex}, false, false)
 	if err != nil || preview.Conflicts == 0 {
 		t.Fatalf("locally modified managed skill was not reported: report=%+v err=%v", preview, err)
 	}
 	if _, err := Install(root, []Profile{ProfileCodex}, false); err == nil {
 		t.Fatal("install overwrote a locally modified managed file")
+	}
+}
+
+func TestPreviewOmitUnownedAndMalformedContent(t *testing.T) {
+	root := t.TempDir()
+	path := skillPath(ProfileCodex)
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		path:        "unowned skill content",
+		"AGENTS.md": beginMarker + "\nmalformed block without ending",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := PreviewInstall(root, []Profile{ProfileCodex}, false, true)
+	if err != nil || report.Conflicts != 2 || len(report.Changes) != 2 {
+		t.Fatalf("preview = %+v, %v", report, err)
+	}
+	for _, change := range report.Changes {
+		if change.Action != "conflict" || change.Diff == nil || change.Diff.Before != nil || change.Diff.After == "" {
+			t.Fatalf("unexpected preview for %s: %+v", change.Path, change)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(beginMarker+"private block"+endMarker), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err = PreviewInstall(root, []Profile{ProfileCodex}, true, true)
+	if err != nil || report.Conflicts != 2 || len(report.Changes) != 2 {
+		t.Fatalf("preview = %+v, %v", report, err)
+	}
+	for _, change := range report.Changes {
+		if change.Diff == nil || change.Diff.Before != nil {
+			t.Fatalf("preview included unowned content for %s: %+v", change.Path, change)
+		}
+	}
+}
+
+func TestPreviewAdoptionShowsManifestChange(t *testing.T) {
+	root := t.TempDir()
+	profiles := []Profile{ProfileCodex}
+	if _, err := Install(root, profiles, false); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, manifestPath)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	report, err := PreviewInstall(root, profiles, true, true)
+	if err != nil || report.Changed != 1 || report.Conflicts != 0 {
+		t.Fatalf("preview = %+v, %v", report, err)
+	}
+	change := report.Changes[len(report.Changes)-1]
+	if change.Path != manifestPath || change.Action != "create" || change.Diff == nil || change.Diff.Before != nil {
+		t.Fatalf("manifest preview = %+v", change)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("preview wrote the manifest: %v", err)
+	}
+	if _, err := Install(root, profiles, true); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != change.Diff.After {
+		t.Fatalf("installed manifest differs from preview: %v", err)
+	}
+	report, err = PreviewUpdate(root, false, true)
+	if err != nil || report.Changed != 0 || report.Conflicts != 0 {
+		t.Fatalf("repeat preview = %+v, %v", report, err)
+	}
+}
+
+func TestManifestPreviewHidesUnrecognizedBundleVersion(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Install(root, []Profile{ProfileCodex}, false); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, manifestPath)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const localText = "locally stored text"
+	if err := os.WriteFile(path, bytes.Replace(data, []byte(BundleVersion), []byte(localText), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := PreviewUpdate(root, false, true)
+	if err != nil || report.Changed != 1 || report.Conflicts != 0 {
+		t.Fatalf("preview = %+v, %v", report, err)
+	}
+	change := report.Changes[len(report.Changes)-1]
+	if change.Path != manifestPath || change.Diff == nil || change.Diff.Before != nil || strings.Contains(change.Diff.After, localText) {
+		t.Fatalf("preview exposed an unrecognized manifest: %+v", change)
+	}
+}
+
+func TestManifestPreviewReportsPermissionRepair(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Install(root, []Profile{ProfileCodex}, false); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, manifestPath)
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o644 {
+		t.Skip("filesystem does not preserve POSIX permissions")
+	}
+	report, err := PreviewUpdate(root, false, true)
+	if err != nil || report.Changed != 1 || report.Conflicts != 0 {
+		t.Fatalf("preview = %+v, %v", report, err)
+	}
+	change := report.Changes[len(report.Changes)-1]
+	if change.Path != manifestPath || change.Action != "update" || !strings.Contains(change.Reason, "0600") {
+		t.Fatalf("unexpected permission preview: %+v", change)
+	}
+	if _, err := Update(root, false); err != nil {
+		t.Fatal(err)
+	}
+	info, err = os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("update did not restore manifest permissions: %v", info.Mode())
 	}
 }
 
@@ -164,7 +294,7 @@ func TestNewProfileRequiresExactExplicitAdoptionWithExistingManifest(t *testing.
 	if err := os.WriteFile(path, []byte(beginMarker+"\nuser managed content\n"+endMarker), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	report, err := PreviewInstall(root, []Profile{ProfileCopilot}, true)
+	report, err := PreviewInstall(root, []Profile{ProfileCopilot}, true, false)
 	conflictReason := ""
 	for _, change := range report.Changes {
 		if change.Path == instructionPath(ProfileCopilot) {
