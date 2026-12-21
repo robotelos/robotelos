@@ -22,9 +22,9 @@ func Insert(ctx context.Context, tx *sql.Tx, g Goal, events []Event) error {
 		return fmt.Errorf("goals: encode criteria: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_goals (goal_id, account_id, conversation_id, objective, criteria, status, revision, definition_revision, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		g.ID, g.AccountID, g.ConversationID, g.Objective, string(criteria), string(g.Status), g.Revision, g.DefinitionRevision, g.CreatedAt, g.UpdatedAt); err != nil {
+		INSERT INTO robotelos_goals (goal_id, account_id, conversation_id, objective, criteria, status, revision, definition_revision, created_at, updated_at, follows_goal_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''))`,
+		g.ID, g.AccountID, g.ConversationID, g.Objective, string(criteria), string(g.Status), g.Revision, g.DefinitionRevision, g.CreatedAt, g.UpdatedAt, g.Follows); err != nil {
 		return fmt.Errorf("goals: insert %s: %w", g.ID, err)
 	}
 	return appendEvents(ctx, tx, g, 0, events)
@@ -72,9 +72,9 @@ func Load(ctx context.Context, q interface {
 	var criteria []byte
 	var status string
 	err := q.QueryRowContext(ctx, `
-		SELECT goal_id, account_id, conversation_id, objective, criteria, status, revision, definition_revision, created_at, updated_at
+		SELECT goal_id, account_id, conversation_id, objective, criteria, status, revision, definition_revision, created_at, updated_at, COALESCE(follows_goal_id, '')
 		FROM robotelos_goals WHERE goal_id = $1`, id).
-		Scan(&g.ID, &g.AccountID, &g.ConversationID, &g.Objective, &criteria, &status, &g.Revision, &g.DefinitionRevision, &g.CreatedAt, &g.UpdatedAt)
+		Scan(&g.ID, &g.AccountID, &g.ConversationID, &g.Objective, &criteria, &status, &g.Revision, &g.DefinitionRevision, &g.CreatedAt, &g.UpdatedAt, &g.Follows)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Goal{}, fmt.Errorf("goals: %s: %w", id, err)
 	}

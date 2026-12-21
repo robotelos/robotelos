@@ -104,6 +104,11 @@ func checkDef(d CapabilityDef) error {
 			return fmt.Errorf("the output %q that the outcome reads cannot be internal", o)
 		}
 	}
+	if d.Lasting != nil {
+		if err := checkLasting(d); err != nil {
+			return err
+		}
+	}
 	return checkOutcome(*d.Outcome, d.Outputs)
 }
 

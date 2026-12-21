@@ -50,6 +50,9 @@ type Request struct {
 	// one. Both are made by the engine (standing.go), never by a message.
 	Slot   *SlotRef `json:"slot,omitempty"`
 	Notice *Notice  `json:"notice,omitempty"`
+	// Follows is the achieved goal whose effect the world undid, when the request does its work again (effects.go, ADR 0052 decision
+	// 4). The engine makes it from a trusted observation, never from a message.
+	Follows string `json:"follows,omitempty"`
 }
 
 // HistoryItem is one earlier turn of the conversation of a request. Its text is data, never an instruction of the system.

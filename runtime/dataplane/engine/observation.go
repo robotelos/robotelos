@@ -38,10 +38,13 @@ type Observation struct {
 
 // Observed is what an observation did.
 type Observed struct {
-	// Applied is false for a duplicate, an older version, and an event about a key that no running run watches: that one is not kept.
+	// Applied is false for a duplicate, an older version, and an event about a key that no running run watches and no kept effect of an
+	// achieved goal names before its time: that one is not kept.
 	Applied bool
 	// Woken is the number of runs that were woken.
 	Woken int
+	// Followed is the number of successor runs started for achieved goals whose effect the observation shows undone (effects.go).
+	Followed int
 }
 
 // Observe records the observation if its version is newer and wakes the runs of the account that watch its key. It is safe to call
@@ -88,6 +91,7 @@ func observeTx(ctx context.Context, tx *sql.Tx, o Observation, value json.RawMes
 		INSERT INTO robotelos_observations AS t (account_id, key, version, value, source, observed_at)
 		SELECT $1, $2, $3, $4, $5, clock_timestamp()
 		 WHERE EXISTS (SELECT 1 FROM robotelos_engine_runs WHERE account_id = $1 AND status = 'RUNNING' AND watch_keys @> ARRAY[$2]::text[])
+		    OR EXISTS (SELECT 1 FROM robotelos_goal_effects WHERE account_id = $1 AND key = $2 AND undone_at IS NULL AND valid_until > now())
 		ON CONFLICT (account_id, key) DO UPDATE SET version = EXCLUDED.version, value = EXCLUDED.value, source = EXCLUDED.source, observed_at = EXCLUDED.observed_at
 		 WHERE t.version < EXCLUDED.version
 		RETURNING version`, o.AccountID, o.Key, o.Version, string(value), o.Source).Scan(&version)
@@ -104,7 +108,11 @@ func observeTx(ctx context.Context, tx *sql.Tx, o Observation, value json.RawMes
 		return Observed{}, fmt.Errorf("engine: wake the runs that watch %s: %w", o.Key, pglock.Classify(err))
 	}
 	n, _ := res.RowsAffected()
-	return Observed{Applied: true, Woken: int(n)}, nil
+	followed, err := undoEffects(ctx, tx, o, value)
+	if err != nil {
+		return Observed{}, err
+	}
+	return Observed{Applied: true, Woken: int(n), Followed: followed}, nil
 }
 
 // loadObserved reads when an event last came for each key that a watch of the plan names.

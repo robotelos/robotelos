@@ -343,7 +343,7 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 			r.TriggerEventID = fmt.Sprintf("standing/%s/%d", id, d.N)
 			r.Slot = &SlotRef{Standing: id, Slot: d.N}
 			r.Class = ClassBackground // the schedule started it: nobody waits for it now (robotelos/robotelos#772)
-			if runID, err = e.insertRunAfter(ctx, tx, r, jitterOf(id, d.N, time.Duration(jitterSeconds)*time.Second, step(d.Due).Sub(d.Due))); err != nil {
+			if runID, err = insertRunAfter(ctx, tx, r, jitterOf(id, d.N, time.Duration(jitterSeconds)*time.Second, step(d.Due).Sub(d.Due))); err != nil {
 				return false, err
 			}
 			spawned++
@@ -353,7 +353,7 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 			r.TriggerEventID = fmt.Sprintf("standing/%s/%d/notice", id, d.N)
 			r.Notice = &Notice{Reason: reason}
 			r.Class = ClassBackground
-			if _, err = e.insertRun(ctx, tx, r); err != nil {
+			if _, err = insertRunAfter(ctx, tx, r, 0); err != nil {
 				return false, err
 			}
 		}
@@ -476,13 +476,8 @@ func jitterOf(standing string, n int64, jitter, period time.Duration) time.Durat
 	return time.Duration(binary.BigEndian.Uint64(sum[:8])%uint64(jitter/time.Second+1)) * time.Second
 }
 
-// insertRun stores a run in the caller's transaction, once: the run id is derived from the trigger event.
-func (e *Engine) insertRun(ctx context.Context, tx *sql.Tx, r Request) (string, error) {
-	return e.insertRunAfter(ctx, tx, r, 0)
-}
-
-// insertRunAfter is insertRun for a run that is first due after delay.
-func (e *Engine) insertRunAfter(ctx context.Context, tx *sql.Tx, r Request, delay time.Duration) (string, error) {
+// insertRunAfter stores a run in the caller's transaction, once (the run id is derived from the trigger event), first due after delay.
+func insertRunAfter(ctx context.Context, tx *sql.Tx, r Request, delay time.Duration) (string, error) {
 	body, err := json.Marshal(r)
 	if err != nil {
 		return "", fmt.Errorf("engine: encode request: %w", err)

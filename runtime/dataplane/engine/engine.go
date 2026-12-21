@@ -667,7 +667,11 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			return false, err
 		}
 		err = e.decide(ctx, st, func(tx *sql.Tx) error {
-			return goals.Save(ctx, tx, achieved, goal.Revision, evs)
+			if err := goals.Save(ctx, tx, achieved, goal.Revision, evs); err != nil {
+				return err
+			}
+			// What the goal reached and the world can undo before a time is kept with it, so that a successor can follow (effects.go).
+			return e.recordEffects(ctx, tx, st, goal.ID)
 		})
 		if err == nil {
 			event(ctx, "robotelos.goal.achieved")
@@ -869,6 +873,10 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 			}
 		}
 		data := map[string]any{"objective": goal.Objective, "outputs": outputs}
+		if goal.Follows != "" {
+			// The goal does again what an earlier one reached and the world undid (effects.go): the person is told that, once, here.
+			data["again"] = true
+		}
 		if st.Plan != nil {
 			if dates := e.saidDates(st, st.Plan.Steps); len(dates) > 0 {
 				data["dates"] = dates
@@ -1037,7 +1045,11 @@ func (e *Engine) insertOp(ctx context.Context, tx *sql.Tx, st *runState, o op) e
 		if err != nil {
 			return err
 		}
-		o.IdemKey += released
+		undone, err := e.undoneKey(ctx, tx, st, o)
+		if err != nil {
+			return err
+		}
+		o.IdemKey += released + undone
 	}
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_engine_operations (run_id, op_key, account_id, kind, capability, input, requested_digest, idempotency_key, state)

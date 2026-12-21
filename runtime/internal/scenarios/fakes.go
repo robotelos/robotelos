@@ -562,6 +562,9 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 	}
 	if done, ok := by[narrator.KindGoalAchieved]; ok {
 		obj, _ := done.Data["objective"].(string)
+		if again, _ := done.Data["again"].(bool); again {
+			return answer("It was undone, so I did it again. Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
+		}
 		return answer("Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
 	}
 	if acc, ok := by[narrator.KindWorkAccepted]; ok {

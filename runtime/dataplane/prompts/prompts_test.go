@@ -182,3 +182,16 @@ func TestTheNarratorPromptTellsASpentBudget(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 28 or later", p.Version)
 	}
 }
+
+// A goal that does again what the world undid (ADR 0052 decision 4) is told as such, once, and the prompt version moved with it.
+func TestTheNarratorPromptTellsAGoalDoneAgain(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"again": true`, "undone by the other side", "you did it again on your own"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 31 {
+		t.Errorf("the narrator prompt version is %q, want 31 or later", p.Version)
+	}
+}
