@@ -36,7 +36,9 @@ const (
 )
 
 const stuckParticipationsLong = `List the assistants in phone calls that nobody could prove gone: the activations in the state closing, the oldest
-first. The sweep tries to take each of them out for ever. Use it to find what write-off-participation is for.
+first. The sweep tries to take each of them out for ever. Use it to find what write-off-participation is for. An assistant
+that is leaving a call right now is listed too, for some seconds. AGE counts from the request for the assistant, not from
+the moment it got stuck.
 
 The command shows what the database says, on the clock of the database. A process that holds the call (its lease runs) is
 marked held: it MAY go on trying to take the assistant out until the call ends.
@@ -133,7 +135,7 @@ func printStuck(w io.Writer, where string, entries []participationstore.Entry, l
 	held := false
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintf(tw, "stuck activations in %s, as of %s\n", where, entries[0].Now.UTC().Format(time.RFC3339))
-	_, _ = fmt.Fprintln(tw, "ACCOUNT\tCALL\tGEN\tACTIVATION\tPROVIDER\tRESOURCE\tOBSERVED\tCHECKS\tSTUCK FOR\tHELD")
+	_, _ = fmt.Fprintln(tw, "ACCOUNT\tCALL\tGEN\tACTIVATION\tPROVIDER\tRESOURCE\tOBSERVED\tCHECKS\tAGE\tHELD")
 	for _, e := range entries {
 		held = held || e.Held
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", safe(e.Key.Account), safe(e.Key.Call), e.Key.Generation,
@@ -299,8 +301,6 @@ func (s *operatorSession) explain(err error) error {
 	switch {
 	case errors.Is(err, participationstore.ErrUnknown):
 		return fmt.Errorf("it is unknown whether the activation is written off; run the same command again: it shows the first record, or writes the activation off if that has not happened: %w", err)
-	case errors.Is(err, participationstore.ErrInvalid):
-		return clikit.Usage(err)
 	case errors.Is(err, participationstore.ErrNotFound):
 		return fmt.Errorf("the activation has ended or does not exist; this run changed nothing: %w", err)
 	}
