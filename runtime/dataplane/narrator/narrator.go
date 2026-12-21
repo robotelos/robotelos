@@ -105,6 +105,10 @@ const (
 	StopStandingOverlap = "STANDING_OVERLAP"
 	StopStandingFull    = "STANDING_FULL"
 	StopStandingBudget  = "STANDING_BUDGET"
+	// StopStandingLate: a round was found later than the schedule allows, so it was not made (robotelos/robotelos#824).
+	// StopStandingFailed: the round before did not work, so the schedule is paused until someone looks at it.
+	StopStandingLate   = "STANDING_LATE"
+	StopStandingFailed = "STANDING_FAILED"
 	// StopMissed: the time for a step had passed when the system could act again, and the step said not to act late. Nothing was done.
 	StopMissed = "MISSED"
 	// A step that names a booking by reference was refused before anything was sent: no booking of the conversation matches, or
@@ -328,6 +332,10 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "I skipped this round because you have too much work open at once.", true
 	case StopStandingBudget:
 		return "I paused this because the number of rounds you allowed is used up.", true
+	case StopStandingLate:
+		return "I skipped this round because it was too late for it by the time I could act.", true
+	case StopStandingFailed:
+		return "I paused this schedule because the last round did not work.", true
 	case StopApprovalWithdrawn:
 		return "I did not do it: the permission you gave me no longer covers it, and nothing was sent." + done, true
 	case StopCapabilityChanged:

@@ -517,6 +517,10 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 			return answer("I skipped this round because you have too much work open at once.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopStandingBudget:
 			return answer("I paused this because the number of rounds you allowed is used up.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopStandingLate:
+			return answer("I skipped this round because it was too late for it by the time I could act.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopStandingFailed:
+			return answer("I paused this schedule because the last round did not work.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopNotAllowed:
 			return answer("I am not allowed to do that.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopApprovalWithdrawn:
