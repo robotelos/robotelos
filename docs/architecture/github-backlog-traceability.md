@@ -51,7 +51,14 @@ The canonical kind and section contract is [template-catalog.yaml](../../archite
 
 If the process stops while holding its local `.lock` directory, confirm that no writer remains before removing that lock directory. Never remove the pending request receipt as part of lock recovery. The receipt protects against a duplicate POST after a crash; resetting it is a separate explicit operation that repeats the remote lookup.
 
+## Editing an issue title
+
+Preview a title update with `robotelos-arc issue update --repo owner/name --issue N --title "New title" --dry-run`. The command reads GitHub and prints the current and proposed title in JSON. To apply it, remove `--dry-run` and pass the exact current title in `--expect-title`. The CLI checks the target and prior title again before sending a PATCH containing only the title. It reads back the result, including after an ambiguous response. Repeating the operation when the desired title is present returns without a write.
+
+GitHub provides no atomic title comparison for this PATCH. Serialize title writers when possible. A detected edit ends the attempt and requires a fresh preview.
+
 ## Snapshot contract
+
 
 The offline issue snapshot is governed by [snapshot.schema.json](../../architecture/backlog/v1/snapshot.schema.json). It records schema version, repository, retrieval time, query identity, source revision/digest, page/record counts, completeness, errors, and normalized public issue fields. The issue body is parsed in memory to extract the managed trace block; snapshots contain only its SHA-256 digest and typed parse result, never the raw body or comments. Issues are sorted by number; set-like labels and IDs are sorted before hashing. `complete` is true only after pagination is exhausted, every record and managed trace block is parsed, hierarchy relations are resolved without conflicts, counts match, and `errors` is empty. Missing or invalid trace blocks and unknown native parent status are explicit safe errors, so they cannot silently remove graph edges from an otherwise complete snapshot. A failed first page is represented as an explicitly incomplete empty snapshot (`pageCount: 0`, `page 1 unavailable`); later failures preserve only records already fetched and are never presented as a complete backlog. Issue URLs must be canonical HTTPS links for the selected repository and issue number. The deterministic digest covers sorted normalized records and trace-block parse results; retrieval metadata is stored separately so a refresh can be compared without changing edge semantics.
 
