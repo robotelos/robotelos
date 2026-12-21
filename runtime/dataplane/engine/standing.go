@@ -246,6 +246,7 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 			r.AccountID, r.ConversationID, r.AgentID = account, conversation, agent
 			r.TriggerEventID = fmt.Sprintf("standing/%s/%d", id, d.N)
 			r.Slot = &SlotRef{Standing: id, Slot: d.N}
+			r.Class = ClassBackground // the schedule started it: nobody waits for it now (robotelos/robotelos#772)
 			if runID, err = e.insertRun(ctx, tx, r); err != nil {
 				return false, err
 			}
@@ -255,6 +256,7 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 			r.AccountID, r.ConversationID, r.AgentID = account, conversation, agent
 			r.TriggerEventID = fmt.Sprintf("standing/%s/%d/notice", id, d.N)
 			r.Notice = &Notice{Reason: reason}
+			r.Class = ClassBackground
 			if _, err = e.insertRun(ctx, tx, r); err != nil {
 				return false, err
 			}

@@ -164,10 +164,14 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			  AND ($3 OR r.plan IS NULL OR NOT jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch'))
 			  -- A run that killed every engine that took it, even while it was being stopped, is parked for an operator (quarantine.go).
 			  AND r.crash_streak < $4
-			-- A run a person waits for comes first; a background run waits behind them, but never longer than the fairness bound
-			-- (claimclass.go). A run woken by a command only (no wake time) keeps its place: a command is a person's.
-			ORDER BY (COALESCE(r.request->>'class', '') = 'background' AND r.wake_at IS NOT NULL
-			          AND r.wake_at > now() - make_interval(secs => $5)), r.wake_at
+			-- A run a person waits for comes first; background work waits behind it, but never longer than the fairness bound
+			-- (claimclass.go). Background work is a run a schedule started, or a run whose plan watches a source. A run with a person's
+			-- command pending, or woken by a command only (no wake time), keeps its place: a command is a person's.
+			ORDER BY ((COALESCE(r.request->>'class', '') = 'background'
+			           OR (r.plan IS NOT NULL AND jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch')))
+			          AND r.wake_at IS NOT NULL AND r.wake_at > now() - make_interval(secs => $5)
+			          AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING')),
+			         r.wake_at
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED)
 		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), !e.cfg.Hooks.NoWatch, parkAfter(e.cfg.MaxCrashes),
