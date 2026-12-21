@@ -16,7 +16,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Standing goals that events start (ADR 0052 decisions 7 and 8, robotelos/robotelos#836, plan 3.27). A standing goal names observation
