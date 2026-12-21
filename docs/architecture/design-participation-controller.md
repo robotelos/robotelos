@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## 1. Why
 
-A person should be able to bring their assistant into a running phone call and send it out again. The parts exist as libraries ([durable participation](design-durable-participation.md)): the record on PostgreSQL, the looks around the attach, the renewal of the permission, the sweep, the search for leftovers, the metrics and the native audio session. No process uses them. Only the lab program (`voice/phonelab`) puts an assistant into a call, with a record in memory and an authority that always says yes.
+A person should be able to bring their assistant into a running phone call and send it out again. The parts exist as libraries ([durable participation](design-durable-participation.md)): the record on PostgreSQL, the looks around the attach, the renewal of the permission, the sweep, the search for leftovers, the metrics and the native audio session. Since C1a, `robotelos-participation` runs the sweep, the search and the metrics. No process of the product uses the other parts. Only the lab program (`voice/phonelab`) puts an assistant into a call, with a record in memory and an authority that always says yes.
 
 Missing are one process that joins the parts, and a proof of who may invite.
 

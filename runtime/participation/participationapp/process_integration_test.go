@@ -782,24 +782,25 @@ func TestTheProcessEndsWithOneAndAsksNothingWhenTheDatabaseOrTheLoginsAreWrong(t
 	}{
 		"the two logins swapped": {func(s settings) {
 			s[envDatabaseURL], s[envSweeperDatabaseURL] = l.login(l.search, searchPassword, ""), l.login(l.calls, callsPassword, "")
-		}, "the logins are not proved"},
+		}, "does not work as its own role"},
 		"a database that does not answer": {func(s settings) {
 			s[envDatabaseURL], s[envSweeperDatabaseURL] = l.login(l.calls, callsPassword, unreachable), l.login(l.search, searchPassword, unreachable)
 		}, "does not answer"},
-		"a wrong password": {func(s settings) { s[envDatabaseURL] = l.login(l.calls, "pw-wrong-0000", "") }, "does not answer"},
+		"a wrong password": {func(s settings) { s[envDatabaseURL] = l.login(l.calls, "pw-wrong-0000", "") }, "28P01"}, // invalid_password
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			// An occupied health port also gives exit 1: try again with other ports, as startReady does.
+			// An occupied port ends the process too, with 1 (health) or 2 (metrics): try again with other ports, as startReady does.
 			var c *child
-			for attempt := 1; ; attempt++ {
+			var code int
+			for attempt := 1; attempt <= 3; attempt++ {
 				c = l.spawn(t, tc.change)
-				if code := c.exit(childWait); code != 1 {
-					t.Fatalf("exit = %d, want 1; output:\n%s", code, c.log())
-				}
-				if !addressTaken(c.out.String()) || attempt == 3 {
+				if code = c.exit(childWait); !addressTaken(c.out.String()) {
 					break
 				}
+			}
+			if code != 1 {
+				t.Fatalf("exit = %d, want 1; output:\n%s", code, c.log())
 			}
 			if !strings.Contains(c.out.String(), tc.reason) {
 				t.Errorf("the output does not give the reason %q; output:\n%s", tc.reason, c.log())
