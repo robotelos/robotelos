@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/ims/isc"
+	"github.com/robotelos/robotelos/ims/internal/isc"
 )
 
 func valid() map[string]string {
