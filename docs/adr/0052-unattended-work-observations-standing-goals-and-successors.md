@@ -1,0 +1,77 @@
+# ADR 0052: Unattended work: observations, standing goals and successors of achieved goals
+
+- **Status:** Proposed, 2026-12-21. Nothing here is owner-decided yet. The section "Decisions for the owner" lists what the owner must decide, with a recommendation for each.
+- **Implemented:** in part. Epic robotelos/robotelos#592, milestones M3 to M8 (PR robotelos/robotelos#810), built the engine side: standing goals, watch steps, observations as wake hints, allowances, delivery gates, quarantine and compaction. Issues #771, #772 and PR #816 added the budget of model calls and background claim order. Nothing outside tests calls `engine.Stand`, `engine.Observe` or `engine.Allow` yet.
+- **Date:** 2026-12-21
+- **Scope:** How work starts and continues without a person's message: schedules, events from outside, and what happens to a goal that was achieved when the world changes later. Not the user-facing contract for responsibilities (robotelos/robotelos#597), not notification channels (#595), not the ReAct strategy (#775).
+- **Answers:** robotelos/robotelos#294 (scenario S34).
+- **Depends on:** [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md) (with its compaction amendment), [ADR 0029](0029-delegated-identity-for-engine-calls-to-the-control-api.md), [ADR 0050](0050-who-may-give-an-agent-a-task.md) (Proposed).
+- **Evidence:** the code on `main` at the merge of PR #816, read on 2026-12-21. The plan and its review notes are in `docs/architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md`, part 3.
+
+## Context
+
+Issue #294 proposed one shape for unattended work: no model loop that watches, observations as authenticated events, deterministic matching, and a model only when a goal is planned or revised. Most of the engine side of that shape was built for epic #592, and some of it deviates from the proposal. This ADR records what exists, and asks the owner to decide what is still open.
+
+### What exists (read, not run, except where a test is named)
+
+- **Watch step** (`engine/observe.go`, plan field `watch`). A plan step reads a source every period until a typed condition holds or its horizon passes. The run sleeps on a durable `TIMER` wait between two readings. Readings are spread (`engine/spread.go`), may be shared between runs (`engine/share.go`), and are compacted (`engine/compact.go`, ADR 0002 amendment).
+- **Standing goal** (`engine/standing.go`, tables `robotelos_standing_goals` and `robotelos_standing_slots`). A goal that is kept, not achieved once. Every period one slot falls due and starts one finite run (`SpawnDue`). Each slot is decided once, across any number of engines (`TestSG2_ManyEnginesMakeExactlyOneRunPerSlot`). A standing goal has a budget of slots (`max_slots`), a horizon (`until_at`) and policies for catch-up and overlap. A skipped slot is told once per streak. Since PR #816, slot runs are background work in the claim.
+- **Observation** (`engine.Observe`, table `robotelos_observations`). It is a versioned record of what a source said about a key. It is a **wake hint only**: it wakes the runs whose watch set holds the key, and the next authorised reading decides (plan 3.15, "Deviation from the M4 row"). A stale version, a duplicate, or an event of another account changes nothing (tests `TestE1` to `TestE6`).
+- **Fire gate and allowance** (`engine/fire.go`, `engine/allowance.go`). Before a step is sent, the policy is asked again, the capability version is checked, and an approval given by an allowance must still hold. An allowance is a yes given in advance: one capability, conditions on the input, an end, and a number of uses. Runs of a standing goal never use an allowance: they ask (plan 3.16).
+- **Budgets.**
+  - Slots per standing goal: `max_slots`.
+  - Model calls per run: `ROBOTELOS_ENGINE_MAX_MODEL_CALLS`, default 64 (#771). A run that has spent them ends with `BUDGET_SPENT`.
+  - Wall-clock time is not budgeted, on purpose (#771).
+- **Delivery gates** (`notify/gate.go`). The person's own rules decide whether the agent may speak now, on which channel, and how often (plan 3.17).
+- **Goals.** `ACHIEVED` is final (`internal/goals/goal.go`). There is no reopen transition and no successor link. `engine.RequestFactChange` revises only `RUNNING` runs, and nothing outside tests calls it.
+
+### What is missing
+
+1. A production caller for each of `Stand`, `Observe` and `Allow`. Today the planner cannot write a standing schedule, a watch key or a request for an allowance, and no ingress verifies an outside event.
+2. An answer for an achieved goal whose result is undone later, scenario S34a: the restaurant cancels a confirmed table.
+3. An event trigger for standing work ("if a booking of mine is cancelled, tell me"). Today a standing goal fires by period only.
+4. A firing limit for event-triggered work.
+
+## Decisions for the owner
+
+Each item has a recommendation. Items 1, 2 and 6 restate what is built, so that the owner confirms or rejects it. The others are new.
+
+1. **No new service; the engine stays the only authority of progression.** Built. *Recommend: confirm.* A Goal Manager service with priorities stays rejected, as #294 proposed.
+2. **An observation never decides; it only wakes.** Built (M4). The alternative was that an event decides a watch from its own value. That would let a forged or replayed event steer a run, and would give one fact two sources of truth. *Recommend: confirm.*
+3. **Ingress of observations: signed, per source, bound to an account.** New. A source gets a secret per account, stored like other connection secrets. The gateway verifies an HMAC signature over the body, its timestamp and a delivery id, and calls `engine.Observe` with the account the secret belongs to, never one from the body. *Recommend: HMAC first*, because providers commonly offer it. Mutual TLS can follow as a second scheme. *Alternative:* only pull through watch steps, with no push at all. That is simpler, but slower and costlier for sources that can push.
+4. **An achieved goal is followed by a successor; it is not reopened.** New, and the plan builds the successor (plan 3.6, FR-104). When a trusted observation says that the effect of an achieved goal was undone before the goal's horizon, the engine starts a new run whose goal names the old one (`follows: <goal id>`). The old goal stays `ACHIEVED`, with the undo recorded as a fact on it. The person is told once, and the new run plans from the changed facts. *Recommend: successor.* It keeps two invariants that every reader relies on: one goal per run, and `ACHIEVED` is final. *Alternative:* an `ACHIEVED -> ACTIVE` transition with a `goal.reopened` event. That needs an audit of every reader of `ACHIEVED`, and a run that ended has to be revived.
+5. **Horizon of a goal.** New. A goal may carry `valid_until`. Code derives it from a typed input of the plan, such as the date and time of a reservation, and the model never writes it. An observation after the horizon starts no successor and no model call (S34b). A goal without a typed time has no horizon, so it never gets a successor. *Recommend: as stated.*
+6. **Unattended work is read-only unless the person said yes in advance.** Built in part: the fire gate, allowances, and standing runs that ask instead of using an allowance. Open question for the owner: may a standing goal's run use an allowance that its owner gave? Example: "every Friday, book our usual table, up to 4 people, until March". *Recommend: yes, but only an allowance whose conditions name the standing goal.* A general allowance would then never let a schedule write unasked.
+7. **Event-triggered standing work is a standing goal with a trigger.** New. A standing goal gets `on`: either a period, as today, or a list of observation keys. An observation on such a key, within the standing goal's horizon, spends one slot and starts one finite background run. The slot is keyed by the observation's key and version, so a duplicate event starts nothing. No separate "concern" type is added. *Recommend: as stated.* It reuses slots, budgets, notices and the claim order that exist.
+8. **Firing limit.** New. An event-triggered standing goal may start at most `max_per_period` runs per period. An event beyond the limit is recorded as a skipped slot and told once per streak, as a budget skip is today. *Recommend: default 4 per day, set per standing goal, with a platform maximum.*
+9. **What stays out.** As #294 proposed: no continuous model loop or continuation prompt, no judge model for completion, and no guards inside the behaviour tree until S34 is measured. *Recommend: confirm.*
+
+## Slices, in order, once the owner decides
+
+Each slice gets an issue with a deterministic test: scripted model, real PostgreSQL, provider stub.
+
+1. **Planner writes a standing schedule and watch keys.** A plan field `standing` (period, horizon, budget) is validated at admission, and the gateway calls `Stand` after admission. It closes the open gap of plan 3.14 (M3).
+2. **Signed observation ingress** (decision 3). Gateway endpoint, secret per source and account, replay window, delivery id, and tests for a forged, replayed and cross-account event.
+3. **Horizon and successor** (decisions 4 and 5). `valid_until` is derived by code, a `goal.undone` fact goes on the achieved goal, and a successor run follows. Scenarios S34a, S34b and S34c.
+4. **Event trigger and firing limit** (decisions 7 and 8). Scenarios Q1 (asks before booking) and Q2 (one run per Friday across a restart).
+5. **Allowance for a standing goal** (decision 6), if the owner says yes.
+6. **The person's yes becomes an allowance.** An approval card can say "also next time, up to …", which writes an allowance through the run starter's identity (ADR 0029). Today `Allow` has no production caller.
+
+## Consequences
+
+- Unattended work reuses the run, the goal, the claim and the ledger. No second controller is added. The new surface is the signed ingress, which is where tenant isolation matters most.
+- `ACHIEVED` stays final, so no reader of goal states changes. The history of an undone result lives on the old goal as a fact, and in the successor's link.
+- Every unattended run is bounded three ways: by the slots or firing limit of its standing goal, by the budget of model calls of a run, and by the delivery gates of its owner.
+
+## Alternatives considered
+
+- **A Goal Manager service** that schedules and prioritises goals. Rejected in #294 and ADR 0002: it would be a second authority of progression.
+- **Reopening achieved goals.** See decision 4.
+- **A separate "concern" table with its own lifecycle.** It would duplicate slots, budgets, notices and claim order. Decision 7 adds a trigger to standing goals instead.
+- **A model that watches** (a continuation loop). Rejected: cost and reliability would depend on the model, which is against [ADR 0020](0020-two-execution-strategies-goal-task-and-react.md) and [ADR 0028](0028-measurement-and-the-small-model-benchmark-protocol.md).
+
+## Open questions
+
+- Does a standing goal count toward the cap of five open goals? Today only its runs count (plan 3.13).
+- What is the minimum polling period of a watch in production? `MinWatchEvery` is one second for tests (plan 3.6).
+- Should an observation of a key that no running run watches start an event-triggered standing goal's run (decision 7)? Today such an event is dropped and not stored (plan 3.15). Decision 7 would keep events for keys that a standing goal names.
