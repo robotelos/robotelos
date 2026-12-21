@@ -335,14 +335,21 @@ func (l *lab) dbHost() string {
 func newCall() string { return "call-" + rand.Text() }
 
 // open leaves an activation behind: a row of the call, its assistant at the media server, the create written down. The owner is named.
-func (l *lab) open(owner, call string) (resource string, own participationstore.Ownership) {
+func (l *lab) open(owner, call string) (string, participationstore.Ownership) {
+	l.t.Helper()
+	resource := "rbt-" + labInstallation + "-" + call
+	l.ari.add(resource)
+	return resource, l.openAs(owner, call, resource)
+}
+
+// openAs is open for a resource that the caller names, which the fake ARI server need not know.
+func (l *lab) openAs(owner, call, resource string) (own participationstore.Ownership) {
 	l.t.Helper()
 	key := participationstore.Key{Account: "account-secret", Call: call, Generation: 1}
 	own, _, err := l.store.Claim(l.ctx, key, owner)
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	resource = "rbt-" + labInstallation + "-" + call
 	if _, _, err := l.store.Reserve(l.ctx, own, participationstore.Request{
 		ID: "old", Principal: "principal-secret", Other: "other-secret", Agent: "agent", Audience: "both people", Grant: "grant-secret",
 		ConsentRevision: 1, Permission: time.Minute, Provider: labProvider, Resource: resource,
@@ -352,8 +359,7 @@ func (l *lab) open(owner, call string) (resource string, own participationstore.
 	if _, err := l.store.Begin(l.ctx, own, "old", participationstore.Create); err != nil {
 		l.t.Fatal(err)
 	}
-	l.ari.add(resource)
-	return resource, own
+	return own
 }
 
 // strand is a call whose owner has stopped: its lease has run out.

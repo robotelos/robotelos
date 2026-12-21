@@ -244,7 +244,7 @@ test-faults:
 		-run 'Chaos|Crash|Concurrent|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/dataplane/conversations/postgres
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
 		-run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/scenarios
-	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) ./runtime/dataplane/participationstore ./runtime/participation
+	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) ./runtime/dataplane/participationstore ./runtime/participation ./runtime/participation/participationapp
 
 # The services of the web slices under the race detector, with their integration tests on PostgreSQL: the concurrent
 # updates, creates, copies and deletes, and the one-time links. Needs Docker or Podman.
