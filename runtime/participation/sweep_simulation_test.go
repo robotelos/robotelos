@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -21,8 +22,8 @@ import (
 
 var errSimulated = errors.New("simulated fault")
 
-// simulated is one run in virtual time: owners that invite and die, two sweepers of which one dies too, and people who invite again
-// later. The media server delays, loses and doubles commands, and the database fails and hangs.
+// simulated is one run in virtual time: owners that invite and die, two sweepers of which one dies too, people who invite again
+// later, and calls whose rows vanish while the search for leftovers looks. The media server delays, loses and doubles commands, and the database fails and hangs.
 type simulated struct {
 	*world
 	mu     sync.Mutex
@@ -33,6 +34,10 @@ type simulated struct {
 	owners map[participationstore.Key][]*Call
 	audio  map[string][]voice.Transport // of each call, whatever the account
 	seen   map[string]int
+	// vanished are the calls whose rows were deleted while their assistant was live, as after a restore of the database.
+	vanished map[participationstore.Key]bool
+	// everStored is every resource name that was ever in a row, also in rows that vanished.
+	everStored map[string]bool
 }
 
 func (s *simulated) chance(percent int) bool {
@@ -131,7 +136,7 @@ func (s *simulated) assistants(present map[string]bool) {
 	there := map[participationstore.Key]string{}
 	for resource, is := range present {
 		key, ours := s.calls[resource]
-		if !is || !ours {
+		if !is || !ours || s.vanished[key] { // the assistant of a call that was set back stays until the search removes it
 			continue
 		}
 		if other := there[key]; other != "" {
@@ -240,7 +245,7 @@ func (s *simulated) owner(key participationstore.Key) {
 // guest invites again and again until the call takes an assistant, and then takes it out and gives the call back.
 func (s *simulated) guest(key participationstore.Key) {
 	time.Sleep(s.upTo(40 * time.Second))
-	for n := 0; ; n++ {
+	for n, give := 0, time.Now().Add(3*time.Minute); time.Now().Before(give); n++ {
 		ctx, cancel := context.WithCancel(s.process(fmt.Sprintf("guest %d", n)))
 		call, a := s.invites(ctx, key)
 		if a != nil {
@@ -262,6 +267,77 @@ func (s *simulated) guest(key participationstore.Key) {
 	}
 }
 
+// doomed owns a call, brings an assistant in, and then its rows vanish while the assistant is live, as after a restore of the
+// database. Nothing but the search for leftovers knows the assistant afterwards.
+func (s *simulated) doomed(key participationstore.Key) {
+	name := fmt.Sprintf("doomed %s", key.Call)
+	ctx, cancel := context.WithCancel(s.process(name))
+	defer cancel()
+	call, a := s.invites(ctx, key)
+	if call == nil || a == nil {
+		return
+	}
+	time.Sleep(s.upTo(10 * time.Second))
+	var rows []string
+	live := false
+	s.store.edit(func() {
+		for _, r := range s.store.callOf(key).rows {
+			rows = append(rows, r.Resource)
+			live = live || r.State != participationstore.StateEnded && r.State != participationstore.StateWrittenOff && s.provider.has(r.Resource)
+		}
+		delete(s.store.calls, key)
+	})
+	s.mu.Lock()
+	for _, resource := range rows {
+		s.everStored[resource] = true
+	}
+	s.vanished[key] = true
+	s.mu.Unlock()
+	if live {
+		s.saw("rows vanished while an assistant was live")
+	}
+	time.Sleep(s.upTo(10 * time.Second))
+}
+
+// watched is the media server of the search. It checks each removal against the database at the moment it is sent.
+type watched struct {
+	*provider
+	s *simulated
+}
+
+func (m watched) Remove(ctx context.Context, id string) error {
+	open := false
+	m.s.store.edit(func() {
+		for _, c := range m.s.store.calls {
+			for _, r := range c.rows {
+				open = open || r.Resource == id && r.State != participationstore.StateEnded && r.State != participationstore.StateWrittenOff
+			}
+		}
+	})
+	m.s.mu.Lock()
+	vanished := m.s.everStored[id]
+	m.s.mu.Unlock()
+	switch {
+	case open:
+		m.s.t.Errorf("the search removes %s, which has an open row", id)
+	case vanished:
+		m.s.saw("removed by the search")
+	}
+	return m.provider.Remove(ctx, id)
+}
+
+// leftovers lists the resources with our prefix that are present, except the one that nobody may touch.
+func (s *simulated) leftovers(kept string) (names []string) {
+	s.provider.mu.Lock()
+	defer s.provider.mu.Unlock()
+	for resource, is := range s.provider.present {
+		if is && resource != kept && strings.HasPrefix(resource, "rbt-test-") {
+			names = append(names, resource)
+		}
+	}
+	return names
+}
+
 // settled reports whether every activation has ended and nobody owns a call but the one that is spared.
 func (s *simulated) settled(live participationstore.Key) bool {
 	s.store.mu.Lock()
@@ -279,6 +355,7 @@ func simulateSweep(t *testing.T, seed uint64) map[string]int {
 	s := &simulated{
 		random: rand.New(rand.NewPCG(seed, 1)), dead: map[string]bool{}, calls: map[string]participationstore.Key{},
 		owners: map[participationstore.Key][]*Call{}, audio: map[string][]voice.Transport{}, seen: map[string]int{},
+		vanished: map[participationstore.Key]bool{}, everStored: map[string]bool{},
 	}
 	virtual(t, func(w *world) {
 		s.world, w.started = w, time.Now()
@@ -305,12 +382,16 @@ func simulateSweep(t *testing.T, seed uint64) map[string]int {
 		background.Go(func() { s.listen(stopLive) })
 		stopOne := w.sweep(s.process("sweeper one"), places(1+int(seed%4)))
 		stopTwo := w.sweep(s.process("sweeper two"), places(2))
+		_, stopSearch := w.search(s.process("search"), func(c *LeftoversConfig) { c.Media = watched{w.provider, s} })
 		time.AfterFunc(s.upTo(40*time.Second), func() { s.dies("sweeper one") })
 		for n := range 1 + int(seed%5) {
 			key := callNumber(n/2 + 1)
 			key.Account += []string{"", "-two"}[n%2] // the same call in two accounts
 			people.Go(func() { s.owner(key) })
 			people.Go(func() { s.guest(key) })
+		}
+		for n := range 1 + int(seed%3) {
+			people.Go(func() { s.doomed(callNumber(20 + n)) })
 		}
 		people.Wait()
 		s.mu.Lock()
@@ -320,6 +401,12 @@ func simulateSweep(t *testing.T, seed uint64) map[string]int {
 		for deadline := time.Now().Add(2 * time.Minute); !s.settled(live); time.Sleep(time.Second) {
 			if time.Now().After(deadline) {
 				w.t.Errorf("not everything has ended: %s", w.logs)
+				break
+			}
+		}
+		// The search needs two looks, about 10 s apart, after the last rows vanished.
+		for deadline := time.Now().Add(time.Minute); len(s.leftovers(kept.ResourceID())) > 0; time.Sleep(time.Second) {
+			if time.Now().After(deadline) {
 				break
 			}
 		}
@@ -335,6 +422,9 @@ func simulateSweep(t *testing.T, seed uint64) map[string]int {
 				}
 			}
 		})
+		s.mu.Lock()
+		maps.Copy(stored, s.everStored)
+		s.mu.Unlock()
 		w.provider.mu.Lock()
 		for _, c := range w.provider.journal {
 			if c.op != "look" && c.op != "list" && !stored[c.id] || (c.op == "remove" && c.id == kept.ResourceID()) {
@@ -353,12 +443,14 @@ func simulateSweep(t *testing.T, seed uint64) map[string]int {
 		close(stopLive)
 		stopOne()
 		stopTwo()
+		stopSearch()
 		background.Wait()
 	})
 	return s.seen
 }
 
-// TestNoSecondAssistantWhileTheSweepCleansUp runs many calls in which everything can fail. The goroutines share the random source, so
+// TestNoSecondAssistantWhileTheSweepCleansUp runs many calls in which everything can fail, and calls whose rows vanish while their
+// assistant is live. The search must remove those, and never an assistant with an open row. The goroutines share the random source, so
 // a seed does not repeat a run exactly.
 func TestNoSecondAssistantWhileTheSweepCleansUp(t *testing.T) {
 	t.Parallel()
@@ -375,7 +467,7 @@ func TestNoSecondAssistantWhileTheSweepCleansUp(t *testing.T) {
 	t.Log(seen)
 	for _, what := range []string{
 		"an assistant in the call", "invited again", "heard", "a frame", "the database fails", "the database hangs",
-		"the answer of the database is lost", "refused next to the assistant of another account",
+		"the answer of the database is lost", "rows vanished while an assistant was live", "removed by the search", "refused next to the assistant of another account",
 		"look lost", "look late", "look without an answer", "look twice",
 		"create lost", "create late", "create without an answer", "create twice",
 		"remove lost", "remove late", "remove without an answer", "remove twice",
