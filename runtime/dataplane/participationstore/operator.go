@@ -85,6 +85,9 @@ type Entry struct {
 	Changed      time.Time
 	SettleAfter  time.Time // zero when no create or attach was ever begun
 	NextCheck    time.Time // zero when no check is planned
+	// Closing is when the activation began to close, on the clock of the database. It is zero for a reserved or active activation. For
+	// a row from before the time was kept it is the time of the request: too old rather than too young.
+	Closing time.Time
 	// Held is true when an owner of the call has a running lease. That process may go on trying to take the assistant out.
 	Held bool
 	// Now is the clock of the database at the time of the answer. An age is never counted on the clock of the operator's machine.
@@ -127,7 +130,7 @@ func checkLine(name, value string, most int) error {
 	return nil
 }
 
-// Stuck returns at most limit activations in the state closing, the oldest first. Each of them is one that the sweep still tries to
+// Stuck returns at most limit activations in the state closing, the one that has been closing for longest first. Each of them is one that the sweep still tries to
 // take out. Row-level security would show another login no rows and no error, so a login that does not work as the operator gets
 // an error, and never an empty list.
 func (o *Operator) Stuck(ctx context.Context, limit int) ([]Entry, error) {
@@ -137,7 +140,7 @@ func (o *Operator) Stuck(ctx context.Context, limit int) ([]Entry, error) {
 	var entries []Entry
 	err := o.inTx(ctx, func(tx *sql.Tx) (err error) {
 		entries, err = queryEntries(ctx, tx, `WHERE p.state = 'closing'
-			ORDER BY p.created_at, p.account_id, p.call_id, p.generation LIMIT $1`, limit)
+			ORDER BY COALESCE(p.closing_at, p.created_at), p.account_id, p.call_id, p.generation LIMIT $1`, limit)
 		return err
 	})
 	if err != nil {
@@ -284,6 +287,7 @@ func proveRights(ctx context.Context, tx *sql.Tx) error {
 const entryColumns = `
 	SELECT p.account_id, p.call_id, p.generation, p.activation_id, p.state, p.provider, p.resource_id, p.observed, p.operation,
 	       p.checks, p.created_at, p.updated_at, p.settle_after, p.next_check,
+	       CASE WHEN p.state IN ('closing', 'written_off') THEN COALESCE(p.closing_at, p.created_at) END,
 	       COALESCE(c.owner <> '' AND c.lease_until > clock_timestamp(), false), clock_timestamp(),
 	       w.operator_name, w.reason, w.login, w.written_off_at
 	  FROM robotelos_participations p
@@ -300,13 +304,13 @@ func queryEntries(ctx context.Context, tx *sql.Tx, where string, args ...any) ([
 	var entries []Entry
 	for rows.Next() {
 		var e Entry
-		var settle, next, wroteAt sql.NullTime
+		var settle, next, closing, wroteAt sql.NullTime
 		var who, why, login sql.NullString
 		if err := rows.Scan(&e.Key.Account, &e.Key.Call, &e.Key.Generation, &e.ActivationID, &e.State, &e.Provider, &e.Resource,
-			&e.Observed, &e.Operation, &e.Checks, &e.Created, &e.Changed, &settle, &next, &e.Held, &e.Now, &who, &why, &login, &wroteAt); err != nil {
+			&e.Observed, &e.Operation, &e.Checks, &e.Created, &e.Changed, &settle, &next, &closing, &e.Held, &e.Now, &who, &why, &login, &wroteAt); err != nil {
 			return nil, fmt.Errorf("read an activation: %w", err)
 		}
-		e.SettleAfter, e.NextCheck = settle.Time, next.Time
+		e.SettleAfter, e.NextCheck, e.Closing = settle.Time, next.Time, closing.Time
 		if who.Valid {
 			e.Record = &Record{Operator: who.String, Reason: why.String, Login: login.String, At: wroteAt.Time}
 		}
