@@ -184,6 +184,10 @@ func TestQ2_OneRoundADayAcrossARestart(t *testing.T) {
 			if n := w.slots(id, "SKIPPED_LIMIT"); n != 2 {
 				t.Errorf("%d slots skipped by the limit, want 2", n)
 			}
+			// The round and the notice have ended, so that the next event is held back by nothing but the limit.
+			w.eventually("the round and the notice to end", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status NOT IN ('COMPLETED', 'CANCELLED')`) == 0
+			})
 			// A day later: the round of the first event is older than the period of the limit.
 			w.exec(`UPDATE robotelos_standing_slots SET due_at = due_at - interval '25 hours' WHERE standing_id = $1`, id)
 			if got := w.observe(event(c.key, 4)); got.Started != 1 {
