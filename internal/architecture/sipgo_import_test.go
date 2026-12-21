@@ -26,7 +26,7 @@ const (
 	// also its transport and transactions. The root package with its dialog code stays unused.
 	sipMessages = sipLibrary + "/sip"
 	// sipAdapterDir is the SIP adapter of the Application Server.
-	sipAdapterDir = "ims/isc"
+	sipAdapterDir = "ims/internal/isc"
 	// sipPhoneDir is the standalone SIP phone, the second importer (ADR 0051, amendment of 2026-12-17). It uses the transport
 	// and transactions of sipgo/sip and owns its dialog handling.
 	sipPhoneDir = "voice/softphone"
@@ -96,14 +96,14 @@ func TestOnlyTheSIPAdapterImportsSipgo(t *testing.T) {
 func TestSipgoImportCheckReportsAnImportOutsideTheAdapter(t *testing.T) {
 	root := t.TempDir()
 	for rel, imported := range map[string]string{
-		"ims/isc/ok.go":                         sipMessages,
-		"ims/isc/ok_test.go":                    sipMessages,
-		"ims/isc/transport.go":                  sipLibrary,
+		"ims/internal/isc/ok.go":                sipMessages,
+		"ims/internal/isc/ok_test.go":           sipMessages,
+		"ims/internal/isc/transport.go":         sipLibrary,
 		"voice/softphone/call.go":               sipMessages,
 		"voice/softphone/dialog.go":             sipLibrary,
 		"voice/softphonex/near.go":              sipMessages,
 		"ims/app/bad.go":                        sipMessages,
-		"ims/iscx/near.go":                      sipMessages,
+		"ims/internal/iscx/near.go":             sipMessages,
 		"voice/bad_test.go":                     sipLibrary,
 		"scripts/testdata/ims-signaling/lab.go": sipMessages,
 		"scripts/other/bad.go":                  sipMessages,
@@ -118,8 +118,8 @@ func TestSipgoImportCheckReportsAnImportOutsideTheAdapter(t *testing.T) {
 	slices.Sort(got)
 	want := []string{
 		"ims/app/bad.go imports " + sipMessages,
-		"ims/isc/transport.go imports " + sipLibrary,
-		"ims/iscx/near.go imports " + sipMessages,
+		"ims/internal/isc/transport.go imports " + sipLibrary,
+		"ims/internal/iscx/near.go imports " + sipMessages,
 		"scripts/other/bad.go imports " + sipMessages,
 		"voice/bad_test.go imports " + sipLibrary,
 		"voice/softphone/dialog.go imports " + sipLibrary,
