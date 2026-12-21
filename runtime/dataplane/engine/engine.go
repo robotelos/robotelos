@@ -111,6 +111,11 @@ func (e *Engine) Run(ctx context.Context) error {
 			} else if spawned {
 				worked = true
 			}
+			if took, oerr := e.TakeObservations(ctx); oerr != nil && ctx.Err() == nil {
+				e.log.Error("engine inbox pass failed", "owner", e.cfg.Owner, "error", oerr)
+			} else if took {
+				worked = true
+			}
 		}
 		switch {
 		case errors.Is(err, ErrCrash):

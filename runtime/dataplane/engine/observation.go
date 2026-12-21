@@ -20,6 +20,9 @@ import (
 // the reading decides (observe.go). That keeps a forged or replayed event from steering a run, and lets an event and a poll about one
 // fact agree, because both end in the same reading.
 
+// ErrBadObservation is an observation or a delivery that breaks the rules: the sender's mistake, not the system's.
+var ErrBadObservation = errors.New("engine: a bad observation")
+
 // MaxObservationValue bounds the record kept with an observation.
 const MaxObservationValue = 4 << 10
 
@@ -44,23 +47,44 @@ type Observed struct {
 // Observe records the observation if its version is newer and wakes the runs of the account that watch its key. It is safe to call
 // from any number of gateways and engines, and to repeat.
 func Observe(ctx context.Context, db *sql.DB, o Observation) (Observed, error) {
-	if o.AccountID == "" || o.Key == "" || len(o.Key) > 200 || o.Version < 0 || len(o.Value) > MaxObservationValue || strings.ContainsRune(o.Key, 0) {
-		return Observed{}, errors.New("engine: an observation needs an account, a key of 1 to 200 characters, a version and a value of at most 4 KiB")
-	}
-	value := o.Value
-	if len(value) == 0 {
-		value = json.RawMessage(`{}`)
-	}
-	if !json.Valid(value) {
-		return Observed{}, errors.New("engine: the value of an observation is not JSON")
+	value, err := checkObservation(o)
+	if err != nil {
+		return Observed{}, err
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return Observed{}, fmt.Errorf("engine: begin observation: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	out, err := observeTx(ctx, tx, o, value)
+	if err != nil {
+		return Observed{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Observed{}, fmt.Errorf("engine: commit observation: %w", err)
+	}
+	return out, nil
+}
+
+// checkObservation checks an observation and returns its value, {} when it has none.
+func checkObservation(o Observation) (json.RawMessage, error) {
+	if o.AccountID == "" || o.Key == "" || len(o.Key) > 200 || o.Version < 0 || len(o.Value) > MaxObservationValue || strings.ContainsRune(o.Key, 0) {
+		return nil, fmt.Errorf("%w: it needs an account, a key of 1 to 200 characters, a version and a value of at most 4 KiB", ErrBadObservation)
+	}
+	value := o.Value
+	if len(value) == 0 {
+		value = json.RawMessage(`{}`)
+	}
+	if !json.Valid(value) {
+		return nil, fmt.Errorf("%w: its value is not JSON", ErrBadObservation)
+	}
+	return value, nil
+}
+
+// observeTx records the observation and wakes the runs that watch its key, in the caller's transaction.
+func observeTx(ctx context.Context, tx *sql.Tx, o Observation, value json.RawMessage) (Observed, error) {
 	var version int64
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 		INSERT INTO robotelos_observations AS t (account_id, key, version, value, source, observed_at)
 		SELECT $1, $2, $3, $4, $5, clock_timestamp()
 		 WHERE EXISTS (SELECT 1 FROM robotelos_engine_runs WHERE account_id = $1 AND status = 'RUNNING' AND watch_keys @> ARRAY[$2]::text[])
@@ -68,9 +92,6 @@ func Observe(ctx context.Context, db *sql.DB, o Observation) (Observed, error) {
 		 WHERE t.version < EXCLUDED.version
 		RETURNING version`, o.AccountID, o.Key, o.Version, string(value), o.Source).Scan(&version)
 	if errors.Is(err, sql.ErrNoRows) { // a duplicate or an older event
-		if err := tx.Commit(); err != nil {
-			return Observed{}, fmt.Errorf("engine: commit observation: %w", err)
-		}
 		return Observed{}, nil
 	}
 	if err != nil {
@@ -83,9 +104,6 @@ func Observe(ctx context.Context, db *sql.DB, o Observation) (Observed, error) {
 		return Observed{}, fmt.Errorf("engine: wake the runs that watch %s: %w", o.Key, pglock.Classify(err))
 	}
 	n, _ := res.RowsAffected()
-	if err := tx.Commit(); err != nil {
-		return Observed{}, fmt.Errorf("engine: commit observation: %w", err)
-	}
 	return Observed{Applied: true, Woken: int(n)}, nil
 }
 
