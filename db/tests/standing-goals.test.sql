@@ -2,7 +2,7 @@
 
 BEGIN;
 
-SELECT plan(13);
+SELECT plan(16);
 
 SELECT has_table('robotelos_standing_goals');
 SELECT has_table('robotelos_standing_slots');
@@ -46,6 +46,21 @@ SELECT throws_ok(
   $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, every_seconds, next_slot_at, until_at, catch_up)
      VALUES ('std_3', 'acct_1', 'conv_1', '{}', 60, now(), now() + interval '1 day', 'never') $$,
   '23514', NULL, 'a catch-up policy that does not exist is refused'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, every_seconds, calendar, next_slot_at, until_at)
+     VALUES ('std_4', 'acct_1', 'conv_1', '{}', 60, '{"at":"07:00","zone":"UTC"}', now(), now() + interval '1 day') $$,
+  '23514', NULL, 'a period and a calendar together are refused'
+);
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, next_slot_at, until_at)
+     VALUES ('std_5', 'acct_1', 'conv_1', '{}', now(), now() + interval '1 day') $$,
+  '23514', NULL, 'a standing goal with no schedule is refused'
+);
+SELECT lives_ok(
+  $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, calendar, next_slot_at, until_at)
+     VALUES ('std_6', 'acct_1', 'conv_1', '{}', '{"at":"07:00","days":[1,2,3,4,5],"zone":"Europe/Berlin"}', now(), now() + interval '1 day') $$,
+  'a standing goal on a calendar is stored'
 );
 SELECT col_is_null('robotelos_standing_slots', 'run_id', 'a slot that was skipped has no run');
 

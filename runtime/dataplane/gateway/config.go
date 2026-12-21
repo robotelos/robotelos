@@ -34,7 +34,7 @@ import (
 // database that has not recorded it and say to run the migration command. A test keeps it equal to the newest file in
 // db/migrations. The check asks whether the ledger holds this version, not whether the newest recorded version is at
 // least this one: the data database also holds the data chain, whose versions say nothing about the engine chain.
-const RequiredSchemaVersion = "20261224100000"
+const RequiredSchemaVersion = "20261225100000"
 
 // RequiredDataSchemaVersion is the newest data migration the gateway's data pool needs. A test keeps it equal to the
 // newest file in db/data/migrations.
