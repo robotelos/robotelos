@@ -274,7 +274,7 @@ const entryColumns = `
 func queryEntries(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Entry, error) {
 	rows, err := tx.QueryContext(ctx, entryColumns+where, args...)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read the activations: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var entries []Entry

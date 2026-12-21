@@ -27,11 +27,11 @@ import (
 
 const testReason = "the media server is gone for good"
 
-// writeOff writes the activation of the test call off the way an operator does: through its record, as the administrator.
-func (w *world) writeOff(id string) {
+// writeOff writes the activation "one" of the test call off the way an operator does: through its record, as the administrator.
+func (w *world) writeOff() {
 	w.t.Helper()
 	w.exec(`INSERT INTO robotelos_participation_write_offs (account_id, call_id, generation, activation_id, operator_name, reason)
-	        VALUES ($1, $2, $3, $4, 'Jane Operator', $5)`, testKey.Account, testKey.Call, testKey.Generation, id, testReason)
+	        VALUES ($1, $2, $3, 'one', 'Jane Operator', $4)`, testKey.Account, testKey.Call, testKey.Generation, testReason)
 }
 
 func (w *world) records() (n int) {
@@ -417,7 +417,7 @@ func TestEveryFailureOfTheDatabaseIsAnError(t *testing.T) {
 			w.exec(`DELETE FROM robotelos_participation_write_offs`) // the administrator may; nobody else does
 			w.setBack(`UPDATE robotelos_participations SET state = 'closing'`)
 			if name == "repeat" {
-				w.writeOff("one")
+				w.writeOff()
 			}
 		}
 		reset()
@@ -445,7 +445,7 @@ func TestEveryFailureOfTheDatabaseIsAnError(t *testing.T) {
 					t.Fatal(err)
 				}
 				answered, err := run(faulty)
-				if mode == errInjected && (err == nil || !errors.Is(err, errInjected) || answered) {
+				if errors.Is(mode, errInjected) && (err == nil || !errors.Is(err, errInjected) || answered) {
 					t.Errorf("%s, failure at statement %d: %v, answered %v", name, at, err, answered)
 				}
 				if err != nil && answered {
@@ -483,7 +483,7 @@ func connector(t *testing.T, url string) driver.Connector {
 func (h hooked) Connect(ctx context.Context) (driver.Conn, error) {
 	c, err := h.inner.Connect(ctx)
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // a driver passes it on as it is
 	}
 	return &hookedConn{Conn: c, h: h}, nil
 }
@@ -499,7 +499,7 @@ func (c *hookedConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver
 		return nil, err
 	}
 	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
-	return hookedTx{Tx: tx, h: c.h}, err
+	return hookedTx{Tx: tx, h: c.h}, err //nolint:wrapcheck // a driver passes it on as it is
 }
 
 func (c *hookedConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
@@ -513,22 +513,22 @@ func (c *hookedConn) QueryContext(ctx context.Context, q string, args []driver.N
 	if garble && err == nil {
 		return garbled{rows}, nil
 	}
-	return rows, err
+	return rows, err //nolint:wrapcheck // a driver passes it on as it is
 }
 
 func (c *hookedConn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
 	if err := c.h.hook("exec"); err != nil && !errors.Is(err, errGarble) {
 		return nil, err
 	}
-	return c.Conn.(driver.ExecerContext).ExecContext(ctx, q, args)
+	return c.Conn.(driver.ExecerContext).ExecContext(ctx, q, args) //nolint:wrapcheck // a driver passes it on as it is
 }
 
 func (c *hookedConn) CheckNamedValue(v *driver.NamedValue) error {
-	return c.Conn.(driver.NamedValueChecker).CheckNamedValue(v)
+	return c.Conn.(driver.NamedValueChecker).CheckNamedValue(v) //nolint:wrapcheck // a driver passes it on as it is
 }
 
 func (c *hookedConn) ResetSession(ctx context.Context) error {
-	return c.Conn.(driver.SessionResetter).ResetSession(ctx)
+	return c.Conn.(driver.SessionResetter).ResetSession(ctx) //nolint:wrapcheck // a driver passes it on as it is
 }
 
 type hookedTx struct {
@@ -538,10 +538,10 @@ type hookedTx struct {
 
 func (t hookedTx) Commit() error {
 	if err := t.h.hook("commit"); err != nil && !errors.Is(err, errGarble) {
-		_ = t.Tx.Rollback()
+		_ = t.Rollback()
 		return err
 	}
-	return t.Tx.Commit()
+	return t.Tx.Commit() //nolint:wrapcheck // a driver passes it on as it is
 }
 
 // garbled gives a value that no column of the answer can be read from.
@@ -552,7 +552,7 @@ func (g garbled) Next(dest []driver.Value) error {
 	if err == nil {
 		dest[0] = struct{}{}
 	}
-	return err
+	return err //nolint:wrapcheck // a driver passes it on as it is
 }
 
 // openHooked opens a pool that is closed with the test.

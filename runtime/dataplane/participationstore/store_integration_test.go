@@ -198,7 +198,7 @@ func TestReleaseNeedsThatNothingIsOpen(t *testing.T) {
 	w.want("release with a closing activation", w.store.Release(w.ctx, own), ErrBusy)
 	// The settle time of the create has passed, or nothing is written off.
 	w.setBack(`UPDATE robotelos_participations SET settle_after = clock_timestamp()`)
-	w.writeOff("one")
+	w.writeOff()
 	// Also after the lease has ended, when nobody took the call over.
 	w.endLease(testKey)
 	if err := w.store.Release(w.ctx, own); err != nil {
@@ -408,7 +408,7 @@ func TestAWrittenOffActivationIsNeverWritten(t *testing.T) {
 	if err := w.store.Close(w.ctx, own, "one"); err != nil {
 		t.Fatal(err)
 	}
-	w.writeOff("one")
+	w.writeOff()
 	want := w.receipt("one")
 	if err := w.store.Close(w.ctx, own, "one"); err != nil {
 		t.Fatalf("close: %v", err)
