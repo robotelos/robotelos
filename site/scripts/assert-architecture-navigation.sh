@@ -37,3 +37,9 @@ if ! grep -Eq -- 'id="?decisions-table("|[[:space:]]|>)' "$page"; then
   printf 'legacy anchor decisions-table is missing from %s\n' "$page" >&2
   exit 1
 fi
+
+page="$output/domain-terms/index.html"
+if ! grep -Eq -- 'id="?glossary-body("|[[:space:]]|>)' "$page"; then
+  printf 'legacy anchor glossary-body is missing from %s\n' "$page" >&2
+  exit 1
+fi

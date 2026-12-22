@@ -460,6 +460,91 @@ func TestDecisionReferenceRejectsSymlinkedADR(t *testing.T) {
 	}
 }
 
+func TestDomainGlossaryRetainsReviewedDefinitionsAndTermNetwork(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var terms int
+	for row := range strings.SplitSeq(string(inventory), "\n") {
+		route, _, _ := strings.Cut(row, "\t")
+		if strings.HasPrefix(route, "/page/domain-terms/") {
+			terms++
+			if len(files[strings.Trim(route, "/")+".md"]) == 0 {
+				t.Errorf("missing legacy detail %s", route)
+			}
+			if !bytes.Contains(files["graph/domain-terms/_index.md"], []byte("]("+route+")")) {
+				t.Errorf("missing term network node %s", route)
+			}
+		}
+	}
+	if terms != 33 {
+		t.Fatalf("checked %d legacy domain term routes, want 33", terms)
+	}
+	for path, values := range map[string][]string{
+		"domain-terms/_index.md": {
+			"{#glossary-body}", "AgentExecution", "One execution of an agent on behalf of a goal",
+			"/page/domain-terms/DT-001-run/", "/graph/domain-terms/",
+		},
+		"page/domain-terms/DT-001-run.md": {
+			"**Aliases:** AgentExecution", "**Bounded context:** Data plane engine", "**Agreed terminology:** Yes",
+			"**Related specifications:**", "/page/domain-terms/DT-003-task/",
+		},
+		"page/domain-terms/DT-003-task.md": {"**Agreed terminology:** No"},
+		"graph/domain-terms/_index.md": {
+			"/page/domain-terms/DT-001-run/", "/page/domain-terms/DT-003-task/", "/page/building-blocks/BB-003-harness/", "Related terms",
+		},
+	} {
+		for _, expected := range values {
+			if !strings.Contains(string(files[path]), expected) {
+				t.Errorf("%s: missing %q", path, expected)
+			}
+		}
+	}
+}
+
+func TestLabeledParagraphUsesLegacyDefinitionBoundaries(t *testing.T) {
+	for _, separator := range []string{"\n  \n", "\n", "\n## Next section\n"} {
+		input := "# Term\n\n**Definition.** First line and\ncontinuation" + separator + "**In context.** Separate field."
+		if got := labeledParagraph(input, "Definition"); got != "First line and continuation" {
+			t.Errorf("separator %q: definition = %q", separator, got)
+		}
+	}
+}
+
+func TestDomainTermNetworkShowsOnlyPublishedEndpointsAndKeepsRelationshipKinds(t *testing.T) {
+	term := &Entity{
+		ID: "DT-001", Type: "domain-term", Title: "One", legacyPublicRoute: "/page/domain-terms/DT-001/",
+		TypedEdges: []TypedEdge{
+			{Relation: "related", TargetID: "DT-002"},
+			{Relation: "relationships", TargetID: "DT-002", Kind: "composition"},
+			{Relation: "related", TargetID: "DT-999"},
+		},
+	}
+	other := &Entity{ID: "DT-002", Type: "domain-term", Title: "Two", legacyPublicRoute: "/page/domain-terms/DT-002/"}
+	model := &Model{Entities: map[string]*Entity{
+		term.ID: term, other.ID: other,
+		"DT-999": {ID: "DT-999", LocalAuthoring: true, Type: "domain-term"},
+	}}
+	page := string(renderDomainTermNetwork([]*Entity{term, other}, model))
+	if strings.Contains(page, "DT-999") || !strings.Contains(page, "related: [DT-002]") ||
+		!strings.Contains(page, "composition: [DT-002]") || !strings.Contains(page, " — Two") {
+		t.Fatalf("unexpected domain network: %s", page)
+	}
+}
+
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")

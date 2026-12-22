@@ -80,7 +80,8 @@ ID and provenance validation, but raw source bodies are not loaded into the
 public projection model. The current Hugo projection publishes goals, functional
 requirements, 53 quality requirements, 14 constraints, 18 solution
 strategies, 22 building blocks, seven crosscutting concepts, 12 deployment
-nodes, six runtime scenarios and 44 architecture decision references. The quality projection preserves legacy routes, scenario text,
+nodes, six runtime scenarios, 44 architecture decision references and 33
+domain terms. The quality projection preserves legacy routes, scenario text,
 specification status and testability. Constraint categories and strategy
 states are preserved. Strategy drivers and decisions are shown as
 references, with stable IDs for decision pages whose authority remains with
@@ -92,8 +93,10 @@ ordering, messages and notes from the structured source steps. These views keep
 the architecture landing page's five legacy section anchors. The decision
 index and its legacy detail routes link to the authoritative ADRs, show
 their current repository status separately from the imported record status,
-and preserve the imported relationships and provenance. The legacy public
-inventory enables the reviewed detail routes and their links. Local drafts and unlisted specifications in these sections
+and preserve the imported relationships and provenance. The glossary shows
+definitions, aliases, bounded contexts and agreement state. Its relationship
+view links between reviewed domain terms. The legacy public inventory enables
+the reviewed detail routes and their links. Local drafts and unlisted specifications in these sections
 stay outside the published view. The 150 functional
 requirements preserve the explicit YAML `null` values of both `delivery` and
 `delivery-checked` in generated page metadata. Non-null delivery values must be
@@ -144,7 +147,7 @@ in the output. It also rejects paths containing source-record IDs matching
 projection tests restrict generated architecture files to goal, functional
 requirement, quality requirement, constraint, solution strategy, building
 block, crosscutting concept, deployment node, runtime scenario and decision
-reference routes.
+reference and domain term routes.
 A separate opt-in backlog view consumes a
 reviewed public GitHub snapshot.
 

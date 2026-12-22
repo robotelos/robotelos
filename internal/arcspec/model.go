@@ -59,6 +59,7 @@ type Entity struct {
 	DeliveryCheckedTag      string
 	DeliveryCheckedRawValue string
 	Quality                 *QualityRequirementFields
+	Terminology             *DomainTermFields
 	RuntimeSteps            []RuntimeStep
 	Deployment              *DeploymentFields
 	legacyPublicRoute       string
@@ -84,6 +85,12 @@ type QualityRequirementFields struct {
 	Dimensions []string `yaml:"dimensions"`
 	Priority   string   `yaml:"priority"`
 	Testable   *bool    `yaml:"testable"`
+}
+
+type DomainTermFields struct {
+	Aliases        []string `yaml:"aliases"`
+	BoundedContext string   `yaml:"bounded-context"`
+	Agreed         *bool    `yaml:"agreed"`
 }
 
 // RuntimeStep preserves a directed, ordered interaction from a runtime scenario.
@@ -812,6 +819,12 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		entity.CodeLocation = text("location")
 	}
 	switch entity.Type {
+	case "domain-term":
+		var term DomainTermFields
+		if err := fields.Decode(&term); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: decode domain term: %w", name, err)
+		}
+		entity.Terminology = &term
 	case "runtime-scenario":
 		var scenario struct {
 			Steps []RuntimeStep `yaml:"steps"`

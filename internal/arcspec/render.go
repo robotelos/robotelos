@@ -37,6 +37,7 @@ var legacyProjections = [...]legacyProjection{
 	{entityType: "runtime-scenario", folder: "runtime-scenarios", indexPath: "arc42/runtime/_index.md", title: "Runtime View", anchor: "tile-a4"},
 	{entityType: "crosscutting-concept", folder: "crosscutting-concepts", indexPath: "arc42/concepts/_index.md", title: "Crosscutting Concepts", anchor: "tile-a5"},
 	{entityType: "decision-record", folder: "decisions", indexPath: "decisions/_index.md", title: "Architecture Decisions"},
+	{entityType: "domain-term", folder: "domain-terms", indexPath: "domain-terms/_index.md", title: "Domain glossary"},
 }
 
 // UseLegacyPublicRoutes enables only supported detail pages in the reviewed
@@ -108,6 +109,9 @@ func renderArchitectureIndex(files map[string][]byte) {
 	if len(files["decisions/_index.md"]) > 0 {
 		body.WriteString("## [Architecture decisions](/decisions/)\n\n")
 	}
+	if len(files["domain-terms/_index.md"]) > 0 {
+		body.WriteString("## [Domain glossary](/domain-terms/)\n\n")
+	}
 	if body.Len() != 0 {
 		files["arc42/_index.md"] = frontmatter(map[string]any{"title": "Architecture views"}, body.String())
 	}
@@ -150,6 +154,9 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 			}
 			fmt.Fprintln(&index, canonicalDecisionStatus(reference))
 		}
+	case "domain-term":
+		writeDomainGlossary(&index, entities, model)
+		files["graph/domain-terms/_index.md"] = renderDomainTermNetwork(entities, model)
 	default:
 		for _, entity := range entities {
 			writeLegacyIndexItem(&index, entity)
@@ -439,6 +446,9 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		if quality := entity.Quality; quality != nil && quality.Testable != nil {
 			fmt.Fprintf(&content, "**Marked testable in the specification:** %t\n\n", *quality.Testable)
 		}
+	}
+	if entity.legacyPublicRoute != "" && entity.Terminology != nil {
+		writeDomainTermFields(&content, entity.Terminology)
 	}
 	if entity.Type == "decision-record" {
 		writeDecisionReference(&content, model.adrReferences[entity.ID])
