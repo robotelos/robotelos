@@ -277,6 +277,7 @@ func bindingFault(field string, b Binding, consumer CapabilityDef, steps []Answe
 // derives it (ExpandAnswer). The model may still give it, and then it is the model's value and is not derived. What the person comes back
 // with after a handoff is not required either: nobody can know it yet.
 func ModelInputSchema(def CapabilityDef) map[string]any {
+	def.InputSchema = withoutInternalInputs(def)
 	if len(def.InputTypes) == 0 && def.Handoff == nil {
 		return def.InputSchema
 	}
@@ -298,6 +299,33 @@ func ModelInputSchema(def CapabilityDef) map[string]any {
 		out["required"] = kept
 	}
 	return out
+}
+
+// withoutInternalInputs is the input schema of def without the inputs that only the system fills.
+func withoutInternalInputs(def CapabilityDef) map[string]any {
+	props, ok := def.InputSchema["properties"].(map[string]any)
+	if !ok || len(def.InternalInputs) == 0 {
+		return def.InputSchema
+	}
+	out := maps.Clone(def.InputSchema)
+	props = maps.Clone(props)
+	for _, field := range def.InternalInputs {
+		delete(props, field)
+	}
+	out["properties"] = props
+	return out
+}
+
+// ShownInput is an input of def without what only the system fills: what a person or a model may be told of it.
+func (d CapabilityDef) ShownInput(input json.RawMessage) json.RawMessage {
+	var in map[string]json.RawMessage
+	if len(d.InternalInputs) == 0 || json.Unmarshal(input, &in) != nil {
+		return input
+	}
+	for _, field := range d.InternalInputs {
+		delete(in, field)
+	}
+	return mustInput(in)
 }
 
 // capabilityGap says whether the faults of an expansion are only preconditions that nothing can produce. That is not a fault of the answer to

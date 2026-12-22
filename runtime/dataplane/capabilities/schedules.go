@@ -31,29 +31,35 @@ var scheduleWords = map[string]any{
 	"description": "Words of what the schedule does, as the person named it (\"the permit\", \"my briefing\"). Leave it out when the person has one schedule.",
 }
 
+// scheduleRef is the input that names a schedule by its identifier.
+const scheduleRef = "schedule_ref"
+
 func scheduleList() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: ScheduleList, Version: "1",
 		Description: "Lists the things that repeat on a schedule for the person, in this conversation and in any other of theirs (marked elsewhere; only counted when others read along): what each does, when, until when, whether it is paused, when it runs next and how the last time went.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
-		Outputs:     []string{"schedules", "count", "elsewhere_count"}, RetrySafe: true, Kind: taskplanner.KindQuery,
+		Outputs:     []string{"schedules", "count", "elsewhere_count", "refs"}, Internal: []string{"refs"}, RetrySafe: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 		// Each schedule as a row: what it does, when it runs next and until when, an icon for whether it runs, and buttons that pause,
-		// resume or end it, named by its task as the person would name it in words (ADR 0054).
+		// resume or end that schedule and no other: the task is what the person is told, the identifier is what is changed (ADR 0054).
 		Presents: &taskplanner.Presentation{
-			Widget: taskplanner.WidgetList, From: "schedules", Title: "task", Details: []string{"next", "until"},
+			Widget: taskplanner.WidgetList, From: "schedules", Refs: "refs", Title: "task", Details: []string{"next", "until"},
 			Status: "status", Icons: map[string]string{"ACTIVE": "play", "PAUSED": "pause"},
 			Actions: []taskplanner.WidgetAction{
-				{ID: "pause", Icon: "pause", Capability: SchedulePause, Input: map[string]string{"task": "task"}, When: []string{"ACTIVE"}},
-				{ID: "resume", Icon: "play", Capability: ScheduleResume, Input: map[string]string{"task": "task"}, When: []string{"PAUSED"}},
-				{ID: "end", Icon: "stop", Capability: ScheduleEnd, Input: map[string]string{"task": "task"}, When: []string{"ACTIVE", "PAUSED"}},
+				{ID: "pause", Icon: "pause", Capability: SchedulePause, Ref: scheduleRef, When: []string{"ACTIVE"}},
+				{ID: "resume", Icon: "play", Capability: ScheduleResume, Ref: scheduleRef, When: []string{"PAUSED"}},
+				{ID: "end", Icon: "stop", Capability: ScheduleEnd, Ref: scheduleRef, When: []string{"ACTIVE", "PAUSED"}},
 			},
 		},
 	}
 }
 
 func scheduleChange(id, description, done string, more bool) taskplanner.CapabilityDef {
-	props := map[string]any{"task": scheduleWords}
+	props := map[string]any{
+		"task":      scheduleWords,
+		scheduleRef: map[string]any{"type": "string", "maxLength": 200.0, "description": "The schedule itself, filled by a button of the list."},
+	}
 	outputs := []string{"status"}
 	if done != "active" { // a pause or an end stops the rounds to come; it says whether one is running now
 		outputs = append(outputs, "current_round")
@@ -66,8 +72,8 @@ func scheduleChange(id, description, done string, more bool) taskplanner.Capabil
 	}
 	return taskplanner.CapabilityDef{
 		ID: id, Version: "1", Description: description,
-		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": props},
-		Outputs:     outputs, RetrySafe: true, Kind: taskplanner.KindAction,
+		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": props}, InternalInputs: []string{scheduleRef},
+		Outputs: outputs, RetrySafe: true, Kind: taskplanner.KindAction,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
 	}
 }
@@ -178,7 +184,11 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 			}
 			list = here
 		}
-		result["schedules"], result["count"] = list, len(list)
+		refs := make([]string, len(list))
+		for i, v := range list {
+			refs[i] = v.Ref()
+		}
+		result["schedules"], result["count"], result["refs"] = list, len(list), refs
 		out, err := json.Marshal(result)
 		if err != nil {
 			return nil, fmt.Errorf("capabilities: write the list of schedules: %w", err)
@@ -191,13 +201,14 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 	}
 	var in struct {
 		Task string `json:"task"`
+		Ref  string `json:"schedule_ref"`
 		More int    `json:"more_rounds"`
 	}
 	if err := json.Unmarshal(c.Input, &in); err != nil {
 		return nil, fmt.Errorf("capabilities: read the input: %w", err)
 	}
 	status, err := engine.ChangeStanding(ctx, s.db, engine.StandingChange{
-		Account: c.AccountID, Conversation: c.ConversationID, Subject: c.Subject, Words: in.Task, Action: action, More: in.More, Key: c.IdempotencyKey,
+		Account: c.AccountID, Conversation: c.ConversationID, Subject: c.Subject, Words: in.Task, Ref: in.Ref, Action: action, More: in.More, Key: c.IdempotencyKey,
 	})
 	switch {
 	case errors.Is(err, engine.ErrStandingNotFound), errors.Is(err, engine.ErrStandingAmbiguous),

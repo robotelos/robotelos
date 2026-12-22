@@ -501,7 +501,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 		what = def.Description
 	}
 	var details any = map[string]any{}
-	_ = json.Unmarshal(step.Input, &details)
+	_ = json.Unmarshal(e.shownInput(step.Capability, step.Input), &details)
 	objective := e.objectiveOf(ctx, st)
 	n := st.Approvals[aw.NodeKey].Asked // 0 for the first question
 	key := approvalReportKey(step.Key, n)

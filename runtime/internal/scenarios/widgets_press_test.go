@@ -197,11 +197,21 @@ func TestWG4_APressActsForWhoPressed(t *testing.T) {
 	}
 }
 
-// hallFleet is an unrelated source: machines of a hall, each running or stopped, and a capability that stops one. It records who stopped what.
+// hallFleet is an unrelated source: machines of a hall, each running or stopped, and a capability that stops one, named by its serial. It
+// records who stopped what.
 type hallFleet struct {
 	mu      sync.Mutex
-	state   map[string]string
+	names   []string        // the machines, in order; the serial of the n-th is serial(n)
+	down    map[string]bool // by serial
 	stopped []string
+}
+
+func serial(n int) string { return fmt.Sprintf("SN-%d", n) }
+
+func (f *hallFleet) stops() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.stopped, ",")
 }
 
 const (
@@ -214,18 +224,25 @@ func (f *hallFleet) Invoke(_ context.Context, c engine.Call) (json.RawMessage, e
 	defer f.mu.Unlock()
 	switch c.Capability {
 	case fleetList:
-		var items []map[string]any
-		for _, name := range []string{"Lathe 2", "Press 1"} {
-			items = append(items, map[string]any{"name": name, "state": f.state[name]})
+		items, serials := []map[string]any{}, []string{}
+		for n, name := range f.names {
+			state := "RUNNING"
+			if f.down[serial(n)] {
+				state = "STOPPED"
+			}
+			items, serials = append(items, map[string]any{"name": name, "state": state}), append(serials, serial(n))
 		}
-		return marshalled(map[string]any{"machines": items, "count": len(items)})
+		return marshalled(map[string]any{"machines": items, "count": len(items), "serials": serials})
 	case fleetStop:
-		var in struct{ Machine string }
-		if err := json.Unmarshal(c.Input, &in); err != nil || f.state[in.Machine] == "" {
+		var in struct{ Machine, Serial string }
+		if err := json.Unmarshal(c.Input, &in); err != nil || in.Serial == "" {
 			return nil, fmt.Errorf("%w: no machine %q", engine.ErrRefused, in.Machine)
 		}
-		f.state[in.Machine] = "STOPPED"
-		f.stopped = append(f.stopped, in.Machine+" by "+c.Subject)
+		if f.down == nil {
+			f.down = map[string]bool{}
+		}
+		f.down[in.Serial] = true
+		f.stopped = append(f.stopped, in.Machine+" "+in.Serial+" by "+c.Subject)
 		return marshalled(map[string]any{"state": "STOPPED"})
 	}
 	return nil, errors.New("fleet: unknown capability")
@@ -251,19 +268,22 @@ func fleetCatalog(t *testing.T) *taskplanner.Registry {
 	defs = append(defs,
 		taskplanner.CapabilityDef{
 			ID: fleetList, Version: "1", Description: "Lists the machines of the hall and whether each runs.", Kind: taskplanner.KindQuery, RetrySafe: true,
-			InputSchema: empty, Outputs: []string{"machines", "count"}, Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
+			InputSchema: empty, Outputs: []string{"machines", "count", "serials"}, Internal: []string{"serials"}, Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 			Presents: &taskplanner.Presentation{
-				Widget: taskplanner.WidgetList, From: "machines", Title: "name", Status: "state", Icons: map[string]string{"RUNNING": "play", "STOPPED": "stop"},
-				Actions: []taskplanner.WidgetAction{{ID: "stop", Icon: "stop", Capability: fleetStop, Input: map[string]string{"machine": "name"}, When: []string{"RUNNING"}}},
+				Widget: taskplanner.WidgetList, From: "machines", Refs: "serials", Title: "name", Status: "state", Icons: map[string]string{"RUNNING": "play", "STOPPED": "stop"},
+				Actions: []taskplanner.WidgetAction{{ID: "stop", Icon: "stop", Capability: fleetStop, Input: map[string]string{"machine": "name"}, Ref: "serial", When: []string{"RUNNING"}}},
 			},
 		},
 		taskplanner.CapabilityDef{
 			ID: fleetStop, Version: "1", Description: "Stops a machine of the hall.", Kind: taskplanner.KindAction, RetrySafe: true,
 			InputSchema: map[string]any{
 				"type": "object", "additionalProperties": false, "required": []any{"machine"},
-				"properties": map[string]any{"machine": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}},
+				"properties": map[string]any{
+					"machine": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}, "serial": map[string]any{"type": "string"},
+				},
 			},
-			Outputs: []string{"state"}, Outcome: &taskplanner.Outcome{Field: "state", Op: "equals", Value: json.RawMessage(`"STOPPED"`)},
+			InternalInputs: []string{"serial"},
+			Outputs:        []string{"state"}, Outcome: &taskplanner.Outcome{Field: "state", Op: "equals", Value: json.RawMessage(`"STOPPED"`)},
 		},
 	)
 	reg, err := taskplanner.NewRegistry(defs...)
@@ -273,16 +293,16 @@ func fleetCatalog(t *testing.T) *taskplanner.Registry {
 	return reg
 }
 
-// WG5: the same buttons for an unrelated source. A machine of a hall is stopped by its button: the capability is called once, for the
-// person who pressed, with the machine of that row, and the list shows it stopped, without its button.
-func TestWG5_AMachineIsStoppedWithItsButton(t *testing.T) {
+// hallWorld is a person who asks which machines of a hall run, and gets their list.
+func hallWorld(t *testing.T, names ...string) (*world, *hallFleet, *robotelos.Conversation, client.Surface) {
+	t.Helper()
 	const ask = "Which machines run?"
 	plan := `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"` + ask + `",
 	  "successCriteria":[{"key":"listed","fact":"hall.count","op":"exists"}]},
 	  "steps":[{"key":"list","capability":"` + fleetList + `","input":{},"dependsOn":[],"produces":{"hall.machines":"machines","hall.count":"count"}}]}`
 	w := newWorld(t, plan)
 	w.catalog = fleetCatalog(t)
-	hall := &hallFleet{state: map[string]string{"Lathe 2": "RUNNING", "Press 1": "RUNNING"}}
+	hall := &hallFleet{names: names}
 	w.providers = map[string]engine.Provider{fleetList: hall, fleetStop: hall}
 	w.interp.On(ask, InterpretWork)
 	conv, err := w.client.Start(w.ctx, "concierge", "Hall")
@@ -290,20 +310,25 @@ func TestWG5_AMachineIsStoppedWithItsButton(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.start(w.engine("engine-1", engine.Hooks{}))
-	id := "srf_list:" + fleetList
-	first := w.widgetOf(conv, id, w.askIn(conv, ask))
+	first := w.widgetOf(conv, hallList, w.askIn(conv, ask))
+	return w, hall, conv, first
+}
+
+const hallList = "srf_list:" + fleetList
+
+// WG5: the same buttons for an unrelated source. A machine of a hall is stopped by its button: the capability is called once, for the
+// person who pressed, with the machine of that row, and the list shows it stopped, without its button.
+func TestWG5_AMachineIsStoppedWithItsButton(t *testing.T) {
+	w, hall, conv, first := hallWorld(t, "Lathe 2", "Press 1")
 	if strings.Join(first.Actions, " ") != "stop-r0 stop-r1" {
 		t.Fatalf("actions %v", first.Actions)
 	}
-	if err := conv.Act(w.ctx, id, "stop-r1"); err != nil {
+	if err := conv.Act(w.ctx, hallList, "stop-r1"); err != nil {
 		t.Fatal(err)
 	}
-	second := w.nextRevision(conv, id, first.Revision)
+	second := w.nextRevision(conv, hallList, first.Revision)
 	c := componentsOf(t, second)
-	hall.mu.Lock()
-	stopped := strings.Join(hall.stopped, ",")
-	hall.mu.Unlock()
-	if stopped != "Press 1 by "+alice.ID || c["r1_i"]["name"] != "stop" || strings.Join(second.Actions, " ") != "stop-r0" {
+	if stopped := hall.stops(); stopped != "Press 1 SN-1 by "+alice.ID || c["r1_i"]["name"] != "stop" || strings.Join(second.Actions, " ") != "stop-r0" {
 		t.Errorf("stopped %q, icon %v, actions %v", stopped, c["r1_i"], second.Actions)
 	}
 	if planned(w) != 1 {
@@ -311,16 +336,12 @@ func TestWG5_AMachineIsStoppedWithItsButton(t *testing.T) {
 	}
 }
 
-// WG6: what a button would send breaks the contract of its capability, here a schedule whose task is longer than the words a change
-// takes. The press is told once as something that cannot be done; nothing is sent, nothing is tried again and no work stays open
+// WG6: what a button would send breaks the contract of its capability, here a machine whose name is longer than the capability takes. The
+// press is told once as something that cannot be done; nothing is sent, nothing is tried again and no work stays open
 // (robotelos/robotelos#879).
 func TestWG6_APressThatBreaksTheContractEndsWithOneAnswer(t *testing.T) {
-	w, conv := schedulesWorld(t, listPlan)
-	w.exec(`UPDATE robotelos_standing_goals SET request = (request::jsonb || jsonb_build_object('text', $1::text))::json WHERE standing_id = 'std_price'`,
-		"Tell me the camera price "+strings.Repeat("and more ", 30))
-	id := "srf_list:" + capabilities.ScheduleList
-	w.widgetOf(conv, id, w.askIn(conv, whatRuns))
-	if err := conv.Act(w.ctx, id, "pause-r0"); err != nil {
+	w, hall, conv, _ := hallWorld(t, "Lathe "+strings.Repeat("2", 70))
+	if err := conv.Act(w.ctx, hallList, "stop-r0"); err != nil {
 		t.Fatal(err)
 	}
 	w.eventually("the press to be told", func() bool {
@@ -330,10 +351,58 @@ func TestWG6_APressThatBreaksTheContractEndsWithOneAnswer(t *testing.T) {
 		WHERE r.request->'press' IS NOT NULL AND o.capability = $1`, engine.ReportCapability); n != 1 {
 		t.Errorf("%d reports of the press, want 1", n)
 	}
-	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1`, capabilities.SchedulePause); n != 0 {
-		t.Errorf("%d calls of the change, want none", n)
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1`, fleetStop); n != 0 || hall.stops() != "" {
+		t.Errorf("%d calls of the change, stopped %q, want none", n, hall.stops())
 	}
-	if got := statusOf(w, "std_price"); got != "ACTIVE" {
-		t.Errorf("the schedule is %s, want it untouched", got)
+}
+
+// WG7: a button changes the thing of its row, also when another one reads the same or contains its words (robotelos/robotelos#881), and no
+// identifier reaches a client or a model.
+func TestWG7_AButtonChangesTheThingOfItsRow(t *testing.T) {
+	t.Run("machines of one name", func(t *testing.T) {
+		w, hall, conv, first := hallWorld(t, "Lathe", "Lathe")
+		if err := conv.Act(w.ctx, hallList, "stop-r1"); err != nil {
+			t.Fatal(err)
+		}
+		second := w.nextRevision(conv, hallList, first.Revision)
+		if got := hall.stops(); got != "Lathe SN-1 by "+alice.ID || strings.Join(second.Actions, " ") != "stop-r0" {
+			t.Errorf("stopped %q, actions %v, want the second machine only", got, second.Actions)
+		}
+		w.hides(conv, "SN-")
+	})
+	for name, other := range map[string]string{"the same task": "Tell me the status of the permit", "a longer task": "Tell me the status of the permit office"} {
+		t.Run(name, func(t *testing.T) {
+			w, conv := schedulesWorld(t, listPlan)
+			w.stand("std_other", conv.ID(), time.Hour, 48*time.Hour, func(s *engine.Standing) { s.Text, s.Origin.Subject = other, alice.ID })
+			w.exec(`UPDATE robotelos_standing_goals SET status = 'PAUSED', end_reason = 'person' WHERE standing_id = 'std_other'`)
+			id := "srf_list:" + capabilities.ScheduleList
+			first := w.widgetOf(conv, id, w.askIn(conv, whatRuns))
+			if err := conv.Act(w.ctx, id, "resume-r1"); err != nil {
+				t.Fatal(err)
+			}
+			w.nextRevision(conv, id, first.Revision)
+			if permit, other := statusOf(w, "std_permit"), statusOf(w, "std_other"); permit != "ACTIVE" || other != "PAUSED" {
+				t.Errorf("after the button of the permit: the permit %s, the other %s, want ACTIVE and PAUSED", permit, other)
+			}
+			w.hides(conv, "std_")
+		})
+	}
+}
+
+// hides fails when id is in what the client holds of the conversation, in what a model was given or in what a report was made from.
+func (w *world) hides(conv *robotelos.Conversation, id string) {
+	w.t.Helper()
+	shown, err := json.Marshal(conv.Projection())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if strings.Contains(string(shown), id) {
+		w.t.Errorf("the client holds an identifier %s…", id)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE kind = 'model' AND position($1 in input::text) > 0`, id); n != 0 {
+		w.t.Errorf("%d model calls hold an identifier %s…", n, id)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1 AND position($2 in (input::jsonb->'facts')::text) > 0`, engine.ReportCapability, id); n != 0 {
+		w.t.Errorf("%d reports are made from an identifier %s…", n, id)
 	}
 }

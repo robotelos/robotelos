@@ -113,6 +113,11 @@ func checkDef(d CapabilityDef) error {
 			return fmt.Errorf("the output %q that the outcome reads cannot be internal", o)
 		}
 	}
+	for _, field := range d.InternalInputs {
+		if !inputProperty(d.InputSchema, field) || slices.Contains(requiredFields(d.InputSchema), field) || slices.Contains(d.Askable, field) {
+			return fmt.Errorf("the internal input %q is not an optional input that nobody is asked for", field)
+		}
+	}
 	if d.NotifyOnly && d.Kind != KindAction {
 		return errors.New("only an ACTION can be notify-only: a QUERY has no effect")
 	}
@@ -276,6 +281,8 @@ func checkPresents(d CapabilityDef) error {
 		return fmt.Errorf("the widget shows %q, which is not an output", p.From)
 	case slices.Contains(d.Internal, p.From):
 		return fmt.Errorf("the widget shows %q, which is internal", p.From)
+	case p.Refs != "" && !slices.Contains(d.Internal, p.Refs):
+		return fmt.Errorf("the identifiers of the items, %q, are not an internal output", p.Refs)
 	case p.Widget == WidgetList && p.Title == "":
 		return errors.New("a list widget needs a title")
 	case p.Widget == WidgetTable && (len(p.Details) == 0 || p.Title != "" || p.Status != ""):
@@ -326,8 +333,10 @@ func checkActionShapes(p *Presentation) error {
 			return fmt.Errorf("the action id %q is used twice or is not lower case letters, digits and _", a.ID)
 		case !slices.Contains(WidgetIcons, a.Icon):
 			return fmt.Errorf("the icon %q of the action %s is none of %v", a.Icon, a.ID, WidgetIcons)
-		case a.Capability == "" || len(a.Input) == 0:
+		case a.Capability == "" || len(a.Input) == 0 && a.Ref == "":
 			return fmt.Errorf("the action %s names no capability or makes no input", a.ID)
+		case a.Ref != "" && (p.Refs == "" || a.Input[a.Ref] != ""):
+			return fmt.Errorf("the action %s takes an identifier the widget does not have, or makes the same input from a member", a.ID)
 		case len(a.When) > 0 && p.Status == "":
 			return fmt.Errorf("the action %s is picked by a status the widget does not name", a.ID)
 		case slices.Contains(a.When, ""):
@@ -366,6 +375,14 @@ func checkWidgetActions(byID map[string]CapabilityDef) error {
 			for field := range a.Input {
 				if _, ok := props[field]; !ok {
 					return fmt.Errorf("taskplanner: capability %q: the action %s makes the input %q, which %s does not take", d.ID, a.ID, field, a.Capability)
+				}
+			}
+			if a.Ref != "" && !slices.Contains(target.InternalInputs, a.Ref) {
+				return fmt.Errorf("taskplanner: capability %q: the action %s gives an identifier as %q, which is no internal input of %s", d.ID, a.ID, a.Ref, a.Capability)
+			}
+			for field := range a.Input {
+				if slices.Contains(target.InternalInputs, field) {
+					return fmt.Errorf("taskplanner: capability %q: the action %s fills the internal input %q of %s from a member that is shown", d.ID, a.ID, field, a.Capability)
 				}
 			}
 			required, _ := target.InputSchema["required"].([]any)

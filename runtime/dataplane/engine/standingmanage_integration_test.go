@@ -257,6 +257,22 @@ func TestAPersonSeesAndChangesTheirSchedulesFromAnyConversation(t *testing.T) {
 	if got, err := ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_2", Conversation: "conv_9", Subject: "par_ann", Words: "dentist", Action: StandingEnd, Key: "k7"}); !errors.Is(err, ErrStandingNotFound) {
 		t.Errorf("the same person in another account: %q %v, want not found", got, err)
 	}
+	// A goal named by its identifier is that goal, whatever its words match, and is changed only by the person whose it is.
+	byRef := func(ref, action, key string) (string, error) {
+		return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: "conv_3", Subject: "par_ann", Ref: ref, Action: action, Key: key})
+	}
+	if got, err := byRef("std_brief_2", StandingPause, "k8"); err != nil || got != "PAUSED" {
+		t.Errorf("one of two briefings by its identifier: %q %v", got, err)
+	}
+	if got, err := byRef("std_plants", StandingPause, "k9"); !errors.Is(err, ErrStandingNotFound) {
+		t.Errorf("Bob's plants by their identifier: %q %v, want not found", got, err)
+	}
+	if got, err := byRef("std_brief_2", StandingEnd, "k10"); err != nil || got != "ENDED" {
+		t.Errorf("the end by identifier: %q %v", got, err)
+	}
+	if got, err := byRef("std_brief_2", StandingResume, "k11"); !errors.Is(err, ErrStandingEnded) {
+		t.Errorf("a resume of an ended one: %q %v, want ended", got, err)
+	}
 }
 
 func TestARoundIsToldByItsSlotAndItsRun(t *testing.T) {

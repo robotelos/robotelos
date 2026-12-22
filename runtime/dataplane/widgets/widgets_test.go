@@ -6,6 +6,7 @@ package widgets
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestAListShowsTheResultsOwnValues(t *testing.T) {
 		{"name":"","when":"never shown"},
 		{"name":"Read the meter","state":"OFF","when":["not","text"]},
 		{"name":"Unknown state","state":"MAYBE"}]`)
-	s, err := Render("things.list", list, value)
+	s, err := Render("things.list", list, value, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestAListShowsTheResultsOwnValues(t *testing.T) {
 	if s.Fallback != want {
 		t.Errorf("fallback %q, want %q", s.Fallback, want)
 	}
-	again, _ := Render("things.list", list, value)
+	again, _ := Render("things.list", list, value, nil)
 	if string(again.Messages[1]) != string(s.Messages[1]) {
 		t.Error("the same result rendered twice differs")
 	}
@@ -81,7 +82,7 @@ func TestAListShowsTheResultsOwnValues(t *testing.T) {
 // A table shows the same members of each item in columns; a row with no value at all is left out.
 func TestATableShowsTheSameMembersOfEachItem(t *testing.T) {
 	table := taskplanner.Presentation{Widget: taskplanner.WidgetTable, From: "offers", Details: []string{"seller", "total", "saving"}}
-	s, err := Render("offers.compare", table, json.RawMessage(`[{"seller":"A","total":"1200.00","saving":"80.00"},{"other":1},{"seller":"B","total":"1250.50"}]`))
+	s, err := Render("offers.compare", table, json.RawMessage(`[{"seller":"A","total":"1200.00","saving":"80.00"},{"other":1},{"seller":"B","total":"1250.50"}]`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,7 @@ func TestAWidgetIsBounded(t *testing.T) {
 		items[i] = map[string]any{"name": strings.Repeat("x", 500)}
 	}
 	raw, _ := json.Marshal(items)
-	s, err := Render("things.list", list, raw)
+	s, err := Render("things.list", list, raw, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,14 +121,14 @@ func TestAWidgetIsBounded(t *testing.T) {
 // A result with nothing to show has no widget, and one that is not a list is an error.
 func TestAResultWithNothingToShowHasNoWidget(t *testing.T) {
 	for _, v := range []string{`[]`, `[{"name":""},{"other":1}]`} {
-		if _, err := Render("things.list", list, json.RawMessage(v)); !errors.Is(err, ErrNothing) {
+		if _, err := Render("things.list", list, json.RawMessage(v), nil); !errors.Is(err, ErrNothing) {
 			t.Errorf("%s: %v, want nothing to show", v, err)
 		}
 	}
-	if _, err := Render("things.list", list, json.RawMessage(`{"name":"x"}`)); err == nil || errors.Is(err, ErrNothing) {
+	if _, err := Render("things.list", list, json.RawMessage(`{"name":"x"}`), nil); err == nil || errors.Is(err, ErrNothing) {
 		t.Errorf("an object: %v, want an error", err)
 	}
-	if _, err := Render("things.list", taskplanner.Presentation{Widget: "chart", From: "x"}, json.RawMessage(`[{"a":1}]`)); err == nil {
+	if _, err := Render("things.list", taskplanner.Presentation{Widget: "chart", From: "x"}, json.RawMessage(`[{"a":1}]`), nil); err == nil {
 		t.Error("an unknown widget was rendered")
 	}
 }
@@ -136,7 +137,7 @@ func TestAResultWithNothingToShowHasNoWidget(t *testing.T) {
 func TestARowLeadsWithItsIconAndShowsTrimmedValues(t *testing.T) {
 	long := strings.Repeat("x", maxValue+1)
 	value := json.RawMessage(`[{"name":"  Lamp  ","state":"ON","when":"` + long + `"},{"name":"   ","state":"OFF"}]`)
-	s, err := Render("things.list", list, value)
+	s, err := Render("things.list", list, value, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func TestARowLeadsWithItsIconAndShowsTrimmedValues(t *testing.T) {
 
 // A capability whose name makes no surface id has no widget: the protocol's own check refuses it.
 func TestTheProtocolsCheckRefusesWhatItWouldRefuseOnTheWire(t *testing.T) {
-	if _, err := Render("Things List", list, json.RawMessage(`[{"name":"Lamp"}]`)); err == nil || errors.Is(err, ErrNothing) {
+	if _, err := Render("Things List", list, json.RawMessage(`[{"name":"Lamp"}]`), nil); err == nil || errors.Is(err, ErrNothing) {
 		t.Errorf("rendered under an id the protocol refuses: %v", err)
 	}
 }
@@ -170,7 +171,7 @@ func TestAValueNeverBecomesMarkup(t *testing.T) {
 		{"name":"# Big <b>bold</b>\nsecond line","when":"-3.50"},
 		{"name":"1. first","when":"- item"},
 		{"name":"12.50","when":"1200.00"}]`)
-	s, err := Render("things.list", list, value)
+	s, err := Render("things.list", list, value, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +210,7 @@ func TestAnItemHasTheButtonsItsStatusOffers(t *testing.T) {
 		{"name":"Press 1","state":"OFF","where":{"hall":"A"},"n":true},
 		{"name":"Mill 3","state":"ON","n":{"not":"a value"}},
 		{"name":"Saw 4","state":"OFF","n":""}]`)
-	s, err := Render("things.list", withButtons, value)
+	s, err := Render("things.list", withButtons, value, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,5 +245,29 @@ func TestAnItemHasTheButtonsItsStatusOffers(t *testing.T) {
 	}
 	if strings.Contains(s.Fallback, "stop") || strings.Contains(string(s.Messages[1]), "things.stop") {
 		t.Error("what a button does is shown")
+	}
+}
+
+// Two items that read the same are told apart by their identifiers, which are in what the buttons do and in nothing that is shown. Where
+// it is not known which identifier is whose, no item has the button.
+func TestAButtonActsOnItsItemByIdentifier(t *testing.T) {
+	p := taskplanner.Presentation{Widget: taskplanner.WidgetList, From: "things", Refs: "refs", Title: "name", Actions: []taskplanner.WidgetAction{
+		{ID: "stop", Icon: "stop", Capability: "things.stop", Ref: "thing_ref"},
+	}}
+	value := json.RawMessage(`[{"name":"Lathe"},{"note":"no title"},{"name":"Lathe"}]`)
+	s, err := Render("things.list", p, value, []string{"id_a", "id_b", "id_c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Actions) != 2 || string(s.Actions[0].Input) != `{"thing_ref":"id_a"}` || string(s.Actions[1].Input) != `{"thing_ref":"id_c"}` {
+		t.Errorf("the buttons do %+v", s.Actions)
+	}
+	if shown := fmt.Sprintf("%s %s", s.Messages, s.Fallback); strings.Contains(shown, "id_") {
+		t.Errorf("an identifier is shown: %s", shown)
+	}
+	for name, refs := range map[string][]string{"none": nil, "too few": {"id_a", "id_b"}, "empty": {"", "", ""}} {
+		if s, err := Render("things.list", p, value, refs); err != nil || len(s.Actions) != 0 {
+			t.Errorf("%s: %v %+v", name, err, s.Actions)
+		}
 	}
 }

@@ -57,11 +57,15 @@ func ID(p taskplanner.Presentation, capability string) string {
 	return p.SurfaceID(capability)
 }
 
-// Render renders the result of capability, the value of the output p.From, into its widget.
-func Render(capability string, p taskplanner.Presentation, value json.RawMessage) (Surface, error) {
+// Render renders the result of capability, the value of the output p.From, into its widget. refs are the identifiers of its items, in
+// their order (p.Refs): they go into what the buttons do and nowhere else. An item without one has no button that needs it.
+func Render(capability string, p taskplanner.Presentation, value json.RawMessage, refs []string) (Surface, error) {
 	var items []map[string]any
 	if err := json.Unmarshal(value, &items); err != nil {
 		return Surface{}, fmt.Errorf("widgets: %s of %s is not a list of objects: %w", p.From, capability, err)
+	}
+	if len(refs) != len(items) { // not one for each item: which is whose is not known
+		refs = nil
 	}
 	if len(items) > MaxItems {
 		items = items[:MaxItems]
@@ -73,7 +77,7 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 		fallback []string
 		actions  []Action
 	)
-	for _, item := range items {
+	for n, item := range items {
 		row := fmt.Sprintf("r%d", len(rows))
 		var (
 			cells []string
@@ -106,7 +110,7 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 				cells = append([]string{row + "_i"}, cells...)
 			}
 			for _, a := range p.Actions {
-				input, ok := actionInput(item, a, member(item, p.Status))
+				input, ok := actionInput(item, a, member(item, p.Status), refOf(refs, n))
 				if !ok {
 					continue
 				}
@@ -232,13 +236,28 @@ func (s Surface) ActionIDs() []string {
 	return ids
 }
 
+// refOf is the identifier of item n, "" for none.
+func refOf(refs []string, n int) string {
+	if n >= len(refs) {
+		return ""
+	}
+	return refs[n]
+}
+
 // actionInput makes the input of action a for item, whose status is status: each field from its member, as the value it has (a string,
-// a number or true or false). The item has no button when the action is not offered for its status, or when a member is missing.
-func actionInput(item map[string]any, a taskplanner.WidgetAction, status string) (json.RawMessage, bool) {
+// a number or true or false). The item has no button when the action is not offered for its status, or when a member or the identifier it
+// needs is missing.
+func actionInput(item map[string]any, a taskplanner.WidgetAction, status, ref string) (json.RawMessage, bool) {
 	if len(a.When) > 0 && !slices.Contains(a.When, status) {
 		return nil, false
 	}
 	in := map[string]any{}
+	if a.Ref != "" {
+		if ref == "" {
+			return nil, false
+		}
+		in[a.Ref] = ref
+	}
 	for field, path := range a.Input {
 		var v any = item
 		for k := range strings.SplitSeq(path, ".") {
