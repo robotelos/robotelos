@@ -653,6 +653,26 @@ func (v *Conversation) MarkHeard(ctx context.Context, eventID string, h protocol
 	return nil
 }
 
+// MarkRead records that the person has read the conversation up to the event eventID (ADR 0053). Every device of theirs sees it, in
+// Projection().ReadUpTo and the Unread flag of each message. The command id is made once, so a retry after a lost response is
+// idempotent; a mark at or before the stored one is accepted and changes nothing.
+func (v *Conversation) MarkRead(ctx context.Context, eventID string) error {
+	id := protocol.NewID("cmd")
+	conv := v.convID()
+	var rcp protocol.Receipt
+	err := v.c.call(ctx, "mark read", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.MarkRead(ctx, conv, id, eventID)
+		return e
+	})
+	if err != nil {
+		return fmt.Errorf("robotelos: mark read: %w", err)
+	}
+	if err := accepted(rcp); err != nil {
+		return fmt.Errorf("robotelos: mark read: %w", err)
+	}
+	return nil
+}
+
 // Ephemeral returns the live frames of the conversation (progress lines): what the server
 // sends to a client that is listening, never stored and never replayed. After a reconnect the
 // channel of the new subscription is returned; ask again.

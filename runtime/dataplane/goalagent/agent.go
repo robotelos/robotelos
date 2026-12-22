@@ -163,7 +163,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		// answering, not changing the work. Measured against real models, telling the interpreter about both made a small model take
 		// the answer for a change (qwen3:8b: 4 of 16 right with both, 15 of 16 without the work), and no prompt rule fixed it
 		// reliably. A change of the work is possible again once the question is answered.
-		if working != nil && len(obligations) == 0 {
+		// A handoff is open for days and is no such question: the work can be changed meanwhile.
+		if working != nil && !holdsChange(obligations) {
 			wait.Work = []string{working.Objective}
 		}
 		if paused != nil {
@@ -371,7 +372,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// Without work there is nothing to change, and the words are a request of their own.
 	// While a question is open the plan waits as a whole and is not planned again: values are changed by name, and a turn that
 	// changes the work is asked about again.
-	if out.Amend && len(obligations) > 0 {
+	// The question of a handoff holds nothing (holdsChange); a value for it is an answer all the same, whatever the turn was taken for.
+	if out.Amend && (holdsChange(obligations) || len(aboutOf(obligations, resolveAnswerNames(answerValues(in), obligations), nil)) > 0) {
 		out.Amend = false
 		// Values on it are what the person gave to what is asked (measured: a model writes them there for "four, no wait, five").
 		if len(answerValues(in)) > 0 {
@@ -485,19 +487,33 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 	// A turn that is none of those leaves the question open, and the person hears it again with the reply.
+	if len(facts) > 1 && !out.Repeat {
+		// The turn has something of its own to say: a question that is open for days is not put again with each of them.
+		openLeft = slices.DeleteFunc(slices.Clone(openLeft), func(o engine.Obligation) bool { return o.Handoff && !o.Untold(last.EventID) })
+	}
+	untold := untoldObligations(openLeft, last.EventID)
+	handover := len(untold) == 1 && untold[0].Handoff
+	if handover {
+		openLeft = untold // told alone and whole
+	}
 	var openKeys map[string]string // the refs and keys of the guesses the open question asks, when the turn asks it (issue #522)
 	asking := len(openLeft) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume
 	if asking {
 		asked, keys := stillAskingRefs(openLeft)
+		if handover {
+			asked = handedOver(asked, untold[0])
+		}
 		facts, openKeys = append(facts, asked...), keys
 	}
 	// A question whose report could not be told (design-lost-question.md, L1b) is told with this turn, whatever the person said: a
 	// request, small talk, or words that were not for the assistant. Not with an answer, a stop, a wait, a go-on or a yes or no: the
 	// engine speaks after those, and the question is part of what it says or goes with the work.
-	untold := untoldObligations(openLeft, last.EventID)
 	carry := len(untold) > 0 && !wish && !out.Answer && !decided && !pauseTold && !stopTold && !answerTold
 	if carry && !asking {
 		asked, keys := stillAskingRefs(untold)
+		if handover {
+			asked = handedOver(asked, untold[0])
+		}
 		facts, openKeys = append(facts, asked...), keys
 	}
 	a.interpreted(ctx, turnOutcome(out, spokenOutcome))

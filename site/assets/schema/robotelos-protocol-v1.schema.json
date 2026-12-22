@@ -97,6 +97,9 @@
         "robotelos.mark_heard": {
           "$ref": "#/$defs/MarkHeardTarget"
         },
+        "robotelos.mark_read": {
+          "$ref": "#/$defs/MarkReadTarget"
+        },
         "robotelos.update_participant": {
           "$ref": "#/$defs/UpdateParticipantTarget"
         }
@@ -333,6 +336,9 @@
         },
         "robotelos.participant": {
           "$ref": "#/$defs/ParticipantContent"
+        },
+        "robotelos.read": {
+          "$ref": "#/$defs/ReadContent"
         },
         "robotelos.surface": {
           "$ref": "#/$defs/SurfaceContent"
@@ -810,6 +816,18 @@
       "type": "object"
     },
     "MarkHeardTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id"
+      ],
+      "type": "object"
+    },
+    "MarkReadTarget": {
       "additionalProperties": false,
       "properties": {
         "event_id": {
@@ -1340,6 +1358,23 @@
       },
       "required": [
         "cursor"
+      ],
+      "type": "object"
+    },
+    "ReadContent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event_id",
+        "seq"
       ],
       "type": "object"
     },

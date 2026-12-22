@@ -75,6 +75,8 @@ type OpenField struct {
 	Assumed     string `json:"assumed,omitempty"`
 	// Format is "date" or "local-date-time" for a field that holds a date, and empty for any other.
 	Format string `json:"format,omitempty"`
+	// Past says that the date is that of something that has happened.
+	Past bool `json:"past,omitempty"`
 }
 
 // Open is what the assistant waits for in the conversation: values it asked for, and a yes or a no.

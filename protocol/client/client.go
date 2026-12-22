@@ -318,6 +318,18 @@ func (c *Client) MarkHeard(ctx context.Context, conversationID, commandID, event
 	})
 }
 
+// MarkRead records that the sender has read the conversation up to the event eventID (ADR 0053). Read state only moves forward: a
+// mark at or before the stored one is accepted and changes nothing. A repeat with the same commandID is idempotent.
+func (c *Client) MarkRead(ctx context.Context, conversationID, commandID, eventID string) (protocol.Receipt, error) {
+	target, err := json.Marshal(protocol.MarkReadTarget{EventID: eventID})
+	if err != nil {
+		return protocol.Receipt{}, fmt.Errorf("marshal target: %w", err)
+	}
+	return c.Command(ctx, protocol.Command{
+		CommandID: commandID, Type: protocol.CmdMarkRead, ConversationID: conversationID, Target: target,
+	})
+}
+
 // GetReceipt recovers the receipt of a command whose response was lost.
 func (c *Client) GetReceipt(ctx context.Context, cmd protocol.Command) (protocol.Receipt, error) {
 	var r protocol.Receipt

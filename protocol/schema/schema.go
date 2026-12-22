@@ -137,6 +137,12 @@ func Generate() ([]byte, error) {
 	if err := addType[protocol.MarkHeardTarget](defs, opts, "MarkHeardTarget"); err != nil {
 		return nil, err
 	}
+	if err := addType[protocol.MarkReadTarget](defs, opts, "MarkReadTarget"); err != nil {
+		return nil, err
+	}
+	if err := addType[protocol.ReadContent](defs, opts, "ReadContent"); err != nil {
+		return nil, err
+	}
 	if err := addType[protocol.SubmitMessageContent](defs, opts, "SubmitMessageContent"); err != nil {
 		return nil, err
 	}
@@ -164,6 +170,7 @@ func Generate() ([]byte, error) {
 		protocol.TypeObligation:   ref("ObligationContent"),
 		protocol.TypeSurface:      ref("SurfaceContent"),
 		protocol.TypeHeard:        ref("HeardContent"),
+		protocol.TypeRead:         ref("ReadContent"),
 	}
 	defs["Command"].(map[string]any)["x-robotelos-content-by-type"] = map[string]any{
 		protocol.CmdCreateConversation: ref("CreateConversationContent"),
@@ -176,6 +183,7 @@ func Generate() ([]byte, error) {
 		protocol.CmdUpdateParticipant: ref("UpdateParticipantTarget"),
 		protocol.CmdAnswerObligation:  ref("AnswerObligationTarget"),
 		protocol.CmdMarkHeard:         ref("MarkHeardTarget"),
+		protocol.CmdMarkRead:          ref("MarkReadTarget"),
 	}
 
 	rewriteRefs(defs)

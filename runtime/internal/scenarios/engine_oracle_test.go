@@ -64,6 +64,9 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			    SELECT 1 FROM robotelos_engine_operations s
 			    WHERE s.run_id = o.run_id AND s.state = 'SUCCEEDED' AND o.op_key LIKE 'c/%' AND s.op_key LIKE 'c/%'
 			      AND s.op_key <> o.op_key AND substr(s.op_key, 12) = substr(o.op_key, 12)))
+			  -- except a reminder of a question that was answered before the reminder was sent (staleReminder)
+			  AND NOT (o.state = 'CANCELLED' AND o.op_key LIKE 'r/ask/remind/%' AND EXISTS (
+			    SELECT 1 FROM robotelos_engine_waits w WHERE w.run_id = o.run_id AND w.wait_id = split_part(o.op_key, '/', 4) AND w.status = 'RESOLVED'))
 			  -- except a step refused with evidence that nothing was done (NOT_APPLIED), which a later revision of the plan took out
 			  -- (robotelos/robotelos#293: a run that stopped revisable and was taken up by a change). The refusal is history of the replaced
 			  -- plan, kept in the ledger, and nothing was done; a refusal without evidence, or a step the current plan still has, still breaks

@@ -236,6 +236,11 @@ func (e *Engine) whileSuspended(ctx context.Context, st *runState) (bool, error)
 			return e.lapseInputs(ctx, st)
 		}
 	}
+	if hasTimer(st) {
+		// A timer that falls due while the work waits is closed: left open, its time in the past would wake the run again and again. The
+		// go-on wakes the run, which then parks anew.
+		return false, e.resolveDueTimers(ctx, st)
+	}
 	return false, nil
 }
 

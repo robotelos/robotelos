@@ -55,7 +55,7 @@ func openFields(obligations []engine.Obligation) []interaction.OpenField {
 	var out []interaction.OpenField
 	for _, o := range obligations {
 		for _, a := range o.Asks {
-			f := interaction.OpenField{Field: key(o, a), Description: a.Description, Format: dateFormat(o, a.Field)}
+			f := interaction.OpenField{Field: key(o, a), Description: a.Description, Format: dateFormat(o, a.Field), Past: a.Past}
 			if len(a.Assumed) > 0 {
 				var s string
 				if json.Unmarshal(a.Assumed, &s) != nil {
@@ -185,7 +185,11 @@ func (a *Agent) answerObligations(ctx context.Context, account string, last prot
 		held = append(held, keptOf{o, o.Kept()})
 	}
 	values, corrections := splitCorrections(values, obligations, held)
+	about := aboutOf(obligations, values, corrections)
 	for _, o := range obligations {
+		if o.Handoff && len(about) > 0 && !about[o.ID] {
+			continue // the answer is to another question: this one is open for days and is not put again with it
+		}
 		answer := map[string]json.RawMessage{}
 		complete := len(o.Asks) > 0
 		for _, ask := range o.Asks {
