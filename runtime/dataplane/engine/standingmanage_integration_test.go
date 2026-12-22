@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -115,6 +116,87 @@ func TestChangeStandingIsIdempotentByTheKeyOfTheCall(t *testing.T) {
 	list, err := ListStanding(r.ctx, r.eng, "acct_1", "conv_1")
 	if err != nil || len(list) != 1 || list[0].At != "07:00" || list[0].Zone != "Europe/Berlin" || len(list[0].Days) != 1 || list[0].Days[0] != "monday" {
 		t.Errorf("listed %+v %v", list, err)
+	}
+}
+
+// A schedule is listed with when its next round falls due and how its latest round went, in the schedule's own zone; a paused one has no
+// next round.
+func TestAListedScheduleSaysItsNextAndLastRound(t *testing.T) {
+	r := newManageRig(t)
+	r.stand("std_permit", "Check the permit status", func(s *Standing) {
+		s.Every, s.Calendar = 0, &Calendar{At: "07:00", Days: []time.Weekday{time.Monday}, Zone: "Europe/Berlin"}
+	})
+	list, err := ListStanding(r.ctx, r.eng, "acct_1", "conv_1")
+	if err != nil || len(list) != 1 || list[0].Last != nil || !strings.HasSuffix(list[0].Next, " 07:00") {
+		t.Fatalf("before any round: %+v %v", list, err)
+	}
+	if _, err := r.admin.ExecContext(r.ctx, `INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision)
+		VALUES ('std_permit', 1, 'acct_1', '2026-12-14 06:00+00', 'SKIPPED_CATCHUP'), ('std_permit', 2, 'acct_1', '2026-12-21 06:00+00', 'SKIPPED_LATE')`); err != nil {
+		t.Fatal(err)
+	}
+	list, err = ListStanding(r.ctx, r.eng, "acct_1", "conv_1")
+	if err != nil || len(list) != 1 || list[0].Last == nil || *list[0].Last != (StandingRound{At: "2026-12-21 07:00", Outcome: "skipped", Why: "late"}) {
+		t.Fatalf("after a late round: %+v %v", list, err)
+	}
+	if _, err := r.change("permit", StandingPause, 0, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	list, err = ListStanding(r.ctx, r.eng, "acct_1", "conv_1")
+	if err != nil || len(list) != 1 || list[0].Next != "" || list[0].Last == nil {
+		t.Errorf("paused: %+v %v", list, err)
+	}
+}
+
+// A pause or an end stops the rounds to come; the change says whether a round is running now, which goes on unless the person cancels it.
+func TestAChangeSaysWhetherARoundIsRunning(t *testing.T) {
+	r := newManageRig(t)
+	r.stand("std_brief", "Brief me on the week", nil)
+	r.stand("std_watch", "Watch for a cancellation at the dentist", nil)
+	if _, err := r.admin.ExecContext(r.ctx, `
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status, fact_seq, lineage_root)
+		VALUES ('run_brief_1', 'acct_1', 'conv_1', '{"text":"Brief me on the week"}', 'RUNNING', 0, 'conv_1'),
+		       ('run_watch_1', 'acct_1', 'conv_1', '{"text":"Watch for a cancellation at the dentist"}', 'COMPLETED', 0, 'conv_1');
+		INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, run_id)
+		VALUES ('std_brief', 1, 'acct_1', now(), 'SPAWNED', 'run_brief_1'), ('std_watch', 1, 'acct_1', now(), 'SPAWNED', 'run_watch_1')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		words, action, key string
+		running            bool
+	}{
+		{"week", StandingPause, "k_brief", true},
+		{"dentist", StandingEnd, "k_watch", false},
+	} {
+		if _, err := r.change(c.words, c.action, 0, c.key); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := StandingRoundRunning(r.ctx, r.eng, "acct_1", c.key); err != nil || got != c.running {
+			t.Errorf("%s %s: running %v %v, want %v", c.action, c.words, got, err, c.running)
+		}
+	}
+	if got, err := StandingRoundRunning(r.ctx, r.eng, "acct_other", "k_brief"); err != nil || got {
+		t.Errorf("another account: %v %v", got, err)
+	}
+	var status string
+	if err := r.admin.QueryRowContext(r.ctx, `SELECT status FROM robotelos_engine_runs WHERE run_id = 'run_brief_1'`).Scan(&status); err != nil || status != "RUNNING" {
+		t.Errorf("the running round after the pause: %s %v, want it untouched", status, err)
+	}
+}
+
+func TestARoundIsToldByItsSlotAndItsRun(t *testing.T) {
+	for _, c := range []struct{ decision, run, outcome, why string }{
+		{"SPAWNED", "RUNNING", "running", ""},
+		{"SPAWNED", "COMPLETED", "done", ""},
+		{"SPAWNED", "PAUSED", "stopped", ""},
+		{"SPAWNED", "CANCELLED", "cancelled", ""},
+		{"SPAWNED", "", "running", ""},
+		{"SKIPPED_CATCHUP", "", "skipped", "catch-up"},
+		{"SKIPPED_LIMIT", "", "skipped", "limit"},
+		{"SKIPPED_FAILED", "", "skipped", "failed"},
+	} {
+		if o, w := roundOutcome(c.decision, c.run); o != c.outcome || w != c.why {
+			t.Errorf("%s/%s: %s %s, want %s %s", c.decision, c.run, o, w, c.outcome, c.why)
+		}
 	}
 }
 

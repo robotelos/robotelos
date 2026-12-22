@@ -49,14 +49,48 @@ type StandingView struct {
 	Reason string         `json:"reason,omitempty"`
 	Rounds int            `json:"rounds,omitempty"` // the budget, when one is set
 	Done   int            `json:"done"`             // rounds made so far
+	// Next is when the next round falls due, in the goal's zone; empty for a goal that is paused or that events start.
+	Next string `json:"next,omitempty"`
+	// Last is the latest round that fell due, nil before the first.
+	Last *StandingRound `json:"last,omitempty"`
+}
+
+// StandingRound is one round of a standing goal as a person is told about it: when it fell due and how it went. Outcome is one of
+// "running", "done", "stopped" (it stopped and waits for someone to look at it), "cancelled", or "skipped" with Why (late, overlap, full,
+// budget, failed, limit, catch-up).
+type StandingRound struct {
+	At      string `json:"at"`
+	Outcome string `json:"outcome"`
+	Why     string `json:"why,omitempty"`
+}
+
+// roundOutcome tells how a round went from the decision of its slot and the status of its run.
+func roundOutcome(decision, runStatus string) (outcome, why string) {
+	if decision != "SPAWNED" {
+		return "skipped", strings.ReplaceAll(strings.ToLower(strings.TrimPrefix(decision, "SKIPPED_")), "catchup", "catch-up")
+	}
+	switch runStatus {
+	case "COMPLETED":
+		return "done", ""
+	case "PAUSED":
+		return "stopped", ""
+	case "CANCELLED":
+		return "cancelled", ""
+	default:
+		return "running", ""
+	}
 }
 
 // ListStanding lists the standing goals of a conversation that have not ended, oldest first.
 func ListStanding(ctx context.Context, db *sql.DB, account, conversation string) ([]StandingView, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
-		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED')
+		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED'),
+		       g.next_slot_at, l.due_at, COALESCE(l.decision, ''), COALESCE(r.status, '')
 		  FROM robotelos_standing_goals g
+		  LEFT JOIN LATERAL (SELECT s.due_at, s.decision, s.run_id FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id
+		                      ORDER BY s.due_at DESC, s.slot DESC LIMIT 1) l ON true
+		  LEFT JOIN robotelos_engine_runs r ON r.run_id = l.run_id
 		 WHERE g.account_id = $1 AND g.conversation_id = $2 AND g.status <> 'ENDED'
 		 ORDER BY g.created_at, g.standing_id`, account, conversation)
 	if err != nil {
@@ -69,10 +103,13 @@ func ListStanding(ctx context.Context, db *sql.DB, account, conversation string)
 			raw, calRaw, keysRaw []byte
 			every                sql.NullInt64
 			limit, limitSeconds  int
-			until                time.Time
+			until, next          time.Time
+			lastAt               sql.NullTime
+			lastDecision, runSt  string
 			v                    StandingView
 		)
-		if err := rows.Scan(&raw, &every, &calRaw, &keysRaw, &limit, &limitSeconds, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done); err != nil {
+		if err := rows.Scan(&raw, &every, &calRaw, &keysRaw, &limit, &limitSeconds, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done,
+			&next, &lastAt, &lastDecision, &runSt); err != nil {
 			return nil, fmt.Errorf("engine: read a schedule: %w", err)
 		}
 		var r Request
@@ -102,7 +139,15 @@ func ListStanding(ctx context.Context, db *sql.DB, account, conversation string)
 		default:
 			v.Every = periodWords(time.Duration(every.Int64) * time.Second)
 		}
-		v.Until = until.In(loc).Format("2006-01-02 15:04")
+		const shown = "2006-01-02 15:04"
+		v.Until = until.In(loc).Format(shown)
+		if v.Status == "ACTIVE" && v.On == nil {
+			v.Next = next.In(loc).Format(shown)
+		}
+		if lastAt.Valid {
+			outcome, why := roundOutcome(lastDecision, runSt)
+			v.Last = &StandingRound{At: lastAt.Time.In(loc).Format(shown), Outcome: outcome, Why: why}
+		}
 		out = append(out, v)
 	}
 	return out, rows.Err()
@@ -257,4 +302,19 @@ func scheduleStep(every sql.NullInt64, calRaw []byte) (func(time.Time) time.Time
 		return nil, errors.New("engine: the schedule has no period")
 	}
 	return func(t time.Time) time.Time { return t.Add(period) }, nil
+}
+
+// StandingRoundRunning says whether the standing goal that the change with this key changed has a round running now. A pause or an end
+// stops the rounds to come, not the one running: it goes on to its end unless the person cancels it as any other work in the conversation.
+func StandingRoundRunning(ctx context.Context, db *sql.DB, account, key string) (bool, error) {
+	var running bool
+	if err := db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+		  SELECT 1 FROM robotelos_standing_goals g
+		    JOIN robotelos_standing_slots s ON s.standing_id = g.standing_id AND s.decision = 'SPAWNED'
+		    JOIN robotelos_engine_runs r ON r.run_id = s.run_id AND r.status = 'RUNNING'
+		   WHERE g.account_id = $1 AND g.last_change_key = $2)`, account, key).Scan(&running); err != nil {
+		return false, fmt.Errorf("engine: read the running round of the schedule changed by %s: %w", key, err)
+	}
+	return running, nil
 }

@@ -33,7 +33,7 @@ var scheduleWords = map[string]any{
 func scheduleList() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: ScheduleList, Version: "1",
-		Description: "Lists the things that repeat on a schedule in this conversation: what each does, when, until when, and whether it is paused.",
+		Description: "Lists the things that repeat on a schedule in this conversation: what each does, when, until when, whether it is paused, when it runs next and how the last time went.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
 		Outputs:     []string{"schedules", "count"}, RetrySafe: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
@@ -42,6 +42,10 @@ func scheduleList() taskplanner.CapabilityDef {
 
 func scheduleChange(id, description, done string, more bool) taskplanner.CapabilityDef {
 	props := map[string]any{"task": scheduleWords}
+	outputs := []string{"status"}
+	if done != "active" { // a pause or an end stops the rounds to come; it says whether one is running now
+		outputs = append(outputs, "current_round")
+	}
 	if more {
 		props["more_rounds"] = map[string]any{
 			"type": "integer", "minimum": 1.0, "maximum": 1000.0,
@@ -51,13 +55,13 @@ func scheduleChange(id, description, done string, more bool) taskplanner.Capabil
 	return taskplanner.CapabilityDef{
 		ID: id, Version: "1", Description: description,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": props},
-		Outputs:     []string{"status"}, RetrySafe: true, Kind: taskplanner.KindAction,
+		Outputs:     outputs, RetrySafe: true, Kind: taskplanner.KindAction,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
 	}
 }
 
 func schedulePause() taskplanner.CapabilityDef {
-	return scheduleChange(SchedulePause, "Pauses something that repeats on a schedule, until the person resumes it.", "paused", false)
+	return scheduleChange(SchedulePause, "Pauses something that repeats on a schedule, until the person resumes it. A round running now goes on; it can be cancelled on its own.", "paused", false)
 }
 
 func scheduleResume() taskplanner.CapabilityDef {
@@ -65,7 +69,7 @@ func scheduleResume() taskplanner.CapabilityDef {
 }
 
 func scheduleEnd() taskplanner.CapabilityDef {
-	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good.", "ended", false)
+	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good. A round running now goes on; it can be cancelled on its own.", "ended", false)
 }
 
 // Schedules is the provider of the schedule capabilities. It acts only on the schedules of the call's account and conversation.
@@ -126,7 +130,27 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 	case err != nil:
 		return nil, err
 	}
-	return statusResult(status), nil
+	return s.result(ctx, c, status)
+}
+
+// result is the status of a changed schedule. After a pause or an end it says whether a round is running now: the change stops the
+// rounds to come, and the running one goes on unless the person cancels it.
+func (s *Schedules) result(ctx context.Context, c engine.Call, status string) (json.RawMessage, error) {
+	out := map[string]string{"status": map[string]string{"PAUSED": "paused", "ACTIVE": "active", "ENDED": "ended"}[status]}
+	if c.Capability == SchedulePause || c.Capability == ScheduleEnd {
+		running, err := engine.StandingRoundRunning(ctx, s.db, c.AccountID, c.IdempotencyKey)
+		if err != nil {
+			return nil, err
+		}
+		if running {
+			out["current_round"] = "still running: it ends on its own unless the person cancels it"
+		}
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("capabilities: write the status of a schedule: %w", err)
+	}
+	return b, nil
 }
 
 // Lookup implements engine.Provider: a list has no effect to look for; a change is found by its key.
@@ -138,11 +162,6 @@ func (s *Schedules) Lookup(ctx context.Context, c engine.Call) (json.RawMessage,
 	if err != nil || !found {
 		return nil, false, err
 	}
-	return statusResult(status), true, nil
-}
-
-func statusResult(status string) json.RawMessage {
-	words := map[string]string{"PAUSED": "paused", "ACTIVE": "active", "ENDED": "ended"}[status]
-	b, _ := json.Marshal(map[string]string{"status": words})
-	return b
+	out, err := s.result(ctx, c, status)
+	return out, err == nil, err
 }
