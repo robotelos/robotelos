@@ -1,6 +1,6 @@
 # ADR 0054: Widgets generated from capability results, and buttons that act through the conversation
 
-- **Status:** Proposed, 2026-12-22. The owner decides items 1 to 8; each has a recommendation.
+- **Status:** Accepted, 2026-12-22. The owner accepted the recommendation of each of items 1 to 8.
 - **Implemented:** no. Slices below.
 - **Date:** 2026-12-22
 - **Scope:** How an app shows what a capability returned, such as a person's schedules, a comparison of offers, or bookings. The app shows it as a widget with buttons, and a press acts on it. Everything goes through the conversation and the A2UI surfaces it already carries.
