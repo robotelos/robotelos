@@ -23,13 +23,16 @@ const RestaurantReserve = "restaurant.reserve"
 // not offer it until a design with the person's approval exists.
 const RestaurantCancel = "restaurant.cancel"
 
+// RestaurantSearch is the id of the capability that finds restaurants with a free table (robotelos/robotelos#781).
+const RestaurantSearch = "restaurant.search"
+
 // TaxiBook is the id of the capability that books a taxi for a time.
 const TaxiBook = "taxi.book"
 
 // Registry returns the catalog of the domain capabilities. The entries are fixed in this
 // package, so a malformed one is a build-time defect, covered by a test.
 func Registry() *taskplanner.Registry {
-	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), scheduleList(), schedulePause(), scheduleResume(), scheduleEnd(), webSearch(), offersCompare())
+	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), scheduleList(), schedulePause(), scheduleResume(), scheduleEnd(), webSearch(), offersCompare(), restaurantSearch())
 	if err != nil {
 		panic(err)
 	}

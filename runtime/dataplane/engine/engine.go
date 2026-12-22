@@ -136,7 +136,7 @@ func (e *Engine) Run(ctx context.Context) error {
 
 // RunOnce claims one run that has something to do and processes it. It reports
 // whether there was one. A pending command claims its run before wake_at, except while a failed model
-// call waits for its retry: then only ABANDON does.
+// call waits for its retry: then only ABANDON does. A run whose lease was never given back is claimed once the lease ends.
 func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 	e.passStarted.Store(int64(time.Since(passEpoch)) + 1)
 	defer e.passStarted.Store(0) // a pass that failed is a finished pass
@@ -150,7 +150,11 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 		WHERE run_id = (
 			SELECT r.run_id FROM robotelos_engine_runs r
 			WHERE ((r.status = 'RUNNING'
-			  AND ((r.wake_at IS NOT NULL AND r.wake_at <= now())
+			  -- A lease that was not given back is work that an engine died in, failed to release, or outlived (a pass longer than the
+			  -- lease counts as a death, quarantine.go): it is taken up as soon as the lease ends, even when the run was woken by a command
+			  -- (a yes, an answer) and its wake time is still the end of the wait the command answered.
+			  AND (r.lease_until IS NOT NULL
+			       OR (r.wake_at IS NOT NULL AND r.wake_at <= now())
 			       OR EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING'
 			                   AND (c.kind NOT IN ('REPLAN', 'FACT_CHANGED')
 			                        OR NOT EXISTS (SELECT 1 FROM robotelos_goals g WHERE g.goal_id = r.goal_id AND g.status = 'SUSPENDED'))

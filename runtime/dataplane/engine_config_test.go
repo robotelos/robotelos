@@ -752,23 +752,26 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
-		set       map[string]string
-		web, comp bool
-		problem   string
+		set              map[string]string
+		web, comp, venue bool
+		problem          string
 	}{
-		"nothing":               {},
-		"a search":              {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key}, web: true},
-		"offers":                {set: map[string]string{envEngineOffersURL: "https://offers.example.com", envEngineOffersKeyFile: key}, comp: true},
-		"both, limited":         {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key, envEngineOffersURL: "http://127.0.0.1:9", envEngineResearchPerRun: "3", envEngineResearchPerAccount: "9"}, web: true, comp: true},
-		"a service nobody made": {set: map[string]string{envEngineWebSearch: "oracle"}, problem: envEngineWebSearch},
-		"no key":                {set: map[string]string{envEngineWebSearch: "perplexity"}, problem: envEngineWebSearchKeyFile},
-		"no such file":          {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: dir + "/none"}, problem: envEngineWebSearchKeyFile},
-		"two keys in a file":    {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: two}, problem: envEngineWebSearchKeyFile},
-		"a key for nothing":     {set: map[string]string{envEngineWebSearchKeyFile: key}, problem: envEngineWebSearch},
-		"an offers key alone":   {set: map[string]string{envEngineOffersKeyFile: key}, problem: envEngineOffersURL},
-		"an open address":       {set: map[string]string{envEngineOffersURL: "http://offers.example.com"}, problem: envEngineOffersURL},
-		"an open search":        {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key, envEngineWebSearchURL: "http://x.example.com"}, problem: envEngineWebSearchURL},
-		"no requests at all":    {set: map[string]string{envEngineResearchPerRun: "0"}, problem: envEngineResearchPerRun},
+		"nothing":                {},
+		"a search":               {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key}, web: true},
+		"offers":                 {set: map[string]string{envEngineOffersURL: "https://offers.example.com", envEngineOffersKeyFile: key}, comp: true},
+		"both, limited":          {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key, envEngineOffersURL: "http://127.0.0.1:9", envEngineResearchPerRun: "3", envEngineResearchPerAccount: "9"}, web: true, comp: true},
+		"places":                 {set: map[string]string{envEngineVenuesURL: "https://venues.example.com", envEngineVenuesKeyFile: key}, venue: true},
+		"a places key alone":     {set: map[string]string{envEngineVenuesKeyFile: key}, problem: envEngineVenuesURL},
+		"an open places address": {set: map[string]string{envEngineVenuesURL: "http://venues.example.com"}, problem: envEngineVenuesURL},
+		"a service nobody made":  {set: map[string]string{envEngineWebSearch: "oracle"}, problem: envEngineWebSearch},
+		"no key":                 {set: map[string]string{envEngineWebSearch: "perplexity"}, problem: envEngineWebSearchKeyFile},
+		"no such file":           {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: dir + "/none"}, problem: envEngineWebSearchKeyFile},
+		"two keys in a file":     {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: two}, problem: envEngineWebSearchKeyFile},
+		"a key for nothing":      {set: map[string]string{envEngineWebSearchKeyFile: key}, problem: envEngineWebSearch},
+		"an offers key alone":    {set: map[string]string{envEngineOffersKeyFile: key}, problem: envEngineOffersURL},
+		"an open address":        {set: map[string]string{envEngineOffersURL: "http://offers.example.com"}, problem: envEngineOffersURL},
+		"an open search":         {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key, envEngineWebSearchURL: "http://x.example.com"}, problem: envEngineWebSearchURL},
+		"no requests at all":     {set: map[string]string{envEngineResearchPerRun: "0"}, problem: envEngineResearchPerRun},
 	} {
 		m := engineEnv()
 		maps.Copy(m, tc.set)
@@ -796,8 +799,9 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		}
 		_, web := reg.Lookup(capabilities.WebSearch)
 		_, comp := reg.Lookup(capabilities.OffersCompare)
-		if web != tc.web || comp != tc.comp {
-			t.Errorf("%s: web.search %v, offers.compare %v, want %v and %v", name, web, comp, tc.web, tc.comp)
+		_, venue := reg.Lookup(capabilities.RestaurantSearch)
+		if web != tc.web || comp != tc.comp || venue != tc.venue {
+			t.Errorf("%s: web.search %v, offers.compare %v, restaurant.search %v, want %v, %v and %v", name, web, comp, venue, tc.web, tc.comp, tc.venue)
 		}
 	}
 }

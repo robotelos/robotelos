@@ -17,10 +17,11 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/offerhttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/perplexity"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/venuehttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
-// The settings of web.search and offers.compare (robotelos/robotelos#779). A key is read from a file at start, stays in the process and
+// The settings of web.search and offers.compare (robotelos/robotelos#779), and of restaurant.search (robotelos/robotelos#781). A key is read from a file at start, stays in the process and
 // goes to its source only: no model, no client and no record sees it.
 const (
 	// envEngineWebSearch names the search service ("perplexity"); empty offers no web.search.
@@ -30,6 +31,9 @@ const (
 	// envEngineOffersURL is a service that speaks the contract of package offerhttp; empty offers no offers.compare.
 	envEngineOffersURL     = "ROBOTELOS_ENGINE_OFFERS_URL"
 	envEngineOffersKeyFile = "ROBOTELOS_ENGINE_OFFERS_KEY_FILE"
+	// envEngineVenuesURL is a service that speaks the contract of package venuehttp; empty offers no restaurant.search.
+	envEngineVenuesURL     = "ROBOTELOS_ENGINE_VENUES_URL"
+	envEngineVenuesKeyFile = "ROBOTELOS_ENGINE_VENUES_KEY_FILE"
 	// The most requests of one task, and of one account within 24 hours, attempts included; empty selects the defaults.
 	envEngineResearchPerRun     = "ROBOTELOS_ENGINE_RESEARCH_MAX_PER_RUN"
 	envEngineResearchPerAccount = "ROBOTELOS_ENGINE_RESEARCH_MAX_PER_ACCOUNT_DAY"
@@ -43,6 +47,8 @@ type ResearchConfig struct {
 	WebSearchKey            research.Secret
 	OffersURL               string
 	OffersKey               research.Secret
+	VenuesURL               string
+	VenuesKey               research.Secret
 	PerRun, PerAccountDay   int
 }
 
@@ -75,6 +81,7 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 	}
 	r.WebSearch, r.WebSearchURL, r.WebSearchKey = get(envEngineWebSearch), get(envEngineWebSearchURL), secret(envEngineWebSearchKeyFile)
 	r.OffersURL, r.OffersKey = get(envEngineOffersURL), secret(envEngineOffersKeyFile)
+	r.VenuesURL, r.VenuesKey = get(envEngineVenuesURL), secret(envEngineVenuesKeyFile)
 	r.PerRun, r.PerAccountDay = count(envEngineResearchPerRun), count(envEngineResearchPerAccount)
 	switch r.WebSearch {
 	case "":
@@ -98,6 +105,13 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 	} else if _, err := offerhttp.New(r.OffersURL, "", nil); err != nil {
 		problems = append(problems, envEngineOffersURL+": "+err.Error())
 	}
+	if r.VenuesURL == "" {
+		if get(envEngineVenuesKeyFile) != "" {
+			problems = append(problems, envEngineVenuesKeyFile+" needs "+envEngineVenuesURL)
+		}
+	} else if _, err := venuehttp.New(r.VenuesURL, "", nil); err != nil {
+		problems = append(problems, envEngineVenuesURL+": "+err.Error())
+	}
 	return problems
 }
 
@@ -105,7 +119,7 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[string]engine.Provider, error) {
 	r := cfg.Research
 	out := map[string]engine.Provider{}
-	if r.WebSearch == "" && r.OffersURL == "" {
+	if r.WebSearch == "" && r.OffersURL == "" && r.VenuesURL == "" {
 		return out, nil
 	}
 	budget, err := research.NewLedgerBudget(db, r.PerRun, r.PerAccountDay)
@@ -140,6 +154,21 @@ func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[s
 			return nil, fmt.Errorf("offers: %w", err)
 		}
 		out[capabilities.OffersCompare] = offers
+	}
+	if r.VenuesURL != "" {
+		zone, err := time.LoadLocation(cfg.Zone)
+		if err != nil {
+			return nil, fmt.Errorf("venues: %w", err)
+		}
+		source, err := venuehttp.New(r.VenuesURL, r.VenuesKey, nil)
+		if err != nil {
+			return nil, fmt.Errorf("venues: %w", err)
+		}
+		venues, err := research.NewVenues(source, zone, research.Config{Source: "venues", Budget: budget, Telemetry: cfg.Models.Telemetry, Logger: logger})
+		if err != nil {
+			return nil, fmt.Errorf("venues: %w", err)
+		}
+		out[capabilities.RestaurantSearch] = venues
 	}
 	return out, nil
 }
