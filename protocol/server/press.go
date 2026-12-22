@@ -98,8 +98,8 @@ func pressFor(r store.Reader, t *store.Turn) (protocol.Event, bool) {
 	return ev.Event, true
 }
 
-// pressOf reads the press that caused the turn, when one did. A read that fails fails the turn, so that a press is never taken for a
-// message.
+// pressOf reads the press that caused the turn, when one did. A read that fails gives the turn back to the queue, as a failed read of
+// its history does, so that a press is never taken for a message.
 func (s *Server) pressOf(ctx context.Context, t *store.Turn) (protocol.Event, bool, error) {
 	var (
 		pr protocol.Event
