@@ -381,12 +381,16 @@ func checkAskable(d CapabilityDef) error {
 		return errors.New("a capability that hands over has no askable inputs: what it needs is asked when it is reached")
 	}
 	props, _ := d.InputSchema["properties"].(map[string]any)
-	required := requiredFields(d.InputSchema)
+	required, references := requiredFields(d.InputSchema), ReferenceFields(d)
 	seen := map[string]bool{}
 	for _, f := range d.Askable {
 		switch {
 		case props[f] == nil:
 			return fmt.Errorf("the askable input %q is not an input", f)
+		case slices.Contains(references, f):
+			return fmt.Errorf("the askable input %q names a booking made earlier, which is never asked", f)
+		case d.InputTypes[f].Type != "" && !d.InputTypes[f].FromPerson:
+			return fmt.Errorf("the askable input %q is produced by another step, not given by the person", f)
 		case slices.Contains(required, f):
 			return fmt.Errorf("the askable input %q is required, and asked anyway", f)
 		case seen[f]:

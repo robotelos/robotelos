@@ -39,10 +39,11 @@ func TestAnAskableInputIsAskedOnlyWhenTheRequestNeedsIt(t *testing.T) {
 		prov  map[string]FieldSource
 		want  string
 	}{
-		"not needed":             {`{"subject":"a kettle"}`, map[string]FieldSource{"subject": user}, "[{subject FILLED}]"},
-		"needed and missing":     {`{"subject":"power","postal_code":"60311","yearly_usage":0}`, map[string]FieldSource{"subject": user, "postal_code": user, "yearly_usage": guess}, "[{postal_code FILLED} {subject FILLED} {yearly_usage MISSING}]"},
-		"needed and given":       {`{"subject":"power","yearly_usage":3500}`, map[string]FieldSource{"subject": user, "yearly_usage": user}, "[{subject FILLED} {yearly_usage FILLED}]"},
-		"another optional input": {`{"subject":"power","months":1}`, map[string]FieldSource{"subject": user, "months": guess}, "[{subject FILLED}]"},
+		"not needed":              {`{"subject":"a kettle"}`, map[string]FieldSource{"subject": user}, "[{subject FILLED}]"},
+		"needed and missing":      {`{"subject":"power","postal_code":"60311","yearly_usage":0}`, map[string]FieldSource{"subject": user, "postal_code": user, "yearly_usage": guess}, "[{postal_code FILLED} {subject FILLED} {yearly_usage MISSING}]"},
+		"needed and given":        {`{"subject":"power","yearly_usage":3500}`, map[string]FieldSource{"subject": user, "yearly_usage": user}, "[{subject FILLED} {yearly_usage FILLED}]"},
+		"another optional input":  {`{"subject":"power","months":1}`, map[string]FieldSource{"subject": user, "months": guess}, "[{subject FILLED}]"},
+		"written without a label": {`{"subject":"power","postal_code":"10115"}`, map[string]FieldSource{"subject": user}, "[{postal_code MISSING} {subject FILLED}]"},
 	} {
 		if got := fmt.Sprint(ClassifySlots(def, json.RawMessage(c.input), c.prov)); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
@@ -50,8 +51,9 @@ func TestAnAskableInputIsAskedOnlyWhenTheRequestNeedsIt(t *testing.T) {
 	}
 }
 
-// A clarification may name an askable input as it names a required one, and no other optional input.
-func TestAClarificationMayNameAnAskableInput(t *testing.T) {
+// A clarification names required inputs only: an askable one is asked from the step of a plan, whose answer fills the step, so that it
+// cannot be lost on the way to a plan made again.
+func TestAClarificationNamesNoAskableInput(t *testing.T) {
 	reg, err := NewRegistry(compareDef())
 	if err != nil {
 		t.Fatal(err)
@@ -59,8 +61,11 @@ func TestAClarificationMayNameAnAskableInput(t *testing.T) {
 	ask := func(field string) error {
 		return CheckClarification(Clarification{Missing: []Missing{{Capability: "offers.compare", Field: field}}, Questions: []string{"Which?"}}, reg)
 	}
-	if err := ask("yearly_usage"); err != nil {
-		t.Errorf("an askable input: %v", err)
+	if err := ask("subject"); err != nil {
+		t.Errorf("a required input: %v", err)
+	}
+	if err := ask("yearly_usage"); err == nil {
+		t.Error("an askable input was taken")
 	}
 	if err := ask("months"); err == nil {
 		t.Errorf("another optional input: %v", err)
@@ -78,7 +83,7 @@ func TestTheModelIsShownTheAskableInputs(t *testing.T) {
 	if !strings.Contains(s, `"provenance":{"type":"object","required":["subject"],`) || !strings.Contains(s, `"yearly_usage":{"type":"object"`) {
 		t.Errorf("the provenance of a step: %s", s)
 	}
-	if !strings.Contains(s, `"field":{"type":"string","enum":["subject","postal_code","yearly_usage"]}`) {
+	if !strings.Contains(s, `"field":{"type":"string","enum":["subject"]}`) {
 		t.Errorf("what a clarification may name: %s", s)
 	}
 	if c := renderCatalog([]CapabilityDef{def}); !strings.Contains(c, "ask for postal_code, yearly_usage like a required value") {
@@ -99,5 +104,23 @@ func TestAskableInputsAreChecked(t *testing.T) {
 		if _, err := NewRegistry(d); err == nil {
 			t.Errorf("%s: taken", name)
 		}
+	}
+}
+
+// An input that names a booking made earlier, or that another step produces, is never asked, so it is not askable.
+func TestAnAskableInputIsTheOnesOwn(t *testing.T) {
+	d := compareDef()
+	d.Supersedes = []Supersede{{Capability: "offers.order", Field: "order_id", Reference: []string{"postal_code"}}}
+	if err := checkAskable(d); err == nil || !strings.Contains(err.Error(), "booking") {
+		t.Errorf("a reference: %v", err)
+	}
+	d = compareDef()
+	d.InputTypes = map[string]PortType{"postal_code": {Type: "place.postal_code"}}
+	if err := checkAskable(d); err == nil || !strings.Contains(err.Error(), "produced") {
+		t.Errorf("a produced input: %v", err)
+	}
+	d.InputTypes = map[string]PortType{"postal_code": {Type: "place.postal_code", FromPerson: true}}
+	if err := checkAskable(d); err != nil {
+		t.Errorf("an input the person gives: %v", err)
 	}
 }

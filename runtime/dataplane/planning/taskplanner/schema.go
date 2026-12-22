@@ -102,7 +102,7 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 			{"additionalProperties", false},
 			{"properties", stepProps},
 		})
-		if req := append(requiredFields(d.InputSchema), d.Askable...); len(req) > 0 {
+		if req := requiredFields(d.InputSchema); len(req) > 0 {
 			missing = append(missing, ordered{
 				{"type", "object"},
 				{"required", []string{"capability", "field"}},

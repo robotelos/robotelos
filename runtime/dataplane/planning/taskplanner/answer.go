@@ -414,7 +414,7 @@ func CheckClarification(c Clarification, cat Catalog) error {
 		switch {
 		case !ok:
 			add(CodeUnknownCap, path+".capability", "")
-		case !isRequired(def.InputSchema, m.Field) && !slices.Contains(def.Askable, m.Field):
+		case !isRequired(def.InputSchema, m.Field):
 			add(CodeUnneededClarification, path+".field", "NOT_REQUIRED")
 		case def.Handoff != nil:
 			// The person can know it only after the steps before it: it is planned, and asked for when it is reached.

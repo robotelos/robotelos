@@ -758,9 +758,12 @@ contract.
 What was missing was asking for the place and the usage. `offers.compare` compares a kettle as well as a tariff, so the postal code and
 the yearly usage cannot be required. A capability now names such inputs as **askable** (`CapabilityDef.Askable`): optional inputs that
 some requests need. The planner decides whether this request needs one, and when it does and the request does not give it, labels it
-"default" as it would a required one. Code then asks for it like a required value: one question, for what is missing alone. An askable
-input that the planner leaves out is not asked, and code takes no other optional input as missing, from a plan or from a clarification.
-The registry holds askable inputs to optional inputs of the schema, named once, and not on a capability that hands over. The catalog the
+"default" as it would a required one. Code then asks for it like a required value: one question, for what is missing alone, and the
+answer fills the step. An askable input that the planner leaves out is not asked; one it writes without a label is asked, never sent as
+given. A clarification names required inputs only, so an answer cannot be lost on the way to a plan made again, and code takes no other
+optional input as missing. The registry holds askable inputs to optional inputs of the schema, named once, not a reference to a booking,
+not produced by another step, and not on a capability that hands over. An askable day is asked as a value, without the repair of a
+required day (none is declared yet). The catalog the
 planner sees names them; the planner prompt is unchanged.
 
 Fit check (3.14): the planner proposes, code decides what is asked (Task Planner); the step waits for the value in the Behavior Tree as
@@ -774,6 +777,7 @@ Scenarios (`tariff_test.go`, specs `research/tariff-*.json`):
   comparison is never of the whole market; no call besides the comparison and the report.
 - **tariff-source-down**: the source keeps failing: three attempts, the run stops (operation_failed), no goal is reached and nothing is
   told as found.
+- `offers.compare` declares the postal code, the yearly usage and its unit, and the current price askable.
 - **OnlyWhatIsMissingIsAsked**: postal code and current price in the request, the usage not: only the usage is asked, the source is asked
   nothing before the answer, then once with 60311 and 3500 kWh.
 - **NoMeterOrContractNumberReachesTheSource**: a plan that puts a meter number, a contract number or an e-mail address into what is

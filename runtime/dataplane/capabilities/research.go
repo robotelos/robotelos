@@ -52,7 +52,7 @@ func offersCompare() taskplanner.CapabilityDef {
 			},
 		},
 		// A tariff depends on the place and the usage, and a saving on the current price; a product bought once needs none of them.
-		Askable: []string{"postal_code", "yearly_usage", "current_monthly", "current_unit_price"},
+		Askable: []string{"postal_code", "yearly_usage", "usage_unit", "current_monthly", "current_unit_price"},
 		Outputs: []string{"offers", "count", "left_out", "left_out_count", "basis", "current_total", "whole_market", "retrieved_at", "source"}, Internal: []string{"source"},
 		RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},

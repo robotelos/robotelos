@@ -106,7 +106,7 @@ func TestPAJ12_OnlyWhatIsMissingIsAsked(t *testing.T) {
 	plan := `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Find a cheaper electricity tariff"},"steps":[` +
 		`{"key":"look","capability":"` + capabilities.OffersCompare + `","input":{"subject":"electricity tariff","postal_code":"60311","yearly_usage":0,"usage_unit":"kWh","currency":"EUR","current_monthly":12,"current_unit_price":0.32},` +
 		`"provenance":{"subject":{"source":"user","confidence":1,"quote":"electricity tariff"},"postal_code":{"source":"user","confidence":1,"quote":"60311"},` +
-		`"current_monthly":{"source":"user","confidence":1,"quote":"12 euro a month"},"current_unit_price":{"source":"user","confidence":1,"quote":"0.32 per kWh"},` +
+		`"usage_unit":{"source":"user","confidence":1,"quote":"kWh"},"current_monthly":{"source":"user","confidence":1,"quote":"12 euro a month"},"current_unit_price":{"source":"user","confidence":1,"quote":"0.32 per kWh"},` +
 		`"yearly_usage":{"source":"default","confidence":0,"quote":""}}}]}`
 	w := newWorld(t, plan)
 	src := &recordingSource{offers: tariffOffers()}
