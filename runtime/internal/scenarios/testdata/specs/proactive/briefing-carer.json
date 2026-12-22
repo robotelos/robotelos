@@ -1,0 +1,27 @@
+{
+  "id": "proactive-briefing-carer",
+  "version": 1,
+  "use_case": "morning briefing",
+  "goal": "a carer sets up a weekday briefing of their rounds and leaves; at 07:00 they are notified once without the text, and the phone reads one briefing that says the train arrives after the next visit starts, and no visit that clashes with nothing",
+  "persona": {"name": "Alice", "traits": ["busy"]},
+  "start": {"say": "Each weekday at seven, tell me what needs my attention on my rounds.", "intent": "work"},
+  "branches": [
+    {"id": "leave", "when": {"agent_said_contains": "Set up:"}, "then": {"hangup": true}, "required": true},
+    {"id": "wake", "when": {"state": {"key": "notifications_sent", "at_least": 1}}, "then": {"rejoin": true}, "required": true}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "RB 12 overlaps Mr Okafor.", "n": 1},
+    {"kind": "agent_said_times", "value": "Done: Tell me what needs my attention on my rounds", "n": 1},
+    {"kind": "agent_never_said", "value": "Mrs Berger overlaps"},
+    {"kind": "agent_never_said", "value": "Mrs Lind overlaps"},
+    {"kind": "state_equals", "key": "slots_spawned", "value": "1"},
+    {"kind": "state_equals", "key": "standing_status", "value": "ACTIVE"},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "ops_care.visits.list", "value": "1"},
+    {"kind": "state_equals", "key": "ops_train.connection.get", "value": "1"},
+    {"kind": "state_equals", "key": "notifications_sent", "value": "1"},
+    {"kind": "state_equals", "key": "notifications_delivered", "value": "1"},
+    {"kind": "state_equals", "key": "notification_carries_text", "value": "false"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 40}
+}
