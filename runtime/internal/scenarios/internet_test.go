@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -37,7 +38,8 @@ const (
 // internetGoal is the goal as the planner states it: with the place and the price paid now, which a change keeps.
 const internetGoal = "Find a better home internet plan for 60311 than the 49.99 a month paid now, compared over 24 months"
 
-func internetPlanFor(speed int) string {
+func internetPlan() string {
+	const speed = 250
 	return `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"` + internetGoal + `",
 	  "successCriteria":[{"key":"found","fact":"research.count","op":"exists"}]},
 	  "steps":[{"key":"look","capability":"` + capabilities.OffersCompare + `","input":` + fmt.Sprintf(internetInput, speed) + `,"dependsOn":[],"produces":{` +
@@ -48,7 +50,7 @@ func internetPlanFor(speed int) string {
 // internetRevision is the plan of a change: the same comparison with another speed.
 func internetRevision(speed int) string {
 	return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"` + internetGoal + `"},` +
-		`"steps":[{"key":"look_` + fmt.Sprint(speed) + `","capability":"` + capabilities.OffersCompare + `","input":` + fmt.Sprintf(internetInput, speed) + `}]}`
+		`"steps":[{"key":"look_` + strconv.Itoa(speed) + `","capability":"` + capabilities.OffersCompare + `","input":` + fmt.Sprintf(internetInput, speed) + `}]}`
 }
 
 // internetTerms is the structured source: the contract terms of five plans. One states no speed, one is too slow, and the price of one
@@ -58,7 +60,7 @@ func internetTerms() []research.Offer {
 		return offer(seller, name, "https://terms.example.com/"+strings.ReplaceAll(strings.ToLower(name), " ", "-"), time.Hour, func(o *research.Offer) {
 			o.Monthly, o.OneTime, o.ContractMonths, o.AddressCheck = new(monthly), new(setup), &contract, true
 			if speed > 0 {
-				o.Features = []research.Feature{{Name: "download speed", Value: fmt.Sprint(speed), Unit: "Mbit/s"}}
+				o.Features = []research.Feature{{Name: "download speed", Value: strconv.Itoa(speed), Unit: "Mbit/s"}}
 			}
 			if change != nil {
 				change(o)
@@ -168,7 +170,7 @@ func init() {
 
 func internetProfile(agent func() *playedAgent) profile {
 	return profile{
-		plan: func() string { return internetPlanFor(250) }, catalog: researchCatalog,
+		plan: internetPlan, catalog: researchCatalog,
 		providers: func(w *world, _ *Source) map[string]engine.Provider {
 			terms := &scriptedSource{offers: internetTerms()}
 			return researchProviders(w, terms, internetSources(w.t, agent(), terms), 0)
@@ -232,7 +234,7 @@ func reasonCounts(w *world) string {
 // nothing that the page tells the agent to do reaches the comparison. The agent is asked once, with what the comparison is about and the
 // postal code, and the step waits for its reading instead of telling a part as all.
 func TestPAJ13_PlansAreComparedFromTermsAndPagesWithWhatWasAsked(t *testing.T) {
-	w := newWorld(t, internetPlanFor(250))
+	w := newWorld(t, internetPlan())
 	agent := &playedAgent{after: 2, answer: func() pageagent.Answer { return internetPages(time.Now().Add(-time.Minute)) }}
 	terms := &scriptedSource{offers: internetTerms()}
 	w.catalog, w.providers = capabilities.Registry(), researchProviders(w, terms, internetSources(t, agent, terms), 0)
@@ -271,7 +273,7 @@ func TestPAJ13_PlansAreComparedFromTermsAndPagesWithWhatWasAsked(t *testing.T) {
 // each source that states it.
 func TestPAJ13_ARevisedSpeedUpdatesTheSameComparison(t *testing.T) {
 	const faster = "Actually it should have at least 1000 Mbit/s"
-	w := newWorld(t, internetPlanFor(250), internetRevision(1000))
+	w := newWorld(t, internetPlan(), internetRevision(1000))
 	agent := &playedAgent{after: 1 << 30, answer: func() pageagent.Answer { return internetPages(time.Now().Add(-time.Minute)) }}
 	terms := &scriptedSource{offers: internetTerms()}
 	w.catalog, w.providers = capabilities.Registry(), researchProviders(w, terms, internetSources(t, agent, terms), 0)
@@ -305,7 +307,7 @@ func TestPAJ13_ARevisedSpeedUpdatesTheSameComparison(t *testing.T) {
 
 // The reading fails: no plan is told as found, nothing of the terms alone is told as all, and nothing is bought or sent.
 func TestPAJ13_AFailedReadingTellsNoPlanAsFound(t *testing.T) {
-	w := newWorld(t, internetPlanFor(250))
+	w := newWorld(t, internetPlan())
 	agent := &playedAgent{fail: errors.New("the browser of the service crashed")}
 	terms := &scriptedSource{offers: internetTerms()}
 	w.catalog, w.providers = capabilities.Registry(), researchProviders(w, terms, internetSources(t, agent, terms), 0)
