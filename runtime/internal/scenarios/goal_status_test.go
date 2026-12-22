@@ -669,3 +669,39 @@ func TestGS13_OfTheSchedulesThatAreOverTheLastAreTold(t *testing.T) {
 		})
 	}
 }
+
+// GS14: a goal that waits for what the person does themselves (robotelos/robotelos#783) is told as that, with what they come back with,
+// beside other goals. Asking neither puts the handoff again nor closes it, and it can still be finished.
+func TestGS14_AGoalWhoseNextStepIsThePersonsOwn(t *testing.T) {
+	eachHandoff(t, func(t *testing.T, w *world, o *office, h handoffCase) {
+		const visit = "Book a visit at Birch Road 1"
+		w.model.answers = append(w.model.answers, json.RawMessage(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Book a visit"},"steps":[`+
+			`{"key":"birch","capability":"visit.book","input":{"address":"Birch Road 1"},"provenance":{"address":{"source":"user","confidence":1,"quote":"Birch Road 1"}}}]}`))
+		w.interp.On(visit, InterpretWork)
+		o.add(h.document, h.content)
+		w.start(w.engine("engine-1", engine.Hooks{}))
+		s := &severalGoals{world: w, c: w.converse()}
+		s.c.say(h.ask, "Over to you")
+		w.handoffParked(h.step)
+		s.c.say(visit, "yes or no")
+		handedOver := w.saidTimes(nil, "Over to you")
+
+		before := s.ledger()
+		one := s.how("How is the thing I have to do?", "g1", "That one: "+h.statement+": NEEDS_ANSWER")
+		if !strings.Contains(one, h.asks) || !strings.Contains(one, "(handoff: true)") {
+			t.Errorf("%q does not say that the step is the person's own, or what they come back with", one)
+		}
+		all := s.how("What is there?", "", "Book a visit: NEEDS_APPROVAL")
+		if !strings.Contains(all, h.statement+": NEEDS_ANSWER") || strings.Count(all, "handoff: true") != 1 {
+			t.Errorf("all: %q", all)
+		}
+		if after := s.ledger(); after != before {
+			t.Errorf("asking left\n%s\nwant\n%s", after, before)
+		}
+		if n := w.saidTimes(nil, "Over to you"); n != handedOver {
+			t.Errorf("handed over %d times after the questions, want %d", n, handedOver)
+		}
+		s.c.say(h.give, "Done: "+h.statement)
+		s.how("And now?", "g1", "That one: "+h.statement+": ACHIEVED")
+	})
+}

@@ -68,6 +68,8 @@ type GoalView struct {
 	// Others says that another person asked for the goal: only they can answer, approve or change it. Nobody is named for a goal that
 	// was set up without a principal.
 	Others bool
+	// Handoff says that what is asked is what the person comes back with after a step they do themselves (CapabilityDef.Handoff).
+	Handoff bool
 	// Done and Left are the steps of the plan that succeeded and those that are still to come while the goal is open and has not stopped, by their keys. Uncertain are the steps
 	// whose outcome is not known.
 	Done, Left, Uncertain []string
@@ -103,8 +105,9 @@ func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string
 	if err != nil {
 		return nil, err
 	}
-	asks := map[string][]string{}
+	asks, handoffs := map[string][]string{}, map[string]bool{}
 	for _, o := range obligations {
+		handoffs[o.RunID] = handoffs[o.RunID] || o.Handoff
 		for _, a := range o.Asks {
 			asks[o.RunID] = append(asks[o.RunID], askWords(a))
 		}
@@ -137,6 +140,7 @@ func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string
 	rounds := map[string]*GoalView{}
 	for _, r := range runs {
 		v := r.view(asks[r.id], yes[r.id])
+		v.Handoff = v.State == GoalNeedsAnswer && handoffs[r.id]
 		v.Others = r.starter != "" && r.starter != by
 		if r.standing != "" {
 			rounds[r.standing] = &v // the runs come in the order they were made: the latest round stays

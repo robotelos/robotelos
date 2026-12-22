@@ -627,3 +627,38 @@ func (e *Engine) endCancelled(ctx context.Context, tx *sql.Tx, st *runState, g *
 	}
 	return nil
 }
+
+// Questions tells the notifier which messages of the engine asked a question that is no longer open (notify.Questions, ADR 0053): the
+// message that asked an approval whose wait is answered, withdrawn or lapsed. A message that asked an approval still open, or that is no
+// approval question of this conversation, is not closed. DB is the engine role.
+type Questions struct {
+	DB *sql.DB
+}
+
+// Closed implements notify.Questions.
+func (q Questions) Closed(ctx context.Context, account, conversation, eventID string) (bool, error) {
+	rows, err := q.DB.QueryContext(ctx, `
+		SELECT w.wait_id, w.run_id, w.node_key, w.status = 'OPEN' AND w.expires_at > now(),
+		       (SELECT count(*) FROM robotelos_engine_waits o WHERE o.run_id = w.run_id AND o.kind = 'APPROVAL' AND o.node_key = w.node_key)
+		  FROM robotelos_engine_waits w
+		 WHERE w.account_id = $1 AND w.conversation_id = $2 AND w.kind = 'APPROVAL'`, account, conversation)
+	if err != nil {
+		return false, fmt.Errorf("engine: read the approvals of %s: %w", conversation, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var wait, run, node string
+		var open bool
+		var n int
+		if err := rows.Scan(&wait, &run, &node, &open, &n); err != nil {
+			return false, fmt.Errorf("engine: scan an approval: %w", err)
+		}
+		// The question of a wait is named by its place among the waits of its node; the place is found by the wait's own id.
+		for i := range n {
+			if questionEventID(run, wait, node, i) == eventID {
+				return !open, nil
+			}
+		}
+	}
+	return false, rows.Err()
+}

@@ -21,6 +21,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/transport"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/notify"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
@@ -126,6 +127,8 @@ func (w *world) notifier(ch notify.Channel) *notify.Notifications {
 	n := &notify.Notifications{
 		DB: pgtest.OpenDB(w.t, w.sch.Engine, 4), Presence: w.engPres, Channels: map[string]notify.Channel{"whatsapp": ch},
 		Backoff: time.Millisecond, Lease: 50 * time.Millisecond, MaxAttempts: 3,
+		// What the person read, on any device, and questions no longer open are not notified (ADR 0053).
+		Reads: notify.ConversationReads{Store: w.conv}, Questions: engine.Questions{DB: pgtest.OpenDB(w.t, w.sch.Engine, 2)},
 	}
 	return n
 }

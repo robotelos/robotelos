@@ -167,7 +167,7 @@ func goalEntry(v engine.GoalView, texts map[string]string, limit int) map[string
 	}
 	if v.Others && (v.State == engine.GoalNeedsAnswer || v.State == engine.GoalNeedsApproval) {
 		e["state"] = needsOther // what is asked is not for this person to answer
-		v.Asks = nil
+		v.Asks, v.Handoff = nil, false
 	}
 	set("others", true, v.Others)
 	set("reason", v.Reason, v.Reason != "")
@@ -175,6 +175,7 @@ func goalEntry(v engine.GoalView, texts map[string]string, limit int) map[string
 	set("left", v.Left, len(v.Left) > 0)
 	set("uncertain", v.Uncertain, len(v.Uncertain) > 0)
 	set("asks", v.Asks, len(v.Asks) > 0)
+	set("handoff", true, v.Handoff)
 	loc := time.UTC
 	if v.Schedule != nil {
 		if l, err := time.LoadLocation(v.Schedule.Zone); err == nil {

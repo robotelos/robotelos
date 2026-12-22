@@ -142,12 +142,20 @@ func renderCatalog(defs []CapabilityDef) string {
 		if len(d.Serves) > 0 {
 			b.WriteString(" (serves: " + strings.Join(d.Serves, ", ") + ")")
 		}
+		if d.Handoff != nil {
+			b.WriteString(handoffNote)
+		}
 		for _, line := range inputschema.Describe(ModelInputSchema(d)) {
 			b.WriteString("\n  " + line)
 		}
 	}
 	return b.String()
 }
+
+// handoffNote is what the model is told of a capability with a Handoff. It is in the entry and not in the prompt, so that a catalog
+// without one costs nothing.
+const handoffNote = " (the user does this themselves after the steps before it: plan the steps before it and this one, never ask first for the values below, " +
+	"and leave out each one that the request does not give)"
 
 func escape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)

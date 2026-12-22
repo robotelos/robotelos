@@ -1,7 +1,7 @@
 # ADR 0053: Read state per person, shared by their devices, and notifications that are no longer needed
 
 - **Status:** Accepted, 2026-12-22. The owner accepted the recommendation of each of items 1 to 6.
-- **Implemented:** no. Slices below.
+- **Implemented:** slices 1 to 3 (robotelos/robotelos#595), slice 3 for approval questions only; questions for a missing value follow in robotelos/robotelos#859. The notifier is not yet wired into a running role (robotelos/robotelos#595).
 - **Date:** 2026-12-22
 - **Scope:** What a person has read in a conversation, how every device of theirs learns it, and which notifications this makes unnecessary. Not the channels, gates and delivery of notifications, which are built (plan 3.17, `runtime/dataplane/notify`). Not read receipts that other channels report through a gateway.
 - **Answers:** robotelos/robotelos#595, acceptance "two devices synchronize read state" and "stale or cancelled notification suppressed where possible".
