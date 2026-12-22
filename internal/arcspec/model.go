@@ -50,6 +50,9 @@ type Entity struct {
 	LocalAuthoring          bool
 	Stereotype              string
 	Level                   string
+	PlanningPriority        string
+	PlanningLane            string
+	PlanningOrder           int
 	Delivery                string
 	DeliveryChecked         string
 	DeliveryState           ScalarFieldState
@@ -62,6 +65,7 @@ type Entity struct {
 	Terminology             *DomainTermFields
 	Stakeholder             *StakeholderFields
 	ExternalInterface       *ExternalInterfaceFields
+	Roadmap                 *RoadmapFields
 	RuntimeSteps            []RuntimeStep
 	Deployment              *DeploymentFields
 	legacyPublicRoute       string
@@ -804,6 +808,14 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		DeliveryRawValue: deliveryRawValue, DeliveryCheckedTag: deliveryCheckedTag,
 		DeliveryCheckedRawValue: deliveryCheckedRawValue, Path: name,
 	}
+	if entity.Type == "functional-requirement" {
+		entity.PlanningPriority = text("priority")
+		entity.PlanningLane = text("lane")
+		entity.PlanningOrder = 9999
+		if order, err := strconv.Atoi(text("order")); err == nil {
+			entity.PlanningOrder = order
+		}
+	}
 	switch entity.Type {
 	case "constraint", "crosscutting-concept":
 		entity.Category = text("category")
@@ -821,6 +833,12 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		entity.CodeLocation = text("location")
 	}
 	switch entity.Type {
+	case "roadmap-entry":
+		var entry RoadmapFields
+		if err := fields.Decode(&entry); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: decode roadmap entry: %w", name, err)
+		}
+		entity.Roadmap = &entry
 	case "stakeholder":
 		var stakeholder StakeholderFields
 		if err := fields.Decode(&stakeholder); err != nil {

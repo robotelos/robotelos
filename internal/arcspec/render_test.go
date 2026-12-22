@@ -594,6 +594,65 @@ func TestScopeAndStakeholdersRetainReviewedRoutesAndInterfaceFlows(t *testing.T)
 	}
 }
 
+func TestRoadmapKeepsLegacyRoutesAndSeparatesDeliveryAssignments(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for row := range strings.SplitSeq(string(inventory), "\n") {
+		route, _, _ := strings.Cut(row, "\t")
+		if strings.HasPrefix(route, "/page/roadmap/") && len(files[strings.Trim(route, "/")+".md"]) == 0 {
+			t.Errorf("missing legacy detail %s", route)
+		}
+	}
+	for path, values := range map[string][]string{
+		"section/R5/_index.md": {"url: /section/R5/", "/page/roadmap/RDM-001-abandon-of-paused-goal-work/", "Timing: Open."},
+		"page/roadmap/RDM-001-abandon-of-paused-goal-work.md": {
+			"**Kind:** deliverable", "status: draft", "**Targets:**",
+			"/functional-requirements/FR-100-cancel-work-that-stopped/", "/page/stakeholders/STK-001-core-maintainer/",
+		},
+		"req42/story-map-by-release/_index.md": {"No release assignments are recorded.", "## Unplanned", "/functional-requirements/FR-100-cancel-work-that-stopped/", "Priority: Must"},
+	} {
+		for _, expected := range values {
+			if !strings.Contains(string(files[path]), expected) {
+				t.Errorf("%s: missing %q", path, expected)
+			}
+		}
+	}
+}
+
+func TestRoadmapReleaseViewRetainsSliceAndDatePrecision(t *testing.T) {
+	requirement := &Entity{ID: "FR-001", Type: "functional-requirement", Path: "wiki/functional-requirements/FR-001-test.md"}
+	other := &Entity{ID: "FR-002", Type: "functional-requirement", Path: "wiki/functional-requirements/FR-002-other.md"}
+	model := &Model{
+		Entities: map[string]*Entity{requirement.ID: requirement, other.ID: other, "BB-001": {ID: "BB-001", Type: "building-block", legacyPublicRoute: "/page/building-blocks/BB-001/"}, "FR-999": {ID: "FR-999", Type: "functional-requirement", LocalAuthoring: true}},
+		aliases:  map[string]string{requirement.ID: requirement.ID, other.ID: other.ID, "BB-001": "BB-001", "FR-999": "FR-999"},
+	}
+	entries := []*Entity{
+		{ID: "RDM-003", Title: "December", Roadmap: &RoadmapFields{Kind: "release", ReleaseKey: "late", TargetDate: "2027-12", Targets: []RoadmapTarget{{To: "[[FR-002]]"}}}},
+		{ID: "RDM-002", Title: "A deliverable", Roadmap: &RoadmapFields{Kind: "deliverable"}},
+		{ID: "RDM-001", Title: "Quarter release", Roadmap: &RoadmapFields{Kind: "release", ReleaseKey: "early", TargetDate: "2027-Q3", Targets: []RoadmapTarget{{To: "[[FR-001]]", Slice: "main"}, {To: "[[BB-001]]"}, {To: "[[FR-999]]"}}}},
+	}
+	view := string(renderStoryMap(entries, model))
+	if strings.Contains(view, "BB-001") || strings.Contains(view, "FR-999") || strings.Contains(view, "A deliverable") || !strings.Contains(view, "Release key: early") ||
+		!strings.Contains(view, "2027-Q3") || !strings.Contains(view, "FR-001-test/") || !strings.Contains(view, "slice main") ||
+		strings.Index(view, "Quarter release") >= strings.Index(view, "December") {
+		t.Fatalf("unexpected release view: %s", view)
+	}
+}
+
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")

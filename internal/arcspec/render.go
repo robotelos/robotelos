@@ -41,6 +41,7 @@ var legacyProjections = [...]legacyProjection{
 	{entityType: "context", folder: "context"},
 	{entityType: "external-interface", folder: "external-interfaces"},
 	{entityType: "stakeholder", folder: "stakeholders", indexPath: "stakeholders/_index.md", title: "Stakeholders"},
+	{entityType: "roadmap-entry", folder: "roadmap", indexPath: "section/R5/_index.md", title: "Roadmap"},
 }
 
 // UseLegacyPublicRoutes enables only supported detail pages in the reviewed
@@ -119,6 +120,9 @@ func renderArchitectureIndex(files map[string][]byte) {
 	if len(files["req42/scope/_index.md"]) > 0 {
 		body.WriteString("## [Scope and interfaces](/req42/scope/)\n\n")
 	}
+	if len(files["section/R5/_index.md"]) > 0 {
+		body.WriteString("## [Roadmap](/section/R5/)\n\n")
+	}
 	if body.Len() != 0 {
 		files["arc42/_index.md"] = frontmatter(map[string]any{"title": "Architecture views"}, body.String())
 	}
@@ -166,6 +170,10 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 		files["graph/domain-terms/_index.md"] = renderDomainTermNetwork(entities, model)
 	case "stakeholder":
 		writeStakeholderIndex(&index, entities, model)
+	case "roadmap-entry":
+		files[projection.indexPath] = renderRoadmapIndex(entities, model)
+		files["req42/story-map-by-release/_index.md"] = renderStoryMap(entities, model)
+		return
 	default:
 		for _, entity := range entities {
 			writeLegacyIndexItem(&index, entity)
@@ -466,6 +474,9 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		if entity.ExternalInterface != nil {
 			writeInterfaceDetails(&content, entity.ExternalInterface)
 		}
+	}
+	if entity.legacyPublicRoute != "" && entity.Roadmap != nil {
+		writeRoadmapDetails(&content, entity.Roadmap, model)
 	}
 	if entity.Type == "decision-record" {
 		writeDecisionReference(&content, model.adrReferences[entity.ID])
