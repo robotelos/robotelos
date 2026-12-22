@@ -145,6 +145,7 @@ func reminderCreate() taskplanner.CapabilityDef {
 			},
 		},
 		Outputs: []string{"status", "reminder_id"}, Internal: []string{"reminder_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
+		NotifyOnly: true, // a reminder says something to the person and changes nothing else
 		// A reminder at a wrong time is put right by saying so. No other capability says this.
 		WrongDateIsCheap: true,
 		Outcome:          &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},

@@ -80,10 +80,10 @@ func (e *Engine) pressed(ctx context.Context, st *runState) (bool, error) {
 // admitReadingAgain admits a plan. The step that reads a widget again was not asked for: when the plan is refused with it, the plan is
 // admitted without it, so that the policy of a widget's capability never stops the change the person asked for.
 func (e *Engine) admitReadingAgain(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
-	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+	plan, err := e.admit(ctx, st, p)
 	if n := len(p.Steps); err != nil && n > 1 && p.Steps[n-1].Key == refreshStep {
 		p.Steps = p.Steps[:n-1]
-		return taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+		return e.admit(ctx, st, p)
 	}
 	return plan, err
 }

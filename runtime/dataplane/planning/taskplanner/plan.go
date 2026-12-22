@@ -50,6 +50,10 @@ type CapabilityDef struct {
 	// RequiresApproval says that a step that uses the capability waits for the person's yes
 	// before anything is sent. The owner of the capability sets it; the model cannot.
 	RequiresApproval bool `json:"requiresApproval,omitempty"`
+	// NotifyOnly says that all an ACTION does is to tell the person something later, such as a reminder: a run that nobody started may
+	// use it without a yes. Any other ACTION of such a run waits for one, whatever RequiresApproval says (Plan.Unattended, ADR 0052
+	// decision 6). The owner of the capability sets it; the model cannot.
+	NotifyOnly bool `json:"notifyOnly,omitempty"`
 	// WrongDateIsCheap says that a wrong date costs little to put right: a day that the person's words gave and nothing known confirms is
 	// then set without asking, and the person is told which date it is (DESIGN-TYPED-DATE-ANSWERS.md). Unset, such a day is asked back.
 	WrongDateIsCheap bool `json:"wrongDateIsCheap,omitempty"`
