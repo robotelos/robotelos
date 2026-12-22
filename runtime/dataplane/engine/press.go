@@ -102,8 +102,10 @@ func pressedSurface(surfaces []postedSurface, p PressRef) (postedSurface, bool) 
 // withRefresh adds to a plan the step that reads a widget of the conversation again, when a step of the plan does what one of the
 // widget's buttons does (ADR 0054, decision 6): a change made in words shows in the widget as a change made by its button does. A widget
 // that cannot be looked up is not read again: the change itself goes on.
+//
+// The plan of a revision (the run has one already) gets the step as a first plan does, also when a widget was read before the change of mind.
 func (e *Engine) withRefresh(ctx context.Context, st *runState, p taskplanner.Proposal) taskplanner.Proposal {
-	if len(p.Steps) >= taskplanner.MaxPlanSteps || !e.doesWhatAButtonDoes(p) {
+	if !e.doesWhatAButtonDoes(p) {
 		return p
 	}
 	surfaces, err := e.postedSurfaces(ctx, st.Account, st.Conversation, "")
@@ -111,7 +113,11 @@ func (e *Engine) withRefresh(ctx context.Context, st *runState, p taskplanner.Pr
 		e.log.Warn("the widgets of the conversation could not be read", "run", st.ID, "error", err)
 		return p
 	}
-	return p.ReadingAgain(e.cfg.Catalog, readableBy(surfaces, st.Request.Origin.Subject))
+	shown := readableBy(surfaces, st.Request.Origin.Subject)
+	if st.Plan != nil {
+		return p.ReadingAgainRevised(e.cfg.Catalog, shown, st.PlanRevision+1)
+	}
+	return p.ReadingAgain(e.cfg.Catalog, shown)
 }
 
 // readableBy are the widgets that can be read again for subject, in their order: those that show what was read for that person.

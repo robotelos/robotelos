@@ -6,6 +6,7 @@ package taskplanner
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -51,7 +52,7 @@ func ProposePress(cat Catalog, b Press, shown *WidgetSource) (p Proposal, ok boo
 	// out would make the step's result unreadable.
 	p.Steps = []ProposedStep{{Key: PressStep, Capability: b.Capability, Input: b.Input, DependsOn: []string{}, Produces: map[string]string{fact: def.Outcome.Field}}}
 	if shown != nil {
-		if step, ok := readAgain(cat, *shown, []string{PressStep}); ok {
+		if step, ok := readAgain(cat, *shown, RefreshStep, []string{PressStep}); ok {
 			p.Steps = append(p.Steps, step)
 		}
 	}
@@ -59,31 +60,41 @@ func ProposePress(cat Catalog, b Press, shown *WidgetSource) (p Proposal, ok boo
 }
 
 // ReadingAgain is the plan with the step that reads one widget again: the first of shown whose buttons do what a step of the plan does and
-// that the plan does not read already. The plan keeps its steps, and gets one only while it has room for it.
+// that the plan does not read after that. The plan keeps its steps, and gets one only while it has room for it.
 func (p Proposal) ReadingAgain(cat Catalog, shown []WidgetSource) Proposal {
-	if len(p.Steps) >= MaxPlanSteps {
+	return p.readingAgain(cat, shown, RefreshStep, MaxPlanSteps)
+}
+
+// ReadingAgainRevised is ReadingAgain for the plan of a revision, which has room for MaxRevisedSteps. The step gets a key of its own in every
+// revision: with the key of an earlier plan it would find the Operation of that step, which was done before the change or was cancelled.
+func (p Proposal) ReadingAgainRevised(cat Catalog, shown []WidgetSource, revision int) Proposal {
+	return p.readingAgain(cat, shown, RefreshStep+"_"+strconv.Itoa(revision), MaxRevisedSteps)
+}
+
+func (p Proposal) readingAgain(cat Catalog, shown []WidgetSource, key string, room int) Proposal {
+	if len(p.Steps) >= room {
 		return p
 	}
-	uses := map[string][]string{}
-	for _, s := range p.Steps {
-		if s.Key == RefreshStep {
+	last := map[string]int{} // the place of the last step of a capability
+	for i, s := range p.Steps {
+		if s.Key == key {
 			return p
 		}
-		uses[s.Capability] = append(uses[s.Capability], s.Key)
+		last[s.Capability] = i
 	}
 	for _, w := range shown {
-		if _, read := uses[w.Capability]; read {
-			continue
-		}
 		var after []string
-		for _, b := range w.Buttons {
-			after = append(after, uses[b]...)
+		changed := -1
+		for i, s := range p.Steps {
+			if slices.Contains(w.Buttons, s.Capability) {
+				after, changed = append(after, s.Key), i
+			}
 		}
-		if len(after) == 0 {
+		if read, ok := last[w.Capability]; len(after) == 0 || (ok && read > changed) {
 			continue
 		}
 		slices.Sort(after)
-		if step, ok := readAgain(cat, w, slices.Compact(after)); ok {
+		if step, ok := readAgain(cat, w, key, after); ok {
 			p.Steps = append(slices.Clone(p.Steps), step)
 		}
 		return p
@@ -94,23 +105,28 @@ func (p Proposal) ReadingAgain(cat Catalog, shown []WidgetSource) Proposal {
 // WithoutReadingAgain is the plan without the step that reads a widget again, and whether it had one.
 func (p Proposal) WithoutReadingAgain() (Proposal, bool) {
 	n := len(p.Steps)
-	if n < 2 || p.Steps[n-1].Key != RefreshStep {
+	if n < 2 || !isRefresh(p.Steps[n-1].Key) {
 		return p, false
 	}
 	p.Steps = p.Steps[:n-1]
 	return p, true
 }
 
+// isRefresh says that a step with this key reads a widget again (RefreshStep, with a number in a revision).
+func isRefresh(key string) bool {
+	return key == RefreshStep || strings.HasPrefix(key, RefreshStep+"_")
+}
+
 // readAgain is the step that reads the widget w again after the steps after: its presented output, under a fact of its own. The step is
 // left out when the catalogue no longer has the capability.
-func readAgain(cat Catalog, w WidgetSource, after []string) (ProposedStep, bool) {
+func readAgain(cat Catalog, w WidgetSource, key string, after []string) (ProposedStep, bool) {
 	def, ok := cat.Lookup(w.Capability)
 	if !ok || def.Presents == nil {
 		return ProposedStep{}, false
 	}
 	return ProposedStep{
-		Key: RefreshStep, Capability: w.Capability, Input: w.Input, DependsOn: after,
-		Produces: map[string]string{RefreshStep + "." + def.Presents.From: def.Presents.From},
+		Key: key, Capability: w.Capability, Input: w.Input, DependsOn: after,
+		Produces: map[string]string{key + "." + def.Presents.From: def.Presents.From},
 	}, true
 }
 
