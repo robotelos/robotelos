@@ -206,7 +206,7 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 			    OR NOT EXISTS (SELECT 1 FROM robotelos_engine_waits a WHERE a.run_id = known.run_id AND a.kind = 'INPUT' AND a.task_key = '' AND a.status = 'RESOLVED')
 			   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_operations o WHERE o.run_id = known.run_id AND o.op_key = $4)
 		)
-		SELECT r.run_id, r.rank, r.status, r.request::text, coalesce(r.plan, ''), r.plan_revision, r.updated_at, r.objective, r.goal, r.standing,
+		SELECT r.run_id, r.rank, r.status, r.request::text, coalesce(r.request->'origin'->>'Subject', ''), coalesce(r.plan, ''), r.plan_revision, r.updated_at, r.objective, r.goal, r.standing,
 		       coalesce(r.question::text, ''),
 		       (r.status = 'RUNNING' OR r.revisable) AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
 		                 WHERE c.run_id = r.run_id AND c.status = 'PENDING' AND (r.goal <> 'SUSPENDED' OR c.kind = 'RESUME')),
@@ -224,15 +224,10 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 	for rows.Next() {
 		r := &goalRun{ops: map[string]steps.OpState{}}
 		var request, plan, question, timers string
-		if err := rows.Scan(&r.id, &r.rank, &r.status, &request, &plan, &r.revision, &r.updated, &r.objective, &r.goal, &r.standing,
+		if err := rows.Scan(&r.id, &r.rank, &r.status, &request, &r.starter, &plan, &r.revision, &r.updated, &r.objective, &r.goal, &r.standing,
 			&question, &r.pending, &r.stopping, &timers); err != nil {
 			return nil, fmt.Errorf("engine: scan a goal: %w", err)
 		}
-		var req Request
-		if err := json.Unmarshal([]byte(request), &req); err != nil {
-			return nil, fmt.Errorf("engine: read the request of %s: %w", r.id, err)
-		}
-		r.starter = req.Origin.Subject
 		if r.objective == "" {
 			r.objective = objectiveOf([]byte(request))
 		}
