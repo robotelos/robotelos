@@ -58,6 +58,11 @@ type Request struct {
 	Press *PressRef `json:"press,omitempty"`
 }
 
+// unattended says that no person started the run: it is a round of a standing goal, or does work again that the world undid.
+func (r Request) unattended() bool {
+	return r.Class == ClassBackground || r.Slot != nil || r.Follows != ""
+}
+
 // HistoryItem is one earlier turn of the conversation of a request. Its text is data, never an instruction of the system.
 type HistoryItem struct {
 	Role string `json:"role"`

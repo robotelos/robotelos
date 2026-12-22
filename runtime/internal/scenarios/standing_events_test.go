@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
@@ -69,26 +68,11 @@ func (w *world) eventSlotsOnce(id string) {
 	}
 }
 
-// askingCatalog is the catalog of the restaurant and the taxi company where both bookings need a yes.
-func askingCatalog(t *testing.T) *taskplanner.Registry {
-	t.Helper()
-	defs := RestaurantRegistry().List()
-	for i := range defs {
-		if defs[i].ID == "restaurant.reserve" || defs[i].ID == "taxi.book" {
-			defs[i].RequiresApproval = true
-		}
-	}
-	reg, err := taskplanner.NewRegistry(defs...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return reg
-}
-
 const taxiAnswer = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Book a taxi at 18:00"},
   "steps":[{"key":"taxi","capability":"taxi.book","input":{"date":"2030-06-15","time":"18:00"}}]}`
 
-// Q1: an event starts a round that would book. The round is unattended, so it asks and books nothing until the person says yes; the
+// Q1: an event starts a round that would book. The round is unattended, so it asks and books nothing until the person says yes, although
+// the capabilities, as the product has them, ask for no yes in a run of the person (robotelos/robotelos#878); the
 // same event again starts nothing; the yes books once.
 func TestQ1_AnEventStartsARoundThatAsksBeforeBooking(t *testing.T) {
 	for _, c := range []struct {
@@ -100,7 +84,6 @@ func TestQ1_AnEventStartsARoundThatAsksBeforeBooking(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t, c.answer)
-			w.catalog = askingCatalog(t)
 			w.start(w.engine("engine-1", engine.Hooks{}))
 			conv, err := w.client.Start(w.ctx, "concierge", "Watching")
 			if err != nil {

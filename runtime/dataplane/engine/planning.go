@@ -133,7 +133,7 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		if d.FromSlots && len(d.Proposal.Steps) > 0 {
 			// The plan is good except for values the person has to give: adopt it, and let each step that lacks a
 			// value wait for it, instead of throwing the plan away and asking before there is one.
-			plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
+			plan, err := e.admit(ctx, st, d.Proposal)
 			if err != nil {
 				if errors.Is(err, taskplanner.ErrNotAuthorized) {
 					return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
@@ -215,6 +215,17 @@ func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanne
 		}
 	}
 	return allowed, nil
+}
+
+// admit admits a proposal as the plan of the run: every plan of the engine, a first one, a changed one and that of a press, passes here.
+// In a run that nobody started each step with an effect waits for the person's yes (taskplanner.Plan.Unattended); an allowance may give
+// it in advance (coverByAllowance).
+func (e *Engine) admit(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
+	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+	if err != nil || !st.Request.unattended() {
+		return plan, err
+	}
+	return plan.Unattended(e.cfg.Catalog)
 }
 
 // planningCallFor is the planning call over the given capabilities.

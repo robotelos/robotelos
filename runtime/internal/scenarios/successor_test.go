@@ -49,6 +49,22 @@ func (w *world) achievedOnce(c successorCase) {
 	})
 }
 
+// yesToTheSuccessor waits until the successor asks, checks that nothing was booked again before the yes, and says yes: nobody started
+// that run, so it writes nothing unasked (ADR 0052 decision 6, robotelos/robotelos#878).
+func (w *world) yesToTheSuccessor(c successorCase) {
+	w.t.Helper()
+	w.eventually("the successor to ask", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1
+	})
+	time.Sleep(300 * time.Millisecond) // a booking sent before the yes would show now
+	if n, _ := c.provider(w).Counts(); n != 1 {
+		w.t.Fatalf("%d bookings before the yes to the successor, want the first only", n)
+	}
+	if err := w.decide("APPROVE", "evt_again_yes"); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 // alsoKept makes one more achieved goal that names the effect of the key, kept until the given interval from now. Its run is the first
 // run of the test, so that a successor of it asks the same again.
 func (w *world) alsoKept(key, goal, until string) {
@@ -73,6 +89,7 @@ func TestS34a_ACancelBeforeTheTimeStartsOneSuccessorThatBooksAgain(t *testing.T)
 			if got := w.observe(cancelled(c.key, 1)); !got.Applied || got.Followed != 1 {
 				t.Fatalf("the cancel: %+v, want kept and one successor", got)
 			}
+			w.yesToTheSuccessor(c)
 			w.eventually("the successor to be achieved", func() bool {
 				return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED' AND follows_goal_id IS NOT NULL`) == 1
 			})
@@ -161,6 +178,7 @@ func TestS34c_DuplicatesOtherValuesAndOtherAccountsStartNoSecondSuccessor(t *tes
 					t.Fatalf("version %d after the cancel: %+v, want no second successor", v, got)
 				}
 			}
+			w.yesToTheSuccessor(c)
 			w.eventually("the successor to be achieved", func() bool {
 				return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED' AND follows_goal_id IS NOT NULL`) == 1
 			})

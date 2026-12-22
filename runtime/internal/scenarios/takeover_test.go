@@ -89,7 +89,7 @@ func (rides) Lookup(context.Context, engine.Call) (json.RawMessage, bool, error)
 }
 
 // A taxi booked with a widget's button is cancelled by the company before its time. The successor does the press again, planned from the
-// same report without a model: the same taxi is booked anew, and the first goal stays achieved.
+// same report without a model: after the person's yes the same taxi is booked anew, and the first goal stays achieved.
 func TestTheSuccessorOfAPressDoesThePressAgain(t *testing.T) {
 	const which = "Which taxis are free at 18:30?"
 	list := `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"` + which + `",
@@ -119,6 +119,7 @@ func TestTheSuccessorOfAPressDoesThePressAgain(t *testing.T) {
 	if got := w.observe(cancelled("taxi/R-1", 1)); !got.Applied || got.Followed != 1 {
 		t.Fatalf("the cancel: %+v, want kept and one successor", got)
 	}
+	w.yesToTheSuccessor(successorCase{provider: func(w *world) *Restaurant { return w.taxi }})
 	w.eventually("the successor to be achieved", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED' AND follows_goal_id IS NOT NULL`) == 1
 	})

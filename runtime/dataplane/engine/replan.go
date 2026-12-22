@@ -362,7 +362,7 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 		}
 		return true, e.createOp(ctx, st, op{Key: replanKey(st) + strconv.Itoa(len(calls)+1), Kind: "model", Capability: "planner", Input: in})
 	case taskplanner.DecidePlan:
-		plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
+		plan, err := e.admit(ctx, st, d.Proposal)
 		if err != nil {
 			if cmd.factChanged() && len(d.Dropped) > 0 {
 				return true, e.stopDroppedOutcome(ctx, st, d.Dropped)
