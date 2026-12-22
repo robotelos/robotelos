@@ -109,6 +109,9 @@ func checkDef(d CapabilityDef) error {
 			return err
 		}
 	}
+	if err := checkSpans(d); err != nil {
+		return err
+	}
 	return checkOutcome(*d.Outcome, d.Outputs)
 }
 
@@ -210,4 +213,20 @@ func Superseders(cat Catalog, id string) []CapabilityDef {
 		}
 	}
 	return out
+}
+
+// checkSpans refuses a span that names an output the capability does not have, one that is internal (the person is told about it), or
+// one that does not say where its start and its end are.
+func checkSpans(d CapabilityDef) error {
+	for out, sp := range d.Spans {
+		switch {
+		case !slices.Contains(d.Outputs, out):
+			return fmt.Errorf("the span %q is not an output", out)
+		case slices.Contains(d.Internal, out):
+			return fmt.Errorf("the span %q is internal, but the person is told about it", out)
+		case sp.Start == "" || sp.Start == sp.End:
+			return fmt.Errorf("the span %q needs a start, and an end apart from it or none", out)
+		}
+	}
+	return nil
 }

@@ -59,8 +59,14 @@ type profile struct {
 	allow func(conversation string) engine.Allowance
 	// writers are the providers that change the world, by capability: the spec counts what they did.
 	writers map[string]*Writer
-	// answers are further answers of the scripted model, after the plan, for a person who asks for more than one thing.
+	// answers are further answers of the scripted model, after the plan: for the rounds of a schedule
+	// the plan sets up, or for a person who asks for more than one thing.
 	answers []string
+	// dueWhenAway makes the next round of every standing goal fall due once the person has left, as 07:00 does on a weekday morning.
+	// The answer that set the schedule up is settled first, while the person still reads it, so that only the rounds reach their channel.
+	dueWhenAway bool
+	// zone is the person's time zone, for a schedule on a calendar.
+	zone string
 	// means are the goals that the person's words are about, by the words: the ref the scripted chooser gives (robotelos/robotelos#855).
 	means map[string]string
 }
@@ -565,6 +571,9 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 	for words, ref := range p.means {
 		w.chooser.On(words, ref)
 	}
+	if p.zone != "" {
+		w.zone = p.zone
+	}
 	w.catalog = p.catalog(t)
 	drift := &driftCatalog{Catalog: w.catalog}
 	if len(p.fire) > 0 {
@@ -695,6 +704,11 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 		fired[b.ID] = true
 		switch {
 		case b.Then.Hangup:
+			if p.dueWhenAway && ch != nil {
+				w.eventually("the answer to be settled while the person reads it", func() bool {
+					return w.count(`SELECT count(*) FROM robotelos_notifications WHERE state = 'SUPPRESSED'`) >= 1
+				})
+			}
 			away.Store(true)
 			_ = conv.Close(ctx)
 			_ = w.client.Close()
@@ -703,6 +717,10 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 				return err == nil && len(l) == 0
 			})
 			add(evals.Entry{Role: "event", Text: "the person left", At: time.Now(), Branch: b.ID})
+			if p.dueWhenAway {
+				w.dueNow()
+				add(evals.Entry{Role: "event", Text: "the time of the next round came", At: time.Now(), Branch: b.ID})
+			}
 		case b.Then.Rejoin:
 			// A client that connects now reads what was stored while the person was away, as a phone does when it wakes.
 			add(evals.Entry{Role: "event", Text: "the person came back", At: time.Now(), Branch: b.ID})
@@ -806,7 +824,11 @@ func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string 
 		st["reads"] = strconv.Itoa(shop.Reads())
 		st["source_calls"] = strconv.Itoa(shop.Calls())
 	}
-	for _, c := range []string{"shop.price.get", "catalog.item.get", "restaurant.reserve", "time.wait", "shop.order.place", "office.appointment.book", "taxi.book"} {
+	capabilities := []string{"shop.price.get", "catalog.item.get", "restaurant.reserve", "time.wait", "shop.order.place", "office.appointment.book"}
+	for _, d := range w.catalog.List() {
+		capabilities = append(capabilities, d.ID)
+	}
+	for _, c := range capabilities {
 		st["ops_"+c] = n(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1`, c)
 		st["sent_"+c] = n(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1 AND state IN ('DISPATCHING', 'SUCCEEDED', 'UNKNOWN')`, c)
 	}
