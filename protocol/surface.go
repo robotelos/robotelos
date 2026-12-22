@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -77,6 +78,12 @@ var shownComponents = []string{"Text", "Icon", "Row", "Column", "List", "Card", 
 
 // maxSurfaceMessages bounds the messages of one surface.
 const maxSurfaceMessages = 16
+
+// PressKey is the state key of the press of a button: the surface, the revision it was shown in and the action. A button is pressed once
+// per revision.
+func PressKey(surfaceID string, revision int, actionID string) string {
+	return surfaceID + "@" + strconv.Itoa(revision) + "/" + actionID
+}
 
 // ValidSurfaceID tells whether id may name a surface that is not an obligation's.
 func ValidSurfaceID(id string) bool {

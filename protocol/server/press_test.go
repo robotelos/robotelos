@@ -135,7 +135,8 @@ func TestAPressWakesTheAgentThatMadeTheSurface(t *testing.T) {
 	wantAccepted(t, rc)
 	ev := r.event(rc.Events[0]).Event
 	var pc protocol.SurfacePressContent
-	if err := json.Unmarshal(ev.Content, &pc); err != nil || ev.Type != protocol.TypeSurfacePress || ev.Sender != testPrincipal.ID || ev.IsState() ||
+	if err := json.Unmarshal(ev.Content, &pc); err != nil || ev.Type != protocol.TypeSurfacePress || ev.Sender != testPrincipal.ID || ev.StateKey == nil ||
+		*ev.StateKey != "srf_list:things.list@1/pause-r0" ||
 		pc != (protocol.SurfacePressContent{SurfaceID: "srf_list:things.list", Revision: 1, ActionID: "pause-r0", AnchorEventID: r.agentMsg.EventID}) {
 		t.Fatalf("the press event: %+v %+v", ev, pc)
 	}
@@ -153,6 +154,13 @@ func TestAPressWakesTheAgentThatMadeTheSurface(t *testing.T) {
 	head := r.head()
 	if again := r.press(r.owner, "p1", "srf_list:things.list", 1, "pause-r0"); again.Disposition != protocol.Accepted || again.Events[0] != rc.Events[0] || r.head() != head {
 		t.Fatalf("the same press again: %+v, head %d then %d", again, head, r.head())
+	}
+	if twice := r.press(r.owner, "p2", "srf_list:things.list", 1, "pause-r0"); twice.Disposition != protocol.Stale || r.head() != head {
+		t.Fatalf("the button pressed a second time: %+v", twice)
+	}
+	wantAccepted(t, r.press(r.owner, "p3", "srf_list:things.list", 1, "end-r0"))
+	if presses, _, _ := r.agent.seen(); len(presses) > 2 {
+		t.Fatalf("the agent was woken %d times", len(presses))
 	}
 }
 

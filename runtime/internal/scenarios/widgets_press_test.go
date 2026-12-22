@@ -184,6 +184,17 @@ func TestWG4_APressActsForWhoPressed(t *testing.T) {
 	if subject := w.str(`SELECT request->'origin'->>'Subject' FROM robotelos_engine_runs WHERE request->'press' IS NOT NULL`); subject != bob.ID {
 		t.Errorf("the press acted for %q, want bob", subject)
 	}
+	// The widget shows what was read for alice, so bob's press does not read it again as bob: it would turn into his list.
+	if plan := w.str(`SELECT plan FROM robotelos_engine_runs WHERE request->'press' IS NOT NULL`); strings.Contains(plan, capabilities.ScheduleList) {
+		t.Errorf("bob's press read alice's widget again: %s", plan)
+	}
+	// The button was pressed in this revision: pressing it again, by anyone, runs nothing twice.
+	if err := conv.Act(w.ctx, id, "pause-r0"); err == nil || !strings.Contains(err.Error(), "pressed already") {
+		t.Errorf("the button pressed a second time: %v", err)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE request->'press' IS NOT NULL`); n != 1 {
+		t.Errorf("%d runs of presses, want 1", n)
+	}
 }
 
 // hallFleet is an unrelated source: machines of a hall, each running or stopped, and a capability that stops one. It records who stopped what.

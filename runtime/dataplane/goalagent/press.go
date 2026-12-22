@@ -10,13 +10,16 @@ import (
 	"fmt"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
 // Press implements the protocol server's Presser (ADR 0054, decision 5): a press of a widget's button is work like a request, submitted
 // to the engine for the person who pressed, and planned there from what the button does, without a model. Nothing is said now: the
-// engine tells what came of it, beside the widget read again. A conversation that holds as much work as it can is told so.
+// engine tells what came of it, beside the widget read again. A conversation that holds as much work as it can is told so. The button
+// cannot be pressed again (it is pressed once per revision), so a press that cannot be submitted now is not failed: the turn goes back
+// to the queue (server.ErrAgentUnavailable) and is submitted again, which the engine takes once, keyed by the press event.
 func (a *Agent) Press(ctx context.Context, history []protocol.Event, press protocol.Event) (protocol.AgentTurn, error) {
 	var pc protocol.SurfacePressContent
 	if err := json.Unmarshal(press.Content, &pc); err != nil || pc.SurfaceID == "" || pc.ActionID == "" {
@@ -24,12 +27,12 @@ func (a *Agent) Press(ctx context.Context, history []protocol.Event, press proto
 	}
 	account, origin, predecessor, err := a.origin(ctx, press.ConversationID)
 	if err != nil {
-		return protocol.AgentTurn{}, err
+		return protocol.AgentTurn{}, fmt.Errorf("%w: goalagent: the press's conversation: %w", server.ErrAgentUnavailable, err)
 	}
 	origin.Subject = press.Sender // the run acts for the person who pressed
 	root, err := lineageRoot(ctx, a.lineageReader(), a.log(), account, press.ConversationID, predecessor)
 	if err != nil {
-		return protocol.AgentTurn{}, err
+		return protocol.AgentTurn{}, fmt.Errorf("%w: goalagent: the press's lineage: %w", server.ErrAgentUnavailable, err)
 	}
 	req := engine.Request{
 		AccountID: account, ConversationID: press.ConversationID, TriggerEventID: press.EventID, AgentID: a.AgentID, Origin: origin,
@@ -48,7 +51,7 @@ func (a *Agent) Press(ctx context.Context, history []protocol.Event, press proto
 		}
 		return say(msg.Text), nil
 	case err != nil:
-		return protocol.AgentTurn{}, fmt.Errorf("goalagent: submit the press: %w", err)
+		return protocol.AgentTurn{}, fmt.Errorf("%w: goalagent: submit the press: %w", server.ErrAgentUnavailable, err)
 	}
 	return protocol.AgentTurn{Silent: true}, nil
 }

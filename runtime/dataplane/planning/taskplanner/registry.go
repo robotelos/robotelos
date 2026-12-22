@@ -348,10 +348,19 @@ func checkWidgetActions(byID map[string]CapabilityDef) error {
 			if !ok {
 				continue
 			}
+			if target.Outcome == nil {
+				return fmt.Errorf("taskplanner: capability %q: the action %s calls %s, which promises no outcome a press could be checked by", d.ID, a.ID, a.Capability)
+			}
 			props, _ := target.InputSchema["properties"].(map[string]any)
 			for field := range a.Input {
 				if _, ok := props[field]; !ok {
 					return fmt.Errorf("taskplanner: capability %q: the action %s makes the input %q, which %s does not take", d.ID, a.ID, field, a.Capability)
+				}
+			}
+			required, _ := target.InputSchema["required"].([]any)
+			for _, field := range required {
+				if name, _ := field.(string); a.Input[name] == "" {
+					return fmt.Errorf("taskplanner: capability %q: the action %s does not make the input %v, which %s needs", d.ID, a.ID, field, a.Capability)
 				}
 			}
 		}

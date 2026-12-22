@@ -334,7 +334,7 @@ func TestAWidgetsButtonsAreChecked(t *testing.T) {
 	list.ID, list.Outputs = "reminder.list", append(list.Outputs, "items")
 	act := reminderDef()
 	act.ID = "reminder.drop"
-	act.InputSchema = map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"which": map[string]any{"type": "string"}}}
+	act.InputSchema = map[string]any{"type": "object", "additionalProperties": false, "required": []any{"which"}, "properties": map[string]any{"which": map[string]any{"type": "string"}, "note": map[string]any{"type": "string"}}}
 	button := func(tune func(*WidgetAction)) *Presentation {
 		a := WidgetAction{ID: "drop", Icon: "close", Capability: "reminder.drop", Input: map[string]string{"which": "name"}, When: []string{"ON"}}
 		if tune != nil {
@@ -349,6 +349,11 @@ func TestAWidgetsButtonsAreChecked(t *testing.T) {
 	if _, err := NewRegistry(list); err != nil {
 		t.Errorf("a registry without the button's capability refuses the widget: %v", err)
 	}
+	silent := act
+	silent.Outcome = nil
+	if _, err := NewRegistry(list, silent); err == nil {
+		t.Error("a button whose capability promises no outcome is taken")
+	}
 	for name, p := range map[string]*Presentation{
 		"an id of upper case":        button(func(a *WidgetAction) { a.ID = "Drop" }),
 		"an id with a dash":          button(func(a *WidgetAction) { a.ID = "drop-it" }),
@@ -357,6 +362,7 @@ func TestAWidgetsButtonsAreChecked(t *testing.T) {
 		"no input":                   button(func(a *WidgetAction) { a.Input = nil }),
 		"an input from nothing":      button(func(a *WidgetAction) { a.Input = map[string]string{"which": ""} }),
 		"an input it does not take":  button(func(a *WidgetAction) { a.Input = map[string]string{"what": "name"} }),
+		"without an input it needs":  button(func(a *WidgetAction) { a.Input = map[string]string{"note": "name"} }),
 		"an empty status":            button(func(a *WidgetAction) { a.When = []string{""} }),
 		"the widget's own reader":    button(func(a *WidgetAction) { a.Capability, a.Input = "reminder.list", map[string]string{"text": "name"} }),
 		"a status that is not named": func() *Presentation { p := button(nil); p.Status = ""; return p }(),

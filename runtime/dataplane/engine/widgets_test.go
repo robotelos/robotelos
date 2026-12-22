@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -237,7 +238,7 @@ func TestAChangeInWordsReadsTheWidgetAgain(t *testing.T) {
 		posted("srf_list:hall.list", "hall.list", map[string]string{"stop-r0": "hall.stop", "stop-r1": "hall.stop"}),
 		posted("srf_list:hall.list", "hall.list", map[string]string{"stop-r0": "hall.stop"}),
 	}
-	p := e.refreshed(taskplanner.Proposal{Steps: []taskplanner.ProposedStep{stop}}, surfaces)
+	p := e.refreshed(taskplanner.Proposal{Steps: []taskplanner.ProposedStep{stop}}, surfaces, "")
 	if len(p.Steps) != 2 || p.Steps[1].Key != refreshStep || p.Steps[1].Capability != "hall.list" || fmt.Sprint(p.Steps[1].DependsOn) != "[s]" {
 		t.Fatalf("the plan %+v, want the hall read again after the stop", p.Steps)
 	}
@@ -247,11 +248,45 @@ func TestAChangeInWordsReadsTheWidgetAgain(t *testing.T) {
 		"reads one again":  {stop, {Key: refreshStep, Capability: "other.list"}},
 		"does no button's": {{Key: "a", Capability: "hall.other"}},
 	} {
-		if got := e.refreshed(taskplanner.Proposal{Steps: steps}, surfaces); len(got.Steps) != len(steps) {
+		if got := e.refreshed(taskplanner.Proposal{Steps: steps}, surfaces, ""); len(got.Steps) != len(steps) {
 			t.Errorf("a plan that %s got %+v", name, got.Steps)
 		}
 	}
-	if got := e.refreshed(taskplanner.Proposal{Steps: []taskplanner.ProposedStep{stop}}, []postedSurface{posted("srf_list:hall.list", "", map[string]string{"stop-r0": "hall.stop"})}); len(got.Steps) != 1 {
+	if got := e.refreshed(taskplanner.Proposal{Steps: []taskplanner.ProposedStep{stop}}, []postedSurface{posted("srf_list:hall.list", "", map[string]string{"stop-r0": "hall.stop"})}, ""); len(got.Steps) != 1 {
 		t.Errorf("a widget without its reading call was read again: %+v", got.Steps)
+	}
+	if got := e.refreshed(taskplanner.Proposal{Steps: []taskplanner.ProposedStep{stop}}, surfaces, "par_bob"); len(got.Steps) != 1 {
+		t.Errorf("another person's widget was read again for them: %+v", got.Steps)
+	}
+}
+
+// refuseOne lets the account use every capability but one.
+type refuseOne string
+
+func (r refuseOne) Authorize(_ context.Context, _, capability string) error {
+	if capability == string(r) {
+		return taskplanner.ErrNotAuthorized
+	}
+	return nil
+}
+
+// A plan is admitted without the step that reads a widget again when that step is refused: the person did not ask for it. A plan
+// refused for a step the person asked for stays refused.
+func TestAWidgetReadAgainNeverStopsAChange(t *testing.T) {
+	e := buttonEngine(t, true)
+	st := &runState{Account: "acct"}
+	p := e.pressProposal("hall.stop", json.RawMessage(`{"machine":"Lathe 2"}`), "Lathe 2", "hall.list", json.RawMessage(`{"hall":"B"}`))
+	e.cfg.Policy = refuseOne("hall.list")
+	plan, err := e.admitReadingAgain(t.Context(), st, *p)
+	if err != nil || len(plan.Steps) != 1 || plan.Steps[0].Capability != "hall.stop" {
+		t.Errorf("a press whose widget may not be read: %+v %v, want the press alone", plan.Steps, err)
+	}
+	e.cfg.Policy = refuseOne("hall.stop")
+	if _, err := e.admitReadingAgain(t.Context(), st, *p); !errors.Is(err, taskplanner.ErrNotAuthorized) {
+		t.Errorf("a press the account may not make: %v, want it refused", err)
+	}
+	e.cfg.Policy = allowAll{}
+	if plan, err := e.admitReadingAgain(t.Context(), st, *p); err != nil || len(plan.Steps) != 2 {
+		t.Errorf("a press that may read its widget: %+v %v", plan.Steps, err)
 	}
 }

@@ -14,7 +14,9 @@ import (
 
 // surfaceAction records a press of a surface's button (ADR 0054, decision 4) and wakes the agent that made the surface. The press names
 // the surface, the revision the member saw and an action id the surface declares, and nothing else: no capability, no input, no text.
-// A press on an older revision is stale, so a button that was replaced does nothing. Only a member who has joined may press; what the
+// A press on an older revision is stale, so a button that was replaced does nothing, and a button is pressed once per revision: the
+// press is state keyed by the surface, revision and action (PressKey), so a second press of it (a double click, a second tab, another
+// member) is stale and runs nothing twice. Only a member who has joined may press; what the
 // action may do for them is decided where it is done. The surface of an obligation is answered with robotelos.answer_obligation.
 func (s *Server) surfaceAction(ctx context.Context, tx store.Tx, p Principal, cmd protocol.Command) (protocol.Receipt, error) {
 	if m, _ := tx.Member(p.ID); m.Kind != "member" {
@@ -47,6 +49,10 @@ func (s *Server) surfaceAction(ctx context.Context, tx store.Tx, p Principal, cm
 	if !slices.Contains(sc.Actions, in.ActionID) {
 		return reject(cmd, protocol.CodeUnknownTarget, "the surface has no such action"), nil
 	}
+	key := protocol.PressKey(target.SurfaceID, target.Revision, in.ActionID)
+	if _, pressed := tx.Latest(protocol.TypeSurfacePress, key); pressed {
+		return stale(cmd, "this button was pressed already"), nil
+	}
 	maker, ok := tx.Member(cur.Event.Sender)
 	if !ok || maker.Kind != "agent" || maker.Membership != "join" {
 		return stale(cmd, "whoever made the surface is no longer in the conversation"), nil
@@ -57,7 +63,7 @@ func (s *Server) surfaceAction(ctx context.Context, tx store.Tx, p Principal, cm
 		return reject(cmd, protocol.CodeUnknownTarget, "the agent that made the surface takes no presses"), nil
 	}
 	evs, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID, []draft{{
-		typ: protocol.TypeSurfacePress, sender: p.ID,
+		typ: protocol.TypeSurfacePress, sender: p.ID, stateKey: &key,
 		content: protocol.SurfacePressContent{SurfaceID: target.SurfaceID, Revision: target.Revision, ActionID: in.ActionID, AnchorEventID: sc.AnchorEventID},
 	}})
 	if err != nil {

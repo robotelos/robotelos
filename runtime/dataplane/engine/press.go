@@ -23,10 +23,12 @@ type PressRef struct {
 	Anchor  string `json:"anchor"`
 }
 
-// postedSurface is a widget as a report posted it (widgets.go, surfaceOf).
+// postedSurface is a widget as a report posted it (widgets.go, surfaceOf), and the person whose run posted it: the widget shows what its
+// capability read for them.
 type postedSurface struct {
-	ID    string `json:"id"`
-	Bound map[string]struct {
+	Reader string `json:"-"`
+	ID     string `json:"id"`
+	Bound  map[string]struct {
 		Capability string          `json:"capability"`
 		Input      json.RawMessage `json:"input"`
 		Title      string          `json:"title"`
@@ -45,7 +47,8 @@ const (
 
 // pressed plans the goal of a press without a model (ADR 0054, decision 5): one step, the button's capability with the input made from
 // its item, and a second that reads the widget's capability again, so that the report shows the widget as it is now. The plan is
-// admitted like any other, so the policies, allowances and approvals hold, and the run acts for the person who pressed. A button that
+// admitted like any other, so the policies, allowances and approvals hold, and the run acts for the person who pressed. The widget is read
+// again only when it shows what was read for that person: in a group, another member's press does not turn it into the presser's. A button that
 // the engine never made, or whose capability it no longer has, is told as something it cannot do.
 func (e *Engine) pressed(ctx context.Context, st *runState) (bool, error) {
 	p := st.Request.Press
@@ -55,13 +58,16 @@ func (e *Engine) pressed(ctx context.Context, st *runState) (bool, error) {
 	}
 	var proposal *taskplanner.Proposal
 	if s, ok := pressedSurface(surfaces, *p); ok {
-		b := s.Bound[p.Action]
-		proposal = e.pressProposal(b.Capability, b.Input, b.Title, s.Source.Capability, s.Source.Input)
+		b, source := s.Bound[p.Action], ""
+		if s.Reader == st.Request.Origin.Subject {
+			source = s.Source.Capability
+		}
+		proposal = e.pressProposal(b.Capability, b.Input, b.Title, source, s.Source.Input)
 	}
 	if proposal == nil {
 		return true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": "the button is no longer there"}))
 	}
-	plan, err := taskplanner.Admit(ctx, st.Account, *proposal, e.cfg.Catalog, e.cfg.Policy)
+	plan, err := e.admitReadingAgain(ctx, st, *proposal)
 	if err != nil {
 		if errors.Is(err, taskplanner.ErrNotAuthorized) {
 			return e.stop(ctx, st, "not_authorized", "the account may not use the capability of the button: "+err.Error(), stopNotAllowed)
@@ -69,6 +75,17 @@ func (e *Engine) pressed(ctx context.Context, st *runState) (bool, error) {
 		return e.stop(ctx, st, "plan_refused", "the plan of the button was refused: "+err.Error(), stopInternal)
 	}
 	return e.adopt(ctx, st, plan)
+}
+
+// admitReadingAgain admits a plan. The step that reads a widget again was not asked for: when the plan is refused with it, the plan is
+// admitted without it, so that the policy of a widget's capability never stops the change the person asked for.
+func (e *Engine) admitReadingAgain(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
+	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+	if n := len(p.Steps); err != nil && n > 1 && p.Steps[n-1].Key == refreshStep {
+		p.Steps = p.Steps[:n-1]
+		return taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+	}
+	return plan, err
 }
 
 // pressedSurface is the widget of the press among those a report posted, when it has the button that was pressed.
@@ -126,13 +143,13 @@ func (e *Engine) withRefresh(ctx context.Context, st *runState, p taskplanner.Pr
 		e.log.Warn("the widgets of the conversation could not be read", "run", st.ID, "error", err)
 		return p
 	}
-	return e.refreshed(p, surfaces)
+	return e.refreshed(p, surfaces, st.Request.Origin.Subject)
 }
 
-// refreshed is the plan with the step that reads one widget again: the latest of surfaces (they come latest first) whose buttons do what
-// a step of the plan does and whose capability the plan does not read already. The plan keeps its steps, and gets one only while it has
+// refreshed is the plan with the step that reads one widget again: the latest of surfaces (they come latest first) that shows what was
+// read for subject, whose buttons do what a step of the plan does and whose capability the plan does not read already. The plan keeps its steps, and gets one only while it has
 // room for it.
-func (e *Engine) refreshed(p taskplanner.Proposal, surfaces []postedSurface) taskplanner.Proposal {
+func (e *Engine) refreshed(p taskplanner.Proposal, surfaces []postedSurface, subject string) taskplanner.Proposal {
 	if len(p.Steps) >= taskplanner.MaxPlanSteps {
 		return p
 	}
@@ -144,7 +161,7 @@ func (e *Engine) refreshed(p taskplanner.Proposal, surfaces []postedSurface) tas
 		}
 	}
 	for _, s := range surfaces {
-		if s.Source == nil {
+		if s.Source == nil || s.Reader != subject {
 			continue
 		}
 		if _, shown := uses[s.Source.Capability]; shown {
@@ -167,11 +184,13 @@ func (e *Engine) refreshed(p taskplanner.Proposal, surfaces []postedSurface) tas
 }
 
 // postedSurfaces reads the widgets that the reports of the conversation posted, the latest first; with anchor, only those of the report
-// with that event id.
+// with that event id. Without anchor only reports that were posted count; with it, the report was posted, since the anchor is the event the
+// conversation holds, and a press that comes before the report's call is marked done still finds it.
 func (e *Engine) postedSurfaces(ctx context.Context, account, conversation, anchor string) ([]postedSurface, error) {
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT o.input->'surfaces' FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
-		WHERE o.account_id = $1 AND r.conversation_id = $2 AND o.capability = $3 AND o.state = 'SUCCEEDED'
+		SELECT o.input->'surfaces', coalesce(r.request->'origin'->>'Subject', '')
+		  FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
+		WHERE o.account_id = $1 AND r.conversation_id = $2 AND o.capability = $3 AND (o.state = 'SUCCEEDED' OR $4 <> '')
 		  AND o.input->'surfaces' IS NOT NULL AND ($4 = '' OR o.input->>'event_id' = $4)
 		ORDER BY o.created_at DESC, o.run_id DESC LIMIT 20`, account, conversation, ReportCapability, anchor)
 	if err != nil {
@@ -180,14 +199,22 @@ func (e *Engine) postedSurfaces(ctx context.Context, account, conversation, anch
 	defer func() { _ = rows.Close() }()
 	var out []postedSurface
 	for rows.Next() {
-		var raw sql.NullString
-		if err := rows.Scan(&raw); err != nil {
+		var (
+			raw    sql.NullString
+			reader string
+		)
+		if err := rows.Scan(&raw, &reader); err != nil {
 			return nil, fmt.Errorf("engine: read the widgets of %s: %w", conversation, err)
 		}
 		var some []postedSurface
-		if raw.Valid && json.Unmarshal([]byte(raw.String), &some) == nil {
-			out = append(out, some...)
+		if err := json.Unmarshal([]byte(raw.String), &some); err != nil {
+			e.log.Warn("a report's widgets could not be read", "conversation", conversation, "error", err)
+			continue
 		}
+		for i := range some {
+			some[i].Reader = reader
+		}
+		out = append(out, some...)
 	}
 	return out, rows.Err()
 }
