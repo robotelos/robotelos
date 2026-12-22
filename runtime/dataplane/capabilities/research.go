@@ -60,3 +60,39 @@ func offersCompare() taskplanner.CapabilityDef {
 		Presents: &taskplanner.Presentation{Widget: taskplanner.WidgetTable, From: "offers", Details: []string{"seller", "name", "total", "saving"}},
 	}
 }
+
+func restaurantSearch() taskplanner.CapabilityDef {
+	return taskplanner.CapabilityDef{
+		ID: RestaurantSearch, Version: "1",
+		Description: "Finds restaurants with a free table for a party on a day within an hour of a time, from a structured source, with what one person pays there. The preferred kind of food comes first; it says what was left out and why. It books, invites and contacts nothing.",
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"date", "party_size", "time"},
+			"properties": map[string]any{
+				"date":                 map[string]any{"type": "string", "format": "date", "description": "The day, YYYY-MM-DD."},
+				"time":                 map[string]any{"type": "string", "format": "local-time", "description": "The time of the day the table is wanted, HH:MM on the 24-hour clock."},
+				"party_size":           map[string]any{"type": "integer", "minimum": 1.0, "maximum": 12.0, "description": "How many people come, the person included."},
+				"cuisine":              map[string]any{"type": "string", "minLength": 2.0, "maxLength": 40.0, "description": "The kind of food the person prefers, in one or two words, such as Italian. A preference: other places are listed after."},
+				"max_price_per_person": map[string]any{"type": "number", "minimum": 1.0, "maximum": 100000.0, "description": "The most one person should pay, in whole units of the currency. Places above it, or whose price is not known, are left out."},
+				"currency":             map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of that price, as a three-letter code. Needed with the limit."},
+				"area":                 map[string]any{"type": "string", "minLength": 2.0, "maxLength": 80.0, "description": "The town or part of town, or its postal code, in general words. Never a street address, a name or a contact of a person."},
+				"diets": map[string]any{
+					"type": "array", "maxItems": 4.0, "items": map[string]any{"type": "string", "minLength": 2.0, "maxLength": 30.0},
+					"description": "What the people who come must be able to eat, such as vegetarian or gluten-free, one need each. A place that does not state each one is left out.",
+				},
+			},
+		},
+		Outputs: []string{"options", "count", "left_out", "left_out_count", "basis", "whole_market", "retrieved_at", "source"}, Internal: []string{"source"},
+		RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
+		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
+		// The places side by side, the preferred ones starred, each with a button that books its table: the booking is a goal of its own,
+		// with the yes the booking asks for (ADR 0054).
+		Presents: &taskplanner.Presentation{
+			Widget: taskplanner.WidgetList, From: "options", Title: "name", Details: []string{"time", "price_per_person", "currency", "cuisine"},
+			Status: "match", Icons: map[string]string{"preferred": "star"},
+			Actions: []taskplanner.WidgetAction{{
+				ID: "reserve", Icon: "event", Capability: RestaurantReserve,
+				Input: map[string]string{"restaurant_name": "name", "date": "date", "time": "time", "party_size": "party_size"},
+			}},
+		},
+	}
+}

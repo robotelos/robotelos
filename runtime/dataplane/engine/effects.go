@@ -142,10 +142,11 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 	if err := json.Unmarshal(raw, &first); err != nil {
 		return "", fmt.Errorf("engine: decode the request of %s: %w", l.runID, err)
 	}
-	// The same work, asked again by the system: what the person said and answered, and nothing of the waits of the first run.
+	// The same work, asked again by the system: what the person said and answered, or the button they pressed (planned again from the
+	// same report, without a model), and nothing of the waits of the first run.
 	r := Request{
 		AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Text: first.Text,
-		Origin: first.Origin, Answers: first.Answers, Strategy: first.Strategy, History: first.History,
+		Origin: first.Origin, Answers: first.Answers, Strategy: first.Strategy, History: first.History, Press: first.Press,
 		TriggerEventID: "undone/" + l.goalID + "/" + o.Key,
 		Class:          ClassBackground,
 		Follows:        l.goalID,
