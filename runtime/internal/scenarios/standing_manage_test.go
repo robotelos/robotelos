@@ -410,3 +410,96 @@ func TestSM6_APersonInspectsTheirResponsibilitiesAndPausesOneWhileItRuns(t *test
 		t.Errorf("the running round is %s, want it to go on", got)
 	}
 }
+
+// SM7 (robotelos/robotelos#597): a person set up a watch in one conversation and asks, in another, what runs for them and to pause it. They
+// hear about both of theirs, the watch marked as set up elsewhere, and the pause reaches it. A schedule another person set up elsewhere is
+// neither listed nor changed.
+func TestSM7_APersonManagesWhatRunsForThemFromAnotherConversation(t *testing.T) {
+	const (
+		ask   = "What runs for me?"
+		pause = "Pause the dentist watch"
+	)
+	list := `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"` + ask + `",
+	  "successCriteria":[{"key":"done","fact":"schedule.count","op":"exists"}]},
+	  "steps":[{"key":"list","capability":"schedule.list","input":{},"dependsOn":[],"produces":{"schedule.count":"count"}}]}`
+	change := `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"` + pause + `",
+	  "successCriteria":[{"key":"done","fact":"schedule.status","op":"exists"}]},
+	  "steps":[{"key":"change","capability":"schedule.pause","input":{"task":"dentist"},"dependsOn":[],"produces":{"schedule.status":"status"}}]}`
+	w := newWorld(t, list, change)
+	w.catalog = watchCatalog(t)
+	s := w.schedules()
+	w.providers = map[string]engine.Provider{
+		"shop.price.get":          &Source{Answers: prices(900)},
+		capabilities.ScheduleList: s, capabilities.SchedulePause: s, capabilities.ScheduleResume: s, capabilities.ScheduleEnd: s,
+	}
+	w.interp.On(ask, InterpretWork)
+	w.interp.On(pause, InterpretWork)
+	health, err := w.client.Start(w.ctx, "concierge", "Health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := w.client.Start(w.ctx, "concierge", "Home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := func(subject string) func(*engine.Standing) {
+		return func(s *engine.Standing) { s.Origin = engine.Origin{Subject: subject} }
+	}
+	w.stand("std_dentist", health.ID(), 6*time.Hour, 30*24*time.Hour, func(s *engine.Standing) {
+		by(alice.ID)(s)
+		s.Text = "Watch for a cancellation at the dentist"
+	})
+	w.stand("std_bills", home.ID(), 24*time.Hour, 30*24*time.Hour, func(s *engine.Standing) {
+		by(alice.ID)(s)
+		s.Text = "Tell me when a bill is due"
+	})
+	w.stand("std_other", "conv_somebody_else", 6*time.Hour, 30*24*time.Hour, func(s *engine.Standing) {
+		by("par_carol")(s)
+		s.Text = "Watch for a cancellation at the dentist for Carol"
+	})
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	say := func(text string) {
+		t.Helper()
+		if err := home.Send(w.ctx, text); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			m, err := home.Next(w.ctx)
+			if err != nil {
+				t.Fatalf("waiting for the answer to %q: %v", text, err)
+			}
+			if !m.Mine && strings.Contains(m.Text, "Done:") {
+				return
+			}
+		}
+	}
+	result := func(capability string) map[string]any {
+		t.Helper()
+		var out map[string]any
+		if err := json.Unmarshal([]byte(w.str(`SELECT result::text FROM robotelos_engine_operations WHERE capability = $1 AND state = 'SUCCEEDED'`, capability)), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	say(ask)
+	rows, _ := result(capabilities.ScheduleList)["schedules"].([]any)
+	got := map[string]any{}
+	for _, r := range rows {
+		m := r.(map[string]any)
+		got[m["task"].(string)] = m["elsewhere"]
+	}
+	if elsewhere, _ := got["Watch for a cancellation at the dentist"].(bool); len(got) != 2 || !elsewhere || got["Tell me when a bill is due"] != nil {
+		t.Errorf("listed %v, want the person's two, the dentist watch marked elsewhere", got)
+	}
+
+	say(pause)
+	if got := w.standingState("std_dentist"); got != "PAUSED/person" {
+		t.Errorf("the dentist watch is %s, want paused from the other conversation", got)
+	}
+	for _, id := range []string{"std_bills", "std_other"} {
+		if got := w.standingState(id); got != "ACTIVE/" {
+			t.Errorf("%s is %s, want it untouched", id, got)
+		}
+	}
+}

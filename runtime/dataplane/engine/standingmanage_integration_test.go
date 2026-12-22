@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -180,6 +181,55 @@ func TestAChangeSaysWhetherARoundIsRunning(t *testing.T) {
 	var status string
 	if err := r.admin.QueryRowContext(r.ctx, `SELECT status FROM robotelos_engine_runs WHERE run_id = 'run_brief_1'`).Scan(&status); err != nil || status != "RUNNING" {
 		t.Errorf("the running round after the pause: %s %v, want it untouched", status, err)
+	}
+}
+
+// What runs for a person is what they set up in any of their conversations, and what is set up in the conversation they ask in; never what
+// another person set up elsewhere (robotelos/robotelos#597).
+func TestAPersonSeesAndChangesTheirSchedulesFromAnyConversation(t *testing.T) {
+	r := newManageRig(t)
+	in := func(conv, subject string) func(*Standing) {
+		return func(s *Standing) { s.ConversationID, s.Origin = conv, Origin{Subject: subject} }
+	}
+	r.stand("std_brief", "Give me the weekly briefing", in("conv_1", "par_ann"))
+	r.stand("std_dentist", "Watch for a cancellation at the dentist", in("conv_2", "par_ann"))
+	r.stand("std_plants", "Remind me to water the plants", in("conv_3", "par_bob"))
+	tasks := func(conv, subject string) string {
+		t.Helper()
+		list, err := ListStandingFor(r.ctx, r.eng, "acct_1", conv, subject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, v := range list {
+			out = append(out, fmt.Sprintf("%s/%v", strings.Fields(v.Task)[len(strings.Fields(v.Task))-1], v.Elsewhere))
+		}
+		return strings.Join(out, ",")
+	}
+	if got := tasks("conv_1", "par_ann"); got != "briefing/false,dentist/true" {
+		t.Errorf("Ann in the briefing's conversation: %s", got)
+	}
+	if got := tasks("conv_1", ""); got != "briefing/false" {
+		t.Errorf("without a person: %s, want only the conversation's", got)
+	}
+	if got := tasks("conv_1", "par_bob"); got != "briefing/false,plants/true" {
+		t.Errorf("Bob in Ann's conversation: %s, want the conversation's and his own", got)
+	}
+	change := func(conv, subject, words, key string) (string, error) {
+		return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: conv, Subject: subject, Words: words, Action: StandingPause, Key: key})
+	}
+	if got, err := change("conv_1", "par_ann", "dentist", "k1"); err != nil || got != "PAUSED" {
+		t.Errorf("Ann pauses the dentist watch from another conversation: %q %v", got, err)
+	}
+	if _, err := change("conv_1", "par_ann", "plants", "k2"); !errors.Is(err, ErrStandingNotFound) {
+		t.Errorf("Ann pauses Bob's plants: %v, want not found", err)
+	}
+	if _, err := change("conv_1", "par_ann", "", "k3"); !errors.Is(err, ErrStandingAmbiguous) {
+		t.Errorf("no words with two schedules: %v, want ambiguous", err)
+	}
+	var status string
+	if err := r.admin.QueryRowContext(r.ctx, `SELECT status FROM robotelos_standing_goals WHERE standing_id = 'std_plants'`).Scan(&status); err != nil || status != "ACTIVE" {
+		t.Errorf("Bob's plants: %s %v", status, err)
 	}
 }
 

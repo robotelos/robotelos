@@ -27,13 +27,13 @@ const (
 // The words that name a schedule, shared by the changes.
 var scheduleWords = map[string]any{
 	"type": "string", "maxLength": 200.0,
-	"description": "Words of what the schedule does, as the person named it (\"the permit\", \"my briefing\"). Leave it out when the conversation has one schedule.",
+	"description": "Words of what the schedule does, as the person named it (\"the permit\", \"my briefing\"). Leave it out when the person has one schedule.",
 }
 
 func scheduleList() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: ScheduleList, Version: "1",
-		Description: "Lists the things that repeat on a schedule in this conversation: what each does, when, until when, whether it is paused, when it runs next and how the last time went.",
+		Description: "Lists the things that repeat on a schedule for the person, in this conversation and in any other of theirs (marked elsewhere): what each does, when, until when, whether it is paused, when it runs next and how the last time went.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
 		Outputs:     []string{"schedules", "count"}, RetrySafe: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
@@ -72,7 +72,8 @@ func scheduleEnd() taskplanner.CapabilityDef {
 	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good. A round running now goes on; it can be cancelled on its own.", "ended", false)
 }
 
-// Schedules is the provider of the schedule capabilities. It acts only on the schedules of the call's account and conversation.
+// Schedules is the provider of the schedule capabilities. It acts only on the schedules of the call's account: those of its conversation,
+// and those that the person the run acts for set up in any other conversation (robotelos/robotelos#597).
 type Schedules struct {
 	db *sql.DB // the engine's database role
 }
@@ -99,7 +100,7 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, fmt.Errorf("capabilities: the input of %s breaks its contract: %v", c.Capability, issues)
 	}
 	if c.Capability == ScheduleList {
-		list, err := engine.ListStanding(ctx, s.db, c.AccountID, c.ConversationID)
+		list, err := engine.ListStandingFor(ctx, s.db, c.AccountID, c.ConversationID, c.Subject)
 		if err != nil {
 			return nil, err
 		}
@@ -121,7 +122,7 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, fmt.Errorf("capabilities: read the input: %w", err)
 	}
 	status, err := engine.ChangeStanding(ctx, s.db, engine.StandingChange{
-		Account: c.AccountID, Conversation: c.ConversationID, Words: in.Task, Action: action, More: in.More, Key: c.IdempotencyKey,
+		Account: c.AccountID, Conversation: c.ConversationID, Subject: c.Subject, Words: in.Task, Action: action, More: in.More, Key: c.IdempotencyKey,
 	})
 	switch {
 	case errors.Is(err, engine.ErrStandingNotFound), errors.Is(err, engine.ErrStandingAmbiguous),
