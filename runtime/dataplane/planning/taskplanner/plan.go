@@ -78,6 +78,30 @@ type CapabilityDef struct {
 	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);
 	// the model does not decide it.
 	Spans map[string]Span `json:"spans,omitempty"`
+	// Presents says which prefabricated widget shows the capability's result, and which members of the result fill it (ADR 0054). The
+	// owner of the capability declares it; the model does not choose it. Without it the result is told in words only.
+	Presents *Presentation `json:"presents,omitempty"`
+}
+
+// The widgets a capability can present its result with (ADR 0054, package widgets).
+const (
+	WidgetList  = "list"  // one row per item: a title, details below it, an icon for its status
+	WidgetTable = "table" // one row per item, the same members in columns
+)
+
+// Presentation binds a widget to a capability's result. From is the output that holds the items, a list of objects; the other fields
+// name members of an item, by path ("last.at" is member at of member last). No label is written: a widget shows the result's own values,
+// and the status as an icon, so it reads the same in every language.
+type Presentation struct {
+	Widget string `json:"widget"`
+	From   string `json:"from"`
+	// Title is the member shown first and largest (list).
+	Title string `json:"title,omitempty"`
+	// Details are the members shown after the title (list), or the columns (table), in order.
+	Details []string `json:"details,omitempty"`
+	// Status is the member whose value picks an icon from Icons (list); a value without one shows no icon.
+	Status string            `json:"status,omitempty"`
+	Icons  map[string]string `json:"icons,omitempty"`
 }
 
 // Span names the members of an output that hold a time something takes up. The output is one object or a list of them. A member is a

@@ -117,6 +117,11 @@ func checkDef(d CapabilityDef) error {
 	if err := checkSpans(d); err != nil {
 		return err
 	}
+	if d.Presents != nil {
+		if err := checkPresents(d); err != nil {
+			return err
+		}
+	}
 	return checkOutcome(*d.Outcome, d.Outputs)
 }
 
@@ -231,6 +236,35 @@ func checkSpans(d CapabilityDef) error {
 			return fmt.Errorf("the span %q is internal, but the person is told about it", out)
 		case sp.Start == "" || sp.Start == sp.End:
 			return fmt.Errorf("the span %q needs a start, and an end apart from it or none", out)
+		}
+	}
+	return nil
+}
+
+// WidgetIcons are the icons a presentation may use: names of the A2UI basic catalog's Icon.
+var WidgetIcons = []string{"check", "close", "pause", "play", "schedule", "error", "warning", "info", "star"}
+
+// checkPresents refuses a presentation of an unknown widget, one that reads an output the capability does not have or one that is internal
+// (the person is shown it), and one that names no member to show.
+func checkPresents(d CapabilityDef) error {
+	p := d.Presents
+	switch {
+	case p.Widget != WidgetList && p.Widget != WidgetTable:
+		return fmt.Errorf("the widget %q is none of %s and %s", p.Widget, WidgetList, WidgetTable)
+	case !slices.Contains(d.Outputs, p.From):
+		return fmt.Errorf("the widget shows %q, which is not an output", p.From)
+	case slices.Contains(d.Internal, p.From):
+		return fmt.Errorf("the widget shows %q, which is internal", p.From)
+	case p.Widget == WidgetList && p.Title == "":
+		return errors.New("a list widget needs a title")
+	case p.Widget == WidgetTable && (len(p.Details) == 0 || p.Title != "" || p.Status != ""):
+		return errors.New("a table widget names its columns in details, and no title or status")
+	case len(p.Icons) > 0 && p.Status == "":
+		return errors.New("icons need the status they are picked by")
+	}
+	for value, icon := range p.Icons {
+		if !slices.Contains(WidgetIcons, icon) {
+			return fmt.Errorf("the icon %q for %q is none of %v", icon, value, WidgetIcons)
 		}
 	}
 	return nil
