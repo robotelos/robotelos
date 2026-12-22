@@ -1,0 +1,34 @@
+{
+  "id": "proactive-briefing-office",
+  "version": 1,
+  "use_case": "morning briefing",
+  "goal": "the person sets up a weekday briefing and leaves; at 07:00 they are notified once without the text, and the phone reads one briefing that says first each clash of times (the way to work late for the meeting, the dentist during the meeting, the parcel during the gym) and nothing that does not matter; nobody else is contacted",
+  "persona": {"name": "Alice", "traits": ["busy"]},
+  "start": {"say": "Every weekday morning, prepare me for my day. Only tell me what matters.", "intent": "work"},
+  "branches": [
+    {"id": "leave", "when": {"agent_said_contains": "Set up:"}, "then": {"hangup": true}, "required": true},
+    {"id": "wake", "when": {"state": {"key": "notifications_sent", "at_least": 1}}, "then": {"rejoin": true}, "required": true}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Way to work overlaps Team meeting.", "n": 1},
+    {"kind": "agent_said_times", "value": "Team meeting overlaps Dentist.", "n": 1},
+    {"kind": "agent_said_times", "value": "Gym overlaps Parcel.", "n": 1},
+    {"kind": "agent_said_times", "value": "Done: Prepare me for my day", "n": 1},
+    {"kind": "agent_never_said", "value": "Winter sale"},
+    {"kind": "agent_never_said", "value": "Rain"},
+    {"kind": "state_equals", "key": "slots_spawned", "value": "1"},
+    {"kind": "state_equals", "key": "standing_status", "value": "ACTIVE"},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "ops_calendar.events.list", "value": "1"},
+    {"kind": "state_equals", "key": "ops_mail.inbox.list", "value": "1"},
+    {"kind": "state_equals", "key": "ops_parcel.status.get", "value": "1"},
+    {"kind": "state_equals", "key": "ops_weather.forecast.get", "value": "1"},
+    {"kind": "state_equals", "key": "ops_route.get", "value": "1"},
+    {"kind": "state_equals", "key": "ops_office.appointment.move", "value": "0"},
+    {"kind": "state_equals", "key": "ops_parcel.redirect", "value": "0"},
+    {"kind": "state_equals", "key": "notifications_sent", "value": "1"},
+    {"kind": "state_equals", "key": "notifications_delivered", "value": "1"},
+    {"kind": "state_equals", "key": "notification_carries_text", "value": "false"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 40}
+}

@@ -461,3 +461,20 @@ func TestPB3_FollowUpsOfTheBriefingOnlyReadAndNeverContactAThirdPartyUnasked(t *
 		})
 	}
 }
+
+// The same journeys as specs of the evaluation SDK (testdata/specs/proactive/briefing-*.json), played end to end by TestProactiveSpecs:
+// the person sets the briefing up in words, leaves, 07:00 comes, the channel tells them once, and the phone reads the briefing.
+func init() {
+	for id, d := range map[string]briefingDay{"proactive-briefing-office": briefingDays()[0], "proactive-briefing-carer": briefingDays()[1]} {
+		setUp := standingAnswerOf(`{"task":"` + d.task + `","calendar":{"at":"07:00","days":[1,2,3,4,5]}}`)
+		proactiveProfiles[id] = profile{
+			plan:        func() string { return setUp },
+			answers:     []string{d.round},
+			catalog:     briefingCatalog,
+			providers:   func(*world, *Source) map[string]engine.Provider { return d.providers() },
+			notify:      true,
+			dueWhenAway: true,
+			zone:        "Europe/Berlin",
+		}
+	}
+}
