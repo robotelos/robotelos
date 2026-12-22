@@ -4,6 +4,7 @@
 package dataplane
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -11,19 +12,24 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/notify"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
 func engineEnv() map[string]string {
@@ -618,6 +624,124 @@ func TestTheEngineOffersTheScheduleCapabilitiesWithTheirProvider(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A simulated channel tells nobody: it is refused where a person would believe they had been told, and notifications are off unless
+// channels are named, each with the kind of its adapter.
+func TestTheNotifyChannelsNameTheirKindAndSimulatedIsForLocalAndDevOnly(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.NotifyChannels) != 0 || cfg.NotifyInterval != 5*time.Second {
+		t.Fatalf("by default: channels %v, interval %s; want none and 5s", cfg.NotifyChannels, cfg.NotifyInterval)
+	}
+	for _, environment := range []string{"", "stg", "prod"} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_NOTIFY_CHANNELS"] = "push=simulated"
+		if environment != "" {
+			m["ROBOTELOS_ENGINE_ENVIRONMENT"] = environment
+		}
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), "reaches nobody") {
+			t.Errorf("environment %q: %v, want the simulated channel refused", environment, err)
+		}
+	}
+	for _, environment := range []string{"local", "dev"} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_ENVIRONMENT"] = environment
+		m["ROBOTELOS_ENGINE_NOTIFY_CHANNELS"] = " push = simulated,, whatsapp=simulated "
+		m["ROBOTELOS_ENGINE_NOTIFY_INTERVAL"] = "250ms"
+		cfg, err := LoadEngineConfig(env(m))
+		if err != nil {
+			t.Fatalf("environment %q: %v", environment, err)
+		}
+		if len(cfg.NotifyChannels) != 2 || cfg.NotifyChannels["push"] != "simulated" || cfg.NotifyChannels["whatsapp"] != "simulated" ||
+			cfg.NotifyInterval != 250*time.Millisecond {
+			t.Errorf("environment %q: channels %v, interval %s", environment, cfg.NotifyChannels, cfg.NotifyInterval)
+		}
+	}
+	for value, want := range map[string]string{
+		"push":                          "channel=kind",
+		"=simulated":                    "channel=kind",
+		"push=apns":                     "the only kind",
+		"push=simulated,push=simulated": "named twice",
+	} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_ENVIRONMENT"] = "dev"
+		m["ROBOTELOS_ENGINE_NOTIFY_CHANNELS"] = value
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", value, err, want)
+		}
+	}
+	for value, want := range map[string]string{"soon": "positive duration", "10ms": "at least 50ms"} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_NOTIFY_INTERVAL"] = value
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("interval %q: %v, want %q", value, err, want)
+		}
+	}
+}
+
+// Without channels the engine role has no notifier; with them each channel gets the adapter of its kind and the read state and the
+// questions are asked.
+func TestTheEngineNotifierServesTheConfiguredChannels(t *testing.T) {
+	if n := engineNotifier(EngineConfig{}, &sql.DB{}, nil, nil, quiet()); n != nil {
+		t.Fatalf("without channels: %+v, want none", n)
+	}
+	n := engineNotifier(EngineConfig{NotifyChannels: map[string]string{"push": "simulated", "whatsapp": "simulated"}}, &sql.DB{}, nil, nil, quiet())
+	if n == nil || len(n.Channels) != 2 || n.Reads == nil || n.Questions == nil {
+		t.Fatalf("notifier %+v", n)
+	}
+	for name, ch := range n.Channels {
+		if s, ok := ch.(*notify.Simulated); !ok || s.Name != name {
+			t.Errorf("channel %s: %#v", name, ch)
+		}
+	}
+}
+
+// The notifier's loop survives ticks that fail, logs the failure once, and its stop returns once the loop has ended.
+func TestTheNotifierLoopBacksOffAndStops(t *testing.T) {
+	var buf safeBuffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	n := &notify.Notifications{DB: brokenDB(t)} // every tick fails
+	before := runtime.NumGoroutine()
+	stop := startNotifier(n, 50*time.Millisecond, logger)
+	time.Sleep(400 * time.Millisecond) // ticks at 0, 100, 300 ms: one warning
+	stop()
+	stop() // a second stop is harmless
+	if got := strings.Count(buf.String(), "tick failed"); got != 1 {
+		t.Errorf("%d warnings, want one for the whole outage:\n%s", got, buf.String())
+	}
+	time.Sleep(50 * time.Millisecond)
+	if after := runtime.NumGoroutine(); after > before {
+		t.Errorf("goroutines %d after the stop, %d before", after, before)
+	}
+}
+
+// brokenDB is a pool whose every query fails at once: nothing listens on its port.
+func brokenDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db := obs.OpenSQL("postgres://nobody@127.0.0.1:1/none?connect_timeout=1", obs.Providers{})
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+// safeBuffer is a buffer that a logger in another goroutine may write while the test reads it.
+type safeBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *safeBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *safeBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
 
 // Research is offered per source: none without one, and a setting that cannot work is named and never shows a key.

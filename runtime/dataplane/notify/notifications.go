@@ -157,6 +157,17 @@ type NotifyResult struct {
 	Sent, Retry, Unknown, Failed, Suppressed, Refused, Held int
 }
 
+// Processed is the number of notifications the Tick decided.
+func (r NotifyResult) Processed() int {
+	return r.Sent + r.Retry + r.Unknown + r.Failed + r.Suppressed + r.Refused + r.Held
+}
+
+// BatchSize is the most notifications one Tick takes.
+func (n *Notifications) BatchSize() int {
+	_, _, _, batch := n.defaults()
+	return batch
+}
+
 type claimed struct {
 	id, account, conversation, event, destination, channel, address, principal string
 	attempts                                                                   int
