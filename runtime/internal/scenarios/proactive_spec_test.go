@@ -879,6 +879,7 @@ func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string 
 		maps.Copy(st, w.outside())
 	}
 	st["planted_leaks"] = strconv.Itoa(leaks)
+	w.researchState(st)
 	st["fact_price.now"] = w.str(`SELECT coalesce((SELECT value::text FROM robotelos_facts WHERE key = 'price.now' LIMIT 1), '')`)
 	return st
 }

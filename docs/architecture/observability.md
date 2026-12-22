@@ -138,6 +138,8 @@ change: the tests above are how it is checked.
 | `robotelos.model.duration` | histogram `s` | `robotelos.model.role`, `robotelos.model.provider` | Is a model slow? |
 | `gen_ai.client.token.usage` | Histogram `{token}` | `robotelos.model.role`, `robotelos.model.provider`, `gen_ai.token.type`: input, output; buckets the powers of 4 from 1 to 67108864 | What do the models cost, which role spends it, and how large is one call? One value per successful call and direction, as the provider states it; a direction stated as zero is not recorded. The name, unit and buckets follow the OpenTelemetry GenAI conventions; the attributes do not: role and provider use this project's bounded keys instead of `gen_ai.provider.name`, and there is no `gen_ai.operation.name` or `gen_ai.request.model` (no model name as a metric attribute). |
 | `robotelos.inspect.requests` | counter | `robotelos.result`: ok, unauthorized, not_found, error | not_found: the conversation does not exist, is of another account, or the caller has not joined it (robotelos/robotelos#410) |
+| `robotelos.research.requests` | counter | `robotelos.provider` (the configured name), `robotelos.outcome`: answered, rejected, rate_limited, failed | Do the sources of `web.search` and `offers.compare` answer? One count per attempt |
+| `robotelos.research.cost` | counter `{microdollar}` | `robotelos.provider` | What did the answered requests cost at list price? |
 
 Spans: `robotelos.run.process` (one claim of a run, kind CONSUMER, **a trace of its own linked to the request that made the run**: the run keeps its
 `traceparent`, migration `20261118150000`), with the events `robotelos.plan.adopted` (`robotelos.plan.steps`, `robotelos.plan.edges`: the dependencies between the steps), `robotelos.goal.achieved`,

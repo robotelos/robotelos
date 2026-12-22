@@ -226,7 +226,7 @@ func TestTheNarratorPromptKnowsAHandoff(t *testing.T) {
 			t.Errorf("the narrator prompt does not say %q", words)
 		}
 	}
-	if v, err := strconv.Atoi(p.Version); err != nil || v < 34 {
-		t.Errorf("the narrator prompt version is %q, want 34 or later", p.Version)
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 35 {
+		t.Errorf("the narrator prompt version is %q, want 35 or later", p.Version)
 	}
 }
