@@ -11,15 +11,15 @@ import (
 	"testing"
 )
 
-// The SHA-256 of the system prompts that are sent, compared byte for byte, for the current interpreter prompt (version 21, which added ASK_STATUS and rule 14c, robotelos/robotelos#855; version 20 added REPEAT_QUESTION and rule 14b, robotelos/robotelos#522; version 19 added rule
+// The SHA-256 of the system prompts that are sent, compared byte for byte, for the current interpreter prompt (version 21, which added the part <goal_status>, robotelos/robotelos#855: without a goal the prompt is the one of version 20, which added REPEAT_QUESTION and rule 14b, robotelos/robotelos#522; version 19 added rule
 // 11a and a sentence to CANCEL_WORK about work that stopped by itself, robotelos/robotelos#291). shaDateAndPlain is the prompt for a date
 // asked beside a value without a format (the date section of version 17, kept as <date_fields_mixed>), shaNoDate the prompt with the date
 // part cut, shaOnlyDates the prompt for a question whose values are all dates (the date section of version 18). Any change of the prompt
 // text changes them: take them again from the failing test, and say in the commit which version they are of.
 const (
-	shaDateAndPlain = "9af827940b7c23c1eda873621cb8c831dcfb33e20fa2e04fb8182ccce2e2e886"
-	shaNoDate       = "6a9376eade6d4f27a05fe48a8486cbe7a7d521639efeb9ef68bd0420489bbe0f"
-	shaOnlyDates    = "00054c1126384b46714cdde58787f3d7e23e0c5928fd63194d780dd83b61662c"
+	shaDateAndPlain = "a2b44c90125a5463c817fcdb2ca1199c379bd50b4445a8652a0d49b42bdb8e3d"
+	shaNoDate       = "da4b772f920db6a733a83109831184f014e95bce5a44341a59bd61f325ab7804"
+	shaOnlyDates    = "019a68d25bf842356670fb374391654de539a24040c2128786c3e8f2f0f9080d"
 )
 
 func sentPrompt(t *testing.T, open Open) string {
@@ -53,6 +53,13 @@ func TestTheDateSectionIsChosenByWhatIsAsked(t *testing.T) {
 		sum := sha256.Sum256([]byte(got))
 		if h := hex.EncodeToString(sum[:]); h != tc.sha {
 			t.Errorf("%s: sha %s, want %s; ends %q", name, h, tc.sha, got[max(0, len(got)-80):])
+		}
+		// With a goal the part about its status is added, before the dates, and nothing else changes.
+		tc.open.Goals = []KnownGoal{{Objective: "x", State: "WORKING"}}
+		with := sentPrompt(t, tc.open)
+		i, j := strings.Index(with, "\n\n<goal_status>\n"), strings.Index(with, "</goal_status>")
+		if i < 0 || j < i || strings.TrimRight(with[:i]+with[j+len("</goal_status>"):], "\n") != strings.TrimRight(got, "\n") {
+			t.Errorf("%s: with a goal the prompt is not the same with the part about goals: %d %d", name, i, j)
 		}
 	}
 }

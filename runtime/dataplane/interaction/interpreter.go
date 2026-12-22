@@ -201,8 +201,27 @@ func asksDate(fields []OpenField) bool {
 // promptFor is the instruction for what is open. The prompt ends with the parts about date fields, sent only while a date is asked: sent
 // with every turn they made a small model worse at turns that have nothing to do with dates (measured, qwen3:8b). <date_fields> is for a
 // question whose open values are all dates. <date_fields_mixed>, after it, is for a date asked beside a plain value, and is sent under the
-// name <date_fields>. A prompt with only one of the two uses it for both.
+// name <date_fields>. A prompt with only one of the two uses it for both. The last part, <goal_status>, is about a question of how the
+// work is going. It is sent, before the dates, only while there are goals, for the same reason (robotelos/robotelos#855).
 func promptFor(prompt string, open Open) string {
+	prompt, status, _ := strings.Cut(prompt, "\n<goal_status>")
+	if status != "" {
+		prompt = strings.TrimSuffix(prompt, "\n") // the empty line before the part is not the prompt's
+	}
+	prompt = dated(prompt, open)
+	if status == "" || len(open.Goals) == 0 {
+		return prompt
+	}
+	rules, dates, asked := strings.Cut(prompt, "\n<date_fields>")
+	prompt = strings.TrimRight(rules, "\r\n") + "\n\n<goal_status>" + strings.TrimRight(status, "\r\n")
+	if asked {
+		prompt += "\n\n<date_fields>" + dates
+	}
+	return prompt
+}
+
+// dated is the prompt with the part about dates that the open values need.
+func dated(prompt string, open Open) string {
 	dates, mixed, hasMixed := strings.Cut(prompt, "\n<date_fields_mixed>")
 	rules, _, hasDates := strings.Cut(dates, "\n<date_fields>")
 	rules = strings.TrimRight(rules, "\n")

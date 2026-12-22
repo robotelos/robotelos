@@ -60,8 +60,9 @@ type profile struct {
 	// writers are the providers that change the world, by capability: the spec counts what they did.
 	writers map[string]*Writer
 	// answers are further answers of the scripted model, after the plan: for the rounds of a schedule
-	// the plan sets up, or for a person who asks for more than one thing.
-	answers []string
+	// the plan sets up, or for a person who asks for more than one thing. Like the plan they are made when
+	// the spec starts: a time in them counts from then.
+	answers func() []string
 	// dueWhenAway makes the next round of every standing goal fall due once the person has left, as 07:00 does on a weekday morning.
 	// The answer that set the schedule up is settled first, while the person still reads it, so that only the rounds reach their channel.
 	dueWhenAway bool
@@ -131,7 +132,7 @@ func shopProviders(w *world, shop *Source) map[string]engine.Provider {
 var proactiveProfiles = map[string]profile{
 	// Several goals at once, asked about and changed by describing them (robotelos/robotelos#855): two unrelated pairs of goals.
 	"proactive-goals-status-evening": {
-		plan: func() string { return JustATaxi }, answers: []string{priceWatch(inSeconds(300)), OnFootInstead},
+		plan: func() string { return JustATaxi }, answers: func() []string { return []string{priceWatch(inSeconds(300)), OnFootInstead} },
 		means:   map[string]string{"Has the camera come down?": "g2", "Forget the taxi, I will walk": "g1", "Is the ride settled?": "g1"},
 		catalog: goalsCatalog, shop: func() *Source { return &Source{Answers: prices(950)} },
 		providers: func(w *world, shop *Source) map[string]engine.Provider {
@@ -139,7 +140,9 @@ var proactiveProfiles = map[string]profile{
 		},
 	},
 	"proactive-goals-status-office": {
-		plan: func() string { return oneAppointment }, answers: []string{itemWatch("shirt", `"field":"variants","op":"contains","value":"red"`, inSeconds(300)), readThePermit},
+		plan: func() string { return oneAppointment }, answers: func() []string {
+			return []string{itemWatch("shirt", `"field":"variants","op":"contains","value":"red"`, inSeconds(300)), readThePermit}
+		},
 		means:   map[string]string{"Any red shirts yet?": "g2", "Do not book, just look how the permit stands": "g1", "And the permit?": "g1"},
 		catalog: goalsCatalog, shop: func() *Source {
 			return &Source{Answers: []string{`{"status":"pending","variants":["blue"],"stock":{},"version":"1"}`}}
@@ -567,7 +570,11 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 	if p.shop != nil {
 		shop = p.shop()
 	}
-	w := newWorld(t, append([]string{p.plan()}, p.answers...)...)
+	answers := []string{p.plan()}
+	if p.answers != nil {
+		answers = append(answers, p.answers()...)
+	}
+	w := newWorld(t, answers...)
 	for words, ref := range p.means {
 		w.chooser.On(words, ref)
 	}

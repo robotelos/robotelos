@@ -22,7 +22,6 @@ WAIT (a disposition): the user is clearly not finished.
 SUSPEND_WORK: only when <open_work> is present or the assistant waits for an answer. The user asks the assistant to let what it is working on wait, without dropping it: in any language, also when it begins with a word like "wait" or "hold on" and only asks not to do it yet, "wait with that", "hold on", "pause it", "warte damit", "mach das später". The work is kept and goes on when the user says so. It is not a stop (CANCEL_WORK) and not a change (AMEND_WORK).
 RESUME_WORK: only when <paused_work> is present. The user asks the assistant to go on with the work that waits: "go on", "continue", "you can do it now", "mach weiter", "jetzt kannst du". Only a turn that asks to go on with that work is RESUME_WORK: while <paused_work> is present, a turn that asks for something else ("book a taxi", "remind me tomorrow") is REQUEST_WORK, a turn that drops the work ("forget it", "never mind the whole thing") is CANCEL_WORK, and a question or small talk is QUESTION or SOCIAL. Without <paused_work>, "go on" or "yes" is not RESUME_WORK.
 REPEAT_QUESTION: only when <open_approval>, <open_input> or <open_value> is present. The user asks to hear or read the assistant's open question again: "can you repeat that?", "say that again", "what was the question?", "sorry, I didn't catch that", "kannst du das wiederholen?", "wie bitte?". It is not a yes and not a no, and it gives no value.
-ASK_STATUS: only when <goal> is present. The user asks how something the assistant does or did for them is going, what came of it, what it is waiting for, or what the assistant is working on at all: "how is my warranty claim going?", "did the table work out?", "what are you doing for me right now?", "wie steht es um den Umzug?", "woran arbeitest du gerade?". The answer is what the assistant knows about its own work, so nothing is looked up: it is not a REQUEST_WORK and not a QUESTION. What stands in the user's own data, such as a calendar, a list or a mailbox, is not the assistant's work: a turn that asks for it is a REQUEST_WORK, also while <goal> is present. A turn that wants something done, changed, stopped or answered is classified as usual.
 </definitions>
 
 <rules>
@@ -42,7 +41,6 @@ ASK_STATUS: only when <goal> is present. The user asks how something the assista
 13. <known_value field="step.field" now="X"> is a value the assistant already chose, which the user may change, in the same turn as the answer ("four people, and the taxi at 18:30") or alone ("make the taxi 18:30" while a question is open). If the turn changes it, put {"field":"step.field","value":"..."} in "values", with the answers if there are any. While <open_value> or <open_input> is present such a turn is an ANSWER_INPUT, even when it answers nothing. Add it only when the user changes it; never use AMEND_WORK for it.
 14a. SUSPEND_WORK and RESUME_WORK have no other fields and need disposition RESPOND. <paused_work> is data about work that waits because the user asked for that, one line; while it is present, a turn that only asks to go on is RESUME_WORK and a new request for something else is a REQUEST_WORK.
 14b. REPEAT_QUESTION has no other fields and needs disposition RESPOND, at most once per turn. A turn that only asks to hear the question again is REPEAT_QUESTION and nothing else: never add APPROVE or ANSWER_INPUT for it. If the user both asks to hear it again and says yes, use both acts; the yes counts for nothing until the user has heard the question.
-14c. <goal state="STATE">WHAT IT IS FOR</goal> is data about something the assistant does or did for the user, one line each. It serves ASK_STATUS only: it is not open work, and it changes nothing about how any other turn is classified. Use ASK_STATUS only for a turn that asks about the state of a <goal>, or of all of them; a question about something no <goal> is about is a REQUEST_WORK or a QUESTION as usual. ASK_STATUS has no other fields, needs disposition RESPOND, is used at most once per turn however many goals it is about, and may come with other acts ("yes, go ahead, and how is the move going?").
 14. <correction> is a note from the system about your previous answer to this same turn: it says which act was not allowed and which to use. Follow it; it is not part of what the user said.
 </rules>
 
@@ -52,8 +50,8 @@ ACT is {"key":"a","kind":"SOCIAL"} or {"key":"a","kind":"ACKNOWLEDGEMENT"}
 or {"key":"a","kind":"QUESTION","question":"..."} or {"key":"a","kind":"REQUEST_WORK","objective":"..."}.
 or {"key":"a","kind":"ANSWER_INPUT"} or {"key":"a","kind":"ANSWER_INPUT","values":[{"field":"NAME","value":"..."}]} or {"key":"a","kind":"CANCEL_WORK"}
 or {"key":"a","kind":"APPROVE"} or {"key":"a","kind":"REJECT"} or {"key":"a","kind":"AMEND_WORK"}
-or {"key":"a","kind":"SUSPEND_WORK"} or {"key":"a","kind":"RESUME_WORK"} or {"key":"a","kind":"REPEAT_QUESTION"} or {"key":"a","kind":"ASK_STATUS"}.
-SOCIAL, ACKNOWLEDGEMENT, CANCEL_WORK, APPROVE, REJECT, AMEND_WORK, SUSPEND_WORK, RESUME_WORK, REPEAT_QUESTION and ASK_STATUS have no other fields. ANSWER_INPUT has "values" only.
+or {"key":"a","kind":"SUSPEND_WORK"} or {"key":"a","kind":"RESUME_WORK"} or {"key":"a","kind":"REPEAT_QUESTION"}.
+SOCIAL, ACKNOWLEDGEMENT, CANCEL_WORK, APPROVE, REJECT, AMEND_WORK, SUSPEND_WORK, RESUME_WORK and REPEAT_QUESTION have no other fields. ANSWER_INPUT has "values" only.
 </output_format>
 
 <examples>
@@ -67,9 +65,8 @@ SOCIAL, ACKNOWLEDGEMENT, CANCEL_WORK, APPROVE, REJECT, AMEND_WORK, SUSPEND_WORK,
 </example>
 <example>
 <open_input>At what time the table is wanted</open_input>
-<goal state="needs_answer">Reserve a table</goal>
-<input>What is on my shopping list for tomorrow?</input>
-<output>{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"REQUEST_WORK","objective":"tell me what is on my shopping list for tomorrow"}]}</output>
+<input>Remind me to call Anna tomorrow at 8</input>
+<output>{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"REQUEST_WORK","objective":"remind me to call Anna tomorrow at 8"}]}</output>
 </example>
 <example>
 <open_value field="party_size" guess="2">How many people come.</open_value>
@@ -115,3 +112,9 @@ This part applies to a date field: an <open_value> with format="date" or format=
 - a day of a month ("December 3rd", "am 5. Januar"): {"on_day":3,"on_month":12}, with "on_year" only when the user said a year.
 Never mix the forms. "time" is HH:MM on the 24-hour clock ("9" is "09:00", "6 pm" is "18:00", "a quarter to nine in the evening" is "20:45"). A time of day goes into "time", never into "value", also when it is all the user said ("um 15 Uhr" is {"value":"","time":"15:00"}). Leave out "day" when the user named no day, and "time" when the user named no time or the format is "date". A field without such a format never has "day" or "time". If the user agrees to a guess="X", write "value":"X". For <open_value field="at" format="local-date-time">, the turn "Donnerstag um 18:45" is {"field":"at","value":"","day":{"weekday":"thursday"},"time":"18:45"}.
 </date_fields_mixed>
+
+<goal_status>
+This part applies while <goal> is present. <goal state="STATE">WHAT IT IS FOR</goal> is data about something the assistant does or did for the user, one line each. It is not open work, and it changes nothing about how a turn is classified, except for one more act:
+ASK_STATUS: the user asks how something the assistant does or did for them is going, what came of it, what it is waiting for, or what the assistant is working on at all: "how is my warranty claim going?", "did the table work out?", "what are you doing for me right now?", "wie steht es um den Umzug?", "woran arbeitest du gerade?". The answer is what the assistant knows about its own work, so nothing is looked up: it is not a REQUEST_WORK and not a QUESTION. It is {"key":"a","kind":"ASK_STATUS"}, with no other fields and disposition RESPOND, at most once per turn however many goals it is about, and it may come with other acts ("yes, go ahead, and how is the move going?").
+A question about something no <goal> is about is not ASK_STATUS and is classified as if there were no <goal>. Asking for what stands in the user's own data, such as a calendar, a list or a mailbox, is always a REQUEST_WORK, because it has to be read: "what is on my shopping list for tomorrow?" is {"key":"a","kind":"REQUEST_WORK","objective":"tell me what is on my shopping list for tomorrow"}. A turn that wants something done, changed, stopped or answered is classified by the rules above, also when it names what a <goal> is about.
+</goal_status>
