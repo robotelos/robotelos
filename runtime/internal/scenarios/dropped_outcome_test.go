@@ -80,6 +80,11 @@ func stoppedForADroppedOutcome(t *testing.T, w *world, o *obstest.Observer) {
 	if n := w.saidTimes(nil, "had to stop"); n != 1 {
 		t.Errorf("the person is told once that the work stopped: %d", n)
 	}
+	// A person who asks how it stands is told so too, with what they were told then (robotelos/robotelos#855).
+	views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs`), alice.ID)
+	if err != nil || len(views) != 1 || views[0].State != engine.GoalStopped || views[0].Reason != "CHANGED" || len(views[0].Reports) != 1 || views[0].Others {
+		t.Errorf("the goal to ask about: %+v %v", views, err)
+	}
 	if o != nil {
 		if n := o.Count("robotelos.engine.replans", "robotelos.outcome", "rejected"); n != 1 {
 			t.Errorf("one refused revision is counted: %d", n)

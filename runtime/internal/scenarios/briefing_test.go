@@ -431,7 +431,7 @@ func init() {
 		setUp := standingAnswerOf(`{"task":"` + d.task + `","calendar":{"at":"07:00","days":[1,2,3,4,5]}}`)
 		proactiveProfiles[id] = profile{
 			plan:        func() string { return setUp },
-			answers:     []string{d.round},
+			answers:     func() []string { return []string{d.round} },
 			catalog:     timesCatalog,
 			providers:   func(*world, *Source) map[string]engine.Provider { return d.providers() },
 			notify:      true,

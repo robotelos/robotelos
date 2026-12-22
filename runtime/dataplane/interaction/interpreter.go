@@ -49,6 +49,9 @@ type Request struct {
 	// OpenStopped says what the assistant was working on and stopped by itself (after a refusal or an outcome it does not know), one line
 	// each. Such work can only be dropped (robotelos/robotelos#291). It is shown as <open_work status="PAUSED">.
 	OpenStopped []string `json:"openStopped,omitempty"`
+	// Goals are what the assistant does or did for the person in this conversation, open or over, so that the model can tell a question
+	// about one of them from a request to look something up (robotelos/robotelos#855). They are for ASK_STATUS only.
+	Goals []KnownGoal `json:"goals,omitempty"`
 	// OpenFields are the values of a task's question that the assistant waits for, each with its name, so that the model can say
 	// which value the person gave. Empty when no such question is open.
 	OpenFields []OpenField `json:"openFields,omitempty"`
@@ -58,6 +61,12 @@ type Request struct {
 	// Correction is a line of ours, not of the person: the previous answer used an act that the open things do not allow, and this is what to use
 	// instead. Empty on a first try.
 	Correction string `json:"correction,omitempty"`
+}
+
+// KnownGoal is a goal of the conversation: what it is for and the state it is in, a word from a closed set.
+type KnownGoal struct {
+	Objective string `json:"objective"`
+	State     string `json:"state"`
 }
 
 // KnownField is a value in a step that has not started: its name with the step, what it means, and what it is now.
@@ -86,8 +95,10 @@ type Open struct {
 	Paused []string
 	// Stopped is the work that stopped by itself and can only be dropped: one line each.
 	Stopped []string
-	Fields  []OpenField
-	Known   []KnownField
+	// Goals are the goals the person can ask about, open or over.
+	Goals  []KnownGoal
+	Fields []OpenField
+	Known  []KnownField
 }
 
 // Model is one structured inference. It has no tools and cannot plan.
@@ -144,7 +155,7 @@ func (i Interpreter) InterpretWith(ctx context.Context, turnText string, history
 	}
 	req := Request{
 		PromptVersion: PromptVersion, SystemPrompt: promptFor(SystemPrompt, open), TurnText: truncate(turnText, 8192),
-		History: bounded, Capabilities: capabilities, OpenInput: open.Input, OpenApproval: open.Approval, OpenWork: open.Work, OpenPaused: open.Paused, OpenStopped: open.Stopped, OpenFields: open.Fields, KnownFields: open.Known,
+		History: bounded, Capabilities: capabilities, OpenInput: open.Input, OpenApproval: open.Approval, OpenWork: open.Work, OpenPaused: open.Paused, OpenStopped: open.Stopped, Goals: open.Goals, OpenFields: open.Fields, KnownFields: open.Known,
 	}
 	var last error
 	var kept *Interpretation // an answer that used an act the context does not allow, kept in case the second try is no better
@@ -192,8 +203,27 @@ func asksDate(fields []OpenField) bool {
 // promptFor is the instruction for what is open. The prompt ends with the parts about date fields, sent only while a date is asked: sent
 // with every turn they made a small model worse at turns that have nothing to do with dates (measured, qwen3:8b). <date_fields> is for a
 // question whose open values are all dates. <date_fields_mixed>, after it, is for a date asked beside a plain value, and is sent under the
-// name <date_fields>. A prompt with only one of the two uses it for both.
+// name <date_fields>. A prompt with only one of the two uses it for both. The last part, <goal_status>, is about a question of how the
+// work is going. It is sent, before the dates, only while there are goals, for the same reason (robotelos/robotelos#855).
 func promptFor(prompt string, open Open) string {
+	prompt, status, _ := strings.Cut(prompt, "\n<goal_status>")
+	if status != "" {
+		prompt = strings.TrimSuffix(prompt, "\n") // the empty line before the part is not the prompt's
+	}
+	prompt = dated(prompt, open)
+	if status == "" || len(open.Goals) == 0 {
+		return prompt
+	}
+	rules, dates, asked := strings.Cut(prompt, "\n<date_fields>")
+	prompt = strings.TrimRight(rules, "\r\n") + "\n\n<goal_status>" + strings.TrimRight(status, "\r\n")
+	if asked {
+		prompt += "\n\n<date_fields>" + dates
+	}
+	return prompt
+}
+
+// dated is the prompt with the part about dates that the open values need.
+func dated(prompt string, open Open) string {
 	dates, mixed, hasMixed := strings.Cut(prompt, "\n<date_fields_mixed>")
 	rules, _, hasDates := strings.Cut(dates, "\n<date_fields>")
 	rules = strings.TrimRight(rules, "\n")
@@ -229,6 +259,8 @@ func contextViolation(in Interpretation, open Open) string {
 			return "You used ANSWER_INPUT, which needs <open_input> or <open_value>, and there is none. Use another act."
 		case a.Kind == ActRepeatQuestion && !asked && len(open.Approval) == 0:
 			return "You used REPEAT_QUESTION, which needs <open_approval>, <open_input> or <open_value>, and there is none. Use another act."
+		case a.Kind == ActAskStatus && len(open.Goals) == 0:
+			return "You used ASK_STATUS, which needs <goal>, and there is none. A turn that wants something looked up is a REQUEST_WORK, a question about the assistant is a QUESTION."
 		case (a.Kind == ActApprove || a.Kind == ActReject) && len(open.Approval) == 0:
 			return "You used " + a.Kind + ", which needs <open_approval>, and there is none. Use another act."
 		}

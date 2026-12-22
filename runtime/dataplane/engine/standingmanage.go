@@ -55,6 +55,11 @@ type StandingView struct {
 	Last *StandingRound `json:"last,omitempty"`
 	// Elsewhere says that the person set it up in another of their conversations.
 	Elsewhere bool `json:"elsewhere,omitempty"`
+
+	// For the runtime only.
+	id, starter   string    // the standing goal, and the principal who set it up
+	number        int       // its place among all the standing goals of the conversation, ended or not: it stays the same
+	next, updated time.Time // when its next round falls due, and when it last changed
 }
 
 // StandingRound is one round of a standing goal as a person is told about it: when it fell due and how it went. Outcome is one of
@@ -88,23 +93,32 @@ func roundOutcome(decision, runStatus string) (outcome, why string) {
 
 // ListStanding lists the standing goals of a conversation that have not ended, oldest first.
 func ListStanding(ctx context.Context, db *sql.DB, account, conversation string) ([]StandingView, error) {
-	return ListStandingFor(ctx, db, account, conversation, "")
+	return listStanding(ctx, db, account, conversation, "", 0)
 }
 
 // ListStandingFor lists the standing goals that have not ended of a conversation and, when subject is set, those that this person set up in
 // any other conversation of the account (robotelos/robotelos#597): what runs for a person, wherever they asked for it. Those are marked
 // Elsewhere. Oldest first.
 func ListStandingFor(ctx context.Context, db *sql.DB, account, conversation, subject string) ([]StandingView, error) {
-	rows, err := db.QueryContext(ctx, `
-		SELECT g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
+	return listStanding(ctx, db, account, conversation, subject, 0)
+}
+
+// listStanding is ListStandingFor; it also lists the last ended ones of the conversation, at most ended of them. The number of a goal counts
+// within its own conversation; for a goal from elsewhere it counts only what the subject set up there, and nothing reads it.
+func listStanding(ctx context.Context, q querier, account, conversation, subject string, ended int) ([]StandingView, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT g.standing_id, g.number, g.next_slot_at, g.updated_at, g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
 		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED'),
-		       g.next_slot_at, l.due_at, COALESCE(l.decision, ''), COALESCE(r.status, ''), g.conversation_id <> $2
-		  FROM robotelos_standing_goals g
+		       l.due_at, COALESCE(l.decision, ''), COALESCE(r.status, ''), g.conversation_id <> $2
+		  FROM (SELECT *, row_number() OVER (PARTITION BY conversation_id ORDER BY created_at, standing_id) AS number,
+		               row_number() OVER (PARTITION BY conversation_id, status = 'ENDED' ORDER BY updated_at DESC, standing_id) AS latest
+		          FROM robotelos_standing_goals
+		         WHERE account_id = $1 AND (conversation_id = $2 OR ($3 <> '' AND request->'origin'->>'Subject' = $3))) g
 		  LEFT JOIN LATERAL (SELECT s.due_at, s.decision, s.run_id FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id
 		                      ORDER BY s.slot DESC LIMIT 1) l ON true
 		  LEFT JOIN robotelos_engine_runs r ON r.run_id = l.run_id
-		 WHERE g.account_id = $1 AND (g.conversation_id = $2 OR ($3 <> '' AND g.request->'origin'->>'Subject' = $3)) AND g.status <> 'ENDED'
-		 ORDER BY g.created_at, g.standing_id`, account, conversation, subject)
+		 WHERE g.status <> 'ENDED' OR (g.conversation_id = $2 AND g.latest <= $4)
+		 ORDER BY g.created_at, g.standing_id`, account, conversation, subject, ended)
 	if err != nil {
 		return nil, fmt.Errorf("engine: list the schedules of %s: %w", conversation, err)
 	}
@@ -115,20 +129,20 @@ func ListStandingFor(ctx context.Context, db *sql.DB, account, conversation, sub
 			raw, calRaw, keysRaw []byte
 			every                sql.NullInt64
 			limit, limitSeconds  int
-			until, next          time.Time
+			until                time.Time
 			lastAt               sql.NullTime
 			lastDecision, runSt  string
 			v                    StandingView
 		)
-		if err := rows.Scan(&raw, &every, &calRaw, &keysRaw, &limit, &limitSeconds, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done,
-			&next, &lastAt, &lastDecision, &runSt, &v.Elsewhere); err != nil {
+		if err := rows.Scan(&v.id, &v.number, &v.next, &v.updated, &raw, &every, &calRaw, &keysRaw, &limit, &limitSeconds, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done,
+			&lastAt, &lastDecision, &runSt, &v.Elsewhere); err != nil {
 			return nil, fmt.Errorf("engine: read a schedule: %w", err)
 		}
 		var r Request
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, fmt.Errorf("engine: read the task of a schedule: %w", err)
 		}
-		v.Task = r.Text
+		v.Task, v.starter = r.Text, r.Origin.Subject
 		loc := time.UTC
 		switch {
 		case keysRaw != nil && string(keysRaw) != "null":
@@ -157,7 +171,7 @@ func ListStandingFor(ctx context.Context, db *sql.DB, account, conversation, sub
 		const shown = "2006-01-02 15:04"
 		v.Until = until.In(loc).Format(shown)
 		if v.Status == "ACTIVE" && v.On == nil {
-			v.Next = next.In(loc).Format(shown)
+			v.Next = v.next.In(loc).Format(shown)
 		}
 		if lastAt.Valid {
 			outcome, why := roundOutcome(lastDecision, runSt)

@@ -47,6 +47,8 @@ const (
 	Resume  = evals.IntentResume
 	// Repeat asks to hear the open question again.
 	Repeat = evals.IntentRepeat
+	// Status asks how something the assistant does for the person is going.
+	Status = evals.IntentStatus
 	// Unusable is the label of an answer that could not be used: the model failed or broke the format.
 	Unusable = "unusable"
 )
@@ -71,6 +73,8 @@ type Case struct {
 	OpenWork []string `json:"openWork,omitempty"`
 	// OpenPaused is the work that waits because the person asked it to: a case with it tests whether the turn asks it to go on.
 	OpenPaused []string `json:"openPaused,omitempty"`
+	// Goals are the goals of the conversation, open or over: a case with them tests whether the turn asks how one is going.
+	Goals []interaction.KnownGoal `json:"goals,omitempty"`
 	// OpenFields and KnownFields are what the interpreter is told while a question about values is open: the fields that are asked (with a guess
 	// when there is one) and the values that the person may change. A case with them tests what the person means in the real context.
 	OpenFields  []interaction.OpenField  `json:"openFields,omitempty"`
@@ -179,7 +183,7 @@ func LabelOf(in interaction.Interpretation) string {
 	if in.Disposition == interaction.Silent {
 		return Silent
 	}
-	var work, ack, question, answer, cancel, approve, reject, amend, suspend, resume, repeat bool
+	var work, ack, question, answer, cancel, approve, reject, amend, suspend, resume, repeat, status bool
 	for _, a := range in.Acts {
 		switch a.Kind {
 		case interaction.ActRequestWork:
@@ -204,11 +208,15 @@ func LabelOf(in interaction.Interpretation) string {
 			resume = true
 		case interaction.ActRepeatQuestion:
 			repeat = true
+		case interaction.ActAskStatus:
+			status = true
 		}
 	}
 	switch {
 	case cancel && !work:
 		return Cancel
+	case status && !work && !amend && !answer && !approve && !reject:
+		return Status
 	case repeat && !work && !reject:
 		return Repeat
 	case amend && !work:
@@ -252,7 +260,7 @@ func RunInterpreter(ctx context.Context, model interaction.Model, cases []Case, 
 				break
 			}
 			start := time.Now()
-			in, err := interp.InterpretWith(ctx, c.Say, c.History, o.Capabilities, interaction.Open{Input: c.OpenInput, Approval: c.OpenApproval, Work: c.OpenWork, Paused: c.OpenPaused, Fields: c.OpenFields, Known: c.KnownFields})
+			in, err := interp.InterpretWith(ctx, c.Say, c.History, o.Capabilities, interaction.Open{Input: c.OpenInput, Approval: c.OpenApproval, Work: c.OpenWork, Paused: c.OpenPaused, Goals: c.Goals, Fields: c.OpenFields, Known: c.KnownFields})
 			run := Run{LatencyMS: time.Since(start).Milliseconds()}
 			switch {
 			case errors.Is(err, interaction.ErrUnavailable):

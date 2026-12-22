@@ -337,10 +337,10 @@ func TestCancellingPausedWorkMakesRoomForANewRequest(t *testing.T) {
 		})
 	}
 	c.say(askTable, "too much open")
-	// While the five are revisable (robotelos/robotelos#293) the interpreter is told about them as open work, not as stopped work, and
-	// only about one: engine.OpenWork names the newest open run only.
-	if works, stopped := w.interp.OpenWorks(), w.interp.OpenStopped(); len(works) == 0 || len(stopped) == 0 || len(works[len(works)-1]) != 1 || len(stopped[len(stopped)-1]) != 0 {
-		t.Errorf("revisable paused work is one piece of open work and nothing stopped: works %v, stopped %v", works, stopped)
+	// While the five are revisable (robotelos/robotelos#293) the interpreter is told about them as open work, each of which the person
+	// can change by describing it (robotelos/robotelos#855), not as stopped work.
+	if works, stopped := w.interp.OpenWorks(), w.interp.OpenStopped(); len(works) == 0 || len(stopped) == 0 || len(works[len(works)-1]) != engine.MaxOpenGoals || len(stopped[len(stopped)-1]) != 0 {
+		t.Errorf("revisable paused work is open work and nothing stopped: works %v, stopped %v", works, stopped)
 	}
 	// Not revisable, as a run paused before the mark existed: only a stop is about them, and the interpreter is told about all five.
 	w.notRevisable()

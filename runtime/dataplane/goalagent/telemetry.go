@@ -62,6 +62,8 @@ func turnOutcome(out interaction.Outcome, spoken string) string {
 		return "decision"
 	case out.Work:
 		return "work"
+	case out.Status:
+		return "status"
 	}
 	for _, a := range out.Acts {
 		if a.Kind == interaction.ActQuestion {
