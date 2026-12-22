@@ -45,6 +45,7 @@ func TestAPriceIsReadAsThePageWritesIt(t *testing.T) {
 		"a thousands point on a comma page":      {"Book 14 von Rechner 1.299 CHF, Tasche 29,99 CHF", "1299", "1299"},
 		"not a thousandth":                       {"Book 14 von Rechner 1.299 CHF, Tasche 29,99 CHF", "1.299", "-"},
 		"a page that does not show its decimals": {"Book 14 von Rechner 1.299 CHF", "1299", "-"},
+		"nor as a thousandth":                    {"Book 14 von Rechner 1.299 CHF", "1.299", "-"},
 		"a non-breaking space before the sign":   {"Book 14 von Rechner 999,00\u00a0CHF", "999", "999"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -111,8 +112,8 @@ func TestAJobIsStartedOnceAndGivenUpWhenItRunsTooLong(t *testing.T) {
 	wg.Go(func() { _, _ = s.Offers(context.Background(), query) })
 	<-p.entered
 	_, err = s.Offers(context.Background(), query) // does not block on the first
-	if limited, ok := errors.AsType[*research.RateLimitedError](err); !ok || limited.RetryAfter != time.Second {
-		t.Errorf("while it starts: %v", err)
+	if limited, ok := errors.AsType[*research.RateLimitedError](err); !ok || limited.RetryAfter != time.Second || p.polls != 0 {
+		t.Errorf("while it starts: %v, %d polls of a job that has no id yet", err, p.polls)
 	}
 	close(p.release)
 	wg.Wait()

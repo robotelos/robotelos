@@ -171,7 +171,7 @@ func TestAValueThatIsNotOnThePageIsDropped(t *testing.T) {
 	o := &a.Offers[0]
 	o.Monthly, o.ContractMonths, o.PromoMonths = new("34.99"), new(12), 3
 	o.Features = append(o.Features, research.Feature{Name: "upload speed", Value: "200", Unit: "Mbit/s"}, research.Feature{Name: "download speed", Value: "500", Unit: "GB"})
-	o.ValidUntil, o.PostalPrefixes = "2027-02-28", []string{"603"}
+	o.ValidUntil, o.PostalPrefixes, o.Everywhere, o.AddressCheck = "2027-02-28", []string{"603"}, true, true
 	o.Bonuses[0].Amount = "150"
 	site := portal()
 	site.TaxIncluded, site.PriceFixed, site.Everywhere, site.AddressCheck = false, false, false, false
