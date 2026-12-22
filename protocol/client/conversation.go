@@ -96,6 +96,8 @@ type Surface struct {
 	AnchorEventID string            `json:"anchorEventId,omitempty"`
 	Messages      []json.RawMessage `json:"messages"`
 	Fallback      string            `json:"fallback"`
+	// Actions are the action ids its buttons may send (ADR 0054); none for the surface of an obligation.
+	Actions []string `json:"actions,omitempty"`
 }
 
 // Obligation is an approval request as a UI shows it.
@@ -155,7 +157,7 @@ func Project(conversationID, self string, v protocol.View) Conversation {
 			if json.Unmarshal(e.Content, &sc) == nil {
 				out.Surfaces = append(out.Surfaces, Surface{
 					ID: k.Key, ObligationID: sc.ObligationID,
-					Revision: sc.Revision, AnchorEventID: sc.AnchorEventID, Messages: sc.Messages, Fallback: firstText(sc.Fallback),
+					Revision: sc.Revision, AnchorEventID: sc.AnchorEventID, Messages: sc.Messages, Fallback: firstText(sc.Fallback), Actions: sc.Actions,
 				})
 			}
 		case protocol.TypeObligation:
