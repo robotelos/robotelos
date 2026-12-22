@@ -561,3 +561,41 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 **Fit check (3.14).** (a) Generic: an allowance names a goal, no use case. (b) Goal Manager: unchanged. (c) Task planner: unchanged; the round is planned as ever. (d) Behavior tree: unchanged; the approval node is given by the allowance as before. (e) Capability graph: unchanged.
 
 **Limits.** No production caller writes an allowance yet: an approval card that says "also next time, up to …" is ADR 0052 slice 6.
+
+### 3.30 Web research and offers with evidence (robotelos/robotelos#779)
+
+**Why.** The research journeys (robotelos/robotelos#791, robotelos/robotelos#792, robotelos/robotelos#793) need two things that no capability gave: what public pages say now, and offers whose price can be shown and recalculated. A language model must do neither: it can invent a price, and a page can carry an instruction.
+
+**Design.** Two read-only capabilities in the ordinary catalogue, each behind a port in `runtime/dataplane/capabilities/research`, offered only when the operator configured a source.
+
+- `web.search` (`Searcher`): pages with address, title, text, publication day or `unknown`, and the time of retrieval. Addresses that are not public `http(s)` links and repeated pages are dropped and counted.
+- `offers.compare` (`OfferSource`): `Evaluate`, a pure function on exact decimals, merges the same offer from several places, leaves out what it cannot stand behind, and ranks the rest by total over the asked months. Reasons are a closed list: `NO_EVIDENCE`, `STALE`, `NOT_VALID_THEN`, `NOT_IN_AREA`, `AREA_UNKNOWN`, `USAGE_OUTSIDE`, `USAGE_UNKNOWN`, `PRICE_UNKNOWN`, `PRICE_NOT_FIXED`, `TAX_UNKNOWN`, `OTHER_CURRENCY`, `CONTRADICTORY`, `IMPLAUSIBLE`. A conditional bonus is never part of the total, a promotion ends when it ends (`later_total`), and what a source did not state is `unknown`.
+
+*Untrusted text.* Text from a source is cleaned and bounded, reaches the narrator only, as data (rules 28 and 29), and never the planner. The name of the source is an internal output.
+
+*Limits.* The engine repeats a safe read at once and has no pause of its own, so package research bounds it: 20 s for a request, at most 4 attempts, a growing pause, and the pause a source asks for up to 10 s; a longer one, a rejected request and a spent budget are refusals. Every attempt is a row of `robotelos_research_requests` (migration `20270102100000`), written before it is sent: 20 for a run and 500 for an account in 24 hours by default, counted under a lock. Rows and metrics (`robotelos.research.requests`, `robotelos.research.cost`) hold no query. A query or subject with an e-mail address, a telephone number, an IBAN or nine digits in a row is refused before anything is sent.
+
+**Search service (read 2026-12-22).** The first adapter is the [Perplexity Search API](https://docs.perplexity.ai/api-reference/search-post), called directly over HTTP. Its MCP server adds a Node process and a tool list written by a third party, and MCP calls of the engine are for development only (robotelos/robotelos#470), so it was not chosen.
+
+| Question | Finding |
+|---|---|
+| Price | [5 USD per 1,000 answered requests](https://docs.perplexity.ai/docs/getting-started/pricing); a failed request is not billed, an answer without results is |
+| Rate | [50 requests a second](https://docs.perplexity.ai/docs/admin/rate-limits-usage-tiers); 429 above it, no `Retry-After` documented |
+| Data | the [terms for search](https://www.perplexity.ai/hub/legal/perplexity-api-terms-of-service-search) let Perplexity keep and use queries and results, and forbid personal data without written permission |
+| Region | not stated in the pages read |
+
+An operator has to accept these terms for their users before switching it on. Another service is one type that implements `Searcher`.
+
+**Source of offers.** None ships. Verivox lists an energy web service whose terms could not be read; the interface of [E-Control](https://www.e-control.at/) covers Austria only, needs an approval and forbids passing data on. So `offerhttp` defines the contract that an operator puts in front of data they may use, and no price is presented without it.
+
+**Tests.**
+
+- *End to end* (`runtime/dataplane/research_path_integration_test.go`): a WebSocket client, the gateway and the engine role with their real settings, key files and database roles, and both sources as HTTP services; only the models are scripts. (1) Two unrelated sources answer one Goal: a 429 first, then stale, contradictory, duplicate, malicious, untaxed and unreadable entries beside valid ones, one report with exact totals. (2) The first branch of an alternative is refused and the Behavior Tree takes the second. (3) A source that rejects the key: the Goal is not reached, and the person is told the work stopped with no effect. (4) The daily limit of the account stops a second task before a request is sent. Each also checks that a key goes to its own source only (no model message, message to the person, or checked table holds it), that no source receives an account, person, conversation, run or Goal id, and that nothing was booked.
+- *Scenario specs* (`runtime/internal/scenarios/testdata/specs/research`, run with evalkit): electricity, mobile plans, web pages, a service that is down, a source that denies; and in Go a crash after the answer (asked again, told once), a spent task budget, and a replaced search service.
+- *Unit and database*: every reason, the arithmetic, retries, pauses, timeout, both adapters, concurrent reservations, account isolation; pgTAP `research-requests.test.sql`.
+- *Mutations*: 27 of 27 killed (21 in the package, 6 through the end-to-end tests).
+- *Live*: `ROBOTELOS_TEST_PERPLEXITY_KEY_FILE=<file> go test ./runtime/dataplane/capabilities/research/perplexity -run TestLiveSearch` is skipped without the file. **It has not been run**: no key was available.
+
+**Fit check (3.14).** (a) No Go code names a use case; electricity, mobile plans and web pages run through the same code. (b) A question is one ordinary Goal in one run; research adds no lifecycle. (c) Every request comes from a step the planner wrote and admission checked against the catalogue. (d) No node and no engine state was added; a refusal is a failed step, which an alternative handles. (e) No source is reached except through the two capabilities, with typed inputs and outputs. The attempts are counted beside the ledger because a watch compacts its readings there.
+
+**Limits.** No capability opens a page: the text is the excerpt the search service returns. A name or a street has no shape that code could refuse; only the description of the capability keeps it out. Offers cannot be filtered by properties such as a minimum bandwidth (robotelos/robotelos#792). The pause for a rate limit is kept per process. Request rows are not deleted yet. How well a real model chooses between the two capabilities and follows rules 28 and 29 was not measured. Research on a schedule stays behind robotelos/robotelos#294, and the provenance of facts kept for later behind robotelos/robotelos#773.

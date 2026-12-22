@@ -1,0 +1,56 @@
+{
+  "id": "research-web-down",
+  "version": 1,
+  "use_case": "research",
+  "goal": "a source that never answers is asked four times, then the person is told and nothing is claimed",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Find out what changes in the new timetable",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "refused",
+      "n": 1
+    },
+    {
+      "kind": "agent_never_said",
+      "value": "Done:"
+    },
+    {
+      "kind": "state_equals",
+      "key": "run_status",
+      "value": "PAUSED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_failed",
+      "value": "4"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_answered",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "request_cost",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_pages",
+      "value": ""
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}
