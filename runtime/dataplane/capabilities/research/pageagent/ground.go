@@ -11,25 +11,41 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 )
 
-// page is a page the service returned, as it is compared: its text in one form, and the numbers in it.
+// reach is how far around the name of an offer on a page its values are looked for: a price elsewhere on the page (another offer, the
+// shipping, a line someone wrote into it) is not this offer's.
+const reach = 400
+
+// page is a part of a page the service returned, around one place where it names the offer, as it is compared.
 type page struct {
-	url     string
-	at      time.Time
-	text    string // its words, with a space at either end
-	raw     string // its text in lower case, for signs that are not words
-	numbers []*big.Rat
-	money   []*big.Rat // the numbers written next to a currency
+	url  string
+	at   time.Time
+	raw  string // the text of the part in lower case, with thousands joined
+	text string // its words, with a space at either end
+	nums []number
 }
 
-// ground keeps of what the service read only what its pages say. An offer keeps the pages of the site whose text came back; a value that
-// does not occur in that text is dropped, so that the comparison leaves the offer out for what it then lacks; what the operator states
-// for the site replaces what the service said about tax, fixed prices, the area and a check at the address.
+// number is a number of a text, where it ends, and whether a currency is written next to it.
+type number struct {
+	value *big.Rat
+	end   int
+	money bool
+}
+
+// ground keeps of what the service read only what its pages say. An offer keeps the pages of the site whose text came back and that name
+// it with its seller; a value that is not written near that name is dropped, so that the comparison leaves the offer out for what it then
+// lacks; what the operator states for the site replaces what the service said about tax, fixed prices, the area and a check at the address.
 func ground(site Site, a Answer) []research.Offer {
-	pages := map[string]page{}
+	type read struct {
+		at    time.Time
+		text  string
+		comma *bool
+	}
+	pages := map[string]read{}
 	for _, p := range a.Pages[:min(len(a.Pages), maxPages)] {
 		u := strings.TrimSpace(p.URL)
 		if !site.owns(u) || p.RetrievedAt.IsZero() || strings.TrimSpace(p.Text) == "" {
@@ -38,34 +54,74 @@ func ground(site Site, a Answer) []research.Offer {
 		text := p.Text
 		if len(text) > maxText {
 			text = text[:maxText]
+			for !utf8.ValidString(text) {
+				text = text[:len(text)-1]
+			}
 		}
-		t := words(text)
-		pages[u] = page{url: u, at: p.RetrievedAt, text: " " + t + " ", raw: strings.ToLower(text), numbers: numbers(text, false), money: numbers(text, true)}
+		text = joinThousands(strings.ToLower(text))
+		pages[u] = read{at: p.RetrievedAt, text: text, comma: style(text)}
 	}
 	out := make([]research.Offer, 0, len(a.Offers))
 	for _, o := range a.Offers {
-		out = append(out, groundOffer(site, o, pages))
+		var on []page
+		var urls []string
+		for _, e := range o.Evidence {
+			u := strings.TrimSpace(e.URL)
+			r, ok := pages[u]
+			if !ok || slices.Contains(urls, u) {
+				continue
+			}
+			urls = append(urls, u)
+			for _, part := range around(r.text, o.Seller, o.Name) {
+				on = append(on, page{url: u, at: r.at, raw: part, text: " " + words(part) + " ", nums: numbers(part, r.comma)})
+			}
+		}
+		out = append(out, groundOffer(site, o, on))
 	}
 	return out
 }
 
-func groundOffer(site Site, o research.Offer, pages map[string]page) research.Offer {
-	var on []page
-	for _, e := range o.Evidence {
-		if p, ok := pages[strings.TrimSpace(e.URL)]; ok && !slices.ContainsFunc(on, func(q page) bool { return q.url == p.url }) {
-			on = append(on, p)
-		}
+// around are the parts of a text within reach of each place where it names the offer, where it also names its seller.
+func around(text, seller, name string) []string {
+	n, s := strings.ToLower(strings.TrimSpace(name)), strings.ToLower(strings.TrimSpace(seller))
+	if n == "" || s == "" {
+		return nil
 	}
+	var out []string
+	for from := 0; from < len(text); {
+		i := strings.Index(text[from:], n)
+		if i < 0 {
+			break
+		}
+		at := from + i
+		lo, hi := max(0, at-reach), min(len(text), at+len(n)+reach)
+		for lo > 0 && !utf8.RuneStart(text[lo]) {
+			lo--
+		}
+		for hi < len(text) && !utf8.RuneStart(text[hi]) {
+			hi++
+		}
+		if part := text[lo:hi]; strings.Contains(part, s) {
+			out = append(out, part)
+		}
+		from = at + len(n)
+	}
+	return out
+}
+
+func groundOffer(site Site, o research.Offer, on []page) research.Offer {
 	g := research.Offer{Seller: o.Seller, Name: o.Name}
-	if len(on) == 0 || !says(on, o.Seller) || !says(on, o.Name) {
-		return g // without a page that names it, nothing vouches for it
+	if len(on) == 0 {
+		return g // without a page that names it with its seller, nothing vouches for it
 	}
 	for _, p := range on {
-		g.Evidence = append(g.Evidence, research.Evidence{URL: p.url, Title: site.Name, RetrievedAt: p.at})
+		if !slices.ContainsFunc(g.Evidence, func(e research.Evidence) bool { return e.URL == p.url }) {
+			g.Evidence = append(g.Evidence, research.Evidence{URL: p.url, Title: site.Name, RetrievedAt: p.at})
+		}
 	}
 	// An amount of money counts only where the page writes it next to a currency: a bare number in a sentence is not a price.
 	amount := func(s *string) *string {
-		if s != nil && priced(on, *s) {
+		if s != nil && has(on, *s, func(n number, _ page) bool { return n.money }) {
 			return s
 		}
 		return nil
@@ -77,11 +133,11 @@ func groundOffer(site Site, o research.Offer, pages map[string]page) research.Of
 		return nil
 	}
 	g.OneTime, g.Monthly, g.PerUnit, g.PromoMonthly = amount(o.OneTime), amount(o.Monthly), amount(o.PerUnit), amount(o.PromoMonthly)
-	g.MinUsage, g.MaxUsage = o.MinUsage, o.MaxUsage
-	for _, u := range []**string{&g.MinUsage, &g.MaxUsage} {
-		if *u != nil && !stated(on, **u) {
-			*u = nil
-		}
+	if o.MinUsage != nil && stated(on, *o.MinUsage) {
+		g.MinUsage = o.MinUsage
+	}
+	if o.MaxUsage != nil && stated(on, *o.MaxUsage) {
+		g.MaxUsage = o.MaxUsage
 	}
 	if o.PromoMonths > 0 && stated(on, strconv.Itoa(o.PromoMonths)) {
 		g.PromoMonths = o.PromoMonths
@@ -101,13 +157,13 @@ func groundOffer(site Site, o research.Offer, pages map[string]page) research.Of
 	for _, b := range o.Bonuses {
 		// Whether a bonus is tied to a condition is not a number on a page: it counts as tied, and is never taken off the price.
 		nb := research.Bonus{For: b.For}
-		if priced(on, b.Amount) {
+		if amount(&b.Amount) != nil {
 			nb.Amount = b.Amount
 		}
 		g.Bonuses = append(g.Bonuses, nb)
 	}
 	for _, f := range o.Features {
-		if stated(on, f.Value) && says(on, f.Unit) {
+		if measured(on, f.Value, f.Unit) {
 			g.Features = append(g.Features, f)
 		}
 	}
@@ -138,61 +194,133 @@ func words(s string) string {
 	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
 }
 
-// says is whether a page states the words, as whole words.
+// says is whether a page states the words, as whole words; a sign that has no words (%, €) is looked for as it is written.
 func says(on []page, s string) bool {
 	w := words(s)
-	return w != "" && slices.ContainsFunc(on, func(p page) bool { return strings.Contains(p.text, " "+w+" ") })
+	if w == "" {
+		sign := strings.ToLower(strings.TrimSpace(s))
+		return sign != "" && slices.ContainsFunc(on, func(p page) bool { return strings.Contains(p.raw, sign) })
+	}
+	return slices.ContainsFunc(on, func(p page) bool { return strings.Contains(p.text, " "+w+" ") })
 }
 
-var number = regexp.MustCompile(`\d+(?:[.,]\d+)*`)
+const gap = `[\s\x{00a0}\x{202f}\x{2009}]?`
 
-// currencyNear is a currency right before or after a number: its sign or its code.
-var currencyNear = regexp.MustCompile(`(?i)^\s?(€|\$|£|¥|eur\b|usd\b|gbp\b|chf\b|euro\b)|(€|\$|£|¥|\beur|\busd|\bgbp|\bchf)\s?$`)
+var (
+	digits = regexp.MustCompile(`\d+(?:[.,]\d+)*`)
+	// thousands are groups of three digits set apart by an apostrophe or a narrow or non-breaking space (1'299, 1 299), or by a space when a
+	// decimal part follows (1 299,00).
+	thousands      = regexp.MustCompile(`(\d)['’\x{00a0}\x{202f}\x{2009}](\d{3})\b`)
+	spaceThousands = regexp.MustCompile(`\b(\d{1,3}) (\d{3}[.,]\d{1,2})\b`)
+	currencyAfter  = regexp.MustCompile(`(?i)^` + gap + `(€|\$|£|¥|eur\b|euro\b|usd\b|gbp\b|chf\b|fr\.)`)
+	currencyBefore = regexp.MustCompile(`(?i)(€|\$|£|¥|\beur|\busd|\bgbp|\bchf|\bfr\.)` + gap + `$`)
+)
 
-// numbers are the numbers of a text, each read both ways where that differs: "1.234,50" and "1,234.50" are 1234.5, and "29,99" is 29.99.
-// With money, only those written next to a currency.
-func numbers(text string, money bool) []*big.Rat {
-	var out []*big.Rat
-	for _, at := range number.FindAllStringIndex(text, -1) {
+func joinThousands(s string) string {
+	for range 3 { // 1'234'567 needs its groups joined one after the other
+		s = thousands.ReplaceAllString(s, "$1$2")
+	}
+	return spaceThousands.ReplaceAllString(s, "$1$2")
+}
+
+// style says whether a text writes decimals with a comma (true), a point (false), or does not show it (nil), from the numbers that can
+// be read only one way: 29,99 and 1.234,50 write a comma; 29.99 and 1,234.50 a point.
+func style(text string) *bool {
+	comma, point := 0, 0
+	for _, tok := range digits.FindAllString(text, -1) {
+		switch dec, ok := decimalMark(tok); {
+		case !ok:
+		case dec == ',':
+			comma++
+		default:
+			point++
+		}
+	}
+	switch {
+	case comma > point:
+		return new(true)
+	case point > comma:
+		return new(false)
+	}
+	return nil
+}
+
+// decimalMark is the mark a number token writes its decimals with, when the token alone shows it.
+func decimalMark(tok string) (byte, bool) {
+	i := strings.LastIndexAny(tok, ".,")
+	switch {
+	case i < 0:
+		return 0, false
+	case strings.Contains(tok, ".") && strings.Contains(tok, ","):
+		return tok[i], true // of two kinds of mark, the last is the decimal one
+	case strings.Count(tok, tok[i:i+1]) > 1:
+		return 0, false // 1.234.567: thousands only
+	case len(tok)-i-1 != 3 || tok[:i] == "0":
+		return tok[i], true // 29,99 or 0,329: thousands are never written so
+	}
+	return 0, false // 1.299 or 1,299: either
+}
+
+// numbers are the numbers of a text. A number that could be read two ways (1.299) is read the way the text writes its decimals, and left
+// out when the text does not show that.
+func numbers(text string, decimalComma *bool) []number {
+	var out []number
+	for _, at := range digits.FindAllStringIndex(text, -1) {
 		tok := text[at[0]:at[1]]
-		if money && !currencyNear.MatchString(text[at[1]:min(len(text), at[1]+5)]) && !currencyNear.MatchString(text[max(0, at[0]-4):at[0]]) {
+		dec, known := decimalMark(tok)
+		var plain string
+		switch {
+		case !strings.ContainsAny(tok, ".,"):
+			plain = tok
+		case !known && strings.Count(tok, ".")+strings.Count(tok, ",") > 1:
+			plain = strings.NewReplacer(".", "", ",", "").Replace(tok) // thousands only
+		case !known && decimalComma == nil:
+			continue
+		default:
+			if !known {
+				dec = map[bool]byte{true: ',', false: '.'}[*decimalComma]
+			}
+			other := map[byte]string{',': ".", '.': ","}[dec]
+			plain = strings.ReplaceAll(strings.ReplaceAll(tok, other, ""), string(dec), ".")
+		}
+		v, ok := new(big.Rat).SetString(plain)
+		if !ok {
 			continue
 		}
-		for _, s := range []string{
-			strings.ReplaceAll(strings.ReplaceAll(tok, ".", ""), ",", "."), // a decimal comma
-			strings.ReplaceAll(tok, ",", ""),                               // a decimal point
-		} {
-			if strings.Count(s, ".") > 1 {
-				continue
-			}
-			if r, ok := new(big.Rat).SetString(s); ok {
-				out = append(out, r)
-			}
-		}
+		money := currencyAfter.MatchString(text[at[1]:min(len(text), at[1]+8)]) || currencyBefore.MatchString(text[max(0, at[0]-8):at[0]])
+		out = append(out, number{value: v, end: at[1], money: money})
 	}
 	return out
 }
 
-// stated is whether a page has a number equal to the amount, and priced whether it writes it as money.
+// stated is whether a page has a number equal to the amount.
 func stated(on []page, amount string) bool {
-	return has(on, amount, func(p page) []*big.Rat { return p.numbers })
+	return has(on, amount, func(number, page) bool { return true })
 }
 
-func priced(on []page, amount string) bool {
-	return has(on, amount, func(p page) []*big.Rat { return p.money })
-}
-
-func has(on []page, amount string, of func(page) []*big.Rat) bool {
-	v, ok := new(big.Rat).SetString(strings.TrimSpace(amount))
-	if !ok || strings.TrimSpace(amount) == "" {
+// measured is whether a page writes the value right before its unit, as in "500 Mbit/s": a number in one place and the unit in another
+// are no measure.
+func measured(on []page, value, unit string) bool {
+	u := strings.ToLower(strings.TrimSpace(unit))
+	if u == "" {
 		return false
 	}
-	return slices.ContainsFunc(on, func(p page) bool {
-		return slices.ContainsFunc(of(p), func(n *big.Rat) bool { return n.Cmp(v) == 0 })
+	return has(on, value, func(n number, p page) bool {
+		return strings.HasPrefix(strings.TrimLeft(p.raw[n.end:], " \u00a0\u202f\u2009"), u)
 	})
 }
 
-var symbols = map[string]string{"EUR": "€", "USD": "$", "GBP": "£", "CHF": "chf", "JPY": "¥"}
+func has(on []page, amount string, ok func(number, page) bool) bool {
+	v, valid := new(big.Rat).SetString(strings.TrimSpace(amount))
+	if !valid || strings.TrimSpace(amount) == "" {
+		return false
+	}
+	return slices.ContainsFunc(on, func(p page) bool {
+		return slices.ContainsFunc(p.nums, func(n number) bool { return n.value.Cmp(v) == 0 && ok(n, p) })
+	})
+}
+
+var symbols = map[string]string{"EUR": "€", "USD": "$", "GBP": "£", "JPY": "¥"}
 
 // currencyOn is whether a page names the currency, by its code or its sign.
 func currencyOn(on []page, code string) bool {

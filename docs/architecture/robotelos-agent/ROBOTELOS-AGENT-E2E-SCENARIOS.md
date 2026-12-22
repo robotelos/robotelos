@@ -861,8 +861,10 @@ sent. Narrator prompt 38 tells the features, the wishes not met or not stated, t
 `research/pageagent` is a `research.OfferSource` over a `Provider` (start a job, poll it). The operator's manifest names each site, its
 subjects, start pages, domains, the record that it may be read automatically, and what holds for every offer on it (tax included, fixed
 prices, everywhere, address check). The task is built by code from the query and the manifest. An offer keeps only pages of its site whose
-text came back and that name it; an amount counts only where the page writes it next to a currency, every other value only where it is in
-the text; what the manifest states replaces what the service said. A new query starts a job and is answered as a source that asks to be
+text came back and that name it with its seller, and only values written within 400 characters of that name: an amount only next to a
+currency, a property only right before its unit. Numbers are read as the page writes them (1'299, 1 299,00, 1.299 on a page with decimal
+commas); one that could be read two ways on a page that does not show its decimals is not read. What the manifest states replaces what the
+service said. Needs on the price itself and numbers with thousands separators are refused: the comparison works out the cost. A new query starts a job and is answered as a source that asks to be
 asked again within a step; a finished reading answers the same query for 24 hours. `research.Sources` compares several sources together and
 tells nothing when one of them cannot answer.
 

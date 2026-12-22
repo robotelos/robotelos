@@ -248,7 +248,7 @@ func TestTheNarratorPromptKnowsFoundPlaces(t *testing.T) {
 // seller can check (robotelos/robotelos#792).
 func TestTheNarratorPromptKnowsNeedsAndWishes(t *testing.T) {
 	p := Narrator()
-	for _, words := range []string{`"features"`, `"wishes_missed"`, `"wishes_unknown"`, `"address_check" is true`, `"requirements"`, `the "feature" a requirement concerned`} {
+	for _, words := range []string{`"features"`, `"wishes_missed"`, `"wishes_unknown"`, `"address_check" is true`, `"requirements"`, `the "feature" a requirement concerned`, "when a cheaper one comes later"} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the narrator prompt does not say %q", words)
 		}

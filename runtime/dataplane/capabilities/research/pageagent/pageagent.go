@@ -5,14 +5,15 @@
 // service works the pages of a site in its own sandbox and answers with the offers it read and the text of every page it read them on.
 // It is a research.OfferSource, so offers.compare reads it like any other source, and code still ranks.
 //
-// What the service says is not believed. The task it is sent is built here from the query and the operator's manifest, never from what
-// a person wrote. An offer keeps only the pages of its site that the service returned the text of, and only the values that occur in
-// that text; whatever the operator does not state for a whole site (tax, fixed prices, the area, a check at the address) is never taken
+// What the service says is not believed. The task it is sent is built here from the fields of the query, which offers.compare has checked
+// for anything that identifies a person, and the operator's manifest. An offer keeps only the pages of its site that the service returned
+// the text of and that name it with its seller, and only the values written near that name; whatever the operator does not state for a whole site (tax, fixed prices, the area, a check at the address) is never taken
 // from the service. A read takes longer than a step may wait, so a new query starts a job and is answered as a source that asks to be
 // asked again; the answer of a finished job is kept for the time evidence stays fresh.
 package pageagent
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -48,7 +49,8 @@ type Answer struct {
 	Pages  []Page           `json:"pages"`
 }
 
-// Page is a page the service read and when.
+// Page is a page the service read and when. Text is the text of the page as it was fetched, not what a model wrote about it: a provider
+// that cannot return it cannot be used here.
 type Page struct {
 	URL         string    `json:"url"`
 	Text        string    `json:"text"`
@@ -80,6 +82,8 @@ type Manifest struct {
 const (
 	// keep is how long a finished reading answers the same query: as long as its evidence is fresh.
 	keep = 24 * time.Hour
+	// patience is how long a job may run before it is given up and the next attempt starts another.
+	patience = 15 * time.Minute
 	// again is when a running job is asked about next; within what one step may wait for a source.
 	again = 3 * time.Second
 	// maxPages and maxText bound what one answer may make this read.
@@ -101,9 +105,10 @@ type Source struct {
 var _ research.OfferSource = (*Source)(nil)
 
 type job struct {
-	id     string
-	done   time.Time
-	offers []research.Offer
+	id      string // empty while it is being started
+	started time.Time
+	done    time.Time
+	offers  []research.Offer
 }
 
 // Option changes a Source.
@@ -199,44 +204,63 @@ func (s *Source) Offers(ctx context.Context, q research.OfferQuery) ([]research.
 	return out, nil
 }
 
-// read answers a query for one site from a recent reading, or starts or asks about the job that reads it.
+// read answers a query for one site from a recent reading, or starts or asks about the job that reads it. The service is never called
+// while the lock is held; a job that is being started is not started twice.
 func (s *Source) read(ctx context.Context, site Site, q research.OfferQuery) ([]research.Offer, bool, error) {
 	key := site.Name + "\n" + fingerprint(q)
 	now := s.now()
-	// One reading at a time: two attempts of the same query must not start two jobs.
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	j := s.jobs[key]
-	if j != nil && !j.done.IsZero() && now.Sub(j.done) > keep {
-		delete(s.jobs, key)
-		j = nil
+	for k, j := range s.jobs { // what is over is forgotten, so that the source does not grow with every query
+		if (!j.done.IsZero() && now.Sub(j.done) > keep) || (j.done.IsZero() && now.Sub(j.started) > patience) {
+			delete(s.jobs, k)
+		}
 	}
+	j := s.jobs[key]
 	switch {
 	case j != nil && !j.done.IsZero():
-		return slices.Clone(j.offers), true, nil
+		offers := slices.Clone(j.offers)
+		s.mu.Unlock()
+		return offers, true, nil
+	case j != nil && j.id == "":
+		s.mu.Unlock()
+		return nil, false, nil // another attempt is starting it
 	case j == nil:
+		j = &job{started: now}
+		s.jobs[key] = j
+		s.mu.Unlock()
 		id, err := s.provider.Start(ctx, task(site, q))
-		if err != nil {
-			return nil, false, fmt.Errorf("pageagent: start reading %s: %w", site.Name, err)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err != nil || id == "" {
+			delete(s.jobs, key)
+			return nil, false, fmt.Errorf("pageagent: start reading %s: %w", site.Name, cmp.Or(err, errors.New("no job")))
 		}
-		s.jobs[key] = &job{id: id}
+		j.id = id
 		return nil, false, nil
 	}
-	a, done, err := s.provider.Poll(ctx, j.id)
-	if err != nil {
+	id := j.id
+	s.mu.Unlock()
+	a, done, err := s.provider.Poll(ctx, id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.jobs[key] != j {
+		return nil, false, nil // given up meanwhile; the next attempt starts another
+	}
+	switch {
+	case err != nil:
 		delete(s.jobs, key) // a failed job is not asked about again; the next attempt starts a new one
 		return nil, false, fmt.Errorf("pageagent: reading %s failed: %w", site.Name, err)
-	}
-	if !done {
+	case !done:
 		return nil, false, nil
 	}
-	j.done, j.offers = now, ground(site, a)
+	j.done, j.offers = s.now(), ground(site, a)
 	return slices.Clone(j.offers), true, nil
 }
 
-// fingerprint names a query: the same query is answered by the same reading.
+// fingerprint names what a query reads: the same subject, place, usage and currency are the same reading, whatever the day it is to start
+// and the months it is compared over, which only the comparison uses.
 func fingerprint(q research.OfferQuery) string {
-	b, _ := json.Marshal(q)
+	b, _ := json.Marshal([]string{q.Subject, q.PostalCode, q.YearlyUsage, q.UsageUnit, q.Currency})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

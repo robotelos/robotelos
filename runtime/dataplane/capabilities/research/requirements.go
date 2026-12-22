@@ -47,6 +47,13 @@ func requirement(text string, must bool) (Requirement, error) {
 	if len(m) != 5 || featureName(m[1]) == "" || exponent.MatchString(m[4]) {
 		return Requirement{}, errors.New(`research: a need or a wish is written as "property >= number unit" or "property <= number unit"`)
 	}
+	// 1,000 and 1.000 are a thousand in some places and one in others; 0,329 and 1.25 are not.
+	if whole, frac, ok := strings.Cut(strings.Replace(m[3], ",", ".", 1), "."); ok && len(frac) == 3 && whole != "0" {
+		return Requirement{}, errors.New("research: write a number of a need or a wish without thousands separators, such as 1000, and with a decimal point")
+	}
+	if costTerms[featureName(m[1])] {
+		return Requirement{}, errors.New("research: what an offer costs is compared by the comparison itself, not as a need or a wish")
+	}
 	v, _ := new(big.Rat).SetString(strings.Replace(m[3], ",", ".", 1))
 	r := Requirement{Feature: m[1], Unit: m[4], Must: must}
 	if m[2] == ">=" {
@@ -56,6 +63,9 @@ func requirement(text string, must bool) (Requirement, error) {
 	}
 	return r, nil
 }
+
+// costTerms are names of what an offer costs: the comparison works that out from its prices, and no source states it as a property.
+var costTerms = map[string]bool{"price": true, "cost": true, "costs": true, "total": true, "monthly": true, "monthly price": true, "price per month": true, "one time": true, "fee": true}
 
 // termUnits are the properties every offer may state in its terms, by the names a requirement can use for them, with the units they are in.
 var termUnits = map[string][]string{

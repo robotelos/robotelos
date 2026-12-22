@@ -118,13 +118,14 @@ func TestAWishPutsOffersFirstAndLeavesNoneOut(t *testing.T) {
 	cheapLong := line("Long", func(o *Offer) { o.Monthly = new("25"); o.ContractMonths = new(24) })
 	req := Request{StartsOn: now, Months: 24, Requirements: needs(t, false, "contract months <= 12 months")}
 	got := compare(req, cheapLong, line("Monthly", months(1)), line("Unsaid", nil))
-	if !slices.Equal(rankedNames(got.Offers), []string{"Monthly", "Long", "Unsaid"}) || len(got.LeftOut) != 0 {
+	// One that misses the wish comes after one that does not say: what is known to miss it is worse than what may meet it.
+	if !slices.Equal(rankedNames(got.Offers), []string{"Monthly", "Unsaid", "Long"}) || len(got.LeftOut) != 0 {
 		t.Fatalf("ranked %v, left out %v", rankedNames(got.Offers), got.LeftOut)
 	}
-	if o := got.Offers[1]; !slices.Equal(o.WishesMissed, []string{"contract months"}) || len(o.WishesUnknown) != 0 || o.Total != "650.00" {
+	if o := got.Offers[2]; !slices.Equal(o.WishesMissed, []string{"contract months"}) || len(o.WishesUnknown) != 0 || o.Total != "650.00" {
 		t.Errorf("a missed wish is told: %+v", o)
 	}
-	if o := got.Offers[2]; !slices.Equal(o.WishesUnknown, []string{"contract months"}) || len(o.WishesMissed) != 0 {
+	if o := got.Offers[1]; !slices.Equal(o.WishesUnknown, []string{"contract months"}) || len(o.WishesMissed) != 0 {
 		t.Errorf("an unknown wish is told apart from a missed one: %+v", o)
 	}
 	if o := got.Offers[0]; len(o.WishesMissed)+len(o.WishesUnknown) != 0 || !reflect.DeepEqual(o.Features, []Feature{{Name: "contract months", Value: "1", Unit: "months"}}) {
@@ -169,10 +170,16 @@ func TestANeedIsWrittenInOneForm(t *testing.T) {
 	if err != nil || r.Feature != "Download speed" || r.Unit != "Mbit/s" || r.AtLeast.RatString() != "501/2" || r.AtMost != nil || !r.Must {
 		t.Errorf("requirement = %+v, %v", r, err)
 	}
-	if r, err := requirement("price <= 40 EUR", false); err != nil || r.AtMost.RatString() != "40" || r.AtLeast != nil || r.Must {
+	if r, err := requirement("data volume <= 40 GB", false); err != nil || r.AtMost.RatString() != "40" || r.AtLeast != nil || r.Must {
 		t.Errorf("requirement = %+v, %v", r, err)
 	}
-	for _, bad := range []string{"fast internet", ">= 250 Mbit/s", "speed >= 250", "speed > 250 Mbit/s", "speed >= -1 Mbit/s", "speed >= 1e9 Mbit/s", "-- >= 3 x"} {
+	if r, err := requirement("weight <= 0,329 kg", true); err != nil || r.AtMost.RatString() != "329/1000" {
+		t.Errorf("requirement = %+v, %v", r, err)
+	}
+	for _, bad := range []string{
+		"fast internet", ">= 250 Mbit/s", "speed >= 250", "speed > 250 Mbit/s", "speed >= -1 Mbit/s", "speed >= 1e9 Mbit/s", "-- >= 3 x",
+		"speed >= 1,000 Mbit/s", "speed >= 1.000 Mbit/s", "Price <= 40 EUR", "monthly-price <= 30 EUR", "total <= 900 EUR",
+	} {
 		if _, err := requirement(bad, true); err == nil {
 			t.Errorf("%q is read", bad)
 		}

@@ -212,7 +212,7 @@ func Evaluate(offers []Offer, req Request, now time.Time, maxAge time.Duration) 
 		ranked = append(ranked, one)
 	}
 	slices.SortStableFunc(ranked, func(a, b candidate) int {
-		return cmp.Or(cmp.Compare(len(a.missed)+len(a.unsure), len(b.missed)+len(b.unsure)), a.total.Cmp(b.total), a.later.Cmp(b.later), cmp.Compare(identity(a.offer), identity(b.offer)))
+		return cmp.Or(cmp.Compare(len(a.missed), len(b.missed)), cmp.Compare(len(a.unsure), len(b.unsure)), a.total.Cmp(b.total), a.later.Cmp(b.later), cmp.Compare(identity(a.offer), identity(b.offer)))
 	})
 	current := paidNow(req)
 	if current != nil {

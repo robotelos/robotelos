@@ -51,11 +51,11 @@ func offersCompare() taskplanner.CapabilityDef {
 				"current_unit_price": map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What the person pays now for each unit used, in whole units of the currency (0.32, not 32 cents)."},
 				"needs": map[string]any{
 					"type": "array", "maxItems": 4.0, "items": map[string]any{"type": "string", "minLength": 5.0, "maxLength": 80.0},
-					"description": "What the person needs of a property that offers state as a number, only when the person said it, one each as \"property >= number unit\" or \"property <= number unit\", such as \"download speed >= 250 Mbit/s\" or \"contract months <= 12 months\". An offer that misses one or does not state it is left out.",
+					"description": "What the person needs of a property that offers state as a number, only when the person said it, one each as \"property >= number unit\" or \"property <= number unit\", such as \"download speed >= 250 Mbit/s\" or \"contract months <= 12 months\", with the number in digits and a decimal point. Never the price: the comparison works out the cost. Units are not converted, so use the unit offers of this kind are stated in. An offer that misses one or does not state it is left out.",
 				},
 				"wishes": map[string]any{
 					"type": "array", "maxItems": 4.0, "items": map[string]any{"type": "string", "minLength": 5.0, "maxLength": 80.0},
-					"description": "What the person only prefers (\"if possible\"), written like needs. Offers that meet more wishes come first; none is left out for a wish.",
+					"description": "What the person only prefers (\"if possible\"), written like needs. Offers that miss fewer wishes come first, then those that state more of them, then the cheaper; none is left out for a wish.",
 				},
 			},
 		},
