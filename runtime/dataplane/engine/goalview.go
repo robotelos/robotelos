@@ -411,7 +411,7 @@ func (r *goalRun) stopReport() (why string, events []string) {
 		} else if revised != (r.revision > 1) || revised && rev != strconv.Itoa(r.revision) {
 			continue
 		}
-		if why != "" && why != strings.ToUpper(word) {
+		if why != "" && !strings.EqualFold(why, word) {
 			return "", nil
 		}
 		why, events = strings.ToUpper(word), nil

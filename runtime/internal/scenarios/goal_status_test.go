@@ -642,21 +642,30 @@ func TestGS13_OfTheSchedulesThatAreOverTheLastAreTold(t *testing.T) {
 				if i == 0 {
 					continue
 				}
-				// The fifth ended first.
-				if _, err := s.admin.ExecContext(s.ctx, `UPDATE robotelos_standing_goals SET status = 'ENDED', end_reason = 'until', updated_at = now() - $2 * interval '1 hour' WHERE standing_id = $1`, id, i); err != nil {
+				// The first ended first.
+				if _, err := s.admin.ExecContext(s.ctx, `UPDATE robotelos_standing_goals SET status = 'ENDED', end_reason = 'until', updated_at = now() - $2 * interval '1 hour' WHERE standing_id = $1`, id, 10-i); err != nil {
 					t.Fatal(err)
 				}
 			}
 			got := s.how("What is there?", "", set.schedule+", the on: REPEATS;")
-			for _, name := range []string{"first", "second", "third"} {
+			for _, name := range []string{"third", "fourth", "fifth"} {
 				if !strings.Contains(got, set.schedule+", the "+name+": REPEATS_ENDED (reason: STANDING_UNTIL)") {
 					t.Errorf("%q does not tell the %s", got, name)
 				}
 			}
-			if strings.Contains(got, "the fourth") || strings.Contains(got, "the fifth") {
+			if strings.Contains(got, "the first") || strings.Contains(got, "the second") {
 				t.Errorf("%q tells what ended long ago", got)
 			}
-			s.how("What about the last of them?", "s4", "That one: "+set.schedule+", the third: REPEATS_ENDED")
+			// What is left out does not change the ref of the others, and is not read at all.
+			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, conv, alice.ID)
+			var refs []string
+			for _, v := range views {
+				refs = append(refs, v.Ref)
+			}
+			if want := []string{"s1", "s4", "s5", "s6"}; err != nil || !slices.Equal(refs, want) {
+				t.Errorf("the schedules read are %v %v, want %v", refs, err, want)
+			}
+			s.how("What about the last of them?", "s6", "That one: "+set.schedule+", the fifth: REPEATS_ENDED")
 		})
 	}
 }
