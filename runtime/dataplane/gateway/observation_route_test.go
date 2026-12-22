@@ -13,7 +13,9 @@ import (
 
 type noKeys struct{}
 
-func (noKeys) Secrets(string, string) ([][]byte, error) { return nil, nil }
+func (noKeys) Grant(string, string) (observeingress.Grant, error) {
+	return observeingress.Grant{}, nil
+}
 
 // The route serves the observation path itself and passes everything else on, so the ingress never shadows a route of the gateway.
 func TestTheObservationRouteServesOnlyItsPath(t *testing.T) {

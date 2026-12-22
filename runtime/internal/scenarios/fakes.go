@@ -526,6 +526,9 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		return answer(text, narrator.AssertCancelled, wc.ID), nil
 	}
 	if ap, ok := by[narrator.KindApprovalRequested]; ok {
+		if reported, _ := ap.Data["reported_undone"].(bool); reported {
+			return answer("I was told that it no longer stands, unchecked. Shall I do it again? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
+		}
 		return answer("Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 	}
 	if rv, ok := by[narrator.KindWorkRevised]; ok {

@@ -31,10 +31,10 @@ const (
 	otherSecret  = "shop-secret-for-another-account-0123456789"
 )
 
-// staticKeys are the secrets of the sources per account.
-type staticKeys map[[2]string][][]byte
+// staticKeys are the secrets of the sources per account, and the keys each may report.
+type staticKeys map[[2]string]observeingress.Grant
 
-func (k staticKeys) Secrets(source, account string) ([][]byte, error) {
+func (k staticKeys) Grant(source, account string) (observeingress.Grant, error) {
 	return k[[2]string{source, account}], nil
 }
 
@@ -43,9 +43,9 @@ func (w *world) ingress() *httptest.Server {
 	w.t.Helper()
 	app := pgtest.OpenDB(w.t, w.sch.App, 4)
 	keys := staticKeys{
-		{"shop", alice.Account}:        {[]byte(shopSecret)},
-		{"permits", alice.Account}:     {[]byte(permitSecret)},
-		{"shop", "acct_other_account"}: {[]byte(otherSecret)},
+		{"shop", alice.Account}:        {Secrets: [][]byte{[]byte(shopSecret)}, Prefixes: []string{"price/"}},
+		{"permits", alice.Account}:     {Secrets: [][]byte{[]byte(permitSecret)}, Prefixes: []string{"permit/"}},
+		{"shop", "acct_other_account"}: {Secrets: [][]byte{[]byte(otherSecret)}, Prefixes: []string{"price/"}},
 	}
 	srv := httptest.NewServer(observeingress.Handler(keys, func(ctx context.Context, d engine.Delivery) (bool, error) {
 		return engine.Receive(ctx, app, d)

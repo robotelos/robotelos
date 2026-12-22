@@ -196,6 +196,19 @@ func TestTheNarratorPromptTellsAGoalDoneAgain(t *testing.T) {
 	}
 }
 
+// A question that comes from a report nobody checked says so (robotelos/robotelos#880), and the prompt version moved with it.
+func TestTheNarratorPromptSaysThatAReportWasNotChecked(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"reported_undone" is true`, "you have not checked it yourself"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 39 {
+		t.Errorf("the narrator prompt version is %q, want 39 or later", p.Version)
+	}
+}
+
 // A schedule that events start (ADR 0052 decisions 7 and 8) is planned with keys the request writes and told without them, and both
 // prompt versions moved with it.
 func TestThePromptsKnowSchedulesThatEventsStart(t *testing.T) {

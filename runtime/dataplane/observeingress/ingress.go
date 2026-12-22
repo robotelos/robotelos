@@ -20,6 +20,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,9 +44,20 @@ const Window = 5 * time.Minute
 // MaxBody bounds a delivery's body: a key, a version and a value of at most engine.MaxObservationValue.
 const MaxBody = engine.MaxObservationValue + 1024
 
-// Keys gives the secrets with which a source signs for an account; none when the pair is unknown.
+// Grant is what a source may do for an account: the secrets it signs with, and the prefixes of the observation keys it may report.
+type Grant struct {
+	Secrets  [][]byte
+	Prefixes []string
+}
+
+// Covers says that the source may report the key: it begins with one of the prefixes. A grant without a prefix covers no key.
+func (g Grant) Covers(key string) bool {
+	return slices.ContainsFunc(g.Prefixes, func(p string) bool { return p != "" && strings.HasPrefix(key, p) })
+}
+
+// Keys gives what a source may do for an account; the zero Grant when the pair is unknown.
 type Keys interface {
-	Secrets(source, account string) ([][]byte, error)
+	Grant(source, account string) (Grant, error)
 }
 
 // Receiver stores a verified delivery: engine.Receive on the gateway's database role.
@@ -78,13 +90,13 @@ func Handler(keys Keys, receive Receiver, now func() time.Time, logger *slog.Log
 			answer(w, http.StatusUnauthorized, "the delivery is not signed by a known source")
 			return
 		}
-		secrets, err := keys.Secrets(source, account)
+		grant, err := keys.Grant(source, account)
 		if err != nil {
 			logger.Error("observation ingress cannot read its keys", "error", err)
 			answer(w, http.StatusServiceUnavailable, "the ingress cannot check signatures now")
 			return
 		}
-		if !signedBy(secrets, r.Header.Get(HeaderSignature), stamp, source, account, delivery, body) {
+		if !signedBy(grant.Secrets, r.Header.Get(HeaderSignature), stamp, source, account, delivery, body) {
 			answer(w, http.StatusUnauthorized, "the delivery is not signed by a known source")
 			return
 		}
@@ -97,6 +109,12 @@ func Handler(keys Keys, receive Receiver, now func() time.Time, logger *slog.Log
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&in); err != nil || in.Version == nil {
 			answer(w, http.StatusBadRequest, "the body is {\"key\": ..., \"version\": ..., \"value\": {...}}")
+			return
+		}
+		// A source speaks only for what is its own: a shop that reports a booking as cancelled is not believed.
+		if !grant.Covers(in.Key) {
+			logger.Warn("a source reported a key that is not its own", "source", source, "account", account)
+			answer(w, http.StatusForbidden, "the source may not report this key")
 			return
 		}
 		stored, err := receive(r.Context(), engine.Delivery{

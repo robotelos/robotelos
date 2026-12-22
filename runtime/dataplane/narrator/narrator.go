@@ -57,7 +57,7 @@ const (
 	// objectives of the open work, in order]}.
 	KindWhichWork = "work.which"
 	// KindApprovalRequested asks for the person's yes before a step is sent:
-	// data {"objective", "what", "details"}.
+	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone.
 	KindApprovalRequested = "approval.requested"
 	// KindApprovalAskedAgain asks the whole approval question again, because the person's spoken yes did not follow a question they were
 	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
@@ -454,6 +454,9 @@ func Fallback(f Fact) (text string, ok bool) {
 	what, _ := f.Data["what"].(string)
 	if what == "" {
 		what = "the next step"
+	}
+	if reported, _ := f.Data["reported_undone"].(bool); reported {
+		what = "I was told that what you asked for earlier no longer stands. I have not checked that. The next step: " + what
 	}
 	if booking, _ := f.Data["booking"].(bool); booking {
 		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
