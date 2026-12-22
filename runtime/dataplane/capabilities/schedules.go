@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -27,21 +28,25 @@ const (
 // The words that name a schedule, shared by the changes.
 var scheduleWords = map[string]any{
 	"type": "string", "maxLength": 200.0,
-	"description": "Words of what the schedule does, as the person named it (\"the permit\", \"my briefing\"). Leave it out when the conversation has one schedule.",
+	"description": "Words of what the schedule does, as the person named it (\"the permit\", \"my briefing\"). Leave it out when the person has one schedule.",
 }
 
 func scheduleList() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: ScheduleList, Version: "1",
-		Description: "Lists the things that repeat on a schedule in this conversation: what each does, when, until when, and whether it is paused.",
+		Description: "Lists the things that repeat on a schedule for the person, in this conversation and in any other of theirs (marked elsewhere; only counted when others read along): what each does, when, until when, whether it is paused, when it runs next and how the last time went.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
-		Outputs:     []string{"schedules", "count"}, RetrySafe: true, Kind: taskplanner.KindQuery,
+		Outputs:     []string{"schedules", "count", "elsewhere_count"}, RetrySafe: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 	}
 }
 
 func scheduleChange(id, description, done string, more bool) taskplanner.CapabilityDef {
 	props := map[string]any{"task": scheduleWords}
+	outputs := []string{"status"}
+	if done != "active" { // a pause or an end stops the rounds to come; it says whether one is running now
+		outputs = append(outputs, "current_round")
+	}
 	if more {
 		props["more_rounds"] = map[string]any{
 			"type": "integer", "minimum": 1.0, "maximum": 1000.0,
@@ -51,13 +56,13 @@ func scheduleChange(id, description, done string, more bool) taskplanner.Capabil
 	return taskplanner.CapabilityDef{
 		ID: id, Version: "1", Description: description,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": props},
-		Outputs:     []string{"status"}, RetrySafe: true, Kind: taskplanner.KindAction,
+		Outputs:     outputs, RetrySafe: true, Kind: taskplanner.KindAction,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
 	}
 }
 
 func schedulePause() taskplanner.CapabilityDef {
-	return scheduleChange(SchedulePause, "Pauses something that repeats on a schedule, until the person resumes it.", "paused", false)
+	return scheduleChange(SchedulePause, "Pauses something that repeats on a schedule, until the person resumes it. A round under way (current_round running or waiting) goes on; it can be cancelled on its own.", "paused", false)
 }
 
 func scheduleResume() taskplanner.CapabilityDef {
@@ -65,12 +70,58 @@ func scheduleResume() taskplanner.CapabilityDef {
 }
 
 func scheduleEnd() taskplanner.CapabilityDef {
-	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good.", "ended", false)
+	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good. A round under way (current_round running or waiting) goes on; it can be cancelled on its own.", "ended", false)
 }
 
-// Schedules is the provider of the schedule capabilities. It acts only on the schedules of the call's account and conversation.
+// Schedules is the provider of the schedule capabilities. It acts only on the schedules of the call's account: those of its conversation,
+// and those that the person the run acts for set up in any other conversation (robotelos/robotelos#597).
 type Schedules struct {
 	db *sql.DB // the engine's database role
+	// people are the people who have joined a conversation; nil keeps what was set up elsewhere to a count.
+	people func(ctx context.Context, account, conversation string) ([]string, error)
+}
+
+// WithPeople lets the provider ask who has joined a conversation, so that a person alone in it hears what they set up elsewhere.
+func (s *Schedules) WithPeople(people func(ctx context.Context, account, conversation string) ([]string, error)) *Schedules {
+	s.people = people
+	return s
+}
+
+// private says that what the call answers is read by the person it acts for alone: the run was started by that person, not by a
+// standing goal's round, and they are the only person who has joined the conversation. Without a way to read the conversation, nothing is
+// private.
+func (s *Schedules) private(ctx context.Context, c engine.Call) (bool, error) {
+	if s.people == nil || c.Subject == "" {
+		return false, nil
+	}
+	var round bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_standing_slots WHERE run_id = $1)`, c.RunID).Scan(&round); err != nil {
+		return false, fmt.Errorf("capabilities: is %s a round of a schedule: %w", c.RunID, err)
+	}
+	if round {
+		return false, nil
+	}
+	people, err := s.people(ctx, c.AccountID, c.ConversationID)
+	if err != nil {
+		return false, fmt.Errorf("capabilities: read the people of %s: %w", c.ConversationID, err)
+	}
+	return len(people) == 1 && people[0] == c.Subject, nil
+}
+
+// ConversationPeople reads the people who have joined a conversation from its store.
+func ConversationPeople(st store.Store) func(ctx context.Context, account, conversation string) ([]string, error) {
+	return func(ctx context.Context, account, conversation string) ([]string, error) {
+		var people []string
+		err := st.View(store.WithAccount(ctx, account), conversation, func(rd store.Reader) error {
+			for id, m := range rd.Members() {
+				if m.Kind == "member" && m.Membership == "join" {
+					people = append(people, id)
+				}
+			}
+			return nil
+		})
+		return people, err
+	}
 }
 
 var _ engine.Provider = (*Schedules)(nil)
@@ -95,11 +146,29 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, fmt.Errorf("capabilities: the input of %s breaks its contract: %v", c.Capability, issues)
 	}
 	if c.Capability == ScheduleList {
-		list, err := engine.ListStanding(ctx, s.db, c.AccountID, c.ConversationID)
+		list, err := engine.ListStandingFor(ctx, s.db, c.AccountID, c.ConversationID, c.Subject)
 		if err != nil {
 			return nil, err
 		}
-		out, err := json.Marshal(map[string]any{"schedules": list, "count": len(list)})
+		result := map[string]any{}
+		if private, err := s.private(ctx, c); err != nil {
+			return nil, err
+		} else if !private {
+			// The answer is said where the person asked. What they set up in their other conversations is theirs: where others read
+			// along, or in a round that runs unattended, it is counted, not told.
+			here := list[:0:0]
+			for _, v := range list {
+				if !v.Elsewhere {
+					here = append(here, v)
+				}
+			}
+			if n := len(list) - len(here); n > 0 {
+				result["elsewhere_count"] = n
+			}
+			list = here
+		}
+		result["schedules"], result["count"] = list, len(list)
+		out, err := json.Marshal(result)
 		if err != nil {
 			return nil, fmt.Errorf("capabilities: write the list of schedules: %w", err)
 		}
@@ -117,7 +186,7 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, fmt.Errorf("capabilities: read the input: %w", err)
 	}
 	status, err := engine.ChangeStanding(ctx, s.db, engine.StandingChange{
-		Account: c.AccountID, Conversation: c.ConversationID, Words: in.Task, Action: action, More: in.More, Key: c.IdempotencyKey,
+		Account: c.AccountID, Conversation: c.ConversationID, Subject: c.Subject, Words: in.Task, Action: action, More: in.More, Key: c.IdempotencyKey,
 	})
 	switch {
 	case errors.Is(err, engine.ErrStandingNotFound), errors.Is(err, engine.ErrStandingAmbiguous),
@@ -126,7 +195,27 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 	case err != nil:
 		return nil, err
 	}
-	return statusResult(status), nil
+	return s.result(ctx, c, status)
+}
+
+// result is the status of a changed schedule. After a pause or an end it says what a round under way is doing ("running" or "waiting" for
+// an answer): the change stops the rounds to come, and the one under way goes on unless the person cancels it.
+func (s *Schedules) result(ctx context.Context, c engine.Call, status string) (json.RawMessage, error) {
+	out := map[string]string{"status": map[string]string{"PAUSED": "paused", "ACTIVE": "active", "ENDED": "ended"}[status]}
+	if c.Capability == SchedulePause || c.Capability == ScheduleEnd {
+		round, err := engine.StandingRoundOfChange(ctx, s.db, c.AccountID, c.IdempotencyKey)
+		if err != nil {
+			return nil, err
+		}
+		if round != "" {
+			out["current_round"] = round
+		}
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("capabilities: write the status of a schedule: %w", err)
+	}
+	return b, nil
 }
 
 // Lookup implements engine.Provider: a list has no effect to look for; a change is found by its key.
@@ -138,11 +227,6 @@ func (s *Schedules) Lookup(ctx context.Context, c engine.Call) (json.RawMessage,
 	if err != nil || !found {
 		return nil, false, err
 	}
-	return statusResult(status), true, nil
-}
-
-func statusResult(status string) json.RawMessage {
-	words := map[string]string{"PAUSED": "paused", "ACTIVE": "active", "ENDED": "ended"}[status]
-	b, _ := json.Marshal(map[string]string{"status": words})
-	return b
+	out, err := s.result(ctx, c, status)
+	return out, err == nil, err
 }

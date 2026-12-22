@@ -125,7 +125,7 @@ func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
-	schedules, err := listStanding(ctx, tx, account, conversation, maxEndedStanding)
+	schedules, err := listStanding(ctx, tx, account, conversation, "", maxEndedStanding)
 	if err != nil {
 		return nil, err
 	}

@@ -568,6 +568,8 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	// commit of this process is announced with NOTIFY, as a commit of the gateway is.
 	store := postgres.New(appDB, postgres.WithNotify(cfg.AppDatabaseURL))
 	bus := postgres.NewBus(engineDB, "") // publish only: the gateways listen
+	// A person alone in a conversation hears what they set up elsewhere (robotelos/robotelos#597).
+	schedules.WithPeople(capabilities.ConversationPeople(store))
 	presence := postgres.NewPresence(engineDB)
 	notifier := engineNotifier(cfg, engineDB, store, presence, logger)
 	var afterReport func(ctx context.Context, account, conversation, eventID string, people []string) error
