@@ -193,7 +193,9 @@ const GuardFactID = "FACT_ID"
 // nothing: the narrator rejects the message, an evaluation counts it. The rule is the one the
 // prompt states ("do not mention ids"), written as code so that it holds. With the facts the
 // narrator was given, it also finds a fact id used as a word of its own.
+// The address of a page that a fact gave is copied as it is, whatever its parts look like.
 func Guard(text string, facts ...Fact) []string {
+	text = withoutLinks(text, facts)
 	var found []string
 	if internalID.MatchString(text) {
 		found = append(found, GuardInternalID)
@@ -205,6 +207,29 @@ func Guard(text string, facts ...Fact) []string {
 		}
 	}
 	return found
+}
+
+var address = regexp.MustCompile(`https?://[^\s"\\]+`)
+
+// withoutLinks is text without the addresses of pages that the facts hold.
+func withoutLinks(text string, facts []Fact) string {
+	if !strings.Contains(text, "://") {
+		return text
+	}
+	var links []string
+	for _, f := range facts {
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if enc.Encode(f.Data) == nil {
+			links = append(links, address.FindAllString(b.String(), -1)...)
+		}
+	}
+	slices.SortFunc(links, func(a, b string) int { return len(b) - len(a) }) // one can begin like another
+	for _, l := range links {
+		text = strings.ReplaceAll(text, l, "")
+	}
+	return text
 }
 
 // hasWord says whether word stands in text as a word of its own: no letter, digit or
@@ -663,7 +688,7 @@ func Decode(raw []byte, facts []Fact) (Message, error) {
 	if g := Guard(text, facts...); len(g) > 0 {
 		return Message{}, fmt.Errorf("%w: the text mentions an internal identifier or a fact id, which a person must never read", ErrRejected)
 	}
-	if n := len([]rune(text)); n > MaxTextRunes {
+	if n := len([]rune(withoutLinks(text, facts))); n > MaxTextRunes {
 		return Message{}, fmt.Errorf("%w: the text has %d characters, the limit is %d", ErrRejected, n, MaxTextRunes)
 	}
 	if len(out.Asserts) == 0 || len(out.Asserts) > MaxAsserts {

@@ -85,7 +85,7 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 			}
 			outputs := map[string]any{}
 			if fs, err := factsFor(st.Plan, done, done.Result); err == nil {
-				for name, raw := range fs {
+				for name, raw := range e.withoutInternal(st.Plan, fs) {
 					var v any
 					if json.Unmarshal(raw, &v) == nil {
 						outputs[name] = v

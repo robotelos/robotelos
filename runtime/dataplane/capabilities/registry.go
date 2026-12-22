@@ -29,7 +29,7 @@ const TaxiBook = "taxi.book"
 // Registry returns the catalog of the domain capabilities. The entries are fixed in this
 // package, so a malformed one is a build-time defect, covered by a test.
 func Registry() *taskplanner.Registry {
-	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), scheduleList(), schedulePause(), scheduleResume(), scheduleEnd())
+	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), scheduleList(), schedulePause(), scheduleResume(), scheduleEnd(), webSearch(), offersCompare())
 	if err != nil {
 		panic(err)
 	}
