@@ -906,14 +906,19 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		// No text is written here: the Operation carries what is true, and the message
 		// is written from it when it is posted (see goalagent.Reporter).
-		in, _ := json.Marshal(map[string]any{
+		post := map[string]any{
 			"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
 			"event_id": "evt_" + hex.EncodeToString(sum[:12]),
 			"facts": []map[string]any{
 				{"id": "f1", "kind": "user.message", "data": map[string]any{"text": st.Request.Text}},
 				{"id": "f2", "kind": "goal.achieved", "data": data},
 			},
-		})
+		}
+		// What a capability presents is shown beside the words as its widget (ADR 0054), made now so that a retried post posts the same.
+		if ws := e.widgetsOf(st.ID, st.Plan, recorded); len(ws) > 0 {
+			post["surfaces"] = ws
+		}
+		in, _ := json.Marshal(post)
 		return true, e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
 	}
 	// The report succeeded (other states were handled before).

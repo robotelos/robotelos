@@ -264,14 +264,15 @@ func factRefs(f narrator.Fact) []string {
 
 // surfaceEvents makes the state events of the report's surfaces: each the next revision of its id, anchored to the report. A surface
 // that protocol.CheckSurface refuses fails the post: the engine tries it again, and a generator that makes it wrong is a bug to fix,
-// not something to tell the person half of.
+// not something to tell the person half of. A surface whose id another participant holds is left to them and the report goes out
+// without it: trying again would not change whose it is, and the words never wait for a widget.
 func surfaceEvents(tx store.Tx, in postInput, sender, now string) ([]protocol.Event, error) {
 	out := make([]protocol.Event, 0, len(in.Surfaces))
 	for _, ps := range in.Surfaces {
 		revision := 1
 		if prev, ok := tx.Latest(protocol.TypeSurface, ps.ID); ok {
 			if prev.Event.Sender != sender {
-				return nil, fmt.Errorf("the surface %s is another participant's", ps.ID)
+				continue
 			}
 			var sc protocol.SurfaceContent
 			if err := json.Unmarshal(prev.Event.Content, &sc); err != nil {
@@ -299,7 +300,7 @@ func surfaceEvents(tx store.Tx, in postInput, sender, now string) ([]protocol.Ev
 }
 
 // maxReportSurfaces bounds the surfaces of one report.
-const maxReportSurfaces = 8
+const maxReportSurfaces = protocol.MaxMessageSurfaces
 
 // checkSurfaces checks the report's surfaces as they will be posted, but for their revision: at most maxReportSurfaces, each id once.
 func checkSurfaces(in postInput) error {

@@ -23,6 +23,8 @@ const (
 	CmdSurfaceAction = "robotelos.surface_action"
 	// MaxSurfaceBytes bounds the messages and the fallback of one surface.
 	MaxSurfaceBytes = 256 << 10
+	// MaxMessageSurfaces bounds the surfaces that go with one message.
+	MaxMessageSurfaces = 8
 )
 
 var (
@@ -46,13 +48,18 @@ var shownComponents = []string{"Text", "Icon", "Row", "Column", "List", "Card", 
 // maxSurfaceMessages bounds the messages of one surface.
 const maxSurfaceMessages = 16
 
+// ValidSurfaceID tells whether id may name a surface that is not an obligation's.
+func ValidSurfaceID(id string) bool {
+	return surfaceID.MatchString(id) && !strings.HasPrefix(id, "srf_obl_")
+}
+
 // CheckSurface tells whether sc may be put into a conversation as the surface id. It holds A2UI 1.0 messages of the basic catalog,
 // all about this surface, and a plain-text fallback. Keys are compared exactly, as a client reads them, and every field is one the
 // check knows. Only a Button has an action, and it may only send CmdSurfaceAction with the id of one of the surface's actions: a press
 // carries no capability, no input and no text, so what an action means stays with whoever made the surface. No component calls a
 // function, loads from a URL or takes input. A surface of an obligation is the protocol server's alone, so it is refused here.
 func CheckSurface(id string, sc SurfaceContent) error {
-	if !surfaceID.MatchString(id) || strings.HasPrefix(id, "srf_obl_") {
+	if !ValidSurfaceID(id) {
 		return fmt.Errorf("surface: id %q must be srf_ and lower case letters, digits and _.:-, and not an obligation's", id)
 	}
 	size := 0

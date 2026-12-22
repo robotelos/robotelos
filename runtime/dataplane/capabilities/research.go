@@ -54,5 +54,7 @@ func offersCompare() taskplanner.CapabilityDef {
 		Outputs: []string{"offers", "count", "left_out", "left_out_count", "basis", "current_total", "whole_market", "retrieved_at", "source"}, Internal: []string{"source"},
 		RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
+		// The ranked offers side by side: who sells it, what it is, what it costs in all and what it saves (ADR 0054).
+		Presents: &taskplanner.Presentation{Widget: taskplanner.WidgetTable, From: "offers", Details: []string{"seller", "name", "total", "saving"}},
 	}
 }

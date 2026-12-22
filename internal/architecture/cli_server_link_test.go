@@ -26,6 +26,7 @@ var cliServerPackages = []string{
 	"dataplane/prompts",
 	"dataplane/react",
 	"dataplane/steps",
+	"dataplane/widgets", // the engine renders a capability's widget with it (ADR 0054); it leaves the CLI with the engine
 }
 
 // forbiddenInCLI are the server trees the CLI must end up without. Gateway, dataplane, persistence, migrate and the control plane

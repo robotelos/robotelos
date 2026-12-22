@@ -275,3 +275,53 @@ func TestSpansMustNameAVisibleOutputWithAStart(t *testing.T) {
 		t.Error("an internal span is refused: the person is told about it")
 	}
 }
+
+// A presentation names a widget there is, shows an output the person may see, and says what fills it.
+func TestAPresentationNamesAWidgetAndAVisibleOutput(t *testing.T) {
+	d := reminderDef()
+	d.Outputs = append(d.Outputs, "items", "hidden")
+	d.Internal = append(d.Internal, "hidden")
+	for _, good := range []Presentation{
+		{Widget: WidgetList, From: "items", Title: "name"},
+		{Widget: WidgetList, From: "items", Title: "name", Details: []string{"when"}, Status: "state", Icons: map[string]string{"ON": "play"}},
+		{Widget: WidgetTable, From: "items", Details: []string{"a", "b"}},
+	} {
+		d.Presents = &good
+		if _, err := NewRegistry(d); err != nil {
+			t.Fatalf("a good presentation %+v is refused: %v", good, err)
+		}
+	}
+	for name, p := range map[string]Presentation{
+		"an unknown widget":       {Widget: "chart", From: "items", Title: "name"},
+		"not an output":           {Widget: WidgetList, From: "nothing", Title: "name"},
+		"an internal output":      {Widget: WidgetList, From: "hidden", Title: "name"},
+		"a list without a title":  {Widget: WidgetList, From: "items", Details: []string{"when"}},
+		"a table without columns": {Widget: WidgetTable, From: "items"},
+		"a table with a title":    {Widget: WidgetTable, From: "items", Title: "name", Details: []string{"a"}},
+		"a table with a status":   {Widget: WidgetTable, From: "items", Status: "state", Details: []string{"a"}},
+		"icons without a status":  {Widget: WidgetList, From: "items", Title: "name", Icons: map[string]string{"ON": "play"}},
+		"an unknown icon":         {Widget: WidgetList, From: "items", Title: "name", Status: "state", Icons: map[string]string{"ON": "rocket"}},
+		"an icon for no status":   {Widget: WidgetList, From: "items", Title: "name", Status: "state", Icons: map[string]string{"": "play"}},
+		"too many details":        {Widget: WidgetTable, From: "items", Details: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}},
+		"too many icons": {Widget: WidgetList, From: "items", Title: "name", Status: "state", Icons: map[string]string{
+			"a": "play", "b": "play", "c": "play", "d": "play", "e": "play", "f": "play", "g": "play", "h": "play", "i": "play",
+			"j": "play", "k": "play", "l": "play", "m": "play", "n": "play", "o": "play", "p": "play", "q": "play",
+		}},
+	} {
+		d.Presents = &p
+		if _, err := NewRegistry(d); err == nil {
+			t.Errorf("%s: taken, want it refused", name)
+		}
+	}
+	// A capability whose id is too long for a surface id has no widget.
+	d.ID = "reminder." + strings.Repeat("x", 90)
+	d.Presents = &Presentation{Widget: WidgetList, From: "items", Title: "name"}
+	if _, err := NewRegistry(d); err == nil {
+		t.Error("a presentation whose surface id the protocol refuses is taken")
+	}
+	d.Presents = &Presentation{Widget: WidgetTable, From: "items", Details: []string{"a", "b", "c", "d", "e", "f", "g", "h"}}
+	d.ID = "reminder.set"
+	if _, err := NewRegistry(d); err != nil {
+		t.Errorf("eight details: %v", err)
+	}
+}
