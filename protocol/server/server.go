@@ -93,6 +93,9 @@ type Config struct {
 	ObligationTTL time.Duration
 	// Store keeps the conversations. Nil selects an in-memory store.
 	Store store.Store
+	// Operations are requests about the principal rather than one conversation, by operation name
+	// (see Operation). The names of the protocol's own operations are refused. Nil means none.
+	Operations map[string]Operation
 	// Workers is how many agent turns run at once in this process. Zero selects 8;
 	// a negative number runs none (this process only takes commands).
 	Workers int
@@ -194,6 +197,9 @@ type Server struct {
 	store   store.Store
 	// strictCaps: a client that reports nothing about widgets is sent the plain text (Config.StrictCapabilities).
 	strictCaps bool
+	// operations are the registered operations (Config.Operations), and opFeatures the features they add.
+	operations map[string]Operation
+	opFeatures []string
 
 	workerID        string
 	turnLease       time.Duration
@@ -337,6 +343,9 @@ func New(cfg Config) (*Server, error) {
 			return nil, fmt.Errorf("server: duplicate agent %q", a.ID)
 		}
 		s.agents[a.ID] = a
+	}
+	if err := s.setOperations(cfg.Operations); err != nil {
+		return nil, err
 	}
 	s.presence, s.bus, s.presenceLease = cfg.Presence, cfg.Bus, cfg.PresenceLease
 	if s.presenceLease <= 0 {

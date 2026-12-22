@@ -33,6 +33,8 @@ The protocol's official name is RoboCoP (Robotelos Conversation Protocol). The f
 
 - A server may also record the run id on the span of each agent turn the request queues, so a search by run id finds the turns. The turn runs in a trace of its own, and the id is still read from the request only.
 
+- A server may offer more operations about the principal rather than one conversation, each named by a feature in `initialize` (see [Server operations](/docs/specification/base-protocol/#server-operations)). A client that does not know them never calls them.
+
 ## Next steps
 
 - [Versioning](/docs/specification/versioning/)

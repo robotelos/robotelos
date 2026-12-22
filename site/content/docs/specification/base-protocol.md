@@ -58,6 +58,17 @@ A client MUST NOT answer a push. The server MUST NOT send a response with no req
 
 `unsubscribe` releases a subscription. It never cancels work that the server is doing for the conversation.
 
+### Server operations
+
+A server MAY offer more operations beside these, about the principal rather than one conversation. An example is the schedules a person has across all of their conversations. A server that offers them names a feature for them in `capabilities.features` of the `initialize` result. A client MUST call such an operation only when the server named its feature. Such an operation:
+
+- takes a JSON object as its body;
+- answers with a JSON object;
+- counts against the principal's command rate, like a command;
+- is idempotent: one that changes something takes a request id in its body, and a repeat with the same id returns the first answer.
+
+A server MUST answer an operation it does not offer with `invalid_command`. The names of these operations are lower case letters, digits and underscores, and are never one of the operations above.
+
 A client MUST call `initialize` once per connection before any other operation. A server MUST reject other operations before `initialize` with `invalid_command`.
 
 ## Pushes

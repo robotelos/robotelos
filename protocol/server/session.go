@@ -419,6 +419,9 @@ func (se *session) handle(raw []byte) error {
 	case protocol.OpRefreshAuth:
 		return se.refreshAuth(env)
 	}
+	if op, ok := se.s.operations[env.Op]; ok {
+		return se.operate(rctx, env, op)
+	}
 	return se.reply(env.ID, nil, &protocol.Error{Code: protocol.CodeInvalidCommand, Message: "unknown operation " + env.Op})
 }
 
@@ -444,7 +447,7 @@ func (se *session) initialize(env protocol.Envelope) error {
 		ConversationVersions: []int{protocol.ConversationVersion},
 		Server:               protocol.ServerInfo{Name: "robotelos-protocol", Version: "0.1.0"},
 		Principal:            se.p.ID,
-		Capabilities:         protocol.ServerCapabilities{Limits: se.s.limits, Features: []string{protocol.FeatureEphemeralFrames, protocol.FeatureHeardSpokeBeforeEnd}},
+		Capabilities:         protocol.ServerCapabilities{Limits: se.s.limits, Features: append([]string{protocol.FeatureEphemeralFrames, protocol.FeatureHeardSpokeBeforeEnd}, se.s.opFeatures...)},
 		Agreed:               agreed,
 		Downgrades:           downgrades,
 		SessionExpiresAt:     se.expiryString(),

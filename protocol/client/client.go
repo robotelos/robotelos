@@ -181,6 +181,17 @@ func (c *Client) drop(id string) {
 	c.mu.Unlock()
 }
 
+// Call sends a request for an operation that the server registered beside the protocol's own
+// (server.Config.Operations), such as one about the principal rather than a conversation, and decodes
+// its result into out (nil discards it). The server advertises such operations as features
+// (ServerFeatures). An error from the server is a *protocol.Error.
+func (c *Client) Call(ctx context.Context, op string, body, out any) error {
+	if body == nil {
+		body = struct{}{}
+	}
+	return c.call(ctx, op, body, out)
+}
+
 // Initialize negotiates versions and reports capabilities.
 func (c *Client) Initialize(ctx context.Context, req protocol.InitializeRequest) (protocol.InitializeResult, error) {
 	if len(req.ProtocolVersions) == 0 {
