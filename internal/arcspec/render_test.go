@@ -653,6 +653,41 @@ func TestRoadmapReleaseViewRetainsSliceAndDatePrecision(t *testing.T) {
 	}
 }
 
+func TestHistoricalQuestionsKeepStableRoutesAndGitHubAuthority(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := string(files["issues/_index.md"])
+	for row := range strings.SplitSeq(string(inventory), "\n") {
+		route, _, _ := strings.Cut(row, "\t")
+		if !strings.HasPrefix(route, "/page/issues/") {
+			continue
+		}
+		page := string(files[strings.Trim(route, "/")+".md"])
+		if !strings.Contains(index, "]("+route+")") || !strings.Contains(page, "Imported status:") ||
+			!strings.Contains(page, "https://github.com/robotelos/robotelos/issues/450") {
+			t.Errorf("missing historical issue, provenance or tracker for %s", route)
+		}
+	}
+	if !strings.Contains(index, "https://github.com/robotelos/robotelos/issues") ||
+		!strings.Contains(index, "Imported status: open.") || !strings.Contains(index, "{#issues-table}") {
+		t.Fatalf("historical index does not identify GitHub authority and imported status: %s", index)
+	}
+}
+
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")

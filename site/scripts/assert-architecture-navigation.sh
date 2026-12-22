@@ -43,3 +43,9 @@ if ! grep -Eq -- 'id="?glossary-body("|[[:space:]]|>)' "$page"; then
   printf 'legacy anchor glossary-body is missing from %s\n' "$page" >&2
   exit 1
 fi
+
+page="$output/issues/index.html"
+if ! grep -Eq -- 'id="?issues-table("|[[:space:]]|>)' "$page"; then
+  printf 'legacy anchor issues-table is missing from %s\n' "$page" >&2
+  exit 1
+fi

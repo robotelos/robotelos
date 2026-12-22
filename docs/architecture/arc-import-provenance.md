@@ -81,7 +81,7 @@ public projection model. The current Hugo projection publishes goals, functional
 requirements, 53 quality requirements, 14 constraints, 18 solution
 strategies, 22 building blocks, seven crosscutting concepts, 12 deployment
 nodes, six runtime scenarios, 44 architecture decision references and 33
-domain terms, one scope record, 12 external interfaces, six stakeholders and six roadmap entries. The quality projection preserves legacy routes, scenario text,
+domain terms, one scope record, 12 external interfaces, six stakeholders, six roadmap entries and two historical architecture questions. The quality projection preserves legacy routes, scenario text,
 specification status and testability. Constraint categories and strategy
 states are preserved. Strategy drivers and decisions are shown as
 references, with stable IDs for decision pages whose authority remains with
@@ -99,7 +99,9 @@ view links between reviewed domain terms. Scope and stakeholder views
 preserve the system boundary, roles, stakeholder classifications, and
 the named direction, format and initiator of interface flows. The roadmap
 shows planning targets and responsible stakeholders. The story map by release
-uses explicit release assignments and their slices. The legacy public inventory enables
+uses explicit release assignments and their slices. The historical questions retain
+their source record IDs, original scope and tracked issue links. GitHub Issues
+owns their current work state. The legacy public inventory enables
 the reviewed detail routes and their links. Local drafts and unlisted specifications in these sections
 stay outside the published view. The 150 functional
 requirements preserve the explicit YAML `null` values of both `delivery` and
@@ -151,8 +153,8 @@ in the output. It also rejects paths containing source-record IDs matching
 projection tests restrict generated architecture files to goal, functional
 requirement, quality requirement, constraint, solution strategy, building
 block, crosscutting concept, deployment node, runtime scenario and decision
-reference, domain term, scope, external interface, stakeholder and roadmap
-routes.
+reference, domain term, scope, external interface, stakeholder, roadmap and
+historical question routes.
 A separate opt-in backlog view consumes a
 reviewed public GitHub snapshot.
 
@@ -169,6 +171,10 @@ against all 20,614 internal `href` links in the published HTML: zero routes or
 fragments were missing. The inventory is the pre-migration URL and fragment
 baseline; it does not yet assert that every route has a new Hugo equivalent.
 Empty inventory cells use `<empty>` explicitly.
+
+The historical question index keeps `/issues/#issues-table`. Legacy
+`?section=…` filters open the complete historical list. Live work is
+available on the linked GitHub issue tracker.
 
 ## Verification
 

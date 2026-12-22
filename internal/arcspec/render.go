@@ -42,6 +42,7 @@ var legacyProjections = [...]legacyProjection{
 	{entityType: "external-interface", folder: "external-interfaces"},
 	{entityType: "stakeholder", folder: "stakeholders", indexPath: "stakeholders/_index.md", title: "Stakeholders"},
 	{entityType: "roadmap-entry", folder: "roadmap", indexPath: "section/R5/_index.md", title: "Roadmap"},
+	{entityType: "issue", folder: "issues", indexPath: "issues/_index.md", title: "Historical architecture questions"},
 }
 
 // UseLegacyPublicRoutes enables only supported detail pages in the reviewed
@@ -174,6 +175,12 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 		files[projection.indexPath] = renderRoadmapIndex(entities, model)
 		files["req42/story-map-by-release/_index.md"] = renderStoryMap(entities, model)
 		return
+	case "issue":
+		index.WriteString("These questions were preserved from Robotelos-arc. For current work and decisions, see [Robotelos issues](https://github.com/robotelos/robotelos/issues).\n\n## Imported questions {#issues-table}\n\n")
+		for _, entity := range entities {
+			fmt.Fprintf(&index, "- [%s](%s) — %s. Imported status: %s.\n",
+				entity.ID, entity.legacyPublicRoute, backlogText(entity.Title), specificationStatus(entity))
+		}
 	default:
 		for _, entity := range entities {
 			writeLegacyIndexItem(&index, entity)
@@ -435,8 +442,12 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	var content strings.Builder
 	if entity.legacyPublicRoute != "" {
 		statusLabel := "Specification status"
-		if entity.Type == "decision-record" {
+		switch entity.Type {
+		case "decision-record":
 			statusLabel = "Imported record status"
+		case "issue":
+			statusLabel = "Imported status"
+			content.WriteString("Historical capture from Robotelos-arc. See [Robotelos issues](https://github.com/robotelos/robotelos/issues) for the current backlog.\n\n")
 		}
 		fmt.Fprintf(&content, "**%s:** %s\n\n", statusLabel, specificationStatus(entity))
 		if entity.Category != "" {
