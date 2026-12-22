@@ -509,6 +509,11 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	refDef, byRef := e.byReference(step.Capability)
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
+		if st.Request.Follows != "" {
+			// A source reported that the effect of an achieved goal was undone, and nobody read whether that is so (effects.go): the
+			// person who decides is told where the question comes from.
+			data["reported_undone"] = true
+		}
 		stored := map[string]any{}
 		if byRef {
 			// The booking is resolved once, here, under the supersede lock: the person is shown its facts and never its id, and the id is

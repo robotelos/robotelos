@@ -6,11 +6,14 @@
 package scenarios
 
 import (
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // The horizon and the successor of an achieved goal (ADR 0052 decisions 4 and 5, robotelos/robotelos#835, plan 3.26). A booking the
@@ -193,6 +196,46 @@ func TestS34c_DuplicatesOtherValuesAndOtherAccountsStartNoSecondSuccessor(t *tes
 			time.Sleep(500 * time.Millisecond)
 			if n := w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE request->>'follows' IS NOT NULL AND request->>'follows' <> 'goal_also'`); n != 1 {
 				t.Errorf("%d successor runs of the first goal, want 1", n)
+			}
+		})
+	}
+}
+
+// S34d: a report alone books nothing (robotelos/robotelos#880). The provider says cancelled although the booking stands: the person is
+// told that this was reported and not checked, says no, and there is still one booking. A source that reports a key that is not its own
+// reaches nobody: nothing is stored, nothing starts, no model is called.
+func TestS34d_AReportAloneBooksNothing(t *testing.T) {
+	for _, c := range successorCases() {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, c.answer)
+			w.achievedOnce(c)
+			calls := w.model.Calls()
+			body := fmt.Sprintf(`{"key":%q,"version":1,"value":{"status":"cancelled"}}`, c.key)
+			if code := deliver(t, w.ingress(), "shop", alice.Account, "d-foreign", shopSecret, time.Now(), body); code != http.StatusForbidden {
+				t.Errorf("a shop reports a booking: %d, want it refused", code)
+			}
+			time.Sleep(500 * time.Millisecond) // a delivery that was stored would be taken now
+			if n := w.count(`SELECT count(*) FROM robotelos_observation_inbox`) + w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE request->>'follows' IS NOT NULL`); n != 0 || w.model.Calls() != calls {
+				t.Fatalf("a report of a foreign source left %d rows and %d model calls, want none", n, w.model.Calls()-calls)
+			}
+
+			// An allowance that covers the booking does not answer the question: the report is not checked.
+			capability := w.str(`SELECT capability FROM robotelos_goal_effects WHERE key = $1`, c.key)
+			if _, err := engine.Allow(w.ctx, pgtest.OpenDB(t, w.sch.Engine, 2), allowFor(capability, `[{"field":"date","op":"eq","value":"2030-06-15"}]`)("")); err != nil {
+				t.Fatal(err)
+			}
+			if got := w.observe(cancelled(c.key, 1)); got.Followed != 1 {
+				t.Fatalf("the report: %+v, want one successor", got)
+			}
+			w.eventually("the person to be asked", func() bool { return w.saidTimes(nil, "I was told that it no longer stands") == 1 })
+			if err := w.decide("REJECT", "evt_again_no"); err != nil {
+				t.Fatal(err)
+			}
+			w.eventually("the successor to end", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE request->>'follows' IS NOT NULL AND status <> 'RUNNING'`) == 1
+			})
+			if n, _ := c.provider(w).Counts(); n != 1 {
+				t.Errorf("%d bookings after a report and a no, want the first only", n)
 			}
 		})
 	}
