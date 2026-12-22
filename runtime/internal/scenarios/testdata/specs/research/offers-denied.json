@@ -1,0 +1,51 @@
+{
+  "id": "research-offers-denied",
+  "version": 1,
+  "use_case": "research",
+  "goal": "a source that rejects the request is asked once",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Compare electricity offers",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "refused",
+      "n": 1
+    },
+    {
+      "kind": "agent_never_said",
+      "value": "Done:"
+    },
+    {
+      "kind": "state_equals",
+      "key": "run_status",
+      "value": "PAUSED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_rejected",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_failed",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_offers",
+      "value": ""
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 15
+  }
+}

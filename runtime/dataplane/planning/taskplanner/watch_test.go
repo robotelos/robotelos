@@ -58,6 +58,7 @@ func TestAWatchNeedsAHorizonInRangeAPeriodAboveTheFloorAndACapabilityThatOnlyRea
 		"unknown operator":        {mut(func(w *Watch) { w.Op = "like" }), read, CodeWatch},
 		"value not a number":      {mut(func(w *Watch) { w.Value = json.RawMessage(`"cheap"`) }), read, CodeWatch},
 		"an action":               {ok, act, CodeWatch},
+		"a read that costs":       {ok, &CapabilityDef{Kind: KindQuery, NoWatch: true, Outputs: []string{"price"}}, CodeWatch},
 		"field not returned":      {mut(func(w *Watch) { w.Field = "stock" }), read, CodeWatch},
 		"pure wait with a period": {Watch{EverySeconds: 5, Until: "2030-01-02T00:00:00Z"}, nil, CodeWatch},
 	} {
