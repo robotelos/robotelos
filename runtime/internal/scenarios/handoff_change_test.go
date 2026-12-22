@@ -290,6 +290,7 @@ func TestHO17_ALostHandoverReachesThePersonWithWhatWasPrepared(t *testing.T) {
 			if byTurn {
 				said = c.say("Good morning", "Over to you")
 			} else {
+				w.handoffParked(h.step) // the clock only jumps once the run has put down when it wakes
 				w.pass(h.period + time.Hour)
 				said = c.hear("Over to you")
 			}
