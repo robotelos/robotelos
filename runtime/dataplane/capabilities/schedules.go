@@ -73,6 +73,20 @@ func scheduleEnd() taskplanner.CapabilityDef {
 	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good. A round under way (current_round running or waiting) goes on; it can be cancelled on its own.", "ended", false)
 }
 
+// Schedules is the provider of the schedule capabilities. It acts only on the schedules of the call's account: those of its conversation,
+// and those that the person the run acts for set up in any other conversation (robotelos/robotelos#597).
+type Schedules struct {
+	db *sql.DB // the engine's database role
+	// people are the people who have joined a conversation; nil keeps what was set up elsewhere to a count.
+	people func(ctx context.Context, account, conversation string) ([]string, error)
+}
+
+// WithPeople lets the provider ask who has joined a conversation, so that a person alone in it hears what they set up elsewhere.
+func (s *Schedules) WithPeople(people func(ctx context.Context, account, conversation string) ([]string, error)) *Schedules {
+	s.people = people
+	return s
+}
+
 // private says that what the call answers is read by the person it acts for alone: the run was started by that person, not by a
 // standing goal's round, and they are the only person who has joined the conversation. Without a way to read the conversation, nothing is
 // private.
@@ -92,20 +106,6 @@ func (s *Schedules) private(ctx context.Context, c engine.Call) (bool, error) {
 		return false, fmt.Errorf("capabilities: read the people of %s: %w", c.ConversationID, err)
 	}
 	return len(people) == 1 && people[0] == c.Subject, nil
-}
-
-// Schedules is the provider of the schedule capabilities. It acts only on the schedules of the call's account: those of its conversation,
-// and those that the person the run acts for set up in any other conversation (robotelos/robotelos#597).
-type Schedules struct {
-	db *sql.DB // the engine's database role
-	// people are the people who have joined a conversation; nil keeps what was set up elsewhere to a count.
-	people func(ctx context.Context, account, conversation string) ([]string, error)
-}
-
-// WithPeople lets the provider ask who has joined a conversation, so that a person alone in it hears what they set up elsewhere.
-func (s *Schedules) WithPeople(people func(ctx context.Context, account, conversation string) ([]string, error)) *Schedules {
-	s.people = people
-	return s
 }
 
 // ConversationPeople reads the people who have joined a conversation from its store.
