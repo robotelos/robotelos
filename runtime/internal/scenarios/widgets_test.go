@@ -1,3 +1,5 @@
+//go:build integration
+
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
