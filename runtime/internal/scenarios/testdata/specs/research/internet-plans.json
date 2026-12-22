@@ -1,0 +1,67 @@
+{
+  "id": "research-internet-plans",
+  "version": 1,
+  "use_case": "internet or mobile contract (PA-J13)",
+  "goal": "home internet plans are compared from contract terms and portal pages read by a hosted browser agent: what lacks the speed or states none is left out, an advertised price that differs from the terms is a contradiction, the plan that meets the wish comes first, the address stays to be checked, and nothing is switched",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "My internet plan at home in 60311 is too expensive. Find a better offer with at least 250 Mbit/s, no long contract if possible, compared over 24 months. I pay 49.99 a month.",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_offers",
+      "value": "Cable 1000 1079.76, Glasfaser 500 908.76"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_fit",
+      "value": "Cable 1000 [download speed 1000 Mbit/s; contract months 12 months] missed [] unknown [] address true sources 1, Glasfaser 500 [download speed 500 Mbit/s; contract months 24 months] missed [contract months] unknown [] address true sources 2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_left_out",
+      "value": "CONTRADICTORY 2, REQUIREMENT_NOT_MET 1, REQUIREMENT_UNKNOWN 1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_current_total",
+      "value": "1199.76"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_whole_market",
+      "value": "false"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_answered",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "other_calls",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

@@ -210,6 +210,7 @@ func (w *world) researchState(st map[string]string) {
 		lines = append(lines, o.Name+" "+o.Total)
 	}
 	st["told_offers"] = strings.Join(lines, ", ")
+	st["told_fit"] = fitOf(offers)
 	var tariffs, conditional, terms []string
 	for _, o := range offers {
 		tariffs = append(tariffs, o.Name+" "+o.Total+" saving "+o.Saving)

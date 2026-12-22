@@ -107,7 +107,7 @@ What changes:
 
 - **Decisions 2 and 3** (our own sandbox and our own action allow-list) move to robotelos/robotelos#876. In the first delivery the provider's sandbox runs the browser. The adapter passes only the start URLs and domains of the manifest and asks the provider to stay on them, and it refuses a provider answer that names a page outside them.
 - **The task sent to the provider** is built by code from the query fields and the manifest, never from the person's words. The `identifies` guard of 3.30 checks every value before it leaves, as it does for a search.
-- **Decision 5** holds with the provider's evidence: a value counts only if it occurs in the page text the provider returns for that page. A provider that returns no page text gives no grounded values, so its offers are left out (`PRICE_UNKNOWN` and so on). Evidence is the page URL, the time of reading and a digest of that text.
+- **Decision 5** holds with the provider's evidence: a value counts only if it is written in the page text the provider returns for that page, near where the page names the offer and its seller (an amount next to a currency, a property right before its unit). The text must be the page as fetched, not a model's summary. A provider that returns no page text gives no grounded values, so its offers are left out (`PRICE_UNKNOWN` and so on). Evidence is the page URL and the time of reading.
 - **Decision 6** maps onto the provider's asynchronous jobs: a new query starts a job and the adapter answers 503 with Retry-After; the job id is kept with the query for 24 hours.
 - **Decisions 4, 7 and 8 are unchanged.** The provider's cost counts as one research request. Tests play a fake provider that returns recorded pages, including an injected instruction in the page text, a value not on the page, a page off the manifest, a slow job and a failed job.
 
@@ -115,7 +115,7 @@ The engine, the planner, the behavior tree and the goal manager still do not cha
 
 ## Slices, in order
 
-1. The adapter (`offerhttp` source): manifest, task built from the query, fake provider in tests, grounding of values in the returned page text, Retry-After for a running job.
+1. The adapter (a `research.OfferSource`, package `research/pageagent`): manifest, task built from the query, fake provider in tests, grounding of values in the returned page text, Retry-After for a running job.
 2. #792 uses it as its second source next to a structured one, with the tests of decision 8.
 3. Optionally, a real provider behind the same adapter, in a live lane only. Our own sandbox is robotelos/robotelos#876.
 

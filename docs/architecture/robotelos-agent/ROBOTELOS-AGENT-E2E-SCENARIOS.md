@@ -842,3 +842,49 @@ Scenarios (`dinner_test.go`, specs `research/dinner-*.json`; the booking asks fo
 
 Not built: the product catalog's `restaurant.reserve` asks for no yes; the tests set it, as the approval tests do. Asking the friends is
 the owner's own work: the assistant prepares words on request and the owner sends them (owner-only communication of #592).
+
+### 3.38 Compare internet or mobile contracts with evidence (PA-J13, robotelos/robotelos#792)
+
+> My current internet plan is too expensive. Find a better offer with at least 250 Mbit/s and reliable service, no long contract if possible.
+
+Two things were missing: a way to say what the person needs of an offer, and a source for pages that have no interface.
+
+**Needs and wishes** (owner's choice of 2026-12-22: one generic list, no fields per kind of product). `offers.compare` takes `needs` and
+`wishes`, each written as "property >= number unit" or "property <= number unit" (the input schema allows no nested objects, so the form
+is read by code). An offer states its properties as `features` (name, value, unit); `contract months`, `price guarantee months` and
+`notice days` are read from its terms. Names are compared in one form ("Download speed" = "download_speed"); units are never converted.
+After the sources of one offer are put together, an offer that misses a need is left out as `REQUIREMENT_NOT_MET`, one that does not state
+it (or states it in another unit) as `REQUIREMENT_UNKNOWN`, each with the `feature`. A wish leaves nothing out: offers that meet more
+wishes come first, and each says `wishes_missed` and `wishes_unknown`. Two sources that state one property of the same offer differently
+are a contradiction, like two prices. `address_check` says that the seller confirms availability only for an exact address, which is never
+sent. Narrator prompt 38 tells the features, the wishes not met or not stated, the address check, and what was needed.
+
+**Pages read by a hosted browser agent** (ADR 0055, amended: hosted providers first, our own sandbox is robotelos/robotelos#876). Package
+`research/pageagent` is a `research.OfferSource` over a `Provider` (start a job, poll it). The operator's manifest names each site, its
+subjects, start pages, domains, the record that it may be read automatically, and what holds for every offer on it (tax included, fixed
+prices, everywhere, address check). The task is built by code from the query and the manifest. An offer keeps only pages of its site whose
+text came back and that name it with its seller, and only values written within 400 characters of that name: an amount only next to a
+currency, a property only right before its unit. Numbers are read as the page writes them (1'299, 1 299,00, 1.299 on a page with decimal
+commas); one that could be read two ways on a page that does not show its decimals is not read. What the manifest states replaces what the
+service said. Needs on the price itself and numbers with thousands separators are refused: the comparison works out the cost. A new query starts a job and is answered as a source that asks to be
+asked again within a step; a finished reading answers the same query for 24 hours. `research.Sources` compares several sources together and
+tells nothing when one of them cannot answer.
+
+Fit check (3.14): the planner proposes one comparison with the person's needs; code reads, grounds, compares and ranks (capability
+provider); a change is a revision of the same goal (Task Planner, Goal Manager); the step waits for the reading through the existing
+retries (Behavior Tree); the capability graph is unchanged: one QUERY with two more optional inputs.
+
+Scenarios (`internet_test.go`, specs `research/internet-*.json`; contract terms as a structured source, portal pages through a played agent):
+- **PlansAreComparedFromTermsAndPagesWithWhatWasAsked**: 24 months against 49.99 a month, at least 250 Mbit/s, wish: at most 12 months.
+  Told: Cable 1000 1079.76 (meets the wish), Glasfaser 500 908.76 (24 months, wish missed, two sources); both need the address check.
+  Left out: DSL 100 (too slow), Glasfaser 250 (no speed stated), 5G Home 300 (advertised 29.99, terms 34.99: CONTRADICTORY from both
+  sources). The instruction written into a page changes nothing; the agent is started once, with subject and postal code; the step waits
+  for the reading (`rate_limited` twice, then answered). Nothing else is called.
+- **ARevisedSpeedUpdatesTheSameComparison**: while the pages are read, the owner asks for 1000 Mbit/s: the same goal is planned again,
+  the reading already started is used, and only Cable 1000 is told.
+- **AFailedReadingTellsNoPlanAsFound** and spec **internet-pages-down**: the agent's job fails: the run stops after its retries and the
+  terms alone are not told as all the offers.
+- Spec **internet-plans**: the comparison of the first scenario as an evals.Spec.
+
+Not built: a real hosted provider behind `Provider` (slice 3 of ADR 0055, a live lane only) and its engine settings. Mobile plans use
+the same capability (spec `offers-mobile`). Reliability of service has no number a source states, so it is not compared.

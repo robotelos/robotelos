@@ -85,6 +85,12 @@ type Offer struct {
 	ContractMonths       *int `json:"contract_months"`
 	PriceGuaranteeMonths *int `json:"price_guarantee_months"`
 	NoticeDays           *int `json:"notice_days"`
+
+	// Features are its properties as numbers with units (a speed, a size, an amount of data), compared with the person's requirements.
+	Features []Feature `json:"features"`
+	// AddressCheck says that the seller confirms that it can deliver only for an exact address, which is never sent: the offer is
+	// compared, and told as not confirmed for the place.
+	AddressCheck bool `json:"address_check"`
 }
 
 // Bonus is money back. Unless Conditional is stated as false, it counts as tied to a condition.

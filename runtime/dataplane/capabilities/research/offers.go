@@ -55,6 +55,8 @@ type offersInput struct {
 	Currency     string      `json:"currency"`
 	CurrentMonth json.Number `json:"current_monthly"`
 	CurrentUnit  json.Number `json:"current_unit_price"`
+	Needs        []string    `json:"needs"`
+	Wishes       []string    `json:"wishes"`
 }
 
 // Invoke implements engine.Provider.
@@ -63,7 +65,9 @@ func (p *Offers) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, er
 	if err := read(capabilities.OffersCompare, c, &in); err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc([]string{in.Subject, in.PostalCode, in.UsageUnit}, identifies) {
+	words := []string{in.Subject, in.PostalCode, in.UsageUnit}
+	words = append(append(words, in.Needs...), in.Wishes...)
+	if slices.ContainsFunc(words, identifies) {
 		return nil, refuse(errIdentifier)
 	}
 	req, err := p.request(in)
@@ -82,7 +86,7 @@ func (p *Offers) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, er
 		return nil, err
 	}
 	now := p.calls.cfg.Now().UTC()
-	return encode(result(Evaluate(offers[:min(len(offers), maxRead)], req, now, p.calls.cfg.MaxAge), q, now, p.calls.cfg.Source))
+	return encode(result(Evaluate(offers[:min(len(offers), maxRead)], req, now, p.calls.cfg.MaxAge), q, req.Requirements, now, p.calls.cfg.Source))
 }
 
 // Lookup implements engine.Provider: a comparison has no effect, so there is no evidence of an earlier one; the engine asks again.
@@ -109,18 +113,34 @@ func (p *Offers) request(in offersInput) (Request, error) {
 		from json.Number
 		to   **big.Rat
 	}{{in.YearlyUsage, &req.YearlyUsage}, {in.CurrentMonth, &req.CurrentMonth}, {in.CurrentUnit, &req.CurrentUnit}} {
-		if n.from == "" {
-			continue
-		}
-		// Written out with six places first: a number such as 1e-999999999 passes the contract and must not become a fraction of that size.
-		f, err := n.from.Float64()
+		r, err := amountOf(n.from)
 		if err != nil {
-			return Request{}, errors.New("research: an amount of the request is not a number")
+			return Request{}, err
 		}
-		r, _ := new(big.Rat).SetString(strconv.FormatFloat(f, 'f', 6, 64))
 		*n.to = r
 	}
+	for i, text := range append(slices.Clone(in.Needs), in.Wishes...) {
+		r, err := requirement(text, i < len(in.Needs))
+		if err != nil {
+			return Request{}, err
+		}
+		req.Requirements = append(req.Requirements, r)
+	}
 	return req, nil
+}
+
+// amountOf is an amount of the request; nil when it was not given. It is written out with six places first: a number such as 1e-999999999
+// passes the contract and must not become a fraction of that size.
+func amountOf(n json.Number) (*big.Rat, error) {
+	if n == "" {
+		return nil, nil
+	}
+	f, err := n.Float64()
+	if err != nil {
+		return nil, errors.New("research: an amount of the request is not a number")
+	}
+	r, _ := new(big.Rat).SetString(strconv.FormatFloat(f, 'f', 6, 64))
+	return r, nil
 }
 
 // plain writes a number as a decimal without an exponent and without trailing zeros; "" for none.
@@ -134,18 +154,37 @@ func plain(r *big.Rat) string {
 
 // result is what the comparison says to the plan and to the person. whole_market is always false: a source knows its own offers, so no
 // result supports the claim that an offer is the cheapest there is.
-func result(cmp Comparison, q OfferQuery, now time.Time, source string) map[string]any {
+func result(cmp Comparison, q OfferQuery, reqs []Requirement, now time.Time, source string) map[string]any {
 	reasons := map[string]int{}
 	for _, l := range cmp.LeftOut {
 		reasons[l.Reason]++
 	}
 	basis := map[string]any{"months": q.Months, "starts_on": q.StartsOn, "tax_included": true, "currency": known(cmp.Currency), "postal_code": known(q.PostalCode), "yearly_usage": known(strings.TrimSpace(q.YearlyUsage + " " + q.UsageUnit))}
+	if len(reqs) > 0 {
+		basis["requirements"] = stating(reqs)
+	}
 	return map[string]any{
 		"offers": append([]Ranked{}, cmp.Offers[:min(len(cmp.Offers), maxOffers)]...), "count": len(cmp.Offers),
 		"left_out": append([]LeftOut{}, cmp.LeftOut[:min(len(cmp.LeftOut), maxLeftOut)]...), "left_out_count": reasons,
 		"basis": basis, "current_total": known(cmp.CurrentTotal), "whole_market": false,
 		"retrieved_at": now.Format(time.RFC3339), "source": source,
 	}
+}
+
+// stating is what the person asked of each property, as the comparison read it.
+func stating(reqs []Requirement) []map[string]any {
+	out := make([]map[string]any, 0, len(reqs))
+	for _, r := range reqs {
+		m := map[string]any{"feature": clean(r.Feature, maxName), "unit": clean(r.Unit, 16), "must": r.Must}
+		if r.AtLeast != nil {
+			m["at_least"] = plain(r.AtLeast)
+		}
+		if r.AtMost != nil {
+			m["at_most"] = plain(r.AtMost)
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 func known(s string) string {
