@@ -1,7 +1,7 @@
 # ADR 0054: Widgets generated from capability results, and buttons that act through the conversation
 
 - **Status:** Accepted, 2026-12-22. The owner accepted the recommendation of each of items 1 to 8.
-- **Implemented:** no. Slices below; slice 1 in progress.
+- **Implemented:** slices 1 to 3 (robotelos/robotelos#597): surfaces with the report (PR robotelos/robotelos#868, plan 3.34), the widget catalog and generator (PR robotelos/robotelos#869, plan 3.34), and actions (PR robotelos/robotelos#871, plan 3.35). Not built: the `facts` widget of slice 2.
 - **Date:** 2026-12-22
 - **Scope:** How an app shows what a capability returned, such as a person's schedules, a comparison of offers, or bookings. The app shows it as a widget with buttons, and a press acts on it. Everything goes through the conversation and the A2UI surfaces it already carries.
   - Out of scope: the words path. It stays, and every widget has a text form.
