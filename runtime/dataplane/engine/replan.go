@@ -297,7 +297,7 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 			if !slices.Contains(kept, s.Key) {
 				continue
 			}
-			d := taskplanner.DoneStep{Key: s.Key, Capability: s.Capability, Input: s.Input, Stale: stale[s.Key]}
+			d := taskplanner.DoneStep{Key: s.Key, Capability: s.Capability, Input: e.shownInput(s.Capability, s.Input), Stale: stale[s.Key]}
 			if unchanged[s.Key] {
 				call.Input.Unchanged = append(call.Input.Unchanged, d)
 			} else {

@@ -52,7 +52,7 @@ func TestWidgetsComeFromThePresentedOutputOfEachStepInPlanOrder(t *testing.T) {
 		"hall.a":      json.RawMessage(`[{"name":"Press 1","state":"up"}]`),
 		"hall.b":      json.RawMessage(`[{"name":"Lathe 2","state":"down"}]`),
 	}
-	got := e.widgetsOf("run_1", plan, recorded)
+	got := e.widgetsOf(&runState{ID: "run_1", Plan: plan}, recorded)
 	if len(got) != 2 || got[0]["id"] != "srf_table:quotes.compare" || got[1]["id"] != "srf_list:machines.list" {
 		t.Fatalf("widgets %v, want the table then the one list", got)
 	}
@@ -75,11 +75,11 @@ func TestAResultWithNothingToShowOrNoWayToShowItHasNoWidget(t *testing.T) {
 		"not a list":  {"buy.quotes": json.RawMessage(`{"supplier":"x"}`), "hall.machines": json.RawMessage(`"Press 1"`)},
 		"not written": {},
 	} {
-		if got := e.widgetsOf("run_1", plan, recorded); len(got) != 0 {
+		if got := e.widgetsOf(&runState{ID: "run_1", Plan: plan}, recorded); len(got) != 0 {
 			t.Errorf("%s: widgets %v", name, got)
 		}
 	}
-	if got := e.widgetsOf("run_1", nil, nil); got != nil {
+	if got := e.widgetsOf(&runState{ID: "run_1"}, nil); got != nil {
 		t.Errorf("no plan: %v", got)
 	}
 }
@@ -108,7 +108,7 @@ func TestAReportHoldsNoMoreWidgetsThanAMessageMay(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := &Engine{cfg: Config{Catalog: reg}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	got := e.widgetsOf("run_1", plan, recorded)
+	got := e.widgetsOf(&runState{ID: "run_1", Plan: plan}, recorded)
 	if len(got) != protocol.MaxMessageSurfaces || got[0]["id"] != "srf_list:hall0.list" || got[len(got)-1]["id"] != fmt.Sprintf("srf_list:hall%d.list", protocol.MaxMessageSurfaces-1) {
 		t.Errorf("%d widgets, from %v to %v; want the first %d", len(got), got[0]["id"], got[len(got)-1]["id"], protocol.MaxMessageSurfaces)
 	}
@@ -142,14 +142,14 @@ func buttonEngine(t *testing.T, withStop bool) *Engine {
 func TestAWidgetKeepsWhatItsButtonsDo(t *testing.T) {
 	plan := &taskplanner.Plan{Steps: []taskplanner.Step{{Key: "l", Capability: "hall.list", Input: json.RawMessage(`{"hall":"B"}`), Produces: map[string]string{"hall.machines": "machines"}}}}
 	recorded := map[string]json.RawMessage{"hall.machines": json.RawMessage(`[{"name":"Lathe 2","state":"RUNNING"}]`)}
-	got := buttonEngine(t, true).widgetsOf("run_1", plan, recorded)
+	got := buttonEngine(t, true).widgetsOf(&runState{ID: "run_1", Plan: plan}, recorded)
 	bound, _ := json.Marshal(got[0]["bound"])
 	source, _ := json.Marshal(got[0]["source"])
 	if fmt.Sprint(got[0]["actions"]) != "[stop-r0]" || string(bound) != `{"stop-r0":{"capability":"hall.stop","input":{"machine":"Lathe 2"},"title":"Lathe 2"}}` ||
 		string(source) != `{"capability":"hall.list","input":{"hall":"B"}}` {
 		t.Errorf("the widget keeps %v %s %s", got[0]["actions"], bound, source)
 	}
-	without := buttonEngine(t, false).widgetsOf("run_1", plan, recorded)
+	without := buttonEngine(t, false).widgetsOf(&runState{ID: "run_1", Plan: plan}, recorded)
 	if _, ok := without[0]["actions"]; ok || strings.Contains(fmt.Sprint(without[0]["messages"]), "Button") {
 		t.Errorf("a button the engine cannot do: %v", without[0])
 	}

@@ -15,7 +15,8 @@ import (
 // widgetsOf renders the widgets of the plan's steps whose capability presents its result (ADR 0054): one per capability, from the value
 // the step recorded, in the order of the steps; a later step of the same capability replaces an earlier one's. A result that holds
 // nothing to show has no widget, and one that cannot be rendered is told in words only: the report never waits for a widget.
-func (e *Engine) widgetsOf(runID string, plan *taskplanner.Plan, recorded map[string]json.RawMessage) []map[string]any {
+func (e *Engine) widgetsOf(st *runState, recorded map[string]json.RawMessage) []map[string]any {
+	plan := st.Plan
 	if plan == nil {
 		return nil
 	}
@@ -33,10 +34,10 @@ func (e *Engine) widgetsOf(runID string, plan *taskplanner.Plan, recorded map[st
 			if field != def.Presents.From || !ok {
 				continue
 			}
-			w, err := widgets.Render(def.ID, e.presentable(def), value)
+			w, err := widgets.Render(def.ID, e.presentable(def), value, refsOf(st, s, def.Presents.Refs))
 			if err != nil {
 				if !errors.Is(err, widgets.ErrNothing) {
-					e.log.Warn("a widget was not rendered", "run", runID, "capability", def.ID, "error", err)
+					e.log.Warn("a widget was not rendered", "run", st.ID, "capability", def.ID, "error", err)
 				}
 				continue
 			}
@@ -47,7 +48,7 @@ func (e *Engine) widgetsOf(runID string, plan *taskplanner.Plan, recorded map[st
 		}
 	}
 	if len(order) > protocol.MaxMessageSurfaces {
-		e.log.Warn("more widgets than a report holds: the last are left out", "run", runID, "widgets", len(order))
+		e.log.Warn("more widgets than a report holds: the last are left out", "run", st.ID, "widgets", len(order))
 		order = order[:protocol.MaxMessageSurfaces]
 	}
 	out := make([]map[string]any, 0, len(order))
@@ -55,6 +56,34 @@ func (e *Engine) widgetsOf(runID string, plan *taskplanner.Plan, recorded map[st
 		out = append(out, byID[id])
 	}
 	return out
+}
+
+// refsOf reads the identifiers of the items that step s showed from its result, where output holds them; nil for none. They are read from
+// the result and not from the facts, because a plan need not record them and no fact with an identifier reaches a report.
+func refsOf(st *runState, s taskplanner.Step, output string) []string {
+	if output == "" {
+		return nil
+	}
+	o, ok := st.Ops[opKeyFor(st.Plan, s.Key)]
+	if !ok {
+		o, _, _ = lastCycleOp(st.Ops, opKeyFor(st.Plan, s.Key))
+	}
+	var (
+		result map[string]json.RawMessage
+		refs   []string
+	)
+	if json.Unmarshal(o.Result, &result) != nil || json.Unmarshal(result[output], &refs) != nil {
+		return nil
+	}
+	return refs
+}
+
+// shownInput is an input of a capability without what only the system fills (taskplanner.CapabilityDef.InternalInputs).
+func (e *Engine) shownInput(capability string, input json.RawMessage) json.RawMessage {
+	if def, ok := e.cfg.Catalog.Lookup(capability); ok {
+		return def.ShownInput(input)
+	}
+	return input
 }
 
 // surfaceOf is the widget as the report posts it. Beside what is shown it keeps what each button does ("bound", never sent to a client)

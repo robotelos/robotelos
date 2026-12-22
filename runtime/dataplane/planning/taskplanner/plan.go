@@ -32,6 +32,9 @@ type CapabilityDef struct {
 	// Internal lists outputs that are for the system and not for the person, such as the
 	// identifier of a row. They are recorded as facts but never shown to the narrator.
 	Internal []string `json:"internal,omitempty"`
+	// InternalInputs lists optional inputs that only the system fills, such as the identifier behind a button (WidgetAction.Ref). The
+	// model is not shown them (ModelInputSchema) and a person is told neither the input nor its value (ShownInput).
+	InternalInputs []string `json:"internalInputs,omitempty"`
 	// Kind says whether the capability only reads (QUERY) or has an effect (ACTION).
 	Kind string `json:"kind"`
 	// RetrySafe says that calling it again with the same idempotency key cannot
@@ -110,6 +113,9 @@ type Presentation struct {
 	Title string `json:"title,omitempty"`
 	// Details are the members shown after the title (list), or the columns (table), in order.
 	Details []string `json:"details,omitempty"`
+	// Refs is an internal output with the identifier of each item of From, a list of strings in the same order. A button finds its item by
+	// it (WidgetAction.Ref); it is never shown.
+	Refs string `json:"refs,omitempty"`
 	// Status is the member whose value picks an icon from Icons (list); a value without one shows no icon.
 	Status string            `json:"status,omitempty"`
 	Icons  map[string]string `json:"icons,omitempty"`
@@ -126,8 +132,11 @@ type WidgetAction struct {
 	ID         string            `json:"id"`
 	Icon       string            `json:"icon"`
 	Capability string            `json:"capability"`
-	Input      map[string]string `json:"input"`
-	When       []string          `json:"when,omitempty"`
+	Input      map[string]string `json:"input,omitempty"`
+	// Ref is the internal input of Capability that takes the item's identifier (Presentation.Refs), so that a press acts on this item and
+	// no other one that reads the same.
+	Ref  string   `json:"ref,omitempty"`
+	When []string `json:"when,omitempty"`
 }
 
 // SurfaceID is the id of the surface that shows capability's result: one per capability and widget in a conversation, so that a later
@@ -251,6 +260,9 @@ type Step struct {
 	// Handoff is set from the capability when the plan is admitted: while the step has open values, the steps before it run, and the
 	// person is asked when it is reached (handoff.go).
 	Handoff *Handoff `json:"handoff,omitempty"`
+	// InternalInputs is set from the capability when the plan is admitted: inputs that only the system fills, which are no values a person
+	// is told of or may change.
+	InternalInputs []string `json:"internalInputs,omitempty"`
 }
 
 // CapabilityPin records the contract version the plan was admitted against.
@@ -308,7 +320,7 @@ func compile(p Proposal, pins map[string]string, defs map[string]CapabilityDef) 
 		if len(in) == 0 {
 			in = json.RawMessage(`{}`)
 		}
-		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: defs[s.Capability].RequiresApproval, Handoff: defs[s.Capability].Handoff, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
+		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: defs[s.Capability].RequiresApproval, Handoff: defs[s.Capability].Handoff, InternalInputs: defs[s.Capability].InternalInputs, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
 	}
 	for _, a := range p.Alternatives {
 		plan.Alternatives = append(plan.Alternatives, Alternative{Key: a.Key, Branches: append([]string(nil), a.Branches...)})

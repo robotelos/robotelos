@@ -62,6 +62,9 @@ type StandingView struct {
 	next, updated time.Time // when its next round falls due, and when it last changed
 }
 
+// Ref is the identifier of the standing goal, for StandingChange.Ref. It is for the runtime only: no person and no model is shown it.
+func (v StandingView) Ref() string { return v.id }
+
 // StandingRound is one round of a standing goal as a person is told about it: when it fell due and how it went. Outcome is one of
 // "running", "done" (its work ended; how it went is in what it reported), "stopped" (it stopped and waits for someone to look at it),
 // "cancelled", "unknown" (its run is gone), or "skipped" with Why (late, overlap, full,
@@ -187,13 +190,20 @@ func listStanding(ctx context.Context, q querier, account, conversation, subject
 // theirs to change, as their approvals and answers are.
 const changeable = `(g.conversation_id = $2 AND COALESCE(g.request->'origin'->>'Subject', '') = '' OR ($4 <> '' AND g.request->'origin'->>'Subject' = $4))`
 
+// named is the SQL condition that a standing goal g is the one the change is about: the one with the identifier $5, or without one, any
+// whose task has the words $3.
+const named = `CASE WHEN $5 <> '' THEN g.standing_id = $5 ELSE strpos(lower(g.request->>'text'), $3) > 0 END`
+
 // StandingChange is one change a person asks for.
 type StandingChange struct {
 	Account, Conversation string
 	// Subject, when set, is the person who asks: the goals they set up in any conversation of the account are theirs to change too.
 	Subject string
 	// Words name the goal: words of its task, as the person said them. Empty matches the only goal there is to change.
-	Words  string
+	Words string
+	// Ref, when set, is the goal itself (StandingView.Ref): the words do not matter. Whether the person may change it is checked all the
+	// same.
+	Ref    string
 	Action string
 	// More is how many rounds a resume adds to a goal that used up its budget.
 	More int
@@ -222,8 +232,8 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, trigger_keys IS NOT NULL, next_slot_at, max_slots, now(),
 		       g.conversation_id = $2
 		  FROM robotelos_standing_goals g
-		 WHERE g.account_id = $1 AND `+changeable+` AND g.status <> 'ENDED' AND strpos(lower(g.request->>'text'), $3) > 0
-		 FOR UPDATE`, c.Account, c.Conversation, words, c.Subject)
+		 WHERE g.account_id = $1 AND `+changeable+` AND g.status <> 'ENDED' AND `+named+`
+		 FOR UPDATE`, c.Account, c.Conversation, words, c.Subject, c.Ref)
 	if err != nil {
 		return "", fmt.Errorf("engine: find the schedule: %w", err)
 	}
@@ -319,8 +329,8 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 func endedMatches(ctx context.Context, tx *sql.Tx, c StandingChange, words string) bool {
 	var n int
 	_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM robotelos_standing_goals
-		  g WHERE g.account_id = $1 AND `+changeable+` AND g.status = 'ENDED' AND strpos(lower(g.request->>'text'), $3) > 0`,
-		c.Account, c.Conversation, words, c.Subject).Scan(&n)
+		  g WHERE g.account_id = $1 AND `+changeable+` AND g.status = 'ENDED' AND `+named,
+		c.Account, c.Conversation, words, c.Subject, c.Ref).Scan(&n)
 	return n > 0
 }
 

@@ -921,7 +921,7 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 			"facts":    facts,
 		}
 		// What a capability presents is shown beside the words as its widget (ADR 0054), made now so that a retried post posts the same.
-		if ws := e.widgetsOf(st.ID, st.Plan, recorded); len(ws) > 0 {
+		if ws := e.widgetsOf(st, recorded); len(ws) > 0 {
 			post["surfaces"] = ws
 		}
 		in, _ := json.Marshal(post)

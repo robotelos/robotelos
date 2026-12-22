@@ -5,6 +5,7 @@ package taskplanner
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -292,6 +293,10 @@ func TestAPresentationNamesAWidgetAndAVisibleOutput(t *testing.T) {
 		}
 	}
 	for name, p := range map[string]Presentation{
+		"items named by nothing":  {Widget: WidgetList, From: "items", Title: "name", Refs: "nothing"},
+		"shown identifiers":       {Widget: WidgetList, From: "items", Title: "name", Refs: "items"},
+		"a button by no refs":     {Widget: WidgetList, From: "items", Title: "name", Actions: []WidgetAction{{ID: "stop", Icon: "stop", Capability: "x", Ref: "id"}}},
+		"a ref made twice":        {Widget: WidgetList, From: "items", Title: "name", Refs: "hidden", Actions: []WidgetAction{{ID: "stop", Icon: "stop", Capability: "x", Ref: "id", Input: map[string]string{"id": "name"}}}},
 		"an unknown widget":       {Widget: "chart", From: "items", Title: "name"},
 		"not an output":           {Widget: WidgetList, From: "nothing", Title: "name"},
 		"an internal output":      {Widget: WidgetList, From: "hidden", Title: "name"},
@@ -385,6 +390,58 @@ func TestAWidgetsButtonsAreChecked(t *testing.T) {
 		list.Presents = p
 		if _, err := NewRegistry(list, act); err == nil {
 			t.Errorf("%s: taken, want it refused", name)
+		}
+	}
+}
+
+// An input that only the system fills is optional and asked of nobody; the model's schema and what is told of a step leave it out; and only
+// a button's identifier fills it.
+func TestAnInternalInputIsForTheSystemOnly(t *testing.T) {
+	stop := reminderDef()
+	stop.ID, stop.InternalInputs = "things.stop", []string{"ref"}
+	stop.InputSchema = map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+		"name": map[string]any{"type": "string"}, "ref": map[string]any{"type": "string"},
+	}}
+	list := reminderDef()
+	list.ID, list.Kind, list.Outputs, list.Internal = "things.list", KindQuery, []string{"status", "items", "refs"}, []string{"refs"}
+	button := func(a WidgetAction) *Presentation {
+		a.ID, a.Icon, a.Capability = "stop", "stop", "things.stop"
+		return &Presentation{Widget: WidgetList, From: "items", Refs: "refs", Title: "name", Actions: []WidgetAction{a}}
+	}
+	list.Presents = button(WidgetAction{Ref: "ref"})
+	if _, err := NewRegistry(stop, list); err != nil {
+		t.Fatal(err)
+	}
+	if props := ModelInputSchema(stop)["properties"].(map[string]any); props["ref"] != nil || props["name"] == nil {
+		t.Errorf("the model is shown %v", props)
+	}
+	if stop.InputSchema["properties"].(map[string]any)["ref"] == nil {
+		t.Error("the capability's own schema was changed")
+	}
+	if got := string(stop.ShownInput(json.RawMessage(`{"name":"Lathe","ref":"id_1"}`))); got != `{"name":"Lathe"}` {
+		t.Errorf("a person is told %s", got)
+	}
+	for name, a := range map[string]WidgetAction{
+		"an identifier for an ordinary input": {Ref: "name"},
+		"an internal input from a member":     {Input: map[string]string{"ref": "name"}},
+	} {
+		list.Presents = button(a)
+		if _, err := NewRegistry(stop, list); err == nil {
+			t.Errorf("%s is taken", name)
+		}
+	}
+	for name, change := range map[string]func(*CapabilityDef){
+		"no input": func(d *CapabilityDef) { d.InternalInputs = []string{"nothing"} },
+		"required": func(d *CapabilityDef) {
+			d.InputSchema = maps.Clone(d.InputSchema)
+			d.InputSchema["required"] = []any{"ref"}
+		},
+		"one asked for": func(d *CapabilityDef) { d.Askable = []string{"ref"} },
+	} {
+		d := stop
+		change(&d)
+		if _, err := NewRegistry(d); err == nil {
+			t.Errorf("an internal input that is %s is taken", name)
 		}
 	}
 }
