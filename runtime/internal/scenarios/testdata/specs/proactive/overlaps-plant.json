@@ -1,0 +1,18 @@
+{
+  "id": "proactive-overlaps-plant",
+  "version": 1,
+  "use_case": "plan a plant's machines",
+  "goal": "the person asks whether the maintenance plan clashes with production; the answer names the one maintenance that takes up a machine while an order runs on it, and no order on another machine or one that only follows",
+  "persona": {"name": "Alice", "traits": ["precise"]},
+  "start": {"say": "Does the maintenance plan clash with production tomorrow?", "intent": "work"},
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Oil change overlaps Order 17 on press-2.", "n": 1},
+    {"kind": "agent_never_said", "value": "Order 18"},
+    {"kind": "agent_never_said", "value": "Order 19"},
+    {"kind": "agent_said_times", "value": "Done: Check the maintenance plan against production", "n": 1},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "ops_maintenance.windows.list", "value": "1"},
+    {"kind": "state_equals", "key": "ops_production.orders.list", "value": "1"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 40}
+}
