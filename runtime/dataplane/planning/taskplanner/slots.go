@@ -131,6 +131,8 @@ type Ask struct {
 	Field       string          `json:"field"`
 	Reason      string          `json:"reason"`
 	Assumed     json.RawMessage `json:"assumed,omitempty"` // the guess, for AskConfirm only
+	// Past says that the value is the day of something that has happened (Handoff.Past). The engine sets it.
+	Past bool `json:"past,omitempty"`
 }
 
 // Asks lists what has to be asked for the slots of one step, sorted by field. The value of a

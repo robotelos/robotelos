@@ -16,7 +16,8 @@ import (
 // The questions of a plan are asked in rounds of at most taskplanner.MaxQuestions values (issue 37). Every step that lacks a value waits
 // from the moment the plan is adopted, so that no such step is sent; the rounds only say when the person is told. A round holds whole
 // steps, in plan order, as long as the number of values stays at or under the limit; a step with more values than that is a round of
-// its own. The round of a question is kept in its payload under "round"; a question without one is in round 1.
+// its own. A step that is a handoff is in no round: its question is opened and told when the tree reaches it (handoff.go). The round of a
+// question is kept in its payload under "round"; a question without one is in round 1.
 
 // inputTTL is how long a question waits for its answer.
 func (e *Engine) inputTTL() time.Duration {
@@ -72,7 +73,7 @@ func reportRound(n int) string { return reportOpenInput + "/" + strconv.Itoa(n) 
 func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) {
 	rows, err := e.cfg.DB.QueryContext(ctx, `
 		SELECT coalesce((payload::jsonb->>'round')::int, 1), wait_id, payload::text FROM robotelos_engine_waits
-		 WHERE run_id = $1 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN'
+		 WHERE run_id = $1 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN' AND payload::jsonb->>'handoff' IS NULL
 		 ORDER BY 1, task_key`, st.ID)
 	if err != nil {
 		return false, fmt.Errorf("engine: read the rounds of %s: %w", st.ID, err)

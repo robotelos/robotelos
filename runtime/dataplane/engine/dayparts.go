@@ -60,7 +60,7 @@ func (o Obligation) half(ask taskplanner.Ask, raw json.RawMessage, at time.Time)
 	if err != nil || o.Zone == "" || at.IsZero() {
 		return partValue{}, false
 	}
-	if _, ok := spoken.Day.Resolve(at.In(loc)); !ok {
+	if _, ok := spoken.Day.ResolveIn(at.In(loc), ask.Past); !ok {
 		return partValue{}, false
 	}
 	return partValue{Day: spoken.Day, At: at}, true
@@ -109,7 +109,7 @@ func (o Obligation) keptDay(ask taskplanner.Ask) (day string, ok bool) {
 	if err != nil || o.Zone == "" || p.At.IsZero() {
 		return "", false
 	}
-	return p.Day.Resolve(p.At.In(loc))
+	return p.Day.ResolveIn(p.At.In(loc), ask.Past)
 }
 
 // otherHalfAlone says that a value gives only the half of a field that the kept part does not hold.

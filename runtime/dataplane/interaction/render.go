@@ -5,6 +5,7 @@ package interaction
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -45,7 +46,13 @@ func Render(req Request) string {
 		if f.Format != "" {
 			format = ` format="` + escapeAttr(f.Format) + `"`
 		}
+		if f.Past {
+			format += ` past="true"`
+		}
 		fmt.Fprintf(&b, "<open_value field=\"%s\"%s%s>%s</open_value>\n", escapeAttr(f.Field), format, guess, escape(f.Description))
+	}
+	if slices.ContainsFunc(req.OpenFields, func(f OpenField) bool { return f.Past }) {
+		b.WriteString(pastNote)
 	}
 	for _, k := range req.KnownFields {
 		fmt.Fprintf(&b, "<known_value field=\"%s\" now=\"%s\">%s</known_value>\n", escapeAttr(k.Field), escapeAttr(k.Now), escape(k.Description))
@@ -68,6 +75,10 @@ func Render(req Request) string {
 	}
 	return b.String()
 }
+
+// pastNote tells how to give the day of something that has happened. It is written with such a field and not in the prompt, so that a
+// turn without one reads as before.
+const pastNote = `<note>A field with past="true" asks when something happened. Count back: "yesterday" or "gestern" is {"in_days":-1}, "three days ago" {"in_days":-3}. A weekday and a date are given as for any other field.</note>` + "\n"
 
 // escapeAttr escapes what is put between the quotes of an attribute.
 func escapeAttr(s string) string {

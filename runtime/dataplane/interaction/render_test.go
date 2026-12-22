@@ -41,3 +41,15 @@ func TestRenderEscapesWhatComesFromOutside(t *testing.T) {
 		t.Errorf("the text must be escaped, not dropped:\n%s", out)
 	}
 }
+
+// A field for a day that has been says so, and the note on how to count back stands with such a field and only there.
+func TestADayThatHasBeenIsMarkedAndExplainedOnlyWhereItIsAsked(t *testing.T) {
+	for _, past := range []bool{true, false} {
+		for _, field := range []string{"sent_on", "measured_on"} {
+			got := Render(Request{TurnText: "yesterday", OpenFields: []OpenField{{Field: field, Format: "date", Past: past}}})
+			if strings.Contains(got, `past="true">`) != past || strings.Contains(got, pastNote) != past {
+				t.Errorf("%s, past %v:\n%s", field, past, got)
+			}
+		}
+	}
+}

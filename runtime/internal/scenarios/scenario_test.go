@@ -69,6 +69,8 @@ type world struct {
 	afterReport func(ctx context.Context, account, conversation, eventID string, people []string) error
 	// watchJitter is the spread of watch readings of the engines (engine.Config.WatchJitter); zero in every test that does not set it.
 	watchJitter time.Duration
+	// outside adds what a simulated provider counted itself to the state of a spec, when a profile sets it.
+	outside func() map[string]string
 	// maxCrashes is the quarantine bound of the engines (engine.Config.MaxCrashes); zero is the default.
 	maxCrashes int
 }
