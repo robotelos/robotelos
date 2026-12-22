@@ -319,7 +319,7 @@ func TestRenderedRuntimeAndDeploymentPreserveStructuredRelations(t *testing.T) {
 		"arc42/runtime/_index.md":    {"Steps: 7.", "Realizes: [FR-012]"},
 		"arc42/deployment/_index.md": {"Node type: container.", "Hosts: [BB-006]", "Connects to: [DN-006]"},
 		"page/runtime-scenarios/RS-001-publish-and-roll-out-a-release.md": {
-			"## Runtime steps", "state: current", "STK-004 → [BB-010]", "**Realizes:**",
+			"## Runtime steps", "state: current", "[STK-004](/page/stakeholders/STK-004-tenant-administrator/) → [BB-010]", "**Realizes:**",
 		},
 		"page/deployment-nodes/DN-007-web-ui-pod.md": {
 			"## Connections", "state: current", "technology: robotelos-ui image", "HTTPS",
@@ -542,6 +542,55 @@ func TestDomainTermNetworkShowsOnlyPublishedEndpointsAndKeepsRelationshipKinds(t
 	if strings.Contains(page, "DT-999") || !strings.Contains(page, "related: [DT-002]") ||
 		!strings.Contains(page, "composition: [DT-002]") || !strings.Contains(page, " — Two") {
 		t.Fatalf("unexpected domain network: %s", page)
+	}
+}
+
+func TestScopeAndStakeholdersRetainReviewedRoutesAndInterfaceFlows(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for row := range strings.SplitSeq(string(inventory), "\n") {
+		route, _, _ := strings.Cut(row, "\t")
+		for _, prefix := range []string{"/page/context/", "/page/external-interfaces/", "/page/stakeholders/"} {
+			if strings.HasPrefix(route, prefix) && len(files[strings.Trim(route, "/")+".md"]) == 0 {
+				t.Errorf("missing legacy detail %s", route)
+			}
+		}
+	}
+	for path, values := range map[string][]string{
+		"req42/scope/_index.md": {
+			"/page/context/CTX-001-robotelos-platform-scope/", "/page/external-interfaces/EIF-001-model-provider/", "/stakeholders/",
+			"**Tier:** supply", "outbound", "Model request", "inbound", "Model response",
+		},
+		"stakeholders/_index.md": {
+			"/page/stakeholders/STK-004-tenant-administrator/", "Influence: medium.", "Interest: high.",
+			"Role: Founder and core maintainer of Robotelos", "Snapshot: A user role named in the PRD",
+		},
+		"page/external-interfaces/EIF-001-model-provider.md": {
+			"**Partner:** Ollama or Azure OpenAI", "## Data flows", "Engine, one model step at a time", "Reply to each request",
+		},
+		"page/stakeholders/STK-004-tenant-administrator.md": {
+			"**Role:** Tenant administrator", "**Influence:** medium", "**Interest:** high",
+		},
+	} {
+		for _, expected := range values {
+			if !strings.Contains(string(files[path]), expected) {
+				t.Errorf("%s: missing %q", path, expected)
+			}
+		}
 	}
 }
 

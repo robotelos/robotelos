@@ -38,6 +38,9 @@ var legacyProjections = [...]legacyProjection{
 	{entityType: "crosscutting-concept", folder: "crosscutting-concepts", indexPath: "arc42/concepts/_index.md", title: "Crosscutting Concepts", anchor: "tile-a5"},
 	{entityType: "decision-record", folder: "decisions", indexPath: "decisions/_index.md", title: "Architecture Decisions"},
 	{entityType: "domain-term", folder: "domain-terms", indexPath: "domain-terms/_index.md", title: "Domain glossary"},
+	{entityType: "context", folder: "context"},
+	{entityType: "external-interface", folder: "external-interfaces"},
+	{entityType: "stakeholder", folder: "stakeholders", indexPath: "stakeholders/_index.md", title: "Stakeholders"},
 }
 
 // UseLegacyPublicRoutes enables only supported detail pages in the reviewed
@@ -94,6 +97,7 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	for _, projection := range &legacyProjections {
 		renderLegacyView(files, model, projection)
 	}
+	renderScopeIndex(files, model)
 	renderArchitectureIndex(files)
 	return files, nil
 }
@@ -112,6 +116,9 @@ func renderArchitectureIndex(files map[string][]byte) {
 	if len(files["domain-terms/_index.md"]) > 0 {
 		body.WriteString("## [Domain glossary](/domain-terms/)\n\n")
 	}
+	if len(files["req42/scope/_index.md"]) > 0 {
+		body.WriteString("## [Scope and interfaces](/req42/scope/)\n\n")
+	}
 	if body.Len() != 0 {
 		files["arc42/_index.md"] = frontmatter(map[string]any{"title": "Architecture views"}, body.String())
 	}
@@ -125,7 +132,7 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 			files[path.Join("page", projection.folder, slug(entity)+".md")] = renderEntity(entity, model)
 		}
 	}
-	if len(entities) == 0 {
+	if len(entities) == 0 || projection.indexPath == "" {
 		return
 	}
 	var index strings.Builder
@@ -157,6 +164,8 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 	case "domain-term":
 		writeDomainGlossary(&index, entities, model)
 		files["graph/domain-terms/_index.md"] = renderDomainTermNetwork(entities, model)
+	case "stakeholder":
+		writeStakeholderIndex(&index, entities, model)
 	default:
 		for _, entity := range entities {
 			writeLegacyIndexItem(&index, entity)
@@ -449,6 +458,14 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	}
 	if entity.legacyPublicRoute != "" && entity.Terminology != nil {
 		writeDomainTermFields(&content, entity.Terminology)
+	}
+	if entity.legacyPublicRoute != "" {
+		if entity.Stakeholder != nil {
+			writeStakeholderDetails(&content, entity.Stakeholder)
+		}
+		if entity.ExternalInterface != nil {
+			writeInterfaceDetails(&content, entity.ExternalInterface)
+		}
 	}
 	if entity.Type == "decision-record" {
 		writeDecisionReference(&content, model.adrReferences[entity.ID])

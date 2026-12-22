@@ -60,6 +60,8 @@ type Entity struct {
 	DeliveryCheckedRawValue string
 	Quality                 *QualityRequirementFields
 	Terminology             *DomainTermFields
+	Stakeholder             *StakeholderFields
+	ExternalInterface       *ExternalInterfaceFields
 	RuntimeSteps            []RuntimeStep
 	Deployment              *DeploymentFields
 	legacyPublicRoute       string
@@ -819,6 +821,18 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		entity.CodeLocation = text("location")
 	}
 	switch entity.Type {
+	case "stakeholder":
+		var stakeholder StakeholderFields
+		if err := fields.Decode(&stakeholder); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: decode stakeholder: %w", name, err)
+		}
+		entity.Stakeholder = &stakeholder
+	case "external-interface":
+		var external ExternalInterfaceFields
+		if err := fields.Decode(&external); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: decode external interface: %w", name, err)
+		}
+		entity.ExternalInterface = &external
 	case "domain-term":
 		var term DomainTermFields
 		if err := fields.Decode(&term); err != nil {
