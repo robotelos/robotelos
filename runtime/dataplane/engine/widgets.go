@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/widgets"
 )
@@ -44,6 +45,10 @@ func (e *Engine) widgetsOf(runID string, plan *taskplanner.Plan, recorded map[st
 			}
 			byID[w.ID] = map[string]any{"id": w.ID, "messages": w.Messages, "fallback": w.Fallback}
 		}
+	}
+	if len(order) > protocol.MaxMessageSurfaces {
+		e.log.Warn("more widgets than a report holds: the last are left out", "run", runID, "widgets", len(order))
+		order = order[:protocol.MaxMessageSurfaces]
 	}
 	out := make([]map[string]any, 0, len(order))
 	for _, id := range order {

@@ -104,6 +104,12 @@ type Presentation struct {
 	Icons  map[string]string `json:"icons,omitempty"`
 }
 
+// SurfaceID is the id of the surface that shows capability's result: one per capability and widget in a conversation, so that a later
+// result replaces it (ADR 0054, decision 6).
+func (p Presentation) SurfaceID(capability string) string {
+	return "srf_" + p.Widget + ":" + capability
+}
+
 // Span names the members of an output that hold a time something takes up. The output is one object or a list of them. A member is a
 // name or a dotted path into nested objects ("when.start"). Start and End hold RFC 3339 times or dates (midnight in the person's zone);
 // without End the span is a point in time, such as a deadline. Label, when set, holds the words that name the thing. Holder, when set,

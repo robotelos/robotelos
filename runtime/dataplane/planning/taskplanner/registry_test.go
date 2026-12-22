@@ -301,10 +301,27 @@ func TestAPresentationNamesAWidgetAndAVisibleOutput(t *testing.T) {
 		"a table with a status":   {Widget: WidgetTable, From: "items", Status: "state", Details: []string{"a"}},
 		"icons without a status":  {Widget: WidgetList, From: "items", Title: "name", Icons: map[string]string{"ON": "play"}},
 		"an unknown icon":         {Widget: WidgetList, From: "items", Title: "name", Status: "state", Icons: map[string]string{"ON": "rocket"}},
+		"an icon for no status":   {Widget: WidgetList, From: "items", Title: "name", Status: "state", Icons: map[string]string{"": "play"}},
+		"too many details":        {Widget: WidgetTable, From: "items", Details: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}},
+		"too many icons": {Widget: WidgetList, From: "items", Title: "name", Status: "state", Icons: map[string]string{
+			"a": "play", "b": "play", "c": "play", "d": "play", "e": "play", "f": "play", "g": "play", "h": "play", "i": "play",
+			"j": "play", "k": "play", "l": "play", "m": "play", "n": "play", "o": "play", "p": "play", "q": "play",
+		}},
 	} {
 		d.Presents = &p
 		if _, err := NewRegistry(d); err == nil {
 			t.Errorf("%s: taken, want it refused", name)
 		}
+	}
+	// A capability whose id is too long for a surface id has no widget.
+	d.ID = "reminder." + strings.Repeat("x", 90)
+	d.Presents = &Presentation{Widget: WidgetList, From: "items", Title: "name"}
+	if _, err := NewRegistry(d); err == nil {
+		t.Error("a presentation whose surface id the protocol refuses is taken")
+	}
+	d.Presents = &Presentation{Widget: WidgetTable, From: "items", Details: []string{"a", "b", "c", "d", "e", "f", "g", "h"}}
+	d.ID = "reminder.set"
+	if _, err := NewRegistry(d); err != nil {
+		t.Errorf("eight details: %v", err)
 	}
 }

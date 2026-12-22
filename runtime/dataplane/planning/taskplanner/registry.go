@@ -14,6 +14,7 @@ import (
 	"sort"
 	"unicode/utf8"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
 )
@@ -242,7 +243,13 @@ func checkSpans(d CapabilityDef) error {
 }
 
 // WidgetIcons are the icons a presentation may use: names of the A2UI basic catalog's Icon.
-var WidgetIcons = []string{"check", "close", "pause", "play", "schedule", "error", "warning", "info", "star"}
+var WidgetIcons = []string{"check", "close", "pause", "play", "stop", "event", "error", "warning", "info", "star"}
+
+// maxPresentedDetails and maxPresentedIcons bound what one presentation names.
+const (
+	maxPresentedDetails = 8
+	maxPresentedIcons   = 16
+)
 
 // checkPresents refuses a presentation of an unknown widget, one that reads an output the capability does not have or one that is internal
 // (the person is shown it), and one that names no member to show.
@@ -261,8 +268,15 @@ func checkPresents(d CapabilityDef) error {
 		return errors.New("a table widget names its columns in details, and no title or status")
 	case len(p.Icons) > 0 && p.Status == "":
 		return errors.New("icons need the status they are picked by")
+	case len(p.Details) > maxPresentedDetails || len(p.Icons) > maxPresentedIcons:
+		return fmt.Errorf("at most %d details and %d icons", maxPresentedDetails, maxPresentedIcons)
+	case !protocol.ValidSurfaceID(p.SurfaceID(d.ID)):
+		return fmt.Errorf("the capability's id makes no surface id: %q", p.SurfaceID(d.ID))
 	}
 	for value, icon := range p.Icons {
+		if value == "" {
+			return errors.New("an icon is picked by a status that is not empty")
+		}
 		if !slices.Contains(WidgetIcons, icon) {
 			return fmt.Errorf("the icon %q for %q is none of %v", icon, value, WidgetIcons)
 		}

@@ -109,7 +109,7 @@ func TestAReportPostsItsWidgetsWithItsMessage(t *testing.T) {
 	}
 	r.Narrator = &narrator.Narrator{Model: silent{}}
 
-	// A surface of the same id that another participant wrote is not taken over.
+	// A surface of the same id that another participant wrote is not taken over, and the report goes out without it.
 	other, _ := json.Marshal(protocol.SurfaceContent{Format: protocol.SurfaceFormatA2UI, CatalogID: protocol.A2UIBasicCatalog, Revision: 1})
 	key := "srf_theirs"
 	if err := st.Update(store.WithAccount(t.Context(), "acct_test"), "c", func(tx store.Tx) error {
@@ -118,8 +118,14 @@ func TestAReportPostsItsWidgetsWithItsMessage(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := post("e6", listSurface("srf_theirs")); err == nil {
-		t.Error("another participant's surface was taken over")
+	if err := post("e6", listSurface("srf_theirs"), listSurface("srf_mine")); err != nil {
+		t.Errorf("a report with another participant's widget id: %v, want it posted without that widget", err)
+	}
+	if theirs, _ := surface("srf_theirs"); theirs.Revision != 1 || theirs.AnchorEventID != "" {
+		t.Errorf("another participant's surface was taken over: revision %d, anchor %q", theirs.Revision, theirs.AnchorEventID)
+	}
+	if _, n := surface("srf_mine"); n != 1 {
+		t.Errorf("the report's own widget beside it: %d events, want 1", n)
 	}
 
 	bad := listSurface("srf_bad")

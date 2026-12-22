@@ -17,6 +17,11 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
+// markdownEscaper escapes what makes emphasis, code, a heading, a link, an image or HTML in Markdown.
+var markdownEscaper = strings.NewReplacer(
+	`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "<", `\<`, ">", `\>`, "#", `\#`, "~", `\~`, "|", `\|`,
+)
+
 // MaxItems is how many items a widget shows; the words of the report tell about the rest.
 const MaxItems = 10
 
@@ -36,7 +41,7 @@ var ErrNothing = errors.New("widgets: nothing to show")
 // ID is the surface id of the widget that shows capability's result: one per capability in a conversation, so a later result of it
 // replaces the widget (ADR 0054, decision 6).
 func ID(p taskplanner.Presentation, capability string) string {
-	return "srf_" + p.Widget + ":" + strings.ToLower(capability)
+	return p.SurfaceID(capability)
 }
 
 // Render renders the result of capability, the value of the output p.From, into its widget.
@@ -67,7 +72,7 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 				continue
 			}
 			lines := []string{row + "_t"}
-			comps = append(comps, text(row+"_t", title, "h3"))
+			comps = append(comps, text(row+"_t", title, ""))
 			parts = append(parts, title)
 			var details []string
 			for _, d := range p.Details {
@@ -135,8 +140,23 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 	return out, nil
 }
 
+// text is a Text component of s. A2UI's Text reads simple Markdown, so what is markup in s is escaped: a value shows as it is and
+// never becomes emphasis, a heading or a link, whoever wrote it (a web page, for one).
+func escapeMarkdown(s string) string {
+	s = markdownEscaper.Replace(s)
+	// A value that starts like an item of a list starts one: its marker is escaped.
+	digits := len(s) - len(strings.TrimLeft(s, "0123456789"))
+	switch {
+	case s == "-", s == "+", strings.HasPrefix(s, "- "), strings.HasPrefix(s, "+ "):
+		return `\` + s
+	case digits > 0 && digits <= 9 && digits < len(s) && (s[digits] == '.' || s[digits] == ')') && (digits+1 == len(s) || s[digits+1] == ' '):
+		return s[:digits] + `\` + s[digits:]
+	}
+	return s
+}
+
 func text(id, s, variant string) map[string]any {
-	m := map[string]any{"id": id, "component": "Text", "text": s}
+	m := map[string]any{"id": id, "component": "Text", "text": escapeMarkdown(s)}
 	if variant != "" {
 		m["variant"] = variant
 	}
@@ -144,7 +164,7 @@ func text(id, s, variant string) map[string]any {
 }
 
 // member reads the member at path ("last.at") of item as text: a string as it is, a number as written, true and false as they are;
-// a list, an object or nothing is "". It is cut to maxValue characters.
+// a list, an object or nothing is "". Its white space is one blank, so it stays on one line, and it is cut to maxValue characters.
 func member(item map[string]any, path string) string {
 	if path == "" {
 		return ""
@@ -160,7 +180,7 @@ func member(item map[string]any, path string) string {
 	s := ""
 	switch x := v.(type) {
 	case string:
-		s = strings.TrimSpace(x)
+		s = strings.Join(strings.Fields(x), " ")
 	case float64:
 		s = strconv.FormatFloat(x, 'f', -1, 64)
 	case bool:

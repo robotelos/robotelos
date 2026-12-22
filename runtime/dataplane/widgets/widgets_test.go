@@ -161,3 +161,34 @@ func TestTheProtocolsCheckRefusesWhatItWouldRefuseOnTheWire(t *testing.T) {
 		t.Errorf("rendered under an id the protocol refuses: %v", err)
 	}
 }
+
+// A value is shown as it is: what would be Markdown in it (emphasis, a link, a heading, HTML, a list) is escaped, and it stays on one
+// line. Numbers, dates and times are left as they are. The fallback, which is plain text, is not escaped.
+func TestAValueNeverBecomesMarkup(t *testing.T) {
+	value := json.RawMessage(`[
+		{"name":"[Win](https://x.example) **now**","when":"2027-01-02 08:00"},
+		{"name":"# Big <b>bold</b>\nsecond line","when":"-3.50"},
+		{"name":"1. first","when":"- item"},
+		{"name":"12.50","when":"1200.00"}]`)
+	s, err := Render("things.list", list, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := components(t, s)
+	for id, want := range map[string]string{
+		"r0_t": `\[Win\](https://x.example) \*\*now\*\*`, "r0_d": "2027-01-02 08:00",
+		"r1_t": `\# Big \<b\>bold\</b\> second line`, "r1_d": "-3.50",
+		"r2_t": `1\. first`, "r2_d": `\- item`,
+		"r3_t": "12.50", "r3_d": "1200.00",
+	} {
+		if got := c[id]["text"]; got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
+		}
+	}
+	if c["r0_t"]["variant"] != nil || c["r0_d"]["variant"] != "caption" {
+		t.Errorf("variants %v %v, want the basic catalog's body and caption", c["r0_t"]["variant"], c["r0_d"]["variant"])
+	}
+	if !strings.HasPrefix(s.Fallback, "1. [Win](https://x.example) **now**") || !strings.Contains(s.Fallback, "\n2. # Big <b>bold</b> second line ·") {
+		t.Errorf("the fallback %q is escaped", s.Fallback)
+	}
+}

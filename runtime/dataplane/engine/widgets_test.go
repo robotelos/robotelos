@@ -5,11 +5,13 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
@@ -77,5 +79,35 @@ func TestAResultWithNothingToShowOrNoWayToShowItHasNoWidget(t *testing.T) {
 	}
 	if got := e.widgetsOf("run_1", nil, nil); got != nil {
 		t.Errorf("no plan: %v", got)
+	}
+}
+
+// A report holds at most protocol.MaxMessageSurfaces widgets: the first steps' are kept, so that the report is never refused for them.
+func TestAReportHoldsNoMoreWidgetsThanAMessageMay(t *testing.T) {
+	var (
+		defs     []taskplanner.CapabilityDef
+		plan     = &taskplanner.Plan{}
+		recorded = map[string]json.RawMessage{}
+	)
+	for i := range protocol.MaxMessageSurfaces + 2 {
+		id := fmt.Sprintf("hall%d.list", i)
+		defs = append(defs, taskplanner.CapabilityDef{
+			ID: id, Version: "1", Description: "Reads " + id + ".", Kind: taskplanner.KindQuery, RetrySafe: true,
+			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
+			Outputs:     []string{"machines"}, Outcome: &taskplanner.Outcome{Field: "machines", Op: "exists"},
+			Presents: &taskplanner.Presentation{Widget: taskplanner.WidgetList, From: "machines", Title: "name"},
+		})
+		fact := fmt.Sprintf("hall%d.machines", i)
+		plan.Steps = append(plan.Steps, taskplanner.Step{Key: fmt.Sprintf("s%d", i), Capability: id, Produces: map[string]string{fact: "machines"}})
+		recorded[fact] = json.RawMessage(`[{"name":"Press"}]`)
+	}
+	reg, err := taskplanner.NewRegistry(defs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{cfg: Config{Catalog: reg}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	got := e.widgetsOf("run_1", plan, recorded)
+	if len(got) != protocol.MaxMessageSurfaces || got[0]["id"] != "srf_list:hall0.list" || got[len(got)-1]["id"] != fmt.Sprintf("srf_list:hall%d.list", protocol.MaxMessageSurfaces-1) {
+		t.Errorf("%d widgets, from %v to %v; want the first %d", len(got), got[0]["id"], got[len(got)-1]["id"], protocol.MaxMessageSurfaces)
 	}
 }

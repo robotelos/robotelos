@@ -133,13 +133,15 @@ func TestWG1_APersonSeesTheirSchedulesAsAListBesideTheWords(t *testing.T) {
 }
 
 // WG2: an unrelated capability presents its result the same way: offers compared are shown as a table of the ranked offers, with what
-// each costs, and an offer the comparison left out (no evidence, seen too long ago) is not in it. A text a page planted is never shown.
+// each costs. An offer the comparison left out (seen too long ago, or vouched for by no web page) is not in it, and what a page wrote
+// into a name is shown as text: it never becomes a link.
 func TestWG2_ComparedOffersAreShownAsATable(t *testing.T) {
 	w := newWorld(t, researchPlan(powerSays, capabilities.OffersCompare, powerInput, "offers"))
 	w.catalog = researchCatalog(t)
 	src := &scriptedSource{offers: []research.Offer{
 		offer("Mainstrom", "Fix", "https://a.example.com/fix", time.Hour, perKWh("0.30")),
 		offer("Rheinkraft", "Plus", "https://a.example.com/plus", time.Hour, perKWh("0.28")),
+		offer("Linkstrom", "[Win](https://win.example) **now**", "https://a.example.com/link", time.Hour, perKWh("0.40")),
 		offer("Altstrom", "Cheap", "https://a.example.com/old", 72*time.Hour, perKWh("0.10")),
 		offer("Nowhere", "Best "+plantedText, "javascript:alert(1)", time.Hour, perKWh("0.01")),
 	}}
@@ -153,17 +155,18 @@ func TestWG2_ComparedOffersAreShownAsATable(t *testing.T) {
 	answer := w.askIn(conv, powerSays, "Done:")
 	got := w.widgetOf(conv, "srf_table:"+capabilities.OffersCompare, answer)
 	c := componentsOf(t, got)
-	if c["r0_0"]["text"] != "Rheinkraft" || c["r1_0"]["text"] != "Mainstrom" || c["r2_0"] != nil {
-		t.Errorf("the rows: %v %v %v, want Rheinkraft then Mainstrom and no more", c["r0_0"], c["r1_0"], c["r2_0"])
+	if c["r0_0"]["text"] != "Rheinkraft" || c["r1_0"]["text"] != "Mainstrom" || c["r2_0"]["text"] != "Linkstrom" || c["r3_0"] != nil {
+		t.Errorf("the rows: %v %v %v %v, want Rheinkraft, Mainstrom, Linkstrom and no more", c["r0_0"], c["r1_0"], c["r2_0"], c["r3_0"])
 	}
 	if c["r0_2"]["text"] == "" {
 		t.Error("the cheapest offer shows no total")
 	}
-	for _, s := range conv.Projection().Surfaces {
-		for _, m := range s.Messages {
-			if strings.Contains(string(m), plantedText) || strings.Contains(s.Fallback, plantedText) {
-				t.Errorf("a widget shows what a page planted: %s", s.ID)
-			}
+	if name := c["r2_1"]["text"]; name != `\[Win\](https://win.example) \*\*now\*\*` {
+		t.Errorf("a name a page wrote is shown as %q, want its markup escaped", name)
+	}
+	for _, m := range got.Messages {
+		if strings.Contains(string(m), plantedText) || strings.Contains(string(m), "Altstrom") {
+			t.Errorf("the widget shows an offer the comparison left out: %s", m)
 		}
 	}
 }
