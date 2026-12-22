@@ -1,7 +1,7 @@
 # ADR 0054: Widgets generated from capability results, and buttons that act through the conversation
 
 - **Status:** Accepted, 2026-12-22. The owner accepted the recommendation of each of items 1 to 8.
-- **Implemented:** no. Slices below.
+- **Implemented:** no. Slices below; slice 1 in progress.
 - **Date:** 2026-12-22
 - **Scope:** How an app shows what a capability returned, such as a person's schedules, a comparison of offers, or bookings. The app shows it as a widget with buttons, and a press acts on it. Everything goes through the conversation and the A2UI surfaces it already carries.
   - Out of scope: the words path. It stays, and every widget has a text form.
@@ -53,16 +53,19 @@
    - *Alternative:* (a) the model chooses a widget per answer, among those the capability declares. This is a later step if one declaration per capability turns out too rigid. It is additive.
    - *Alternative:* (b) the model chooses and binds freely. Not testable, and not needed now.
 
-3. **A surface comes with the agent's turn, and the protocol server checks it generically.** New. `AgentTurn.Surfaces` carries finished surfaces: format, catalog id, A2UI messages, fallback, the action ids, and a state key.
-   - The server checks:
-     - the format;
-     - the catalog;
+3. **A surface comes with the report that tells the result, and the protocol checks it generically.** New.
+   - The engine's results reach a conversation through the report it posts (`conversation.post`, `goalagent.Reporter`), not through the protocol server's agent turn. So the report's input carries finished surfaces: the A2UI messages, the fallback, the action ids and the surface id, which is also its state key.
+   - The Reporter writes them in the same transaction as the message, anchored to it, each as the next revision of its id.
+   - The checks are one function of the protocol module, `protocol.CheckSurface`, that every writer calls. It checks:
+     - the format and the basic catalog;
      - the size;
      - that a fallback is present;
-     - that every button's action is a `robotelos.surface_action` with an action id the turn declared.
-   - The server then writes the `robotelos.surface` state event. It knows no widget and no domain.
+     - that every message is about this surface;
+     - that every button sends only `robotelos.surface_action` with an action id that the surface declares.
+   - The protocol knows no widget and no domain.
    - *Recommended*, because the generator lives in the data plane, next to the capability declarations, and the protocol stays domain-free.
    - *Alternative:* the protocol server renders widgets. It would then need the capability catalog.
+   - *Note, 2026-12-22:* the first text said "with the agent's turn". The owner's decision stands; only the carrier is named correctly here.
 
 4. **A press sends `robotelos.surface_action` with the surface, its revision and an action id, nothing else.** New. The data plane keeps what an action id means when it renders the surface: a capability and its input, such as `schedule.pause` for one standing goal.
    - The client sends no capability, no input and no free text, so a client cannot forge a call.
@@ -96,7 +99,12 @@
 
 Each slice is tested on the real composition (gateway, protocol server, PostgreSQL, engine) with scripted models. Each feature is tested with two unrelated sources.
 
-1. **Surfaces in the agent turn** (decision 3): `AgentTurn.Surfaces`, the server's checks, and the state event with revisions by key. Conformance tests in `protocol/server`.
+1. **Surfaces with the report** (decision 3):
+   - `protocol.CheckSurface`;
+   - `SurfaceContent.Actions`, also in the client's projection;
+   - the Reporter's surfaces, with revisions by id.
+
+   Tests in `protocol` and `goalagent`.
 2. **Widget catalog and generator** (decisions 1, 2, 8): `list`, `facts`, `table`, `CapabilityDef.Presents`, and the generator. `schedule.list` and `offers.compare` declare widgets, and the narrator's message anchors them. Scenarios:
    - a person's schedules show as a list;
    - offers show as a table;
