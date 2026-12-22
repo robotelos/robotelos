@@ -16,20 +16,35 @@ func widget(id string, button string) SurfaceContent {
 		`{"version":"1.0","updateComponents":{"surfaceId":"` + id + `","components":[
 			{"id":"root","component":"Card","child":"b"},
 			{"id":"b","component":"Button","child":"l","action":` + button + `},
-			{"id":"l","component":"Text","text":"Pause"}]}}`,
+			{"id":"l","component":"Text","text":"Stop"}]}}`,
 	}
-	sc := SurfaceContent{Format: SurfaceFormatA2UI, CatalogID: A2UIBasicCatalog, Revision: 1, Fallback: []Part{TextPart("1. Briefing (active)")}, Actions: []string{"a1", "a2"}}
+	sc := SurfaceContent{Format: SurfaceFormatA2UI, CatalogID: A2UIBasicCatalog, Revision: 1, Fallback: []Part{TextPart("1. Item one (on)")}, Actions: []string{"a1", "a2"}}
 	for _, m := range msgs {
 		sc.Messages = append(sc.Messages, json.RawMessage(m))
 	}
 	return sc
 }
 
+// msg1 is the good widget with its second message replaced.
+func msg1(m string) SurfaceContent {
+	s := widget("srf_x", press)
+	s.Messages[1] = json.RawMessage(m)
+	return s
+}
+
 const press = `{"event":{"name":"robotelos.surface_action","context":{"action_id":"a1"}}}`
 
 func TestASurfaceFromAGeneratorIsChecked(t *testing.T) {
-	if err := CheckSurface("srf_list:schedule.list", widget("srf_list:schedule.list", press)); err != nil {
+	if err := CheckSurface("srf_list:things.list", widget("srf_list:things.list", press)); err != nil {
 		t.Fatalf("a good surface: %v", err)
+	}
+	ok := widget("srf_x", press)
+	ok.Messages = append(ok.Messages,
+		json.RawMessage(`{"version":"1.0","updateDataModel":{"surfaceId":"srf_x","path":"/items","value":[{"title":"one"}]}}`),
+		json.RawMessage(`{"version":"1.0","updateComponents":{"surfaceId":"srf_x","components":[{"id":"t","component":"Text","text":{"path":"/items/0/title"}}]}}`),
+		json.RawMessage(`{"version":"1.0","deleteSurface":{"surfaceId":"srf_x"}}`))
+	if err := CheckSurface("srf_x", ok); err != nil {
+		t.Fatalf("data, a bound text and a delete: %v", err)
 	}
 	big := widget("srf_x", press)
 	big.Fallback = []Part{TextPart(strings.Repeat("x", MaxSurfaceBytes))}
@@ -80,7 +95,27 @@ func TestASurfaceFromAGeneratorIsChecked(t *testing.T) {
 			s.Messages[0] = json.RawMessage(`{"version":"1.0"}`)
 			return s
 		}()},
-		"not an object": {"srf_x", func() SurfaceContent { s := widget("srf_x", press); s.Messages[0] = json.RawMessage(`[1]`); return s }()},
+		"not an object":                  {"srf_x", func() SurfaceContent { s := widget("srf_x", press); s.Messages[0] = json.RawMessage(`[1]`); return s }()},
+		"components shadowed by case":    {"srf_x", msg1(`{"version":"1.0","updateComponents":{"surfaceId":"srf_x","components":[],"Components":[{"id":"b","component":"Button","action":{"event":{"name":"robotelos.answer_obligation"}}}]}}`)},
+		"surface id shadowed by case":    {"srf_x", msg1(`{"version":"1.0","updateComponents":{"surfaceId":"srf_obl_1","surfaceid":"srf_x","components":[]}}`)},
+		"event shadowed by case":         {"srf_x", widget("srf_x", `{"event":{"name":"robotelos.answer_obligation","context":{"action_id":"a1"}},"Event":{"name":"robotelos.surface_action","context":{"action_id":"a1"}}}`)},
+		"an Action key":                  {"srf_x", msg1(`{"version":"1.0","updateComponents":{"surfaceId":"srf_x","components":[{"id":"t","component":"Text","text":"x","Action":{"event":{"name":"x"}}}]}}`)},
+		"an action on a Text":            {"srf_x", msg1(`{"version":"1.0","updateComponents":{"surfaceId":"srf_x","components":[{"id":"t","component":"Text","text":"x","action":` + press + `}]}}`)},
+		"a call in a text":               {"srf_x", msg1(`{"version":"1.0","updateComponents":{"surfaceId":"srf_x","components":[{"id":"t","component":"Text","text":{"call":"openUrl","args":{"url":"https://x"}}}]}}`)},
+		"an image":                       {"srf_x", msg1(`{"version":"1.0","updateComponents":{"surfaceId":"srf_x","components":[{"id":"i","component":"Image","url":"https://tracker.example/p.gif"}]}}`)},
+		"a component of another catalog": {"srf_x", msg1(`{"version":"1.0","updateComponents":{"surfaceId":"srf_x","components":[{"id":"w","component":"WebView","onLoad":"x"}]}}`)},
+		"an input":                       {"srf_x", msg1(`{"version":"1.0","updateComponents":{"surfaceId":"srf_x","components":[{"id":"f","component":"TextField","label":"x"}]}}`)},
+		"a component without id":         {"srf_x", msg1(`{"version":"1.0","updateComponents":{"surfaceId":"srf_x","components":[{"component":"Text","text":"x"}]}}`)},
+		"sending the data model":         {"srf_x", msg1(`{"version":"1.0","createSurface":{"surfaceId":"srf_x","catalogId":"` + A2UIBasicCatalog + `","sendDataModel":true}}`)},
+		"an action in the data model":    {"srf_x", msg1(`{"version":"1.0","updateDataModel":{"surfaceId":"srf_x","path":"/","value":{"a":{"action":{"event":{"name":"x"}}}}}}`)},
+		"an odd field":                   {"srf_x", msg1(`{"version":"1.0","deleteSurface":{"surfaceId":"srf_x","extra":1}}`)},
+		"too many messages": {"srf_x", func() SurfaceContent {
+			s := widget("srf_x", press)
+			for range maxSurfaceMessages {
+				s.Messages = append(s.Messages, s.Messages[0])
+			}
+			return s
+		}()},
 		"a create with another catalog": {"srf_x", func() SurfaceContent {
 			s := widget("srf_x", press)
 			s.Messages[0] = json.RawMessage(`{"version":"1.0","createSurface":{"surfaceId":"srf_x","catalogId":"https://x"}}`)

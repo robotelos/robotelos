@@ -2148,6 +2148,15 @@
     "SurfaceContent": {
       "additionalProperties": false,
       "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
         "anchor_event_id": {
           "type": "string"
         },

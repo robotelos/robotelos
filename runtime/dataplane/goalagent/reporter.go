@@ -77,6 +77,10 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 		}
 		return done, err
 	}
+	// The surfaces are made with the input, so one that cannot be posted never will be: refuse it before any model writes.
+	if err := checkSurfaces(in); err != nil {
+		return nil, fmt.Errorf("goalagent: the report for %s: %w", in.ConversationID, err)
+	}
 	// No transaction is open while the model writes.
 	r.Progress.Close(c.RunID, in.ConversationID)
 	msg, err := r.compose(ctx, in.Facts)
@@ -266,6 +270,9 @@ func surfaceEvents(tx store.Tx, in postInput, sender, now string) ([]protocol.Ev
 	for _, ps := range in.Surfaces {
 		revision := 1
 		if prev, ok := tx.Latest(protocol.TypeSurface, ps.ID); ok {
+			if prev.Event.Sender != sender {
+				return nil, fmt.Errorf("the surface %s is another participant's", ps.ID)
+			}
 			var sc protocol.SurfaceContent
 			if err := json.Unmarshal(prev.Event.Content, &sc); err != nil {
 				return nil, fmt.Errorf("read the surface %s: %w", ps.ID, err)
@@ -289,4 +296,29 @@ func surfaceEvents(tx store.Tx, in postInput, sender, now string) ([]protocol.Ev
 		})
 	}
 	return out, nil
+}
+
+// maxReportSurfaces bounds the surfaces of one report.
+const maxReportSurfaces = 8
+
+// checkSurfaces checks the report's surfaces as they will be posted, but for their revision: at most maxReportSurfaces, each id once.
+func checkSurfaces(in postInput) error {
+	if len(in.Surfaces) > maxReportSurfaces {
+		return fmt.Errorf("%d surfaces, more than %d", len(in.Surfaces), maxReportSurfaces)
+	}
+	for i, ps := range in.Surfaces {
+		for _, other := range in.Surfaces[:i] {
+			if other.ID == ps.ID {
+				return fmt.Errorf("the surface %s twice", ps.ID)
+			}
+		}
+		sc := protocol.SurfaceContent{
+			Format: protocol.SurfaceFormatA2UI, CatalogID: protocol.A2UIBasicCatalog, Revision: 1, Messages: ps.Messages,
+			Fallback: []protocol.Part{protocol.TextPart(ps.Fallback)}, Actions: ps.Actions,
+		}
+		if err := protocol.CheckSurface(ps.ID, sc); err != nil {
+			return err
+		}
+	}
+	return nil
 }
