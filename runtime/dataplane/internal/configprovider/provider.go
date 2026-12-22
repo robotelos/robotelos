@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/robotelos/robotelos/releasestore"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 // Router chooses and pins the release of a conversation. *split.Router is one.
@@ -21,6 +23,9 @@ type Router interface {
 type Admission struct {
 	Choice split.Choice
 	Config Config
+	// React is what the react check made of the release: its tools in the form a run reads them. It is set only for a
+	// react release admitted by a provider built with WithReact.
+	React releaseadmit.React
 }
 
 // Provider is the AgentConfigurationProvider: it admits a conversation and hands the runtime the agent.
@@ -30,6 +35,12 @@ type Provider struct {
 	// need not read it again.
 	pins    *lru[pinKey, split.Choice]
 	configs *lru[string, Config]
+	// react, when set, admits react releases that run on that process model; nil refuses them as not wired.
+	react    *split.ReactProcess
+	verdicts *lru[string, reactVerdict]
+	// admitReact and parse are what a verdict is made with; a test spies on them.
+	admitReact func([]byte, split.ReactProcess) (releaseadmit.Config, releaseadmit.React, error)
+	parse      func(releasestore.Release) (Config, error)
 }
 
 type pinKey struct{ account, agent, environment, conversation string }
@@ -47,7 +58,7 @@ type Sizes struct {
 var ErrSubjectNotAllowed = errors.New("the subject may not run this agent")
 
 // New returns a Provider over a router.
-func New(router Router, sizes Sizes) (*Provider, error) {
+func New(router Router, sizes Sizes, opts ...Option) (*Provider, error) {
 	if router == nil {
 		return nil, errors.New("a router is required")
 	}
@@ -57,7 +68,19 @@ func New(router Router, sizes Sizes) (*Provider, error) {
 	if sizes.Configs <= 0 {
 		sizes.Configs = 1000
 	}
-	return &Provider{router: router, pins: newLRU[pinKey, split.Choice](sizes.Pins), configs: newLRU[string, Config](sizes.Configs)}, nil
+	p := &Provider{
+		router: router, pins: newLRU[pinKey, split.Choice](sizes.Pins), configs: newLRU[string, Config](sizes.Configs),
+		verdicts: newLRU[string, reactVerdict](sizes.Configs), admitReact: split.AdmitReact, parse: Parse,
+	}
+	for _, o := range opts {
+		o(p)
+	}
+	if p.react != nil {
+		if err := p.react.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
 }
 
 // Admit returns the agent a conversation runs. The first call of a conversation chooses and pins its release;
@@ -69,7 +92,12 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 	if !ok {
 		var err error
 		if choice, err = p.router.Route(ctx, accountID, agentID, environment, c); err != nil {
-			return Admission{}, fmt.Errorf("route the conversation: %w", err)
+			err = fmt.Errorf("route the conversation: %w", err)
+			if p.react != nil && errors.Is(err, split.ErrReactRefused) {
+				// The router judged the release with the rules of a run: it can never run, however often it is asked.
+				err = &refusedError{cause: err}
+			}
+			return Admission{}, err
 		}
 		p.pins.put(k, choice)
 	}
@@ -81,12 +109,19 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 	if err != nil {
 		return Admission{}, err
 	}
+	if strategy == releaseadmit.StrategyReact && p.react != nil {
+		v := p.verdictOf(choice.Release)
+		if v.err != nil {
+			return Admission{}, v.err
+		}
+		return Admission{Choice: choice, Config: v.cfg, React: v.checked}, nil
+	}
 	if err := split.CheckRunnable(strategy, []byte(choice.Release.Artifact)); err != nil {
 		return Admission{}, err
 	}
 	cfg, ok := p.configs.get(choice.Release.Digest)
 	if !ok {
-		if cfg, err = Parse(choice.Release); err != nil {
+		if cfg, err = p.parse(choice.Release); err != nil {
 			return Admission{}, err
 		}
 		p.configs.put(choice.Release.Digest, cfg)

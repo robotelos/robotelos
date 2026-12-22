@@ -4,11 +4,15 @@
 package configprovider
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
+	"github.com/robotelos/robotelos/runtime/dataplane/react"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/internal/domain/selector"
 )
 
@@ -30,12 +34,51 @@ func (a engineAdmitter) Admit(ctx context.Context, accountID, agentID, conversat
 		return engine.Agent{}, err
 	}
 	c := adm.Config
-	return engine.Agent{
+	agent := engine.Agent{
 		Digest: adm.Choice.Release.Digest, Variant: string(adm.Choice.Variant),
 		Provider: c.Model.Provider, Model: c.Model.Name, Parameters: c.Model.Parameters, SecretRef: c.Model.SecretRef,
 		Instructions: c.Instructions, Personality: c.Personality,
 		EffectiveRevision: adm.Choice.Release.EffectiveRevision,
-	}, nil
+	}
+	if c.Strategy != steps.StrategyReact {
+		return agent, nil
+	}
+	// Only a provider built with WithReact admits a react release, so what follows is the engine's own path. The release
+	// must be the agent's own and one of the two variants a pin can hold: anything else is a release that was not
+	// meant for this run, refused for good.
+	if !strings.EqualFold(c.AgentID, agentID) {
+		return engine.Agent{}, &refusedError{cause: errReactAgent}
+	}
+	if adm.Choice.Variant != split.Stable && adm.Choice.Variant != split.Candidate {
+		return engine.Agent{}, &refusedError{cause: errReactVariant}
+	}
+	agent.Strategy = steps.StrategyReact
+	agent.React = reactSpec(agentID, adm)
+	return agent, nil
+}
+
+// The refusals of a run whose release is not the one it is entitled to. They name neither agent nor release.
+var (
+	errReactAgent   = errors.New("the release belongs to another agent")
+	errReactVariant = errors.New("the release is neither the stable nor a candidate release")
+)
+
+// reactSpec is what a ReAct run reads from its release: the pins of its tools, the step limit and the timeout of a
+// call. It is built per admission and shares no memory with the cached verdict, so that a run cannot change what the
+// next one reads. A call needs approval unless the release says it does not; none forwards the user's token (the
+// release check refused such a server) and none is known to be read only.
+func reactSpec(agentID string, adm Admission) *react.Spec {
+	timeout := adm.Config.ToolCallTimeout.Milliseconds()
+	spec := &react.Spec{AgentID: agentID, ReleaseDigest: adm.Choice.Release.Digest, MaxSteps: adm.Config.MaxSteps}
+	for _, t := range adm.React.Tools {
+		needs := t.NeedsApproval
+		spec.Tools = append(spec.Tools, react.Tool{
+			ServerID: t.ServerID, ServerVersionID: t.ServerVersionID, Server: t.Server,
+			Name: t.Name, ToolVersionID: t.VersionID, TimeoutMS: timeout,
+			NeedsApproval: &needs, Description: t.Description, InputSchema: bytes.Clone(t.InputSchema),
+		})
+	}
+	return spec
 }
 
 // routableLabels keeps the claims a rollout's match can read: a label the selector rules accept, outside the
