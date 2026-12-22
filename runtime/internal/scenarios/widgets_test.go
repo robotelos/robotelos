@@ -10,8 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
+	"github.com/robotelos/robotelos/protocol/server"
+	"github.com/robotelos/robotelos/protocol/transport"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
@@ -169,4 +172,34 @@ func TestWG2_ComparedOffersAreShownAsATable(t *testing.T) {
 			t.Errorf("the widget shows an offer the comparison left out: %s", m)
 		}
 	}
+
+	// A client that renders no widgets gets the same surface as its text: the ranked offers, without markup to escape.
+	plain := w.attachAs(alice, conv.ID(), protocol.ClientCapabilities{UI: &protocol.UICapabilities{}})
+	var text client.Surface
+	for _, s := range plain.Projection().Surfaces {
+		if s.ID == got.ID {
+			text = s
+		}
+	}
+	if text.Revision != got.Revision || len(text.Messages) != 0 || !strings.HasPrefix(text.Fallback, "1. Rheinkraft · Plus ·") ||
+		!strings.Contains(text.Fallback, "3. Linkstrom · [Win](https://win.example) **now** ·") {
+		t.Errorf("the text client's surface: revision %d, %d messages, fallback %q", text.Revision, len(text.Messages), text.Fallback)
+	}
+}
+
+// attachAs opens the conversation on another client of principal that reports caps.
+func (w *world) attachAs(principal server.Principal, conversation string, caps protocol.ClientCapabilities) *robotelos.Conversation {
+	w.t.Helper()
+	a, b := transport.Pipe()
+	go func() { _ = w.srv.Serve(w.ctx, b, principal) }()
+	c, err := robotelos.FromConn(w.ctx, a, "plain", robotelos.WithKind("text"), robotelos.WithCapabilities(caps))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { _ = c.Close() })
+	conv, err := c.Open(w.ctx, conversation)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return conv
 }
