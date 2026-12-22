@@ -759,8 +759,8 @@ What was missing was asking for the place and the usage. `offers.compare` compar
 the yearly usage cannot be required. A capability now names such inputs as **askable** (`CapabilityDef.Askable`): optional inputs that
 some requests need. The planner decides whether this request needs one, and when it does and the request does not give it, labels it
 "default" as it would a required one. Code then asks for it like a required value: one question, for what is missing alone, and the
-answer fills the step. An askable input that the planner leaves out is not asked; one it writes without a label is asked, never sent as
-given. A clarification names required inputs only, so an answer cannot be lost on the way to a plan made again, and code takes no other
+answer fills the step. An askable input that the planner leaves out is not asked; one it writes without a label counts only when the
+request shows the value, and is otherwise a guess the person confirms. A clarification names required inputs only, so an answer cannot be lost on the way to a plan made again, and code takes no other
 optional input as missing. The registry holds askable inputs to optional inputs of the schema, named once, not a reference to a booking,
 not produced by another step, and not on a capability that hands over. An askable day is asked as a value, without the repair of a
 required day (none is declared yet). The catalog the

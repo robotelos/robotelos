@@ -43,7 +43,7 @@ func TestAnAskableInputIsAskedOnlyWhenTheRequestNeedsIt(t *testing.T) {
 		"needed and missing":      {`{"subject":"power","postal_code":"60311","yearly_usage":0}`, map[string]FieldSource{"subject": user, "postal_code": user, "yearly_usage": guess}, "[{postal_code FILLED} {subject FILLED} {yearly_usage MISSING}]"},
 		"needed and given":        {`{"subject":"power","yearly_usage":3500}`, map[string]FieldSource{"subject": user, "yearly_usage": user}, "[{subject FILLED} {yearly_usage FILLED}]"},
 		"another optional input":  {`{"subject":"power","months":1}`, map[string]FieldSource{"subject": user, "months": guess}, "[{subject FILLED}]"},
-		"written without a label": {`{"subject":"power","postal_code":"10115"}`, map[string]FieldSource{"subject": user}, "[{postal_code MISSING} {subject FILLED}]"},
+		"written without a label": {`{"subject":"power","postal_code":"10115"}`, map[string]FieldSource{"subject": user}, "[{postal_code FILLED} {subject FILLED}]"},
 	} {
 		if got := fmt.Sprint(ClassifySlots(def, json.RawMessage(c.input), c.prov)); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
@@ -122,5 +122,22 @@ func TestAnAskableInputIsTheOnesOwn(t *testing.T) {
 	d.InputTypes = map[string]PortType{"postal_code": {Type: "place.postal_code", FromPerson: true}}
 	if err := checkAskable(d); err != nil {
 		t.Errorf("an input the person gives: %v", err)
+	}
+}
+
+// An askable value the model wrote without a label counts only when the request shows it; otherwise the person confirms it. A labelled one
+// is judged by its label.
+func TestAnUnlabelledAskableValueIsGroundedInTheRequest(t *testing.T) {
+	def := compareDef()
+	user := FieldSource{Source: SourceUser, Confidence: new(1.0), Quote: "power"}
+	const request = "compare power tariffs for 60311 at 3500 kWh"
+	for name, c := range map[string]struct{ input, want string }{
+		"shown":           {`{"subject":"power","postal_code":"60311","yearly_usage":3500}`, "[{postal_code FILLED} {subject FILLED} {yearly_usage FILLED}]"},
+		"a made-up code":  {`{"subject":"power","postal_code":"10115"}`, "[{postal_code LOW_CONFIDENCE} {subject FILLED}]"},
+		"a made-up usage": {`{"subject":"power","yearly_usage":2500}`, "[{subject FILLED} {yearly_usage LOW_CONFIDENCE}]"},
+	} {
+		if got := fmt.Sprint(ClassifySlotsFor(def, json.RawMessage(c.input), map[string]FieldSource{"subject": user}, request)); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
 	}
 }

@@ -59,17 +59,15 @@ type Slot struct {
 // (CapabilityDef.Askable) that the model labelled or filled: this request needs it. A required
 // field without a label is taken as given, so that an answer of the earlier form still works; the
 // answer schema makes the model label every required field. It does not make it label an askable
-// one, so an askable value without a label is asked, never sent as given. Pure and total.
+// one: ClassifySlotsFor takes an askable value without a label only when the request shows it. Pure
+// and total.
 func ClassifySlots(def CapabilityDef, input json.RawMessage, prov map[string]FieldSource) []Slot {
 	var values map[string]any
 	_ = json.Unmarshal(input, &values) // an input that is not an object has no values: every slot is missing
 	fields := requiredFields(def.InputSchema)
-	unlabelled := map[string]bool{}
 	for _, f := range def.Askable {
-		_, labelled := prov[f]
-		if (labelled || values[f] != nil) && !slices.Contains(fields, f) {
+		if _, labelled := prov[f]; (labelled || values[f] != nil) && !slices.Contains(fields, f) {
 			fields = append(fields, f)
-			unlabelled[f] = !labelled
 		}
 	}
 	sort.Strings(fields)
@@ -91,10 +89,6 @@ func ClassifySlots(def CapabilityDef, input json.RawMessage, prov map[string]Fie
 	out := make([]Slot, 0, len(fields))
 	for _, f := range fields {
 		status := classifyOne(values[f], prov, f)
-		if unlabelled[f] {
-			// The schema does not make the model label an askable input; a value it wrote without saying where it came from is asked.
-			status = SlotMissing
-		}
 		if invalid[f] {
 			status = SlotInvalid
 		}
