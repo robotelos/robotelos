@@ -51,6 +51,8 @@ func offersCompare() taskplanner.CapabilityDef {
 				"current_unit_price": map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What the person pays now for each unit used, in whole units of the currency (0.32, not 32 cents)."},
 			},
 		},
+		// A tariff depends on the place and the usage, and a saving on the current price; a product bought once needs none of them.
+		Askable: []string{"postal_code", "yearly_usage", "current_monthly", "current_unit_price"},
 		Outputs: []string{"offers", "count", "left_out", "left_out_count", "basis", "current_total", "whole_market", "retrieved_at", "source"}, Internal: []string{"source"},
 		RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},

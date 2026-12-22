@@ -73,6 +73,11 @@ type CapabilityDef struct {
 	// Handoff says that the required inputs are what the person comes back with after doing something themselves (handoff.go). The owner
 	// of the capability declares it.
 	Handoff *Handoff `json:"handoff,omitempty"`
+	// Askable names optional input fields that some requests need and others do not: the postal code and the yearly usage of a tariff,
+	// which a product bought once has no use for. The model decides whether this request needs one; when it does and the request does
+	// not give it, it labels the field "default" as it would a required one, and the person is asked for it. A field the model leaves
+	// out and does not label is not asked. The owner of the capability declares them; code accepts no other optional field as missing.
+	Askable []string `json:"askable,omitempty"`
 	// Spans says which outputs are times that something takes up: an appointment, a maintenance window, a shift, a reservation of a
 	// machine. The owner of the capability declares where in the output its start and its end are, and what it takes up. The engine
 	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);

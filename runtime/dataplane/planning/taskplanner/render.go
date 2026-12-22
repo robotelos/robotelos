@@ -145,6 +145,9 @@ func renderCatalog(defs []CapabilityDef) string {
 		if d.Handoff != nil {
 			b.WriteString(handoffNote)
 		}
+		if len(d.Askable) > 0 {
+			b.WriteString(" (ask for " + strings.Join(d.Askable, ", ") + " like a required value when this request needs it and does not give it; leave out what it does not need)")
+		}
 		for _, line := range inputschema.Describe(ModelInputSchema(d)) {
 			b.WriteString("\n  " + line)
 		}

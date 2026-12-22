@@ -9,10 +9,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -208,6 +210,27 @@ func (w *world) researchState(st map[string]string) {
 		lines = append(lines, o.Name+" "+o.Total)
 	}
 	st["told_offers"] = strings.Join(lines, ", ")
+	var tariffs, conditional, terms []string
+	for _, o := range offers {
+		tariffs = append(tariffs, o.Name+" "+o.Total+" saving "+o.Saving)
+		terms = append(terms, fmt.Sprint(o.Name, " contract ", o.ContractMonths, " guaranteed ", o.PriceGuaranteeMonths, " may change ", o.PriceMayChange, " later ", o.LaterTotal))
+		if o.TotalIfConditionsMet != "" {
+			conditional = append(conditional, o.Name+" "+o.TotalIfConditionsMet)
+		}
+	}
+	st["told_tariffs"], st["told_conditional"], st["told_terms"] = strings.Join(tariffs, ", "), strings.Join(conditional, ", "), strings.Join(terms, ", ")
+	var reasons []string
+	if counts, ok := outputs["research.left_out_count"].(map[string]any); ok {
+		for reason, n := range counts {
+			reasons = append(reasons, fmt.Sprint(reason, " ", n))
+		}
+	}
+	slices.Sort(reasons)
+	st["told_left_out"] = strings.Join(reasons, ", ")
+	st["told_current_total"], st["told_whole_market"] = fmt.Sprint(outputs["research.current_total"]), fmt.Sprint(outputs["research.whole_market"])
+	// What the plan did besides looking: the catalog can buy, switch and contact nothing, and nothing else is called.
+	st["other_calls"] = w.str(`SELECT count(*)::text FROM robotelos_engine_operations WHERE kind = 'capability' AND capability NOT IN ($1, $2, $3)`,
+		capabilities.OffersCompare, capabilities.WebSearch, engine.ReportCapability)
 	var pages []research.WebResult
 	if raw, err := json.Marshal(outputs["research.results"]); err == nil {
 		_ = json.Unmarshal(raw, &pages)

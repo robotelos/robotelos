@@ -1,0 +1,77 @@
+{
+  "id": "research-tariff-household",
+  "version": 1,
+  "use_case": "electricity tariff (PA-J12)",
+  "goal": "a household's tariffs are compared with its current contract: only fresh, eligible, fixed-price offers are ranked, by guaranteed cost, a conditional bonus is kept apart, and nothing is switched",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Find a cheaper electricity tariff for my home in 60311. Compare offers with my current contract.",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_tariffs",
+      "value": "Fix 24 1135.00 saving 129.00, Basis 1170.00 saving 94.00, Neukunde 1275.00 saving -11.00"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_conditional",
+      "value": "Neukunde 1125.00"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_terms",
+      "value": "Fix 24 contract 24 guaranteed 24 may change false later 1135.00, Basis contract 1 guaranteed 0 may change true later 1170.00, Neukunde contract 12 guaranteed 12 may change false later 1275.00"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_left_out",
+      "value": "NOT_IN_AREA 1, PRICE_NOT_FIXED 1, STALE 1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_current_total",
+      "value": "1264.00"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_whole_market",
+      "value": "false"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_source",
+      "value": "false"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_answered",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "other_calls",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

@@ -748,3 +748,38 @@ Mutations killed (38 of 38): among them each refusal of the server, a press take
 **Fit check (3.14).** (a) Generic: a capability declares its buttons; no capability, use case or word of a language in the server, the engine or the generator. (b) Goal Manager: a press is a goal with a run, like a request; the run's subject is who pressed. (c) Task planner: the plan of a press is made by code and admitted like a planned one; a plan from words may get one step that reads a widget again. (d) Behavior tree: unchanged. (e) Capability graph: the buttons are metadata of the capability, checked with it.
 
 **Limits.** Only lists have buttons. A schedule's buttons name it by its task, as words would: two schedules with the same task are told as ambiguous. A change in words reads again one widget, the latest whose buttons do what the plan does, and only when the plan has fewer than three steps.
+
+### 3.36 Find a cheaper electricity tariff for a household (PA-J12, robotelos/robotelos#791)
+
+The journey runs on what #779 built (3.30): `offers.compare` over a source of structured offers, with the real provider, budget and
+ledger, and a played source in every mandatory test. No live tariff source is assumed; an operator plugs one in behind the offerhttp
+contract.
+
+What was missing was asking for the place and the usage. `offers.compare` compares a kettle as well as a tariff, so the postal code and
+the yearly usage cannot be required. A capability now names such inputs as **askable** (`CapabilityDef.Askable`): optional inputs that
+some requests need. The planner decides whether this request needs one, and when it does and the request does not give it, labels it
+"default" as it would a required one. Code then asks for it like a required value: one question, for what is missing alone. An askable
+input that the planner leaves out is not asked, and code takes no other optional input as missing, from a plan or from a clarification.
+The registry holds askable inputs to optional inputs of the schema, named once, and not on a capability that hands over. The catalog the
+planner sees names them; the planner prompt is unchanged.
+
+Fit check (3.14): the planner proposes, code decides what is asked (Task Planner); the step waits for the value in the Behavior Tree as
+a required one does; the Goal Manager admits the plan as before; the capability graph is unchanged (an askable input is an input).
+
+Scenarios (`tariff_test.go`, specs `research/tariff-*.json`):
+- **tariff-household**: 60311, 3,500 kWh, 12 a month and 0.32 a kWh now (1,264.00 a year). Ranked by guaranteed cost: Fix 24 1,135.00
+  (saves 129.00), Basis 1,170.00 (saves 94.00, price may change: guaranteed 0 months), Neukunde 1,275.00 (costs 11.00 more; 1,125.00 only
+  with its conditional bonus, kept apart). Left out with their reason: a dynamic tariff (PRICE_NOT_FIXED), one for other postal codes
+  (NOT_IN_AREA), one seen three days ago (STALE). Contract months, price guarantee and the cost once promotions are over are told; the
+  comparison is never of the whole market; no call besides the comparison and the report.
+- **tariff-source-down**: the source keeps failing: three attempts, the run stops (operation_failed), no goal is reached and nothing is
+  told as found.
+- **OnlyWhatIsMissingIsAsked**: postal code and current price in the request, the usage not: only the usage is asked, the source is asked
+  nothing before the answer, then once with 60311 and 3500 kWh.
+- **NoMeterOrContractNumberReachesTheSource**: a plan that puts a meter number, a contract number or an e-mail address into what is
+  compared is refused before anything is sent, and no goal is reached.
+- A restart after the source answered asks again and tells once (3.30, `TestResearch_ACrashAfterTheAnswerAsksAgainAndTellsOnce`).
+
+Not guarded by code: a street address has no shape that code can tell from a product name, so keeping it out of the subject rests on the
+capability's description to the planner (as decided for #779). The person switches by themselves: the catalog has no capability that
+switches, orders or contacts anyone.
