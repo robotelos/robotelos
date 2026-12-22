@@ -1,0 +1,52 @@
+{
+  "id": "research-offers-mobile",
+  "version": 1,
+  "use_case": "research",
+  "goal": "an unrelated kind of offer after one failed request: the promotion ends, and a price without a word on tax is left out",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Compare mobile plans",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_offers",
+      "value": "Flat 210.00"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_failed",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_answered",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_restaurant.reserve",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

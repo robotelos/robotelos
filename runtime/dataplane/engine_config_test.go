@@ -10,6 +10,8 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -740,4 +742,62 @@ func (s *safeBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+// Research is offered per source: none without one, and a setting that cannot work is named and never shows a key.
+func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
+	dir := t.TempDir()
+	key, two := filepath.Join(dir, "key"), filepath.Join(dir, "two")
+	if err := errors.Join(os.WriteFile(key, []byte("pplx-hush\n"), 0o600), os.WriteFile(two, []byte("pplx-hush pplx-hush"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		set       map[string]string
+		web, comp bool
+		problem   string
+	}{
+		"nothing":               {},
+		"a search":              {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key}, web: true},
+		"offers":                {set: map[string]string{envEngineOffersURL: "https://offers.example.com", envEngineOffersKeyFile: key}, comp: true},
+		"both, limited":         {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key, envEngineOffersURL: "http://127.0.0.1:9", envEngineResearchPerRun: "3", envEngineResearchPerAccount: "9"}, web: true, comp: true},
+		"a service nobody made": {set: map[string]string{envEngineWebSearch: "oracle"}, problem: envEngineWebSearch},
+		"no key":                {set: map[string]string{envEngineWebSearch: "perplexity"}, problem: envEngineWebSearchKeyFile},
+		"no such file":          {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: dir + "/none"}, problem: envEngineWebSearchKeyFile},
+		"two keys in a file":    {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: two}, problem: envEngineWebSearchKeyFile},
+		"a key for nothing":     {set: map[string]string{envEngineWebSearchKeyFile: key}, problem: envEngineWebSearch},
+		"an offers key alone":   {set: map[string]string{envEngineOffersKeyFile: key}, problem: envEngineOffersURL},
+		"an open address":       {set: map[string]string{envEngineOffersURL: "http://offers.example.com"}, problem: envEngineOffersURL},
+		"an open search":        {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key, envEngineWebSearchURL: "http://x.example.com"}, problem: envEngineWebSearchURL},
+		"no requests at all":    {set: map[string]string{envEngineResearchPerRun: "0"}, problem: envEngineResearchPerRun},
+	} {
+		m := engineEnv()
+		maps.Copy(m, tc.set)
+		cfg, err := LoadEngineConfig(env(m))
+		if tc.problem != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.problem) || strings.Contains(err.Error(), "hush") {
+				t.Errorf("%s: %v, want a problem with %s", name, err, tc.problem)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if strings.Contains(fmt.Sprintf("%+v %#v", cfg, cfg.Research), "hush") {
+			t.Errorf("%s: the key is printed with the configuration", name)
+		}
+		research, err := researchProviders(cfg, &sql.DB{}, quiet())
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		reg, _, _, err := catalogAndProviders(cfg, nil, nil, research)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_, web := reg.Lookup(capabilities.WebSearch)
+		_, comp := reg.Lookup(capabilities.OffersCompare)
+		if web != tc.web || comp != tc.comp {
+			t.Errorf("%s: web.search %v, offers.compare %v, want %v and %v", name, web, comp, tc.web, tc.comp)
+		}
+	}
 }

@@ -145,7 +145,7 @@ func (w Watch) issues(def *CapabilityDef, now time.Time) []Code {
 	if w.OnMiss != "" || w.LateAfterSeconds != 0 { // a watch that reads is woken by its own period: lateness is a wait's matter
 		out = append(out, CodeWatch)
 	}
-	if w.Every() < MinWatchEvery {
+	if w.Every() < MinWatchEvery || (def != nil && def.NoWatch) {
 		out = append(out, CodeWatch)
 	}
 	out = append(out, Cond{Field: w.Field, Op: w.Op, Value: w.Value}.issues(def)...)
