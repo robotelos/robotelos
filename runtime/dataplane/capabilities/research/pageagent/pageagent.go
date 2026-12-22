@@ -186,20 +186,27 @@ func (s Site) serves(subject string) bool {
 // is to ask again soon, and nothing of a part is told as all.
 func (s *Source) Offers(ctx context.Context, q research.OfferQuery) ([]research.Offer, error) {
 	var out []research.Offer
+	var first error
 	running := false
-	for _, site := range s.sites {
+	for _, site := range s.sites { // every site is asked, so that each slow one starts at once
 		if !site.serves(q.Subject) {
 			continue
 		}
 		offers, ready, err := s.read(ctx, site, q)
 		if err != nil {
-			return nil, err
+			if first == nil {
+				first = err
+			}
+			continue
 		}
 		running = running || !ready
 		out = append(out, offers...)
 	}
-	if running {
+	switch {
+	case running:
 		return nil, &research.RateLimitedError{RetryAfter: s.again}
+	case first != nil:
+		return nil, first
 	}
 	return out, nil
 }
@@ -231,6 +238,9 @@ func (s *Source) read(ctx context.Context, site Site, q research.OfferQuery) ([]
 		id, err := s.provider.Start(ctx, task(site, q))
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if s.jobs[key] != j {
+			return nil, false, nil // given up meanwhile; another attempt has its own
+		}
 		if err != nil || id == "" {
 			delete(s.jobs, key)
 			return nil, false, fmt.Errorf("pageagent: start reading %s: %w", site.Name, cmp.Or(err, errors.New("no job")))
@@ -241,6 +251,10 @@ func (s *Source) read(ctx context.Context, site Site, q research.OfferQuery) ([]
 	id := j.id
 	s.mu.Unlock()
 	a, done, err := s.provider.Poll(ctx, id)
+	var offers []research.Offer
+	if err == nil && done {
+		offers = ground(site, a)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.jobs[key] != j {
@@ -253,8 +267,8 @@ func (s *Source) read(ctx context.Context, site Site, q research.OfferQuery) ([]
 	case !done:
 		return nil, false, nil
 	}
-	j.done, j.offers = s.now(), ground(site, a)
-	return slices.Clone(j.offers), true, nil
+	j.done, j.offers = s.now(), offers
+	return slices.Clone(offers), true, nil
 }
 
 // fingerprint names what a query reads: the same subject, place, usage and currency are the same reading, whatever the day it is to start

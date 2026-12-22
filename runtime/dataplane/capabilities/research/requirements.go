@@ -51,7 +51,7 @@ func requirement(text string, must bool) (Requirement, error) {
 	if whole, frac, ok := strings.Cut(strings.Replace(m[3], ",", ".", 1), "."); ok && len(frac) == 3 && whole != "0" {
 		return Requirement{}, errors.New("research: write a number of a need or a wish without thousands separators, such as 1000, and with a decimal point")
 	}
-	if costTerms[featureName(m[1])] {
+	if costTerms[featureName(m[1])] || currencyUnit(m[4]) {
 		return Requirement{}, errors.New("research: what an offer costs is compared by the comparison itself, not as a need or a wish")
 	}
 	v, _ := new(big.Rat).SetString(strings.Replace(m[3], ",", ".", 1))
@@ -66,6 +66,19 @@ func requirement(text string, must bool) (Requirement, error) {
 
 // costTerms are names of what an offer costs: the comparison works that out from its prices, and no source states it as a property.
 var costTerms = map[string]bool{"price": true, "cost": true, "costs": true, "total": true, "monthly": true, "monthly price": true, "price per month": true, "one time": true, "fee": true}
+
+// currencyUnit is whether a unit is money: a need in money is about the cost, which the comparison works out.
+func currencyUnit(u string) bool {
+	u = strings.ToLower(strings.TrimSpace(u))
+	if strings.ContainsAny(u, "€$£¥") {
+		return true
+	}
+	head, _, _ := strings.Cut(u, "/")
+	return len(head) == 3 && unicode.IsLetter(rune(head[0])) && slices.Contains(currencyCodes, strings.ToUpper(head)) || head == "euro" || head == "euros"
+}
+
+// currencyCodes are the codes of the currencies prices are most often stated in; other codes are left to the description of the input.
+var currencyCodes = []string{"EUR", "USD", "GBP", "CHF", "JPY", "SEK", "NOK", "DKK", "PLN", "CZK", "CAD", "AUD"}
 
 // termUnits are the properties every offer may state in its terms, by the names a requirement can use for them, with the units they are in.
 var termUnits = map[string][]string{

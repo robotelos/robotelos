@@ -53,12 +53,13 @@ func ground(site Site, a Answer) []research.Offer {
 		}
 		text := p.Text
 		if len(text) > maxText {
-			text = text[:maxText]
-			for !utf8.ValidString(text) {
-				text = text[:len(text)-1]
+			cut := maxText
+			for cut > maxText-utf8.UTFMax && !utf8.RuneStart(text[cut]) {
+				cut--
 			}
+			text = text[:cut]
 		}
-		text = joinThousands(strings.ToLower(text))
+		text = flat(text)
 		pages[u] = read{at: p.RetrievedAt, text: text, comma: style(text)}
 	}
 	out := make([]research.Offer, 0, len(a.Offers))
@@ -82,18 +83,24 @@ func ground(site Site, a Answer) []research.Offer {
 }
 
 // around are the parts of a text within reach of each place where it names the offer, where it also names its seller.
+// Both are looked for as whole words, so that a short name ("M") is not found inside another word; parts that overlap are one.
 func around(text, seller, name string) []string {
-	n, s := strings.ToLower(strings.TrimSpace(name)), strings.ToLower(strings.TrimSpace(seller))
+	n, s := flat(name), flat(seller)
 	if n == "" || s == "" {
 		return nil
 	}
-	var out []string
+	type span struct{ lo, hi int }
+	var spans []span
 	for from := 0; from < len(text); {
 		i := strings.Index(text[from:], n)
 		if i < 0 {
 			break
 		}
 		at := from + i
+		from = at + len(n)
+		if !wholeAt(text, at, len(n)) {
+			continue
+		}
 		lo, hi := max(0, at-reach), min(len(text), at+len(n)+reach)
 		for lo > 0 && !utf8.RuneStart(text[lo]) {
 			lo--
@@ -101,12 +108,47 @@ func around(text, seller, name string) []string {
 		for hi < len(text) && !utf8.RuneStart(text[hi]) {
 			hi++
 		}
-		if part := text[lo:hi]; strings.Contains(part, s) {
-			out = append(out, part)
+		if !containsWord(text[lo:hi], s) {
+			continue
 		}
-		from = at + len(n)
+		if k := len(spans) - 1; k >= 0 && lo <= spans[k].hi {
+			spans[k].hi = hi // overlaps the last: one part
+		} else {
+			spans = append(spans, span{lo, hi})
+		}
+	}
+	out := make([]string, 0, len(spans))
+	for _, sp := range spans {
+		out = append(out, text[sp.lo:sp.hi])
 	}
 	return out
+}
+
+// flat is text in one form for finding names in it: lower case, single spaces, thousands joined.
+func flat(s string) string {
+	return joinThousands(strings.Join(strings.Fields(strings.ToLower(s)), " "))
+}
+
+// wholeAt is whether the n bytes at i of text are not part of a longer word.
+func wholeAt(text string, i, n int) bool {
+	before, _ := utf8.DecodeLastRuneInString(text[:i])
+	after, _ := utf8.DecodeRuneInString(text[i+n:])
+	word := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	return (i == 0 || !word(before)) && (i+n == len(text) || !word(after))
+}
+
+func containsWord(text, w string) bool {
+	for from := 0; from < len(text); {
+		i := strings.Index(text[from:], w)
+		if i < 0 {
+			return false
+		}
+		if wholeAt(text, from+i, len(w)) {
+			return true
+		}
+		from += i + len(w)
+	}
+	return false
 }
 
 func groundOffer(site Site, o research.Offer, on []page) research.Offer {
@@ -223,12 +265,16 @@ func joinThousands(s string) string {
 	return spaceThousands.ReplaceAllString(s, "$1$2")
 }
 
-// style says whether a text writes decimals with a comma (true), a point (false), or does not show it (nil), from the numbers that can
-// be read only one way: 29,99 and 1.234,50 write a comma; 29.99 and 1,234.50 a point.
+// style says whether a text writes decimals with a comma (true), a point (false), or does not show it (nil), from the prices that can
+// be read only one way: 29,99 € and 1.234,50 € write a comma; 29.99 € and 1,234.50 € a point. Only prices count: days (31.12.) and times
+// (18.00 Uhr) are written with points where decimals are not.
 func style(text string) *bool {
 	comma, point := 0, 0
-	for _, tok := range digits.FindAllString(text, -1) {
-		switch dec, ok := decimalMark(tok); {
+	for _, at := range digits.FindAllStringIndex(text, -1) {
+		if !moneyAt(text, at) {
+			continue
+		}
+		switch dec, ok := decimalMark(text[at[0]:at[1]]); {
 		case !ok:
 		case dec == ',':
 			comma++
@@ -287,10 +333,18 @@ func numbers(text string, decimalComma *bool) []number {
 		if !ok {
 			continue
 		}
-		money := currencyAfter.MatchString(text[at[1]:min(len(text), at[1]+8)]) || currencyBefore.MatchString(text[max(0, at[0]-8):at[0]])
-		out = append(out, number{value: v, end: at[1], money: money})
+		out = append(out, number{value: v, end: at[1], money: moneyAt(text, at)})
 	}
 	return out
+}
+
+// moneyAt is whether the number at [at[0], at[1]) of text is written next to a currency.
+func moneyAt(text string, at []int) bool {
+	lo := max(0, at[0]-8)
+	for lo > 0 && !utf8.RuneStart(text[lo]) {
+		lo--
+	}
+	return currencyAfter.MatchString(text[at[1]:min(len(text), at[1]+8)]) || currencyBefore.MatchString(text[lo:at[0]])
 }
 
 // stated is whether a page has a number equal to the amount.
@@ -306,7 +360,8 @@ func measured(on []page, value, unit string) bool {
 		return false
 	}
 	return has(on, value, func(n number, p page) bool {
-		return strings.HasPrefix(strings.TrimLeft(p.raw[n.end:], " \u00a0\u202f\u2009"), u)
+		rest := strings.TrimLeft(p.raw[n.end:], " \u00a0\u202f\u2009")
+		return strings.HasPrefix(rest, u) && wholeAt(rest, 0, len(u))
 	})
 }
 

@@ -178,7 +178,7 @@ func TestANeedIsWrittenInOneForm(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"fast internet", ">= 250 Mbit/s", "speed >= 250", "speed > 250 Mbit/s", "speed >= -1 Mbit/s", "speed >= 1e9 Mbit/s", "-- >= 3 x",
-		"speed >= 1,000 Mbit/s", "speed >= 1.000 Mbit/s", "Price <= 40 EUR", "monthly-price <= 30 EUR", "total <= 900 EUR",
+		"speed >= 1,000 Mbit/s", "speed >= 1.000 Mbit/s", "Price <= 40 EUR", "monthly-price <= 30 EUR", "total <= 900 EUR", "monthly fee <= 30 EUR", "setup <= 50 €", "cost per year <= 400 eur/year", "price <= 40 per month",
 	} {
 		if _, err := requirement(bad, true); err == nil {
 			t.Errorf("%q is read", bad)
