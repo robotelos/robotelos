@@ -92,6 +92,7 @@ type Source struct {
 	sites    []Site
 	provider Provider
 	now      func() time.Time
+	again    time.Duration
 
 	mu   sync.Mutex
 	jobs map[string]*job
@@ -105,8 +106,20 @@ type job struct {
 	offers []research.Offer
 }
 
+// Option changes a Source.
+type Option func(*Source)
+
+// AskAgainAfter is how soon a running reading is asked about again; within (0, 5s], the default is 3s.
+func AskAgainAfter(d time.Duration) Option {
+	return func(s *Source) {
+		if d > 0 && d <= 5*time.Second {
+			s.again = d
+		}
+	}
+}
+
 // New checks the manifest and builds the source. now may be nil for the clock.
-func New(m Manifest, p Provider, now func() time.Time) (*Source, error) {
+func New(m Manifest, p Provider, now func() time.Time, opts ...Option) (*Source, error) {
 	if p == nil {
 		return nil, errors.New("pageagent: a provider is needed")
 	}
@@ -118,7 +131,11 @@ func New(m Manifest, p Provider, now func() time.Time) (*Source, error) {
 	if now == nil {
 		now = time.Now
 	}
-	return &Source{sites: slices.Clone(m.Sites), provider: p, now: now, jobs: map[string]*job{}}, nil
+	s := &Source{sites: slices.Clone(m.Sites), provider: p, now: now, again: again, jobs: map[string]*job{}}
+	for _, o := range opts {
+		o(s)
+	}
+	return s, nil
 }
 
 func (s Site) check() error {
@@ -177,7 +194,7 @@ func (s *Source) Offers(ctx context.Context, q research.OfferQuery) ([]research.
 		out = append(out, offers...)
 	}
 	if running {
-		return nil, &research.RateLimitedError{RetryAfter: again}
+		return nil, &research.RateLimitedError{RetryAfter: s.again}
 	}
 	return out, nil
 }

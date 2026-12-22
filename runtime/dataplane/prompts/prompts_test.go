@@ -243,3 +243,17 @@ func TestTheNarratorPromptKnowsFoundPlaces(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 37 or later", p.Version)
 	}
 }
+
+// Offers are told with what the person needed of them: the values asked about, wishes not met or not stated, and an address that only the
+// seller can check (robotelos/robotelos#792).
+func TestTheNarratorPromptKnowsNeedsAndWishes(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"features"`, `"wishes_missed"`, `"wishes_unknown"`, `"address_check" is true`, `"requirements"`, `the "feature" a requirement concerned`} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 38 {
+		t.Errorf("the narrator prompt version is %q, want 38 or later", p.Version)
+	}
+}
