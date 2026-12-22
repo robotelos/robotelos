@@ -121,6 +121,9 @@ func checkDef(d CapabilityDef) error {
 	if err := checkSpans(d); err != nil {
 		return err
 	}
+	if err := checkAskable(d); err != nil {
+		return err
+	}
 	if d.Presents != nil {
 		if err := checkPresents(d); err != nil {
 			return err
@@ -364,6 +367,36 @@ func checkWidgetActions(byID map[string]CapabilityDef) error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// checkAskable holds the askable fields to optional inputs of the capability, each named once. A required field is asked anyway, and a
+// capability that hands over is asked nothing before it is reached.
+func checkAskable(d CapabilityDef) error {
+	if len(d.Askable) == 0 {
+		return nil
+	}
+	if d.Handoff != nil {
+		return errors.New("a capability that hands over has no askable inputs: what it needs is asked when it is reached")
+	}
+	props, _ := d.InputSchema["properties"].(map[string]any)
+	required, references := requiredFields(d.InputSchema), ReferenceFields(d)
+	seen := map[string]bool{}
+	for _, f := range d.Askable {
+		switch {
+		case props[f] == nil:
+			return fmt.Errorf("the askable input %q is not an input", f)
+		case slices.Contains(references, f):
+			return fmt.Errorf("the askable input %q names a booking made earlier, which is never asked", f)
+		case d.InputTypes[f].Type != "" && !d.InputTypes[f].FromPerson:
+			return fmt.Errorf("the askable input %q is produced by another step, not given by the person", f)
+		case slices.Contains(required, f):
+			return fmt.Errorf("the askable input %q is required, and asked anyway", f)
+		case seen[f]:
+			return fmt.Errorf("the askable input %q is named twice", f)
+		}
+		seen[f] = true
 	}
 	return nil
 }

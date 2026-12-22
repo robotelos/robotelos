@@ -5,6 +5,7 @@ package taskplanner
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 
@@ -54,13 +55,21 @@ type Slot struct {
 }
 
 // ClassifySlots gives every required field of the capability a status from the value the model
-// wrote and the source it named. Optional fields are never asked. A field without a label is
-// taken as given, so that an answer of the earlier form still works; the answer schema makes
-// the model label every required field. Pure and total.
+// wrote and the source it named. Optional fields are never asked, but for an askable one
+// (CapabilityDef.Askable) that the model labelled or filled: this request needs it. A required
+// field without a label is taken as given, so that an answer of the earlier form still works; the
+// answer schema makes the model label every required field. It does not make it label an askable
+// one: ClassifySlotsFor takes an askable value without a label only when the request shows it. Pure
+// and total.
 func ClassifySlots(def CapabilityDef, input json.RawMessage, prov map[string]FieldSource) []Slot {
 	var values map[string]any
 	_ = json.Unmarshal(input, &values) // an input that is not an object has no values: every slot is missing
 	fields := requiredFields(def.InputSchema)
+	for _, f := range def.Askable {
+		if _, labelled := prov[f]; (labelled || values[f] != nil) && !slices.Contains(fields, f) {
+			fields = append(fields, f)
+		}
+	}
 	sort.Strings(fields)
 	invalid := map[string]bool{}
 	for _, issue := range inputschema.Validate(def.InputSchema, input) {

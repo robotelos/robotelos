@@ -83,9 +83,12 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 			{"dependsOn", ordered{{"type", "array"}, {"maxItems", MaxPlanSteps - 1}, {"items", bounded(64)}}},
 		}
 		if req := requiredFields(ModelInputSchema(d)); len(req) > 0 {
+			// An askable field is labelled when the step fills it or leaves it to the person, and has no label when the request needs none.
+			prov := provenanceSchema(append(req, d.Askable...), dayValuedFields(d))
+			prov[1] = kv{"required", sortedCopy(req)}
 			stepRequired = append(stepRequired, "provenance")
-			stepProps = append(stepProps, kv{"provenance", provenanceSchema(req, dayValuedFields(d))})
-		} else if refs := append(ReferenceFields(d), broughtBack(d)...); len(refs) > 0 {
+			stepProps = append(stepProps, kv{"provenance", prov})
+		} else if refs := append(append(ReferenceFields(d), broughtBack(d)...), d.Askable...); len(refs) > 0 {
 			// A step that names a booking by reference, or that hands over, labels the fields it fills, and a field it leaves out has no label:
 			// none is required.
 			prov := provenanceSchema(refs, dayValuedFields(d))
@@ -269,12 +272,18 @@ func daySchema() ordered {
 	}}}
 }
 
+func sortedCopy(fields []string) []string {
+	out := append([]string(nil), fields...)
+	sort.Strings(out)
+	return out
+}
+
 // dayValuedFields names the required fields of a capability that hold a day, alone (date) or with a time of day (local-date-time).
 func dayValuedFields(def CapabilityDef) map[string]bool {
 	out := map[string]bool{}
 	props, _ := def.InputSchema["properties"].(map[string]any)
 	// A reference field that holds a day is worked out from its label as a required one is (references.go).
-	for _, f := range append(requiredFields(def.InputSchema), ReferenceFields(def)...) {
+	for _, f := range append(append(requiredFields(def.InputSchema), ReferenceFields(def)...), def.Askable...) {
 		if format, _ := props[f].(map[string]any)["format"].(string); format == "date" || format == "local-date-time" {
 			out[f] = true
 		}
