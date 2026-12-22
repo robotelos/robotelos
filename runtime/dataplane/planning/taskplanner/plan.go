@@ -67,6 +67,18 @@ type CapabilityDef struct {
 	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
 	// owner of the capability declares it; it is no part of what the model is shown.
 	Lasting *Lasting `json:"lasting,omitempty"`
+	// Spans says which outputs are times that something takes up: an appointment, a delivery window, a journey. The owner of the
+	// capability declares where in the output its start and its end are. The engine compares every span a goal recorded with every
+	// other and tells the person where two overlap (spans.go in package engine); the model does not decide it.
+	Spans map[string]Span `json:"spans,omitempty"`
+}
+
+// Span names the members of an output that hold a time something takes up. The output is one object or a list of them. Start and End
+// hold RFC 3339 times; Label, when set, holds the words that name the thing ("Dentist").
+type Span struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+	Label string `json:"label,omitempty"`
 }
 
 // PortType is the semantic type of an input or an output: a stable name of a kind of fact ("thing.version") and the inputs that say which

@@ -248,3 +248,28 @@ func TestARegistryRefusesASupersedeDeclarationThatCannotBeRead(t *testing.T) {
 		}
 	}
 }
+
+// A span is declared by the capability's owner: on an output the capability has, that the person may see, with a start and an end.
+func TestSpansMustNameAVisibleOutputWithAStartAndAnEnd(t *testing.T) {
+	d := reminderDef()
+	d.Spans = map[string]Span{"status": {Start: "from", End: "to"}}
+	if _, err := NewRegistry(d); err != nil {
+		t.Fatalf("a good span is taken: %v", err)
+	}
+	for name, sp := range map[string]map[string]Span{
+		"not an output": {"nothing": {Start: "from", End: "to"}},
+		"no start":      {"status": {End: "to"}},
+		"no end":        {"status": {Start: "from"}},
+		"one member":    {"status": {Start: "at", End: "at"}},
+	} {
+		d.Spans = sp
+		if _, err := NewRegistry(d); err == nil {
+			t.Errorf("%s: taken, want it refused", name)
+		}
+	}
+	d.Spans = map[string]Span{"reminder_id": {Start: "from", End: "to"}}
+	d.Internal = []string{"reminder_id"}
+	if _, err := NewRegistry(d); err == nil {
+		t.Error("an internal span is refused: the person is told about it")
+	}
+}
