@@ -114,6 +114,18 @@ func (b *CircuitBreaker) Resume(ctx context.Context, history []protocol.Event, r
 	return call(b, func() (protocol.AgentTurn, error) { return b.inner.Resume(ctx, history, req, approved) })
 }
 
+// Press implements Presser for an agent that takes presses (TakesPresses).
+func (b *CircuitBreaker) Press(ctx context.Context, history []protocol.Event, press protocol.Event) (protocol.AgentTurn, error) {
+	p, ok := b.inner.(Presser)
+	if !ok {
+		return protocol.AgentTurn{}, errors.New("the agent takes no presses")
+	}
+	return call(b, func() (protocol.AgentTurn, error) { return p.Press(ctx, history, press) })
+}
+
+// TakesPresses says whether the agent behind the breaker takes presses.
+func (b *CircuitBreaker) TakesPresses() bool { return takesPresses(b.inner) }
+
 func call(b *CircuitBreaker, f func() (protocol.AgentTurn, error)) (turn protocol.AgentTurn, err error) {
 	trial, refused := b.admit()
 	if refused != nil {

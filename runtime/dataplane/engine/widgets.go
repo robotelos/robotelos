@@ -33,7 +33,7 @@ func (e *Engine) widgetsOf(runID string, plan *taskplanner.Plan, recorded map[st
 			if field != def.Presents.From || !ok {
 				continue
 			}
-			w, err := widgets.Render(def.ID, *def.Presents, value)
+			w, err := widgets.Render(def.ID, e.presentable(def), value)
 			if err != nil {
 				if !errors.Is(err, widgets.ErrNothing) {
 					e.log.Warn("a widget was not rendered", "run", runID, "capability", def.ID, "error", err)
@@ -43,7 +43,7 @@ func (e *Engine) widgetsOf(runID string, plan *taskplanner.Plan, recorded map[st
 			if _, seen := byID[w.ID]; !seen {
 				order = append(order, w.ID)
 			}
-			byID[w.ID] = map[string]any{"id": w.ID, "messages": w.Messages, "fallback": w.Fallback}
+			byID[w.ID] = surfaceOf(w, def.ID, s.Input)
 		}
 	}
 	if len(order) > protocol.MaxMessageSurfaces {
@@ -55,4 +55,33 @@ func (e *Engine) widgetsOf(runID string, plan *taskplanner.Plan, recorded map[st
 		out = append(out, byID[id])
 	}
 	return out
+}
+
+// surfaceOf is the widget as the report posts it. Beside what is shown it keeps what each button does ("bound", never sent to a client)
+// and the call that read what it shows ("source"), so that a press can be done and the widget read again (ADR 0054, decisions 4 to 6).
+func surfaceOf(w widgets.Surface, capability string, input json.RawMessage) map[string]any {
+	out := map[string]any{"id": w.ID, "messages": w.Messages, "fallback": w.Fallback}
+	if len(w.Actions) == 0 {
+		return out
+	}
+	bound := map[string]any{}
+	for _, a := range w.Actions {
+		bound[a.ID] = map[string]any{"capability": a.Capability, "input": a.Input, "title": a.Title}
+	}
+	out["actions"], out["bound"] = w.ActionIDs(), bound
+	out["source"] = map[string]any{"capability": capability, "input": input}
+	return out
+}
+
+// presentable is the presentation of def with only the buttons the engine can do: a button whose capability is not in its catalog would
+// be pressed in vain.
+func (e *Engine) presentable(def taskplanner.CapabilityDef) taskplanner.Presentation {
+	p := *def.Presents
+	p.Actions = nil
+	for _, a := range def.Presents.Actions {
+		if _, ok := e.cfg.Catalog.Lookup(a.Capability); ok {
+			p.Actions = append(p.Actions, a)
+		}
+	}
+	return p
 }

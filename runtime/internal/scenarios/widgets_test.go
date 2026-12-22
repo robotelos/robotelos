@@ -1,3 +1,5 @@
+//go:build integration
+
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
@@ -20,10 +22,10 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
-// askIn sends the request and waits for the agent's answer; it returns the answer's event id.
-func (w *world) askIn(conv *robotelos.Conversation, request, answered string) string {
+// askIn sends the request and waits for the agent's report that it is done; it returns the report's event id.
+func (w *world) askIn(conv *robotelos.Conversation, request string, opts ...robotelos.SendOption) string {
 	w.t.Helper()
-	if err := conv.Send(w.ctx, request); err != nil {
+	if err := conv.Send(w.ctx, request, opts...); err != nil {
 		w.t.Fatal(err)
 	}
 	for {
@@ -31,7 +33,7 @@ func (w *world) askIn(conv *robotelos.Conversation, request, answered string) st
 		if err != nil {
 			w.t.Fatalf("waiting for the answer to %q: %v", request, err)
 		}
-		if !m.Mine && strings.Contains(m.Text, answered) {
+		if !m.Mine && strings.Contains(m.Text, "Done:") {
 			return m.EventID
 		}
 	}
@@ -104,7 +106,7 @@ func TestWG1_APersonSeesTheirSchedulesAsAListBesideTheWords(t *testing.T) {
 	w.start(w.engine("engine-1", engine.Hooks{}))
 
 	id := "srf_list:" + capabilities.ScheduleList
-	first := w.askIn(conv, request, "Done:")
+	first := w.askIn(conv, request)
 	got := w.widgetOf(conv, id, first)
 	c := componentsOf(t, got)
 	if got.Revision != 1 || c["r0_t"]["text"] != "Tell me the camera price" || c["r0_i"]["name"] != "play" ||
@@ -114,12 +116,12 @@ func TestWG1_APersonSeesTheirSchedulesAsAListBesideTheWords(t *testing.T) {
 	if !strings.Contains(got.Fallback, "1. Tell me the camera price") || !strings.Contains(got.Fallback, "2. Tell me the status of the permit") {
 		t.Errorf("the fallback %q does not list both", got.Fallback)
 	}
-	if len(got.Actions) != 0 {
-		t.Errorf("actions %v before any are declared", got.Actions)
+	if strings.Join(got.Actions, " ") != "pause-r0 end-r0 resume-r1 end-r1" {
+		t.Errorf("actions %v, want a pause for the running one, a resume for the paused one and an end for both", got.Actions)
 	}
 
 	w.exec(`UPDATE robotelos_standing_goals SET status = 'ACTIVE', end_reason = '' WHERE standing_id = 'std_permit'`)
-	second := w.askIn(conv, request, "Done:")
+	second := w.askIn(conv, request)
 	again := w.widgetOf(conv, id, second)
 	if c := componentsOf(t, again); again.Revision != 2 || c["r1_i"]["name"] != "play" {
 		t.Errorf("asked again: revision %d, the permit's icon %v, want revision 2 and play", again.Revision, c["r1_i"])
@@ -155,7 +157,7 @@ func TestWG2_ComparedOffersAreShownAsATable(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.start(w.engine("engine-1", engine.Hooks{}))
-	answer := w.askIn(conv, powerSays, "Done:")
+	answer := w.askIn(conv, powerSays)
 	got := w.widgetOf(conv, "srf_table:"+capabilities.OffersCompare, answer)
 	c := componentsOf(t, got)
 	if c["r0_0"]["text"] != "Rheinkraft" || c["r1_0"]["text"] != "Mainstrom" || c["r2_0"]["text"] != "Linkstrom" || c["r3_0"] != nil {

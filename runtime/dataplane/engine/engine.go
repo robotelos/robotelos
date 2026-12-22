@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -910,7 +911,7 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 			"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
 			"event_id": "evt_" + hex.EncodeToString(sum[:12]),
 			"facts": []map[string]any{
-				{"id": "f1", "kind": "user.message", "data": map[string]any{"text": st.Request.Text}},
+				{"id": "f1", "kind": "user.message", "data": map[string]any{"text": cmp.Or(st.Request.Text, goal.Objective)}},
 				{"id": "f2", "kind": "goal.achieved", "data": data},
 			},
 		}

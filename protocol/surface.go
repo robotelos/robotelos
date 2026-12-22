@@ -25,7 +25,37 @@ const (
 	MaxSurfaceBytes = 256 << 10
 	// MaxMessageSurfaces bounds the surfaces that go with one message.
 	MaxMessageSurfaces = 8
+	// MaxSurfaceActions bounds the action ids of one surface.
+	MaxSurfaceActions = 64
+	// TypeSurfacePress records that a member pressed a button of a surface (ADR 0054): which action of which revision. The server writes
+	// it for an accepted CmdSurfaceAction and wakes the agent that made the surface; it is no line of the conversation.
+	TypeSurfacePress = "robotelos.surface_press"
 )
+
+// SurfaceActionTarget is the target of robotelos.surface_action: the surface and the revision whose button was pressed. A press on any
+// other revision than the current one is refused as stale.
+type SurfaceActionTarget struct {
+	SurfaceID string `json:"surface_id"`
+	Revision  int    `json:"revision"`
+}
+
+// SurfaceActionContent is the content of robotelos.surface_action: one of the action ids the surface declares, and nothing else. What
+// it means stays with whoever made the surface.
+type SurfaceActionContent struct {
+	ActionID string `json:"action_id"`
+}
+
+// SurfacePressContent is the content of a robotelos.surface_press event: the press as the server accepted it, with the message the
+// surface was shown beside at that revision.
+type SurfacePressContent struct {
+	SurfaceID     string `json:"surface_id"`
+	Revision      int    `json:"revision"`
+	ActionID      string `json:"action_id"`
+	AnchorEventID string `json:"anchor_event_id,omitempty"`
+}
+
+// ValidActionID tells whether id may name an action of a surface.
+func ValidActionID(id string) bool { return actionID.MatchString(id) }
 
 var (
 	surfaceID = regexp.MustCompile(`^srf_[a-z][a-z0-9_.:-]{0,95}$`)
@@ -85,6 +115,9 @@ func CheckSurface(id string, sc SurfaceContent) error {
 	}
 	if !hasText(sc.Fallback) {
 		return errors.New("surface: a surface needs a plain-text fallback")
+	}
+	if len(sc.Actions) > MaxSurfaceActions {
+		return fmt.Errorf("surface: %d actions, more than %d", len(sc.Actions), MaxSurfaceActions)
 	}
 	for i, a := range sc.Actions {
 		if !actionID.MatchString(a) || slices.Contains(sc.Actions[:i], a) {

@@ -133,7 +133,7 @@ func (s *Server) executeCommand(ctx context.Context, p Principal, cmd protocol.C
 	switch cmd.Type {
 	case protocol.CmdCreateConversation:
 		return s.createConversation(ctx, p, cmd, digest)
-	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard, protocol.CmdMarkRead:
+	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard, protocol.CmdMarkRead, protocol.CmdSurfaceAction:
 		return s.inConversation(ctx, p, cmd, digest)
 	}
 	return reject(cmd, protocol.CodeInvalidCommand, fmt.Sprintf("unknown command type %q", cmd.Type)), nil
@@ -188,6 +188,8 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 			rcp, err = s.markHeard(ctx, tx, p, cmd)
 		case protocol.CmdMarkRead:
 			rcp, err = s.markRead(ctx, tx, p, cmd)
+		case protocol.CmdSurfaceAction:
+			rcp, err = s.surfaceAction(ctx, tx, p, cmd)
 		}
 		if err != nil {
 			return err

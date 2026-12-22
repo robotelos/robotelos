@@ -5,6 +5,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -73,8 +74,15 @@ func TestASurfaceFromAGeneratorIsChecked(t *testing.T) {
 		"another catalog":         {"srf_x", func() SurfaceContent { s := widget("srf_x", press); s.CatalogID = "https://x"; return s }()},
 		"no revision":             {"srf_x", func() SurfaceContent { s := widget("srf_x", press); s.Revision = 0; return s }()},
 		"a twice-declared action": {"srf_x", func() SurfaceContent { s := widget("srf_x", press); s.Actions = []string{"a1", "a1"}; return s }()},
-		"an odd action id":        {"srf_x", func() SurfaceContent { s := widget("srf_x", press); s.Actions = []string{"A 1"}; return s }()},
-		"no messages":             {"srf_x", func() SurfaceContent { s := widget("srf_x", press); s.Messages = nil; return s }()},
+		"too many actions": {"srf_x", func() SurfaceContent {
+			s := widget("srf_x", press)
+			for i := range MaxSurfaceActions {
+				s.Actions = append(s.Actions, fmt.Sprintf("b%d", i))
+			}
+			return s
+		}()},
+		"an odd action id": {"srf_x", func() SurfaceContent { s := widget("srf_x", press); s.Actions = []string{"A 1"}; return s }()},
+		"no messages":      {"srf_x", func() SurfaceContent { s := widget("srf_x", press); s.Messages = nil; return s }()},
 		"another version": {"srf_x", func() SurfaceContent {
 			s := widget("srf_x", press)
 			s.Messages[0] = json.RawMessage(strings.Replace(string(s.Messages[0]), `"1.0"`, `"0.9"`, 1))

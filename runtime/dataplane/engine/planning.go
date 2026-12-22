@@ -75,6 +75,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		}
 		return true, err
 	}
+	if st.Request.Press != nil {
+		return e.pressed(ctx, st)
+	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {
 		allowed, err := e.allowedCatalog(ctx, st)
@@ -163,7 +166,7 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	case taskplanner.DecideStanding:
 		return true, e.standUp(ctx, st, *d.Standing)
 	case taskplanner.DecidePlan, taskplanner.DecideLegacy:
-		plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
+		plan, err := taskplanner.Admit(ctx, st.Account, e.withRefresh(ctx, st, d.Proposal), e.cfg.Catalog, e.cfg.Policy)
 		if err != nil {
 			if errors.Is(err, taskplanner.ErrNotAuthorized) {
 				return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)

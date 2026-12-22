@@ -673,6 +673,47 @@ func (v *Conversation) MarkRead(ctx context.Context, eventID string) error {
 	return nil
 }
 
+// Surfaces lists the widgets of the conversation as they are now, with the actions their buttons may send (ADR 0054), the surfaces of
+// obligations left out: those are answered with Approve, Reject and Choose. An app renders the basic catalog, or shows the fallback.
+func (v *Conversation) Surfaces() []client.Surface {
+	var out []client.Surface
+	for _, s := range v.Projection().Surfaces {
+		if s.ObligationID == "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Act presses the button actionID of the widget surfaceID, at the revision the conversation shows now. The command id is made once, so a
+// retry after a lost response is idempotent. IsStale tells whether the widget had changed since. What the action does is told in the
+// conversation like any other work.
+func (v *Conversation) Act(ctx context.Context, surfaceID, actionID string) error {
+	revision := 0
+	for _, s := range v.Surfaces() {
+		if s.ID == surfaceID {
+			revision = s.Revision
+		}
+	}
+	if revision == 0 {
+		return fmt.Errorf("robotelos: act on %s: no such widget", surfaceID)
+	}
+	id := protocol.NewID("cmd")
+	conv := v.convID()
+	var rcp protocol.Receipt
+	err := v.c.call(ctx, "act", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.SurfaceAction(ctx, conv, id, surfaceID, revision, actionID)
+		return e
+	})
+	if err != nil {
+		return fmt.Errorf("robotelos: act on %s: %w", surfaceID, err)
+	}
+	if err := accepted(rcp); err != nil {
+		return fmt.Errorf("robotelos: act on %s: %w", surfaceID, err)
+	}
+	return nil
+}
+
 // Ephemeral returns the live frames of the conversation (progress lines): what the server
 // sends to a client that is listening, never stored and never replayed. After a reconnect the
 // channel of the new subscription is returned; ask again.

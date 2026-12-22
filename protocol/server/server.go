@@ -701,6 +701,17 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 			if t.Kind == store.TurnResume && t.Resume != nil {
 				return spec.Agent.Resume(ctx, history, t.Resume.Request, t.Resume.Approved)
 			}
+			pr, pressed, err := s.pressOf(ctx, t)
+			if err != nil {
+				return protocol.AgentTurn{}, fmt.Errorf("read the press of turn %s: %w", t.ID, err)
+			}
+			if pressed {
+				presser, ok := spec.Agent.(Presser)
+				if !ok {
+					return protocol.AgentTurn{}, fmt.Errorf("agent %s takes no presses", spec.ID)
+				}
+				return presser.Press(ctx, history, pr)
+			}
 			return spec.Agent.Reply(ctx, history)
 		})
 		telemetry.EndSpan(aspan, err)
