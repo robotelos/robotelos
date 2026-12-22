@@ -113,8 +113,36 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	if model.legacyPublicRoutes["/commons/"] {
 		renderCommonsIndex(files)
 	}
+	renderSupportingModels(files, model)
 	renderArchitectureIndex(files)
 	return files, nil
+}
+
+func renderSupportingModels(files map[string][]byte, model *Model) {
+	if model.legacyPublicRoutes["/req42/models/"] {
+		var body strings.Builder
+		body.WriteString("No diagram pages are included in the reviewed public route set.\n\n")
+		if model.legacyPublicRoutes["/entity-diagram/"] {
+			body.WriteString("The [entity diagram](/entity-diagram/) is a projection of domain terms with an entity or sum-type stereotype and their declared relationships.\n")
+		}
+		files["req42/models/_index.md"] = frontmatter(map[string]any{"title": "Supporting Models", "url": "/req42/models/"}, body.String())
+	}
+	if model.legacyPublicRoutes["/entity-diagram/"] {
+		classes := 0
+		for _, term := range sortedEntities(model, "domain-term") {
+			if term.legacyPublicRoute != "" && (term.Stereotype == "entity" || term.Stereotype == "sum-type") {
+				classes++
+			}
+		}
+		body := "No domain terms currently qualify as entity classes: the imported terms have no entity or sum-type stereotype.\n"
+		if classes > 0 {
+			body = fmt.Sprintf("The reviewed public model contains %d domain terms with an entity or sum-type stereotype. The projection of their structured attributes and relationship edges is not yet implemented.\n", classes)
+		}
+		if len(files["graph/domain-terms/_index.md"]) > 0 {
+			body += "\nExplore the [terminology graph](/graph/domain-terms/).\n"
+		}
+		files["entity-diagram/_index.md"] = frontmatter(map[string]any{"title": "Entity diagram", "url": "/entity-diagram/"}, body)
+	}
 }
 
 func renderArchitectureIndex(files map[string][]byte) {

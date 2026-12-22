@@ -839,6 +839,65 @@ func TestResourcesRoutePreservesEmptyLegacySectionTruthfully(t *testing.T) {
 	}
 }
 
+func TestSupportingModelsAndEntityDiagramRoutesReflectImportedModelState(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := string(files["req42/models/_index.md"])
+	if !strings.Contains(models, "url: /req42/models/") || !strings.Contains(models, "No diagram pages are included in the reviewed public route set.") || !strings.Contains(models, "](/entity-diagram/)") {
+		t.Fatalf("supporting models route omitted inventory-gated empty state or entity diagram link: %q", models)
+	}
+	entityDiagram := string(files["entity-diagram/_index.md"])
+	if !strings.Contains(entityDiagram, "url: /entity-diagram/") || !strings.Contains(entityDiagram, "No domain terms currently qualify as entity classes") || !strings.Contains(entityDiagram, "](/graph/domain-terms/)") {
+		t.Fatalf("entity diagram route does not state the imported projection state: %q", entityDiagram)
+	}
+}
+
+func TestSupportingModelsRoutesRequireReviewedLegacyInventory(t *testing.T) {
+	model, err := LoadModel(filepath.Join("..", "..", "architecture", "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range []string{"req42/models/_index.md", "entity-diagram/_index.md"} {
+		if _, exists := files[route]; exists {
+			t.Errorf("route %s was published without an explicit legacy inventory entry", route)
+		}
+	}
+}
+
+func TestEntityDiagramDoesNotExposeUnreviewedTermsOrMissingGraphRoute(t *testing.T) {
+	model := &Model{
+		legacyPublicRoutes: map[string]bool{"/entity-diagram/": true},
+		Entities: map[string]*Entity{
+			"DT-LOCAL":   {ID: "DT-LOCAL", Type: "domain-term", Stereotype: "entity", LocalAuthoring: true},
+			"DT-PRIVATE": {ID: "DT-PRIVATE", Type: "domain-term", Stereotype: "sum-type"},
+		},
+	}
+	files := map[string][]byte{}
+	renderSupportingModels(files, model)
+	page := string(files["entity-diagram/_index.md"])
+	if !strings.Contains(page, "No domain terms currently qualify as entity classes") || strings.Contains(page, "/graph/domain-terms/") {
+		t.Fatalf("entity diagram leaked unreviewed terms or linked to an unavailable graph route: %s", page)
+	}
+}
+
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")

@@ -118,6 +118,14 @@ strings; check timestamps must be ISO 8601 with time and timezone, and their
 YAML scalar tags are preserved in generated metadata. The renderer does not
 infer a delivery state from issue or code status.
 
+The legacy req42 Supporting Models route is also inventory-gated. It lists
+reviewed public diagram pages and links to the entity diagram projection only
+when that route is present in the inventory. The current imported corpus has no
+public diagram pages and no domain terms with an entity or sum-type stereotype;
+both routes state those empty conditions explicitly. Rendering structured
+entity attributes and relationship edges remains deferred until the imported
+source data supports those fields.
+
 The Go linter reads all 26 relation definitions from the imported metamodel and
 resolves 1,434 additional typed edges, including each raw source's reverse
 `ingested-pages` references. The existing relation specs produced 21 findings
