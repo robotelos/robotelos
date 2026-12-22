@@ -55,6 +55,9 @@ func NewRegistry(defs ...CapabilityDef) (*Registry, error) {
 	if err := checkSupersedes(r.byID); err != nil {
 		return nil, err
 	}
+	if err := checkWidgetActions(r.byID); err != nil {
+		return nil, err
+	}
 	var err error
 	if r.digest, err = CatalogDigest(r.defs); err != nil {
 		return nil, err
@@ -273,12 +276,93 @@ func checkPresents(d CapabilityDef) error {
 	case !protocol.ValidSurfaceID(p.SurfaceID(d.ID)):
 		return fmt.Errorf("the capability's id makes no surface id: %q", p.SurfaceID(d.ID))
 	}
+	if err := checkActionShapes(p); err != nil {
+		return err
+	}
 	for value, icon := range p.Icons {
 		if value == "" {
 			return errors.New("an icon is picked by a status that is not empty")
 		}
 		if !slices.Contains(WidgetIcons, icon) {
 			return fmt.Errorf("the icon %q for %q is none of %v", icon, value, WidgetIcons)
+		}
+	}
+	return nil
+}
+
+// widgetActionID is the form of a widget action's id: the button of item n is <id>-r<n>, an action id of the protocol.
+var widgetActionID = regexp.MustCompile(`^[a-z][a-z0-9_]{0,15}$`)
+
+// maxWidgetActions bounds the buttons of one item.
+const maxWidgetActions = 3
+
+// checkActionShapes refuses actions of anything but a list, more than maxWidgetActions, an id twice or of the wrong form, an icon of no
+// catalog, an action with no input or with a member of no path, and a When without the Status it is picked by.
+func checkActionShapes(p *Presentation) error {
+	if len(p.Actions) == 0 {
+		return nil
+	}
+	if p.Widget != WidgetList {
+		return errors.New("only the items of a list have buttons")
+	}
+	if len(p.Actions) > maxWidgetActions {
+		return fmt.Errorf("at most %d actions", maxWidgetActions)
+	}
+	seen := map[string]bool{}
+	for _, a := range p.Actions {
+		switch {
+		case !widgetActionID.MatchString(a.ID) || seen[a.ID]:
+			return fmt.Errorf("the action id %q is used twice or is not lower case letters, digits and _", a.ID)
+		case !slices.Contains(WidgetIcons, a.Icon):
+			return fmt.Errorf("the icon %q of the action %s is none of %v", a.Icon, a.ID, WidgetIcons)
+		case a.Capability == "" || len(a.Input) == 0:
+			return fmt.Errorf("the action %s names no capability or makes no input", a.ID)
+		case len(a.When) > 0 && p.Status == "":
+			return fmt.Errorf("the action %s is picked by a status the widget does not name", a.ID)
+		case slices.Contains(a.When, ""):
+			return fmt.Errorf("the action %s is offered for an empty status", a.ID)
+		}
+		for field, path := range a.Input {
+			if field == "" || path == "" {
+				return fmt.Errorf("the action %s makes an input field from nothing", a.ID)
+			}
+		}
+		seen[a.ID] = true
+	}
+	return nil
+}
+
+// checkWidgetActions refuses an action whose capability is in the registry but takes none of the inputs the action makes, or is the
+// capability that presents the widget. An action whose capability is not in this registry is checked where it is: a catalog of a part
+// of the capabilities has no button for what it leaves out.
+func checkWidgetActions(byID map[string]CapabilityDef) error {
+	for _, d := range byID {
+		if d.Presents == nil {
+			continue
+		}
+		for _, a := range d.Presents.Actions {
+			if a.Capability == d.ID {
+				return fmt.Errorf("taskplanner: capability %q: the action %s does what the widget reads", d.ID, a.ID)
+			}
+			target, ok := byID[a.Capability]
+			if !ok {
+				continue
+			}
+			if target.Outcome == nil {
+				return fmt.Errorf("taskplanner: capability %q: the action %s calls %s, which promises no outcome a press could be checked by", d.ID, a.ID, a.Capability)
+			}
+			props, _ := target.InputSchema["properties"].(map[string]any)
+			for field := range a.Input {
+				if _, ok := props[field]; !ok {
+					return fmt.Errorf("taskplanner: capability %q: the action %s makes the input %q, which %s does not take", d.ID, a.ID, field, a.Capability)
+				}
+			}
+			required, _ := target.InputSchema["required"].([]any)
+			for _, field := range required {
+				if name, _ := field.(string); a.Input[name] == "" {
+					return fmt.Errorf("taskplanner: capability %q: the action %s does not make the input %v, which %s needs", d.ID, a.ID, field, a.Capability)
+				}
+			}
 		}
 	}
 	return nil

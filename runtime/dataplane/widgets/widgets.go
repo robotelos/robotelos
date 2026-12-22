@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,6 +34,18 @@ type Surface struct {
 	ID       string
 	Messages []json.RawMessage
 	Fallback string
+	// Actions are the buttons of the items, by the action id their press sends: what each does is kept by whoever posts the widget, and
+	// never sent to a client.
+	Actions []Action
+}
+
+// Action is what the button ID of one item does: Capability with Input, made from that item. Title is the item's title, which tells what
+// the press is about.
+type Action struct {
+	ID         string
+	Capability string
+	Input      json.RawMessage
+	Title      string
 }
 
 // ErrNothing says that the result holds nothing the widget can show: no items, or none with a value.
@@ -58,6 +71,7 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 		rows     []string
 		comps    []map[string]any
 		fallback []string
+		actions  []Action
 	)
 	for _, item := range items {
 		row := fmt.Sprintf("r%d", len(rows))
@@ -90,6 +104,23 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 			if icon, ok := p.Icons[member(item, p.Status)]; ok {
 				comps = append(comps, map[string]any{"id": row + "_i", "component": "Icon", "name": icon})
 				cells = append([]string{row + "_i"}, cells...)
+			}
+			for _, a := range p.Actions {
+				input, ok := actionInput(item, a, member(item, p.Status))
+				if !ok {
+					continue
+				}
+				aid := a.ID + "-" + row
+				button := row + "_" + a.ID
+				comps = append(comps,
+					map[string]any{"id": button + "_i", "component": "Icon", "name": a.Icon},
+					map[string]any{
+						"id": button, "component": "Button", "child": button + "_i", "variant": "borderless",
+						"action": map[string]any{"event": map[string]any{"name": protocol.CmdSurfaceAction, "context": map[string]any{"action_id": aid}}},
+					},
+				)
+				cells = append(cells, button)
+				actions = append(actions, Action{ID: aid, Capability: a.Capability, Input: input, Title: title})
 			}
 		case taskplanner.WidgetTable:
 			values := make([]string, len(p.Details))
@@ -125,7 +156,7 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 		map[string]any{"version": "1.0", "createSurface": map[string]any{"surfaceId": id, "catalogId": protocol.A2UIBasicCatalog}},
 		map[string]any{"version": "1.0", "updateComponents": map[string]any{"surfaceId": id, "components": comps}},
 	}
-	out := Surface{ID: id, Fallback: strings.Join(fallback, "\n")}
+	out := Surface{ID: id, Fallback: strings.Join(fallback, "\n"), Actions: actions}
 	for _, m := range msgs {
 		b, err := json.Marshal(m)
 		if err != nil {
@@ -133,7 +164,7 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 		}
 		out.Messages = append(out.Messages, b)
 	}
-	sc := protocol.SurfaceContent{Format: protocol.SurfaceFormatA2UI, CatalogID: protocol.A2UIBasicCatalog, Revision: 1, Messages: out.Messages, Fallback: []protocol.Part{protocol.TextPart(out.Fallback)}}
+	sc := protocol.SurfaceContent{Format: protocol.SurfaceFormatA2UI, CatalogID: protocol.A2UIBasicCatalog, Revision: 1, Messages: out.Messages, Fallback: []protocol.Part{protocol.TextPart(out.Fallback)}, Actions: out.ActionIDs()}
 	if err := protocol.CheckSurface(id, sc); err != nil {
 		return Surface{}, fmt.Errorf("widgets: %w", err)
 	}
@@ -190,4 +221,44 @@ func member(item map[string]any, path string) string {
 		s = string(r[:maxValue-1]) + "…"
 	}
 	return s
+}
+
+// ActionIDs are the ids of the widget's buttons, as the surface declares them.
+func (s Surface) ActionIDs() []string {
+	ids := make([]string, len(s.Actions))
+	for i, a := range s.Actions {
+		ids[i] = a.ID
+	}
+	return ids
+}
+
+// actionInput makes the input of action a for item, whose status is status: each field from its member, as the value it has (a string,
+// a number or true or false). The item has no button when the action is not offered for its status, or when a member is missing.
+func actionInput(item map[string]any, a taskplanner.WidgetAction, status string) (json.RawMessage, bool) {
+	if len(a.When) > 0 && !slices.Contains(a.When, status) {
+		return nil, false
+	}
+	in := map[string]any{}
+	for field, path := range a.Input {
+		var v any = item
+		for k := range strings.SplitSeq(path, ".") {
+			m, ok := v.(map[string]any)
+			if !ok {
+				return nil, false
+			}
+			v = m[k]
+		}
+		switch x := v.(type) {
+		case string:
+			if x == "" {
+				return nil, false
+			}
+		case float64, bool:
+		default:
+			return nil, false
+		}
+		in[field] = v
+	}
+	raw, err := json.Marshal(in)
+	return raw, err == nil
 }

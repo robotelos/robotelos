@@ -38,10 +38,16 @@ func scheduleList() taskplanner.CapabilityDef {
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
 		Outputs:     []string{"schedules", "count", "elsewhere_count"}, RetrySafe: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
-		// Each schedule as a row: what it does, when it runs next and until when, and an icon for whether it runs (ADR 0054).
+		// Each schedule as a row: what it does, when it runs next and until when, an icon for whether it runs, and buttons that pause,
+		// resume or end it, named by its task as the person would name it in words (ADR 0054).
 		Presents: &taskplanner.Presentation{
 			Widget: taskplanner.WidgetList, From: "schedules", Title: "task", Details: []string{"next", "until"},
 			Status: "status", Icons: map[string]string{"ACTIVE": "play", "PAUSED": "pause"},
+			Actions: []taskplanner.WidgetAction{
+				{ID: "pause", Icon: "pause", Capability: SchedulePause, Input: map[string]string{"task": "task"}, When: []string{"ACTIVE"}},
+				{ID: "resume", Icon: "play", Capability: ScheduleResume, Input: map[string]string{"task": "task"}, When: []string{"PAUSED"}},
+				{ID: "end", Icon: "stop", Capability: ScheduleEnd, Input: map[string]string{"task": "task"}, When: []string{"ACTIVE", "PAUSED"}},
+			},
 		},
 	}
 }

@@ -906,13 +906,15 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		// No text is written here: the Operation carries what is true, and the message
 		// is written from it when it is posted (see goalagent.Reporter).
+		// A press has no words: the person's latest words are not made up from the goal, whose objective is data a capability returned.
+		facts := []map[string]any{{"id": "f2", "kind": "goal.achieved", "data": data}}
+		if st.Request.Text != "" {
+			facts = append([]map[string]any{{"id": "f1", "kind": "user.message", "data": map[string]any{"text": st.Request.Text}}}, facts...)
+		}
 		post := map[string]any{
 			"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
 			"event_id": "evt_" + hex.EncodeToString(sum[:12]),
-			"facts": []map[string]any{
-				{"id": "f1", "kind": "user.message", "data": map[string]any{"text": st.Request.Text}},
-				{"id": "f2", "kind": "goal.achieved", "data": data},
-			},
+			"facts":    facts,
 		}
 		// What a capability presents is shown beside the words as its widget (ADR 0054), made now so that a retried post posts the same.
 		if ws := e.widgetsOf(st.ID, st.Plan, recorded); len(ws) > 0 {

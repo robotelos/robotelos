@@ -192,3 +192,57 @@ func TestAValueNeverBecomesMarkup(t *testing.T) {
 		t.Errorf("the fallback %q is escaped", s.Fallback)
 	}
 }
+
+var withButtons = taskplanner.Presentation{
+	Widget: taskplanner.WidgetList, From: "things", Title: "name", Status: "state", Icons: map[string]string{"ON": "play"},
+	Actions: []taskplanner.WidgetAction{
+		{ID: "stop", Icon: "stop", Capability: "things.stop", Input: map[string]string{"thing": "name", "hall": "where.hall"}, When: []string{"ON"}},
+		{ID: "drop", Icon: "close", Capability: "things.drop", Input: map[string]string{"thing": "name", "n": "n"}},
+	},
+}
+
+// Each item has the buttons its status offers, each sending only its own action id, and keeps what a press does: the capability and an
+// input made from that item's members, with their values. An item that lacks a member an input needs has no such button.
+func TestAnItemHasTheButtonsItsStatusOffers(t *testing.T) {
+	value := json.RawMessage(`[
+		{"name":"Lathe 2","state":"ON","where":{"hall":"B"},"n":2},
+		{"name":"Press 1","state":"OFF","where":{"hall":"A"},"n":true},
+		{"name":"Mill 3","state":"ON","n":{"not":"a value"}},
+		{"name":"Saw 4","state":"OFF","n":""}]`)
+	s, err := Render("things.list", withButtons, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(s.ActionIDs(), " "); got != "stop-r0 drop-r0 drop-r1" {
+		t.Fatalf("actions %q, want a stop for the running item with a hall, and a drop for those with a value", got)
+	}
+	want := map[string]string{"stop-r0": `{"hall":"B","thing":"Lathe 2"}`, "drop-r0": `{"n":2,"thing":"Lathe 2"}`, "drop-r1": `{"n":true,"thing":"Press 1"}`}
+	for _, a := range s.Actions {
+		if string(a.Input) != want[a.ID] || a.Capability != "things."+strings.Split(a.ID, "-")[0] {
+			t.Errorf("%s: %s %s, want %s", a.ID, a.Capability, a.Input, want[a.ID])
+		}
+	}
+	if s.Actions[2].Title != "Press 1" {
+		t.Errorf("the press of drop-r1 is about %q", s.Actions[2].Title)
+	}
+	c := components(t, s)
+	if kids := c["r0"]["children"].([]any); len(kids) != 4 || kids[0] != "r0_i" || kids[2] != "r0_stop" || kids[3] != "r0_drop" {
+		t.Errorf("the first row's children %v, want the icon, the text and the two buttons", kids)
+	}
+	b := c["r0_stop"]
+	ev := b["action"].(map[string]any)["event"].(map[string]any)
+	if b["component"] != "Button" || b["child"] != "r0_stop_i" || c["r0_stop_i"]["name"] != "stop" || ev["name"] != protocol.CmdSurfaceAction ||
+		len(ev["context"].(map[string]any)) != 1 || ev["context"].(map[string]any)["action_id"] != "stop-r0" {
+		t.Errorf("the stop button: %v %v", b, c["r0_stop_i"])
+	}
+	if c["r2_stop"] != nil || c["r2_drop"] != nil || c["r3_drop"] != nil || c["r3_t"]["text"] != "Saw 4" {
+		t.Error("an item without the members of an input has a button")
+	}
+	sc := protocol.SurfaceContent{Format: protocol.SurfaceFormatA2UI, CatalogID: protocol.A2UIBasicCatalog, Revision: 1, Messages: s.Messages, Fallback: []protocol.Part{protocol.TextPart(s.Fallback)}, Actions: s.ActionIDs()}
+	if err := protocol.CheckSurface(s.ID, sc); err != nil {
+		t.Errorf("the protocol refuses it: %v", err)
+	}
+	if strings.Contains(s.Fallback, "stop") || strings.Contains(string(s.Messages[1]), "things.stop") {
+		t.Error("what a button does is shown")
+	}
+}

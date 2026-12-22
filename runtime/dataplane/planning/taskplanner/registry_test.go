@@ -325,3 +325,66 @@ func TestAPresentationNamesAWidgetAndAVisibleOutput(t *testing.T) {
 		t.Errorf("eight details: %v", err)
 	}
 }
+
+// The buttons of a list are checked with it: a form of id, an icon of the catalog, an input made from members, a status that picks
+// them, and, where the registry holds the capability a button calls, inputs that it takes. A button is never the capability that reads
+// the widget.
+func TestAWidgetsButtonsAreChecked(t *testing.T) {
+	list := reminderDef()
+	list.ID, list.Outputs = "reminder.list", append(list.Outputs, "items")
+	act := reminderDef()
+	act.ID = "reminder.drop"
+	act.InputSchema = map[string]any{"type": "object", "additionalProperties": false, "required": []any{"which"}, "properties": map[string]any{"which": map[string]any{"type": "string"}, "note": map[string]any{"type": "string"}}}
+	button := func(tune func(*WidgetAction)) *Presentation {
+		a := WidgetAction{ID: "drop", Icon: "close", Capability: "reminder.drop", Input: map[string]string{"which": "name"}, When: []string{"ON"}}
+		if tune != nil {
+			tune(&a)
+		}
+		return &Presentation{Widget: WidgetList, From: "items", Title: "name", Status: "state", Actions: []WidgetAction{a}}
+	}
+	list.Presents = button(nil)
+	if _, err := NewRegistry(list, act); err != nil {
+		t.Fatalf("a good button is refused: %v", err)
+	}
+	if _, err := NewRegistry(list); err != nil {
+		t.Errorf("a registry without the button's capability refuses the widget: %v", err)
+	}
+	silent := act
+	silent.Outcome = nil
+	if _, err := NewRegistry(list, silent); err == nil {
+		t.Error("a button whose capability promises no outcome is taken")
+	}
+	for name, p := range map[string]*Presentation{
+		"an id of upper case":        button(func(a *WidgetAction) { a.ID = "Drop" }),
+		"an id with a dash":          button(func(a *WidgetAction) { a.ID = "drop-it" }),
+		"an unknown icon":            button(func(a *WidgetAction) { a.Icon = "rocket" }),
+		"no capability":              button(func(a *WidgetAction) { a.Capability = "" }),
+		"no input":                   button(func(a *WidgetAction) { a.Input = nil }),
+		"an input from nothing":      button(func(a *WidgetAction) { a.Input = map[string]string{"which": ""} }),
+		"an input it does not take":  button(func(a *WidgetAction) { a.Input = map[string]string{"what": "name"} }),
+		"without an input it needs":  button(func(a *WidgetAction) { a.Input = map[string]string{"note": "name"} }),
+		"an empty status":            button(func(a *WidgetAction) { a.When = []string{""} }),
+		"the widget's own reader":    button(func(a *WidgetAction) { a.Capability, a.Input = "reminder.list", map[string]string{"text": "name"} }),
+		"a status that is not named": func() *Presentation { p := button(nil); p.Status = ""; return p }(),
+		"buttons of a table": func() *Presentation {
+			p := button(nil)
+			p.Widget, p.Title, p.Status, p.Details, p.Actions[0].When = WidgetTable, "", "", []string{"name"}, nil
+			return p
+		}(),
+		"an id twice": func() *Presentation { p := button(nil); p.Actions = append(p.Actions, p.Actions[0]); return p }(),
+		"four buttons": func() *Presentation {
+			p := button(nil)
+			for _, id := range []string{"a", "b", "c"} {
+				a := p.Actions[0]
+				a.ID = id
+				p.Actions = append(p.Actions, a)
+			}
+			return p
+		}(),
+	} {
+		list.Presents = p
+		if _, err := NewRegistry(list, act); err == nil {
+			t.Errorf("%s: taken, want it refused", name)
+		}
+	}
+}

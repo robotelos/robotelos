@@ -102,6 +102,21 @@ type Presentation struct {
 	// Status is the member whose value picks an icon from Icons (list); a value without one shows no icon.
 	Status string            `json:"status,omitempty"`
 	Icons  map[string]string `json:"icons,omitempty"`
+	// Actions are the buttons of each item of a list (ADR 0054, decisions 4 to 6). A press runs the action's capability as a goal of one
+	// step, with an input made from the item, and then reads this capability again, so that the widget shows what changed.
+	Actions []WidgetAction `json:"actions,omitempty"`
+}
+
+// WidgetAction is a button of each item of a list widget. ID names it (the item's button is ID-r<n>), Icon shows it (no label is written),
+// Capability is what a press does, and Input makes its input: each field of the capability's input from a member of the item, by path.
+// When, if set, are the values of the presentation's Status for which the item has the button (a running thing can be paused, not
+// resumed). An item that lacks a member the input needs has no button.
+type WidgetAction struct {
+	ID         string            `json:"id"`
+	Icon       string            `json:"icon"`
+	Capability string            `json:"capability"`
+	Input      map[string]string `json:"input"`
+	When       []string          `json:"when,omitempty"`
 }
 
 // SurfaceID is the id of the surface that shows capability's result: one per capability and widget in a conversation, so that a later
