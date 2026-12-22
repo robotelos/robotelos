@@ -63,3 +63,32 @@ groups:
 		})
 	}
 }
+
+// A file that cannot be read or parsed is an error with its cause, never an empty list.
+func TestTheReaderRefusesBrokenOrMissingFiles(t *testing.T) {
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"a dashboard that is not JSON": {map[string]string{"dashboards/d.json": "{", "provisioning/alert-rules.yaml": "groups: []"}, "d.json"},
+		"rules that are not YAML":      {map[string]string{"provisioning/alert-rules.yaml": "groups: ["}, "parse the alert rules"},
+		"no rules file":                {map[string]string{"dashboards/d.json": `{"uid": "d"}`}, "read the alert rules"},
+		"a dashboard that is a folder": {map[string]string{"dashboards/d.json/x": "", "provisioning/alert-rules.yaml": "groups: []"}, "read a dashboard"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for path, text := range c.files {
+				path = filepath.Join(dir, path)
+				if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, err := dashboards.Queries(dir); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, %v, want an error with %q", got, err, c.want)
+			}
+		})
+	}
+}
