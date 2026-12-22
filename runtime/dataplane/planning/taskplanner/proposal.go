@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
 )
 
 // Format is the version of the proposal a model returns.
@@ -209,6 +210,12 @@ func Validate(p Proposal, cat Catalog) error {
 		}
 		if len(s.Input) > MaxInput || (len(s.Input) > 0 && !json.Valid(s.Input)) {
 			add(CodeInput, path+".input")
+		} else if ok {
+			for _, is := range inputschema.Validate(def.InputSchema, orEmpty(s.Input)) {
+				if is.Code != inputschema.Required { // the person may still be asked for a value that is missing (Plan.WithOpen)
+					issues = append(issues, Issue{Code: CodeInput, Path: path + ".input" + is.Path, Detail: is.Code})
+				}
+			}
 		}
 		if s.Watch != nil {
 			var d *CapabilityDef
@@ -261,6 +268,14 @@ func Validate(p Proposal, cat Catalog) error {
 	}
 	sort.SliceStable(issues, func(i, j int) bool { return issues[i].Path < issues[j].Path })
 	return &ValidationError{Issues: issues}
+}
+
+// orEmpty is an input, {} for none.
+func orEmpty(in json.RawMessage) json.RawMessage {
+	if len(in) == 0 {
+		return json.RawMessage(`{}`)
+	}
+	return in
 }
 
 func contains(list []string, s string) bool {

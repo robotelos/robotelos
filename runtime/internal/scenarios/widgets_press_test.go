@@ -310,3 +310,30 @@ func TestWG5_AMachineIsStoppedWithItsButton(t *testing.T) {
 		t.Errorf("%d planning calls, want the press planned without the model", planned(w))
 	}
 }
+
+// WG6: what a button would send breaks the contract of its capability, here a schedule whose task is longer than the words a change
+// takes. The press is told once as something that cannot be done; nothing is sent, nothing is tried again and no work stays open
+// (robotelos/robotelos#879).
+func TestWG6_APressThatBreaksTheContractEndsWithOneAnswer(t *testing.T) {
+	w, conv := schedulesWorld(t, listPlan)
+	w.exec(`UPDATE robotelos_standing_goals SET request = (request::jsonb || jsonb_build_object('text', $1::text))::json WHERE standing_id = 'std_price'`,
+		"Tell me the camera price "+strings.Repeat("and more ", 30))
+	id := "srf_list:" + capabilities.ScheduleList
+	w.widgetOf(conv, id, w.askIn(conv, whatRuns))
+	if err := conv.Act(w.ctx, id, "pause-r0"); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the press to be told", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE request->'press' IS NOT NULL AND status = 'COMPLETED'`) == 1
+	})
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations o JOIN robotelos_engine_runs r USING (run_id)
+		WHERE r.request->'press' IS NOT NULL AND o.capability = $1`, engine.ReportCapability); n != 1 {
+		t.Errorf("%d reports of the press, want 1", n)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1`, capabilities.SchedulePause); n != 0 {
+		t.Errorf("%d calls of the change, want none", n)
+	}
+	if got := statusOf(w, "std_price"); got != "ACTIVE" {
+		t.Errorf("the schedule is %s, want it untouched", got)
+	}
+}
