@@ -165,7 +165,7 @@ func TestAReactReleaseThatCanNeverRunIsARefusalForGoodOnEveryCallAndQuotesNothin
 			}
 			if i == 0 {
 				first = err
-			} else if err != first {
+			} else if !errors.Is(err, first) || err.Error() != first.Error() {
 				t.Errorf("%s, call %d: the cached refusal is a new error", name, i)
 			}
 			for _, secret := range []string{"very-private", "azure", "m2", "0.7", "r1"} {

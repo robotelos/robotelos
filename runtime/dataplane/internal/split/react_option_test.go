@@ -154,4 +154,3 @@ func TestTheReactOptionNeedsAProviderAndAModel(t *testing.T) {
 		}
 	}
 }
-
