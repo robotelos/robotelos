@@ -193,13 +193,22 @@ func (w *world) researchState(st map[string]string) {
 	for _, outcome := range []string{"answered", "failed", "rejected"} {
 		st["requests_"+outcome] = w.str(`SELECT count(*)::text FROM robotelos_research_requests WHERE outcome = $1`, outcome)
 	}
+	st["readings"] = w.str(`SELECT count(*)::text FROM robotelos_engine_operations WHERE kind = 'capability' AND capability IN ($1, $2) AND state = 'SUCCEEDED'`,
+		capabilities.OffersCompare, capabilities.WebSearch)
 	st["request_cost"] = w.str(`SELECT coalesce(sum(cost_micros), 0)::text FROM robotelos_research_requests`)
 	planner := 0
 	for _, r := range w.model.Requests() {
 		planner += strings.Count(string(r.Input), plantedText)
 	}
 	st["planted_planner_leaks"] = w.str(`SELECT $1::int::text`, planner)
-	outputs := w.toldOutputs()
+	// The outputs by their names, whatever step of the plan they come from (research.* in a plan of the first format, step.* in one
+	// the model wrote).
+	outputs := map[string]any{}
+	for _, name := range []string{"source", "offers", "left_out_count", "current_total", "whole_market", "options", "results"} {
+		if v := toldOutput(w, name); v != nil {
+			outputs["research."+name] = v
+		}
+	}
 	st["told_source"] = w.str(`SELECT ($1::bool)::text`, outputs["research.source"] != nil)
 	var offers []research.Ranked
 	if raw, err := json.Marshal(outputs["research.offers"]); err == nil {

@@ -51,7 +51,7 @@ func offersCompare() taskplanner.CapabilityDef {
 				"current_unit_price": map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What the person pays now for each unit used, in whole units of the currency (0.32, not 32 cents)."},
 				"needs": map[string]any{
 					"type": "array", "maxItems": 4.0, "items": map[string]any{"type": "string", "minLength": 5.0, "maxLength": 80.0},
-					"description": "What the person needs of a property that offers state as a number, only when the person said it, one each as \"property >= number unit\" or \"property <= number unit\", such as \"download speed >= 250 Mbit/s\" or \"contract months <= 12 months\", with the number in digits and a decimal point. Never the price: the comparison works out the cost. Units are not converted, so use the unit offers of this kind are stated in. An offer that misses one or does not state it is left out.",
+					"description": "What the person needs of a property that offers state as a number, only when the person said it, one each as \"property >= number unit\" or \"property <= number unit\", such as \"download speed >= 250 Mbit/s\" or \"contract months <= 12 months\", with the number in digits and a decimal point; a property an offer has or has not as \"has property\", such as \"has mopping function\". Never the price: the comparison works out the cost. Units are not converted, so use the unit offers of this kind are stated in. An offer that misses one or does not state it is left out.",
 				},
 				"wishes": map[string]any{
 					"type": "array", "maxItems": 4.0, "items": map[string]any{"type": "string", "minLength": 5.0, "maxLength": 80.0},
@@ -60,10 +60,14 @@ func offersCompare() taskplanner.CapabilityDef {
 			},
 		},
 		// A tariff depends on the place and the usage, and a saving on the current price; a product bought once needs none of them.
-		Askable: []string{"postal_code", "yearly_usage", "usage_unit", "current_monthly", "current_unit_price"},
-		Outputs: []string{"offers", "count", "left_out", "left_out_count", "basis", "current_total", "whole_market", "retrieved_at", "source"}, Internal: []string{"source"},
-		RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
-		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
+		Askable:  []string{"postal_code", "yearly_usage", "usage_unit", "current_monthly", "current_unit_price"},
+		Outputs:  []string{"offers", "count", "lowest_total", "left_out", "left_out_count", "basis", "current_total", "whole_market", "retrieved_at", "source"},
+		Internal: []string{"source"}, RetrySafe: true, Kind: taskplanner.KindQuery,
+		// Offers may be watched for a price ("tell me when one costs less than 600"), but every reading is a paid request at the source and
+		// counts against the research budget: not more often than every six hours, and a price counts once two readings in a row agree, so
+		// that a price that drops for an hour tells nothing (robotelos/robotelos#786).
+		Watchable: &taskplanner.Watchable{MinEverySeconds: 6 * 3600, Fields: []string{"lowest_total"}, Confirm: 2},
+		Outcome:   &taskplanner.Outcome{Field: "count", Op: "exists"},
 		// The ranked offers side by side: who sells it, what it is, what it costs in all and what it saves (ADR 0054).
 		Presents: &taskplanner.Presentation{Widget: taskplanner.WidgetTable, From: "offers", Details: []string{"seller", "name", "total", "saving"}},
 	}

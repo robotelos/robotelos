@@ -217,6 +217,9 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 			}
 			return ve.Issues, Decision{}, nil
 		}
+		if issues := ApplyWatches(w, PlanAnswer{Steps: written}, &rev.Proposal, cat); len(issues) > 0 {
+			return issues, Decision{}, nil
+		}
 		if demand {
 			if issues := DroppedOutcomes(old, rev, stale, cat); len(issues) > 0 {
 				return issues, Decision{}, nil
@@ -296,6 +299,10 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 				}
 			}
 		} else {
+			if issues := ApplyWatches(w, PlanAnswer{Steps: written}, &p, cat); len(issues) > 0 {
+				return issues, Decision{}, nil
+			}
+			ok.Proposal = p
 			ok.chained = ChainedAlternatives(written, p, cat, nil)
 			if issues := CheckDates(w, p, cat); len(issues) > 0 {
 				return issues, Decision{}, nil

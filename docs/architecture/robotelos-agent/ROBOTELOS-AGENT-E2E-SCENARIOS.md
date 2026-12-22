@@ -343,7 +343,7 @@ Mutations that the specs catch: no `TIMER` in the wake-up of `release()` (the pr
 
 The first version of the watch could only compare a top-level number or word, so every scenario was a price. The condition language of 3.0 replaces it, pinned by unit tests of every operator and path and by four specs of unrelated sources: `proactive-item-variant-available` (a colour that appears in a list), `proactive-item-back-in-stock` (a flag of one size, the price never read), `proactive-item-changed` (a status that is no longer what it was), `proactive-item-appears` (a key that was not in the answer). The test source is a scripted JSON answerer, not a shop. A mutation of `changed` is caught. This also delivers O7 (change against the first reading) and the "appears" half of O6; O1 to O5 and the rest of O6 are open.
 
-Not generic yet, and noted rather than hidden: a product has no catalogue entry that lets the planner write a `watch` (it is written only in the explicit plan format, `semantic-v1`); `semantic-v2` plans, written by the model and expanded by code, do not carry it. The names of the fixtures (`shop.price.get`, `catalog.item.get`) are test names, not product capabilities.
+Not generic yet, and noted rather than hidden: a product has no catalogue entry that lets the planner write a `watch` (it is written only in the explicit plan format, `semantic-v1`); `semantic-v2` plans, written by the model and expanded by code, do not carry it. (Since 3.39 a capability declared `Watchable` lets the model write one.) The names of the fixtures (`shop.price.get`, `catalog.item.get`) are test names, not product capabilities.
 
 ### 3.11 What M2 found (reading hygiene)
 
@@ -617,7 +617,7 @@ An operator has to accept these terms for their users before switching it on. An
 
 **Fit check (3.14).** (a) No Go code names a use case; electricity, mobile plans and web pages run through the same code. (b) A question is one ordinary Goal in one run; research adds no lifecycle. (c) Every request comes from a step the planner wrote and admission checked against the catalogue. (d) No node and no engine state was added; a refusal is a failed step, which an alternative handles. (e) No source is reached except through the two capabilities, with typed inputs and outputs. The attempts are counted beside the ledger because a watch compacts its readings there.
 
-**Limits.** No capability opens a page: the text is the excerpt the search service returns. A name or a street has no shape that code could refuse; only the description of the capability keeps it out. Offers cannot be filtered by properties such as a minimum bandwidth (robotelos/robotelos#792). The pause for a rate limit is kept per process. Request rows are not deleted yet. A message that the check refuses five times still pauses the run, as for every reached Goal. How well a real model chooses between the two capabilities and follows rules 29 and 30 was not measured. A standing goal (3.20) can plan a search in a round of its own, within the limit of the account; watching a price waits for robotelos/robotelos#294, and the provenance of facts kept for later behind robotelos/robotelos#773.
+**Limits.** No capability opens a page: the text is the excerpt the search service returns. A name or a street has no shape that code could refuse; only the description of the capability keeps it out. Offers cannot be filtered by properties such as a minimum bandwidth (robotelos/robotelos#792). The pause for a rate limit is kept per process. Request rows are not deleted yet. A message that the check refuses five times still pauses the run, as for every reached Goal. How well a real model chooses between the two capabilities and follows rules 29 and 30 was not measured. A standing goal (3.20) can plan a search in a round of its own, within the limit of the account; watching a price came with 3.39 (`offers.compare` is watchable every six hours), and the provenance of facts kept for later behind robotelos/robotelos#773.
 
 ### 3.31 A step that is the person's own: handoff (PA-J04, robotelos/robotelos#783)
 
@@ -888,3 +888,51 @@ Scenarios (`internet_test.go`, specs `research/internet-*.json`; contract terms 
 
 Not built: a real hosted provider behind `Provider` (slice 3 of ADR 0055, a live lane only) and its engine settings. Mobile plans use
 the same capability (spec `offers-mobile`). Reliability of service has no number a source states, so it is not compared.
+
+### 3.39 Find and monitor a suitable product offer (PA-J07, robotelos/robotelos#786)
+
+> Find a robot vacuum for two floors, carpets and pet hair, up to 700 euros. Tell me when a good offer appears.
+
+Three things were missing: a need for something a device has or has not, a number of a comparison that a watch can read, and a way for
+the planner's model to write a watch at all (until now only the explicit plan format could, see M1 above).
+
+**Things a device has** (owner's choice of 2026-12-22). A need or a wish can be written "has property" ("has pet hair brush"). An offer
+states it as a feature without a unit whose value is yes or no. No is `REQUIREMENT_NOT_MET`, nothing (or both, or another word) is
+`REQUIREMENT_UNKNOWN`; two sources of one offer that say yes and no contradict each other. Narrator prompt 39 says such a feature as having
+it or not.
+
+**A watch the model writes** (owner's choice of 2026-12-22). The owner of a capability that only reads may declare it `Watchable`: the
+outputs that may be watched (numbers), the least period, and how many readings in a row must agree. Only then does the answer schema
+offer that capability's step a `watch` (period at least the least, a field of those outputs, `lt`/`lte`/`gt`/`gte`, a number, and an end
+only when the person names one), and its catalog entry says when to use it. Code completes it: the end from the time and zone of the
+request (90 days when none is named), the readings in a row from the owner; a field, operator or period the owner does not allow is fed
+back to the model. The least period holds for an explicit plan too. `offers.compare` is watchable on `lowest_total` (the lowest total of
+the offers that fit, null when none fits), every six hours at most, two readings in a row. A null at a watched path is now a reading of
+no for an order operator; before, it was decoded as zero, which is below every price. `NoWatch` stays for `web.search` and
+`restaurant.search`.
+
+Each reading is a whole comparison: needs, freshness, the day an offer is valid and conditional discounts are checked again every time,
+and each reading is one request against the research budget. The person buys by themselves and stops the watch in words, as every goal.
+
+Fit check (3.14): (a) no Go code knows a price, a vacuum or a waiting list; the scenarios watch a price and a place on a waiting list
+through the same code. (b) One Goal for the whole watch; its criterion is unchanged. (c) The model writes the watch inside the schema the
+owner allowed, code completes and checks it, and admission validates it like every plan. (d) The watch is the existing leaf of M1; no node
+or engine state was added. (e) Every reading is a capability call; the capability graph is unchanged.
+
+Scenarios (`vacuum_test.go`, specs `research/vacuum-*.json`; a played shop source whose offers change from one reading to the next, and
+the stored times of the readings move six hours into the past instead of waiting):
+- **AGoodOfferIsToldOnceWhenItsDeliveredPriceStaysUnderTheLine**: readings 729, 679 (one reading), 729, then 689 at another seller twice.
+  A cheap device without a pet hair brush, a sale that ended yesterday, an offer seen three days ago and a 100 euro newsletter discount
+  never count. Five readings, five requests, the goal is told once with what the device has; nothing else is called.
+- **AWatchMoreOftenThanAllowedGoesBackToThePlanner**: an hourly watch is fed back as `BAD_WATCH`; the corrected plan reads once and not
+  again within the period.
+- **TheWatchStopsWhenThePersonHasBought**: after two readings the person says they bought one: the goal is abandoned and the source is not
+  asked again, however much time goes by.
+- **ASpentBudgetEndsTheWatch** and spec **vacuum-budget**: with three requests allowed, the source is asked three times; the readings after
+  are refused, and three in a row pause the run with nothing told as found.
+- **TheModelWatchesAnyNumberTheOwnerAllows**: the second source, a place on a waiting list read every second until it is third or better;
+  a moment without a place is a reading of no.
+- Spec **vacuum-watch**: the first scenario as an evals.Spec.
+
+Limits: a spent budget ends the watch only after three refused readings, which ask the source nothing. A watch with yes or no conditions,
+or on text, is still only in the explicit plan format. Which device is "good" beyond the needs and the price line is the person's to say.

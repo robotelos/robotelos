@@ -75,6 +75,9 @@ type profile struct {
 	replies map[string]string
 	// later is time that goes by, once, when the state has reached a count: days are not waited for, the stored times move (world.pass).
 	later *scriptedLater
+	// periods let the period of a watch go by whenever its run sleeps on it: hours are not waited for, the stored times of the readings
+	// move into the past by this much.
+	periods time.Duration
 }
 
 // scriptedLater lets By go by once the state shows at least AtLeast of Key.
@@ -836,6 +839,9 @@ loop:
 			branches(nil, m.Text)
 		case <-tick.C:
 			state := w.proactiveState(shop, ch)
+			if p.periods > 0 && w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'RUNNING' AND wake_at > now() + interval '1 minute'`) > 0 {
+				w.periodsLater(p.periods)
+			}
 			if l := p.later; l != nil && !passed {
 				if got, _ := strconv.Atoi(state[l.Key]); got >= l.AtLeast {
 					passed = true

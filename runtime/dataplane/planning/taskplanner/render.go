@@ -145,6 +145,9 @@ func renderCatalog(defs []CapabilityDef) string {
 		if d.Handoff != nil {
 			b.WriteString(handoffNote)
 		}
+		if d.Watchable != nil {
+			fmt.Fprintf(&b, watchNote, strings.Join(d.Watchable.Fields, ", "), d.Watchable.MinEverySeconds)
+		}
 		if len(d.Askable) > 0 {
 			b.WriteString(" (ask for " + strings.Join(d.Askable, ", ") + " like a required value when this request needs it and does not give it; leave out what it does not need)")
 		}
@@ -159,6 +162,12 @@ func renderCatalog(defs []CapabilityDef) string {
 // without one costs nothing.
 const handoffNote = " (the user does this themselves after the steps before it: plan the steps before it and this one, never ask first for the values below, " +
 	"and leave out each one that the request does not give)"
+
+// watchNote is what the model is told of a watchable capability. It is in the entry and not in the prompt, so that a catalog without one
+// costs nothing.
+const watchNote = " (when the user wants to be told once %s crosses a number (\"tell me when it is below 700\"), plan this step once with " +
+	"\"watch\": the field, the operator, the number the user named, \"everySeconds\" as the user says and at least %d, and \"until\" only when " +
+	"the user names an end; this is a PLAN, not STANDING)"
 
 func escape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)

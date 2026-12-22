@@ -257,3 +257,16 @@ func TestTheNarratorPromptKnowsNeedsAndWishes(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 38 or later", p.Version)
 	}
 }
+
+// The narrator tells a property an offer has or has not, a need to have one, and a watch over offers that ended at the user's line.
+func TestTheNarratorPromptKnowsHasNeedsAndOfferWatches(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`a feature without a unit is "yes" or "no"`, `one with "has" is a thing the offer must have`, `"lowest_total" crossed the line`, "nothing was bought"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 39 {
+		t.Errorf("the narrator prompt version is %q, want 39 or later", p.Version)
+	}
+}

@@ -97,6 +97,11 @@ func checkDef(d CapabilityDef) error {
 	case d.Outcome == nil:
 		return errors.New("an outcome is required: the Goal's criteria are derived from it")
 	}
+	if d.Watchable != nil {
+		if err := d.Watchable.check(d); err != nil {
+			return err
+		}
+	}
 	if err := inputschema.Check(d.InputSchema); err != nil {
 		return fmt.Errorf("input schema: %w", err)
 	}

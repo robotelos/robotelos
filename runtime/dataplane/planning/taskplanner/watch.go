@@ -145,7 +145,7 @@ func (w Watch) issues(def *CapabilityDef, now time.Time) []Code {
 	if w.OnMiss != "" || w.LateAfterSeconds != 0 { // a watch that reads is woken by its own period: lateness is a wait's matter
 		out = append(out, CodeWatch)
 	}
-	if w.Every() < MinWatchEvery || (def != nil && def.NoWatch) {
+	if w.Every() < MinWatchEvery || (def != nil && (def.NoWatch || (def.Watchable != nil && w.Every() < def.Watchable.MinEvery()))) {
 		out = append(out, CodeWatch)
 	}
 	out = append(out, Cond{Field: w.Field, Op: w.Op, Value: w.Value}.issues(def)...)
@@ -236,8 +236,13 @@ func (w Watch) Believed(result json.RawMessage) bool {
 // an error, an observation that cannot be read. first is the result of the first reading that could be read, for the operator
 // "changed" (nil when this is the first). A path that is not there, or a value of another type than the operator needs, is an error as
 // well: it is an observation that cannot be read, not an answer of no. "exists" and "absent" are the two operators for which a path
-// that is not there is the answer.
+// that is not there is the answer. A path that is there with null is a source saying it has no value now: an order operator does not
+// hold for it, and the reading counts.
 func (w Watch) Holds(result, first json.RawMessage) (bool, error) {
+	// A source that has no value now is believed: there is nothing for a guard to judge, and an order operator does not hold for it.
+	if got, found, err := pathValue(result, w.Field); err == nil && found && string(bytes.TrimSpace(got)) == "null" && isOrder(w.Op) {
+		return false, nil
+	}
 	for _, p := range w.Plausible {
 		ok, err := p.holds(result, nil)
 		if err != nil {
@@ -248,6 +253,10 @@ func (w Watch) Holds(result, first json.RawMessage) (bool, error) {
 		}
 	}
 	return Cond{Field: w.Field, Op: w.Op, Value: w.Value}.holds(result, first)
+}
+
+func isOrder(op string) bool {
+	return op == WatchLT || op == WatchLTE || op == WatchGT || op == WatchGTE
 }
 
 func (c Cond) holds(result, first json.RawMessage) (bool, error) {
@@ -302,6 +311,11 @@ func (c Cond) holds(result, first json.RawMessage) (bool, error) {
 			return strings.Contains(text, part), nil
 		}
 		return false, fmt.Errorf("%q is neither a list nor a text", c.Field)
+	}
+	// A null is a source saying that there is no value now (no offer fits, nothing is listed): a reading of no, never a number. Decoding it
+	// would read it as zero, which is below every price.
+	if string(bytes.TrimSpace(got)) == "null" {
+		return false, nil
 	}
 	var n, want float64
 	if err := json.Unmarshal(got, &n); err != nil {

@@ -233,3 +233,143 @@ func TestAComparisonSaysWhatWasNeeded(t *testing.T) {
 		}
 	}
 }
+
+// vacuum is a household device bought once and delivered: a third kind of offer, with properties it has or has not.
+func vacuum(name, price string, features ...Feature) Offer {
+	return laptop(name, price, func(o *Offer) { o.Seller, o.Features = "Haushalt", features })
+}
+
+func yes(name string) Feature { return Feature{Name: name, Value: "yes"} }
+func no(name string) Feature  { return Feature{Name: name, Value: "no"} }
+
+// A property an offer has or has not is needed as "has property": an offer that states no is left out as not meeting it, one that
+// states nothing as unknown, and one that states both as unknown. As a wish it only orders. The same rule holds for an internet plan.
+func TestAPropertyWithoutAValueIsNeededAsHas(t *testing.T) {
+	req := Request{StartsOn: now, Months: 1, Requirements: needs(t, true, "has pet hair brush", "suction >= 5000 Pa")}
+	got := compare(req,
+		vacuum("Fit", "690", yes("Pet hair brush"), Feature{Name: "suction", Value: "6000", Unit: "Pa"}),
+		vacuum("Cheap", "199", no("pet-hair brush"), Feature{Name: "suction", Value: "2500", Unit: "Pa"}),
+		vacuum("Silent", "450", Feature{Name: "suction", Value: "7000", Unit: "Pa"}),
+		vacuum("Both", "500", yes("pet hair brush"), no("pet hair brush"), Feature{Name: "suction", Value: "7000", Unit: "Pa"}),
+		vacuum("A number", "520", Feature{Name: "pet hair brush", Value: "1", Unit: "piece"}, Feature{Name: "suction", Value: "7000", Unit: "Pa"}),
+		vacuum("A unit", "530", Feature{Name: "pet hair brush", Value: "yes", Unit: "piece"}, Feature{Name: "suction", Value: "7000", Unit: "Pa"}),
+	)
+	want := map[string]string{
+		"Cheap":    RequirementNotMet + "/pet hair brush",
+		"Silent":   RequirementUnknown + "/pet hair brush",
+		"Both":     RequirementUnknown + "/pet hair brush",
+		"A number": RequirementUnknown + "/pet hair brush",
+		"A unit":   RequirementUnknown + "/pet hair brush", // a yes is a feature without a unit
+	}
+	if !slices.Equal(rankedNames(got.Offers), []string{"Fit"}) || !reflect.DeepEqual(reasons(got.LeftOut), want) {
+		t.Fatalf("ranked %v, left out %v", rankedNames(got.Offers), reasons(got.LeftOut))
+	}
+	if f := got.Offers[0].Features; !reflect.DeepEqual(f, []Feature{{Name: "pet hair brush", Value: "yes"}, {Name: "suction", Value: "6000", Unit: "Pa"}}) {
+		t.Errorf("what the offer has is told: %+v", f)
+	}
+
+	req = Request{StartsOn: now, Months: 24, Requirements: needs(t, false, "has static IP")}
+	got = compare(req, line("Plain", func(o *Offer) { o.Monthly = new("20"); o.Features = []Feature{no("static ip")} }),
+		line("Pro", func(o *Offer) { o.Features = []Feature{yes("Static IP")} }), line("Unsaid", nil))
+	if !slices.Equal(rankedNames(got.Offers), []string{"Pro", "Unsaid", "Plain"}) || len(got.LeftOut) != 0 ||
+		!slices.Equal(got.Offers[2].WishesMissed, []string{"static IP"}) {
+		t.Errorf("a wish to have something: %v %+v", rankedNames(got.Offers), got.Offers)
+	}
+}
+
+// Two sources of one offer that say yes and no to one property contradict each other; yes and yes agree, and one source's yes fills
+// the other's silence.
+func TestTwoSourcesThatSayYesAndNoContradictEachOther(t *testing.T) {
+	req := Request{StartsOn: now, Months: 1, Requirements: needs(t, true, "has mopping")}
+	shop := vacuum("Robo", "650", yes("mopping"))
+	maker := vacuum("Robo", "650", yes("Mopping"))
+	maker.Evidence = []Evidence{seen("https://maker.example.org/robo", time.Hour)}
+	silent := maker
+	silent.Features = nil
+	if got := compare(req, shop, maker); len(got.Offers) != 1 || len(got.Offers[0].Sources) != 2 {
+		t.Errorf("yes and yes: %+v", got)
+	}
+	if got := compare(req, silent, shop); len(got.Offers) != 1 || len(got.Offers[0].Sources) != 2 {
+		t.Errorf("silence and yes: %+v", got)
+	}
+	maker.Features = []Feature{no("mopping")}
+	if got := compare(req, shop, maker); len(got.Offers) != 0 || got.LeftOut[0].Reason != Contradictory {
+		t.Errorf("yes and no: %+v", got)
+	}
+	maker.Features = []Feature{{Name: "mopping", Value: "maybe"}}
+	if got := compare(req, shop, maker); len(got.Offers) != 0 || got.LeftOut[0].Reason != Contradictory {
+		t.Errorf("yes and a word that is neither: %+v", got)
+	}
+}
+
+func TestAHasNeedIsWrittenInOneForm(t *testing.T) {
+	r, err := requirement("  Has  pet hair brush ", true)
+	if err != nil || r.Feature != "pet hair brush" || !r.Has || r.Unit != "" || r.AtLeast != nil || r.AtMost != nil {
+		t.Errorf("requirement = %+v, %v", r, err)
+	}
+	for _, bad := range []string{"has", "has ---", "has price", "has total", "hasmopping"} {
+		if _, err := requirement(bad, true); err == nil {
+			t.Errorf("%q is read", bad)
+		}
+	}
+}
+
+// A comparison gives the lowest total of the offers that fit as a number, whatever their rank, so that a watch can wait for it; null when
+// none fits, never zero.
+func TestAComparisonGivesTheLowestTotalForAWatch(t *testing.T) {
+	answer := []Offer{vacuum("Fit", "690.50", yes("mopping")), vacuum("Cheap", "199", no("mopping")), vacuum("Dear", "899", yes("mopping"))}
+	o, err := NewOffers(offersFunc(func(context.Context, OfferQuery) ([]Offer, error) { return answer, nil }), time.UTC, config(&fakeBudget{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(in string) map[string]any {
+		t.Helper()
+		raw, err := o.Invoke(context.Background(), call(capabilities.OffersCompare, in, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		declared(t, capabilities.OffersCompare, raw)
+		var out map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	out := read(`{"subject":"robot vacuum","needs":["has mopping"],"wishes":["suction >= 9000 Pa"]}`)
+	if out["lowest_total"] != 690.5 {
+		t.Errorf("lowest total %v", out["lowest_total"])
+	}
+	if req := out["basis"].(map[string]any)["requirements"]; !reflect.DeepEqual(req, []any{
+		map[string]any{"feature": "mopping", "has": true, "must": true}, map[string]any{"feature": "suction", "unit": "Pa", "at_least": "9000", "must": false},
+	}) {
+		t.Errorf("basis %v", req)
+	}
+	answer = []Offer{vacuum("Cheap", "199", no("mopping"))}
+	if out := read(`{"subject":"robot vacuum","needs":["has mopping"]}`); out["lowest_total"] != nil || out["count"] != 0.0 {
+		t.Errorf("none fits: %v", out)
+	}
+	if _, ok := read(`{"subject":"robot vacuum","needs":["has mopping"]}`)["lowest_total"]; !ok {
+		t.Error("the lowest total is left out instead of null")
+	}
+}
+
+// Two sources that state the same text without a unit for one offer (a colour, a class) are not read as a contradiction: only a yes or a
+// no is compared. A text and a yes are.
+func TestTextsWithoutAUnitAreNotCompared(t *testing.T) {
+	a := vacuum("Robo", "650", Feature{Name: "colour", Value: "black"}, Feature{Name: "energy class", Value: "A"})
+	b := vacuum("Robo", "650", Feature{Name: "Colour", Value: "Black"}, Feature{Name: "energy class", Value: "B"})
+	b.Evidence = []Evidence{seen("https://maker.example.org/robo", time.Hour)}
+	if got := compare(Request{StartsOn: now, Months: 1}, a, b); len(got.Offers) != 1 || len(got.Offers[0].Sources) != 2 {
+		t.Errorf("texts without a unit: %+v", got)
+	}
+	b.Features = []Feature{yes("colour")}
+	if got := compare(Request{StartsOn: now, Months: 1}, a, b); len(got.Offers) != 0 {
+		t.Errorf("a text and a yes: %+v", got)
+	}
+}
+
+func TestAHasNeedMayBeWrittenWithAnyBlank(t *testing.T) {
+	if r, err := requirement("has\u00a0mopping", true); err != nil || featureName(r.Feature) != "mopping" || !r.Has {
+		t.Errorf("requirement = %+v, %v", r, err)
+	}
+}
