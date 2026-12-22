@@ -22,5 +22,9 @@ if [[ ! -d "$public_dir/page/goals" || -z "$(find "$public_dir/page/goals" -type
 	printf 'public goal and functional-requirement pages are missing from %s\n' "$public_dir" >&2
 	exit 1
 fi
+if [[ ! -s "$public_dir/req42/index.html" ]]; then
+	printf 'Requirements landing page is missing from %s\n' "$public_dir" >&2
+	exit 1
+fi
 
 printf 'architecture publication allowlist passed for %s\n' "$public_dir"

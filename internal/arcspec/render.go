@@ -114,6 +114,7 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 		renderCommonsIndex(files)
 	}
 	renderSupportingModels(files, model)
+	renderRequirementsIndex(files, model)
 	renderArchitectureIndex(files)
 	return files, nil
 }

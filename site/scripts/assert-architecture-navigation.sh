@@ -32,6 +32,41 @@ for anchor in tile-c1 tile-c2 tile-c3 tile-c4 tile-c5 tile-c6 tile-c7; do
   fi
 done
 
+page="$output/req42/index.html"
+for anchor in tile-r1 tile-r2 tile-r3 tile-r4 tile-r5; do
+	if ! grep -Eq -- "id=\"?$anchor(\"|[[:space:]]|>)" "$page"; then
+		printf 'legacy anchor %s is missing from %s\n' "$anchor" "$page" >&2
+		exit 1
+	fi
+done
+for route in goals/ req42/functional-requirements/ req42/models/ section/R4/ section/R5/; do
+	expected="href=${base_path}${route}"
+	if ! grep -Fq -- "$expected" "$page"; then
+		printf 'requirements section link %s is missing from %s\n' "$expected" "$page" >&2
+		exit 1
+	fi
+done
+node - "$page" "$base_path" <<'NODE'
+const fs = require('node:fs');
+const [page, basePath] = process.argv.slice(2);
+const html = fs.readFileSync(page, 'utf8');
+const pairs = [
+  ['tile-r1', 'goals/'],
+  ['tile-r2', 'req42/functional-requirements/'],
+  ['tile-r3', 'req42/models/'],
+  ['tile-r4', 'section/R4/'],
+  ['tile-r5', 'section/R5/'],
+];
+for (const [anchor, route] of pairs) {
+  const heading = html.match(new RegExp(`<h2\\s+id=[\"']?${anchor}[\"']?[^>]*>.*?<\\/h2>`, 's'))?.[0];
+  const link = heading?.match(/<a\s+href=[\"']?([^\"'\s>]+)/)?.[1];
+  if (link !== `${basePath}${route}`) {
+    process.stderr.write(`Requirements anchor ${anchor} does not link to ${basePath}${route} in ${page}\n`);
+    process.exit(1);
+  }
+}
+NODE
+
 page="$output/arc42/index.html"
 for anchor in tile-a1 tile-a2 tile-a3 tile-a4 tile-a5; do
   if ! grep -Eq -- "id=\"?$anchor(\"|[[:space:]]|>)" "$page"; then

@@ -10,18 +10,20 @@ fixture_root=$(mktemp -d)
 trap 'rm -rf "$fixture_root"' EXIT
 
 allowed="$fixture_root/allowed"
-mkdir -p "$allowed/page/goals" "$allowed/functional-requirements"
+mkdir -p "$allowed/page/goals" "$allowed/functional-requirements" "$allowed/req42"
 mkdir -p "$allowed/page/goals/goal-example" "$allowed/functional-requirements/fr-example"
 printf 'goals' > "$allowed/page/goals/goal-example/index.html"
 printf 'requirements' > "$allowed/functional-requirements/fr-example/index.html"
+printf 'req42' > "$allowed/req42/index.html"
 bash "$check_script" "$allowed"
 
 for private_path in raw _system .agents .claude architecture/arc .obsidian docs/.obsidian/plugins/terminal/main.js; do
 	fixture="$fixture_root/fixture-${private_path//\//-}"
-	mkdir -p "$fixture/page/goals" "$fixture/functional-requirements" "$(dirname -- "$fixture/$private_path")"
+	mkdir -p "$fixture/page/goals" "$fixture/functional-requirements" "$fixture/req42" "$(dirname -- "$fixture/$private_path")"
 	mkdir -p "$fixture/page/goals/goal-example" "$fixture/functional-requirements/fr-example"
 	printf 'goals' > "$fixture/page/goals/goal-example/index.html"
 	printf 'requirements' > "$fixture/functional-requirements/fr-example/index.html"
+	printf 'req42' > "$fixture/req42/index.html"
 	touch "$fixture/$private_path"
 	if bash "$check_script" "$fixture" >/dev/null 2>&1; then
 		printf 'publication check accepted forbidden path: %s\n' "$private_path" >&2
@@ -30,9 +32,10 @@ for private_path in raw _system .agents .claude architecture/arc .obsidian docs/
 done
 
 nested_leak="$fixture_root/nested-leak"
-mkdir -p "$nested_leak/page/goals/goal-example" "$nested_leak/functional-requirements/fr-example" "$nested_leak/docs/architecture/arc/raw/sources"
+mkdir -p "$nested_leak/page/goals/goal-example" "$nested_leak/functional-requirements/fr-example" "$nested_leak/req42" "$nested_leak/docs/architecture/arc/raw/sources"
 printf 'goals' > "$nested_leak/page/goals/goal-example/index.html"
 printf 'requirements' > "$nested_leak/functional-requirements/fr-example/index.html"
+printf 'req42' > "$nested_leak/req42/index.html"
 touch "$nested_leak/docs/architecture/arc/raw/sources/SRC-001-secret.md" "$nested_leak/docs/AGENTS.md"
 if bash "$check_script" "$nested_leak" >/dev/null 2>&1; then
 	printf 'publication check accepted nested private sources or AGENTS.md\n' >&2
@@ -40,9 +43,10 @@ if bash "$check_script" "$nested_leak" >/dev/null 2>&1; then
 fi
 
 symlink_leak="$fixture_root/symlink-leak"
-mkdir -p "$symlink_leak/page/goals/goal-example" "$symlink_leak/functional-requirements/fr-example"
+mkdir -p "$symlink_leak/page/goals/goal-example" "$symlink_leak/functional-requirements/fr-example" "$symlink_leak/req42"
 printf 'goals' > "$symlink_leak/page/goals/goal-example/index.html"
 printf 'requirements' > "$symlink_leak/functional-requirements/fr-example/index.html"
+printf 'req42' > "$symlink_leak/req42/index.html"
 ln -s "$nested_leak/docs/architecture/arc/raw/sources/SRC-001-secret.md" "$symlink_leak/source-link"
 if bash "$check_script" "$symlink_leak" >/dev/null 2>&1; then
 	printf 'publication check accepted an output symlink\n' >&2
@@ -50,9 +54,10 @@ if bash "$check_script" "$symlink_leak" >/dev/null 2>&1; then
 fi
 
 renamed_source="$fixture_root/renamed-source"
-mkdir -p "$renamed_source/page/goals/goal-example" "$renamed_source/functional-requirements/fr-example" "$renamed_source/source/SRC-001-private-origin"
+mkdir -p "$renamed_source/page/goals/goal-example" "$renamed_source/functional-requirements/fr-example" "$renamed_source/req42" "$renamed_source/source/SRC-001-private-origin"
 printf 'goals' > "$renamed_source/page/goals/goal-example/index.html"
 printf 'requirements' > "$renamed_source/functional-requirements/fr-example/index.html"
+printf 'req42' > "$renamed_source/req42/index.html"
 printf 'private source' > "$renamed_source/source/SRC-001-private-origin/index.html"
 if bash "$check_script" "$renamed_source" >/dev/null 2>&1; then
 	printf 'publication check accepted a renamed raw-source route\n' >&2

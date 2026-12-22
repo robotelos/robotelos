@@ -126,6 +126,13 @@ both routes state those empty conditions explicitly. Rendering structured
 entity attributes and relationship edges remains deferred until the imported
 source data supports those fields.
 
+The req42 landing route preserves its five legacy section anchors and links
+only to generated child views enabled by the reviewed route inventory. Section
+counts and specification status are derived from public records; unpublished
+records and unverified historical issue badges are excluded. The baseline
+counts are 25 goals, 150 functional requirements, 0 supporting model pages,
+0 resource pages, and 6 roadmap entries.
+
 The Go linter reads all 26 relation definitions from the imported metamodel and
 resolves 1,434 additional typed edges, including each raw source's reverse
 `ingested-pages` references. The existing relation specs produced 21 findings

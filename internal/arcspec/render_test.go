@@ -898,6 +898,84 @@ func TestEntityDiagramDoesNotExposeUnreviewedTermsOrMissingGraphRoute(t *testing
 	}
 }
 
+func TestRequirementsLandingPreservesReviewedSectionAnchorsCountsAndLinks(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	first, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(first["req42/_index.md"])
+	for _, want := range []string{
+		"url: /req42/",
+		"## R1: [Vision & Goals](/goals/) {#tile-r1}\n\n25 goals",
+		"## R2: [Functional Requirements](/req42/functional-requirements/) {#tile-r2}\n\n150 requirements",
+		"## R3: [Supporting Models](/req42/models/) {#tile-r3}\n\n0 model pages",
+		"## R4: [Resources & Team(s)](/section/R4/) {#tile-r4}\n\n0 pages",
+		"## R5: [Roadmap](/section/R5/) {#tile-r5}\n\n6 roadmap entries",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("requirements landing page omitted %q: %s", want, page)
+		}
+	}
+	if strings.Contains(page, "open issue") || strings.Contains(page, "issues/?section=") {
+		t.Fatalf("requirements landing page revived unverified issue-state badges: %s", page)
+	}
+	for name, content := range first {
+		if !bytes.Equal(content, second[name]) {
+			t.Fatalf("generated %s is not deterministic", name)
+		}
+	}
+}
+
+func TestRequirementsLandingCountsOnlyExactReviewedRecordRoutes(t *testing.T) {
+	model := &Model{
+		legacyPublicRoutes: map[string]bool{"/req42/": true, "/goals/": true, "/req42/functional-requirements/": true, "/page/goals/GOAL-1-public/": true, "/page/goals/GOAL-3-local/": true, "/functional-requirements/FR-1-public/": true},
+		Entities: map[string]*Entity{
+			"GOAL-1": {ID: "GOAL-1", Type: "goal", Path: "wiki/goals/GOAL-1-public.md", Status: "draft"},
+			"GOAL-2": {ID: "GOAL-2", Type: "goal", Path: "wiki/goals/GOAL-2-unlisted.md", Status: "accepted"},
+			"GOAL-3": {ID: "GOAL-3", Type: "goal", Path: "wiki/goals/GOAL-3-local.md", Status: "draft", LocalAuthoring: true},
+			"FR-1":   {ID: "FR-1", Type: "functional-requirement", Path: "wiki/functional-requirements/FR-1-public.md", Status: "draft"},
+			"FR-2":   {ID: "FR-2", Type: "functional-requirement", Path: "wiki/functional-requirements/FR-2-unlisted.md", Status: "accepted"},
+		},
+	}
+	files := map[string][]byte{"goals/_index.md": []byte("goals"), "req42/functional-requirements/_index.md": []byte("requirements")}
+	renderRequirementsIndex(files, model)
+	page := string(files["req42/_index.md"])
+	if !strings.Contains(page, "1 goals. Specification status: 1 draft") || !strings.Contains(page, "1 requirements. Specification status: 1 draft") {
+		t.Fatalf("requirements landing counts include records without exact reviewed detail routes: %s", page)
+	}
+}
+
+func TestRequirementsLandingDoesNotLinkToUnpublishedChildRoutes(t *testing.T) {
+	model := &Model{legacyPublicRoutes: map[string]bool{"/req42/": true, "/goals/": true}}
+	files := map[string][]byte{"goals/_index.md": []byte("---\ntitle: Vision & Goals\n---\n")}
+	renderRequirementsIndex(files, model)
+	page := string(files["req42/_index.md"])
+	if !strings.Contains(page, "{#tile-r1}") || !strings.Contains(page, "](/goals/)") {
+		t.Fatalf("requirements landing page omitted reviewed, generated child route: %s", page)
+	}
+	for _, route := range []string{"/req42/functional-requirements/", "/req42/models/", "/section/R4/", "/section/R5/"} {
+		if strings.Contains(page, "]("+route+")") {
+			t.Errorf("requirements landing page linked to missing or unreviewed route %s", route)
+		}
+	}
+}
+
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")
