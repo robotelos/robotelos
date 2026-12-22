@@ -6,6 +6,8 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
@@ -64,6 +66,22 @@ func (e *Engine) resolveBindings(st *runState, stepKey string, input json.RawMes
 		}
 	}
 	return resolved, nil
+}
+
+// withoutBound is the capability as the person's answer to a step is judged: what the step takes from an earlier step is not required of
+// them, because resolveBindings puts it in when the step is sent, and checks the whole input then.
+func withoutBound(def taskplanner.CapabilityDef, bindings map[string]taskplanner.Binding) taskplanner.CapabilityDef {
+	required, ok := def.InputSchema["required"].([]any)
+	if !ok || len(bindings) == 0 {
+		return def
+	}
+	def.InputSchema = maps.Clone(def.InputSchema)
+	def.InputSchema["required"] = slices.DeleteFunc(slices.Clone(required), func(field any) bool {
+		name, _ := field.(string)
+		_, bound := bindings[name]
+		return bound
+	})
+	return def
 }
 
 func planStep(p *taskplanner.Plan, key string) (taskplanner.Step, bool) {

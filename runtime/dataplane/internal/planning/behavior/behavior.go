@@ -90,14 +90,20 @@ func Lower(p taskplanner.Plan) Tree {
 			t.Nodes[ask] = Node{Key: ask, Kind: Await, Step: s}
 			children = []string{ask, leaf}
 		}
+		if len(s.Open) > 0 && s.Handoff != nil {
+			// What the person comes back with is waited for in its place: the steps before it prepare what the person needs.
+			in := "input:" + s.Key
+			t.Nodes[in] = Node{Key: in, Kind: AwaitInput, Step: s}
+			children = append([]string{in}, children...)
+		}
 		t.Nodes[reg] = Node{Key: reg, Kind: Sequence, Children: children}
 		return reg
 	}
 	// A plan whose values the person has not all given waits as a whole: the gates come first, in plan order, and nothing with an effect
 	// starts until every one is gone. The person may still change their mind about any step until the plan is complete, and a step is
-	// never sent before the person has said how many come.
+	// never sent before the person has said how many come. A handoff is the exception: its gate is in the region of its step (above).
 	for _, s := range p.Steps {
-		if len(s.Open) > 0 {
+		if len(s.Open) > 0 && s.Handoff == nil {
 			in := "input:" + s.Key
 			t.Nodes[in] = Node{Key: in, Kind: AwaitInput, Step: s}
 			root.Children = append(root.Children, in)

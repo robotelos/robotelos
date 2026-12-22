@@ -274,9 +274,10 @@ func bindingFault(field string, b Binding, consumer CapabilityDef, steps []Answe
 }
 
 // ModelInputSchema is the input schema as the model sees it: an input that has a semantic type is not required of the model, because code
-// derives it (ExpandAnswer). The model may still give it, and then it is the model's value and is not derived.
+// derives it (ExpandAnswer). The model may still give it, and then it is the model's value and is not derived. What the person comes back
+// with after a handoff is not required either: nobody can know it yet.
 func ModelInputSchema(def CapabilityDef) map[string]any {
-	if len(def.InputTypes) == 0 {
+	if len(def.InputTypes) == 0 && def.Handoff == nil {
 		return def.InputSchema
 	}
 	out := make(map[string]any, len(def.InputSchema))
@@ -285,7 +286,7 @@ func ModelInputSchema(def CapabilityDef) map[string]any {
 	kept := make([]any, 0, len(required))
 	for _, r := range required {
 		if name, ok := r.(string); ok {
-			if _, derived := def.InputTypes[name]; derived {
+			if _, derived := def.InputTypes[name]; derived || def.Handoff != nil {
 				continue
 			}
 		}

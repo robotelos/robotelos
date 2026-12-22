@@ -247,7 +247,7 @@ func (o Obligation) composeDate(ask taskplanner.Ask, format string, raw []byte, 
 			return "", "", "the day cannot be worked out"
 		}
 		var ok bool
-		if day, ok = spoken.Day.Resolve(at.In(loc)); !ok {
+		if day, ok = spoken.Day.ResolveIn(at.In(loc), ask.Past); !ok {
 			return "", "", "the day is not a real or unambiguous day"
 		}
 		said = day
@@ -353,7 +353,7 @@ func (o Obligation) takesGuessUnshown(ask taskplanner.Ask, raw json.RawMessage, 
 			}
 			if p.Day != nil {
 				loc, _ := time.LoadLocation(o.Zone) // half resolved it in this zone
-				said, _ := p.Day.Resolve(at.In(loc))
+				said, _ := p.Day.ResolveIn(at.In(loc), ask.Past)
 				return day != "" && said == day
 			}
 			return unshownClock(p.Time)
@@ -487,7 +487,8 @@ func willRefuse(ctx context.Context, tx *sql.Tx, runID string, o Obligation, a O
 	}
 	for _, s := range plan.Steps {
 		if s.Key == o.Task {
-			_, _, err := o.take(a, taskplanner.CapabilityDef{ID: o.Asks[0].Capability, InputSchema: o.Schema}, s.Input, at)
+			def := withoutBound(taskplanner.CapabilityDef{ID: o.Asks[0].Capability, InputSchema: o.Schema}, s.Bindings)
+			_, _, err := o.take(a, def, s.Input, at)
 			return errors.Is(err, ErrAnswerInvalid), nil
 		}
 	}

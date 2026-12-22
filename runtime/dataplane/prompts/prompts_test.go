@@ -217,3 +217,16 @@ func TestThePromptsKnowSchedulesThatEventsStart(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 32 or later", narrator.Version)
 	}
 }
+
+// A step that is the person's own is handed over with what was prepared, and nobody is said to have sent anything (robotelos/robotelos#783).
+func TestTheNarratorPromptKnowsAHandoff(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"handoff": true`, `"prepared"`, `"reminder": true`, "never say or suggest that you, or anyone, sent, submitted or filed anything"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 34 {
+		t.Errorf("the narrator prompt version is %q, want 34 or later", p.Version)
+	}
+}

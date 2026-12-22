@@ -85,8 +85,9 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 		if req := requiredFields(ModelInputSchema(d)); len(req) > 0 {
 			stepRequired = append(stepRequired, "provenance")
 			stepProps = append(stepProps, kv{"provenance", provenanceSchema(req, dayValuedFields(d))})
-		} else if refs := ReferenceFields(d); len(refs) > 0 {
-			// A step that names a booking by reference labels the fields it fills, and a field it leaves out has no label: none is required.
+		} else if refs := append(ReferenceFields(d), broughtBack(d)...); len(refs) > 0 {
+			// A step that names a booking by reference, or that hands over, labels the fields it fills, and a field it leaves out has no label:
+			// none is required.
 			prov := provenanceSchema(refs, dayValuedFields(d))
 			prov[1] = kv{"required", []string{}}
 			stepRequired = append(stepRequired, "provenance")

@@ -561,3 +561,43 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 **Fit check (3.14).** (a) Generic: an allowance names a goal, no use case. (b) Goal Manager: unchanged. (c) Task planner: unchanged; the round is planned as ever. (d) Behavior tree: unchanged; the approval node is given by the allowance as before. (e) Capability graph: unchanged.
 
 **Limits.** No production caller writes an allowance yet: an approval card that says "also next time, up to …" is ADR 0052 slice 6.
+
+### 3.30 A step that is the person's own: handoff (PA-J04, robotelos/robotelos#783)
+
+**Why.** "Help me resolve the warranty claim" cannot be finished by the agent alone: the person sends the claim, waits for the seller and comes back weeks later with what they got. The agent prepares, hands over, keeps the goal open, reminds, and finishes on evidence. It writes to nobody but the person, and a draft is not a submission.
+
+**Design.** The owner of a capability declares that its required inputs come from the person after they did something themselves: `CapabilityDef.Handoff{WithinSeconds, RemindSeconds, MaxReminders, Past}`. Admission copies it to the step.
+
+- *Only what the person said counts.* Code opens every such input that the request does not show in the person's own words (`leaveOpen`). A placeholder or a result the planner made up is dropped, and a value it leaves out is no fault, so the input can be a number, a choice or a date and not only a text.
+- *Reached, not adopted.* The question of an ordinary open value is opened with the plan and holds the whole plan. The question of a handoff is opened when the tree reaches the step (`engine/handoff.go`, `handOver`), with what the steps it depends on prepared. A branch or a second handoff that is not reached asks nothing and cannot lapse. Steps that do not wait for it are placed before it (`order`), so other work of the same goal does not stand still.
+- *The same question as any other.* It is an obligation: correlation, partial answers, the check against the contract, responders and lapse are the existing ones. A turn about something else does not repeat it.
+- *A day that has been.* `Past` names the date inputs that say when something happened. "On Monday" is then the last Monday and "yesterday" is a day like any other; a day to come is refused.
+- *The goal stays the person's to change.* While it waits it can be changed, paused and stopped like any goal, and the person can have what was prepared again, all in their own words. A change prepares anew, closes the old question and hands over again. A changed fact does the same for a handoff that rests on it and leaves any other alone.
+- *Reminders are derived.* The time the question lapses gives when it was opened; reminder k is due k periods later on the clock of the database. Each is an Operation named after its number, so several engines make it once, and of missed ones only the latest is made. One that is late is cancelled when the question was answered, lapsed or closed, or the work was put on hold.
+- *Lost messages.* A handover that could not be told is told whole by the next turn of the agent, or by the next reminder.
+
+No migration. No capability of the product declares a handoff yet.
+
+**Coverage of the issue.** The scenarios run on the real composition with scripted models, a simulated outside and stored times that are moved instead of waited for. Their sources are unrelated and of different shapes: a warranty claim (three texts, weeks), a building permit (a document, months) and a blood pressure reading (a number, a choice and a day that has been, one day).
+
+| Asked for | Shown by |
+| --- | --- |
+| Draft handed over, no message or call to the seller, a draft is no submission | `TestHO1`, `TestHO2`, specs `proactive-handoff-warranty`, `-permit`, `-reading` |
+| Updates reach the right work, survive a restart | `TestHO1`, `TestHO4` |
+| Reminders only to the owner, a bounded number | `TestHO5` |
+| Complete only with the evidence of the remedy | `TestHO2`, `TestHO3`, `TestHO26` (a result the planner made up) |
+| Nobody else can answer | `TestHO9` |
+| No answer, hold, stop | `TestHO6`, `TestHO7` |
+| Crash, retry, late or lost message, several engines | `TestHO8`, `TestHO17`, `TestHO18`, `TestHO19` |
+| A changed fact beside or under the handoff | `TestHO11`, `TestHO12` |
+| Two handoffs of one goal, alternatives, an ordinary question first, an approval after | `TestHO13` to `TestHO16` |
+| Several goals at once: answered, changed, paused, resumed, stopped and repeated in the person's words, never by an id | `TestHO4`, `TestHO10`, `TestHO21`, `TestHO22`, `TestHO24`, `TestHO25` |
+| Numbers, choices and days that have been | `TestHO20`, `TestHO23` |
+
+Mutations killed (27 of 27), among them: the gate at the root of the tree, no cap on reminders, a late reminder sent, open values or bindings lost by a revision, the question of the old plan kept, a draft that was replaced handed over, the question asked with the plan, a value the planner made up believed, the handoff placed before unrelated work, a day that has been read as one to come.
+
+**Review.** Two independent reviews. The first had seven findings; opening the question when it is reached removed the cause of three. The second asked whether the code serves other uses than this story and had eight: it found no knowledge of a use case, but values that only worked as free text, dates read as days to come, other work of the goal held back, and a waiting goal that could not be changed. Seven are fixed and tested above; the eighth is under Limits. On the way an existing fault was fixed: an answer to a step with a bound input was refused, because it was judged as if the bound input were the person's to give.
+
+**Fit check (3.14).** (a) Generic: engine, agent and prompt know no use case; what differs between the three sources is the catalog entry. (b) Goal Manager: the goal stays `ACTIVE` while the person acts and is `ACHIEVED` by its criteria only; no new status. (c) Task planner: it plans the step like any other, and code decides which values are open. (d) Behavior tree: the existing `AwaitInput` leaf, placed before its step instead of at the root; the tree alone decides what is reached. (e) Capability graph: preparation and record are bound by typed ports.
+
+**Limits.** The capabilities are simulated: a product capability for claims, and adding a document through the chat, are not built. How well a real model plans such work, and tells an answer from a change while a handoff is open, is not measured. The time the person has is fixed for a capability and cannot come from the request ("by 5 January"), and a missed round of a repeating goal counts as failed (robotelos/robotelos#858). A change drops the values the person had given to the question it replaces. A waiting goal counts as one of the five open ones of a conversation. A message is at most 1000 characters, so a long draft has to be a document. Asking for the state of a goal is not part of this.

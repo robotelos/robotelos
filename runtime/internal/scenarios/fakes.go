@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -474,7 +476,19 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 				qs = append(qs, s)
 			}
 		}
-		return answer("Quick question: "+strings.Join(qs, " "), narrator.AssertNeedsInput, ni.ID), nil
+		opening := "Quick question: "
+		if reminder, _ := ni.Data["reminder"].(bool); reminder {
+			opening = "A reminder: "
+		} else if handoff, _ := ni.Data["handoff"].(bool); handoff {
+			// What was prepared is handed over in the words of the fact, in a fixed order.
+			prepared, _ := ni.Data["prepared"].(map[string]any)
+			parts := []string{"Over to you. "}
+			for _, name := range slices.Sorted(maps.Keys(prepared)) {
+				parts = append(parts, fmt.Sprintf("[%v] ", prepared[name]))
+			}
+			opening = strings.Join(parts, "")
+		}
+		return answer(opening+strings.Join(qs, " "), narrator.AssertNeedsInput, ni.ID), nil
 	}
 	if wc, ok := by[narrator.KindWorkCancelled]; ok {
 		obj, _ := wc.Data["objective"].(string)

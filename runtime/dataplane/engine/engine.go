@@ -227,7 +227,7 @@ const (
 
 type runState struct {
 	ID, Account, Conversation string
-	// Now is the time of the database, read with the run when its plan has a watch: no decision about time uses the clock of the process.
+	// Now is the time of the database, read with the run when its plan has a watch or a handoff: no decision about time uses the clock of the process.
 	Now                      time.Time
 	Request                  Request
 	GoalID                   string
@@ -259,6 +259,11 @@ type runState struct {
 	Revisable bool
 	// OpenInputs are the steps of the plan that wait for the person's input: a step with an open obligation is not sent.
 	OpenInputs map[string]bool
+	// InputWait and InputUntold are, for each of those steps, the wait of its question and whether that question could not be told.
+	InputWait   map[string]string
+	InputUntold map[string]bool
+	// Suspended says that the goal waits because the person said so.
+	Suspended bool
 	// InputUntil is when each of those questions lapses, and LapsedInputs how many have: a step whose question lapsed is never sent.
 	InputUntil   map[string]time.Time
 	LapsedInputs int
@@ -319,10 +324,12 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	if st.Abandon, err = e.loadAbandon(ctx, runID); err != nil {
 		return st, err
 	}
-	if hasWatch(&st) {
+	if hasTimer(&st) {
 		if err := e.cfg.DB.QueryRowContext(ctx, `SELECT now()`).Scan(&st.Now); err != nil {
 			return st, fmt.Errorf("engine: read the time of %s: %w", runID, err)
 		}
+	}
+	if hasWatch(&st) {
 		if err := e.loadObserved(ctx, &st); err != nil {
 			return st, err
 		}
@@ -483,6 +490,7 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			return false, err
 		}
 		suspended = g.Status == goals.Suspended
+		st.Suspended = suspended
 	}
 	// A change of the plan comes before the run sends anything new.
 	if st.Replan != nil && st.Plan != nil && !suspended {
@@ -602,7 +610,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	if changed, err := e.settleApprovals(ctx, st); changed || err != nil {
 		return changed, err
 	}
-	if hasWatch(st) {
+	if hasTimer(st) {
 		if err := e.resolveDueTimers(ctx, st); err != nil {
 			return false, err
 		}
@@ -618,6 +626,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		// A step waits for values of the person. The tree holds it back, and, as the tree is a sequence, the steps after it with it;
 		// nothing is sent, and the answer wakes the run. The question was opened when the plan was adopted; when the earlier rounds are
 		// answered, the person is told what this round asks (rounds.go).
+		if step, ok := planStep(st.Plan, d.Inputs[0].StepKey); ok && step.Handoff != nil {
+			return e.handOver(ctx, st, step)
+		}
 		return e.openNextRound(ctx, st)
 	case len(d.Intents) > 0:
 		in := d.Intents[0] // one at a time: the tree is a sequence
@@ -1070,6 +1081,9 @@ func callFor(st *runState, o op, attempt int) Call {
 func (e *Engine) advanceOp(ctx context.Context, st *runState, o op) error {
 	switch o.State {
 	case steps.StateAuthorized:
+		if staleReminder(st, o.Key) {
+			return e.setState(ctx, st, o, steps.StateCancelled, "")
+		}
 		return e.dispatch(ctx, st, o)
 	case steps.StateDispatching:
 		// Dispatched by an earlier epoch: its outcome is not known. A model call has
