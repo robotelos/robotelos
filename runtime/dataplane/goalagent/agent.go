@@ -120,31 +120,26 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 
-	// 0d. What is being worked on decides whether "forget the taxi, I will walk" is a change of it or a
-	// request of its own.
-	working, err := engine.OpenWork(ctx, a.DB, account, last.ConversationID)
-	if err != nil {
-		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for open work: %w", err)
-	}
-
-	// 0e. Work that waits because the person said so: "go on" is about it.
+	// 0d. Work that waits because the person said so: "go on" is about it.
 	paused, err := engine.PausedWork(ctx, a.DB, account, last.ConversationID)
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for paused work: %w", err)
 	}
 
-	// 0f. Work that stopped by itself (a refusal, an outcome that is not known): the person can only drop it, and the interpreter is told
-	// about it so that "cancel the reservation" can be about it.
+	// 0e. What is being worked on decides whether "forget the taxi, I will walk" is a change of it or a request of its own. Work that
+	// stopped by itself (a refusal, an outcome that is not known) the person can only drop, and the interpreter is told about it so that
+	// "cancel the reservation" can be about it.
 	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID)
 	if err != nil {
-		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for stopped work: %w", err)
+		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for the open work: %w", err)
 	}
 	stopped := stoppedOf(items)
+	amendable := slices.ContainsFunc(items, engine.WorkItem.Amendable)
 
 	// 1. Cheap and certain: no classification model, no work. The narrator still writes
 	// the reply.
 	var in interaction.Interpretation
-	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && working == nil && paused == nil && len(stopped) == 0 && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
+	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && !amendable && paused == nil && len(stopped) == 0 && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
 		if r.Disposition == interaction.Silent {
 			return protocol.AgentTurn{Silent: true}, nil
 		}
@@ -163,9 +158,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		// answering, not changing the work. Measured against real models, telling the interpreter about both made a small model take
 		// the answer for a change (qwen3:8b: 4 of 16 right with both, 15 of 16 without the work), and no prompt rule fixed it
 		// reliably. So work that waits for values is left out, and the other work the person may change is told (robotelos/robotelos#855).
-		if working != nil {
-			wait.Work = changeableWork(items, obligations)
-		}
+		wait.Work = changeableWork(items, obligations)
 		if paused != nil {
 			wait.Paused = pausedOf(items)
 		}
@@ -387,21 +380,18 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		// Values on it are what the person gave to what is asked (measured: a model writes them there for "four, no wait, five").
 		out.Answer = out.Answer || len(answerValues(in)) > 0
 		if !out.Answer && len(changeableWork(items, obligations)) > 0 {
-			id, asked, err := a.resolveWork(ctx, account, last.ConversationID, text, prior, interaction.ActAmendWork, nil)
+			id, asked, err := a.resolveChange(ctx, account, last.ConversationID, text, prior, items)
 			if err != nil {
 				return protocol.AgentTurn{}, err
 			}
 			waits := slices.ContainsFunc(obligations, func(o engine.Obligation) bool { return o.RunID == id })
-			if id == "" && asked == nil { // there is one goal that can be changed
-				id = items[slices.IndexFunc(items, engine.WorkItem.Amendable)].RunID
-			}
 			which, amendRun, out.Amend = asked, id, asked == nil && !waits
 		}
 		if which != nil {
 			facts, asksWhich = append(facts, *which), true
 		}
-	} else if out.Amend && working != nil {
-		id, which, err := a.resolveWork(ctx, account, last.ConversationID, text, prior, interaction.ActAmendWork, nil)
+	} else if out.Amend && amendable {
+		id, which, err := a.resolveChange(ctx, account, last.ConversationID, text, prior, items)
 		if err != nil {
 			return protocol.AgentTurn{}, err
 		}
@@ -412,19 +402,16 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		amendRun = id
 	}
 	if out.Amend {
-		if working == nil && amendRun == "" {
+		if amendRun == "" {
 			out.Work = true
 		} else if _, err := engine.RequestReplan(ctx, a.DB, engine.ReplanRequest{
 			AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, Words: text, By: last.Sender, RunID: amendRun,
 		}); err == nil {
 			facts = append(facts, workAccepted("w2"))
-		} else if refused := errors.Is(err, engine.ErrNothingToChange) || errors.Is(err, engine.ErrNotYourWork); refused && amendRun != "" {
-			// The person named one of several goals, and it cannot be changed now: another change of it is still being taken in, or somebody
-			// else asked for it. Their words are no request of their own, so they are told how that goal stands.
+		} else if errors.Is(err, engine.ErrNothingToChange) || errors.Is(err, engine.ErrNotYourWork) {
+			// The goal cannot be changed now: another change of it is still being taken in, or somebody else asked for it. A change is no
+			// request of its own, so the person is told how that goal stands.
 			unchanged = amendRun
-		} else if refused {
-			// Not theirs to change: their words are a request of their own.
-			out.Work = true
 		} else {
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: record the change: %w", err)
 		}
@@ -840,6 +827,16 @@ func (a *Agent) resolveWork(ctx context.Context, account, conversation, text str
 	}
 	count(ctx, a.instruments().resolutions, obs.KeyOutcome.String("chosen"))
 	return byRef[ref].RunID, nil, nil
+}
+
+// resolveChange is resolveWork for a change of the plan of one of the items. The only one that can be changed is named too, so that a
+// change of it that is refused is told as what it is.
+func (a *Agent) resolveChange(ctx context.Context, account, conversation, text string, prior []protocol.Event, items []engine.WorkItem) (string, *narrator.Fact, error) {
+	id, which, err := a.resolveWork(ctx, account, conversation, text, prior, interaction.ActAmendWork, nil)
+	if i := slices.IndexFunc(items, engine.WorkItem.Amendable); id == "" && which == nil && err == nil && i >= 0 {
+		id = items[i].RunID
+	}
+	return id, which, err
 }
 
 // candidateFor says whether a piece of open work is a candidate for a wish. Work that stopped by itself is a candidate for a stop

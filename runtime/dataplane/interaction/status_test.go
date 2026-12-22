@@ -34,6 +34,7 @@ func TestAskStatusIsDecided(t *testing.T) {
 		status bool
 		check  func(Outcome) bool
 	}{
+		"once a goal":    {askStatus + `,{"key":"b","kind":"ASK_STATUS"},{"key":"c","kind":"ASK_STATUS"}`, true, func(o Outcome) bool { return len(o.Acts) == 1 }},
 		"alone":          {askStatus, true, func(o Outcome) bool { return !o.Work && !o.Amend }},
 		"with a yes":     {askStatus + `,{"key":"b","kind":"APPROVE"}`, true, func(o Outcome) bool { return o.Approve }},
 		"with a request": {askStatus + `,{"key":"b","kind":"REQUEST_WORK","objective":"x"}`, true, func(o Outcome) bool { return o.Work }},
@@ -52,7 +53,6 @@ func TestAskStatusIsDecided(t *testing.T) {
 
 func TestAskStatusIsRefusedWhereItMakesNoSense(t *testing.T) {
 	for name, raw := range map[string]string{
-		"twice":  turnOf(askStatus + `,{"key":"b","kind":"ASK_STATUS"}`),
 		"silent": `{"format":"interaction-v1","disposition":"SILENT","acts":[` + askStatus + `]}`,
 	} {
 		if _, err := Decode([]byte(raw)); err == nil {

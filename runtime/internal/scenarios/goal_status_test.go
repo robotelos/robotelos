@@ -472,33 +472,45 @@ func TestGS8_AScheduleThatPausedItselfIsOneGoal(t *testing.T) {
 	}
 }
 
-// GS9: a change of a goal that is still taking in another one is no new goal, and no answer to what another goal asks: the person is told
-// that the first change is being taken in.
+// GS9: a change of a goal that is still taking in another one is no new goal, and no answer to what another goal or request asks: the
+// person is told that the first change is being taken in.
 func TestGS9_AChangeOfAGoalThatIsBeingChangedIsNoNewGoal(t *testing.T) {
 	for _, set := range goalSets() {
-		t.Run(set.name, func(t *testing.T) {
-			goals := []goalOf{set.yes, set.value}
-			s := startGoals(t, goals, set.other)
-			ctx, stop := context.WithCancel(s.ctx)
-			ended := make(chan error, 1)
-			e := s.engine("engine-1", engine.Hooks{})
-			go func() { ended <- e.Run(ctx) }()
-			s.ask(goals)
-			stop()
-			<-ended
+		for _, planned := range []bool{true, false} { // whether what asks for a value has a plan
+			t.Run(set.name+map[bool]string{true: "/a goal asks", false: "/a request asks"}[planned], func(t *testing.T) {
+				goals, answers := []goalOf{set.yes, set.value}, []string{set.other}
+				if !planned {
+					goals, answers = goals[:1], []string{AskForTime, set.other}
+				}
+				s := startGoals(t, goals, answers...)
+				ctx, stop := context.WithCancel(s.ctx)
+				ended := make(chan error, 1)
+				e := s.engine("engine-1", engine.Hooks{})
+				go func() { ended <- e.Run(ctx) }()
+				s.ask(goals)
+				if !planned {
+					s.interp.On("Book a table for two", InterpretWork)
+					s.c.say("Book a table for two", "Quick question")
+					s.eventually("the question to be open", func() bool { return s.waits("OPEN") == 2 })
+				}
+				stop()
+				<-ended
 
-			s.interp.On("Do the first one another way", InterpretAmend).On("No, yet another way", InterpretAmend)
-			s.chooser.On("Do the first one another way", "g1").On("No, yet another way", "g1")
-			s.c.send("Do the first one another way")
-			s.eventually("the change to be recorded", func() bool { return s.count(`SELECT count(*) FROM robotelos_engine_commands WHERE status = 'PENDING'`) == 1 })
-			before := s.ledger()
-			s.c.say("No, yet another way", "Not changed. That one: "+set.yes.objective+": CHANGING.")
-			if after := s.ledger(); after != before {
-				t.Errorf("the change that was not taken left\n%s\nwant\n%s", after, before)
-			}
-			s.start(s.engine("engine-2", engine.Hooks{}))
-			s.eventually("the first change to be carried out", func() bool { return s.goalOfRun(s.runs[0]) == "ACHIEVED" })
-		})
+				s.interp.On("Do the first one another way", InterpretAmend).On("No, yet another way", InterpretAmend)
+				s.chooser.On("Do the first one another way", "g1").On("No, yet another way", "g1")
+				s.c.send("Do the first one another way")
+				s.eventually("the change to be recorded", func() bool {
+					return s.count(`SELECT count(*) FROM robotelos_engine_commands WHERE status = 'PENDING'`) == 1
+				})
+				before := s.ledger()
+				s.c.say("No, yet another way", "Not changed. That one: "+set.yes.objective+": CHANGING.")
+				if after := s.ledger(); after != before {
+					t.Errorf("the change that was not taken left\n%s\nwant\n%s", after, before)
+				}
+				s.start(s.engine("engine-2", engine.Hooks{}))
+				s.eventually("the first change to be carried out", func() bool { return s.goalOfRun(s.runs[0]) == "ACHIEVED" })
+			})
+		}
 	}
 }
 
@@ -614,6 +626,37 @@ func TestGS12_WhatWaitsForATimeAndWhatCouldNotBeDone(t *testing.T) {
 			if n := s.count(`SELECT count(*) FROM robotelos_engine_operations WHERE run_id = $1 AND capability = $2`, s.runs[0], act); n != 0 {
 				t.Errorf("%d calls of a goal that waited and was dropped", n)
 			}
+		})
+	}
+}
+
+// GS13: of many schedules that are over only the last few are told, the latest ones, and the one that goes on always.
+func TestGS13_OfTheSchedulesThatAreOverTheLastAreTold(t *testing.T) {
+	for _, set := range goalSets() {
+		t.Run(set.name, func(t *testing.T) {
+			s := startGoals(t, nil)
+			conv := s.c.conv.ID()
+			for i, name := range []string{"on", "first", "second", "third", "fourth", "fifth"} {
+				id := "std_" + name
+				s.stand(id, conv, time.Hour, 48*time.Hour, func(st *engine.Standing) { st.Text = set.schedule + ", the " + name })
+				if i == 0 {
+					continue
+				}
+				// The fifth ended first.
+				if _, err := s.admin.ExecContext(s.ctx, `UPDATE robotelos_standing_goals SET status = 'ENDED', end_reason = 'until', updated_at = now() - $2 * interval '1 hour' WHERE standing_id = $1`, id, i); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := s.how("What is there?", "", set.schedule+", the on: REPEATS;")
+			for _, name := range []string{"first", "second", "third"} {
+				if !strings.Contains(got, set.schedule+", the "+name+": REPEATS_ENDED (reason: STANDING_UNTIL)") {
+					t.Errorf("%q does not tell the %s", got, name)
+				}
+			}
+			if strings.Contains(got, "the fourth") || strings.Contains(got, "the fifth") {
+				t.Errorf("%q tells what ended long ago", got)
+			}
+			s.how("What about the last of them?", "s4", "That one: "+set.schedule+", the third: REPEATS_ENDED")
 		})
 	}
 }

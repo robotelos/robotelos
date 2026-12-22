@@ -148,6 +148,13 @@ func Decode(raw []byte) (Interpretation, error) {
 // ours: a, b, c in the order of the acts. What an act needs of its own kind is left as the model
 // wrote it, and Validate still refuses what is missing or too long.
 func (in Interpretation) normalized() Interpretation {
+	// A model may ask how things stand once for each goal it is told: it is one question, and which goal it is about is decided elsewhere.
+	asks := false
+	in.Acts = slices.DeleteFunc(slices.Clone(in.Acts), func(a Act) bool {
+		again := asks && a.Kind == ActAskStatus
+		asks = asks || a.Kind == ActAskStatus
+		return again
+	})
 	acts := make([]Act, len(in.Acts))
 	for i, a := range in.Acts {
 		if a.Kind != ActQuestion {
@@ -372,10 +379,7 @@ func (in Interpretation) Validate() error {
 	if repeats == 1 && in.Disposition != Respond {
 		return bad("a request to repeat needs disposition RESPOND: the person is owed the question")
 	}
-	if asks > 1 {
-		return bad("more than one question about how the work is going in one turn")
-	}
-	if asks == 1 && in.Disposition != Respond {
+	if asks > 0 && in.Disposition != Respond {
 		return bad("a question about how the work is going needs disposition RESPOND: the person is owed an answer")
 	}
 	return nil
