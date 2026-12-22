@@ -17,9 +17,9 @@ import (
 // part cut, shaOnlyDates the prompt for a question whose values are all dates (the date section of version 18). Any change of the prompt
 // text changes them: take them again from the failing test, and say in the commit which version they are of.
 const (
-	shaDateAndPlain = "49d7b40b463f790896d89258ff22489902504c75aa7203b76f71c57f4f24090e"
-	shaNoDate       = "0ef04034b5f4a9ed0cb955eb26e0d0b38240e702f735adc5447edf994290cbae"
-	shaOnlyDates    = "c2109f4e57102b606b74151434d502a7e9d674eb510ab82a7072686105ed4509"
+	shaDateAndPlain = "9af827940b7c23c1eda873621cb8c831dcfb33e20fa2e04fb8182ccce2e2e886"
+	shaNoDate       = "6a9376eade6d4f27a05fe48a8486cbe7a7d521639efeb9ef68bd0420489bbe0f"
+	shaOnlyDates    = "00054c1126384b46714cdde58787f3d7e23e0c5928fd63194d780dd83b61662c"
 )
 
 func sentPrompt(t *testing.T, open Open) string {

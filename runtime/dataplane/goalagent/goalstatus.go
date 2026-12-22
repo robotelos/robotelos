@@ -33,6 +33,9 @@ const (
 	aboutAll = "ALL"
 )
 
+// needsOther is the state of a goal that waits for an answer or a yes of the person who asked for it, told to somebody else.
+const needsOther = "NEEDS_OTHER"
+
 // Bounds of an answer about all goals and of the texts it carries.
 const (
 	maxToldGoals  = 8   // goals in one answer; the fact says how many more there are
@@ -161,6 +164,10 @@ func goalEntry(v engine.GoalView, texts map[string]string, limit int) map[string
 		if has {
 			e[key] = value
 		}
+	}
+	if v.Others && (v.State == engine.GoalNeedsAnswer || v.State == engine.GoalNeedsApproval) {
+		e["state"] = needsOther // what is asked is not for this person to answer
+		v.Asks = nil
 	}
 	set("others", true, v.Others)
 	set("reason", v.Reason, v.Reason != "")

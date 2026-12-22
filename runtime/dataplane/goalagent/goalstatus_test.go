@@ -63,6 +63,10 @@ func TestAGoalIsToldWithoutItsIDs(t *testing.T) {
 			engine.GoalView{Ref: "g2", RunID: "run_2", Objective: "Sell the bike", State: engine.GoalAchieved, Done: []string{"sell"}, Reports: []string{"evt_2", "evt_gone"}},
 			`{"done":["sell"],"goal":"Sell the bike","state":"ACHIEVED","told":"The bike is sold."}`,
 		},
+		"of somebody else": {
+			engine.GoalView{Ref: "g3", Objective: "Fix the boiler", State: engine.GoalNeedsApproval, Others: true, Asks: []string{"Orders the part."}},
+			`{"goal":"Fix the boiler","others":true,"state":"NEEDS_OTHER"}`,
+		},
 		"on a calendar": {
 			engine.GoalView{
 				Ref: "s1", Objective: "Tell me the tide", State: engine.GoalRepeats, Next: at, Round: &round,

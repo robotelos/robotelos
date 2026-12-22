@@ -556,12 +556,12 @@ func TestGS10_AnotherMemberAsksButDoesNotChange(t *testing.T) {
 			s.interp.On("How is that going?", InterpretStatus).On("And for me?", InterpretStatus).On("Do that another way", InterpretAmend)
 			s.chooser.On("How is that going?", "g1").On("And for me?", "g1").On("Do that another way", "g1")
 			before := s.ledger()
-			tell(theirs, "How is that going?", "That one: "+set.yes.objective+": NEEDS_APPROVAL")
+			tell(theirs, "How is that going?", "That one: "+set.yes.objective+": NEEDS_OTHER")
 			if n := s.saidTimes(nil, "(others: true)"); n != 1 {
 				t.Errorf("the other member was told %d times that it is not theirs, want once", n)
 			}
-			tell(theirs, "Do that another way", "Not changed. That one: "+set.yes.objective+": NEEDS_APPROVAL")
-			tell(conv, "And for me?", "]).")
+			tell(theirs, "Do that another way", "Not changed. That one: "+set.yes.objective+": NEEDS_OTHER")
+			tell(conv, "And for me?", "That one: "+set.yes.objective+": NEEDS_APPROVAL")
 			if n := s.saidTimes(nil, "(others: true)"); n != 2 {
 				t.Errorf("%d replies say that it is not theirs, want only the two to the other member", n)
 			}

@@ -67,8 +67,9 @@ SOCIAL, ACKNOWLEDGEMENT, CANCEL_WORK, APPROVE, REJECT, AMEND_WORK, SUSPEND_WORK,
 </example>
 <example>
 <open_input>At what time the table is wanted</open_input>
-<input>Remind me to call Anna tomorrow at 8</input>
-<output>{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"REQUEST_WORK","objective":"remind me to call Anna tomorrow at 8"}]}</output>
+<goal state="needs_answer">Reserve a table</goal>
+<input>What is on my shopping list for tomorrow?</input>
+<output>{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"REQUEST_WORK","objective":"tell me what is on my shopping list for tomorrow"}]}</output>
 </example>
 <example>
 <open_value field="party_size" guess="2">How many people come.</open_value>
