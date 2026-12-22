@@ -744,6 +744,78 @@ func TestBacklogRankingOrdersReleaseAssignmentsByPriorityAndPlanningOrder(t *tes
 	}
 }
 
+func TestCommonsRoutePreservesLegacySectionAnchorsAndLinks(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(files["commons/_index.md"])
+	if !strings.Contains(page, "url: /commons/") {
+		t.Fatal("commons page does not retain its legacy public route")
+	}
+	for _, section := range []struct{ anchor, route string }{
+		{"tile-c1", "/req42/scope/"},
+		{"tile-c2", "/req42/quality/"},
+		{"tile-c3", "/req42/constraints/"},
+		{"tile-c4", "/stakeholders/"},
+		{"tile-c5", "/domain-terms/"},
+		{"tile-c6", "/decisions/"},
+		{"tile-c7", "/issues/"},
+	} {
+		if !strings.Contains(page, "{#"+section.anchor+"}") || !strings.Contains(page, "]("+section.route+")") {
+			t.Errorf("commons section %s does not link to %s", section.anchor, section.route)
+		}
+	}
+}
+
+func TestCommonsRouteRequiresReviewedLegacyInventory(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture", "arc")
+	model, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := files["commons/_index.md"]; exists {
+		t.Fatal("commons route was published without an explicit legacy inventory entry")
+	}
+}
+
+func TestCommonsRouteDoesNotLinkToUnpublishedSections(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture", "arc")
+	model, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(strings.NewReader("public_route_custom_domain\tartifact_path\n/commons/\tcommons/index.html\n")); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(files["commons/_index.md"])
+	for _, route := range []string{"/req42/scope/", "/req42/quality/", "/req42/constraints/", "/stakeholders/", "/domain-terms/", "/decisions/", "/issues/"} {
+		if strings.Contains(page, "]("+route+")") {
+			t.Errorf("commons linked to unpublished route %s", route)
+		}
+	}
+}
+
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")

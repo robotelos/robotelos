@@ -154,6 +154,7 @@ type Model struct {
 	relations           map[string]relationDefinition
 	adrReferences       map[string]adrReference
 	implementableLevels map[string][]string
+	legacyPublicRoutes  map[string]bool
 }
 
 var relationWikiLinkPattern = regexp.MustCompile(`^\s*\[\[([^\]]+)\]\]\s*$`)

@@ -67,6 +67,30 @@ func renderScopeIndex(files map[string][]byte, model *Model) {
 	files["req42/scope/_index.md"] = frontmatter(map[string]any{"title": "Scope and context"}, body.String())
 }
 
+func renderCommonsIndex(files map[string][]byte) {
+	sections := []struct {
+		id, title, route, file, summary string
+	}{
+		{"C1", "Scope & Context", "/req42/scope/", "req42/scope/_index.md", "System boundaries and external interfaces."},
+		{"C2", "Quality Requirements", "/req42/quality/", "req42/quality/_index.md", "Quality requirements and their scenarios."},
+		{"C3", "Constraints", "/req42/constraints/", "req42/constraints/_index.md", "Constraints that shape the solution."},
+		{"C4", "Stakeholders", "/stakeholders/", "stakeholders/_index.md", "Stakeholder roles and their data exchanges."},
+		{"C5", "Domain Terms", "/domain-terms/", "domain-terms/_index.md", "Reviewed domain terms, definitions and relationships."},
+		{"C6", "Decisions", "/decisions/", "decisions/_index.md", "Decision records and their current status."},
+		{"C7", "Risks & Assumptions", "/issues/", "issues/_index.md", "Imported historical questions are listed separately; this route does not claim to be a complete risk register."},
+	}
+	var body strings.Builder
+	body.WriteString("Shared sections of the req42 and arc42 views. Sections link to current projections when those routes are included in the reviewed public inventory.\n\n")
+	for _, section := range sections {
+		if len(files[section.file]) != 0 {
+			fmt.Fprintf(&body, "## %s: [%s](%s) {#tile-%s}\n\n%s\n\n", section.id, section.title, section.route, strings.ToLower(section.id), section.summary)
+			continue
+		}
+		fmt.Fprintf(&body, "## %s: %s {#tile-%s}\n\n%s The projection is not published in the reviewed route set.\n\n", section.id, section.title, strings.ToLower(section.id), section.summary)
+	}
+	files["commons/_index.md"] = frontmatter(map[string]any{"title": "Commons", "url": "/commons/"}, body.String())
+}
+
 func writeStakeholderIndex(output *strings.Builder, entities []*Entity, model *Model) {
 	for _, entity := range entities {
 		writeLegacyIndexItem(output, entity)

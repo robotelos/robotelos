@@ -53,8 +53,12 @@ func (model *Model) UseLegacyPublicRoutes(input io.Reader) error {
 		return errors.New("invalid legacy public route inventory header")
 	}
 	routes := make(map[string]bool)
+	legacyRoutes := make(map[string]bool)
 	for scanner.Scan() {
 		route, _, _ := strings.Cut(scanner.Text(), "\t")
+		if strings.HasPrefix(route, "/") {
+			legacyRoutes[route] = true
+		}
 		if strings.HasPrefix(route, "/page/") {
 			routes[route] = true
 		}
@@ -62,6 +66,7 @@ func (model *Model) UseLegacyPublicRoutes(input io.Reader) error {
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("read legacy public route inventory: %w", err)
 	}
+	model.legacyPublicRoutes = legacyRoutes
 	for _, projection := range &legacyProjections {
 		for _, entity := range sortedEntities(model, projection.entityType) {
 			entity.legacyPublicRoute = ""
@@ -100,6 +105,9 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 		renderLegacyView(files, model, projection)
 	}
 	renderScopeIndex(files, model)
+	if model.legacyPublicRoutes["/commons/"] {
+		renderCommonsIndex(files)
+	}
 	renderArchitectureIndex(files)
 	return files, nil
 }
