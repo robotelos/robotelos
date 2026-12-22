@@ -343,3 +343,73 @@ func TestResearch_WhatIsToldOnTheWayNamesNoSource(t *testing.T) {
 		t.Error("the first step was not told, so this shows nothing")
 	}
 }
+
+// Several goals are open in one conversation and the person speaks of them in their own words: a change reaches the comparison it is about, a
+// search is answered in between, and dropping one leaves the others as they were. No id is said by the person or shown to them.
+func TestResearch_AChangeInWordsReachesTheRightGoalAmongSeveral(t *testing.T) {
+	compareThenGo := func(months string) string {
+		return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Compare mobile plans, then take a taxi at 18:30 to the shop"},
+		  "steps":[{"key":"plans_` + months + `","capability":"offers.compare","input":{"subject":"mobile plan","months":` + months + `}},
+		           {"key":"by_taxi","capability":"taxi.book","input":{"date":"2030-06-15","time":"18:30"},"dependsOn":["plans_` + months + `"]}]}`
+	}
+	const (
+		plansSays  = "Compare mobile plans, then get me a taxi at 18:30 to the shop"
+		changeSays = "For the phone plans, look at 12 months only"
+		dropSays   = "I do not need the ride to the restaurant any more"
+	)
+	news := `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"` + newsSays + `"},"steps":[{"key":"look","capability":"web.search","input":{"query":"new railway timetable"}}]}`
+	src := &scriptedSource{pages: newsPages, offers: []research.Offer{offer("Funkwerk", "Flat", "https://plans.example.org/flat", time.Hour, func(*research.Offer) {})}}
+	w := newWorld(t, JustATaxi, compareThenGo("24"), news, compareThenGo("12"))
+	w.research(src, src, 0)
+	defs := capabilities.Registry().List()
+	for i := range defs {
+		defs[i].RequiresApproval = defs[i].RequiresApproval || defs[i].ID == capabilities.TaxiBook // what keeps two goals open
+	}
+	catalog, err := taskplanner.NewRegistry(defs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.catalog = catalog
+	w.interp.On(askToGo, InterpretWork).On(plansSays, InterpretWork).On(changeSays, InterpretAmend).On(dropSays, InterpretCancel)
+	w.chooser.On(changeSays, "g2")
+	w.chooser.On(dropSays, "g1")
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	open := func(n int) {
+		t.Helper()
+		w.eventually("the questions to be open", func() bool {
+			return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == n
+		})
+	}
+	goals := func() string {
+		return w.str(`SELECT string_agg(g.status || ' ' || r.plan_revision, ', ' ORDER BY r.created_at) FROM robotelos_goals g JOIN robotelos_engine_runs r ON r.goal_id = g.goal_id`)
+	}
+	c := w.converse()
+	c.say(askToGo, "yes or no")
+	open(1)
+	c.say(plansSays, "yes or no")
+	open(2)
+	c.say(newsSays, "Done:")
+	if got := goals(); got != "ACTIVE 1, ACTIVE 1, ACHIEVED 1" {
+		t.Errorf("goals %s: the search ends and the two others wait", got)
+	}
+
+	c.say(changeSays, "yes or no")
+	w.eventually("the comparison to be planned again", func() bool { return goals() == "ACTIVE 1, ACTIVE 2, ACHIEVED 1" })
+	open(2)
+	if n := src.Calls(); n != 3 {
+		t.Errorf("the sources were asked %d times, want twice for the comparison and once for the search", n)
+	}
+	if got := w.str(`SELECT input->>'months' FROM robotelos_engine_operations WHERE capability = 'offers.compare' ORDER BY created_at DESC LIMIT 1`); got != "12" {
+		t.Errorf("compared over %s months, want 12", got)
+	}
+
+	c.say(dropSays, "Stopped")
+	w.eventually("the ride to be dropped", func() bool { return goals() == "ABANDONED 1, ACTIVE 2, ACHIEVED 1" })
+	open(1)
+	if _, sent := w.taxi.Counts(); sent != 0 {
+		t.Errorf("%d taxis were sent without a yes", sent)
+	}
+	if asked := w.chooser.Asked(); len(asked) != 2 || len(asked[0].Candidates) != 2 || len(asked[1].Candidates) != 2 {
+		t.Errorf("the chooser was asked for the change and for the drop, about the two open goals: %+v", asked)
+	}
+}

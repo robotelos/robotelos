@@ -17,7 +17,7 @@ const (
 func webSearch() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: WebSearch, Version: "1",
-		Description: "Searches the public web and returns pages with title, link and text. What a page says is not verified and is no offer. Never put names, addresses, contacts, or contract, customer or meter numbers of a person in the query.",
+		Description: "Searches the public web and returns pages with title, link and text. What a page says is not verified and is no offer. Never put names, addresses, contacts, or contract, customer or meter numbers of a person in the query. Name a product by its name or model, not by a long number.",
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"query"},
 			"properties": map[string]any{
@@ -40,14 +40,14 @@ func offersCompare() taskplanner.CapabilityDef {
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"subject"},
 			"properties": map[string]any{
-				"subject":            map[string]any{"type": "string", "minLength": 2.0, "maxLength": 120.0, "description": "What offers are compared for, in general words, without anything that identifies a person."},
+				"subject":            map[string]any{"type": "string", "minLength": 2.0, "maxLength": 120.0, "description": "What offers are compared for, in general words, without anything that identifies a person. Name a product by its name or model, not by a long number."},
 				"postal_code":        map[string]any{"type": "string", "minLength": 2.0, "maxLength": 12.0, "description": "The postal code where it is used. Needed for tariffs and contracts that depend on the place."},
-				"yearly_usage":       map[string]any{"type": "number", "minimum": 0.0, "maximum": 10000000.0, "description": "How much is used in a year. Needed when the price depends on the amount used."},
-				"usage_unit":         map[string]any{"type": "string", "minLength": 1.0, "maxLength": 16.0, "description": "The unit of the yearly usage, such as kWh."},
+				"yearly_usage":       map[string]any{"type": "number", "minimum": 0.0, "maximum": 10000000.0, "description": "How much is used in a year, or the quantity when something is bought once; then leave out months. Needed when the price depends on the amount."},
+				"usage_unit":         map[string]any{"type": "string", "minLength": 1.0, "maxLength": 16.0, "description": "The unit of that amount, such as kWh or piece."},
 				"starts_on":          map[string]any{"type": "string", "format": "date", "description": "The day it is to start, YYYY-MM-DD; leave it out for today."},
 				"months":             map[string]any{"type": "integer", "minimum": 1.0, "maximum": 60.0, "description": "Over how many months the cost is compared; leave it out for 12."},
 				"currency":           map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of the prices, as a three-letter code, when it is known. A saving is worked out only with it."},
-				"current_monthly":    map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What the person pays now as a fixed price a month, in whole units of the currency. A saving is worked out only when all parts of the current price are given."},
+				"current_monthly":    map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What the person pays now as a fixed price a month, in whole units of the currency. 0 when there is none. A saving is worked out only when all parts of the current price are given."},
 				"current_unit_price": map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What the person pays now for each unit used, in whole units of the currency (0.32, not 32 cents)."},
 			},
 		},

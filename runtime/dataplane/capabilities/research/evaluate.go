@@ -99,7 +99,7 @@ type Comparison struct {
 }
 
 const (
-	maxName     = 80
+	maxName     = 120
 	maxEvidence = 3
 )
 
@@ -372,8 +372,9 @@ func stated(n *int) any {
 // money writes an amount with two places, half away from zero. Offers are ranked by the exact amounts, not by these.
 func money(r *big.Rat) string { return r.FloatString(2) }
 
+// identity is the whole of seller and name: what tells two products apart is often at the end, behind what is shown of a long name.
 func identity(o Offer) string {
-	return strings.ToLower(clean(o.Seller, maxName)) + "\n" + strings.ToLower(clean(o.Name, maxName))
+	return strings.ToLower(clean(o.Seller, len(o.Seller))) + "\n" + strings.ToLower(clean(o.Name, len(o.Name)))
 }
 
 // agrees says whether two statements about one offer are the same: the same price, and nothing different about the contract. What only one

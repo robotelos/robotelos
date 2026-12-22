@@ -84,6 +84,23 @@ func TestAnOfferIsRankedByWhatItCostsWithoutConditionalBonuses(t *testing.T) {
 	}
 }
 
+// Things bought once and priced once go through the same rules, and two models of one seller stay two, however long their names begin alike.
+func TestAPurchaseIsPaidOnceAndLongNamesStayApart(t *testing.T) {
+	const machine = "Waschmaschine Serie 6 Frontlader 9 kg 1400 U/min mit Fleckenautomatik und leisem Antrieb, Energieklasse A, Farbe weiss mit Chromtuer "
+	once := func(model, price string) Offer {
+		return phone(func(o *Offer) {
+			o.Name, o.OneTime, o.Monthly, o.PromoMonths, o.PromoMonthly = machine+model, new(price), new("0"), 0, nil
+		})
+	}
+	got := compare(Request{StartsOn: now, Months: 12}, once("WGG244A20", "549"), once("WUU28T48", "499"), once("WUU28T48", "499.00"))
+	if len(got.Offers) != 2 || len(got.LeftOut) != 0 {
+		t.Fatalf("comparison = %+v", got)
+	}
+	if o := got.Offers[0]; o.Total != "499.00" || o.LaterTotal != "0.00" || o.PriceMayChange != any(false) || got.Offers[1].Total != "549.00" {
+		t.Errorf("offers = %+v", got.Offers)
+	}
+}
+
 // A saving needs all of what the person pays now: a part that is not known is not nothing, and an amount without a currency is not in the
 // currency of the source.
 func TestNoSavingIsWorkedOutFromAPartOfThePrice(t *testing.T) {

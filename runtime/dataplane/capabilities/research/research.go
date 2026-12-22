@@ -50,9 +50,12 @@ type OfferQuery struct {
 }
 
 // Offer is one offer as a source states it. A nil or empty field was not stated. Amounts are decimals in whole units of Currency; a
-// component that does not apply is stated as "0".
+// component that does not apply is stated as "0". The cost is OneTime + Monthly for each month + PerUnit for each unit used, and a source
+// states every price in these three: a yearly price or a price for each seat as the Monthly it comes to, and what is bought once (a
+// machine with its shipping, a stay, a delivery) as the OneTime for all that was asked.
 type Offer struct {
-	Seller   string     `json:"seller"`
+	Seller string `json:"seller"`
+	// Name tells the variants of one seller apart (the model, the rate): two prices for one name contradict each other.
 	Name     string     `json:"name"`
 	Evidence []Evidence `json:"evidence"`
 
@@ -62,8 +65,9 @@ type Offer struct {
 	PriceFixed *bool   `json:"price_fixed"`
 	OneTime    *string `json:"one_time"`
 	Monthly    *string `json:"monthly"`
-	PerUnit    *string `json:"per_unit"`
-	Unit       string  `json:"unit"`
+	// PerUnit is the price of one unit of the yearly usage, and Unit names it as the request does.
+	PerUnit *string `json:"per_unit"`
+	Unit    string  `json:"unit"`
 	// PromoMonths and PromoMonthly are a lower monthly price of the first months.
 	PromoMonths  int     `json:"promo_months"`
 	PromoMonthly *string `json:"promo_monthly"`
@@ -74,8 +78,9 @@ type Offer struct {
 	PostalPrefixes []string `json:"postal_prefixes"`
 	MinUsage       *string  `json:"min_yearly_usage"`
 	MaxUsage       *string  `json:"max_yearly_usage"`
-	ValidFrom      string   `json:"valid_from"`  // YYYY-MM-DD
-	ValidUntil     string   `json:"valid_until"` // YYYY-MM-DD
+	// ValidFrom and ValidUntil are the first and the last day on which it can start; until when it can be ordered is not stated here.
+	ValidFrom  string `json:"valid_from"`  // YYYY-MM-DD
+	ValidUntil string `json:"valid_until"` // YYYY-MM-DD
 
 	ContractMonths       *int `json:"contract_months"`
 	PriceGuaranteeMonths *int `json:"price_guarantee_months"`
