@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
@@ -39,12 +38,6 @@ type postedSurface struct {
 	} `json:"source"`
 }
 
-// The keys of the steps and the prefixes of the facts of a press's plan, and of the step that reads a widget again.
-const (
-	pressStep   = "press"
-	refreshStep = "show_again"
-)
-
 // pressed plans the goal of a press without a model (ADR 0054, decision 5): one step, the button's capability with the input made from
 // its item, and a second that reads the widget's capability again, so that the report shows the widget as it is now. The plan is
 // admitted like any other, so the policies, allowances and approvals hold, and the run acts for the person who pressed. The widget is read
@@ -56,19 +49,26 @@ func (e *Engine) pressed(ctx context.Context, st *runState) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var proposal *taskplanner.Proposal
-	if s, ok := pressedSurface(surfaces, *p); ok {
-		b, source := s.Bound[p.Action], ""
+	var proposal taskplanner.Proposal
+	s, found := pressedSurface(surfaces, *p)
+	if found {
+		b := s.Bound[p.Action]
+		var shown *taskplanner.WidgetSource
 		if s.Reader == st.Request.Origin.Subject {
-			source = s.Source.Capability
+			shown = &taskplanner.WidgetSource{Capability: s.Source.Capability, Input: s.Source.Input}
 		}
-		proposal = e.pressProposal(b.Capability, b.Input, b.Title, source, s.Source.Input)
+		proposal, found = taskplanner.ProposePress(e.cfg.Catalog, taskplanner.Press{Capability: b.Capability, Input: b.Input, Title: b.Title}, shown)
 	}
-	if proposal == nil {
+	if !found {
 		return true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": "the button is no longer there"}))
 	}
-	plan, err := e.admitReadingAgain(ctx, st, *proposal)
+	plan, err := e.admitReadingAgain(ctx, st, proposal)
 	if err != nil {
+		if _, broken := errors.AsType[*taskplanner.ValidationError](err); broken {
+			// What the button would send breaks the contract of its capability: nothing is sent, and the person is told.
+			e.log.Warn("the plan of a button was refused", "run", st.ID, "error", err)
+			return true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": "the button does not work for this item"}))
+		}
 		if errors.Is(err, taskplanner.ErrNotAuthorized) {
 			return e.stop(ctx, st, "not_authorized", "the account may not use the capability of the button: "+err.Error(), stopNotAllowed)
 		}
@@ -81,9 +81,10 @@ func (e *Engine) pressed(ctx context.Context, st *runState) (bool, error) {
 // admitted without it, so that the policy of a widget's capability never stops the change the person asked for.
 func (e *Engine) admitReadingAgain(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
 	plan, err := e.admit(ctx, st, p)
-	if n := len(p.Steps); err != nil && n > 1 && p.Steps[n-1].Key == refreshStep {
-		p.Steps = p.Steps[:n-1]
-		return e.admit(ctx, st, p)
+	if err != nil {
+		if asked, had := p.WithoutReadingAgain(); had {
+			return e.admit(ctx, st, asked)
+		}
 	}
 	return plan, err
 }
@@ -98,39 +99,6 @@ func pressedSurface(surfaces []postedSurface, p PressRef) (postedSurface, bool) 
 	return postedSurface{}, false
 }
 
-// pressProposal is the plan of a press, or nil when the engine does not have the capabilities it names.
-func (e *Engine) pressProposal(capability string, input json.RawMessage, title, source string, sourceInput json.RawMessage) *taskplanner.Proposal {
-	def, ok := e.cfg.Catalog.Lookup(capability)
-	if !ok || def.Outcome == nil {
-		return nil
-	}
-	var pr taskplanner.Proposal
-	pr.PlanFormat, pr.Intent = "semantic-v1", "GOAL"
-	pr.Goal.Statement = title
-	pr.Goal.SuccessCriteria = []goals.Criterion{{Key: "done", Fact: pressStep + "." + def.Outcome.Field, Op: def.Outcome.Op, Value: def.Outcome.Value}}
-	// Only the field the outcome reads is recorded: it is in every result that reaches the outcome, and an output that a result may leave
-	// out would make the step's result unreadable.
-	produces := map[string]string{pressStep + "." + def.Outcome.Field: def.Outcome.Field}
-	pr.Steps = []taskplanner.ProposedStep{{Key: pressStep, Capability: capability, Input: input, DependsOn: []string{}, Produces: produces}}
-	if step, ok := e.refresh(source, sourceInput, []string{pressStep}); ok {
-		pr.Steps = append(pr.Steps, step)
-	}
-	return &pr
-}
-
-// refresh is the step that reads the widget of capability source again after the steps after: its presented output, under a fact of its
-// own. The step is left out when the engine no longer has the capability.
-func (e *Engine) refresh(source string, input json.RawMessage, after []string) (taskplanner.ProposedStep, bool) {
-	def, ok := e.cfg.Catalog.Lookup(source)
-	if !ok || def.Presents == nil {
-		return taskplanner.ProposedStep{}, false
-	}
-	return taskplanner.ProposedStep{
-		Key: refreshStep, Capability: source, Input: input, DependsOn: after,
-		Produces: map[string]string{refreshStep + "." + def.Presents.From: def.Presents.From},
-	}, true
-}
-
 // withRefresh adds to a plan the step that reads a widget of the conversation again, when a step of the plan does what one of the
 // widget's buttons does (ADR 0054, decision 6): a change made in words shows in the widget as a change made by its button does. A widget
 // that cannot be looked up is not read again: the change itself goes on.
@@ -143,44 +111,23 @@ func (e *Engine) withRefresh(ctx context.Context, st *runState, p taskplanner.Pr
 		e.log.Warn("the widgets of the conversation could not be read", "run", st.ID, "error", err)
 		return p
 	}
-	return e.refreshed(p, surfaces, st.Request.Origin.Subject)
+	return p.ReadingAgain(e.cfg.Catalog, readableBy(surfaces, st.Request.Origin.Subject))
 }
 
-// refreshed is the plan with the step that reads one widget again: the latest of surfaces (they come latest first) that shows what was
-// read for subject, whose buttons do what a step of the plan does and whose capability the plan does not read already. The plan keeps its steps, and gets one only while it has
-// room for it.
-func (e *Engine) refreshed(p taskplanner.Proposal, surfaces []postedSurface, subject string) taskplanner.Proposal {
-	if len(p.Steps) >= taskplanner.MaxPlanSteps {
-		return p
-	}
-	uses := map[string][]string{}
-	for _, s := range p.Steps {
-		uses[s.Capability] = append(uses[s.Capability], s.Key)
-		if s.Key == refreshStep {
-			return p
-		}
-	}
+// readableBy are the widgets that can be read again for subject, in their order: those that show what was read for that person.
+func readableBy(surfaces []postedSurface, subject string) []taskplanner.WidgetSource {
+	var out []taskplanner.WidgetSource
 	for _, s := range surfaces {
 		if s.Source == nil || s.Reader != subject {
 			continue
 		}
-		if _, shown := uses[s.Source.Capability]; shown {
-			continue
-		}
-		var after []string
+		w := taskplanner.WidgetSource{Capability: s.Source.Capability, Input: s.Source.Input}
 		for _, b := range s.Bound {
-			after = append(after, uses[b.Capability]...)
+			w.Buttons = append(w.Buttons, b.Capability)
 		}
-		if len(after) == 0 {
-			continue
-		}
-		slices.Sort(after)
-		if step, ok := e.refresh(s.Source.Capability, s.Source.Input, slices.Compact(after)); ok {
-			p.Steps = append(p.Steps, step)
-		}
-		return p
+		out = append(out, w)
 	}
-	return p
+	return out
 }
 
 // postedSurfaces reads the widgets that the reports of the conversation posted, the latest first; with anchor, only those of the report
