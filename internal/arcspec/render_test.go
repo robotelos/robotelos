@@ -5,6 +5,7 @@ package arcspec
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -618,7 +619,7 @@ func TestRoadmapKeepsLegacyRoutesAndSeparatesDeliveryAssignments(t *testing.T) {
 		}
 	}
 	for path, values := range map[string][]string{
-		"section/R5/_index.md": {"url: /section/R5/", "/page/roadmap/RDM-001-abandon-of-paused-goal-work/", "Timing: Open."},
+		"section/R5/_index.md": {"url: /section/R5/", "/page/roadmap/RDM-001-abandon-of-paused-goal-work/", "Timing: Open.", "/req42/story-map-by-release/", "/req42/backlog-ranking/"},
 		"page/roadmap/RDM-001-abandon-of-paused-goal-work.md": {
 			"**Kind:** deliverable", "status: draft", "**Targets:**",
 			"/functional-requirements/FR-100-cancel-work-that-stopped/", "/page/stakeholders/STK-001-core-maintainer/",
@@ -685,6 +686,61 @@ func TestHistoricalQuestionsKeepStableRoutesAndGitHubAuthority(t *testing.T) {
 	if !strings.Contains(index, "https://github.com/robotelos/robotelos/issues") ||
 		!strings.Contains(index, "Imported status: open.") || !strings.Contains(index, "{#issues-table}") {
 		t.Fatalf("historical index does not identify GitHub authority and imported status: %s", index)
+	}
+}
+
+func TestBacklogRankingUsesImplementableRequirementLevels(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranking := string(files["req42/backlog-ranking/_index.md"])
+	if !strings.Contains(ranking, "## Unplanned") || !strings.Contains(ranking, "https://github.com/robotelos/robotelos/issues") ||
+		strings.Count(ranking, "](/functional-requirements/FR-") != 115 {
+		t.Fatalf("ranking did not preserve the 115 implementable story links")
+	}
+	firstMust := strings.Index(ranking, "Priority: Must")
+	firstShould := strings.Index(ranking, "Priority: Should")
+	firstCould := strings.Index(ranking, "Priority: Could")
+	if firstMust < 0 || firstMust >= firstShould || firstShould >= firstCould {
+		t.Fatalf("backlog priority ordering differs from the declared scheme")
+	}
+}
+
+func TestBacklogRankingOrdersReleaseAssignmentsByPriorityAndPlanningOrder(t *testing.T) {
+	model := &Model{
+		Entities: make(map[string]*Entity), aliases: make(map[string]string),
+		implementableLevels: map[string][]string{"agile": {"story"}},
+	}
+	for index, requirement := range []struct {
+		id, priority string
+		order        int
+	}{{"FR-001", "Should", 1}, {"FR-002", "Must", 2}, {"FR-003", "Must", 1}} {
+		model.Entities[requirement.id] = &Entity{
+			ID: requirement.id, Type: "functional-requirement", Stereotype: "agile", Level: "story",
+			Path: fmt.Sprintf("wiki/functional-requirements/%s-test-%d.md", requirement.id, index), PlanningPriority: requirement.priority, PlanningOrder: requirement.order,
+		}
+		model.aliases[requirement.id] = requirement.id
+	}
+	entries := []*Entity{{ID: "RDM-001", Title: "Release", Roadmap: &RoadmapFields{
+		Kind: "release", Targets: []RoadmapTarget{{To: "[[FR-001]]"}, {To: "[[FR-002]]", Slice: "main"}, {To: "[[FR-003]]"}},
+	}}}
+	page := string(renderBacklogRanking(entries, model))
+	early, middle, late := strings.Index(page, "[FR-003]"), strings.Index(page, "[FR-002]"), strings.Index(page, "[FR-001]")
+	if early < 0 || early >= middle || middle >= late || !strings.Contains(page, "(slice main)") {
+		t.Fatalf("release targets did not retain slices in the correct priority order: %s", page)
 	}
 }
 

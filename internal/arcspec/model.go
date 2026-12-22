@@ -147,12 +147,13 @@ type relationRule struct {
 
 // Model is the canonical in-memory index for imported architecture pages.
 type Model struct {
-	Entities      map[string]*Entity
-	Backlinks     map[string][]Backlink
-	aliases       map[string]string
-	aliasPaths    map[string]string
-	relations     map[string]relationDefinition
-	adrReferences map[string]adrReference
+	Entities            map[string]*Entity
+	Backlinks           map[string][]Backlink
+	aliases             map[string]string
+	aliasPaths          map[string]string
+	relations           map[string]relationDefinition
+	adrReferences       map[string]adrReference
+	implementableLevels map[string][]string
 }
 
 var relationWikiLinkPattern = regexp.MustCompile(`^\s*\[\[([^\]]+)\]\]\s*$`)
@@ -184,8 +185,12 @@ func LoadModel(root string) (*Model, error) {
 	if err != nil {
 		return nil, err
 	}
+	levels, err := loadImplementableRequirementLevels(absoluteRoot)
+	if err != nil {
+		return nil, err
+	}
 	root = absoluteRoot
-	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string), relations: relations}
+	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string), relations: relations, implementableLevels: levels}
 	for _, folder := range []string{"wiki", "raw/sources"} {
 		base := filepath.Join(absoluteRoot, filepath.FromSlash(folder))
 		err = filepath.WalkDir(base, func(filePath string, entry fs.DirEntry, walkErr error) error {

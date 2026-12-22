@@ -26,6 +26,7 @@ type RoadmapTarget struct {
 func renderRoadmapIndex(entries []*Entity, model *Model) []byte {
 	var output strings.Builder
 	output.WriteString("[View the story map by release](/req42/story-map-by-release/).\n\n")
+	output.WriteString("[View the backlog ranking](/req42/backlog-ranking/).\n\n")
 	for _, entity := range sortedRoadmapEntries(entries) {
 		writeLegacyIndexItem(&output, entity)
 		entry := entity.Roadmap
@@ -46,6 +47,12 @@ func renderRoadmapIndex(entries []*Entity, model *Model) []byte {
 func renderStoryMap(entries []*Entity, model *Model) []byte {
 	var output strings.Builder
 	output.WriteString("[Read the roadmap](/section/R5/).\n\n")
+	assigned := writeRoadmapReleaseAssignments(&output, entries, model, isPublicStoryMapRequirement, false)
+	writeUnplannedStories(&output, model, assigned)
+	return frontmatter(map[string]any{"title": "Story map by release"}, output.String())
+}
+
+func writeRoadmapReleaseAssignments(output *strings.Builder, entries []*Entity, model *Model, include func(*Entity) bool, ranked bool) map[string]bool {
 	var found bool
 	assigned := make(map[string]bool)
 	for _, entity := range sortedRoadmapEntries(entries) {
@@ -54,6 +61,7 @@ func renderStoryMap(entries []*Entity, model *Model) []byte {
 			continue
 		}
 		var targets []RoadmapTarget
+		requirements := make(map[string]*Entity)
 		for _, target := range entry.Targets {
 			links := ParseWikiLinks([]byte(strings.TrimSpace(target.To)))
 			if len(links) != 1 {
@@ -61,28 +69,44 @@ func renderStoryMap(entries []*Entity, model *Model) []byte {
 			}
 			targetID := model.aliases[links[0].Target]
 			requirement := model.Entities[targetID]
-			if !isPublicStoryMapRequirement(requirement) {
+			if !include(requirement) {
 				continue
 			}
 			targets = append(targets, target)
+			requirements[target.To] = requirement
 			assigned[targetID] = true
 		}
 		if len(targets) == 0 {
 			continue
 		}
 		found = true
-		fmt.Fprintf(&output, "## %s\n\n", backlogText(entity.Title))
+		fmt.Fprintf(output, "## %s\n\n", backlogText(entity.Title))
 		if entry.ReleaseKey != "" {
-			fmt.Fprintf(&output, "Release key: %s.\n\n", backlogText(entry.ReleaseKey))
+			fmt.Fprintf(output, "Release key: %s.\n\n", backlogText(entry.ReleaseKey))
 		}
-		fmt.Fprintf(&output, "Timing: %s.\n\n", roadmapTiming(entry.TargetDate))
-		writeRoadmapTargets(&output, targets, model)
+		fmt.Fprintf(output, "Timing: %s.\n\n", roadmapTiming(entry.TargetDate))
+		if ranked {
+			slices.SortStableFunc(targets, func(a, b RoadmapTarget) int {
+				return compareRequirementPlanning(requirements[a.To], requirements[b.To])
+			})
+			for _, target := range targets {
+				requirement := requirements[target.To]
+				fmt.Fprintf(output, "- %s", renderArchitectureEndpoint(target.To, model))
+				if target.Slice != "" {
+					fmt.Fprintf(output, " (slice %s)", backlogText(target.Slice))
+				}
+				writeRequirementPriority(output, requirement)
+				output.WriteByte('\n')
+			}
+			output.WriteByte('\n')
+		} else {
+			writeRoadmapTargets(output, targets, model)
+		}
 	}
 	if !found {
 		output.WriteString("No release assignments are recorded.\n\n")
 	}
-	writeUnplannedStories(&output, model, assigned)
-	return frontmatter(map[string]any{"title": "Story map by release"}, output.String())
+	return assigned
 }
 
 func writeUnplannedStories(output *strings.Builder, model *Model, assigned map[string]bool) {
@@ -159,6 +183,10 @@ func storyMapPriority(entity *Entity) int {
 	if entity.Level != "story" {
 		return 0
 	}
+	return planningPriorityRank(entity)
+}
+
+func planningPriorityRank(entity *Entity) int {
 	switch strings.ToLower(entity.PlanningPriority) {
 	case "must":
 		return 1

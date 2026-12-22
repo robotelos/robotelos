@@ -174,6 +174,7 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 	case "roadmap-entry":
 		files[projection.indexPath] = renderRoadmapIndex(entities, model)
 		files["req42/story-map-by-release/_index.md"] = renderStoryMap(entities, model)
+		files["req42/backlog-ranking/_index.md"] = renderBacklogRanking(entities, model)
 		return
 	case "issue":
 		index.WriteString("These questions were preserved from Robotelos-arc. For current work and decisions, see [Robotelos issues](https://github.com/robotelos/robotelos/issues).\n\n## Imported questions {#issues-table}\n\n")

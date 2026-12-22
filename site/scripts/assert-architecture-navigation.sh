@@ -49,3 +49,12 @@ if ! grep -Eq -- 'id="?issues-table("|[[:space:]]|>)' "$page"; then
   printf 'legacy anchor issues-table is missing from %s\n' "$page" >&2
   exit 1
 fi
+
+page="$output/section/R5/index.html"
+for route in req42/story-map-by-release/ req42/backlog-ranking/; do
+  expected="href=${base_path}${route}"
+  if ! grep -Fq -- "$expected" "$page"; then
+    printf 'roadmap link %s is missing from %s\n' "$expected" "$page" >&2
+    exit 1
+  fi
+done

@@ -99,7 +99,9 @@ view links between reviewed domain terms. Scope and stakeholder views
 preserve the system boundary, roles, stakeholder classifications, and
 the named direction, format and initiator of interface flows. The roadmap
 shows planning targets and responsible stakeholders. The story map by release
-uses explicit release assignments and their slices. The historical questions retain
+uses explicit release assignments and their slices. The ranking view includes
+the implementable requirement levels declared in the imported metamodel,
+preserving specification priority separately from GitHub work state. The historical questions retain
 their source record IDs, original scope and tracked issue links. GitHub Issues
 owns their current work state. The legacy public inventory enables
 the reviewed detail routes and their links. Local drafts and unlisted specifications in these sections
