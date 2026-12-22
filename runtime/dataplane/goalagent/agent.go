@@ -162,17 +162,21 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		// A question about named values comes first: the work is waiting for exactly them, and a person who says "four people" is
 		// answering, not changing the work. Measured against real models, telling the interpreter about both made a small model take
 		// the answer for a change (qwen3:8b: 4 of 16 right with both, 15 of 16 without the work), and no prompt rule fixed it
-		// reliably. A change of the work is possible again once the question is answered.
-		if working != nil && len(obligations) == 0 {
-			wait.Work = []string{working.Objective}
+		// reliably. So work that waits for values is left out, and the other work the person may change is told (robotelos/robotelos#855).
+		if working != nil {
+			wait.Work = changeableWork(items, obligations)
 		}
 		if paused != nil {
-			wait.Paused = []string{paused.Objective}
+			wait.Paused = pausedOf(items)
 		}
 		wait.Stopped = stopped
+		goals, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID)
+		if err != nil {
+			return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for the goals: %w", err)
+		}
+		wait.Goals = knownGoals(goals)
 		wait.Fields = openFields(obligations)
 		wait.Known = knownFields(changeable)
-		var err error
 		if in, err = a.Interpreter.InterpretWith(ctx, text, interpreterHistory(prior), a.Capabilities, wait); err != nil {
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: interpret the turn: %w", err)
 		}
@@ -194,6 +198,9 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		if act.Kind == interaction.ActRepeatQuestion {
 			// The repeat is posted on its own, marked (below); the act as a fact would invite an unmarked copy of the question.
 			continue
+		}
+		if act.Kind == interaction.ActAskStatus {
+			continue // answered from the ledger (goalStatus), once the other wishes of the turn are recorded
 		}
 		if act.Kind == interaction.ActApprove || act.Kind == interaction.ActReject {
 			// A yes or a no is carried out below when something waits for it; where nothing does it
@@ -369,18 +376,31 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	// A change of what is going on is recorded for the run; the engine decides how the plan is revised.
 	// Without work there is nothing to change, and the words are a request of their own.
-	// While a question is open the plan waits as a whole and is not planned again: values are changed by name, and a turn that
-	// changes the work is asked about again.
-	if out.Amend && len(obligations) > 0 {
-		out.Amend = false
-		// Values on it are what the person gave to what is asked (measured: a model writes them there for "four, no wait, five").
-		if len(answerValues(in)) > 0 {
-			out.Answer = true
-		}
-	}
 	// A change is about one piece of work: with several open, which one is decided before anything is recorded.
 	amendRun := ""
-	if out.Amend && working != nil {
+	asksWhich := false // the turn asks which work a change is about: the open question waits, so that the person is asked one thing
+	if out.Amend && len(obligations) > 0 {
+		// While a question is open the plan of its work waits as a whole and is not planned again: values are changed by name, and a turn
+		// that changes that work is asked about again. Other work is changed as at any time, and the question stays open.
+		out.Amend = false
+		var which *narrator.Fact
+		if len(changeableWork(items, obligations)) > 0 {
+			id, asked, err := a.resolveWork(ctx, account, last.ConversationID, text, prior, interaction.ActAmendWork, nil)
+			if err != nil {
+				return protocol.AgentTurn{}, err
+			}
+			waits := slices.ContainsFunc(obligations, func(o engine.Obligation) bool { return o.RunID == id })
+			which, amendRun, out.Amend = asked, id, asked == nil && !waits
+		}
+		switch {
+		case out.Amend:
+		case len(answerValues(in)) > 0:
+			// Values on it are what the person gave to what is asked (measured: a model writes them there for "four, no wait, five").
+			out.Answer = true
+		case which != nil:
+			facts, asksWhich = append(facts, *which), true
+		}
+	} else if out.Amend && working != nil {
 		id, which, err := a.resolveWork(ctx, account, last.ConversationID, text, prior, interaction.ActAmendWork, nil)
 		if err != nil {
 			return protocol.AgentTurn{}, err
@@ -484,9 +504,17 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			facts = append(facts, workAccepted("w1"))
 		}
 	}
+	// How the goals stand is read last, so that it tells what the turn itself recorded (robotelos/robotelos#855).
+	if out.Status {
+		status, err := a.goalStatus(ctx, account, last, prior)
+		if err != nil {
+			return protocol.AgentTurn{}, err
+		}
+		facts, require = append(facts, status), append(require, narrator.AssertGoalStatus)
+	}
 	// A turn that is none of those leaves the question open, and the person hears it again with the reply.
 	var openKeys map[string]string // the refs and keys of the guesses the open question asks, when the turn asks it (issue #522)
-	asking := len(openLeft) > 0 && open == nil && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume
+	asking := len(openLeft) > 0 && open == nil && !asksWhich && !out.Answer && !out.Work && !out.Cancel && !out.Approve && !out.Reject && !out.Amend && !out.Suspend && !out.Resume
 	if asking {
 		asked, keys := stillAskingRefs(openLeft)
 		facts, openKeys = append(facts, asked...), keys
@@ -511,7 +539,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// A spoken yes that approved nothing is always told: the person must not take silence for a yes that was taken. The question asked
 	// again tells it; the turn adds a reply only for what else it carries. So is a guess a spoken answer did not take.
 	gaveUp := spokenOutcome == spokenGaveUp || guesses.held()
-	quiet := !gaveUp && (out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work) ||
+	quiet := !gaveUp && !out.Status && (out.Disposition != interaction.Respond || (decided && !out.Work) || ((pauseTold || stopTold || answerTold) && !out.Work) ||
 		((reasked || repeated) && len(facts) == 1))
 	if quiet && !carry {
 		return protocol.AgentTurn{Silent: true}, nil
@@ -825,6 +853,29 @@ func candidateFor(act string, it engine.WorkItem) bool {
 		return it.Status == "SUSPENDED"
 	}
 	return it.Status != "PAUSED"
+}
+
+// changeableWork is the work whose plan the person may change now, in its own words: what the engine lets them change
+// (engine.WorkItem.Amendable), without the work that waits for values.
+func changeableWork(items []engine.WorkItem, obligations []engine.Obligation) []string {
+	var out []string
+	for _, it := range items {
+		if it.Amendable() && !slices.ContainsFunc(obligations, func(o engine.Obligation) bool { return o.RunID == it.RunID }) {
+			out = append(out, it.Objective)
+		}
+	}
+	return out
+}
+
+// pausedOf is the work that waits because the person said so.
+func pausedOf(items []engine.WorkItem) []string {
+	var out []string
+	for _, it := range items {
+		if it.Status == "SUSPENDED" {
+			out = append(out, it.Objective)
+		}
+	}
+	return out
 }
 
 // stoppedOf is the work that stopped by itself and can only be dropped: a run that stopped revisable is not in it, it is shown to the

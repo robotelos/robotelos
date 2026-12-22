@@ -69,6 +69,10 @@ const (
 	// ActRepeatQuestion is the person asking to hear the open question again ("can you repeat that?", robotelos/robotelos#522). It carries
 	// no words: the question is the one that is open in the conversation, which the caller finds and asks again from what it stored.
 	ActRepeatQuestion = "REPEAT_QUESTION"
+	// ActAskStatus is the person asking how something the assistant does for them is going, or what it is doing (robotelos/robotelos#855).
+	// It carries no words: which goal it is about is chosen from the goals of the conversation, and the state is read by code. It creates
+	// nothing.
+	ActAskStatus = "ASK_STATUS"
 )
 
 // Bounds on what a model can make the runtime handle.
@@ -251,7 +255,7 @@ func (in Interpretation) Validate() error {
 		return bad("more than %d acts", MaxActs)
 	}
 	seen := map[string]struct{}{}
-	work, answers, cancels, decisions, amends, suspends, resumes, repeats := 0, 0, 0, 0, 0, 0, 0, 0
+	work, answers, cancels, decisions, amends, suspends, resumes, repeats, asks := 0, 0, 0, 0, 0, 0, 0, 0, 0
 	for i, a := range in.Acts {
 		if a.Key == "" {
 			return bad("act %d has no key", i)
@@ -305,6 +309,11 @@ func (in Interpretation) Validate() error {
 				return bad("act %q carries a field its kind does not use", a.Key)
 			}
 			repeats++
+		case ActAskStatus:
+			if a.Question != "" || a.Objective != "" || len(a.Values) > 0 {
+				return bad("act %q carries a field its kind does not use", a.Key)
+			}
+			asks++
 		case ActQuestion:
 			if a.Question == "" || len(a.Question) > MaxQuestionLen || a.Objective != "" {
 				return bad("question act %q", a.Key)
@@ -362,6 +371,12 @@ func (in Interpretation) Validate() error {
 	}
 	if repeats == 1 && in.Disposition != Respond {
 		return bad("a request to repeat needs disposition RESPOND: the person is owed the question")
+	}
+	if asks > 1 {
+		return bad("more than one question about how the work is going in one turn")
+	}
+	if asks == 1 && in.Disposition != Respond {
+		return bad("a question about how the work is going needs disposition RESPOND: the person is owed an answer")
 	}
 	return nil
 }

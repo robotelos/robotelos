@@ -11,15 +11,15 @@ import (
 	"testing"
 )
 
-// The SHA-256 of the system prompts that are sent, compared byte for byte, for the current interpreter prompt (version 20, which added REPEAT_QUESTION and rule 14b, robotelos/robotelos#522; version 19 added rule
+// The SHA-256 of the system prompts that are sent, compared byte for byte, for the current interpreter prompt (version 21, which added ASK_STATUS and rule 14c, robotelos/robotelos#855; version 20 added REPEAT_QUESTION and rule 14b, robotelos/robotelos#522; version 19 added rule
 // 11a and a sentence to CANCEL_WORK about work that stopped by itself, robotelos/robotelos#291). shaDateAndPlain is the prompt for a date
 // asked beside a value without a format (the date section of version 17, kept as <date_fields_mixed>), shaNoDate the prompt with the date
 // part cut, shaOnlyDates the prompt for a question whose values are all dates (the date section of version 18). Any change of the prompt
 // text changes them: take them again from the failing test, and say in the commit which version they are of.
 const (
-	shaDateAndPlain = "a2b44c90125a5463c817fcdb2ca1199c379bd50b4445a8652a0d49b42bdb8e3d"
-	shaNoDate       = "da4b772f920db6a733a83109831184f014e95bce5a44341a59bd61f325ab7804"
-	shaOnlyDates    = "019a68d25bf842356670fb374391654de539a24040c2128786c3e8f2f0f9080d"
+	shaDateAndPlain = "6b6643314187f7c4ed36462f627f838945617d216549988b76507fff74c20835"
+	shaNoDate       = "b6af9d2b5312819b5252174b146912b2870f84a8b51af4b6e2e367a22f711406"
+	shaOnlyDates    = "d473cc450b628ca78652f67afa886171d3dee91f087c541a604d2ca038c321d5"
 )
 
 func sentPrompt(t *testing.T, open Open) string {

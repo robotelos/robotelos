@@ -189,6 +189,8 @@ type ScriptedInterpreter struct {
 	approvals [][]string
 	// works is what each call was told is being worked on.
 	works [][]string
+	// goals is what each call was told the person can ask about.
+	goals [][]interaction.KnownGoal
 	// stopped is what each call was told stopped by itself and can only be dropped.
 	stopped [][]string
 	// fields is what each call was told the assistant waits for, by name, and known what it was told the person may change.
@@ -264,6 +266,7 @@ func (s *ScriptedInterpreter) Infer(ctx context.Context, req interaction.Request
 	s.approvals = append(s.approvals, req.OpenApproval)
 	s.works = append(s.works, req.OpenWork)
 	s.stopped = append(s.stopped, req.OpenStopped)
+	s.goals = append(s.goals, req.Goals)
 	s.fields = append(s.fields, req.OpenFields)
 	s.known = append(s.known, req.KnownFields)
 	if s.fail[req.TurnText] > 0 {
@@ -282,6 +285,13 @@ func (s *ScriptedInterpreter) OpenWorks() [][]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([][]string(nil), s.works...)
+}
+
+// Goals is, for every call in order, what the interpreter was told the person can ask about.
+func (s *ScriptedInterpreter) Goals() [][]interaction.KnownGoal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]interaction.KnownGoal(nil), s.goals...)
 }
 
 // OpenStopped is, for every call in order, what the interpreter was told stopped by itself.
@@ -335,6 +345,9 @@ const (
 	InterpretResume  = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"RESUME_WORK"}]}`
 	// InterpretRepeat is the person asking to hear the open question again (robotelos/robotelos#522).
 	InterpretRepeat = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"REPEAT_QUESTION"}]}`
+	// InterpretStatus is the person asking how something is going (robotelos/robotelos#855), and InterpretApproveAndStatus a yes with it.
+	InterpretStatus           = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"ASK_STATUS"}]}`
+	InterpretApproveAndStatus = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"APPROVE"},{"key":"b","kind":"ASK_STATUS"}]}`
 	// InterpretSilent is a turn that was not for the assistant.
 	InterpretSilent = `{"format":"interaction-v1","disposition":"SILENT","acts":[]}`
 )
@@ -460,6 +473,17 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		if ni, ok := by[narrator.KindPlanNeedsInput]; ok {
 			asserts = append(asserts, map[string]string{"kind": narrator.AssertNeedsInput, "fact": ni.ID})
 			text += " And one more question is still open."
+		}
+		b, _ := json.Marshal(map[string]any{"text": text, "asserts": asserts})
+		return b, nil
+	}
+	if gs, ok := by[narrator.KindGoalStatus]; ok {
+		// How the goals stand (robotelos/robotelos#855), and the question that is still open, if there is one.
+		asserts := []map[string]string{{"kind": narrator.AssertGoalStatus, "fact": gs.ID}}
+		text := statusText(gs)
+		if ni, ok := by[narrator.KindPlanNeedsInput]; ok {
+			asserts = append(asserts, map[string]string{"kind": narrator.AssertNeedsInput, "fact": ni.ID})
+			text += " And my question is still open."
 		}
 		b, _ := json.Marshal(map[string]any{"text": text, "asserts": asserts})
 		return b, nil
@@ -598,6 +622,39 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 	return nil, errors.New("nothing to say")
 }
 
+// statusText says how the goals of a goal.status fact stand, each as "goal: STATE" with what the state has, so that a scenario can read
+// from the reply what the narrator was given.
+func statusText(f narrator.Fact) string {
+	var data struct { // as the model reads it
+		About string           `json:"about"`
+		Goals []map[string]any `json:"goals"`
+	}
+	raw, _ := json.Marshal(f.Data)
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return "I cannot read how it stands."
+	}
+	if len(data.Goals) == 0 {
+		return "I am not working on anything."
+	}
+	parts := make([]string, len(data.Goals))
+	for i, m := range data.Goals {
+		parts[i] = fmt.Sprintf("%v: %v", m["goal"], m["state"])
+		for _, key := range []string{"reason", "asks", "told"} {
+			if v, ok := m[key]; ok {
+				parts[i] += fmt.Sprintf(" (%s: %v)", key, v)
+			}
+		}
+		if round, ok := m["round"].(map[string]any); ok {
+			parts[i] += fmt.Sprintf(" (last round: %v)", round["state"])
+		}
+	}
+	head := "All I have: "
+	if data.About == "ONE" {
+		head = "That one: "
+	}
+	return head + strings.Join(parts, "; ") + "."
+}
+
 func answer(text, kind, fact string) json.RawMessage {
 	b, _ := json.Marshal(map[string]any{"text": text, "asserts": []map[string]string{{"kind": kind, "fact": fact}}})
 	return b
@@ -707,6 +764,7 @@ type ScriptedChooser struct {
 	mu      sync.Mutex
 	answers map[string]string
 	asked   []interaction.ChooseRequest
+	down    bool
 }
 
 // NewScriptedChooser returns a chooser that knows no turn.
@@ -720,6 +778,9 @@ func (s *ScriptedChooser) On(text, ref string) *ScriptedChooser {
 	return s
 }
 
+// Down makes every call fail from now on, as a model that cannot be reached does.
+func (s *ScriptedChooser) Down() { s.mu.Lock(); defer s.mu.Unlock(); s.down = true }
+
 // Asked is what the chooser was asked, in order.
 func (s *ScriptedChooser) Asked() []interaction.ChooseRequest {
 	s.mu.Lock()
@@ -732,6 +793,9 @@ func (s *ScriptedChooser) Choose(_ context.Context, req interaction.ChooseReques
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.asked = append(s.asked, req)
+	if s.down {
+		return nil, errors.New("the model is unavailable")
+	}
 	ref, ok := s.answers[req.TurnText]
 	if !ok {
 		ref = interaction.None

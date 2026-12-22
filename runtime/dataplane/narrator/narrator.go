@@ -77,6 +77,10 @@ const (
 	// KindStandingCreated says that work that is kept was set up: each round does task, on a schedule, until an end (epic
 	// robotelos/robotelos#592). data {"task", "until", "rounds"?, and "every" {"value", "unit"} or "at", "days", "zone"}. Nothing was done yet.
 	KindStandingCreated = "standing.created"
+	// KindGoalStatus is how the goals of the conversation stand, for a person who asked (robotelos/robotelos#855): data {"about": "ONE" or
+	// "ALL", "goals": [{"goal", "state", and what the state has: "reason", "done", "left", "uncertain", "asks", "until", "next", "zone",
+	// "told", "schedule", "round"}], "more"?}. It is read from the ledger; with no goals there is nothing to tell about.
+	KindGoalStatus = "goal.status"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -168,6 +172,8 @@ const (
 	AssertGuessSpokenGaveUp = "GUESS_SPOKEN_GAVE_UP"
 	// AssertStandingCreated: the message says what was set up, when it falls due and until when.
 	AssertStandingCreated = "STANDING_CREATED"
+	// AssertGoalStatus: the message says how what the person asked about stands.
+	AssertGoalStatus = "GOAL_STATUS"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -248,6 +254,7 @@ var needs = map[string][]string{
 	// A spoken guess that was not taken after its question was asked again as often as allowed (robotelos/robotelos#522, part 3b).
 	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},
 	AssertStandingCreated:   {KindStandingCreated},
+	AssertGoalStatus:        {KindGoalStatus},
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -256,7 +263,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
-	AssertGuessSpokenGaveUp, AssertStandingCreated,
+	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order

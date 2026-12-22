@@ -49,16 +49,24 @@ type StandingView struct {
 	Reason string         `json:"reason,omitempty"`
 	Rounds int            `json:"rounds,omitempty"` // the budget, when one is set
 	Done   int            `json:"done"`             // rounds made so far
+
+	id   string    // the standing goal, for the runtime only
+	next time.Time // when its next round falls due
 }
 
 // ListStanding lists the standing goals of a conversation that have not ended, oldest first.
 func ListStanding(ctx context.Context, db *sql.DB, account, conversation string) ([]StandingView, error) {
-	rows, err := db.QueryContext(ctx, `
-		SELECT g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
+	return listStanding(ctx, db, account, conversation, false)
+}
+
+// listStanding is ListStanding; ended also lists those that have ended.
+func listStanding(ctx context.Context, q querier, account, conversation string, ended bool) ([]StandingView, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT g.standing_id, g.next_slot_at, g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
 		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED')
 		  FROM robotelos_standing_goals g
-		 WHERE g.account_id = $1 AND g.conversation_id = $2 AND g.status <> 'ENDED'
-		 ORDER BY g.created_at, g.standing_id`, account, conversation)
+		 WHERE g.account_id = $1 AND g.conversation_id = $2 AND ($3 OR g.status <> 'ENDED')
+		 ORDER BY g.created_at, g.standing_id`, account, conversation, ended)
 	if err != nil {
 		return nil, fmt.Errorf("engine: list the schedules of %s: %w", conversation, err)
 	}
@@ -72,7 +80,7 @@ func ListStanding(ctx context.Context, db *sql.DB, account, conversation string)
 			until                time.Time
 			v                    StandingView
 		)
-		if err := rows.Scan(&raw, &every, &calRaw, &keysRaw, &limit, &limitSeconds, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done); err != nil {
+		if err := rows.Scan(&v.id, &v.next, &raw, &every, &calRaw, &keysRaw, &limit, &limitSeconds, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done); err != nil {
 			return nil, fmt.Errorf("engine: read a schedule: %w", err)
 		}
 		var r Request
