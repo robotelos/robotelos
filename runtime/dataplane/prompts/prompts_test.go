@@ -234,7 +234,7 @@ func TestTheNarratorPromptKnowsAHandoff(t *testing.T) {
 // Places with a free table are told as found, not booked, and nobody who comes is written to (robotelos/robotelos#781).
 func TestTheNarratorPromptKnowsFoundPlaces(t *testing.T) {
 	p := Narrator()
-	for _, words := range []string{`found "options"`, `"preferred"`, "nothing is booked yet", "never offer to write to the people who come", "a draft the user sends themselves"} {
+	for _, words := range []string{`found "options"`, `"preferred"`, "unless another fact of the same goal shows a booking", "a draft the user sends themselves"} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the narrator prompt does not say %q", words)
 		}

@@ -150,8 +150,9 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 		WHERE run_id = (
 			SELECT r.run_id FROM robotelos_engine_runs r
 			WHERE ((r.status = 'RUNNING'
-			  -- A lease that was not given back is work that an engine died in: it is taken up as soon as the lease ends, even when the
-			  -- run was woken by a command (a yes, an answer) and its wake time is still the end of the wait the command answered.
+			  -- A lease that was not given back is work that an engine died in, failed to release, or outlived (a pass longer than the
+			  -- lease counts as a death, quarantine.go): it is taken up as soon as the lease ends, even when the run was woken by a command
+			  -- (a yes, an answer) and its wake time is still the end of the wait the command answered.
 			  AND (r.lease_until IS NOT NULL
 			       OR (r.wake_at IS NOT NULL AND r.wake_at <= now())
 			       OR EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING'

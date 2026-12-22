@@ -73,7 +73,7 @@ func restaurantSearch() taskplanner.CapabilityDef {
 				"party_size":           map[string]any{"type": "integer", "minimum": 1.0, "maximum": 12.0, "description": "How many people come, the person included."},
 				"cuisine":              map[string]any{"type": "string", "minLength": 2.0, "maxLength": 40.0, "description": "The kind of food the person prefers, in one or two words, such as Italian. A preference: other places are listed after."},
 				"max_price_per_person": map[string]any{"type": "number", "minimum": 1.0, "maximum": 100000.0, "description": "The most one person should pay, in whole units of the currency. Places above it, or whose price is not known, are left out."},
-				"currency":             map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of that price, as a three-letter code."},
+				"currency":             map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of that price, as a three-letter code. Needed with the limit."},
 				"area":                 map[string]any{"type": "string", "minLength": 2.0, "maxLength": 80.0, "description": "The town or part of town, or its postal code, in general words. Never a street address, a name or a contact of a person."},
 				"diets": map[string]any{
 					"type": "array", "maxItems": 4.0, "items": map[string]any{"type": "string", "minLength": 2.0, "maxLength": 30.0},
@@ -83,7 +83,7 @@ func restaurantSearch() taskplanner.CapabilityDef {
 		},
 		Outputs: []string{"options", "count", "left_out", "left_out_count", "basis", "whole_market", "retrieved_at", "source"}, Internal: []string{"source"},
 		RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
-		Outcome:          &taskplanner.Outcome{Field: "count", Op: "exists"},
+		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 		// The places side by side, the preferred ones starred, each with a button that books its table: the booking is a goal of its own,
 		// with the yes the booking asks for (ADR 0054).
 		Presents: &taskplanner.Presentation{

@@ -384,6 +384,10 @@ func (p *Venues) request(in venuesInput) (VenueRequest, error) {
 			return VenueRequest{}, errors.New("research: the price limit is not a number")
 		}
 		req.MaxPrice, _ = new(big.Rat).SetString(strconv.FormatFloat(f, 'f', 6, 64))
+		// A limit is compared with prices in its own currency only: without one, 60 would let 55 of any currency through.
+		if req.Currency == "" {
+			return VenueRequest{}, errors.New("research: a price limit needs its currency")
+		}
 	}
 	return req, nil
 }

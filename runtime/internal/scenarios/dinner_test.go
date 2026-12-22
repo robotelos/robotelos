@@ -31,13 +31,21 @@ import (
 
 const (
 	dinnerSays = "Organize dinner with Anna, Michael and Sarah next Friday. Italian if possible; maximum 60 euro per person. Sarah is vegetarian."
-	dinnerDay  = "2030-06-14" // a Friday
 	// dinnerAtSays is the same request with the time.
 	dinnerAtSays = "Organize dinner with Anna, Michael and Sarah next Friday at 19:30. Italian if possible; maximum 60 euro per person. Sarah is vegetarian."
 	// dinnerTime is the owner's answer to the one question the request leaves open.
 	dinnerTime = "19:30, Sarah cannot come earlier"
 	searchID   = "srf_list:" + capabilities.RestaurantSearch
 )
+
+// dinnerDay is a Friday two to three weeks ahead, so that the fixture never lies in the past.
+var dinnerDay = func() string {
+	d := time.Now().UTC().AddDate(0, 0, 14)
+	for d.Weekday() != time.Friday {
+		d = d.AddDate(0, 0, 1)
+	}
+	return d.Format(time.DateOnly)
+}()
 
 // dinnerVenues is the town of the fixture: two Italian places that fit, a French one that fits but is not what the owner prefers, and
 // four that do not: too dear, no vegetarian food stated, no table near the time, and one that nothing vouches for.
@@ -146,18 +154,18 @@ func dinnerProviders(w *world, src research.VenueSource) map[string]engine.Provi
 // model answers each planning call with plans, in order.
 func dinnerWorld(t *testing.T, plans ...string) (*world, *venueSource, *robotelos.Conversation) {
 	t.Helper()
-	w, src, conv, _ := dinnerWorldWith(t, engine.Hooks{}, plans...)
+	w, src, conv, _ := dinnerWorldWith(t, func(*world) engine.Hooks { return engine.Hooks{} }, plans...)
 	return w, src, conv
 }
 
 // dinnerWorldWith is dinnerWorld with an engine that runs with hooks; it returns what the engine's run ends with.
-func dinnerWorldWith(t *testing.T, hooks engine.Hooks, plans ...string) (*world, *venueSource, *robotelos.Conversation, <-chan error) {
+func dinnerWorldWith(t *testing.T, hooks func(*world) engine.Hooks, plans ...string) (*world, *venueSource, *robotelos.Conversation, <-chan error) {
 	t.Helper()
 	w := newWorld(t, plans...)
 	src := &venueSource{venues: dinnerVenues()}
 	w.catalog, w.providers = dinnerCatalog(t), dinnerProviders(w, src)
 	w.interp.On(dinnerSays, InterpretWork).On(dinnerTime, InterpretValues("time", "19:30"))
-	done := w.start(w.engine("engine-1", hooks))
+	done := w.start(w.engine("engine-1", hooks(w)))
 	conv, err := w.client.Start(w.ctx, "concierge", "Dinner")
 	if err != nil {
 		t.Fatal(err)
@@ -374,18 +382,7 @@ func (w *world) booked() []string {
 // J02c: the engine dies after the restaurant took the booking and before the answer was kept. The next engine finds the booking under
 // the same key and books nothing again: one table, one goal achieved, and the owner is told it is done once.
 func TestPAJ02_ACrashAfterTheBookingWasSentBooksOneTable(t *testing.T) {
-	var once sync.Once
-	var w *world
-	w, src, conv, first := dinnerWorldWith(t, engine.Hooks{AfterDispatch: func(string) error {
-		crash := false
-		if n, _ := w.rest.Counts(); n == 1 {
-			once.Do(func() { crash = true })
-		}
-		if crash {
-			return engine.ErrCrash
-		}
-		return nil
-	}}, searchPlan("00:00"))
+	w, src, conv, first := dinnerWorldWith(t, func(w *world) engine.Hooks { return crashAfterFirst(w.rest) }, searchPlan("00:00"))
 	go func() {
 		if err := <-first; !errors.Is(err, engine.ErrCrash) {
 			t.Errorf("the first engine ended with %v, want the crash", err)

@@ -178,6 +178,7 @@ func TestASearchForATableSaysItsBasisAndSendsNobody(t *testing.T) {
 		"no party":                `{"date":"2027-01-08","time":"19:00"}`,
 		"a capability of others":  `{}`,
 		"a price that is nothing": `{"date":"2027-01-08","time":"19:00","party_size":4,"max_price_per_person":0}`,
+		"a limit in no currency":  `{"date":"2027-01-08","time":"19:00","party_size":4,"max_price_per_person":60}`,
 	} {
 		if _, err := v.Invoke(context.Background(), call(capabilities.RestaurantSearch, in, 1)); !errors.Is(err, engine.ErrRefused) {
 			t.Errorf("%s: %v", name, err)

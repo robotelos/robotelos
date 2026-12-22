@@ -803,16 +803,17 @@ DIET_UNKNOWN, OVER_BUDGET, PRICE_UNKNOWN, OTHER_CURRENCY, NO_EVIDENCE, STALE, CO
 field for it.
 
 The result is a list widget (ADR 0054) with the preferred places starred and a button on each that books it: a press is a goal of one
-step, `restaurant.reserve` with exactly the place, day, time and party of its item, so the yes the booking asks for is for exactly that
-booking. Narrator rule 33 (prompt 37) tells the places as found, never booked, and never offers to write to the people who come: words for
-them are a draft the owner sends.
+step, `restaurant.reserve` with exactly the place, day, time and party of its item, so where the booking asks for a yes, the yes is for
+exactly that booking. Narrator rule 33 (prompt 37) tells found options of any kind as found, not booked unless a fact of the goal shows a
+booking, and words for other people as a draft the owner sends.
 
 The journey found two gaps in the engine, both fixed with a second, unrelated source (`takeover_test.go`, a taxi):
 - A run woken by a command (a yes, an answer) keeps the end of the answered wait as its wake time. An engine that died while it worked on
   such a run left it unclaimed until then (up to the approval's timeout). A lease that was never given back now makes the run claimable as
   soon as the lease ends.
 - The successor of an achieved goal whose effect the world undid (3.26) made a request from the words of the first run and dropped a
-  press. The successor of a press now presses again: planned from the same report, without a model.
+  press. The successor of a press now presses again: planned from the same report, without a model. It books the item of that report again; where the
+  booking asks for a yes, the successor asks it again.
 
 Fit check (3.14): the planner proposes the search; code chooses and ranks the places (capability provider) and asks only what is missing
 (Task Planner); the booking waits for the exact yes in the Behavior Tree; the Goal Manager achieves each goal on the capability's outcome
@@ -832,6 +833,7 @@ Scenarios (`dinner_test.go`, specs `research/dinner-*.json`; the booking asks fo
   the same key: one booking, told once.
 - **ACancelledTableIsBookedAgainAfterANewYes**: the restaurant cancels before the dinner: one successor presses again, waits for a new
   yes, and books the same table; the first goal stays achieved.
+- A price limit without its currency is refused: 60 would let 55 of any currency through.
 - **NoPlacesFoundIsNeverToldAsFound** and spec **dinner-source-down**: the source keeps failing: three attempts, nothing achieved,
   nothing booked, nothing told as found.
 - Spec **dinner-places**: the comparison of the first scenario as an evals.Spec.
