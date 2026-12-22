@@ -1,6 +1,6 @@
 # ADR 0055: Offers read by a browser agent where a source has no interface
 
-- **Status:** Proposed, 2026-12-22. The owner decides each item below.
+- **Status:** Accepted, 2026-12-22. The owner accepted the recommendation of each of items 1 to 8.
 - **Implemented:** no.
 - **Date:** 2026-12-22
 - **Scope:** How `offers.compare` (and `restaurant.search` later) can read a source that has no machine interface: a comparison portal or a shop. A browser agent works that page as a person would ("computer use") and hands back what it read.
