@@ -168,14 +168,37 @@ func result(cmp Comparison, q OfferQuery, reqs []Requirement, now time.Time, sou
 		"left_out": append([]LeftOut{}, cmp.LeftOut[:min(len(cmp.LeftOut), maxLeftOut)]...), "left_out_count": reasons,
 		"basis": basis, "current_total": known(cmp.CurrentTotal), "whole_market": false,
 		"retrieved_at": now.Format(time.RFC3339), "source": source,
+		// The lowest total of the offers that fit, as a number, so that a watch can wait for it to fall below a price; null when none
+		// fits, which a watch reads as no, never as zero.
+		"lowest_total": lowest(cmp.Offers),
 	}
+}
+
+// lowest is the lowest total of the ranked offers, whatever their rank: a wish puts an offer first, not its price.
+func lowest(offers []Ranked) any {
+	var best *big.Rat
+	for _, o := range offers {
+		if v, ok := new(big.Rat).SetString(o.Total); ok && (best == nil || v.Cmp(best) < 0) {
+			best = v
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	f, _ := best.Float64()
+	return f
 }
 
 // stating is what the person asked of each property, as the comparison read it.
 func stating(reqs []Requirement) []map[string]any {
 	out := make([]map[string]any, 0, len(reqs))
 	for _, r := range reqs {
-		m := map[string]any{"feature": clean(r.Feature, maxName), "unit": clean(r.Unit, 16), "must": r.Must}
+		m := map[string]any{"feature": clean(r.Feature, maxName), "must": r.Must}
+		if r.Has {
+			m["has"] = true
+		} else {
+			m["unit"] = clean(r.Unit, 16)
+		}
 		if r.AtLeast != nil {
 			m["at_least"] = plain(r.AtLeast)
 		}

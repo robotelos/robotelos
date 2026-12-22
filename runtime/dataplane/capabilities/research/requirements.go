@@ -32,7 +32,9 @@ type Requirement struct {
 	Unit    string
 	AtLeast *big.Rat
 	AtMost  *big.Rat
-	Must    bool
+	// Has is a property an offer has or has not, such as a mopping function, rather than a value: the offer must state that it has it.
+	Has  bool
+	Must bool
 }
 
 // requirementForm is how a need or a wish is written: the property, ">=" or "<=", a number and its unit.
@@ -41,11 +43,23 @@ var requirementForm = regexp.MustCompile(`^\s*(.*?\S)\s*(>=|<=)\s*(\d{1,9}(?:[.,
 // exponent is a unit that is the rest of a number written with an exponent, such as the "e9" of 1e9.
 var exponent = regexp.MustCompile(`^[eE][+-]?\d`)
 
+// hasForm is how a need or a wish for a property without a value is written: "has" and the property, such as "has mopping function".
+var hasForm = regexp.MustCompile(`(?i)^[\s\p{Zs}]*has[\s\p{Zs}]+(\S.*?)[\s\p{Zs}]*$`)
+
 // requirement reads a need (must) or a wish.
 func requirement(text string, must bool) (Requirement, error) {
+	if m := hasForm.FindStringSubmatch(text); len(m) == 2 && !strings.ContainsAny(m[1], "<>=") {
+		if featureName(m[1]) == "" {
+			return Requirement{}, errors.New(`research: a need or a wish for a property without a value is written as "has property"`)
+		}
+		if costTerms[featureName(m[1])] {
+			return Requirement{}, errors.New("research: what an offer costs is compared by the comparison itself, not as a need or a wish")
+		}
+		return Requirement{Feature: m[1], Has: true, Must: must}, nil
+	}
 	m := requirementForm.FindStringSubmatch(text)
 	if len(m) != 5 || featureName(m[1]) == "" || exponent.MatchString(m[4]) {
-		return Requirement{}, errors.New(`research: a need or a wish is written as "property >= number unit" or "property <= number unit"`)
+		return Requirement{}, errors.New(`research: a need or a wish is written as "property >= number unit", "property <= number unit" or "has property"`)
 	}
 	// 1,000 and 1.000 are a thousand in some places and one in others; 0,329 and 1.25 are not.
 	if whole, frac, ok := strings.Cut(strings.Replace(m[3], ",", ".", 1), "."); ok && len(frac) == 3 && whole != "0" {
@@ -129,8 +143,39 @@ func valueOf(o Offer, name, unit string) *big.Rat {
 	return found
 }
 
+// yesNo is a value that says whether an offer has a property: yes or no, in the words sources use for it; known is false for any other.
+func yesNo(value string) (has, known bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "yes", "true":
+		return true, true
+	case "no", "false":
+		return false, true
+	}
+	return false, false
+}
+
+// hasOf is whether an offer states that it has a property, as a feature without a unit whose value is yes or no; not known when it does not
+// state it, or states both.
+func hasOf(o Offer, name string) (has, known bool) {
+	n := featureName(name)
+	for _, f := range o.Features {
+		if featureName(f.Name) != n || n == "" || strings.TrimSpace(f.Unit) != "" {
+			continue
+		}
+		v, ok := yesNo(f.Value)
+		if !ok || (known && v != has) {
+			return false, false
+		}
+		has, known = v, true
+	}
+	return has, known
+}
+
 // meets says whether an offer meets a requirement, and whether it states the value at all.
 func (r Requirement) meets(o Offer) (met, known bool) {
+	if r.Has {
+		return hasOf(o, r.Feature)
+	}
 	v := valueOf(o, r.Feature, r.Unit)
 	if v == nil {
 		return false, false
@@ -175,6 +220,14 @@ func wishes(o Offer, reqs []Requirement) (missed, unknown []string) {
 func asked(o Offer, reqs []Requirement) []Feature {
 	var out []Feature
 	for _, r := range reqs {
+		if r.Has {
+			if has, known := hasOf(o, r.Feature); known && !slices.ContainsFunc(out, func(f Feature) bool {
+				return featureName(f.Name) == featureName(r.Feature) && strings.TrimSpace(f.Unit) == ""
+			}) {
+				out = append(out, Feature{Name: clean(r.Feature, maxName), Value: map[bool]string{true: "yes", false: "no"}[has]})
+			}
+			continue
+		}
 		if v := valueOf(o, r.Feature, r.Unit); v != nil && !slices.ContainsFunc(out, func(f Feature) bool {
 			return featureName(f.Name) == featureName(r.Feature) && sameUnit(f.Unit, r.Unit)
 		}) {
@@ -188,21 +241,43 @@ func asked(o Offer, reqs []Requirement) []Feature {
 func featuresAgree(a, b []Feature) bool {
 	for _, x := range a {
 		for _, y := range b {
-			if featureName(x.Name) == featureName(y.Name) && sameUnit(x.Unit, y.Unit) {
-				if vx, vy := decimal(&x.Value), decimal(&y.Value); vx == nil || vy == nil || vx.Cmp(vy) != 0 {
+			if !sameFeature(x, y) {
+				continue
+			}
+			if strings.TrimSpace(x.Unit) == "" {
+				// Only a yes or a no is compared: two texts without a unit (a colour, a class) are not read, as before.
+				hx, kx := yesNo(x.Value)
+				_, ky := yesNo(y.Value)
+				if (kx || ky) && (!kx || !sameYesNo(y.Value, hx)) {
 					return false
 				}
+			} else if vx, vy := decimal(&x.Value), decimal(&y.Value); vx == nil || vy == nil || vx.Cmp(vy) != 0 {
+				return false
 			}
 		}
 	}
 	return true
 }
 
+// sameFeature is whether two features state one property: the same name, and the same unit or both none (a yes or a no).
+func sameFeature(x, y Feature) bool {
+	if featureName(x.Name) != featureName(y.Name) {
+		return false
+	}
+	ux, uy := strings.TrimSpace(x.Unit), strings.TrimSpace(y.Unit)
+	return (ux == "" && uy == "") || sameUnit(ux, uy)
+}
+
+func sameYesNo(value string, has bool) bool {
+	v, ok := yesNo(value)
+	return ok && v == has
+}
+
 // withFeatures is a with the properties only b states.
 func withFeatures(a, b []Feature) []Feature {
 	out := slices.Clone(a)
 	for _, y := range b {
-		if !slices.ContainsFunc(out, func(x Feature) bool { return featureName(x.Name) == featureName(y.Name) && sameUnit(x.Unit, y.Unit) }) {
+		if !slices.ContainsFunc(out, func(x Feature) bool { return sameFeature(x, y) }) {
 			out = append(out, y)
 		}
 	}

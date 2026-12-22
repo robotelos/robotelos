@@ -82,6 +82,9 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 			{"input", ModelInputSchema(d)},
 			{"dependsOn", ordered{{"type", "array"}, {"maxItems", MaxPlanSteps - 1}, {"items", bounded(64)}}},
 		}
+		if d.Watchable != nil {
+			stepProps = append(stepProps, kv{"watch", watchSchema(*d.Watchable)})
+		}
 		if req := requiredFields(ModelInputSchema(d)); len(req) > 0 {
 			// An askable field is labelled when the step fills it or leaves it to the person, and has no label when the request needs none.
 			prov := provenanceSchema(append(req, d.Askable...), dayValuedFields(d))

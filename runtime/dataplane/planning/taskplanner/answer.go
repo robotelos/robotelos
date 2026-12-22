@@ -92,6 +92,9 @@ type AnswerStep struct {
 	Bindings map[string]Binding `json:"bindings,omitempty"`
 	// Open are the inputs the step still waits for the person to give: code sets them (leaveOpen, and a revision for a step that stays).
 	Open []string `json:"-"`
+	// Watch makes the step wait for a value of its result to cross a line, reading it again and again (AnswerWatch). Only a watchable
+	// capability has it in its schema.
+	Watch *AnswerWatch `json:"watch,omitempty"`
 }
 
 // Binding is a reference to an output of another step of the plan.
@@ -257,7 +260,10 @@ func derivePlanWithout(p PlanAnswer, cat Catalog, maxSteps int, skip map[string]
 		}
 		deps := append([]string{}, s.DependsOn...)
 		sort.Strings(deps)
-		step := ProposedStep{Key: s.Key, Capability: s.Capability, Input: in, DependsOn: deps, Produces: map[string]string{}, Bindings: s.Bindings, Open: s.Open}
+		step := ProposedStep{
+			Key: s.Key, Capability: s.Capability, Input: in, DependsOn: deps, Produces: map[string]string{}, Bindings: s.Bindings, Open: s.Open,
+			Watch: proposedWatch(s.Watch, def),
+		}
 		// The facts of a step carry its name; the facts of a branch carry the name of its set,
 		// so that whichever branch ran, the Goal finds what it reads.
 		owner := s.Key

@@ -198,3 +198,24 @@ func TestTheCancelNamesTheBookingByReferenceAndHasNoIDInput(t *testing.T) {
 		t.Errorf("a cancel without a reference must pass the schema: %v", issues)
 	}
 }
+
+// The comparison of offers may be watched for its lowest total, but every reading is a paid request: not more often than every six
+// hours, and two readings in a row must agree. The searches may not be watched at all.
+func TestOnlyTheComparisonOfOffersIsWatchable(t *testing.T) {
+	for _, d := range capabilities.Registry().List() {
+		switch d.ID {
+		case capabilities.OffersCompare:
+			if w := d.Watchable; w == nil || w.MinEverySeconds != 6*3600 || w.Confirm != 2 || !slices.Equal(w.Fields, []string{"lowest_total"}) || d.NoWatch {
+				t.Errorf("%s: %+v", d.ID, w)
+			}
+		case capabilities.WebSearch, capabilities.RestaurantSearch:
+			if d.Watchable != nil || !d.NoWatch {
+				t.Errorf("%s may be watched", d.ID)
+			}
+		default:
+			if d.Watchable != nil {
+				t.Errorf("%s offers the model a watch", d.ID)
+			}
+		}
+	}
+}
