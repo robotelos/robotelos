@@ -567,6 +567,9 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 	}
 	if done, ok := by[narrator.KindGoalAchieved]; ok {
 		obj, _ := done.Data["objective"].(string)
+		if clash := overlapWords(done.Data["overlaps"]); clash != "" {
+			return answer(clash+" Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
+		}
 		if again, _ := done.Data["again"].(bool); again {
 			return answer("It was undone, so I did it again. Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
 		}
@@ -737,4 +740,27 @@ func (s *ScriptedChooser) Choose(_ context.Context, req interaction.ChooseReques
 		ref = interaction.None
 	}
 	return json.RawMessage(`{"ref":"` + ref + `"}`), nil
+}
+
+// overlapWords says each overlap of a goal.achieved fact as the narrator's rule 28 asks: both sides by their words, first.
+func overlapWords(v any) string {
+	list, _ := v.([]any)
+	var parts []string
+	for _, o := range list {
+		m, _ := o.(map[string]any)
+		name := func(side string) string {
+			s, _ := m[side].(map[string]any)
+			if l, _ := s["label"].(string); l != "" {
+				return l
+			}
+			f, _ := s["fact"].(string)
+			return f
+		}
+		on := ""
+		if h, _ := m["holder"].(string); h != "" {
+			on = " on " + h
+		}
+		parts = append(parts, name("a")+" overlaps "+name("b")+on+".")
+	}
+	return strings.Join(parts, " ")
 }

@@ -36,7 +36,7 @@ const (
 	KindUserMessage     = "user.message"        // the user's latest words: data {"text"}
 	KindUserAct         = "user.act"            // what the interpreter found: data {"kind", "question"?}
 	KindWorkAccepted    = "work.accepted"       // work was started: data {"request"}
-	KindGoalAchieved    = "goal.achieved"       // the goal is done: data {"objective", "outputs"}
+	KindGoalAchieved    = "goal.achieved"       // the goal is done: data {"objective", "outputs"}, and "overlaps", "overlaps_more", "spans_unreadable" when spans were found (engine/spans.go)
 	KindProgressPlan    = "progress.plan_ready" // the plan is made: data {"objective", "steps", "total"}
 	KindProgressStep    = "progress.step_done"  // a step is done: data {"step", "index", "total", "outputs"}
 	KindPlanNeedsInput  = "plan.needs_input"    // a value is missing: data {"questions"}
