@@ -60,7 +60,7 @@ CLI finds the child and checks the link before attempting another POST.
 
 ## Editing an issue title
 
-Preview a title update with `robotelos-arc issue update --repo owner/name --issue N --title "New title" --dry-run`. The command reads GitHub and prints the current and proposed title in JSON. To apply it, remove `--dry-run` and pass the exact current title in `--expect-title`. The CLI checks the target and prior title again before sending a PATCH containing only the title. It reads back the result, including after an ambiguous response. Repeating the operation when the desired title is present returns without a write.
+Preview a title update with `robotelos-arc issue update --repo owner/name --issue N --title "New title" --dry-run`. The command reads GitHub and prints the current and proposed title in JSON. To apply it, remove `--dry-run` and pass the exact current title in `--expect-title`. The CLI checks the target and prior title again before sending a PATCH containing only the title. It reads back the result, including after an ambiguous response. Repeating the operation when the desired title is present returns without a write. A matching completed create receipt is required for a changed title on a CLI-created issue so pending parent reconciliation can finish first.
 
 GitHub provides no atomic title comparison for this PATCH. Serialize title writers when possible. A detected edit ends the attempt and requires a fresh preview.
 

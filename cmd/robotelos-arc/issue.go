@@ -23,7 +23,7 @@ func newIssueCommand(rootDir *string) *cobra.Command {
 	command.AddCommand(newIssueSnapshotCommand(rootDir))
 	command.AddCommand(newIssueTraceCommand(rootDir, time.Now))
 	command.AddCommand(newIssueCreateCommand(rootDir))
-	command.AddCommand(newIssueUpdateCommandWithStore(func() issueTitleStore { return newGHBacklogIssueStore() }))
+	command.AddCommand(newIssueUpdateCommandWithStore(rootDir, func() issueTitleStore { return newGHBacklogIssueStore() }))
 	command.AddCommand(newIssueUpdateBodyCommand(rootDir, func() issueBodyUpdateStore { return newGHBacklogIssueStore() }))
 	command.AddCommand(newIssueReconcileCommand(rootDir))
 	command.AddCommand(newIssueResetRequestCommand(rootDir))

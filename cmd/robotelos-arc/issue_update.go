@@ -23,6 +23,7 @@ type issueTitleStore interface {
 }
 
 type titleUpdateRequest struct {
+	root       string
 	repository string
 	number     int
 	title      string
@@ -31,20 +32,22 @@ type titleUpdateRequest struct {
 }
 
 type titleUpdateResult struct {
-	URL         string `json:"url"`
-	Number      int    `json:"number"`
-	BeforeTitle string `json:"beforeTitle"`
-	Title       string `json:"title"`
-	Status      string `json:"status"`
+	URL          string `json:"url"`
+	Number       int    `json:"number"`
+	BeforeTitle  string `json:"beforeTitle"`
+	Title        string `json:"title"`
+	Status       string `json:"status"`
+	WriteBlocker string `json:"writeBlocker,omitempty"`
 }
 
-func newIssueUpdateCommandWithStore(newStore func() issueTitleStore) *cobra.Command {
+func newIssueUpdateCommandWithStore(rootDir *string, newStore func() issueTitleStore) *cobra.Command {
 	var request titleUpdateRequest
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Preview or update a GitHub issue title with an expected prior value",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			request.root = *rootDir
 			ctx, cancel := context.WithTimeout(cmd.Context(), time.Minute)
 			defer cancel()
 			result, err := updateIssueTitle(ctx, newStore(), request)
@@ -78,23 +81,40 @@ func updateIssueTitle(ctx context.Context, store issueTitleStore, request titleU
 		return titleUpdateResult{}, err
 	}
 	result := titleUpdateResult{URL: before.URL, Number: before.Number, BeforeTitle: before.Title, Title: request.title}
+	if !request.dryRun && before.Title == request.title {
+		result.Status = "unchanged"
+		return result, nil
+	}
+	if !request.dryRun && before.Title != request.expected {
+		return titleUpdateResult{}, errors.New("current issue title differs from --expect-title; preview again")
+	}
+	beforeMarker, err := existingIssueCreationMarker(before.Body)
+	if err != nil {
+		return titleUpdateResult{}, err
+	}
+	if beforeMarker != "" {
+		identity := issueRequestMarkerLinePattern.FindStringSubmatch(beforeMarker)
+		if receiptErr := checkCompletedIssueCreation(request.root, request.repository, before, identity[1], identity[2]); receiptErr != nil {
+			result.WriteBlocker = receiptErr.Error()
+		}
+	}
 	if request.dryRun {
 		result.Status = "preview"
 		return result, nil
 	}
-	if before.Title == request.title {
-		result.Status = "unchanged"
-		return result, nil
-	}
-	if before.Title != request.expected {
-		return titleUpdateResult{}, errors.New("current issue title differs from --expect-title; preview again")
+	if result.WriteBlocker != "" {
+		return titleUpdateResult{}, errors.New(result.WriteBlocker)
 	}
 	latest, err := readUpdateTarget(ctx, store, request)
 	if err != nil {
 		return titleUpdateResult{}, err
 	}
-	if latest.ID != before.ID || latest.Title != before.Title {
-		return titleUpdateResult{}, errors.New("issue identity or title changed before update; preview again")
+	latestMarker, err := existingIssueCreationMarker(latest.Body)
+	if err != nil {
+		return titleUpdateResult{}, err
+	}
+	if latest.ID != before.ID || latest.Title != before.Title || latestMarker != beforeMarker {
+		return titleUpdateResult{}, errors.New("issue identity, title or create marker changed before update; preview again")
 	}
 	patchErr := store.patchIssueTitle(ctx, request.repository, request.number, request.title)
 	after, readErr := readUpdateTarget(ctx, store, request)

@@ -40,8 +40,9 @@ func (store *fakeTitleStore) patchIssueTitle(_ context.Context, _ string, _ int,
 
 func TestIssueTitleUpdatePreviewAndRetry(t *testing.T) {
 	store := &fakeTitleStore{issue: backlogIssue{ID: 2, Number: 7, URL: "https://github.com/acme/repo/issues/7", Title: "Old title", Body: "Keep this body."}}
+	root := t.TempDir()
 	run := func(flags ...string) (string, error) {
-		cmd := newIssueUpdateCommandWithStore(func() issueTitleStore { return store })
+		cmd := newIssueUpdateCommandWithStore(&root, func() issueTitleStore { return store })
 		cmd.SetArgs(append([]string{"--repo", "acme/repo", "--issue", "7", "--title", "New title"}, flags...))
 		var output bytes.Buffer
 		cmd.SetOut(&output)
@@ -71,6 +72,23 @@ func TestIssueTitleUpdateDetectsConcurrentEditBeforePatch(t *testing.T) {
 	_, err := updateIssueTitle(t.Context(), store, titleUpdateRequest{repository: "acme/repo", number: 7, title: "New title", expected: "Old title"})
 	if err == nil || !strings.Contains(err.Error(), "changed before update") || store.patches != 0 {
 		t.Fatalf("observed concurrent edit was overwritten: %v", err)
+	}
+}
+
+func TestIssueTitleUpdatePreservesPendingCreationRecovery(t *testing.T) {
+	marker := issueRequestMarkerPrefix + "epic-17 sha256=" + strings.Repeat("a", 64) + " -->"
+	store := &fakeTitleStore{issue: backlogIssue{
+		ID: 2, Number: 7, URL: "https://github.com/acme/repo/issues/7", Title: "Old title", Body: "Description.\n\n" + marker,
+	}}
+	request := titleUpdateRequest{root: t.TempDir(), repository: "acme/repo", number: 7, title: "New title", expected: "Old title"}
+	result, err := updateIssueTitle(t.Context(), store, titleUpdateRequest{
+		root: request.root, repository: request.repository, number: request.number, title: request.title, dryRun: true,
+	})
+	if err != nil || !strings.Contains(result.WriteBlocker, "retry the original create request") {
+		t.Fatalf("preview did not show pending create recovery: %+v, %v", result, err)
+	}
+	if _, err := updateIssueTitle(t.Context(), store, request); err == nil || !strings.Contains(err.Error(), "retry the original create request") || store.patches != 0 {
+		t.Fatalf("title update interrupted pending create recovery: %v, %#v", err, store)
 	}
 }
 
