@@ -117,6 +117,61 @@ func TestIssueCreateCommandRequiresExplicitWriteAndReturnsJSON(t *testing.T) {
 	}
 }
 
+func TestIssueCreatePreviewsAndWritesFeatureAndStoryTemplates(t *testing.T) {
+	root := writeSpecCommandFixture(t)
+	for _, name := range []string{"template-catalog.yaml", "trace-payload.schema.json"} {
+		path := filepath.Join("architecture", "backlog", "v1", name)
+		data, err := os.ReadFile(filepath.Join("..", "..", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeCommandFixture(t, root, path, data)
+	}
+	writeCommandFixture(t, root, "architecture/arc/wiki/functional-requirements/FR-002-story.md",
+		[]byte("---\nid: FR-002\ntype: functional-requirement\ntitle: Story\nstatus: draft\nstereotype: agile\nlevel: story\ngoal: ['[[GOAL-001]]']\n---\n"))
+	for _, test := range []struct {
+		kind  string
+		parts []string
+	}{
+		{kind: "feature", parts: []string{"--section", "outcome=Clear intent.", "--section", "scope=One behavior."}},
+		{kind: "story", parts: []string{
+			"--section", "userStory=As a user I want tracked intent.",
+			"--trace", `{"schemaVersion":1,"kind":"story","trace":{"functionalRequirements":["FR-002"]}}`,
+		}},
+	} {
+		t.Run(test.kind, func(t *testing.T) {
+			store := &fakeIssueStore{}
+			args := append([]string{
+				"--repo", "acme/repo", "--request-id", test.kind + "-template", "--type", test.kind,
+				"--title", "Tracked intent", "--section", "acceptanceCriteria=AC-01: links are visible",
+			}, test.parts...)
+			var output bytes.Buffer
+			preview := newIssueCreateCommandWithStore(&root, func() backlogIssueStore { return store })
+			preview.SetOut(&output)
+			preview.SetArgs(append(append([]string(nil), args...), "--dry-run"))
+			if err := preview.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			var dry issueCreatePreview
+			if err := json.Unmarshal(output.Bytes(), &dry); err != nil || !dry.DryRun || store.creates != 0 {
+				t.Fatalf("invalid preview %+v, %v, creates %d", dry, err, store.creates)
+			}
+			output.Reset()
+			create := newIssueCreateCommandWithStore(&root, func() backlogIssueStore { return store })
+			create.SetOut(&output)
+			create.SetArgs(args)
+			if err := create.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			var result issueCreateResult
+			if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Kind != test.kind || result.Number != 101 ||
+				store.creates != 1 || store.issues[0].Body != dry.Body {
+				t.Fatalf("creation did not match preview: result %+v, %v", result, err)
+			}
+		})
+	}
+}
+
 func TestIssueCreateReturnsChildJSONWithUnverifiedParentError(t *testing.T) {
 	root := writeSpecCommandFixture(t)
 	for _, name := range []string{"template-catalog.yaml", "trace-payload.schema.json"} {

@@ -38,6 +38,7 @@ type backlogIssue struct {
 	Number    int    `json:"number"`
 	Title     string `json:"title"`
 	Body      string `json:"body"`
+	Comments  *int   `json:"comments,omitempty"`
 	URL       string `json:"html_url"`
 	State     string `json:"state,omitempty"`
 	UpdatedAt string `json:"updated_at,omitempty"`

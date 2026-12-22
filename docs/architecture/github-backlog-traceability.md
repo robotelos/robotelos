@@ -64,6 +64,12 @@ Preview a title update with `robotelos-arc issue update --repo owner/name --issu
 
 GitHub provides no atomic title comparison for this PATCH. Serialize title writers when possible. A detected edit ends the attempt and requires a fresh preview.
 
+## Editing an issue description
+
+Use `robotelos-arc issue update-body --repo owner/name --issue N --draft-file draft.json --dry-run` to preview a template-driven description change. The draft JSON has `kind`, a `sections` object and the typed `trace` payload. Use `--draft-file -` to stream JSON on stdin. The CLI loads the versioned issue template and validates sections, criteria and architecture references. The preview includes the exact proposed description and `priorDigest` of the current issue body. To apply, remove `--dry-run` and pass that digest with `--expect-body-digest` and the preview's `bodyDigest` with `--expect-proposed-digest`. A CLI-created issue is writable once this checkout has a matching completed create receipt. If creation or parent linking is pending, or the receipt is missing, retry the original create request to recover first. The update preserves the create marker so an old create request can never create a second issue. Native parent links use the separate hierarchy workflow.
+
+The CLI refuses description changes when it sees a managed plan marker or cannot verify a complete, stable comment count across the scanned pages. The plan binds the exact issue body, including its scope and acceptance text. Schedule body changes and plan initialization through one writer. GitHub does not provide an atomic condition that spans the issue and its comments. The CLI checks issue identity, title and prior body again just before sending a body-only PATCH, then checks the result even if the PATCH response was lost. A repeated request returns without a write when the exact body is already present.
+
 ## Snapshot contract
 
 
