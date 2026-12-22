@@ -1,6 +1,6 @@
 # ADR 0055: Offers read by a browser agent where a source has no interface
 
-- **Status:** Accepted, 2026-12-22. The owner accepted the recommendation of each of items 1 to 8.
+- **Status:** Accepted, 2026-12-22. The owner accepted the recommendation of each of items 1 to 8, then amended it the same day: hosted providers first (see the amendment).
 - **Implemented:** no.
 - **Date:** 2026-12-22
 - **Scope:** How `offers.compare` (and `restaurant.search` later) can read a source that has no machine interface: a comparison portal or a shop. A browser agent works that page as a person would ("computer use") and hands back what it read.
@@ -99,16 +99,25 @@ Most offers people compare are on pages, not behind an interface. Verivox's term
    No live portal runs in CI. A live lane can run against a site whose terms allow it.
    - *Recommended*.
 
+## Amendment, 2026-12-22: hosted providers first
+
+The owner chose on 2026-12-22 that the first delivery does not host a browser. The worker of decision 1 becomes an **adapter to a hosted browser-agent provider** (for example Perplexity Agent API, Firecrawl `/agent`, Browser Use Cloud or Browserbase). Those services take a task, a JSON schema and the pages to stay on, run the browser in their own sandbox, and return structured data with the pages they read. Running our own sandbox and computer-use model is epic robotelos/robotelos#876.
+
+What changes:
+
+- **Decisions 2 and 3** (our own sandbox and our own action allow-list) move to robotelos/robotelos#876. In the first delivery the provider's sandbox runs the browser. The adapter passes only the start URLs and domains of the manifest and asks the provider to stay on them, and it refuses a provider answer that names a page outside them.
+- **The task sent to the provider** is built by code from the query fields and the manifest, never from the person's words. The `identifies` guard of 3.30 checks every value before it leaves, as it does for a search.
+- **Decision 5** holds with the provider's evidence: a value counts only if it occurs in the page text the provider returns for that page. A provider that returns no page text gives no grounded values, so its offers are left out (`PRICE_UNKNOWN` and so on). Evidence is the page URL, the time of reading and a digest of that text.
+- **Decision 6** maps onto the provider's asynchronous jobs: a new query starts a job and the adapter answers 503 with Retry-After; the job id is kept with the query for 24 hours.
+- **Decisions 4, 7 and 8 are unchanged.** The provider's cost counts as one research request. Tests play a fake provider that returns recorded pages, including an injected instruction in the page text, a value not on the page, a page off the manifest, a slow job and a failed job.
+
+The engine, the planner, the behavior tree and the goal manager still do not change.
+
 ## Slices, in order
 
-1. The worker (separate binary or container):
-   - manifest and action allow-list;
-   - fixture server;
-   - scripted model;
-   - grounding of values;
-   - the `offerhttp` contract with Retry-After.
+1. The adapter (`offerhttp` source): manifest, task built from the query, fake provider in tests, grounding of values in the returned page text, Retry-After for a running job.
 2. #792 uses it as its second source next to a structured one, with the tests of decision 8.
-3. Optionally, a real computer-use model behind the same worker, in a live lane only.
+3. Optionally, a real provider behind the same adapter, in a live lane only. Our own sandbox is robotelos/robotelos#876.
 
 ## Consequences
 
@@ -118,5 +127,5 @@ Most offers people compare are on pages, not behind an interface. Verivox's term
 
 ## Open questions
 
-- Which computer-use model and browser runtime the worker uses in production (left to slice 3, with a separate choice of provider).
+- Which hosted provider an operator uses (slice 3), and which model and browser runtime our own worker would use (robotelos/robotelos#876).
 - Whether `restaurant.search` gets the same worker later (its contract `venuehttp` fits the same pattern).
