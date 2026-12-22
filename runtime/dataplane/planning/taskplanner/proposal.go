@@ -72,6 +72,8 @@ type ProposedStep struct {
 	Produces   map[string]string `json:"produces"` // fact name -> field of the capability's result
 	// Bindings say that an input is the output of another step; code derives them (ExpandAnswer).
 	Bindings map[string]Binding `json:"bindings,omitempty"`
+	// Open are the inputs the step waits for the person to give (Step.Open); code sets them.
+	Open []string `json:"-"`
 	// Satisfies and SatisfiedWhen are set for a branch of a set whose branches do not promise the same
 	// result: see Step.
 	Satisfies     string   `json:"satisfies,omitempty"`

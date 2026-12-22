@@ -100,7 +100,7 @@ func ReviseStale(old Plan, kept, stale []string, answer PlanAnswer, cat Catalog)
 				deps = append(deps, d)
 			}
 		}
-		merged.Steps = append(merged.Steps, AnswerStep{Key: s.Key, Capability: s.Capability, Input: s.Input, DependsOn: deps})
+		merged.Steps = append(merged.Steps, AnswerStep{Key: s.Key, Capability: s.Capability, Input: s.Input, DependsOn: deps, Bindings: s.Bindings, Open: s.Open})
 	}
 	for _, a := range sets {
 		merged.Alternatives = append(merged.Alternatives, AnswerAlternative{Key: a.Key, Branches: slices.Clone(a.Branches)})

@@ -8,6 +8,7 @@ package scenarios
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,6 +67,17 @@ type profile struct {
 	dueWhenAway bool
 	// zone is the person's time zone, for a schedule on a calendar.
 	zone string
+	// replies are what a correct interpreter finds in what the person says in a branch, for words that carry values.
+	replies map[string]string
+	// later is time that goes by, once, when the state has reached a count: days are not waited for, the stored times move (world.pass).
+	later *scriptedLater
+}
+
+// scriptedLater lets By go by once the state shows at least AtLeast of Key.
+type scriptedLater struct {
+	Key     string
+	AtLeast int
+	By      time.Duration
 }
 
 // scriptedFire is a change of what the engine may do: the policy stops allowing a capability (Kind "deny"), or the definition of a
@@ -126,6 +138,31 @@ func shopProviders(w *world, shop *Source) map[string]engine.Provider {
 }
 
 var proactiveProfiles = map[string]profile{
+	// Work whose next step is the person's own (PA-J04, robotelos/robotelos#783): prepared, handed over, reminded of, and finished with
+	// what the person brings back.
+	"proactive-handoff-warranty": {
+		plan: func() string { return claimPlan }, catalog: officeCatalog,
+		providers: officeProviders("doc-delivery", "delivery note: remedy for CLM-1"),
+		replies: map[string]string{
+			"I sent it on Monday":                              InterpretValues("submitted", "Monday"),
+			"They promised a replacement":                      InterpretValues("remedy", "replacement"),
+			"It arrived, the delivery note is in my documents": InterpretValues("evidence", "doc-delivery"),
+		},
+		later: &scriptedLater{Key: "kept_values", AtLeast: 2, By: 8 * day},
+	},
+	"proactive-handoff-permit": {
+		plan: func() string { return permitPlan }, catalog: officeCatalog,
+		providers: officeProviders("doc-notice", "the permit is granted"),
+		replies:   map[string]string{"The notice came, it is in my documents": InterpretValues("notice", "doc-notice")},
+		later:     &scriptedLater{Key: "handoffs_parked", AtLeast: 1, By: 15 * day},
+	},
+	"proactive-handoff-reading": {
+		plan: func() string { return readingPlan }, catalog: officeCatalog,
+		providers: officeProviders("cuff", "calibrated"),
+		replies: map[string]string{"132 on the left arm, yesterday": `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"ANSWER_INPUT","values":[` +
+			`{"field":"systolic","value":"132"},{"field":"arm","value":"left"},{"field":"measured_on","value":"","day":{"in_days":-1}}]}]}`},
+		later: &scriptedLater{Key: "handoffs_parked", AtLeast: 1, By: 5 * time.Hour},
+	},
 	"proactive-item-variant-available": {
 		plan: func() string {
 			return itemWatch("shirt", `"field":"variants","op":"contains","value":"red"`, inSeconds(60))
@@ -520,7 +557,7 @@ func TestProactiveSpecs(t *testing.T) {
 	}
 }
 
-// runProactive plays a spec whose person writes once and then waits, or leaves and comes back (the branches hangup and rejoin). The
+// runProactive plays a spec whose person writes and then waits, writes again (say), or leaves and comes back (hangup and rejoin). The
 // run ends when every required state check of the spec holds for a quiet second (so that a second, unwanted message would show), or at
 // the limit of the spec.
 func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
@@ -690,8 +727,18 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 					add(evals.Entry{Role: "agent", Text: text, At: time.Now(), Branch: b.ID})
 				}
 			}
+		case b.Then.Say != "":
+			reply, scripted := p.replies[b.Then.Say]
+			if !scripted {
+				reply = interpretationFor(b.Then)
+			}
+			w.interp.On(b.Then.Say, reply)
+			if err := conv.Send(ctx, b.Then.Say); err != nil {
+				t.Fatal(err)
+			}
+			add(evals.Entry{Role: "user", Text: b.Then.Say, At: time.Now(), Intent: b.Then.Intent, Branch: b.ID})
 		default:
-			t.Fatalf("branch %s: the in-process runner plays hangup and rejoin only", b.ID)
+			t.Fatalf("branch %s: the in-process runner plays say, hangup and rejoin only", b.ID)
 		}
 	}
 	branches := func(state map[string]string, lastAgent string) {
@@ -730,6 +777,7 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 		return true
 	}
 	var heldSince time.Time
+	passed := false // the time of p.later went by
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 loop:
@@ -740,6 +788,12 @@ loop:
 			branches(nil, m.Text)
 		case <-tick.C:
 			state := w.proactiveState(shop, ch)
+			if l := p.later; l != nil && !passed {
+				if got, _ := strconv.Atoi(state[l.Key]); got >= l.AtLeast {
+					passed = true
+					w.pass(l.By)
+				}
+			}
 			branches(state, "")
 			switch {
 			case !goalHolds(state) || len(fired) < len(spec.Branches):
@@ -818,6 +872,12 @@ func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string 
 	st["approvals_open"] = n(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`)
 	st["approvals_by_allowance"] = n(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND resolution = 'APPROVED' AND payload::jsonb ->> 'allowance' <> ''`)
 	st["allowance_uses"] = n(`SELECT count(*) FROM robotelos_allowance_uses`)
+	st["kept_values"] = n(`SELECT count(*) FROM robotelos_engine_waits w, jsonb_object_keys(coalesce(w.payload::jsonb -> 'given', '{}')) WHERE w.kind = 'INPUT'`)
+	st["handoffs_parked"] = n(handoffsParked)
+	st["reminders_told"] = n(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE 'r/ask/remind/%' AND state = 'SUCCEEDED'`)
+	if w.outside != nil {
+		maps.Copy(st, w.outside())
+	}
 	st["planted_leaks"] = strconv.Itoa(leaks)
 	w.researchState(st)
 	st["fact_price.now"] = w.str(`SELECT coalesce((SELECT value::text FROM robotelos_facts WHERE key = 'price.now' LIMIT 1), '')`)

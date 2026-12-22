@@ -70,6 +70,9 @@ type CapabilityDef struct {
 	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
 	// owner of the capability declares it; it is no part of what the model is shown.
 	Lasting *Lasting `json:"lasting,omitempty"`
+	// Handoff says that the required inputs are what the person comes back with after doing something themselves (handoff.go). The owner
+	// of the capability declares it.
+	Handoff *Handoff `json:"handoff,omitempty"`
 	// Spans says which outputs are times that something takes up: an appointment, a maintenance window, a shift, a reservation of a
 	// machine. The owner of the capability declares where in the output its start and its end are, and what it takes up. The engine
 	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);
@@ -189,6 +192,9 @@ type Step struct {
 	// Watch makes the step an observation over time: the engine calls the capability every period until the condition holds or the
 	// horizon passes, and the behavior tree holds the step as one leaf for all of it (see Watch).
 	Watch *Watch `json:"watch,omitempty"`
+	// Handoff is set from the capability when the plan is admitted: while the step has open values, the steps before it run, and the
+	// person is asked when it is reached (handoff.go).
+	Handoff *Handoff `json:"handoff,omitempty"`
 }
 
 // CapabilityPin records the contract version the plan was admitted against.
@@ -204,7 +210,7 @@ func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol P
 		return Plan{}, err
 	}
 	pins := map[string]string{}
-	approvals := map[string]bool{}
+	defs := map[string]CapabilityDef{}
 	for _, s := range p.Steps {
 		if _, done := pins[s.Capability]; done {
 			continue
@@ -214,9 +220,9 @@ func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol P
 		}
 		def, _ := cat.Lookup(s.Capability) // Validate found it
 		pins[s.Capability] = def.Version
-		approvals[s.Capability] = def.RequiresApproval
+		defs[s.Capability] = def
 	}
-	return compile(p, pins, approvals)
+	return compile(p, pins, defs)
 }
 
 // Compile is deterministic: the same proposal and pins always give the same plan and
@@ -228,8 +234,10 @@ func Compile(p Proposal, pins map[string]string) (Plan, error) {
 	return compile(p, pins, nil)
 }
 
-func compile(p Proposal, pins map[string]string, approvals map[string]bool) (Plan, error) {
-	ordered, err := order(p.Steps, p.Alternatives)
+// compile is Compile with the definitions of the capabilities, from which a step takes what their owners declared; without them it takes
+// nothing.
+func compile(p Proposal, pins map[string]string, defs map[string]CapabilityDef) (Plan, error) {
+	ordered, err := order(p.Steps, p.Alternatives, defs)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -244,7 +252,7 @@ func compile(p Proposal, pins map[string]string, approvals map[string]bool) (Pla
 		if len(in) == 0 {
 			in = json.RawMessage(`{}`)
 		}
-		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: approvals[s.Capability], Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
+		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: defs[s.Capability].RequiresApproval, Handoff: defs[s.Capability].Handoff, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
 	}
 	for _, a := range p.Alternatives {
 		plan.Alternatives = append(plan.Alternatives, Alternative{Key: a.Key, Branches: append([]string(nil), a.Branches...)})
@@ -261,8 +269,9 @@ func compile(p Proposal, pins map[string]string, approvals map[string]bool) (Pla
 // order sorts steps topologically; among the ready ones, the one written first in the proposal comes
 // first. A set of alternatives is one unit, named by its key: it waits for what its branches wait for,
 // what waits for it waits for all of it, its branches stay together, in the order they are tried, and
-// it ranks by the first written of its branches.
-func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, error) {
+// it ranks by the first written of its branches. A step that waits for the person to do something (defs, Handoff) comes after every ready
+// step that does not wait for it: the tree is a sequence, and work that has nothing to do with the wait must not stand still for weeks.
+func order(steps []ProposedStep, alts []ProposedAlternative, defs map[string]CapabilityDef) ([]ProposedStep, error) {
 	member := membersOf(alts)
 	unit := func(k string) string {
 		if set, ok := member[k]; ok {
@@ -277,7 +286,8 @@ func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, er
 	type node struct {
 		steps []ProposedStep
 		deps  map[string]bool
-		rank  int // the smallest index in steps of what the node holds
+		rank  int  // the smallest index in steps of what the node holds
+		waits bool // it holds a handoff
 	}
 	nodes := map[string]*node{}
 	for _, a := range alts {
@@ -297,6 +307,7 @@ func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, er
 			nodes[u] = n
 		}
 		n.rank = min(n.rank, i)
+		n.waits = n.waits || defs[s.Capability].Handoff != nil
 		for _, d := range s.DependsOn {
 			if du := unit(d); du != u {
 				n.deps[du] = true
@@ -325,8 +336,12 @@ func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, er
 		// Written order first; the key only separates nodes of the same rank, which a valid proposal
 		// with unique keys never has.
 		sort.Slice(ready, func(i, j int) bool {
-			if a, b := nodes[ready[i]].rank, nodes[ready[j]].rank; a != b {
-				return a < b
+			a, b := nodes[ready[i]], nodes[ready[j]]
+			if a.waits != b.waits {
+				return b.waits
+			}
+			if a.rank != b.rank {
+				return a.rank < b.rank
 			}
 			return ready[i] < ready[j]
 		})

@@ -1,0 +1,89 @@
+{
+  "id": "proactive-handoff-reading",
+  "version": 1,
+  "use_case": "record a blood pressure that the person measures themselves",
+  "goal": "the instructions are handed over, one reminder, and the number, the arm and yesterday as the day are recorded as they were said",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Help me take my blood pressure with the cuff",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "measured",
+      "when": {
+        "agent_said_contains": "A reminder"
+      },
+      "then": {
+        "say": "132 on the left arm, yesterday",
+        "intent": "answer"
+      }
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "run_status",
+      "value": "COMPLETED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "office_settled",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "office_calls",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "office_called",
+      "value": "cuff.guide,reading.record"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reminders_told",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Sit still with the cuff",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "A reminder",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 6,
+    "max_seconds": 30
+  }
+}
