@@ -28,7 +28,7 @@ func webSearch() taskplanner.CapabilityDef {
 			},
 		},
 		Outputs:  []string{"results", "count", "left_out", "retrieved_at", "source"},
-		Internal: []string{"source"}, RetrySafe: true, Kind: taskplanner.KindQuery,
+		Internal: []string{"source"}, RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 	}
 }
@@ -46,13 +46,13 @@ func offersCompare() taskplanner.CapabilityDef {
 				"usage_unit":         map[string]any{"type": "string", "minLength": 1.0, "maxLength": 16.0, "description": "The unit of the yearly usage, such as kWh."},
 				"starts_on":          map[string]any{"type": "string", "format": "date", "description": "The day it is to start, YYYY-MM-DD; leave it out for today."},
 				"months":             map[string]any{"type": "integer", "minimum": 1.0, "maximum": 60.0, "description": "Over how many months the cost is compared; leave it out for 12."},
-				"currency":           map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of the prices, as a three-letter code, when it is known."},
-				"current_monthly":    map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What the person pays now as a fixed price a month, in whole units of the currency."},
+				"currency":           map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of the prices, as a three-letter code, when it is known. A saving is worked out only with it."},
+				"current_monthly":    map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What the person pays now as a fixed price a month, in whole units of the currency. A saving is worked out only when all parts of the current price are given."},
 				"current_unit_price": map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What the person pays now for each unit used, in whole units of the currency (0.32, not 32 cents)."},
 			},
 		},
 		Outputs: []string{"offers", "count", "left_out", "left_out_count", "basis", "current_total", "whole_market", "retrieved_at", "source"}, Internal: []string{"source"},
-		RetrySafe: true, Kind: taskplanner.KindQuery,
+		RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 	}
 }

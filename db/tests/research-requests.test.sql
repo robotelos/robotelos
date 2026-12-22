@@ -5,7 +5,7 @@
 
 BEGIN;
 
-SELECT plan(8);
+SELECT plan(12);
 
 SELECT has_table('robotelos_research_requests');
 SELECT is_empty(
@@ -15,7 +15,10 @@ SELECT is_empty(
   'row level security is enabled and forced'
 );
 SELECT table_privs_are('robotelos_research_requests', 'robotelos_app', ARRAY['SELECT'], 'the application only reads the requests');
-SELECT table_privs_are('robotelos_research_requests', 'robotelos_engine', ARRAY['SELECT', 'INSERT'], 'the engine cannot delete a request or give it to another account');
+SELECT table_privs_are('robotelos_research_requests', 'robotelos_engine', ARRAY['SELECT', 'INSERT'], 'the engine has no DELETE and no UPDATE of whole rows');
+SELECT policies_are('robotelos_research_requests', ARRAY['engine_all', 'account_isolation']);
+SELECT column_privs_are('robotelos_research_requests', 'outcome', 'robotelos_engine', ARRAY['SELECT', 'INSERT', 'UPDATE'], 'the engine writes what became of a request');
+SELECT column_privs_are('robotelos_research_requests', 'account_id', 'robotelos_engine', ARRAY['SELECT', 'INSERT'], 'the engine cannot give a request to another account');
 
 INSERT INTO robotelos_research_requests (run_id, op_key, attempt, account_id, capability, source) VALUES
   ('run_1', 'c/s', 1, 'acct_1', 'web.search', 'x'), ('run_2', 'c/s', 1, 'acct_2', 'web.search', 'x');
@@ -31,6 +34,10 @@ SELECT throws_ok(
 SET LOCAL ROLE robotelos_app;
 SELECT set_config('robotelos.account_id', 'acct_1', true);
 SELECT results_eq('SELECT run_id FROM robotelos_research_requests', ARRAY['run_1'], 'an account reads its own requests');
+SELECT throws_ok(
+  $$ INSERT INTO robotelos_research_requests (run_id, op_key, attempt, account_id, capability, source) VALUES ('run_3', 'c/s', 1, 'acct_1', 'web.search', 'x') $$,
+  '42501', NULL, 'the application writes no request'
+);
 SELECT set_config('robotelos.account_id', '', true);
 SELECT is_empty('SELECT run_id FROM robotelos_research_requests', 'without an account nothing is read');
 RESET ROLE;

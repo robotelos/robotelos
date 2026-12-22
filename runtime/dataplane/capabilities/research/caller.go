@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +23,9 @@ import (
 // ErrRejected is what an adapter wraps when the service said no for good (a wrong key, a request it does not take): asking again is
 // refused again.
 var ErrRejected = errors.New("research: the source rejected the request")
+
+// ErrUnusable is what an adapter wraps when the service answered and the answer cannot be used: the request is paid for.
+var ErrUnusable = errors.New("research: the answer of the source cannot be used")
 
 // RateLimitedError is what an adapter returns when the service asks for fewer requests. RetryAfter is how long it wants to be left alone;
 // zero when it did not say.
@@ -59,15 +64,15 @@ type Config struct {
 
 // The defaults of Config.
 const (
-	DefaultTimeout     = 20 * time.Second
-	DefaultMaxAttempts = 4
+	DefaultTimeout     = 10 * time.Second
+	DefaultMaxAttempts = 3
 	DefaultRetryWait   = time.Second
 	DefaultMaxAge      = 24 * time.Hour
 )
 
-// maxWait is the longest a call waits, inside its step, before it is sent. It stays far inside the lease of a
-// run, which is not renewed while a step runs.
-const maxWait = 10 * time.Second
+// maxWait is the longest a call waits, inside its step, before it is sent. The lease of a run (75 s) is not renewed while the engine works
+// on it, and all attempts of a step belong to one claim: with the defaults a step takes at most 3 waits and 3 requests, 45 s.
+const maxWait = 5 * time.Second
 
 // What became of an attempt: the closed set of the metric and of the ledger of requests.
 const (
@@ -143,7 +148,7 @@ func (c *caller) do(ctx context.Context, call engine.Call, send func(context.Con
 	defer cancel()
 	err := send(reqCtx)
 	outcome, result := c.classify(ctx, call, err)
-	c.settle(ctx, call, outcome)
+	c.settle(ctx, call, outcome, err == nil || errors.Is(err, ErrUnusable))
 	return result
 }
 
@@ -202,9 +207,9 @@ func (c *caller) awaitTurn(ctx context.Context, attempt int) error {
 }
 
 // settle records what became of the attempt. The answer stands even when the record cannot be written: the attempt was counted before.
-func (c *caller) settle(ctx context.Context, call engine.Call, outcome string) {
+func (c *caller) settle(ctx context.Context, call engine.Call, outcome string, paid bool) {
 	cost := int64(0)
-	if outcome == outcomeAnswered {
+	if paid {
 		cost = c.cfg.CostMicros
 	}
 	source := obs.KeyProvider.String(c.cfg.Source)
@@ -219,12 +224,60 @@ func (c *caller) settle(ctx context.Context, call engine.Call, outcome string) {
 	}
 }
 
-// identifiers are the shapes of what names one person or one contract: an e-mail address, a telephone number with its country code, an
-// IBAN, and a run of nine or more digits (a meter, a customer or a contract number).
-var identifiers = regexp.MustCompile(`[^\s@]+@[^\s@]+\.[^\s@]+|\+\d[\d ()/.-]{7,}|\b[A-Za-z]{2}\d{2}(?: ?[A-Za-z0-9]{4}){3,}|\d{9,}`)
+// The shapes of what names one person or one contract: an e-mail address, an IBAN, and a number as people write one, in groups.
+var (
+	mail   = regexp.MustCompile(`[^\s@]+@[^\s@]+\.[^\s@]+`)
+	iban   = regexp.MustCompile(`\b[A-Za-z]{2}\d{2}(?: ?[A-Za-z0-9]{2,4}){3,8}\b`)
+	number = regexp.MustCompile(`\+?\d(?:[ ()/.-]{0,3}\d)+`)
+	dates  = regexp.MustCompile(`\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}([./-])\d{1,2}[./-]\d{4})\b`)
+)
 
 var errIdentifier = errors.New("research: the request holds what looks like a contact, an account or a contract number of a person")
 
-// identifies says whether text holds something of that shape. A name or a street has no shape: the description of the capability keeps the
-// planner from writing one, and nothing here can promise it.
-func identifies(text string) bool { return identifiers.MatchString(text) }
+// identifies says whether text holds something of that shape: a number of nine digits or more in one or in at least three groups (a
+// meter, a customer), or of eight with the leading 0 or + of a telephone number. Dates, years and a postal code before an amount are none. A name or a street has no shape: the description of the
+// capability keeps the planner from writing one, and nothing here can promise it.
+func identifies(text string) bool {
+	if mail.MatchString(text) || slices.ContainsFunc(iban.FindAllString(text, -1), isIBAN) {
+		return true
+	}
+	return slices.ContainsFunc(number.FindAllString(dates.ReplaceAllString(text, "|"), -1), namesSomeone)
+}
+
+// namesSomeone judges one number, written with or without separators.
+func namesSomeone(n string) bool {
+	groups := strings.FieldsFunc(n, func(r rune) bool { return r < '0' || r > '9' })
+	digits, short, years := 0, false, true
+	for _, g := range groups {
+		digits += len(g)
+		short = short || len(g) < 3
+		years = years && len(g) == 4 && (strings.HasPrefix(g, "19") || strings.HasPrefix(g, "20"))
+	}
+	switch {
+	case years:
+		return false
+	case n[0] == '+':
+		return digits >= 8
+	case len(groups) == 2 && len(groups[0]) == 5 && len(groups[1]) <= 5: // a postal code and an amount: "01067 3500"
+		return false
+	case n[0] == '0' && len(groups[0]) > 1:
+		return digits >= 8
+	case len(groups) == 1:
+		return digits >= 9
+	}
+	return len(groups) >= 3 && !short && digits >= 9
+}
+
+// isIBAN checks the two check digits, so that a word such as "WM26 Spielplan2026" is none.
+func isIBAN(s string) bool {
+	s = strings.ToUpper(strings.ReplaceAll(s, " ", ""))
+	rest := 0
+	for _, r := range s[4:] + s[:4] {
+		if r >= 'A' {
+			rest = (rest*100 + int(r-'A') + 10) % 97
+		} else {
+			rest = (rest*10 + int(r-'0')) % 97
+		}
+	}
+	return rest == 1
+}

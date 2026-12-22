@@ -6,6 +6,7 @@ package research
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -87,7 +88,7 @@ func (e *Endpoint) Post(ctx context.Context, in, out any) error {
 	}
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("research: ask the source: %w", err)
+		return transport(ctx, "ask the source", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if err := statusError(resp); err != nil {
@@ -96,14 +97,28 @@ func (e *Endpoint) Post(ctx context.Context, in, out any) error {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	switch {
 	case err != nil:
-		return fmt.Errorf("research: read the answer: %w", err)
+		return transport(ctx, "read the answer", err)
 	case len(data) > maxAnswer:
-		return fmt.Errorf("%w: the answer is larger than %d bytes", ErrRejected, maxAnswer)
+		return fmt.Errorf("%w: %w: it is larger than %d bytes", ErrRejected, ErrUnusable, maxAnswer)
 	}
 	if json.Unmarshal(data, out) != nil { // its error can quote the answer
-		return errors.New("research: the answer of the source cannot be read")
+		return fmt.Errorf("%w: it cannot be read", ErrUnusable)
 	}
 	return nil
+}
+
+// transport says what kind of failure a request met. The words of the error are not kept: the answer can be quoted in them.
+func transport(ctx context.Context, doing string, err error) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("research: %s: %w", doing, ctx.Err())
+	}
+	if _, ok := errors.AsType[*net.OpError](err); ok {
+		return fmt.Errorf("research: %s: the connection failed", doing)
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return fmt.Errorf("research: %s: the certificate is not trusted", doing)
+	}
+	return fmt.Errorf("research: %s: no usable HTTP answer", doing)
 }
 
 func statusError(resp *http.Response) error {

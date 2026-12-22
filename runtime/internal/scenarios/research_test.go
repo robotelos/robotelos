@@ -231,10 +231,10 @@ func (w *world) toldOutputs() map[string]any {
 	return nil
 }
 
-func (w *world) research(says string, search research.Searcher, offers research.OfferSource, perRun int) {
+func (w *world) research(search research.Searcher, offers research.OfferSource, perRun int) {
 	w.t.Helper()
 	w.catalog, w.providers = capabilities.Registry(), researchProviders(w, search, offers, perRun)
-	w.interp.On(says, InterpretWork)
+	w.interp.On(newsSays, InterpretWork)
 }
 
 // The engine dies after the source answered and before the answer was kept: the next one asks again, as a second attempt of the same
@@ -243,7 +243,7 @@ func TestResearch_ACrashAfterTheAnswerAsksAgainAndTellsOnce(t *testing.T) {
 	src := &scriptedSource{pages: newsPages}
 	plan := researchPlan(newsSays, capabilities.WebSearch, `{"query":"new railway timetable"}`, "results")
 	w := newWorld(t, plan)
-	w.research(newsSays, src, src, 0)
+	w.research(src, src, 0)
 	first := w.start(w.engine("engine-1", engine.Hooks{AfterDispatch: func(op string) error {
 		if strings.HasPrefix(op, "c/") {
 			return engine.ErrCrash
@@ -273,7 +273,7 @@ func TestResearch_ASpentBudgetEndsTheTaskAndSendsNothing(t *testing.T) {
 	  "steps":[{"key":"a","capability":"web.search","input":{"query":"timetable north"},"dependsOn":[],"produces":{"a.count":"count"}},
 	           {"key":"b","capability":"web.search","input":{"query":"timetable south"},"dependsOn":["a"],"produces":{"b.count":"count"}}]}`
 	w := newWorld(t, plan)
-	w.research(newsSays, src, src, 1)
+	w.research(src, src, 1)
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	w.ask(newsSays, "refused")
 	if src.Calls() != 1 || w.count(`SELECT count(*) FROM robotelos_research_requests`) != 1 {
@@ -307,7 +307,7 @@ func TestResearch_TheSearchServiceCanBeReplaced(t *testing.T) {
 	var told []string
 	for _, search := range []research.Searcher{&scriptedSource{pages: newsPages}, other} {
 		w := newWorld(t, plan)
-		w.research(newsSays, search, &scriptedSource{}, 0)
+		w.research(search, &scriptedSource{}, 0)
 		w.start(w.engine("engine-1", engine.Hooks{}))
 		w.ask(newsSays, "Done:")
 		st := map[string]string{}
@@ -316,5 +316,30 @@ func TestResearch_TheSearchServiceCanBeReplaced(t *testing.T) {
 	}
 	if told[0] == "" || told[0] != told[1] {
 		t.Errorf("told %q and %q, want the same pages", told[0], told[1])
+	}
+}
+
+// A step that another one waits for is told on the way: the same rule holds there, the name of the source stays inside.
+func TestResearch_WhatIsToldOnTheWayNamesNoSource(t *testing.T) {
+	src := &scriptedSource{pages: newsPages}
+	plan := `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"` + newsSays + `","successCriteria":[{"key":"found","fact":"b.count","op":"exists"}]},
+	  "steps":[{"key":"a","capability":"web.search","input":{"query":"timetable north"},"dependsOn":[],"produces":{"a.count":"count","a.results":"results","a.source":"source"}},
+	           {"key":"b","capability":"web.search","input":{"query":"timetable south"},"dependsOn":["a"],"produces":{"b.count":"count"}}]}`
+	w := newWorld(t, plan)
+	w.research(src, src, 0)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	w.listen(newsSays, "Done:")
+	told := false
+	for _, r := range w.narr.Requests() {
+		for _, f := range r.Facts {
+			out, _ := f.Data["outputs"].(map[string]any)
+			told = told || (f.Kind == "progress.step_done" && out["a.results"] != nil)
+			if out["a.source"] != nil {
+				t.Errorf("%s names the source: %v", f.Kind, out["a.source"])
+			}
+		}
+	}
+	if !told {
+		t.Error("the first step was not told, so this shows nothing")
 	}
 }

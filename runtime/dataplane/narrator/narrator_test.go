@@ -218,6 +218,32 @@ func TestGuardNamesWhatIsWrongWithoutDecidingWhatToDo(t *testing.T) {
 	}
 }
 
+// The address of a page that a fact gave is copied as it is: a part of it that looks like a fact id is none, and it does not count towards
+// the length of the text. Any other address is judged like the rest of the text.
+func TestAnAddressFromAFactIsCopiedAsItIs(t *testing.T) {
+	long := "https://www.example.com/sport/f1/news?a=1&b=2&t=" + strings.Repeat("x", 240)
+	facts := []Fact{{ID: "f1", Kind: KindUserMessage, Data: map[string]any{"text": "What is new?"}}, {ID: "f2", Kind: KindGoalAchieved, Data: map[string]any{
+		"outputs": map[string]any{"pages": []any{map[string]any{"url": long}, map[string]any{"url": long + "/2"}, map[string]any{"url": long + "/3"}, map[string]any{"url": long + "/4"}}},
+	}}}
+	say := func(text string) error {
+		raw, _ := json.Marshal(map[string]any{"text": text, "asserts": []map[string]string{{"kind": AssertGoalAchieved, "fact": "f2"}}})
+		_, err := Decode(raw, facts)
+		return err
+	}
+	if err := say("The pages say: news. " + long + "/2, " + long + ", " + long + "/3 and " + long + "/4."); err != nil {
+		t.Error(err)
+	}
+	for name, text := range map[string]string{
+		"another address": "See https://other.example.com/f1/news",
+		"the id itself":   "As f1 says: " + long,
+		"too long":        long + strings.Repeat(" a", MaxTextRunes/2+1),
+	} {
+		if say(text) == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
 // A fact id is a handle for the system ("f1"); a person must not be told it. The narrator knows
 // which ids it gave, so it can refuse the text that names one as a word of its own.
 func TestAMessageThatNamesAFactIdIsRejected(t *testing.T) {

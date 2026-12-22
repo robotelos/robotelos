@@ -194,7 +194,7 @@ func Evaluate(offers []Offer, req Request, now time.Time, maxAge time.Duration) 
 	slices.SortStableFunc(ranked, func(a, b candidate) int {
 		return cmp.Or(a.total.Cmp(b.total), a.later.Cmp(b.later), cmp.Compare(identity(a.offer), identity(b.offer)))
 	})
-	current := cost(req.CurrentMonth, req.CurrentUnit, req)
+	current := paidNow(req)
 	if current != nil {
 		out.CurrentTotal = money(current)
 	}
@@ -318,13 +318,7 @@ func priced(o Offer, req Request) (candidate, string) {
 
 // cost is what a fixed price a month and a price for each unit come to over the months of the request; nil when that is not known.
 func cost(monthly, perUnit *big.Rat, req Request) *big.Rat {
-	if monthly == nil && perUnit == nil {
-		return nil
-	}
-	total := new(big.Rat)
-	if monthly != nil {
-		total.Mul(monthly, big.NewRat(int64(req.Months), 1))
-	}
+	total := new(big.Rat).Mul(monthly, big.NewRat(int64(req.Months), 1))
 	if perUnit != nil && perUnit.Sign() > 0 {
 		if req.YearlyUsage == nil {
 			return nil
@@ -333,6 +327,15 @@ func cost(monthly, perUnit *big.Rat, req Request) *big.Rat {
 		total.Add(total, used.Mul(used, perUnit))
 	}
 	return total
+}
+
+// paidNow is what the person pays now over the months of the request; nil unless they said all of it: the currency, the fixed price a month
+// and, when a usage is compared, the price for each unit. A part that is missing is not taken for nothing.
+func paidNow(req Request) *big.Rat {
+	if req.Currency == "" || req.CurrentMonth == nil || (req.CurrentUnit == nil && req.YearlyUsage != nil) {
+		return nil
+	}
+	return cost(req.CurrentMonth, req.CurrentUnit, req)
 }
 
 func (c candidate) ranked(rank, months int, current *big.Rat) Ranked {

@@ -43,7 +43,8 @@ func clean(s string, limit int) string {
 	return b.String()
 }
 
-const maxURL = 1000
+// maxURL keeps an address short enough to be read out of a message; a longer one is a tracking or a session link.
+const maxURL = 300
 
 // link returns the address of a public page in one canonical form, without its fragment, and false for anything a person should not be
 // sent to: another scheme, credentials in the address, a bare IP address or a name without a dot.

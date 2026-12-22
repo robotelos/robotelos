@@ -60,6 +60,7 @@ func TestAnOfferIsRankedByWhatItCostsWithoutConditionalBonuses(t *testing.T) {
 		o.Bonuses = []Bonus{{Amount: "100", Conditional: new(false)}}
 	})
 	req := household()
+	req.Currency = "EUR"
 	req.CurrentMonth, req.CurrentUnit = decimal(new("12")), decimal(new("0.34"))
 	got := compare(req, bonusOnly, power(nil), certain)
 	if len(got.Offers) != 3 || len(got.LeftOut) != 0 || got.Currency != "EUR" || got.CurrentTotal != "1334.00" {
@@ -80,6 +81,29 @@ func TestAnOfferIsRankedByWhatItCostsWithoutConditionalBonuses(t *testing.T) {
 	}
 	if s := got.Offers[1].Sources; len(s) != 1 || s[0].URL != "https://tariffs.example.com/fix12" || s[0].RetrievedAt != "2026-12-22T09:00:00Z" || s[0].PublishedAt != "2026-12-01" {
 		t.Errorf("sources = %+v", s)
+	}
+}
+
+// A saving needs all of what the person pays now: a part that is not known is not nothing, and an amount without a currency is not in the
+// currency of the source.
+func TestNoSavingIsWorkedOutFromAPartOfThePrice(t *testing.T) {
+	month, unit := decimal(new("12")), decimal(new("0.34"))
+	for name, req := range map[string]Request{
+		"no unit price":    {Currency: "EUR", CurrentMonth: month},
+		"no monthly price": {Currency: "EUR", CurrentUnit: unit},
+		"no currency":      {CurrentMonth: month, CurrentUnit: unit},
+	} {
+		full := household()
+		full.Currency, full.CurrentMonth, full.CurrentUnit = req.Currency, req.CurrentMonth, req.CurrentUnit
+		got := compare(full, power(nil))
+		if len(got.Offers) != 1 || got.CurrentTotal != "" || got.Offers[0].Saving != "" || got.Offers[0].LaterSaving != "" {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	// Without a usage a fixed price a month is all of it.
+	got := compare(Request{StartsOn: now, Months: 24, Currency: "EUR", CurrentMonth: decimal(new("20"))}, phone(nil))
+	if got.CurrentTotal != "480.00" || got.Offers[0].Saving != "160.00" {
+		t.Errorf("comparison = %+v", got)
 	}
 }
 

@@ -133,7 +133,10 @@ func TestNothingThatIdentifiesAPersonIsSent(t *testing.T) {
 	never := func() { t.Error("the source was asked") }
 	w, _ := NewWeb(searchFunc(func(context.Context, Query) ([]Page, error) { never(); return nil, nil }), config(b))
 	o, _ := NewOffers(offersFunc(func(context.Context, OfferQuery) ([]Offer, error) { never(); return nil, nil }), time.UTC, config(b))
-	for _, text := range []string{"tariff for eva@example.org", "who is +49 69 1234 5678", "meter 10203040506", "account DE89 3704 0044 0532 0130 00"} {
+	for _, text := range []string{
+		"tariff for eva@example.org", "who is +49 69 1234 5678", "meter 10203040506", "account DE89 3704 0044 0532 0130 00",
+		"call 0171 2345678", "030 1234567", "0171/234 5678", "069-1234-5678", "(06101) 123456", "meter 1234 5678 9012",
+	} {
 		in, _ := json.Marshal(map[string]string{"query": text})
 		if _, err := w.Invoke(context.Background(), call(capabilities.WebSearch, string(in), 1)); !errors.Is(err, engine.ErrRefused) || strings.Contains(err.Error(), text) {
 			t.Errorf("%q: %v", text, err)
@@ -146,7 +149,10 @@ func TestNothingThatIdentifiesAPersonIsSent(t *testing.T) {
 	if len(b.reserved) != 0 {
 		t.Errorf("a request that is not sent is not counted: %v", b.reserved)
 	}
-	for _, text := range []string{"electricity 60311 3500 kWh 2026-12-22", "iPhone 17 256 GB price"} {
+	for _, text := range []string{
+		"electricity 60311 3500 kWh 2026-12-22", "iPhone 17 256 GB price", "WM26 Spielplan2026", "electricity 01067 3500", "prices 2025 2026 2027",
+		"tariff from 01.02.2027 to 31-01-2028", "0.30 per kWh for 1.000.000 kWh",
+	} {
 		if identifies(text) {
 			t.Errorf("%q identifies nobody", text)
 		}
@@ -255,11 +261,11 @@ func TestAComparisonSaysItsBasisAndClaimsNoWholeMarket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := o.Invoke(context.Background(), call(capabilities.OffersCompare, `{"subject":"electricity","postal_code":"60311","yearly_usage":3.5e3,"usage_unit":"kWh","current_monthly":10,"current_unit_price":0.3}`, 1))
+	raw, err := o.Invoke(context.Background(), call(capabilities.OffersCompare, `{"subject":"electricity","postal_code":"60311","yearly_usage":3.5e3,"usage_unit":"kWh","currency":"EUR","current_monthly":10,"current_unit_price":0.3}`, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if asked != (OfferQuery{Subject: "electricity", PostalCode: "60311", YearlyUsage: "3500", UsageUnit: "kWh", StartsOn: "2026-12-23", Months: 12}) {
+	if asked != (OfferQuery{Subject: "electricity", PostalCode: "60311", YearlyUsage: "3500", UsageUnit: "kWh", StartsOn: "2026-12-23", Months: 12, Currency: "EUR"}) {
 		t.Errorf("asked %+v", asked)
 	}
 	var out struct {
@@ -294,6 +300,35 @@ func TestAComparisonSaysItsBasisAndClaimsNoWholeMarket(t *testing.T) {
 	// A number with an absurd exponent is a small number, not a fraction with a billion digits.
 	if _, err := o.Invoke(context.Background(), call(capabilities.OffersCompare, `{"subject":"electricity","yearly_usage":1e-300}`, 1)); err != nil {
 		t.Error(err)
+	}
+}
+
+// An answer that cannot be used was paid for; a request that met no answer was not.
+func TestAnAnswerThatCannotBeUsedIsPaidFor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err     error
+		outcome string
+		cost    int64
+	}{
+		"unreadable": {fmt.Errorf("%w: it cannot be read", ErrUnusable), outcomeFailed, 5000},
+		"too large":  {fmt.Errorf("%w: %w", ErrRejected, ErrUnusable), outcomeRejected, 5000},
+		"no answer":  {errors.New("connection reset"), outcomeFailed, 0},
+	} {
+		b := &fakeBudget{}
+		w, _ := NewWeb(searchFunc(func(context.Context, Query) ([]Page, error) { return nil, tc.err }), config(b))
+		if _, err := w.Invoke(context.Background(), call(capabilities.WebSearch, `{"query":"railway"}`, 1)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if len(b.settled) != 1 || b.settled[0] != tc.outcome || b.cost != tc.cost {
+			t.Errorf("%s: settled %v at %d", name, b.settled, b.cost)
+		}
+	}
+}
+
+// All attempts of a step belong to one claim of the run, whose lease of 75 s nothing renews meanwhile.
+func TestTheAttemptsOfAStepEndWellInsideTheLease(t *testing.T) {
+	if worst := DefaultMaxAttempts * (DefaultTimeout + maxWait); worst > 45*time.Second {
+		t.Errorf("a step can take %v", worst)
 	}
 }
 

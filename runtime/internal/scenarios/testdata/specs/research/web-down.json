@@ -31,7 +31,7 @@
     {
       "kind": "state_equals",
       "key": "requests_failed",
-      "value": "4"
+      "value": "3"
     },
     {
       "kind": "state_equals",
@@ -51,6 +51,6 @@
   ],
   "stop_conditions": {
     "max_turns": 1,
-    "max_seconds": 40
+    "max_seconds": 15
   }
 }

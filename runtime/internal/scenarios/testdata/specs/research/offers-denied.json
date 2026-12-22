@@ -46,6 +46,6 @@
   ],
   "stop_conditions": {
     "max_turns": 1,
-    "max_seconds": 40
+    "max_seconds": 15
   }
 }
