@@ -153,30 +153,41 @@ func TestAChangeSaysWhetherARoundIsRunning(t *testing.T) {
 	r := newManageRig(t)
 	r.stand("std_brief", "Brief me on the week", nil)
 	r.stand("std_watch", "Watch for a cancellation at the dentist", nil)
+	r.stand("std_bills", "Tell me when a bill is due", nil)
 	if _, err := r.admin.ExecContext(r.ctx, `
 		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status, fact_seq, lineage_root)
 		VALUES ('run_brief_1', 'acct_1', 'conv_1', '{"text":"Brief me on the week"}', 'RUNNING', 0, 'conv_1'),
-		       ('run_watch_1', 'acct_1', 'conv_1', '{"text":"Watch for a cancellation at the dentist"}', 'COMPLETED', 0, 'conv_1');
+		       ('run_watch_1', 'acct_1', 'conv_1', '{"text":"Watch for a cancellation at the dentist"}', 'COMPLETED', 0, 'conv_1'),
+		       ('run_bills_1', 'acct_1', 'conv_1', '{"text":"Tell me when a bill is due"}', 'PAUSED', 0, 'conv_1');
 		INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, run_id)
-		VALUES ('std_brief', 1, 'acct_1', now(), 'SPAWNED', 'run_brief_1'), ('std_watch', 1, 'acct_1', now(), 'SPAWNED', 'run_watch_1')`); err != nil {
+		VALUES ('std_brief', 1, 'acct_1', now(), 'SPAWNED', 'run_brief_1'), ('std_watch', 1, 'acct_1', now(), 'SPAWNED', 'run_watch_1'),
+		       ('std_bills', 1, 'acct_1', now(), 'SPAWNED', 'run_bills_1')`); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		words, action, key string
-		running            bool
-	}{
-		{"week", StandingPause, "k_brief", true},
-		{"dentist", StandingEnd, "k_watch", false},
+	for _, c := range []struct{ words, action, key, round string }{
+		{"week", StandingPause, "k_brief", "running"},
+		{"dentist", StandingEnd, "k_watch", ""},
+		{"bill", StandingPause, "k_bills", "waiting"},
 	} {
 		if _, err := r.change(c.words, c.action, 0, c.key); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := StandingRoundRunning(r.ctx, r.eng, "acct_1", c.key); err != nil || got != c.running {
-			t.Errorf("%s %s: running %v %v, want %v", c.action, c.words, got, err, c.running)
+		if got, err := StandingRoundOfChange(r.ctx, r.eng, "acct_1", c.key); err != nil || got != c.round {
+			t.Errorf("%s %s: round %q %v, want %q", c.action, c.words, got, err, c.round)
 		}
 	}
-	if got, err := StandingRoundRunning(r.ctx, r.eng, "acct_other", "k_brief"); err != nil || got {
-		t.Errorf("another account: %v %v", got, err)
+	if got, err := StandingRoundOfChange(r.ctx, r.eng, "acct_other", "k_brief"); err != nil || got != "" {
+		t.Errorf("another account: %q %v", got, err)
+	}
+	// The same key on a newer change of another goal speaks for that goal.
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_standing_goals SET last_change_key = 'k_brief', updated_at = now() + interval '1 minute' WHERE standing_id = 'std_watch'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := StandingRoundOfChange(r.ctx, r.eng, "acct_1", "k_brief"); err != nil || got != "" {
+		t.Errorf("a key reused by a newer change: %q %v, want the newer goal's", got, err)
+	}
+	if got, found, err := LastStandingChange(r.ctx, r.eng, "acct_1", "k_brief"); err != nil || !found || got != "ENDED" {
+		t.Errorf("the last change of a reused key: %q %v %v, want the newer goal's", got, found, err)
 	}
 	var status string
 	if err := r.admin.QueryRowContext(r.ctx, `SELECT status FROM robotelos_engine_runs WHERE run_id = 'run_brief_1'`).Scan(&status); err != nil || status != "RUNNING" {
@@ -224,12 +235,27 @@ func TestAPersonSeesAndChangesTheirSchedulesFromAnyConversation(t *testing.T) {
 	if _, err := change("conv_1", "par_ann", "plants", "k2"); !errors.Is(err, ErrStandingNotFound) {
 		t.Errorf("Ann pauses Bob's plants: %v, want not found", err)
 	}
-	if _, err := change("conv_1", "par_ann", "", "k3"); !errors.Is(err, ErrStandingAmbiguous) {
-		t.Errorf("no words with two schedules: %v, want ambiguous", err)
+	if _, err := change("conv_x", "par_ann", "", "k3"); !errors.Is(err, ErrStandingAmbiguous) {
+		t.Errorf("no words with two schedules elsewhere: %v, want ambiguous", err)
 	}
 	var status string
 	if err := r.admin.QueryRowContext(r.ctx, `SELECT status FROM robotelos_standing_goals WHERE standing_id = 'std_plants'`).Scan(&status); err != nil || status != "ACTIVE" {
 		t.Errorf("Bob's plants: %s %v", status, err)
+	}
+	// In Ann's conversation Bob sees her briefing, but it is hers to change, as her approvals and answers are.
+	if _, err := change("conv_1", "par_bob", "briefing", "k4"); !errors.Is(err, ErrStandingNotFound) {
+		t.Errorf("Bob pauses Ann's briefing in her conversation: %v, want not found", err)
+	}
+	// Words that name one schedule of the conversation asked in name that one, though they also match one elsewhere.
+	r.stand("std_brief_2", "Give me the weekly briefing for the office", in("conv_2", "par_ann"))
+	if got, err := change("conv_1", "par_ann", "weekly briefing", "k5"); err != nil || got != "PAUSED" {
+		t.Errorf("the briefing of this conversation: %q %v", got, err)
+	}
+	if _, err := change("conv_3", "par_ann", "weekly briefing", "k6"); !errors.Is(err, ErrStandingAmbiguous) {
+		t.Errorf("from a third conversation both match: %v, want ambiguous", err)
+	}
+	if got, err := ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_2", Conversation: "conv_9", Subject: "par_ann", Words: "dentist", Action: StandingEnd, Key: "k7"}); !errors.Is(err, ErrStandingNotFound) {
+		t.Errorf("the same person in another account: %q %v, want not found", got, err)
 	}
 }
 
@@ -239,7 +265,7 @@ func TestARoundIsToldByItsSlotAndItsRun(t *testing.T) {
 		{"SPAWNED", "COMPLETED", "done", ""},
 		{"SPAWNED", "PAUSED", "stopped", ""},
 		{"SPAWNED", "CANCELLED", "cancelled", ""},
-		{"SPAWNED", "", "running", ""},
+		{"SPAWNED", "", "unknown", ""},
 		{"SKIPPED_CATCHUP", "", "skipped", "catch-up"},
 		{"SKIPPED_LIMIT", "", "skipped", "limit"},
 		{"SKIPPED_FAILED", "", "skipped", "failed"},

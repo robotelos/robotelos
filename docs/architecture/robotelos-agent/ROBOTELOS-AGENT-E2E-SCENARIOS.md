@@ -619,10 +619,50 @@ An operator has to accept these terms for their users before switching it on. An
 
 ### 3.31 A person sees how their responsibilities run and pauses one while it runs (robotelos/robotelos#597)
 
-**Why.** A person who has handed over things that repeat (a weekly briefing, a watch for a cancellation) asks what runs for them, wherever they set it up. They need to know when each runs next and how the last time went. When they pause or end one while a round is running, they must know what happens to that round. Robert decided (2026-12-22) that people do this in words, across all their conversations; whether the client SDK also gets functions for it is still open.
+**Why.** A person hands over things that repeat, such as a weekly briefing or a watch for a cancellation. Later they ask what runs for them, wherever they set it up. They need to know when each runs next and how the last time went. When they pause or end one while a round is running, they must know what happens to that round. Robert decided (2026-12-22) that people do this in words, across all their conversations, and that the client SDK also gets functions for it (no control-plane API). The SDK part is ADR 0054.
 
-**Design.** No new path. What runs for a person is what they set up in any conversation of the account (the starter, `origin.Subject` of the standing goal's request) plus what is set up in the conversation they ask in; never what another person set up elsewhere. `schedule.list` lists these, marks the ones from another conversation `elsewhere`, and a change finds its goal by words among the same set, so a word that matched another person's schedule elsewhere is neither listed nor ambiguous. The person is the run's `Call.Subject`. `schedule.list` gives each schedule `next` (when the next round falls due, in its own zone; empty while paused and for a goal that events start) and `last` (when the latest round fell due and its outcome: `running`, `done`, `stopped`, `cancelled`, or `skipped` with why). Both come from the slot ledger and the run of the slot (`engine.ListStanding`). Pause and end stop the rounds to come, not the one running. The running round goes on to its end unless the person cancels it like any other work in the conversation. The change says so in `current_round` (`engine.StandingRoundRunning`, found by the change's idempotency key, so `Lookup` answers the same).
+**Design.** No new path.
 
-**Tests.** Integration `TestAListedScheduleSaysItsNextAndLastRound`, `TestAChangeSaysWhetherARoundIsRunning` and unit `TestARoundIsToldByItsSlotAndItsRun`. Integration `TestAPersonSeesAndChangesTheirSchedulesFromAnyConversation`. Scenario `TestSM6`: a weekly briefing and a cancellation watch, listed in words with next and last, then the briefing paused in words while its round runs; the round goes on, the watch is untouched. Scenario `TestSM7`: a watch set up in one conversation is listed (marked elsewhere) and paused in words from another; another person's schedule with the same words is neither listed nor changed. Mutations killed (10 of 10): next left out, next while paused, first round instead of last, a finished round taken as running, `current_round` never said, the person not passed to the list or to the change, anyone's schedule listed or changed, `elsewhere` never set.
+- **Scope.** What runs for a person is:
+  - what they set up in any conversation of the account (the starter, `origin.Subject` of the standing goal's request);
+  - plus what is set up in the conversation they ask in.
+
+  It never includes what another person set up elsewhere. The person is the run's `Call.Subject` (`engine.ListStandingFor`).
+- **Privacy.** A schedule from another conversation (`elsewhere`) is told only when the person is alone with the agent and the run is not itself a round of a schedule. Otherwise it is only counted (`elsewhere_count`), so nobody else in a group learns about it.
+- **Changes.** A person may change what they set up, and anything in the asking conversation that nobody set up. Another person's schedule stays theirs. When words match several schedules, one in the asking conversation wins. Otherwise the change is refused as ambiguous.
+- **What a list shows.** `schedule.list` gives each schedule:
+  - `next`: when the next round falls due, in its own zone (`UTC` without a calendar). It is empty while the schedule is paused, and for a goal that events start.
+  - `last`: when the latest round fell due, and its outcome. The outcome is `running`, `done`, `stopped`, `cancelled`, `unknown`, or `skipped` with why.
+
+  Both come from the slot ledger and the run of the slot.
+- **Pause and end.** They stop the rounds to come, not the one running. The running round goes on to its end, unless the person cancels it like any other work in the conversation. The change says so in `current_round`: `running`, or `waiting` when the round waits for the person. The value is found by the change's idempotency key (`engine.StandingRoundOfChange`), with the newest change winning when a key is reused, so `Lookup` answers the same.
+- **Indexes.** New indexes on conversation and starter (migration `20270110110000`).
+
+**Tests.**
+- Integration:
+  - `TestAListedScheduleSaysItsNextAndLastRound`
+  - `TestAChangeSaysWhetherARoundIsRunning`
+  - `TestAPersonSeesAndChangesTheirSchedulesFromAnyConversation`: the scope, changes limited to the starter, the local preference, ambiguity, and another account.
+  - `TestTheScheduleListTellsWhatWasSetUpElsewhereOnlyToThePersonAlone`
+- Unit: `TestARoundIsToldByItsSlotAndItsRun`.
+- Scenario `TestSM6`: a weekly briefing and a cancellation watch are listed in words with next and last. Then the briefing is paused in words while its round runs. The round goes on, and the watch is untouched.
+- Scenario `TestSM7`: a watch set up in one conversation is listed (marked elsewhere) and paused in words from another conversation. Another person's schedule with the same words is neither listed nor changed.
+- Scenario `TestSM8`: in a group with another person, the person's watch from elsewhere is counted, not told.
+- Mutations killed. The first 10 of 10:
+  - `next` left out;
+  - `next` given while paused;
+  - the first round given instead of the last;
+  - a finished round taken as running;
+  - `current_round` never said;
+  - the person not passed to the list or to the change;
+  - anyone's schedule listed or changed;
+  - `elsewhere` never set.
+
+  Then 9 of 9:
+  - privacy dropped, counted for anyone, failing open, or ignoring that the run is a round;
+  - any member may change;
+  - no local preference;
+  - the oldest key taken;
+  - `waiting` never said.
 
 **Fit check (3.14).** (a) Nothing names a use case: any standing goal is listed and changed the same way. (b) The goal manager, task planner, behavior tree and capability graph are unchanged: the planner plans `schedule.list` and `schedule.pause` like any step, and the engine admits them. (c) The once-only rules of 3.22 are untouched: listing reads, and a change is still one statement under the row's lock.

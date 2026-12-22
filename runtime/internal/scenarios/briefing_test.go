@@ -313,7 +313,7 @@ func TestPB2_OneBriefingPerSlotThroughADuplicateWakeACrashARestartAndAPause(t *t
 			// The person pauses the briefings, as the capability schedule.pause does it; the next weekday's 07:00 comes and goes.
 			eng := pgtest.OpenDB(t, w.sch.Engine, 2)
 			if st, err := engine.ChangeStanding(w.ctx, eng, engine.StandingChange{
-				Account: alice.Account, Conversation: conv, Action: engine.StandingPause, Key: "pause-1",
+				Account: alice.Account, Conversation: conv, Subject: alice.ID, Action: engine.StandingPause, Key: "pause-1",
 			}); err != nil || st != "PAUSED" {
 				t.Fatalf("pause: %q, %v", st, err)
 			}
@@ -323,7 +323,7 @@ func TestPB2_OneBriefingPerSlotThroughADuplicateWakeACrashARestartAndAPause(t *t
 				t.Errorf("%d rounds, want the first only: a paused schedule made one", r)
 			}
 			if _, err := engine.ChangeStanding(w.ctx, eng, engine.StandingChange{
-				Account: alice.Account, Conversation: conv, Action: engine.StandingResume, Key: "resume-1",
+				Account: alice.Account, Conversation: conv, Subject: alice.ID, Action: engine.StandingResume, Key: "resume-1",
 			}); err != nil {
 				t.Fatal(err)
 			}

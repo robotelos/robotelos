@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
@@ -33,7 +34,7 @@ func (w *world) schedules() *capabilities.Schedules {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return s
+	return s.WithPeople(capabilities.ConversationPeople(w.conv))
 }
 
 // change calls a schedule capability as the engine would, with the key of the call.
@@ -397,7 +398,7 @@ func TestSM6_APersonInspectsTheirResponsibilitiesAndPausesOneWhileItRuns(t *test
 
 	say(pause)
 	paused := result(capabilities.SchedulePause)
-	if paused["status"] != "paused" || !strings.Contains(fmt.Sprint(paused["current_round"]), "still running") {
+	if paused["status"] != "paused" || paused["current_round"] != "running" {
 		t.Errorf("the pause said %v, want paused with the round still running", paused)
 	}
 	if got := w.standingState("std_brief"); got != "PAUSED/person" {
@@ -501,5 +502,75 @@ func TestSM7_APersonManagesWhatRunsForThemFromAnotherConversation(t *testing.T) 
 		if got := w.standingState(id); got != "ACTIVE/" {
 			t.Errorf("%s is %s, want it untouched", id, got)
 		}
+	}
+}
+
+// SM8 (robotelos/robotelos#597): the same question in a group conversation, where Bob reads along. What Alice set up in her other
+// conversation is hers: the answer counts it and does not tell it.
+func TestSM8_InAGroupWhatThePersonSetUpElsewhereIsCountedNotTold(t *testing.T) {
+	const ask = "What runs for me?"
+	list := `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"` + ask + `",
+	  "successCriteria":[{"key":"done","fact":"schedule.count","op":"exists"}]},
+	  "steps":[{"key":"list","capability":"schedule.list","input":{},"dependsOn":[],"produces":{"schedule.count":"count"}}]}`
+	w := newWorld(t, list)
+	w.catalog = watchCatalog(t)
+	s := w.schedules()
+	w.providers = map[string]engine.Provider{
+		"shop.price.get":          &Source{Answers: prices(900)},
+		capabilities.ScheduleList: s, capabilities.SchedulePause: s, capabilities.ScheduleResume: s, capabilities.ScheduleEnd: s,
+	}
+	w.interp.On(ask, InterpretWork)
+	health, err := w.client.Start(w.ctx, "concierge", "Health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := w.client.StartGroup(w.ctx, "Flat", "concierge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := group.Invite(w.ctx, bob.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := telephoneScenarioClient(t, w, bob, "text").Join(w.ctx, group.ID()); err != nil {
+		t.Fatal(err)
+	}
+	w.stand("std_dentist", health.ID(), 6*time.Hour, 30*24*time.Hour, func(s *engine.Standing) {
+		s.Origin, s.Text = engine.Origin{Subject: alice.ID}, "Watch for a cancellation at the dentist"
+	})
+	w.stand("std_bins", group.ID(), 24*time.Hour, 30*24*time.Hour, func(s *engine.Standing) {
+		s.Origin, s.Text = engine.Origin{Subject: alice.ID}, "Remind us to take out the bins"
+	})
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	var agent string // in a group the agent answers when it is addressed
+	for _, p := range group.Participants() {
+		if p.Kind == "agent" {
+			agent = p.ID
+		}
+	}
+	if err := group.Send(w.ctx, ask, robotelos.Mention(agent)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		m, err := group.Next(w.ctx)
+		if err != nil {
+			t.Fatalf("waiting for the answer: %v", err)
+		}
+		if !m.Mine && strings.Contains(m.Text, "Done:") {
+			break
+		}
+	}
+	raw := w.str(`SELECT result::text FROM robotelos_engine_operations WHERE capability = 'schedule.list' AND state = 'SUCCEEDED'`)
+	if strings.Contains(raw, "dentist") {
+		t.Errorf("the group heard of the dentist watch: %s", raw)
+	}
+	var out struct {
+		Schedules []engine.StandingView `json:"schedules"`
+		Elsewhere int                   `json:"elsewhere_count"`
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Schedules) != 1 || out.Schedules[0].Task != "Remind us to take out the bins" || out.Elsewhere != 1 {
+		t.Errorf("listed %+v, want the group's bins and one counted elsewhere", out)
 	}
 }
