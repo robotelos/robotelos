@@ -35,6 +35,10 @@ func (s *Server) markRead(_ context.Context, tx store.Tx, p Principal, cmd proto
 	if !ok {
 		return reject(cmd, protocol.CodeUnknownTarget, "unknown target event"), nil
 	}
+	if ev.Event.IsState() {
+		// A state event is no line of the conversation: a client finds no place for it in the timeline it shows.
+		return reject(cmd, protocol.CodeInvalidCommand, "target: a state event cannot be read"), nil
+	}
 	if prev, ok := tx.Latest(protocol.TypeRead, p.ID); ok {
 		var rc protocol.ReadContent
 		if json.Unmarshal(prev.Event.Content, &rc) == nil && rc.Seq >= ev.Seq {

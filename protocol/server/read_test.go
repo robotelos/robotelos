@@ -86,6 +86,15 @@ func TestMarkReadRefusals(t *testing.T) {
 	r := newHeardRig(t, memstore.New())
 	other := newHeardRigOnSameServer(t, r)
 	r.addMember("par_gone", "member", "member", "leave")
+	var stateEvent string // the owner's participant state: an event of the conversation that is no line of it
+	if err := r.ms.View(store.AsSystem(context.Background()), r.conv, func(rd store.Reader) error {
+		if e, ok := rd.Latest(protocol.TypeParticipant, testPrincipal.ID); ok {
+			stateEvent = e.Event.EventID
+		}
+		return nil
+	}); err != nil || stateEvent == "" {
+		t.Fatalf("no participant state event: %v", err)
+	}
 	cases := []struct {
 		name    string
 		sender  *client.Client
@@ -101,6 +110,7 @@ func TestMarkReadRefusals(t *testing.T) {
 		{"unknown conversation", r.owner, "conv_nope", r.agentMsg.EventID, nil, protocol.CodeUnknownConversation, ""},
 		{"unknown event", r.owner, r.conv, "evt_nope", nil, protocol.CodeUnknownTarget, "target"},
 		{"event of another conversation", r.owner, r.conv, other.agentMsg.EventID, nil, protocol.CodeUnknownTarget, "target"},
+		{"a state event", r.owner, r.conv, stateEvent, nil, protocol.CodeInvalidCommand, "state event"},
 		{"no target", r.owner, r.conv, "", nil, protocol.CodeInvalidCommand, "event_id"},
 		{"content", r.owner, r.conv, r.agentMsg.EventID, json.RawMessage(`{"seq":1}`), protocol.CodeInvalidCommand, "content"},
 	}
