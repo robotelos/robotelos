@@ -66,3 +66,9 @@ for route in req42/story-map-by-release/ req42/backlog-ranking/; do
     exit 1
   fi
 done
+
+page="$output/section/R4/index.html"
+if [[ ! -s $page ]] || ! grep -Fq -- 'Resources' "$page"; then
+  printf 'legacy resources route is missing from %s\n' "$page" >&2
+  exit 1
+fi

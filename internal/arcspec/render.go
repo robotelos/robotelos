@@ -41,6 +41,7 @@ var legacyProjections = [...]legacyProjection{
 	{entityType: "context", folder: "context"},
 	{entityType: "external-interface", folder: "external-interfaces"},
 	{entityType: "stakeholder", folder: "stakeholders", indexPath: "stakeholders/_index.md", title: "Stakeholders"},
+	{entityType: "resource", folder: "resources", indexPath: "section/R4/_index.md", title: "Resources & Team(s)"},
 	{entityType: "roadmap-entry", folder: "roadmap", indexPath: "section/R5/_index.md", title: "Roadmap"},
 	{entityType: "issue", folder: "issues", indexPath: "issues/_index.md", title: "Historical architecture questions"},
 }
@@ -103,6 +104,10 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	}
 	for _, projection := range &legacyProjections {
 		renderLegacyView(files, model, projection)
+	}
+	if model.legacyPublicRoutes["/section/R4/"] && len(files["section/R4/_index.md"]) == 0 {
+		files["section/R4/_index.md"] = frontmatter(map[string]any{"title": "Resources & Team(s)", "url": "/section/R4/"},
+			"No resource entries are included in the reviewed public route set.\n")
 	}
 	renderScopeIndex(files, model)
 	if model.legacyPublicRoutes["/commons/"] {
@@ -196,7 +201,11 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 			index.WriteByte('\n')
 		}
 	}
-	files[projection.indexPath] = frontmatter(map[string]any{"title": projection.title}, index.String())
+	metadata := map[string]any{"title": projection.title}
+	if projection.entityType == "resource" {
+		metadata["url"] = "/section/R4/"
+	}
+	files[projection.indexPath] = frontmatter(metadata, index.String())
 }
 
 func writeLegacyIndexItem(index *strings.Builder, entity *Entity) {

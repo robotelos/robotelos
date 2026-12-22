@@ -816,6 +816,29 @@ func TestCommonsRouteDoesNotLinkToUnpublishedSections(t *testing.T) {
 	}
 }
 
+func TestResourcesRoutePreservesEmptyLegacySectionTruthfully(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(files["section/R4/_index.md"])
+	if !strings.Contains(page, "url: /section/R4/") || !strings.Contains(page, "No resource entries are included in the reviewed public route set.") {
+		t.Fatalf("empty resource route was omitted or implied content: %q", page)
+	}
+}
+
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")

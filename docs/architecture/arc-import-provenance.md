@@ -108,7 +108,10 @@ the reviewed detail routes and their links. The shared Commons index restores
 its seven section anchors and links to current projections; its historical
 questions link is explicitly not presented as a complete risk register. Local
 drafts and unlisted specifications in these sections stay outside the
-published view. The 150 functional
+published view. The legacy R4 Resources & Team(s) route remains present even
+when no resource detail routes are included in the reviewed public inventory;
+its empty state is explicit, and future resource details use the same inventory
+gate. The 150 functional
 requirements preserve the explicit YAML `null` values of both `delivery` and
 `delivery-checked` in generated page metadata. Non-null delivery values must be
 strings; check timestamps must be ISO 8601 with time and timezone, and their
