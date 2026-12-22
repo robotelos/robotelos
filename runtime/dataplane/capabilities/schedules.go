@@ -39,7 +39,8 @@ func scheduleList() taskplanner.CapabilityDef {
 		ID: ScheduleList, Version: "1",
 		Description: "Lists the things that repeat on a schedule for the person, in this conversation and in any other of theirs (marked elsewhere; only counted when others read along): what each does, when, until when, whether it is paused, when it runs next and how the last time went.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
-		Outputs:     []string{"schedules", "count", "elsewhere_count", "refs"}, Internal: []string{"refs"}, RetrySafe: true, Kind: taskplanner.KindQuery,
+		Outputs:     []string{"schedules", "count", "elsewhere_count", "refs"}, OptionalOutputs: []string{"elsewhere_count"}, Internal: []string{"refs"},
+		RetrySafe: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 		// Each schedule as a row: what it does, when it runs next and until when, an icon for whether it runs, and buttons that pause,
 		// resume or end that schedule and no other: the task is what the person is told, the identifier is what is changed (ADR 0054).
@@ -61,8 +62,9 @@ func scheduleChange(id, description, done string, more bool) taskplanner.Capabil
 		scheduleRef: map[string]any{"type": "string", "maxLength": 200.0, "description": "The schedule itself, filled by a button of the list."},
 	}
 	outputs := []string{"status"}
-	if done != "active" { // a pause or an end stops the rounds to come; it says whether one is running now
-		outputs = append(outputs, "current_round")
+	var optional []string
+	if done != "active" { // a pause or an end stops the rounds to come; it says how one that was begun stands now
+		outputs, optional = append(outputs, "current_round"), []string{"current_round"}
 	}
 	if more {
 		props["more_rounds"] = map[string]any{
@@ -73,13 +75,16 @@ func scheduleChange(id, description, done string, more bool) taskplanner.Capabil
 	return taskplanner.CapabilityDef{
 		ID: id, Version: "1", Description: description,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": props}, InternalInputs: []string{scheduleRef},
-		Outputs: outputs, RetrySafe: true, Kind: taskplanner.KindAction,
+		Outputs: outputs, OptionalOutputs: optional, RetrySafe: true, Kind: taskplanner.KindAction,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
 	}
 }
 
+// roundWords says what current_round means, shared by the changes that stop the rounds to come.
+const roundWords = "A round under way goes on and can be cancelled on its own: current_round running, or waiting for the person's answer. current_round stopped is a round that did not work: nobody was asked anything."
+
 func schedulePause() taskplanner.CapabilityDef {
-	return scheduleChange(SchedulePause, "Pauses something that repeats on a schedule, until the person resumes it. A round under way (current_round running or waiting) goes on; it can be cancelled on its own.", "paused", false)
+	return scheduleChange(SchedulePause, "Pauses something that repeats on a schedule, until the person resumes it. "+roundWords, "paused", false)
 }
 
 func scheduleResume() taskplanner.CapabilityDef {
@@ -87,7 +92,7 @@ func scheduleResume() taskplanner.CapabilityDef {
 }
 
 func scheduleEnd() taskplanner.CapabilityDef {
-	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good. A round under way (current_round running or waiting) goes on; it can be cancelled on its own.", "ended", false)
+	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good. "+roundWords, "ended", false)
 }
 
 // Schedules is the provider of the schedule capabilities. It acts only on the schedules of the call's account: those of its conversation,
@@ -220,8 +225,9 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 	return s.result(ctx, c, status)
 }
 
-// result is the status of a changed schedule. After a pause or an end it says what a round under way is doing ("running" or "waiting" for
-// an answer): the change stops the rounds to come, and the one under way goes on unless the person cancels it.
+// result is the status of a changed schedule. After a pause or an end it says how the round that was begun last stands ("running",
+// "waiting" for an answer, or "stopped"), when it has not ended: the change stops the rounds to come, and the one under way goes on unless
+// the person cancels it.
 func (s *Schedules) result(ctx context.Context, c engine.Call, status string) (json.RawMessage, error) {
 	out := map[string]string{"status": map[string]string{"PAUSED": "paused", "ACTIVE": "active", "ENDED": "ended"}[status]}
 	if c.Capability == SchedulePause || c.Capability == ScheduleEnd {

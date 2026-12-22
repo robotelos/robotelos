@@ -26,6 +26,9 @@ type CapabilityDef struct {
 	// InputSchema describes the input of a step in the profile of package inputschema.
 	InputSchema map[string]any `json:"inputSchema"`
 	Outputs     []string       `json:"outputs"`
+	// OptionalOutputs lists outputs that a result may leave out, because there is nothing to say: the round under way of a schedule that has
+	// none. Any other output that a result does not have makes the result unreadable, and the run stops for a person to look at.
+	OptionalOutputs []string `json:"optionalOutputs,omitempty"`
 	// Outcome is what the result must show for the step to count as done. The Goal's
 	// criteria are derived from it, so every criterion is reachable by construction.
 	Outcome *Outcome `json:"outcome"`
@@ -263,6 +266,8 @@ type Step struct {
 	// InternalInputs is set from the capability when the plan is admitted: inputs that only the system fills, which are no values a person
 	// is told of or may change.
 	InternalInputs []string `json:"internalInputs,omitempty"`
+	// OptionalOutputs is set from the capability when the plan is admitted: outputs that the result may leave out.
+	OptionalOutputs []string `json:"optionalOutputs,omitempty"`
 }
 
 // CapabilityPin records the contract version the plan was admitted against.
@@ -320,7 +325,7 @@ func compile(p Proposal, pins map[string]string, defs map[string]CapabilityDef) 
 		if len(in) == 0 {
 			in = json.RawMessage(`{}`)
 		}
-		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: defs[s.Capability].RequiresApproval, Handoff: defs[s.Capability].Handoff, InternalInputs: defs[s.Capability].InternalInputs, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
+		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: defs[s.Capability].RequiresApproval, Handoff: defs[s.Capability].Handoff, InternalInputs: defs[s.Capability].InternalInputs, OptionalOutputs: defs[s.Capability].OptionalOutputs, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
 	}
 	for _, a := range p.Alternatives {
 		plan.Alternatives = append(plan.Alternatives, Alternative{Key: a.Key, Branches: append([]string(nil), a.Branches...)})

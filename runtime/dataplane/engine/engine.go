@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -1417,6 +1418,14 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 		}
 	}
 	for name, v := range facts {
+		if v == nil { // nothing is written for it, unless an earlier reading did; the engine's role may not delete a fact
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE robotelos_facts SET value = 'null', source = $4, recorded_at = now()
+				 WHERE account_id = $1 AND scope_kind = 'goal' AND scope_id = $2 AND key = $3`, st.Account, st.GoalID, name, st.ID+"/"+o.Key); err != nil {
+				return fmt.Errorf("engine: empty fact %s: %w", name, err)
+			}
+			continue
+		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO robotelos_facts (account_id, scope_kind, scope_id, key, value, source)
 			VALUES ($1, 'goal', $2, $3, $4, $5)
@@ -1449,7 +1458,8 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 	return nil
 }
 
-// factsFor turns the result of a plan step into the facts the plan said it produces.
+// factsFor turns the result of a plan step into the facts the plan said it produces. An optional output that the result leaves out is a fact
+// without a value: what an earlier reading recorded for it is no longer true.
 func factsFor(p *taskplanner.Plan, o op, result json.RawMessage) (map[string]json.RawMessage, error) {
 	if p == nil { // planless and stop reports are Operations of a run that has no plan
 		return nil, nil
@@ -1465,7 +1475,7 @@ func factsFor(p *taskplanner.Plan, o op, result json.RawMessage) (map[string]jso
 		out := map[string]json.RawMessage{}
 		for fact, field := range s.Produces {
 			v, ok := fields[field]
-			if !ok {
+			if !ok && !slices.Contains(s.OptionalOutputs, field) {
 				return nil, fmt.Errorf("the result of %s has no field %q", o.Capability, field)
 			}
 			out[fact] = v

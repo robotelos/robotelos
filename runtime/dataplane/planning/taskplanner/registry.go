@@ -113,6 +113,11 @@ func checkDef(d CapabilityDef) error {
 			return fmt.Errorf("the output %q that the outcome reads cannot be internal", o)
 		}
 	}
+	for _, o := range d.OptionalOutputs {
+		if _, typed := d.OutputTypes[o]; typed || !slices.Contains(d.Outputs, o) || o == d.Outcome.Field {
+			return fmt.Errorf("the optional output %q is not an output that nothing else rests on", o)
+		}
+	}
 	for _, field := range d.InternalInputs {
 		if !inputProperty(d.InputSchema, field) || slices.Contains(requiredFields(d.InputSchema), field) || slices.Contains(d.Askable, field) {
 			return fmt.Errorf("the internal input %q is not an optional input that nobody is asked for", field)
