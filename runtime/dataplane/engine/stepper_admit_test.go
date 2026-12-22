@@ -8,6 +8,9 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/react"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
 
 // blockingAdmitter answers only when its context ends, and records the deadline it was given.
@@ -96,4 +99,22 @@ type admitFunc func(ctx context.Context, account, agent, conversation string, o 
 
 func (f admitFunc) Admit(ctx context.Context, account, agent, conversation string, o Origin) (Agent, error) {
 	return f(ctx, account, agent, conversation, o)
+}
+
+// A react release is never planned by the goal path: with the process option on, an admission that names the react
+// strategy is an answer for the planner call (nothing sent), not a plan.
+func TestTheGoalPathRefusesAReactAgentWhoseReleaseWouldBePlanned(t *testing.T) {
+	e := &Engine{cfg: Config{Agents: admitFunc(func(context.Context, string, string, string, Origin) (Agent, error) {
+		return Agent{Strategy: steps.StrategyReact, React: &react.Spec{AgentID: "a"}}, nil
+	})}}
+	st := &runState{Account: "acct", Conversation: "conv", Request: Request{AgentID: "agent"}}
+	agent, err := e.admitForPlanner(context.Background(), st)
+	var ns *notSent
+	if agent != nil || !errors.As(err, &ns) {
+		t.Fatalf("admitForPlanner = %+v, %v, want no agent and a notSent refusal", agent, err)
+	}
+	e.cfg.Agents = admitFunc(func(context.Context, string, string, string, Origin) (Agent, error) { return Agent{Digest: "d"}, nil })
+	if agent, err := e.admitForPlanner(context.Background(), st); err != nil || agent == nil || agent.Digest != "d" {
+		t.Fatalf("a goal agent: %+v, %v, want it admitted unchanged", agent, err)
+	}
 }

@@ -86,3 +86,5 @@ The process runs one model (ADR 0020 note on `models.ReAct`), so a `react` relea
 3. ~~The provider key of a goal-path capability with an `mcp` implementation.~~ Answered by decision 10: a key in a goal-path namespace, never the bare type name and never a reserved `react` key. The exact spelling of that namespace is fixed with ADR 0019 task S2-5.
 4. Refusing `state_machine` for new agents once no draft uses it (B-Q8) is not decided.
 5. Where the policy interface is declared. It is `taskplanner.Policy` today, which names a platform seam after one strategy. Moving the declaration to the engine is a code change with no behaviour; not scheduled.
+
+Open in this update: the refusal of an MCP server with credentials that ADR 0020 promises for #470 is not part of the admission built here; the engine still checks it per call (`mcpconn/lookup.go`). The goal path refuses a react agent that the admission returns (`admitForPlanner`), so a react release is never planned. `ErrSubjectNotAllowed` is still a plain error: a react run on a release that allows one other subject retries instead of stopping (existing behaviour, to decide in slice 2).
