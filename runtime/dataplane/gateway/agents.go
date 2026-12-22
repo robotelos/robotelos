@@ -57,8 +57,8 @@ func guard(agent server.Agent, logger *slog.Logger) server.Agent {
 	})
 }
 
-// capabilityIDs are the ids the interpreter is shown for orientation: the product's, and agent.create_draft where the
-// deployment offers it.
+// capabilityIDs are the ids the interpreter is shown for orientation until an engine has said what it offers (engine.PublishOffer): the
+// product's, and agent.create_draft where the deployment offers it.
 func capabilityIDs(cfg Config) []string {
 	ids := capabilities.IDs()
 	if cfg.AuthoringCapability {

@@ -46,7 +46,8 @@ type Agent struct {
 	Chooser *interaction.Chooser
 	// Narrator writes every message of the agent. It is required: no reply is hard-coded.
 	Narrator *narrator.Narrator
-	// Capabilities are ids shown to the interpreter for orientation. They grant nothing.
+	// Capabilities are ids shown to the interpreter for orientation while no engine has said what it offers (engine.Offered). They grant
+	// nothing.
 	Capabilities []string
 	// Telemetry is where the agent records its numbers; the zero value selects the process-wide
 	// providers, which do nothing without an SDK.
@@ -171,7 +172,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		wait.Goals = knownGoals(goals)
 		wait.Fields = openFields(obligations)
 		wait.Known = knownFields(changeable)
-		if in, err = a.Interpreter.InterpretWith(ctx, text, interpreterHistory(prior), a.Capabilities, wait); err != nil {
+		if in, err = a.Interpreter.InterpretWith(ctx, text, interpreterHistory(prior), a.offered(ctx), wait); err != nil {
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: interpret the turn: %w", err)
 		}
 	}
@@ -693,6 +694,18 @@ func (a *Agent) lineageReader() lineageReader {
 		return a.lineage
 	}
 	return storeLineage{conversations: a.Conversations, db: a.DB}
+}
+
+// offered are the ids the interpreter is shown: what the engine offers, or Capabilities when that is not known. A turn is answered either way.
+func (a *Agent) offered(ctx context.Context) []string {
+	ids, err := engine.Offered(ctx, a.DB)
+	if err != nil {
+		a.log().Warn("what the engine offers could not be read", "error", err)
+	}
+	if ids == nil {
+		return a.Capabilities
+	}
+	return ids
 }
 
 func (a *Agent) log() *slog.Logger {
