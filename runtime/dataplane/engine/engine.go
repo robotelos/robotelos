@@ -884,6 +884,17 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 			}
 		}
 		data := map[string]any{"objective": goal.Objective, "outputs": outputs}
+		// Where two times the goal found take up the same holder at once, the person is told first (robotelos/robotelos#780).
+		found := e.overlaps(st.Plan, recorded)
+		if len(found.list) > 0 {
+			data["overlaps"] = found.list
+		}
+		if found.more > 0 {
+			data["overlaps_more"] = found.more
+		}
+		if found.unreadable > 0 {
+			data["spans_unreadable"] = found.unreadable
+		}
 		if goal.Follows != "" {
 			// The goal does again what an earlier one reached and the world undid (effects.go): the person is told that, once, here.
 			data["again"] = true
