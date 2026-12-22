@@ -149,6 +149,10 @@ func interpretationFor(u evals.Utterance) string {
 		return InterpretQuestion(u.Say)
 	case evals.IntentSilent:
 		return InterpretSilent
+	case evals.IntentStatus:
+		return InterpretStatus
+	case evals.IntentAmend:
+		return InterpretAmend
 	default:
 		return InterpretThanksAndWork
 	}

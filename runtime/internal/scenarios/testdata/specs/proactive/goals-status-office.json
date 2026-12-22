@@ -1,0 +1,143 @@
+{
+  "id": "proactive-goals-status-office",
+  "version": 1,
+  "use_case": "several goals at once",
+  "goal": "a person with two goals asks how one and how all are going, changes the other by describing it, and the first goes on",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "busy"
+    ]
+  },
+  "start": {
+    "say": "Book the appointment at the north office",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "more",
+      "when": {
+        "state": {
+          "key": "approvals_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Tell me when the shirt comes in red",
+        "intent": "work"
+      },
+      "required": true
+    },
+    {
+      "id": "ask-one",
+      "when": {
+        "state": {
+          "key": "timer_waits_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Any red shirts yet?",
+        "intent": "status"
+      },
+      "required": true
+    },
+    {
+      "id": "ask-all",
+      "when": {
+        "agent_said_contains": "That one: Tell me when shirt is as asked"
+      },
+      "then": {
+        "say": "What are you doing for me?",
+        "intent": "status"
+      },
+      "required": true
+    },
+    {
+      "id": "change",
+      "when": {
+        "agent_said_contains": "All I have"
+      },
+      "then": {
+        "say": "Do not book, just look how the permit stands",
+        "intent": "amend"
+      },
+      "required": true
+    },
+    {
+      "id": "ask-changed",
+      "when": {
+        "state": {
+          "key": "goals_achieved",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "And the permit?",
+        "intent": "status"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "That one: Tell me when shirt is as asked: WATCHING.",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "All I have: Book the appointment at the north office: NEEDS_APPROVAL",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "That one: Book the appointment at the north office: ACHIEVED",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "runs",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals_active",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "approvals_open",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "sent_office.appointment.book",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "model_calls",
+      "value": "3"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 6,
+    "max_seconds": 25
+  }
+}

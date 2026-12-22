@@ -18,6 +18,8 @@ Evidence from two read-only reviews (Go code, the earlier version):
 - **No decision exists** for several concurrent goals: `DESIGN-TASK-CONTRACT.md:220` leaves "multi-goal conflicts and prioritisation" out; the PRD's Goal Manager is not built.
 - **The earlier version has no answer either.** S9 and S49 are the only executable scenarios there; S10, S11, S14, S15 are one-line rows. There is **no code that decides which goal a message is about** (the plan says: rules first, an LLM only when unclear, ABSTAIN asks the person; designed, not built). Goal relations (`dependsOn`, `sharesConstraintWith`, `conflictsWith`, `supersedes`, `derivedFrom`) exist as types and a propagation function but have no creator and no store. Priority never reorders work there (decision G6).
 
+> 2026-12-22 (robotelos/robotelos#855): the person can also ask how one of the goals is going, or all of them, and change one while another waits for a value. The interpreter is told all the work that can be changed, not only the newest. See [ROBOTELOS-AGENT-E2E-SCENARIOS.md](ROBOTELOS-AGENT-E2E-SCENARIOS.md), 3.31.
+
 ## 2. Proposal: three layers, built in this order
 
 ### Layer 1: name the goal (this slice: S9, S49, and the repair of what pause, resume, abandon and change do)

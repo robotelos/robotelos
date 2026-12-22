@@ -1,0 +1,143 @@
+{
+  "id": "proactive-goals-status-evening",
+  "version": 1,
+  "use_case": "several goals at once",
+  "goal": "a person with two goals asks how one and how all are going, changes the other by describing it, and the first goes on",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "busy"
+    ]
+  },
+  "start": {
+    "say": "Get me to the restaurant by 19:00 with a taxi at 18:30",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "more",
+      "when": {
+        "state": {
+          "key": "approvals_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Tell me when the camera gets cheap",
+        "intent": "work"
+      },
+      "required": true
+    },
+    {
+      "id": "ask-one",
+      "when": {
+        "state": {
+          "key": "timer_waits_open",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Has the camera come down?",
+        "intent": "status"
+      },
+      "required": true
+    },
+    {
+      "id": "ask-all",
+      "when": {
+        "agent_said_contains": "That one: Tell me when the camera costs less than 800"
+      },
+      "then": {
+        "say": "What are you doing for me?",
+        "intent": "status"
+      },
+      "required": true
+    },
+    {
+      "id": "change",
+      "when": {
+        "agent_said_contains": "All I have"
+      },
+      "then": {
+        "say": "Forget the taxi, I will walk",
+        "intent": "amend"
+      },
+      "required": true
+    },
+    {
+      "id": "ask-changed",
+      "when": {
+        "state": {
+          "key": "goals_achieved",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Is the ride settled?",
+        "intent": "status"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "That one: Tell me when the camera costs less than 800: WATCHING.",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "All I have: Get to the restaurant: NEEDS_APPROVAL",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "That one: Get to the restaurant: ACHIEVED",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "runs",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals_active",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "approvals_open",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "sent_taxi.book",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "model_calls",
+      "value": "3"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 6,
+    "max_seconds": 25
+  }
+}
