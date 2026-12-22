@@ -39,6 +39,9 @@ type CapabilityDef struct {
 	// unknown only if the capability is retry-safe and the provider has no record
 	// of it.
 	RetrySafe bool `json:"retrySafe"`
+	// NoWatch says that no step may read it over and over (a watch): each reading costs money at a source, and what may repeat such
+	// readings on its own is not decided (robotelos/robotelos#294).
+	NoWatch bool `json:"noWatch,omitempty"`
 	// SharedAnswer says that the answer depends on the input alone and not on who asks (a public price, a public page): one reading
 	// may serve every watch of the same input in its window (epic #592, R2). Only a capability that reads (QUERY) is shared. The owner
 	// of the capability sets it; the model cannot. It promises that the provider ignores the account and the subject of a call: a

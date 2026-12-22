@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"strconv"
@@ -110,6 +111,8 @@ type EngineConfig struct {
 	RestaurantURL string
 	// TaxiURL is the remote provider of the taxi, like RestaurantURL of the table. A capability without a provider is not offered.
 	TaxiURL string
+	// Research configures web.search and offers.compare (engine_research.go); without a source neither is offered.
+	Research ResearchConfig
 	// InputTTL is how long a question waits for its answer; zero selects the engine's default.
 	InputTTL time.Duration
 	// MaxModelCalls is the budget of model calls of one run; zero selects the engine's default.
@@ -257,6 +260,7 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 	cfg.PassLimit = duration(envEnginePassLimit, max(minPassLimit, passLimitModelCalls*modelTimeout))
 	problems = loadEngineShutdown(getenv, &cfg, problems)
 	problems = loadEngineMCPEgress(getenv, &cfg, problems)
+	problems = loadEngineResearch(getenv, &cfg, problems)
 	if len(problems) > 0 {
 		return EngineConfig{}, errors.New("engine role: " + strings.Join(problems, "; "))
 	}
@@ -485,7 +489,11 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("schedules: %w", err)
 	}
-	catalog, providers, closeProviders, err := catalogAndProviders(cfg, reminders, schedules)
+	researchers, err := researchProviders(cfg, engineDB, logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	catalog, providers, closeProviders, err := catalogAndProviders(cfg, reminders, schedules, researchers)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -524,13 +532,16 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 }
 
 // catalogAndProviders is what the engine can plan with and run: the product's capabilities, and the
-// ones that exist for tests when the operator asked for them.
-func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
+// ones that exist for tests when the operator asked for them. more holds further providers, by capability.
+func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider, more ...map[string]engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
 	providers := map[string]engine.Provider{capabilities.ReminderCreate: reminders}
 	if schedules != nil {
 		for _, id := range []string{capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.ScheduleEnd} {
 			providers[id] = schedules
 		}
+	}
+	for _, m := range more {
+		maps.Copy(providers, m)
 	}
 	closer := func() {}
 	remotes := []struct{ capability, url, what string }{

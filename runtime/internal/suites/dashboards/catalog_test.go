@@ -22,6 +22,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
 	usageworker "github.com/robotelos/robotelos/runtime/controlplane/usage/worker"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
 	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
@@ -145,6 +146,7 @@ var instrumented = []string{
 	"runtime/controlplane/deploy",
 	"runtime/controlplane/fleetsync",
 	"runtime/controlplane/usage/worker",
+	"runtime/dataplane/capabilities/research",
 	"runtime/dataplane/engine",
 	"runtime/dataplane/goalagent",
 	"runtime/dataplane/inspect",
@@ -171,6 +173,7 @@ func catalog(t *testing.T) map[string]bool {
 	fleetsync.CreateInstruments(r)
 	usageworker.CreateInstruments(r)
 	usagerecord.CreateInstruments(p)
+	research.CreateInstruments(p)
 	usagegate.CreateInstruments(r)
 	if _, err := participationmetrics.New(r); err != nil {
 		t.Fatal(err)
