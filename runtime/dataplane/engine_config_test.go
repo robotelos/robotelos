@@ -20,6 +20,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/notify"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
@@ -614,6 +615,62 @@ func TestTheEngineOffersTheScheduleCapabilitiesWithTheirProvider(t *testing.T) {
 			if _, ok := reg.Lookup(id); !ok || providers[id] != schedules {
 				t.Errorf("%s is not offered with its provider (test capabilities %v)", id, cfg.TestCapabilities)
 			}
+		}
+	}
+}
+
+// A simulated channel tells nobody: it is refused where a person would believe they had been told, and off unless it is named.
+func TestTheSimulatedNotifyChannelsAreForLocalAndDevOnly(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.NotifyChannels) != 0 || cfg.NotifyInterval != 5*time.Second {
+		t.Fatalf("by default: channels %v, interval %s; want none and 5s", cfg.NotifyChannels, cfg.NotifyInterval)
+	}
+	for _, environment := range []string{"", "stg", "prod"} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_NOTIFY_SIMULATED"] = "push"
+		if environment != "" {
+			m["ROBOTELOS_ENGINE_ENVIRONMENT"] = environment
+		}
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_NOTIFY_SIMULATED") {
+			t.Errorf("environment %q: %v, want the simulated channels refused", environment, err)
+		}
+	}
+	for _, environment := range []string{"local", "dev"} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_ENVIRONMENT"] = environment
+		m["ROBOTELOS_ENGINE_NOTIFY_SIMULATED"] = " push, whatsapp,,push "
+		m["ROBOTELOS_ENGINE_NOTIFY_INTERVAL"] = "250ms"
+		cfg, err := LoadEngineConfig(env(m))
+		if err != nil {
+			t.Fatalf("environment %q: %v", environment, err)
+		}
+		if got := strings.Join(cfg.NotifyChannels, ","); got != "push,whatsapp" || cfg.NotifyInterval != 250*time.Millisecond {
+			t.Errorf("environment %q: channels %q, interval %s", environment, got, cfg.NotifyInterval)
+		}
+	}
+	m := engineEnv()
+	m["ROBOTELOS_ENGINE_NOTIFY_INTERVAL"] = "soon"
+	if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_NOTIFY_INTERVAL") {
+		t.Errorf("a bad interval: %v", err)
+	}
+}
+
+// Without channels the engine role has no notifier; with them every channel is served by a simulated one and the read state and the
+// questions are asked.
+func TestTheEngineNotifierServesTheConfiguredChannels(t *testing.T) {
+	if n := engineNotifier(EngineConfig{}, &sql.DB{}, nil, nil, quiet()); n != nil {
+		t.Fatalf("without channels: %+v, want none", n)
+	}
+	n := engineNotifier(EngineConfig{NotifyChannels: []string{"push", "whatsapp"}}, &sql.DB{}, nil, nil, quiet())
+	if n == nil || len(n.Channels) != 2 || n.Reads == nil || n.Questions == nil {
+		t.Fatalf("notifier %+v", n)
+	}
+	for name, ch := range n.Channels {
+		if s, ok := ch.(*notify.Simulated); !ok || s.Name != name {
+			t.Errorf("channel %s: %#v", name, ch)
 		}
 	}
 }

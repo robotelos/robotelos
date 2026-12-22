@@ -25,6 +25,7 @@ import (
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/diag"
+	convstore "github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/agentauthoring"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/platform"
@@ -35,6 +36,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/dataplane/mcpegress"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/notify"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
@@ -80,6 +82,13 @@ const (
 	envEnginePassLimit = "ROBOTELOS_ENGINE_PASS_LIMIT"
 	// The outbound rules of MCP calls (package mcpegress): the origins the engine may call, the private ranges a connection may
 	// reach, and whether plain http targets may be listed. Unset, no MCP server is called.
+	// envEngineNotifySimulated names the channels, comma separated, that a simulated channel serves (local and dev only): the
+	// notifications of offline people are planned, gated and delivered for real up to the provider, which reaches nobody
+	// (robotelos/robotelos#595; real channels: robotelos/robotelos#862). Empty leaves notifications off.
+	envEngineNotifySimulated = "ROBOTELOS_ENGINE_NOTIFY_SIMULATED"
+	// envEngineNotifyInterval is how often the notifier takes the notifications that are due; 5s by default.
+	envEngineNotifyInterval = "ROBOTELOS_ENGINE_NOTIFY_INTERVAL"
+
 	envEngineMCPTargets         = "ROBOTELOS_ENGINE_MCP_TARGETS"
 	envEngineMCPEgressAllow     = "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW"
 	envEngineMCPEgressAllowHTTP = "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP"
@@ -123,6 +132,10 @@ type EngineConfig struct {
 	// TestCapabilities adds the capabilities for tests to the catalog and gives the engine their
 	// providers. It is off in the product: a person's request can then never plan them.
 	TestCapabilities bool
+	// NotifyChannels are the channels the notifier serves, each by a simulated channel; none leaves notifications off.
+	NotifyChannels []string
+	// NotifyInterval is how often the notifier takes the notifications that are due.
+	NotifyInterval time.Duration
 	// DiagAddr is the loopback address of the profiler and HTTPAddr the address of the probes; empty means no listener.
 	DiagAddr, HTTPAddr string
 	// PassLimit is how long a pass of the work loop may run before the engine reports itself unhealthy.
@@ -255,6 +268,8 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 		modelTimeout = defaultModelTimeout
 	}
 	cfg.PassLimit = duration(envEnginePassLimit, max(minPassLimit, passLimitModelCalls*modelTimeout))
+	problems = loadEngineNotify(getenv, &cfg, problems)
+	cfg.NotifyInterval = duration(envEngineNotifyInterval, 5*time.Second)
 	problems = loadEngineShutdown(getenv, &cfg, problems)
 	problems = loadEngineMCPEgress(getenv, &cfg, problems)
 	if len(problems) > 0 {
@@ -264,6 +279,24 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 }
 
 // loadEngineMCPEgress reads the outbound rules of MCP calls into cfg and adds every problem to problems.
+// loadEngineNotify reads which channels a simulated channel serves. A simulated channel tells
+// nobody, so it is refused outside local and dev, where a person would believe they had been told.
+func loadEngineNotify(getenv func(string) string, cfg *EngineConfig, problems []string) []string {
+	seen := map[string]bool{}
+	for name := range strings.SplitSeq(getenv(envEngineNotifySimulated), ",") {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		cfg.NotifyChannels = append(cfg.NotifyChannels, name)
+	}
+	if len(cfg.NotifyChannels) > 0 && cfg.Environment != "local" && cfg.Environment != "dev" {
+		problems = append(problems, envEngineNotifySimulated+" reaches nobody: it needs "+envEngineEnvironment+" local or dev")
+	}
+	return problems
+}
+
 func loadEngineMCPEgress(getenv func(string) string, cfg *EngineConfig, problems []string) []string {
 	var allowHTTP bool
 	if v := strings.TrimSpace(getenv(envEngineMCPEgressAllowHTTP)); v != "" {
@@ -499,12 +532,18 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	// commit of this process is announced with NOTIFY, as a commit of the gateway is.
 	store := postgres.New(appDB, postgres.WithNotify(cfg.AppDatabaseURL))
 	bus := postgres.NewBus(engineDB, "") // publish only: the gateways listen
+	presence := postgres.NewPresence(engineDB)
+	notifier := engineNotifier(cfg, engineDB, store, presence, logger)
+	var afterReport func(ctx context.Context, account, conversation, eventID string, people []string) error
+	if notifier != nil {
+		afterReport = notifier.Plan
+	}
 	built, err := compose.Engine(compose.EngineConfig{
 		DB: engineDB, Owner: cfg.Owner, Lease: cfg.Lease, Poll: cfg.Poll, Zone: cfg.Zone,
 		Conversations: store, Models: compose.Models{Narrator: ms.Narrator(), Planner: ms.Planner()},
 		Catalog: catalog, Policy: allowAll{},
 		Providers: providers,
-		Presence:  postgres.NewPresence(engineDB), Bus: bus, Origin: "engine:" + cfg.Owner,
+		Presence:  presence, Bus: bus, Origin: "engine:" + cfg.Owner, AfterReport: afterReport,
 		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
 		Releases: releases, Environment: cfg.Environment,
@@ -516,11 +555,60 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 		closeAll()
 		return nil, nil, fmt.Errorf("build the engine: %w", err)
 	}
-	return built, []shutdown.Step{
+	steps := []shutdown.Step{
 		{Name: "progress bus", Run: func() { _ = bus.Close() }},
 		{Name: "conversation store", Run: func() { _ = store.Close() }},
 		{Name: "providers", Run: closeAll},
-	}, nil
+	}
+	if notifier != nil {
+		// The notifier reads the conversation store and the databases: it stops first.
+		steps = append([]shutdown.Step{{Name: "notifier", Run: startNotifier(notifier, cfg.NotifyInterval, logger)}}, steps...)
+	}
+	return built, steps, nil
+}
+
+// engineNotifier is the sending of notifications to people who are not connected (robotelos/robotelos#595): every report of a run is
+// planned for the people it concerns, and the loop of startNotifier decides and sends what is due. Each configured channel is served by a
+// simulated channel until real channels exist (robotelos/robotelos#862). Nil when no channel is configured.
+func engineNotifier(cfg EngineConfig, engineDB *sql.DB, conversations convstore.Store, presence convstore.Presence, logger *slog.Logger) *notify.Notifications {
+	if len(cfg.NotifyChannels) == 0 {
+		return nil
+	}
+	channels := make(map[string]notify.Channel, len(cfg.NotifyChannels))
+	for _, name := range cfg.NotifyChannels {
+		channels[name] = &notify.Simulated{Name: name, Log: logger}
+	}
+	return &notify.Notifications{
+		DB: engineDB, Presence: presence, Channels: channels,
+		// What the person read on any device, and a question that is no longer open, are not notified (ADR 0053).
+		Reads: notify.ConversationReads{Store: conversations}, Questions: engine.Questions{DB: engineDB},
+	}
+}
+
+// startNotifier runs the notifier every interval until the returned stop is called; stop waits for a tick in flight. A tick that fails is
+// logged and the next one tries again: every notification it did not finish is still in the ledger.
+func startNotifier(n *notify.Notifications, interval time.Duration, logger *slog.Logger) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			if _, err := n.Tick(ctx); err != nil && ctx.Err() == nil {
+				logger.Warn("notifier: tick failed", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 // catalogAndProviders is what the engine can plan with and run: the product's capabilities, and the
