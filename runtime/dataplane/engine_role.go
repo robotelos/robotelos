@@ -120,7 +120,7 @@ type EngineConfig struct {
 	RestaurantURL string
 	// TaxiURL is the remote provider of the taxi, like RestaurantURL of the table. A capability without a provider is not offered.
 	TaxiURL string
-	// Research configures web.search and offers.compare (engine_research.go); without a source neither is offered.
+	// Research configures web.search, offers.compare and restaurant.search (engine_research.go); without a source none is offered.
 	Research ResearchConfig
 	// InputTTL is how long a question waits for its answer; zero selects the engine's default.
 	InputTTL time.Duration

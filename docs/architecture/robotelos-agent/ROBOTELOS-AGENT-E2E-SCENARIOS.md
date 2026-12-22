@@ -787,3 +787,54 @@ Scenarios (`tariff_test.go`, specs `research/tariff-*.json`):
 Not guarded by code: a street address has no shape that code can tell from a product name, so keeping it out of the subject rests on the
 capability's description to the planner (as decided for #779). The person switches by themselves: the catalog has no capability that
 switches, orders or contacts anyone.
+
+### 3.37 Organize dinner with friends (PA-J02, robotelos/robotelos#781)
+
+> Organize dinner with Anna, Michael and Sarah next Friday. Italian if possible; maximum €60 per person.
+
+What was missing was a way to compare places that can be booked. `restaurant.search` reads places with
+their free times from a structured source behind a small contract (`venuehttp`, `POST /v1/venues/search`, settings
+`ROBOTELOS_ENGINE_VENUES_URL` and `ROBOTELOS_ENGINE_VENUES_KEY_FILE`); no source ships with Robotelos, and every mandatory test plays one.
+It runs in package research with the same budget, ledger, retries, evidence rule and identifier guard as `offers.compare` (3.30). Code
+decides what fits (`research.ChooseVenues`, a pure function): a free table for the party on the day within an hour of the time, a link
+and a time it was seen, every diet asked for, and a price within the limit. The kind of food is a preference, not a filter: the places that
+serve it come first, then the nearer time, the lower price and the name. Every other place is left out with one reason (NO_TABLE,
+DIET_UNKNOWN, OVER_BUDGET, PRICE_UNKNOWN, OTHER_CURRENCY, NO_EVIDENCE, STALE, CONTRADICTORY). Who comes is never sent: the schema has no
+field for it.
+
+The result is a list widget (ADR 0054) with the preferred places starred and a button on each that books it: a press is a goal of one
+step, `restaurant.reserve` with exactly the place, day, time and party of its item, so the yes the booking asks for is for exactly that
+booking. Narrator rule 33 (prompt 37) tells the places as found, never booked, and never offers to write to the people who come: words for
+them are a draft the owner sends.
+
+The journey found two gaps in the engine, both fixed with a second, unrelated source (`takeover_test.go`, a taxi):
+- A run woken by a command (a yes, an answer) keeps the end of the answered wait as its wake time. An engine that died while it worked on
+  such a run left it unclaimed until then (up to the approval's timeout). A lease that was never given back now makes the run claimable as
+  soon as the lease ends.
+- The successor of an achieved goal whose effect the world undid (3.26) made a request from the words of the first run and dropped a
+  press. The successor of a press now presses again: planned from the same report, without a model.
+
+Fit check (3.14): the planner proposes the search; code chooses and ranks the places (capability provider) and asks only what is missing
+(Task Planner); the booking waits for the exact yes in the Behavior Tree; the Goal Manager achieves each goal on the capability's outcome
+and starts the successor; the capability graph gains one QUERY whose widget action names an existing ACTION.
+
+Scenarios (`dinner_test.go`, specs `research/dinner-*.json`; the booking asks for a yes in the test catalog, as in the approval tests):
+- **OnlyTheTimeIsAskedAndThePlacesThatFitAreCompared**: the request has no time; only the time is asked, the source is asked nothing
+  before the answer, then once with day, 19:30, four people, Italian, vegetarian and 60 EUR, and no name. Told: Da Mario 19:30 45.00,
+  Trattoria Roma 19:00 55.00 (both Italian), Brasserie Lyon 19:30 40.00; left out: OVER_BUDGET, DIET_UNKNOWN, NO_TABLE, NO_EVIDENCE.
+  Nothing booked, nothing else called, the planted text of a source never reaches the planner, and the list has three booking buttons.
+- **TheChosenPlaceIsBookedOnlyAfterAYesToExactlyIt**: the second button asks for a yes to exactly Trattoria Roma, the day, 19:00 and four;
+  nothing is sent before it; after it one booking with exactly that input, and the list is shown again. A no to another place books
+  nothing and achieves nothing.
+- **ChangedAvailabilityKeepsTheRestAndAsksTheYesAgain**: while the yes waits, the owner says the others come at 21:00: the same goal is
+  planned again, the yes is asked again, and one table is booked, at 21:00, same place, day and party.
+- **ACrashAfterTheBookingWasSentBooksOneTable**: the engine dies after the restaurant took the booking; the next one looks it up under
+  the same key: one booking, told once.
+- **ACancelledTableIsBookedAgainAfterANewYes**: the restaurant cancels before the dinner: one successor presses again, waits for a new
+  yes, and books the same table; the first goal stays achieved.
+- **NoPlacesFoundIsNeverToldAsFound** and spec **dinner-source-down**: the source keeps failing: three attempts, nothing achieved,
+  nothing booked, nothing told as found.
+- Spec **dinner-places**: the comparison of the first scenario as an evals.Spec.
+
+Not built: the product catalog's `restaurant.reserve` asks for no yes; the tests set it, as the approval tests do. Asking the friends is
+the owner's own work: the assistant prepares words on request and the owner sends them (owner-only communication of #592).

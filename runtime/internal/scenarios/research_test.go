@@ -228,9 +228,14 @@ func (w *world) researchState(st map[string]string) {
 	slices.Sort(reasons)
 	st["told_left_out"] = strings.Join(reasons, ", ")
 	st["told_current_total"], st["told_whole_market"] = fmt.Sprint(outputs["research.current_total"]), fmt.Sprint(outputs["research.whole_market"])
-	// What the plan did besides looking: the catalog can buy, switch and contact nothing, and nothing else is called.
-	st["other_calls"] = w.str(`SELECT count(*)::text FROM robotelos_engine_operations WHERE kind = 'capability' AND capability NOT IN ($1, $2, $3)`,
-		capabilities.OffersCompare, capabilities.WebSearch, engine.ReportCapability)
+	var places []research.Option
+	if raw, err := json.Marshal(outputs["research.options"]); err == nil {
+		_ = json.Unmarshal(raw, &places)
+	}
+	st["told_places"] = optionLines(places)
+	// What the plan did besides looking: nothing was bought, switched, booked or sent to anyone, and nothing else is called.
+	st["other_calls"] = w.str(`SELECT count(*)::text FROM robotelos_engine_operations WHERE kind = 'capability' AND capability NOT IN ($1, $2, $3, $4)`,
+		capabilities.OffersCompare, capabilities.WebSearch, capabilities.RestaurantSearch, engine.ReportCapability)
 	var pages []research.WebResult
 	if raw, err := json.Marshal(outputs["research.results"]); err == nil {
 		_ = json.Unmarshal(raw, &pages)

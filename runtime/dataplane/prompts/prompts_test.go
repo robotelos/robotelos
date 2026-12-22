@@ -230,3 +230,16 @@ func TestTheNarratorPromptKnowsAHandoff(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 35 or later", p.Version)
 	}
 }
+
+// Places with a free table are told as found, not booked, and nobody who comes is written to (robotelos/robotelos#781).
+func TestTheNarratorPromptKnowsFoundPlaces(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`found "options"`, `"preferred"`, "nothing is booked yet", "never offer to write to the people who come", "a draft the user sends themselves"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 37 {
+		t.Errorf("the narrator prompt version is %q, want 37 or later", p.Version)
+	}
+}
