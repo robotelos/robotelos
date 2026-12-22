@@ -40,9 +40,35 @@ func TestSimulatedAcceptsOncePerKeyAndGivesEvidence(t *testing.T) {
 }
 
 func TestMasked(t *testing.T) {
-	for in, want := range map[string]string{"": "", "ab": "**", "abcd": "*bcd"} {
+	for in, want := range map[string]string{"": "", "ab": "**", "abcd": "***d", "+4915100000123": "***********123", "Jörg-Müller": "********ler", "äöü": "**ü"} {
 		if got := masked(in); got != want {
 			t.Errorf("masked(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestSimulatedPlaysFailures(t *testing.T) {
+	calls := 0
+	s := &Simulated{Name: "push", Log: slog.New(slog.DiscardHandler), Fail: func(Notification) error {
+		calls++
+		if calls == 1 {
+			return ErrNotSent
+		}
+		return nil
+	}}
+	n := Notification{Key: "ntf_2", Address: "device-1"}
+	if _, err := s.Send(context.Background(), n); err != ErrNotSent { //nolint:errorlint // the sentinel itself is returned
+		t.Fatalf("first send: %v, want ErrNotSent", err)
+	}
+	if _, found, _ := s.Lookup(context.Background(), "ntf_2"); found {
+		t.Fatal("a failed send was recorded")
+	}
+	if _, err := s.Send(context.Background(), n); err != nil || s.Sent() != 1 {
+		t.Fatalf("second send: %v, sent %d", err, s.Sent())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.Send(ctx, Notification{Key: "ntf_3"}); err != ErrNotSent { //nolint:errorlint // the sentinel itself is returned
+		t.Fatalf("send on a cancelled context: %v", err)
 	}
 }

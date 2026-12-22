@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,15 +82,14 @@ const (
 	envEngineHTTPAddr = "ROBOTELOS_ENGINE_HTTP_ADDR"
 	// envEnginePassLimit is how long one pass of the work loop may run before /healthz fails.
 	envEnginePassLimit = "ROBOTELOS_ENGINE_PASS_LIMIT"
+	// envEngineNotifyChannels names the channels the notifier serves and the kind of adapter of each, comma separated, as
+	// channel=kind (for example push=simulated,whatsapp=simulated). Unset, notifications are off. The only kind so far is simulated,
+	// which reaches nobody and is for local and dev (robotelos/robotelos#595); real kinds come with robotelos/robotelos#862.
+	envEngineNotifyChannels = "ROBOTELOS_ENGINE_NOTIFY_CHANNELS"
+	// envEngineNotifyInterval is how often the notifier takes the notifications that are due; 5s by default, at least 50ms.
+	envEngineNotifyInterval = "ROBOTELOS_ENGINE_NOTIFY_INTERVAL"
 	// The outbound rules of MCP calls (package mcpegress): the origins the engine may call, the private ranges a connection may
 	// reach, and whether plain http targets may be listed. Unset, no MCP server is called.
-	// envEngineNotifySimulated names the channels, comma separated, that a simulated channel serves (local and dev only): the
-	// notifications of offline people are planned, gated and delivered for real up to the provider, which reaches nobody
-	// (robotelos/robotelos#595; real channels: robotelos/robotelos#862). Empty leaves notifications off.
-	envEngineNotifySimulated = "ROBOTELOS_ENGINE_NOTIFY_SIMULATED"
-	// envEngineNotifyInterval is how often the notifier takes the notifications that are due; 5s by default.
-	envEngineNotifyInterval = "ROBOTELOS_ENGINE_NOTIFY_INTERVAL"
-
 	envEngineMCPTargets         = "ROBOTELOS_ENGINE_MCP_TARGETS"
 	envEngineMCPEgressAllow     = "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW"
 	envEngineMCPEgressAllowHTTP = "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP"
@@ -132,8 +133,8 @@ type EngineConfig struct {
 	// TestCapabilities adds the capabilities for tests to the catalog and gives the engine their
 	// providers. It is off in the product: a person's request can then never plan them.
 	TestCapabilities bool
-	// NotifyChannels are the channels the notifier serves, each by a simulated channel; none leaves notifications off.
-	NotifyChannels []string
+	// NotifyChannels maps each channel the notifier serves to the kind of its adapter; none leaves notifications off.
+	NotifyChannels map[string]string
 	// NotifyInterval is how often the notifier takes the notifications that are due.
 	NotifyInterval time.Duration
 	// DiagAddr is the loopback address of the profiler and HTTPAddr the address of the probes; empty means no listener.
@@ -269,7 +270,9 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 	}
 	cfg.PassLimit = duration(envEnginePassLimit, max(minPassLimit, passLimitModelCalls*modelTimeout))
 	problems = loadEngineNotify(getenv, &cfg, problems)
-	cfg.NotifyInterval = duration(envEngineNotifyInterval, 5*time.Second)
+	if cfg.NotifyInterval = duration(envEngineNotifyInterval, defaultNotifyInterval); cfg.NotifyInterval < minNotifyInterval {
+		problems = append(problems, envEngineNotifyInterval+" must be at least "+minNotifyInterval.String())
+	}
 	problems = loadEngineShutdown(getenv, &cfg, problems)
 	problems = loadEngineMCPEgress(getenv, &cfg, problems)
 	if len(problems) > 0 {
@@ -278,25 +281,51 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 	return cfg, nil
 }
 
-// loadEngineMCPEgress reads the outbound rules of MCP calls into cfg and adds every problem to problems.
-// loadEngineNotify reads which channels a simulated channel serves. A simulated channel tells
-// nobody, so it is refused outside local and dev, where a person would believe they had been told.
+// notifyKindSimulated is the adapter that reaches nobody (notify.Simulated).
+const notifyKindSimulated = "simulated"
+
+// The notifier runs every defaultNotifyInterval unless configured, never more often than minNotifyInterval, and waits at most
+// maxNotifyBackoff after ticks that failed.
+const (
+	defaultNotifyInterval = 5 * time.Second
+	minNotifyInterval     = 50 * time.Millisecond
+	maxNotifyBackoff      = time.Minute
+)
+
+// loadEngineNotify reads the channels of the notifier and the kind of each. A simulated channel tells nobody, so it is refused outside
+// local and dev, where a person would believe they had been told.
 func loadEngineNotify(getenv func(string) string, cfg *EngineConfig, problems []string) []string {
-	seen := map[string]bool{}
-	for name := range strings.SplitSeq(getenv(envEngineNotifySimulated), ",") {
-		name = strings.TrimSpace(name)
-		if name == "" || seen[name] {
+	for entry := range strings.SplitSeq(getenv(envEngineNotifyChannels), ",") {
+		if entry = strings.TrimSpace(entry); entry == "" {
 			continue
 		}
-		seen[name] = true
-		cfg.NotifyChannels = append(cfg.NotifyChannels, name)
+		name, kind, ok := strings.Cut(entry, "=")
+		name, kind = strings.TrimSpace(name), strings.TrimSpace(kind)
+		switch {
+		case !ok || name == "" || kind == "":
+			problems = append(problems, envEngineNotifyChannels+": "+entry+" must be channel=kind")
+			continue
+		case kind != notifyKindSimulated:
+			problems = append(problems, envEngineNotifyChannels+": "+name+" has kind "+kind+"; the only kind so far is "+notifyKindSimulated)
+			continue
+		case cfg.NotifyChannels[name] != "":
+			problems = append(problems, envEngineNotifyChannels+": "+name+" is named twice")
+			continue
+		}
+		if cfg.NotifyChannels == nil {
+			cfg.NotifyChannels = map[string]string{}
+		}
+		cfg.NotifyChannels[name] = kind
 	}
-	if len(cfg.NotifyChannels) > 0 && cfg.Environment != "local" && cfg.Environment != "dev" {
-		problems = append(problems, envEngineNotifySimulated+" reaches nobody: it needs "+envEngineEnvironment+" local or dev")
+	for name, kind := range cfg.NotifyChannels {
+		if kind == notifyKindSimulated && cfg.Environment != "local" && cfg.Environment != "dev" {
+			problems = append(problems, envEngineNotifyChannels+": the simulated channel "+name+" reaches nobody: it needs "+envEngineEnvironment+" local or dev")
+		}
 	}
 	return problems
 }
 
+// loadEngineMCPEgress reads the outbound rules of MCP calls into cfg and adds every problem to problems.
 func loadEngineMCPEgress(getenv func(string) string, cfg *EngineConfig, problems []string) []string {
 	var allowHTTP bool
 	if v := strings.TrimSpace(getenv(envEngineMCPEgressAllowHTTP)); v != "" {
@@ -555,29 +584,31 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 		closeAll()
 		return nil, nil, fmt.Errorf("build the engine: %w", err)
 	}
+	// The notifier reads the conversation store: one step stops it and then closes the store, because the steps of a stop run at once.
+	closeStore := func() { _ = store.Close() }
+	storeStep := "conversation store"
+	if notifier != nil {
+		stopNotifier := startNotifier(notifier, cfg.NotifyInterval, logger)
+		closeStore = func() { stopNotifier(); _ = store.Close() }
+		storeStep = "notifier and conversation store"
+	}
 	steps := []shutdown.Step{
 		{Name: "progress bus", Run: func() { _ = bus.Close() }},
-		{Name: "conversation store", Run: func() { _ = store.Close() }},
+		{Name: storeStep, Run: closeStore},
 		{Name: "providers", Run: closeAll},
-	}
-	if notifier != nil {
-		// The notifier reads the conversation store and the databases: it stops first.
-		steps = append([]shutdown.Step{{Name: "notifier", Run: startNotifier(notifier, cfg.NotifyInterval, logger)}}, steps...)
 	}
 	return built, steps, nil
 }
 
 // engineNotifier is the sending of notifications to people who are not connected (robotelos/robotelos#595): every report of a run is
-// planned for the people it concerns, and the loop of startNotifier decides and sends what is due. Each configured channel is served by a
-// simulated channel until real channels exist (robotelos/robotelos#862). Nil when no channel is configured.
+// planned for the people it concerns, and the loop of startNotifier decides and sends what is due. Nil when no channel is configured.
 func engineNotifier(cfg EngineConfig, engineDB *sql.DB, conversations convstore.Store, presence convstore.Presence, logger *slog.Logger) *notify.Notifications {
-	if len(cfg.NotifyChannels) == 0 {
+	channels := notifyChannels(cfg.NotifyChannels, logger)
+	if len(channels) == 0 {
 		return nil
 	}
-	channels := make(map[string]notify.Channel, len(cfg.NotifyChannels))
-	for _, name := range cfg.NotifyChannels {
-		channels[name] = &notify.Simulated{Name: name, Log: logger}
-	}
+	names := slices.Sorted(maps.Keys(channels))
+	logger.Info("notifier: serving channels; a destination of any other channel is refused", "channels", names)
 	return &notify.Notifications{
 		DB: engineDB, Presence: presence, Channels: channels,
 		// What the person read on any device, and a question that is no longer open, are not notified (ADR 0053).
@@ -585,30 +616,58 @@ func engineNotifier(cfg EngineConfig, engineDB *sql.DB, conversations convstore.
 	}
 }
 
-// startNotifier runs the notifier every interval until the returned stop is called; stop waits for a tick in flight. A tick that fails is
-// logged and the next one tries again: every notification it did not finish is still in the ledger.
+// notifyChannels builds the adapter of each configured channel by its kind. It is where the adapters of the channel harmonisation
+// layer (robotelos/robotelos#862) are added: a new kind here and in loadEngineNotify, and nothing else changes.
+func notifyChannels(kinds map[string]string, logger *slog.Logger) map[string]notify.Channel {
+	channels := make(map[string]notify.Channel, len(kinds))
+	for name, kind := range kinds {
+		if kind == notifyKindSimulated {
+			channels[name] = &notify.Simulated{Name: name, Log: logger}
+		}
+	}
+	return channels
+}
+
+// startNotifier runs the notifier every interval until the returned stop is called. A notification it has claimed is finished: stop
+// lets the tick in flight end, and the shutdown's close deadline bounds the wait. After a tick that failed it waits twice as long, up
+// to maxNotifyBackoff, and logs once until a tick succeeds again: every notification it did not finish is still in the ledger. A full
+// batch is followed at once by the next.
 func startNotifier(n *notify.Notifications, interval time.Duration, logger *slog.Logger) (stop func()) {
-	ctx, cancel := context.WithCancel(context.Background())
+	interval = nonZero(interval, defaultNotifyInterval)
+	stopping := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		t := time.NewTicker(interval)
-		defer t.Stop()
+		wait, failing := interval, false
 		for {
-			if _, err := n.Tick(ctx); err != nil && ctx.Err() == nil {
-				logger.Warn("notifier: tick failed", "err", err)
+			res, err := n.Tick(context.Background())
+			switch {
+			case err != nil:
+				if !failing {
+					logger.Warn("notifier: tick failed; retrying with backoff", "err", err)
+				}
+				failing, wait = true, min(2*wait, maxNotifyBackoff)
+			case failing:
+				logger.Info("notifier: ticks succeed again")
+				failing, wait = false, interval
+			}
+			if err == nil && res.Processed() >= n.BatchSize() {
+				wait = 0
 			}
 			select {
-			case <-ctx.Done():
+			case <-stopping:
 				return
-			case <-t.C:
+			case <-time.After(wait):
+			}
+			if err == nil {
+				wait = interval
 			}
 		}
 	}()
-	return func() {
-		cancel()
+	return sync.OnceFunc(func() {
+		close(stopping)
 		<-done
-	}
+	})
 }
 
 // catalogAndProviders is what the engine can plan with and run: the product's capabilities, and the

@@ -36,7 +36,7 @@ func TestTheEngineRoleDeliversDueNotificationsThroughItsChannels(t *testing.T) {
 	m := engineEnv()
 	m["ROBOTELOS_ENGINE_DATABASE_URL"], m["ROBOTELOS_ENGINE_APP_DATABASE_URL"] = sd.Engine, sd.App
 	m["ROBOTELOS_ENGINE_ENVIRONMENT"] = "dev"
-	m["ROBOTELOS_ENGINE_NOTIFY_SIMULATED"] = "push, whatsapp"
+	m["ROBOTELOS_ENGINE_NOTIFY_CHANNELS"] = "push=simulated, whatsapp=simulated"
 	m["ROBOTELOS_ENGINE_NOTIFY_INTERVAL"] = "50ms"
 	stop := start(t, m)
 	defer func() { _ = stop() }()
@@ -102,7 +102,7 @@ func TestAPersonWhoLeftIsNotifiedOfTheResultOnce(t *testing.T) {
 	})
 	st := newStackWith(t, map[string]string{
 		"ROBOTELOS_MODELS_OLLAMA_URL": url, "ROBOTELOS_MODELS_INTERPRETER": "fake", "ROBOTELOS_MODELS_NARRATOR": "fake", "ROBOTELOS_MODELS_PLANNER": "fake",
-		"ROBOTELOS_ENGINE_ENVIRONMENT": "dev", "ROBOTELOS_ENGINE_NOTIFY_SIMULATED": "push", "ROBOTELOS_ENGINE_NOTIFY_INTERVAL": "50ms",
+		"ROBOTELOS_ENGINE_ENVIRONMENT": "dev", "ROBOTELOS_ENGINE_NOTIFY_CHANNELS": "push=simulated", "ROBOTELOS_ENGINE_NOTIFY_INTERVAL": "50ms",
 	})
 	defer func() { _ = st.stop() }()
 	if _, err := st.admin.ExecContext(t.Context(), `INSERT INTO robotelos_notification_destinations (destination_id, account_id, principal_id, channel, address, opted_in_at)
