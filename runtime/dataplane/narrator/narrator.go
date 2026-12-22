@@ -78,8 +78,9 @@ const (
 	// robotelos/robotelos#592). data {"task", "until", "rounds"?, and "every" {"value", "unit"} or "at", "days", "zone"}. Nothing was done yet.
 	KindStandingCreated = "standing.created"
 	// KindGoalStatus is how the goals of the conversation stand, for a person who asked (robotelos/robotelos#855): data {"about": "ONE" or
-	// "ALL", "goals": [{"goal", "state", and what the state has: "reason", "done", "left", "uncertain", "asks", "until", "next", "zone",
-	// "told", "schedule", "round"}], "more"?}. It is read from the ledger; with no goals there is nothing to tell about.
+	// "ALL", "goals": [{"goal", "state", and what the state has: "others", "reason", "done", "left", "uncertain", "asks", "until", "next",
+	// "zone", "told", and of one that repeats "when", "made", "rounds" and "round"}], "more"?, "unchanged"?: true when the person asked to
+	// change the goal and it could not be changed}. It is read from the ledger; with no goals there is nothing to tell about.
 	KindGoalStatus = "goal.status"
 )
 

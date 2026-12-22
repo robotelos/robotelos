@@ -4,6 +4,7 @@
 package goalagent
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -34,7 +35,7 @@ const (
 
 // Bounds of an answer about all goals and of the texts it carries.
 const (
-	maxToldGoals  = 12  // goals in one answer; the fact says how many more there are
+	maxToldGoals  = 8   // goals in one answer; the fact says how many more there are
 	maxToldEnded  = 3   // of them, goals that are over
 	maxObjective  = 200 // runes of a goal's words
 	maxToldInAll  = 300 // runes of the message that ended a goal, among several goals
@@ -55,18 +56,23 @@ func knownGoals(views []engine.GoalView) []interaction.KnownGoal {
 }
 
 // goalStatus is the fact that answers a question about the goals: the one the words mean, or all of them. It reads the state after the
-// other wishes of the turn were recorded, so that it never tells a state the turn itself has just changed.
-func (a *Agent) goalStatus(ctx context.Context, account string, last protocol.Event, prior []protocol.Event) (narrator.Fact, error) {
-	views, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID)
+// other wishes of the turn were recorded, so that it never tells a state the turn itself has just changed. With unchanged, the run of a
+// goal the person asked to change and that could not be, the fact is about that goal and says so.
+func (a *Agent) goalStatus(ctx context.Context, account string, last protocol.Event, prior []protocol.Event, unchanged string) (narrator.Fact, error) {
+	views, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID, last.Sender)
 	if err != nil {
 		return narrator.Fact{}, fmt.Errorf("goalagent: read how the goals stand: %w", err)
 	}
 	about, told, limit := aboutAll, overview(views), maxToldInAll
-	ref, err := a.chooseGoal(ctx, last, prior, views)
-	if err != nil {
-		return narrator.Fact{}, err
+	i := slices.IndexFunc(views, func(v engine.GoalView) bool { return unchanged != "" && v.RunID == unchanged })
+	if unchanged == "" {
+		ref, err := a.chooseGoal(ctx, last, prior, views)
+		if err != nil {
+			return narrator.Fact{}, err
+		}
+		i = slices.IndexFunc(views, func(v engine.GoalView) bool { return v.Ref == ref })
 	}
-	if i := slices.IndexFunc(views, func(v engine.GoalView) bool { return v.Ref == ref }); i >= 0 {
+	if i >= 0 {
 		about, told, limit = aboutOne, views[i:i+1], maxToldAlone
 	}
 	texts, err := a.reportTexts(ctx, account, last.ConversationID, told)
@@ -78,6 +84,9 @@ func (a *Agent) goalStatus(ctx context.Context, account string, last protocol.Ev
 		goals[i] = goalEntry(v, texts, limit)
 	}
 	data := map[string]any{"about": about, "goals": goals}
+	if unchanged != "" {
+		data["unchanged"] = true
+	}
 	if more := len(views) - len(told); about == aboutAll && more > 0 {
 		data["more"] = more
 	}
@@ -110,23 +119,38 @@ func (a *Agent) chooseGoal(ctx context.Context, last protocol.Event, prior []pro
 	return ref, nil
 }
 
-// overview is what is told when the question is about no goal in particular: every goal that is open and the last few that are over, in
-// their order. Beyond the bound the oldest are left out.
+// overview is what is told when the question is about no goal in particular, in the order of the views: every goal that is open and the
+// last few that are over. Beyond the bound, what waits for the person comes first, then what goes on, then what is over.
 func overview(views []engine.GoalView) []engine.GoalView {
-	var out []engine.GoalView
-	ended := 0
-	for _, v := range slices.Backward(views) {
-		if !v.State.Open() {
-			ended++
-			if ended > maxToldEnded {
-				continue
-			}
+	class := func(v engine.GoalView) int {
+		switch {
+		case v.State == engine.GoalNeedsAnswer, v.State == engine.GoalNeedsApproval, v.State == engine.GoalStopped:
+			return 0
+		case v.State.Open():
+			return 1
 		}
-		if len(out) < maxToldGoals {
-			out = append(out, v)
-		}
+		return 2
 	}
-	slices.Reverse(out)
+	order := make([]int, len(views))
+	for i := range views {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(i, j int) int {
+		if c := cmp.Compare(class(views[i]), class(views[j])); c != 0 {
+			return c
+		}
+		return views[j].Updated.Compare(views[i].Updated)
+	})
+	open := len(views)
+	if i := slices.IndexFunc(order, func(i int) bool { return class(views[i]) == 2 }); i >= 0 {
+		open = i
+	}
+	order = order[:min(len(order), open+maxToldEnded, maxToldGoals)]
+	slices.Sort(order)
+	out := make([]engine.GoalView, len(order))
+	for k, i := range order {
+		out[k] = views[i]
+	}
 	return out
 }
 
@@ -138,6 +162,7 @@ func goalEntry(v engine.GoalView, texts map[string]string, limit int) map[string
 			e[key] = value
 		}
 	}
+	set("others", true, v.Others)
 	set("reason", v.Reason, v.Reason != "")
 	set("done", v.Done, len(v.Done) > 0)
 	set("left", v.Left, len(v.Left) > 0)

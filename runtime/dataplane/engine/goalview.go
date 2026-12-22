@@ -29,7 +29,7 @@ type GoalState string
 const (
 	GoalPlanning      GoalState = "PLANNING"       // there is no plan yet
 	GoalWorking       GoalState = "WORKING"        // its steps are being carried out
-	GoalChanging      GoalState = "CHANGING"       // a change of it, or a yes, a no or an answer, is being taken in
+	GoalChanging      GoalState = "CHANGING"       // a change of it, by the person or by the world, or a yes, a no or an answer, is being taken in
 	GoalStopping      GoalState = "STOPPING"       // the person asked to stop it and it is not stopped yet
 	GoalNeedsAnswer   GoalState = "NEEDS_ANSWER"   // it waits for values from the person (Asks)
 	GoalNeedsApproval GoalState = "NEEDS_APPROVAL" // it waits for the person's yes (Asks)
@@ -65,7 +65,10 @@ type GoalView struct {
 	State     GoalState
 	// Reason is why a goal stopped or ended, a code of the narrator's stop reasons; for a standing goal why it is paused or ended.
 	Reason string
-	// Done and Left are the steps of the plan that succeeded and those that are still to come, by their keys. Uncertain are the steps
+	// Others says that another person asked for the goal: only they can answer, approve or change it. Nobody is named for a goal that
+	// was set up without a principal.
+	Others bool
+	// Done and Left are the steps of the plan that succeeded and those that are still to come while the goal is open and has not stopped, by their keys. Uncertain are the steps
 	// whose outcome is not known.
 	Done, Left, Uncertain []string
 	// Asks are what the goal waits for from the person, one line each, in the words of the capability's description.
@@ -88,8 +91,9 @@ const (
 
 // GoalViews lists the goals of the conversation: the open ones and the last that ended, in the order they were asked for, then the
 // standing ones. A round of a standing goal is part of that goal and is not listed by itself, and a goal that was undone and done again
-// is listed once, as the one that did it again. It connects as the application role, bound to the account by row level security.
-func GoalViews(ctx context.Context, db *sql.DB, account, conversation string) ([]GoalView, error) {
+// is listed once, as the one that did it again. A request that ended without a goal (it could not be done, or was stopped before there
+// was a plan) is over like a goal. by is the principal who asks (GoalView.Others). It connects as the application role, bound to the account by row level security.
+func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string) ([]GoalView, error) {
 	// What the person is asked is read as the turn that answers it reads it, so both speak of the same questions.
 	obligations, err := OpenObligations(ctx, db, account, conversation)
 	if err != nil {
@@ -118,7 +122,11 @@ func GoalViews(ctx context.Context, db *sql.DB, account, conversation string) ([
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
-	runs, err := goalRuns(ctx, tx, conversation)
+	schedules, err := listStanding(ctx, tx, account, conversation, maxEndedStanding)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := goalRuns(ctx, tx, conversation, schedules)
 	if err != nil {
 		return nil, err
 	}
@@ -129,17 +137,14 @@ func GoalViews(ctx context.Context, db *sql.DB, account, conversation string) ([
 	rounds := map[string]*GoalView{}
 	for _, r := range runs {
 		v := r.view(asks[r.id], yes[r.id])
+		v.Others = r.starter != "" && r.starter != by
 		if r.standing != "" {
 			rounds[r.standing] = &v // the runs come in the order they were made: the latest round stays
 			continue
 		}
 		out = append(out, v)
 	}
-	schedules, err := listStanding(ctx, tx, account, conversation, true)
-	if err != nil {
-		return nil, err
-	}
-	return append(out, standingViews(schedules, rounds)...), nil
+	return append(out, standingViews(schedules, rounds, by)...), nil
 }
 
 // askWords is one value the person is asked for, in the words of the capability's description.
@@ -153,6 +158,7 @@ func askWords(a taskplanner.Ask) string {
 // goalRun is what the views read of a run.
 type goalRun struct {
 	id, objective, goal string
+	starter             string // the principal who asked for it
 	rank                int
 	status              RunStatus
 	plan                *taskplanner.Plan
@@ -167,9 +173,18 @@ type goalRun struct {
 }
 
 // goalRuns reads the runs of the conversation that stand for a goal: those that go on or stopped by themselves, a request whose
-// question is open, and the last ones that ended with a goal. Of the rounds of a standing goal it reads the latest that is open and the
+// question is open, and the last ones that ended. A request whose question was answered goes on in the run of the answer, and one that set
+// up a schedule goes on as the schedule: neither is read. Of the rounds of each of the schedules it reads the latest that is open and the
 // latest that ended. Every run is numbered as openWorkItems numbers it, so a ref names the same work in both.
-func goalRuns(ctx context.Context, tx *sql.Tx, conversation string) ([]*goalRun, error) {
+func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []StandingView) ([]*goalRun, error) {
+	ids := make([]string, len(schedules))
+	for i, s := range schedules {
+		ids[i] = s.id
+	}
+	standing, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("engine: encode the schedules: %w", err)
+	}
 	rows, err := tx.QueryContext(ctx, `
 		WITH n AS (
 			SELECT run_id, goal_id, status, request::jsonb AS request, plan::text AS plan, plan_revision, revisable, updated_at,
@@ -182,11 +197,14 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string) ([]*goalRun,
 			  FROM n
 			  LEFT JOIN robotelos_goals g ON g.goal_id = n.goal_id
 			  LEFT JOIN robotelos_engine_waits w ON w.run_id = n.run_id AND w.kind = 'INPUT' AND w.task_key = '' AND w.status = 'OPEN' AND w.expires_at > now()
-			 WHERE coalesce(n.request->'notice', 'null') = 'null'
+			 WHERE coalesce(n.request->'notice', 'null') = 'null' AND coalesce(n.request->>'strategy', '') = ''
+			   AND (n.request->'slot'->>'standing' IS NULL OR n.request->'slot'->>'standing' IN (SELECT jsonb_array_elements_text($3::jsonb)))
 			   AND NOT EXISTS (SELECT 1 FROM robotelos_goals f WHERE f.follows_goal_id = n.goal_id)
 		), ranked AS (
 			SELECT known.*, row_number() OVER (PARTITION BY open, standing ORDER BY rank DESC) AS latest FROM known
 			 WHERE open OR goal <> ''
+			    OR NOT EXISTS (SELECT 1 FROM robotelos_engine_waits a WHERE a.run_id = known.run_id AND a.kind = 'INPUT' AND a.task_key = '' AND a.status = 'RESOLVED')
+			   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_operations o WHERE o.run_id = known.run_id AND o.op_key = $4)
 		)
 		SELECT r.run_id, r.rank, r.status, r.request::text, coalesce(r.plan, ''), r.plan_revision, r.updated_at, r.objective, r.goal, r.standing,
 		       coalesce(r.question::text, ''),
@@ -197,7 +215,7 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string) ([]*goalRun,
 		                   FROM robotelos_engine_waits t WHERE t.run_id = r.run_id AND t.kind = 'TIMER' AND t.status = 'OPEN'), '{}')::text
 		  FROM ranked r
 		 WHERE CASE WHEN r.standing <> '' THEN r.latest = 1 WHEN r.open THEN true ELSE r.latest <= $2 END
-		 ORDER BY r.rank`, conversation, maxEndedGoals)
+		 ORDER BY r.rank`, conversation, maxEndedGoals, string(standing), reportStanding)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the goals of %s: %w", conversation, err)
 	}
@@ -210,6 +228,11 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string) ([]*goalRun,
 			&question, &r.pending, &r.stopping, &timers); err != nil {
 			return nil, fmt.Errorf("engine: scan a goal: %w", err)
 		}
+		var req Request
+		if err := json.Unmarshal([]byte(request), &req); err != nil {
+			return nil, fmt.Errorf("engine: read the request of %s: %w", r.id, err)
+		}
+		r.starter = req.Origin.Subject
 		if r.objective == "" {
 			r.objective = objectiveOf([]byte(request))
 		}
@@ -269,14 +292,16 @@ func (r *goalRun) view(asks, yes []string) GoalView {
 	v := GoalView{Ref: "g" + strconv.Itoa(r.rank), RunID: r.id, Objective: r.objective, Updated: r.updated}
 	r.steps(&v)
 	why, stop := r.stopReport()
+	over := r.status != runRunning && r.status != runPaused && r.question == nil
 	switch {
 	case r.goal == "ACHIEVED":
 		v.State = GoalAchieved
-		v.Left = nil // what an achieved goal did not need is not left to do
 		v.Reports = r.reports("r/", "/achieved")
-	case r.goal == "ABANDONED" && (r.stopping || why == ""):
+	case r.goal == "ABANDONED" && (r.stopping || why == ""), over && r.stopping:
 		v.State, v.Reports = GoalDropped, r.reports("r/abandon/", "")
-	case r.goal == "ABANDONED":
+	case over && why == "": // there was no plan: the person was told so, or why not
+		v.State, v.Reports = GoalEnded, append(r.reports(reportUnsupported, ""), r.reports(reportBlocked, "")...)
+	case r.goal == "ABANDONED", over:
 		v.State, v.Reason, v.Reports = GoalEnded, why, stop
 	case r.stopping:
 		v.State = GoalStopping
@@ -286,8 +311,6 @@ func (r *goalRun) view(asks, yes []string) GoalView {
 		v.State, v.Asks = GoalNeedsAnswer, Wait{Payload: r.question}.Descriptions()
 	case r.status == runPaused:
 		v.State, v.Reason, v.Reports = GoalStopped, why, stop
-	case r.status != runRunning:
-		v.State, v.Reason, v.Reports = GoalEnded, why, stop
 	case r.goal == "SUSPENDED":
 		v.State = GoalOnHold
 	case len(yes) > 0:
@@ -299,6 +322,9 @@ func (r *goalRun) view(asks, yes []string) GoalView {
 		v.State = GoalPlanning
 	default:
 		v.State = GoalWorking
+	}
+	if !v.State.Open() || v.State == GoalStopped {
+		v.Left = nil // nothing more comes by itself
 	}
 	return v
 }
@@ -313,10 +339,15 @@ func (r *goalRun) steps(v *GoalView) {
 		o, ok := r.ops[opKeyFor(r.plan, "cap:"+s.Key)]
 		return o, ok
 	}
-	satisfied := map[string]bool{} // the sets of alternatives of which one succeeded: the others are not left to do
-	for _, s := range r.plan.Steps {
-		if o, _ := state(s); s.Satisfies != "" && o == steps.StateSucceeded {
-			satisfied[s.Satisfies] = true
+	settled := map[string]bool{} // the branches of a set of alternatives of which one succeeded: the others are not left to do
+	for _, a := range r.plan.Alternatives {
+		if slices.ContainsFunc(r.plan.Steps, func(s taskplanner.Step) bool {
+			o, _ := state(s)
+			return slices.Contains(a.Branches, s.Key) && o == steps.StateSucceeded
+		}) {
+			for _, b := range a.Branches {
+				settled[b] = true
+			}
 		}
 	}
 	for _, s := range r.plan.Steps {
@@ -330,7 +361,7 @@ func (r *goalRun) steps(v *GoalView) {
 			v.Done = append(v.Done, s.Key)
 		case o == steps.StateUnknown:
 			v.Uncertain = append(v.Uncertain, s.Key)
-		case sent && (o == steps.StateFailed || o == steps.StateCancelled), satisfied[s.Satisfies]:
+		case sent && (o == steps.StateFailed || o == steps.StateCancelled), settled[s.Key]:
 		default:
 			v.Left = append(v.Left, s.Key)
 		}
@@ -365,7 +396,9 @@ func (r *goalRun) waits(v *GoalView) bool {
 	return false
 }
 
-// stopReport is why the run stopped, and the message that said so: the report of the stop under the plan it has now (stopReportKey).
+// stopReport is why the run stopped, and the message that said so: the report of the stop under the plan it has now (stopReportKey), or of
+// a change of the world that left out something the goal promised, whose key names the command and no reason (droppedStopKey). The ledger
+// does not tell this role which of two stops came last: then no reason is given, and what both messages said is left out.
 func (r *goalRun) stopReport() (why string, events []string) {
 	for _, key := range sortedOps(r.ops) {
 		rest, ok := strings.CutPrefix(key, stopReportRoot)
@@ -373,10 +406,15 @@ func (r *goalRun) stopReport() (why string, events []string) {
 			continue
 		}
 		word, rev, revised := strings.Cut(rest, "/")
-		if revised != (r.revision > 1) || revised && rev != strconv.Itoa(r.revision) {
+		if strings.HasPrefix(word, "cmd_") {
+			word = stopChanged
+		} else if revised != (r.revision > 1) || revised && rev != strconv.Itoa(r.revision) {
 			continue
 		}
-		why = strings.ToUpper(word)
+		if why != "" && why != strings.ToUpper(word) {
+			return "", nil
+		}
+		why, events = strings.ToUpper(word), nil
 		if r.ops[key] == steps.StateSucceeded {
 			events = []string{reportEventID(r.id, key)}
 		}
@@ -404,19 +442,17 @@ func sortedOps(ops map[string]steps.OpState) []string {
 	return keys
 }
 
-// standingViews are the standing goals, numbered in the order they were set up, each with its latest round. Of those that ended only the
-// last are kept.
-func standingViews(schedules []StandingView, rounds map[string]*GoalView) []GoalView {
-	var out []GoalView
-	ended := 0
-	for _, s := range schedules {
-		if s.Status == "ENDED" {
-			ended++
+// standingReasons are the codes of why a schedule is paused or ended, as the person is told them.
+var standingReasons = map[string]string{"budget": "STANDING_BUDGET", "failure": "STANDING_FAILED", "until": "STANDING_UNTIL", "person": "STANDING_PERSON"}
+
+// standingViews are the standing goals, each with its latest round.
+func standingViews(schedules []StandingView, rounds map[string]*GoalView, by string) []GoalView {
+	out := make([]GoalView, len(schedules))
+	for i, s := range schedules {
+		v := GoalView{
+			Ref: "s" + strconv.Itoa(s.number), Objective: s.Task, State: GoalRepeatsEnded, Reason: standingReasons[s.Reason], Updated: s.updated,
+			Others: s.starter != "" && s.starter != by, Schedule: &schedules[i], Round: rounds[s.id],
 		}
-	}
-	for i := range schedules {
-		s := schedules[i]
-		v := GoalView{Ref: "s" + strconv.Itoa(i+1), Objective: s.Task, Reason: strings.ToUpper(s.Reason), Schedule: &s, Round: rounds[s.id]}
 		switch s.Status {
 		case "ACTIVE":
 			v.State = GoalRepeats
@@ -425,14 +461,8 @@ func standingViews(schedules []StandingView, rounds map[string]*GoalView) []Goal
 			}
 		case "PAUSED":
 			v.State = GoalRepeatsPaused
-		default:
-			v.State = GoalRepeatsEnded
-			ended--
-			if ended >= maxEndedStanding {
-				continue
-			}
 		}
-		out = append(out, v)
+		out[i] = v
 	}
 	return out
 }

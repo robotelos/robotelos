@@ -27,8 +27,7 @@ type Outcome struct {
 	// Repeat is the person asking to hear the open question again (robotelos/robotelos#522). The caller asks it again from what it stored.
 	// A yes in the same turn approves nothing: the person asked to hear what they would agree to.
 	Repeat bool
-	// Status is the person asking how the work is going. It creates nothing and goes with any other act but a stop, which is told by what
-	// it stopped.
+	// Status is the person asking how the work is going. It creates nothing and goes with any other act.
 	Status bool
 	// Objective is the interpreter's wording of the request, kept for the log. The
 	// planner is given the user's own words, never this: a second intent string that
@@ -85,7 +84,6 @@ func Decide(in Interpretation) Outcome {
 	}
 	if out.Cancel {
 		out.Suspend, out.Resume = false, false // a stop wins over waiting
-		out.Status = false                     // and tells itself what it stopped
 	}
 	if out.Suspend && out.Resume {
 		out.Suspend, out.Resume = false, false // both in one turn: the code does not guess

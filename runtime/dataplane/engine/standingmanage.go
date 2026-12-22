@@ -50,23 +50,27 @@ type StandingView struct {
 	Rounds int            `json:"rounds,omitempty"` // the budget, when one is set
 	Done   int            `json:"done"`             // rounds made so far
 
-	id   string    // the standing goal, for the runtime only
-	next time.Time // when its next round falls due
+	// For the runtime only.
+	id, starter   string    // the standing goal, and the principal who set it up
+	number        int       // its place among all the standing goals of the conversation, ended or not: it stays the same
+	next, updated time.Time // when its next round falls due, and when it last changed
 }
 
 // ListStanding lists the standing goals of a conversation that have not ended, oldest first.
 func ListStanding(ctx context.Context, db *sql.DB, account, conversation string) ([]StandingView, error) {
-	return listStanding(ctx, db, account, conversation, false)
+	return listStanding(ctx, db, account, conversation, 0)
 }
 
-// listStanding is ListStanding; ended also lists those that have ended.
-func listStanding(ctx context.Context, q querier, account, conversation string, ended bool) ([]StandingView, error) {
+// listStanding is ListStanding; it also lists the last ended ones, at most ended of them.
+func listStanding(ctx context.Context, q querier, account, conversation string, ended int) ([]StandingView, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT g.standing_id, g.next_slot_at, g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
+		SELECT g.standing_id, g.number, g.next_slot_at, g.updated_at, g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
 		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED')
-		  FROM robotelos_standing_goals g
-		 WHERE g.account_id = $1 AND g.conversation_id = $2 AND ($3 OR g.status <> 'ENDED')
-		 ORDER BY g.created_at, g.standing_id`, account, conversation, ended)
+		  FROM (SELECT *, row_number() OVER (ORDER BY created_at, standing_id) AS number,
+		               row_number() OVER (PARTITION BY status = 'ENDED' ORDER BY updated_at DESC, standing_id) AS latest
+		          FROM robotelos_standing_goals WHERE account_id = $1 AND conversation_id = $2) g
+		 WHERE g.status <> 'ENDED' OR g.latest <= $3
+		 ORDER BY g.number`, account, conversation, ended)
 	if err != nil {
 		return nil, fmt.Errorf("engine: list the schedules of %s: %w", conversation, err)
 	}
@@ -80,14 +84,14 @@ func listStanding(ctx context.Context, q querier, account, conversation string, 
 			until                time.Time
 			v                    StandingView
 		)
-		if err := rows.Scan(&v.id, &v.next, &raw, &every, &calRaw, &keysRaw, &limit, &limitSeconds, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done); err != nil {
+		if err := rows.Scan(&v.id, &v.number, &v.next, &v.updated, &raw, &every, &calRaw, &keysRaw, &limit, &limitSeconds, &until, &v.Status, &v.Reason, &v.Rounds, &v.Done); err != nil {
 			return nil, fmt.Errorf("engine: read a schedule: %w", err)
 		}
 		var r Request
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, fmt.Errorf("engine: read the task of a schedule: %w", err)
 		}
-		v.Task = r.Text
+		v.Task, v.starter = r.Text, r.Origin.Subject
 		loc := time.UTC
 		switch {
 		case keysRaw != nil && string(keysRaw) != "null":

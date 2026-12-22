@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
@@ -67,6 +68,17 @@ func goalSets() []goalSet {
 			field:    "price", given: "40", other: readThePermit, schedule: "Tell me the status of the permit every day",
 		},
 	}
+}
+
+// waitThenAct is a goal of the kind of the set that waits for a time before it acts, and the capability it acts with.
+func waitThenAct(set goalSet, at string) (goalOf, string) {
+	if set.name == "evening" {
+		return goalOf{"Book the table when the booking opens", tableAtTime(at), "On it", "Reserve a table for two at 19:00"}, "restaurant.reserve"
+	}
+	return goalOf{"Book the appointment when the calendar opens", strings.NewReplacer(
+		`"Reserve a table for two at 19:00"`, `"Book the appointment when it opens"`, `"fact":"reservation.status","op":"equals","value":"confirmed"`, `"fact":"booked","op":"exists"`,
+		"restaurant.reserve", "office.appointment.book", `{"date":"2030-06-15","party_size":2,"time":"19:00"}`, `{"permit":"permit","office":"north"}`,
+		`{"reservation.status":"status","reservation.id":"reservation_id"}`, `{"booked":"receipt"}`).Replace(tableAtTime(at)), "On it", "Book the appointment when it opens"}, "office.appointment.book"
 }
 
 // goalsCatalog has the capabilities of both sets.
@@ -167,7 +179,7 @@ func (s *severalGoals) ledger() string {
 }
 
 // internal is what no person may be shown: the ids of the platform and the refs the models copy.
-var internal = regexp.MustCompile(`\b(run|goal|conv|evt|std|cmd|wait)_[0-9a-z]+|\b[gs][0-9]+\b`)
+var internal = regexp.MustCompile(`(?i)\b(run|goal|conv|evt|std|cmd|wait|par)_[0-9a-z]+|\b[gs][0-9]+\b`)
 
 func (s *severalGoals) goalOfRun(run string) string {
 	s.t.Helper()
@@ -220,7 +232,7 @@ func TestGS1_EachGoalIsAskedAboutByDescribingIt(t *testing.T) {
 			if got, err := s.change(s.schedules(), s.c.conv.ID(), capabilities.SchedulePause, `{}`, "k-pause"); err != nil || got != "paused" {
 				t.Fatalf("pause: %q %v", got, err)
 			}
-			s.how("Is the daily one off?", "s1", set.schedule+": REPEATS_PAUSED (reason: PERSON)")
+			s.how("Is the daily one off?", "s1", set.schedule+": REPEATS_PAUSED (reason: STANDING_PERSON)")
 		})
 	}
 }
@@ -407,11 +419,11 @@ func TestGS6_GoalsOfAnotherConversationOrAccountAreNotTold(t *testing.T) {
 			if got := s.how("What is going on?", "", set.ended.objective+": ACHIEVED"); strings.Contains(got, set.watching.objective) {
 				t.Errorf("a goal of another conversation is told: %q", got)
 			}
-			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, here)
+			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, here, alice.ID)
 			if err != nil || len(views) != 1 || views[0].State != engine.GoalWatching || views[0].Until.IsZero() || views[0].Next.IsZero() {
 				t.Fatalf("the views of the first conversation: %+v %v", views, err)
 			}
-			if views, err := engine.GoalViews(s.ctx, s.appDB(), "acct_of_somebody_else", here); err != nil || len(views) != 0 {
+			if views, err := engine.GoalViews(s.ctx, s.appDB(), "acct_of_somebody_else", here, alice.ID); err != nil || len(views) != 0 {
 				t.Errorf("another account sees %+v %v", views, err)
 			}
 		})
@@ -452,9 +464,155 @@ func TestGS8_AScheduleThatPausedItselfIsOneGoal(t *testing.T) {
 			s.eventually("the schedule to pause and the person to be told", func() bool {
 				return s.standingState("std_twice") == "PAUSED/budget" && s.saidTimes(nil, "used up") == 1
 			})
-			got := s.how("How is the daily one?", "", "All I have: "+set.schedule+": REPEATS_PAUSED (reason: BUDGET) (last round: ACHIEVED).")
+			got := s.how("How is the daily one?", "", "All I have: "+set.schedule+": REPEATS_PAUSED (reason: STANDING_BUDGET) (last round: ACHIEVED).")
 			if strings.Contains(got, ";") {
 				t.Errorf("more than the one goal is told: %q", got)
+			}
+		})
+	}
+}
+
+// GS9: a change of a goal that is still taking in another one is no new goal, and no answer to what another goal asks: the person is told
+// that the first change is being taken in.
+func TestGS9_AChangeOfAGoalThatIsBeingChangedIsNoNewGoal(t *testing.T) {
+	for _, set := range goalSets() {
+		t.Run(set.name, func(t *testing.T) {
+			goals := []goalOf{set.yes, set.value}
+			s := startGoals(t, goals, set.other)
+			ctx, stop := context.WithCancel(s.ctx)
+			ended := make(chan error, 1)
+			e := s.engine("engine-1", engine.Hooks{})
+			go func() { ended <- e.Run(ctx) }()
+			s.ask(goals)
+			stop()
+			<-ended
+
+			s.interp.On("Do the first one another way", InterpretAmend).On("No, yet another way", InterpretAmend)
+			s.chooser.On("Do the first one another way", "g1").On("No, yet another way", "g1")
+			s.c.send("Do the first one another way")
+			s.eventually("the change to be recorded", func() bool { return s.count(`SELECT count(*) FROM robotelos_engine_commands WHERE status = 'PENDING'`) == 1 })
+			before := s.ledger()
+			s.c.say("No, yet another way", "Not changed. That one: "+set.yes.objective+": CHANGING.")
+			if after := s.ledger(); after != before {
+				t.Errorf("the change that was not taken left\n%s\nwant\n%s", after, before)
+			}
+			s.start(s.engine("engine-2", engine.Hooks{}))
+			s.eventually("the first change to be carried out", func() bool { return s.goalOfRun(s.runs[0]) == "ACHIEVED" })
+		})
+	}
+}
+
+// GS10: another member of the conversation may ask about a goal, and is told that it waits for somebody else. They cannot change it, and
+// what they say about it starts nothing.
+func TestGS10_AnotherMemberAsksButDoesNotChange(t *testing.T) {
+	for _, set := range goalSets() {
+		t.Run(set.name, func(t *testing.T) {
+			goals := []goalOf{set.yes, set.watching}
+			s := startGoals(t, goals)
+			conv, err := s.client.StartGroup(s.ctx, "Together", "concierge")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := conv.Invite(s.ctx, bob.ID, ""); err != nil {
+				t.Fatal(err)
+			}
+			theirs, err := telephoneScenarioClient(t, s.world, bob, "text").Join(s.ctx, conv.ID())
+			if err != nil {
+				t.Fatal(err)
+			}
+			agent := ""
+			for _, p := range conv.Participants() {
+				if p.Kind == "agent" {
+					agent = p.ID
+				}
+			}
+			// tell sends the words to the agent and waits until a reply to the conversation has the text.
+			tell := func(c *robotelos.Conversation, words, until string) {
+				t.Helper()
+				if err := c.Send(s.ctx, words, robotelos.Mention(agent)); err != nil {
+					t.Fatal(err)
+				}
+				s.eventually(until, func() bool { return s.saidTimes(nil, until) > 0 })
+			}
+			s.start(s.engine("engine-1", engine.Hooks{}))
+			for i, g := range goals {
+				tell(conv, g.say, g.until)
+				s.eventually("the goal to stand", func() bool {
+					return s.count(`SELECT count(*) FROM robotelos_engine_runs r JOIN robotelos_engine_waits w USING (run_id) WHERE w.status = 'OPEN'`) == i+1
+				})
+			}
+			s.interp.On("How is that going?", InterpretStatus).On("And for me?", InterpretStatus).On("Do that another way", InterpretAmend)
+			s.chooser.On("How is that going?", "g1").On("And for me?", "g1").On("Do that another way", "g1")
+			before := s.ledger()
+			tell(theirs, "How is that going?", "That one: "+set.yes.objective+": NEEDS_APPROVAL")
+			if n := s.saidTimes(nil, "(others: true)"); n != 1 {
+				t.Errorf("the other member was told %d times that it is not theirs, want once", n)
+			}
+			tell(theirs, "Do that another way", "Not changed. That one: "+set.yes.objective+": NEEDS_APPROVAL")
+			tell(conv, "And for me?", "]).")
+			if n := s.saidTimes(nil, "(others: true)"); n != 2 {
+				t.Errorf("%d replies say that it is not theirs, want only the two to the other member", n)
+			}
+			if after := s.ledger(); after != before {
+				t.Errorf("the questions left\n%s\nwant\n%s", after, before)
+			}
+		})
+	}
+}
+
+// GS11: a value the interpreter takes for a change of the goal that asks for it is the answer, although other goals can be changed: which
+// goal is meant is not asked.
+func TestGS11_AValueForWhatIsAskedIsTheAnswer(t *testing.T) {
+	for _, set := range goalSets() {
+		t.Run(set.name, func(t *testing.T) {
+			goals := []goalOf{set.yes, set.value}
+			s := startGoals(t, goals)
+			s.start(s.engine("engine-1", engine.Hooks{}))
+			s.ask(goals)
+			s.interp.On("Make it this", `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"AMEND_WORK","values":[{"field":"`+set.field+`","value":"`+set.given+`"}]}]}`)
+			s.c.send("Make it this")
+			s.eventually("the answer to reach the goal that asked", func() bool {
+				return s.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'INPUT' AND status = 'RESOLVED' AND run_id = $1`, s.runs[1]) == 1
+			})
+			if n := len(s.chooser.Asked()); n != 0 {
+				t.Errorf("which goal is meant was looked for %d times", n)
+			}
+			if n := s.count(`SELECT count(*) FROM robotelos_engine_commands WHERE kind = 'REPLAN'`) + s.count(`SELECT count(*) FROM robotelos_goals`) - len(goals); n != 0 {
+				t.Errorf("%d changes or new goals", n)
+			}
+		})
+	}
+}
+
+// GS12: a goal that waits for a time says until when, and a request that could not be done is told with why, although it never became a
+// goal. A request whose question was answered is the goal it became, once. A stop and a question about the rest go in one turn.
+func TestGS12_WhatWaitsForATimeAndWhatCouldNotBeDone(t *testing.T) {
+	for _, set := range goalSets() {
+		t.Run(set.name, func(t *testing.T) {
+			goal, act := waitThenAct(set, inSeconds(300))
+			s := startGoals(t, []goalOf{goal}, CannotSendMail, AskForTime, ReserveAnswer)
+			s.start(s.engine("engine-1", engine.Hooks{}))
+			s.ask([]goalOf{goal})
+			s.interp.On("Send an email", InterpretWork).On("Book a table for two", InterpretWork).On("at 19:00", InterpretAnswer)
+			s.c.say("Send an email", "cannot")
+			s.how("Will it be done in time?", "g1", goal.objective+": WAITING.")
+			told := s.how("And the email?", "g2", "That one: Send an email: ENDED (told: ")
+			if !strings.Contains(told, "cannot") {
+				t.Errorf("%q does not say why", told)
+			}
+			s.c.say("Book a table for two", "Quick question")
+			s.eventually("the question to be open", func() bool { return s.waits("OPEN") == 2 }) // with the timer of the first
+			s.c.say("at 19:00", "Done:")
+			if all := s.how("What is there?", "", goal.objective+": WAITING"); strings.Count(all, ";") != 2 {
+				t.Errorf("want the goal that waits, the request that ended and the table, once each: %q", all)
+			}
+
+			s.interp.On("Drop the first, and what about the email?", `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"CANCEL_WORK"},{"key":"b","kind":"ASK_STATUS"}]}`)
+			s.chooser.On("Drop the first, and what about the email?", "g2")
+			s.c.say("Drop the first, and what about the email?", "That one: Send an email: ENDED")
+			s.eventually("the goal to be dropped", func() bool { return s.goalOfRun(s.runs[0]) == "ABANDONED" })
+			if n := s.count(`SELECT count(*) FROM robotelos_engine_operations WHERE run_id = $1 AND capability = $2`, s.runs[0], act); n != 0 {
+				t.Errorf("%d calls of a goal that waited and was dropped", n)
 			}
 		})
 	}

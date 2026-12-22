@@ -626,8 +626,9 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 // from the reply what the narrator was given.
 func statusText(f narrator.Fact) string {
 	var data struct { // as the model reads it
-		About string           `json:"about"`
-		Goals []map[string]any `json:"goals"`
+		About     string           `json:"about"`
+		Goals     []map[string]any `json:"goals"`
+		Unchanged bool             `json:"unchanged"`
 	}
 	raw, _ := json.Marshal(f.Data)
 	if err := json.Unmarshal(raw, &data); err != nil {
@@ -639,7 +640,7 @@ func statusText(f narrator.Fact) string {
 	parts := make([]string, len(data.Goals))
 	for i, m := range data.Goals {
 		parts[i] = fmt.Sprintf("%v: %v", m["goal"], m["state"])
-		for _, key := range []string{"reason", "asks", "told"} {
+		for _, key := range []string{"reason", "asks", "told", "others"} {
 			if v, ok := m[key]; ok {
 				parts[i] += fmt.Sprintf(" (%s: %v)", key, v)
 			}
@@ -651,6 +652,9 @@ func statusText(f narrator.Fact) string {
 	head := "All I have: "
 	if data.About == "ONE" {
 		head = "That one: "
+	}
+	if data.Unchanged {
+		head = "Not changed. " + head
 	}
 	return head + strings.Join(parts, "; ") + "."
 }

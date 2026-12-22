@@ -27,14 +27,20 @@ func TestTheOverviewIsBounded(t *testing.T) {
 		}
 		return out
 	}
-	if got := refs(overview(views)); !slices.Equal(got, []string{"e3", "e4", "e5", "o1", "o2"}) {
+	// What was over last is told, wherever it stands in the list, and beyond the bound what waits for the person is told first.
+	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	views[0].Updated = at
+	for i := 1; i < len(views); i++ {
+		views[i].Updated = at.Add(-time.Duration(i) * time.Hour)
+	}
+	if got := refs(overview(views)); !slices.Equal(got, []string{"e0", "e1", "e2", "o1", "o2"}) {
 		t.Errorf("%v", got)
 	}
 	for i := range 2 * maxToldGoals {
-		views = append(views, engine.GoalView{Ref: fmt.Sprintf("n%d", i), State: engine.GoalRepeats})
+		views = append(views, engine.GoalView{Ref: fmt.Sprintf("n%d", i), State: engine.GoalRepeats, Updated: at.Add(time.Duration(i) * time.Hour)})
 	}
-	if got := refs(overview(views)); len(got) != maxToldGoals || got[len(got)-1] != fmt.Sprintf("n%d", 2*maxToldGoals-1) {
-		t.Errorf("%d goals told, up to %s", len(got), got[len(got)-1])
+	if got := refs(overview(views)); len(got) != maxToldGoals || got[0] != "o2" || got[1] != fmt.Sprintf("n%d", maxToldGoals+1) || got[len(got)-1] != fmt.Sprintf("n%d", 2*maxToldGoals-1) {
+		t.Errorf("%v told", got)
 	}
 	if got := overview(nil); len(got) != 0 {
 		t.Errorf("%v of nothing", got)

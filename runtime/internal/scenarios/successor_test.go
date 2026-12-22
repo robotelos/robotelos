@@ -100,7 +100,7 @@ func TestS34a_ACancelBeforeTheTimeStartsOneSuccessorThatBooksAgain(t *testing.T)
 				t.Errorf("the person was told %d times that it was done again, want once", n)
 			}
 			// A person who asks how it stands is told of one goal, the one that did it again (robotelos/robotelos#855).
-			views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs LIMIT 1`))
+			views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs LIMIT 1`), alice.ID)
 			if err != nil || len(views) != 1 || views[0].State != engine.GoalAchieved || views[0].RunID != w.str(`SELECT run_id FROM robotelos_engine_runs WHERE request->>'follows' = $1`, old) {
 				t.Errorf("the goals to ask about: %+v %v, want the successor only", views, err)
 			}

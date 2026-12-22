@@ -170,7 +170,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			wait.Paused = pausedOf(items)
 		}
 		wait.Stopped = stopped
-		goals, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID)
+		goals, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID, last.Sender)
 		if err != nil {
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for the goals: %w", err)
 		}
@@ -377,27 +377,27 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// A change of what is going on is recorded for the run; the engine decides how the plan is revised.
 	// Without work there is nothing to change, and the words are a request of their own.
 	// A change is about one piece of work: with several open, which one is decided before anything is recorded.
-	amendRun := ""
-	asksWhich := false // the turn asks which work a change is about: the open question waits, so that the person is asked one thing
+	amendRun, unchanged := "", "" // the run a change is about, and the run that could not be changed
+	asksWhich := false            // the turn asks which work a change is about: the open question waits, so that the person is asked one thing
 	if out.Amend && len(obligations) > 0 {
 		// While a question is open the plan of its work waits as a whole and is not planned again: values are changed by name, and a turn
 		// that changes that work is asked about again. Other work is changed as at any time, and the question stays open.
 		out.Amend = false
 		var which *narrator.Fact
-		if len(changeableWork(items, obligations)) > 0 {
+		// Values on it are what the person gave to what is asked (measured: a model writes them there for "four, no wait, five").
+		out.Answer = out.Answer || len(answerValues(in)) > 0
+		if !out.Answer && len(changeableWork(items, obligations)) > 0 {
 			id, asked, err := a.resolveWork(ctx, account, last.ConversationID, text, prior, interaction.ActAmendWork, nil)
 			if err != nil {
 				return protocol.AgentTurn{}, err
 			}
 			waits := slices.ContainsFunc(obligations, func(o engine.Obligation) bool { return o.RunID == id })
+			if id == "" && asked == nil { // there is one goal that can be changed
+				id = items[slices.IndexFunc(items, engine.WorkItem.Amendable)].RunID
+			}
 			which, amendRun, out.Amend = asked, id, asked == nil && !waits
 		}
-		switch {
-		case out.Amend:
-		case len(answerValues(in)) > 0:
-			// Values on it are what the person gave to what is asked (measured: a model writes them there for "four, no wait, five").
-			out.Answer = true
-		case which != nil:
+		if which != nil {
 			facts, asksWhich = append(facts, *which), true
 		}
 	} else if out.Amend && working != nil {
@@ -412,13 +412,17 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		amendRun = id
 	}
 	if out.Amend {
-		if working == nil {
+		if working == nil && amendRun == "" {
 			out.Work = true
 		} else if _, err := engine.RequestReplan(ctx, a.DB, engine.ReplanRequest{
 			AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, Words: text, By: last.Sender, RunID: amendRun,
 		}); err == nil {
 			facts = append(facts, workAccepted("w2"))
-		} else if errors.Is(err, engine.ErrNothingToChange) || errors.Is(err, engine.ErrNotYourWork) {
+		} else if refused := errors.Is(err, engine.ErrNothingToChange) || errors.Is(err, engine.ErrNotYourWork); refused && amendRun != "" {
+			// The person named one of several goals, and it cannot be changed now: another change of it is still being taken in, or somebody
+			// else asked for it. Their words are no request of their own, so they are told how that goal stands.
+			unchanged = amendRun
+		} else if refused {
 			// Not theirs to change: their words are a request of their own.
 			out.Work = true
 		} else {
@@ -505,8 +509,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		}
 	}
 	// How the goals stand is read last, so that it tells what the turn itself recorded (robotelos/robotelos#855).
-	if out.Status {
-		status, err := a.goalStatus(ctx, account, last, prior)
+	if out.Status || unchanged != "" {
+		status, err := a.goalStatus(ctx, account, last, prior, unchanged)
 		if err != nil {
 			return protocol.AgentTurn{}, err
 		}

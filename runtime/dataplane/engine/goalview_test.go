@@ -75,6 +75,26 @@ func TestTheStateOfAGoalFollowsFromTheLedger(t *testing.T) {
 			run:  goalRun{status: "CANCELLED", goal: "ABANDONED", stopping: true, ops: map[string]steps.OpState{"r/abandon/cmd_1": steps.StateSucceeded}},
 			want: GoalDropped, reports: []string{reportEventID("r1", "r/abandon/cmd_1")},
 		},
+		"stopped because the world changed, under any plan": {
+			run:  goalRun{status: runPaused, goal: "ACTIVE", revision: 3, ops: map[string]steps.OpState{"r/stop/cmd_0ab1": steps.StateSucceeded}},
+			want: GoalStopped, reason: "CHANGED", reports: []string{reportEventID("r1", "r/stop/cmd_0ab1")},
+		},
+		"stopped twice under one plan": {
+			run:  goalRun{status: runPaused, goal: "ACTIVE", revision: 1, ops: map[string]steps.OpState{"r/stop/expired": steps.StateSucceeded, "r/stop/refused": steps.StateSucceeded}},
+			want: GoalStopped,
+		},
+		"stopped with steps left": {
+			run:  goalRun{status: runPaused, goal: "ACTIVE", plan: lookThenAct(nil), ops: map[string]steps.OpState{"r/stop/refused": steps.StateSucceeded}},
+			want: GoalStopped, reason: "REFUSED", reports: []string{reportEventID("r1", "r/stop/refused")},
+		},
+		"over before there was a plan": {
+			run:  goalRun{status: "COMPLETED", ops: map[string]steps.OpState{reportUnsupported: steps.StateSucceeded}},
+			want: GoalEnded, reports: []string{reportEventID("r1", reportUnsupported)},
+		},
+		"stopped by the person before there was a plan": {
+			run:  goalRun{status: "CANCELLED", stopping: true, ops: map[string]steps.OpState{"r/abandon/cmd_1": steps.StateSucceeded}},
+			want: GoalDropped, reports: []string{reportEventID("r1", "r/abandon/cmd_1")},
+		},
 		"dropped after it had stopped": {
 			run:  goalRun{status: "CANCELLED", goal: "ABANDONED", stopping: true, revision: 1, ops: map[string]steps.OpState{"r/stop/refused": steps.StateSucceeded}},
 			want: GoalDropped,
@@ -85,6 +105,9 @@ func TestTheStateOfAGoalFollowsFromTheLedger(t *testing.T) {
 			v := tc.run.view(tc.asks, tc.yes)
 			if v.State != tc.want || v.Reason != tc.reason || !slices.Equal(v.Reports, tc.reports) || v.Ref != "g7" {
 				t.Errorf("%+v, want %s (%s) %v", v, tc.want, tc.reason, tc.reports)
+			}
+			if goesOn := v.State.Open() && v.State != GoalStopped; tc.run.plan != nil && goesOn != (len(v.Left) > 0) {
+				t.Errorf("%s has %v left", v.State, v.Left)
 			}
 			if waits := v.State == GoalWatching || v.State == GoalWaiting; waits != v.Until.Equal(until) || (v.State == GoalWatching) != v.Next.Equal(due) {
 				t.Errorf("until %s, next %s for %s", v.Until, v.Next, v.State)
@@ -113,32 +136,42 @@ func TestTheStateOfAGoalFollowsFromTheLedger(t *testing.T) {
 	check("both are done", []string{"look", "act"}, nil, nil)
 	r.ops[key(p, "act")] = steps.StateFailed
 	check("the act failed", []string{"look"}, nil, nil)
+
+	// Of steps that stand for each other the others are not left to do once one is done, whether or not they promise the same.
+	for _, promise := range []string{"", "way"} {
+		p := &taskplanner.Plan{
+			Steps:        []taskplanner.Step{{Key: "ride", Capability: "a.b", Satisfies: promise}, {Key: "walk", Capability: "c.d", Satisfies: promise}, {Key: "tell", Capability: "e.f"}},
+			Alternatives: []taskplanner.Alternative{{Key: "way", Branches: []string{"ride", "walk"}}},
+		}
+		r = goalRun{id: "r1", goal: "ACTIVE", plan: p, ops: map[string]steps.OpState{}}
+		check("neither way was tried", nil, []string{"ride", "walk", "tell"}, nil)
+		r.ops[key(p, "ride")] = steps.StateSucceeded
+		check("one way was taken", []string{"ride"}, []string{"tell"}, nil)
+	}
 }
 
-// The standing goals keep their numbers when an old one that ended is left out, and each carries its own latest round.
+// The standing goals are told with their number, why they are paused or ended, and each with its own latest round.
 func TestTheStandingGoalsAreListedWithTheirLastRound(t *testing.T) {
 	next := time.Date(2030, 1, 1, 7, 0, 0, 0, time.UTC)
 	in := []StandingView{
-		{id: "a", Task: "a", Status: "ENDED"},
-		{id: "b", Task: "b", Status: "ACTIVE", next: next},
-		{id: "c", Task: "c", Status: "ENDED", Reason: "horizon"},
-		{id: "d", Task: "d", Status: "PAUSED", Reason: "failure", next: next},
-		{id: "e", Task: "e", Status: "ENDED"},
-		{id: "f", Task: "f", Status: "ENDED"},
-		{id: "g", Task: "g", Status: "ACTIVE", On: []string{"k"}, next: next},
+		{id: "b", number: 2, starter: "par_a", Task: "b", Status: "ACTIVE", next: next},
+		{id: "c", number: 3, starter: "par_b", Task: "c", Status: "ENDED", Reason: "until"},
+		{id: "d", number: 4, starter: "par_a", Task: "d", Status: "PAUSED", Reason: "failure", next: next},
+		{id: "g", number: 7, starter: "par_a", Task: "g", Status: "ACTIVE", On: []string{"k"}, next: next},
 	}
-	got := standingViews(in, map[string]*GoalView{"b": {State: GoalAchieved}, "d": {State: GoalStopped}})
+	got := standingViews(in, map[string]*GoalView{"b": {State: GoalAchieved}, "d": {State: GoalStopped}}, "par_a")
 	var refs []string
 	for _, v := range got {
 		refs = append(refs, v.Ref+string(v.State))
 	}
-	if want := []string{"s2REPEATS", "s3REPEATS_ENDED", "s4REPEATS_PAUSED", "s5REPEATS_ENDED", "s6REPEATS_ENDED", "s7REPEATS"}; !slices.Equal(refs, want) {
+	if want := []string{"s2REPEATS", "s3REPEATS_ENDED", "s4REPEATS_PAUSED", "s7REPEATS"}; !slices.Equal(refs, want) {
 		t.Fatalf("%v, want %v", refs, want)
 	}
-	if got[0].Round == nil || got[0].Round.State != GoalAchieved || !got[0].Next.Equal(next) || got[1].Round != nil || got[2].Reason != "FAILURE" {
+	if got[0].Round == nil || got[0].Round.State != GoalAchieved || !got[0].Next.Equal(next) || got[1].Round != nil || got[1].Reason != "STANDING_UNTIL" || got[2].Reason != "STANDING_FAILED" ||
+		got[0].Others || !got[1].Others {
 		t.Errorf("%+v", got)
 	}
-	if !got[2].Next.IsZero() || !got[5].Next.IsZero() {
+	if !got[2].Next.IsZero() || !got[3].Next.IsZero() {
 		t.Error("a paused goal, or one that events start, has no next time")
 	}
 }

@@ -27,7 +27,7 @@ func turnOf(acts string) string {
 
 const askStatus = `{"key":"a","kind":"ASK_STATUS"}`
 
-// A question about the work goes with any other act but a stop, which tells itself what it stopped; it creates nothing.
+// A question about the work goes with any other act; it creates nothing.
 func TestAskStatusIsDecided(t *testing.T) {
 	for name, tc := range map[string]struct {
 		acts   string
@@ -37,7 +37,7 @@ func TestAskStatusIsDecided(t *testing.T) {
 		"alone":          {askStatus, true, func(o Outcome) bool { return !o.Work && !o.Amend }},
 		"with a yes":     {askStatus + `,{"key":"b","kind":"APPROVE"}`, true, func(o Outcome) bool { return o.Approve }},
 		"with a request": {askStatus + `,{"key":"b","kind":"REQUEST_WORK","objective":"x"}`, true, func(o Outcome) bool { return o.Work }},
-		"with a stop":    {askStatus + `,{"key":"b","kind":"CANCEL_WORK"}`, false, func(o Outcome) bool { return o.Cancel }},
+		"with a stop":    {askStatus + `,{"key":"b","kind":"CANCEL_WORK"}`, true, func(o Outcome) bool { return o.Cancel }},
 	} {
 		in, err := Decode([]byte(turnOf(tc.acts)))
 		if err != nil {
