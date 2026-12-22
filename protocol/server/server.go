@@ -505,6 +505,7 @@ func asText(ev protocol.Event) protocol.Event {
 		return ev
 	}
 	sc.Messages = []json.RawMessage{}
+	sc.Actions = nil // no button to press in text
 	sc.Format = protocol.SurfaceFormatText
 	b, err := json.Marshal(sc)
 	if err != nil {

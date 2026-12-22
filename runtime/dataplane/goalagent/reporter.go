@@ -47,6 +47,18 @@ type postInput struct {
 	// ConfirmRefs maps the ref of each guess the report asks to confirm, as its entry in the facts names it, to its key
 	// (engine.ConfirmationKey), beside the facts: the narrator is never given the keys. An input stored before them has none.
 	ConfirmRefs map[string]string `json:"confirm_refs,omitempty"`
+	// Surfaces are widgets made from what capabilities returned (ADR 0054), posted with the message and anchored to it. Each replaces
+	// the surface of its id with a new revision. They are made when the input is, so a repeated post posts the same ones.
+	Surfaces []PostSurface `json:"surfaces,omitempty"`
+}
+
+// PostSurface is one widget of a report: its id (protocol.CheckSurface) and what it shows. The revision and the anchor are set when
+// it is posted.
+type PostSurface struct {
+	ID       string            `json:"id"`
+	Messages []json.RawMessage `json:"messages"`
+	Fallback string            `json:"fallback"`
+	Actions  []string          `json:"actions,omitempty"`
 }
 
 // Invoke implements engine.Provider.
@@ -64,6 +76,10 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 			err = r.afterPost(ctx, c.AccountID, in) // the earlier attempt may have stopped before this
 		}
 		return done, err
+	}
+	// The surfaces are made with the input, so one that cannot be posted never will be: refuse it before any model writes.
+	if err := checkSurfaces(in); err != nil {
+		return nil, fmt.Errorf("goalagent: the report for %s: %w", in.ConversationID, err)
 	}
 	// No transaction is open while the model writes.
 	r.Progress.Close(c.RunID, in.ConversationID)
@@ -106,10 +122,16 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 		if err != nil {
 			return fmt.Errorf("encode the report: %w", err)
 		}
-		_, err = tx.Append("", "", []protocol.Event{{
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		events := []protocol.Event{{
 			EventID: in.EventID, ConversationID: in.ConversationID, Type: protocol.TypeMessage, Sender: sender,
-			CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Content: content,
-		}})
+			CreatedAt: now, Content: content,
+		}}
+		surfaces, err := surfaceEvents(tx, in, sender, now)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Append("", "", append(events, surfaces...))
 		return err
 	})
 	if err != nil {
@@ -238,4 +260,65 @@ func factRefs(f narrator.Fact) []string {
 		}
 	}
 	return out
+}
+
+// surfaceEvents makes the state events of the report's surfaces: each the next revision of its id, anchored to the report. A surface
+// that protocol.CheckSurface refuses fails the post: the engine tries it again, and a generator that makes it wrong is a bug to fix,
+// not something to tell the person half of.
+func surfaceEvents(tx store.Tx, in postInput, sender, now string) ([]protocol.Event, error) {
+	out := make([]protocol.Event, 0, len(in.Surfaces))
+	for _, ps := range in.Surfaces {
+		revision := 1
+		if prev, ok := tx.Latest(protocol.TypeSurface, ps.ID); ok {
+			if prev.Event.Sender != sender {
+				return nil, fmt.Errorf("the surface %s is another participant's", ps.ID)
+			}
+			var sc protocol.SurfaceContent
+			if err := json.Unmarshal(prev.Event.Content, &sc); err != nil {
+				return nil, fmt.Errorf("read the surface %s: %w", ps.ID, err)
+			}
+			revision = sc.Revision + 1
+		}
+		sc := protocol.SurfaceContent{
+			Format: protocol.SurfaceFormatA2UI, CatalogID: protocol.A2UIBasicCatalog, Revision: revision, Messages: ps.Messages,
+			Fallback: []protocol.Part{protocol.TextPart(ps.Fallback)}, AnchorEventID: in.EventID, Actions: ps.Actions,
+		}
+		if err := protocol.CheckSurface(ps.ID, sc); err != nil {
+			return nil, err
+		}
+		content, err := json.Marshal(sc)
+		if err != nil {
+			return nil, fmt.Errorf("encode the surface %s: %w", ps.ID, err)
+		}
+		out = append(out, protocol.Event{
+			EventID: protocol.NewID("evt"), ConversationID: in.ConversationID, Type: protocol.TypeSurface, Sender: sender,
+			StateKey: &ps.ID, CreatedAt: now, Content: content,
+		})
+	}
+	return out, nil
+}
+
+// maxReportSurfaces bounds the surfaces of one report.
+const maxReportSurfaces = 8
+
+// checkSurfaces checks the report's surfaces as they will be posted, but for their revision: at most maxReportSurfaces, each id once.
+func checkSurfaces(in postInput) error {
+	if len(in.Surfaces) > maxReportSurfaces {
+		return fmt.Errorf("%d surfaces, more than %d", len(in.Surfaces), maxReportSurfaces)
+	}
+	for i, ps := range in.Surfaces {
+		for _, other := range in.Surfaces[:i] {
+			if other.ID == ps.ID {
+				return fmt.Errorf("the surface %s twice", ps.ID)
+			}
+		}
+		sc := protocol.SurfaceContent{
+			Format: protocol.SurfaceFormatA2UI, CatalogID: protocol.A2UIBasicCatalog, Revision: 1, Messages: ps.Messages,
+			Fallback: []protocol.Part{protocol.TextPart(ps.Fallback)}, Actions: ps.Actions,
+		}
+		if err := protocol.CheckSurface(ps.ID, sc); err != nil {
+			return err
+		}
+	}
+	return nil
 }
