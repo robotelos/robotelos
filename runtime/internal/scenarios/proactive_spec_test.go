@@ -775,11 +775,11 @@ func (w *world) proactiveState(shop *Source, ch *FakeChannel) map[string]string 
 		st["reads"] = strconv.Itoa(shop.Reads())
 		st["source_calls"] = strconv.Itoa(shop.Calls())
 	}
-	for _, c := range []string{
-		"shop.price.get", "catalog.item.get", "restaurant.reserve", "time.wait", "shop.order.place", "office.appointment.book",
-		"calendar.events.list", "mail.inbox.list", "parcel.status.get", "weather.forecast.get", "route.get", "care.visits.list", "train.connection.get",
-		"office.appointment.move", "parcel.redirect",
-	} {
+	capabilities := []string{"shop.price.get", "catalog.item.get", "restaurant.reserve", "time.wait", "shop.order.place", "office.appointment.book"}
+	for _, d := range w.catalog.List() {
+		capabilities = append(capabilities, d.ID)
+	}
+	for _, c := range capabilities {
 		st["ops_"+c] = n(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1`, c)
 		st["sent_"+c] = n(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = $1 AND state IN ('DISPATCHING', 'SUCCEEDED', 'UNKNOWN')`, c)
 	}

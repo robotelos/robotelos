@@ -8,6 +8,7 @@ package scenarios
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/notify"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
@@ -46,7 +48,8 @@ func writeDef(id, description string) taskplanner.CapabilityDef {
 	}
 }
 
-func briefingCatalog(t *testing.T) *taskplanner.Registry {
+// timesCatalog is the sources of the journeys whose outputs take up time: a person's day, a carer's rounds, and a plant's machines.
+func timesCatalog(t *testing.T) *taskplanner.Registry {
 	t.Helper()
 	// Fewer than taskplanner.SelectionThreshold, so that the planner is shown them all and the scripted plans need no selection.
 	defs := []taskplanner.CapabilityDef{
@@ -65,6 +68,11 @@ func briefingCatalog(t *testing.T) *taskplanner.Registry {
 			map[string]taskplanner.Span{"visits": {Start: "begin", End: "finish", Label: "client"}}, nil),
 		readDef("train.connection.get", "Reads the train the carer takes between visits, with today's delays.", []string{"trip"},
 			map[string]taskplanner.Span{"trip": {Start: "departs", End: "arrives", Label: "line"}}, nil),
+		// A plant: what takes up each machine, by the machine.
+		readDef("maintenance.windows.list", "Lists the planned maintenance of the plant's machines.", []string{"windows"},
+			map[string]taskplanner.Span{"windows": {Start: "when.from", End: "when.to", Label: "job", Holder: "machine"}}, nil),
+		readDef("production.orders.list", "Lists the production orders scheduled on the plant's machines.", []string{"orders"},
+			map[string]taskplanner.Span{"orders": {Start: "begin", End: "finish", Label: "order", Holder: "machine"}}, nil),
 		// Follow-ups that only read, and what would reach a third party.
 		readDef("office.appointment.slots", "Lists free appointments of a practice; it books nothing.", []string{"slots"}, nil, nil),
 		readDef("parcel.options.list", "Lists what can be done with a parcel; it changes nothing.", []string{"options"}, nil, nil),
@@ -90,35 +98,10 @@ func briefingRound(task string, steps ...[3]string) string {
 		`]},"steps":[` + strings.Join(list, ",") + `]}`
 }
 
-// inbox is a mail source that keeps to its own flag: asked for what needs action, it gives only that.
-type inbox struct {
-	mu    sync.Mutex
-	asked []bool
-}
-
-func (m *inbox) Invoke(_ context.Context, c engine.Call) (json.RawMessage, error) {
-	var in struct {
-		NeedsAction bool `json:"needs_action"`
-	}
-	_ = json.Unmarshal(c.Input, &in)
-	m.mu.Lock()
-	m.asked = append(m.asked, in.NeedsAction)
-	m.mu.Unlock()
-	if in.NeedsAction {
-		return json.RawMessage(`{"messages":[{"from":"Tax office","subject":"Reply needed by Friday"}]}`), nil
-	}
-	return json.RawMessage(`{"messages":[{"from":"Tax office","subject":"Reply needed by Friday"},{"from":"Shop","subject":"Winter sale newsletter"}]}`), nil
-}
-
-func (m *inbox) Lookup(context.Context, engine.Call) (json.RawMessage, bool, error) {
-	return nil, false, nil
-}
-
 type briefingDay struct {
 	name, request, task, round string
 	providers                  func() map[string]engine.Provider
-	overlaps                   []string // what the report says, "A overlaps B."
-	quiet                      []string // what is in the sources and must not be said
+	overlaps                   []string // what the engine found, as the report says it: "A overlaps B."
 }
 
 func briefingDays() []briefingDay {
@@ -137,14 +120,13 @@ func briefingDays() []briefingDay {
 						{"title":"Team meeting","start":"2027-01-11T09:00:00+01:00","end":"2027-01-11T10:00:00+01:00"},
 						{"title":"Dentist","start":"2027-01-11T09:30:00+01:00","end":"2027-01-11T10:15:00+01:00"},
 						{"title":"Gym","start":"2027-01-11T17:00:00+01:00","end":"2027-01-11T18:30:00+01:00"}]}`}},
-					"mail.inbox.list":      &inbox{},
+					"mail.inbox.list":      &Source{Answers: []string{`{"messages":[{"from":"Tax office","subject":"Reply needed by Friday"}]}`}},
 					"parcel.status.get":    &Source{Answers: []string{`{"window":{"what":"Parcel","from":"2027-01-11T17:30:00+01:00","to":"2027-01-11T19:00:00+01:00"},"carrier":"Fast Parcels"}`}},
 					"weather.forecast.get": &Source{Answers: []string{`{"forecast":{"summary":"Rain","start":"2027-01-11T00:00:00+01:00","end":"2027-01-12T00:00:00+01:00"}}`}},
 					"route.get":            &Source{Answers: []string{`{"journey":{"what":"Way to work","depart":"2027-01-11T08:30:00+01:00","arrive":"2027-01-11T09:20:00+01:00"}}`}},
 				}
 			},
 			overlaps: []string{"Way to work overlaps Team meeting.", "Team meeting overlaps Dentist.", "Gym overlaps Parcel."},
-			quiet:    []string{"Winter sale", "Rain overlaps"},
 		},
 		{
 			name: "carer's rounds", request: "Each weekday at seven, tell me what needs my attention on my rounds.", task: "Tell me what needs my attention on my rounds",
@@ -161,7 +143,6 @@ func briefingDays() []briefingDay {
 				}
 			},
 			overlaps: []string{"RB 12 overlaps Mr Okafor."},
-			quiet:    []string{"Mrs Berger overlaps", "Mrs Lind overlaps"},
 		},
 	}
 }
@@ -202,7 +183,7 @@ func briefingWorld(t *testing.T, d briefingDay, more ...string) (*world, *notify
 	t.Helper()
 	plans := append([]string{standingAnswerOf(`{"task":"` + d.task + `","calendar":{"at":"07:00","days":[1,2,3,4,5]}}`), d.round}, more...)
 	w := newWorld(t, plans...)
-	w.catalog = briefingCatalog(t)
+	w.catalog = timesCatalog(t)
 	w.providers = d.providers()
 	w.zone = "Europe/Berlin"
 	w.interp.On(d.request, InterpretWork)
@@ -219,9 +200,10 @@ func (w *world) dueNow() {
 	w.exec(`UPDATE robotelos_standing_goals SET next_slot_at = now() - interval '1 second', jitter_seconds = 0`)
 }
 
-// PB1: at 07:00 the person is offline. The round reads every source, the briefing says first each overlap it found, from two sides that
-// code compared, and nothing that is in the sources but does not matter. It reaches the person once, by a notification that holds none
-// of its text; their other device reads it whole.
+// PB1: at 07:00 the person is offline. The round reads every source, and the fact the briefing is made from lists each overlap that
+// code found and no other. The briefing reaches the person once, by a notification that holds none of its text; their other device
+// reads it whole. (Whether a live model leaves out what does not matter is judged by the specs against a deployed target: the scripted
+// narrator here says only overlaps and the objective.)
 func TestPB1_TheMorningBriefingTellsTheOverlapsAndReachesAnOfflinePersonOnce(t *testing.T) {
 	for _, d := range briefingDays() {
 		t.Run(d.name, func(t *testing.T) {
@@ -252,28 +234,13 @@ func TestPB1_TheMorningBriefingTellsTheOverlapsAndReachesAnOfflinePersonOnce(t *
 			said := w.said(w.attach(alice, conv))
 			briefing := said[len(said)-1]
 			t.Logf("briefing: %s", briefing)
+			// What the engine found is in the fact the report is made from: code compared the times, and only these pairs overlap.
+			if got, want := w.achievedOverlaps(), strings.Join(d.overlaps, " "); got != want {
+				t.Errorf("the goal.achieved fact lists %q, want %q", got, want)
+			}
 			for _, o := range d.overlaps {
-				if !strings.Contains(briefing, o) {
-					t.Errorf("the briefing %q does not say %q", briefing, o)
-				}
-			}
-			if !strings.HasPrefix(briefing, d.overlaps[0]) && !strings.HasPrefix(briefing, strings.Split(d.overlaps[0], " overlaps")[0]) {
-				t.Errorf("the briefing %q does not begin with the overlaps", briefing)
-			}
-			for _, q := range d.quiet {
-				if strings.Contains(briefing, q) {
-					t.Errorf("the briefing %q says %q, which does not matter", briefing, q)
-				}
-			}
-			if got := strings.Count(briefing, " overlaps "); got != len(d.overlaps) {
-				t.Errorf("the briefing names %d overlaps, want %d: %q", got, len(d.overlaps), briefing)
-			}
-			if mail, ok := w.providers["mail.inbox.list"].(*inbox); ok {
-				mail.mu.Lock()
-				asked := mail.asked
-				mail.mu.Unlock()
-				if len(asked) != 1 || !asked[0] {
-					t.Errorf("the inbox was asked %v, want once for what needs action", asked)
+				if strings.Count(briefing, o) != 1 {
+					t.Errorf("the briefing %q does not say %q once", briefing, o)
 				}
 			}
 		})
@@ -284,13 +251,8 @@ func TestPB1_TheMorningBriefingTellsTheOverlapsAndReachesAnOfflinePersonOnce(t *
 func callsOf(ps map[string]engine.Provider) map[string]int {
 	out := map[string]int{}
 	for id, p := range ps {
-		switch s := p.(type) {
-		case *Source:
+		if s, ok := p.(*Source); ok {
 			out[id] = s.Calls()
-		case *inbox:
-			s.mu.Lock()
-			out[id] = len(s.asked)
-			s.mu.Unlock()
 		}
 	}
 	return out
@@ -470,11 +432,49 @@ func init() {
 		proactiveProfiles[id] = profile{
 			plan:        func() string { return setUp },
 			answers:     []string{d.round},
-			catalog:     briefingCatalog,
+			catalog:     timesCatalog,
 			providers:   func(*world, *Source) map[string]engine.Provider { return d.providers() },
 			notify:      true,
 			dueWhenAway: true,
 			zone:        "Europe/Berlin",
 		}
+	}
+}
+
+// achievedOverlaps is the overlaps of the goal.achieved facts the narrator was given, as the report says them.
+func (w *world) achievedOverlaps() string {
+	var out []string
+	for _, r := range w.narr.Requests() {
+		for _, f := range r.Facts {
+			if f.Kind == narrator.KindGoalAchieved {
+				if o := overlapWords(f.Data["overlaps"]); o != "" {
+					out = append(out, o)
+				}
+			}
+		}
+	}
+	return strings.Join(slices.Compact(out), " ")
+}
+
+// A third, unrelated domain, asked once and answered at once: maintenance of a plant's machines against its production orders. Only what
+// takes up the same machine at once overlaps (Span.Holder).
+func init() {
+	plan := briefingRound("Check the maintenance plan against production",
+		[3]string{"maintenance.windows.list", `{}`, "plant.maintenance=windows"},
+		[3]string{"production.orders.list", `{}`, "plant.orders=orders"})
+	proactiveProfiles["proactive-overlaps-plant"] = profile{
+		plan: func() string { return plan }, catalog: timesCatalog,
+		providers: func(*world, *Source) map[string]engine.Provider {
+			return map[string]engine.Provider{
+				"maintenance.windows.list": &Source{Answers: []string{`{"windows":[
+					{"machine":"press-2","job":"Oil change","when":{"from":"2027-01-11T06:00:00+01:00","to":"2027-01-11T08:00:00+01:00"}},
+					{"machine":"lathe-1","job":"Calibration","when":{"from":"2027-01-11T14:00:00+01:00","to":"2027-01-11T15:00:00+01:00"}}]}`}},
+				"production.orders.list": &Source{Answers: []string{`{"orders":[
+					{"machine":"press-2","order":"Order 17","begin":"2027-01-11T07:00:00+01:00","finish":"2027-01-11T11:00:00+01:00"},
+					{"machine":"press-3","order":"Order 18","begin":"2027-01-11T06:00:00+01:00","finish":"2027-01-11T09:00:00+01:00"},
+					{"machine":"lathe-1","order":"Order 19","begin":"2027-01-11T15:00:00+01:00","finish":"2027-01-11T17:00:00+01:00"}]}`}},
+			}
+		},
+		zone: "Europe/Berlin",
 	}
 }

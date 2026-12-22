@@ -224,8 +224,8 @@ func checkSpans(d CapabilityDef) error {
 			return fmt.Errorf("the span %q is not an output", out)
 		case slices.Contains(d.Internal, out):
 			return fmt.Errorf("the span %q is internal, but the person is told about it", out)
-		case sp.Start == "" || sp.End == "" || sp.Start == sp.End:
-			return fmt.Errorf("the span %q needs a start and an end, apart", out)
+		case sp.Start == "" || sp.Start == sp.End:
+			return fmt.Errorf("the span %q needs a start, and an end apart from it or none", out)
 		}
 	}
 	return nil

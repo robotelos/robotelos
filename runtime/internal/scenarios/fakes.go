@@ -756,7 +756,11 @@ func overlapWords(v any) string {
 			f, _ := s["fact"].(string)
 			return f
 		}
-		parts = append(parts, name("a")+" overlaps "+name("b")+".")
+		on := ""
+		if h, _ := m["holder"].(string); h != "" {
+			on = " on " + h
+		}
+		parts = append(parts, name("a")+" overlaps "+name("b")+on+".")
 	}
 	return strings.Join(parts, " ")
 }
