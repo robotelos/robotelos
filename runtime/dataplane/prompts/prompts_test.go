@@ -283,3 +283,17 @@ func TestTheNarratorPromptKnowsHasNeedsAndOfferWatches(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 40 or later", p.Version)
 	}
 }
+
+// Dates read from documents are told with the document they come from, what it does not confirm, and private items only counted
+// (robotelos/robotelos#785, ADR 0056).
+func TestTheNarratorPromptKnowsDatesFromDocuments(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`dated "items"`, `"unconfirmed"`, "never guess it", `"private_withheld" above 0`, "never what they are", "do not offer to write to a school"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 41 {
+		t.Errorf("the narrator prompt version is %q, want 41 or later", p.Version)
+	}
+}

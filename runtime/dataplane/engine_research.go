@@ -15,13 +15,15 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/documenthttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/offerhttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/perplexity"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/venuehttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
-// The settings of web.search and offers.compare (robotelos/robotelos#779), and of restaurant.search (robotelos/robotelos#781). A key is read from a file at start, stays in the process and
+// The settings of web.search and offers.compare (robotelos/robotelos#779), of restaurant.search (robotelos/robotelos#781) and of
+// documents.dates (robotelos/robotelos#785). A key is read from a file at start, stays in the process and
 // goes to its source only: no model, no client and no record sees it.
 const (
 	// envEngineWebSearch names the search service ("perplexity"); empty offers no web.search.
@@ -34,6 +36,9 @@ const (
 	// envEngineVenuesURL is a service that speaks the contract of package venuehttp; empty offers no restaurant.search.
 	envEngineVenuesURL     = "ROBOTELOS_ENGINE_VENUES_URL"
 	envEngineVenuesKeyFile = "ROBOTELOS_ENGINE_VENUES_KEY_FILE"
+	// envEngineDocumentsURL is a service that speaks the contract of package documenthttp; empty offers no documents.dates.
+	envEngineDocumentsURL     = "ROBOTELOS_ENGINE_DOCUMENTS_URL"
+	envEngineDocumentsKeyFile = "ROBOTELOS_ENGINE_DOCUMENTS_KEY_FILE"
 	// The most requests of one task, and of one account within 24 hours, attempts included; empty selects the defaults.
 	envEngineResearchPerRun     = "ROBOTELOS_ENGINE_RESEARCH_MAX_PER_RUN"
 	envEngineResearchPerAccount = "ROBOTELOS_ENGINE_RESEARCH_MAX_PER_ACCOUNT_DAY"
@@ -49,6 +54,8 @@ type ResearchConfig struct {
 	OffersKey               research.Secret
 	VenuesURL               string
 	VenuesKey               research.Secret
+	DocumentsURL            string
+	DocumentsKey            research.Secret
 	PerRun, PerAccountDay   int
 }
 
@@ -82,6 +89,7 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 	r.WebSearch, r.WebSearchURL, r.WebSearchKey = get(envEngineWebSearch), get(envEngineWebSearchURL), secret(envEngineWebSearchKeyFile)
 	r.OffersURL, r.OffersKey = get(envEngineOffersURL), secret(envEngineOffersKeyFile)
 	r.VenuesURL, r.VenuesKey = get(envEngineVenuesURL), secret(envEngineVenuesKeyFile)
+	r.DocumentsURL, r.DocumentsKey = get(envEngineDocumentsURL), secret(envEngineDocumentsKeyFile)
 	r.PerRun, r.PerAccountDay = count(envEngineResearchPerRun), count(envEngineResearchPerAccount)
 	switch r.WebSearch {
 	case "":
@@ -112,6 +120,13 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 	} else if _, err := venuehttp.New(r.VenuesURL, "", nil); err != nil {
 		problems = append(problems, envEngineVenuesURL+": "+err.Error())
 	}
+	if r.DocumentsURL == "" {
+		if get(envEngineDocumentsKeyFile) != "" {
+			problems = append(problems, envEngineDocumentsKeyFile+" needs "+envEngineDocumentsURL)
+		}
+	} else if _, err := documenthttp.New(r.DocumentsURL, "", nil); err != nil {
+		problems = append(problems, envEngineDocumentsURL+": "+err.Error())
+	}
 	return problems
 }
 
@@ -119,7 +134,7 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[string]engine.Provider, error) {
 	r := cfg.Research
 	out := map[string]engine.Provider{}
-	if r.WebSearch == "" && r.OffersURL == "" && r.VenuesURL == "" {
+	if r.WebSearch == "" && r.OffersURL == "" && r.VenuesURL == "" && r.DocumentsURL == "" {
 		return out, nil
 	}
 	budget, err := research.NewLedgerBudget(db, r.PerRun, r.PerAccountDay)
@@ -169,6 +184,21 @@ func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[s
 			return nil, fmt.Errorf("venues: %w", err)
 		}
 		out[capabilities.RestaurantSearch] = venues
+	}
+	if r.DocumentsURL != "" {
+		zone, err := time.LoadLocation(cfg.Zone)
+		if err != nil {
+			return nil, fmt.Errorf("documents: %w", err)
+		}
+		source, err := documenthttp.New(r.DocumentsURL, r.DocumentsKey, nil)
+		if err != nil {
+			return nil, fmt.Errorf("documents: %w", err)
+		}
+		documents, err := research.NewDocuments(source, zone, research.Config{Source: "documents", Budget: budget, Telemetry: cfg.Models.Telemetry, Logger: logger})
+		if err != nil {
+			return nil, fmt.Errorf("documents: %w", err)
+		}
+		out[capabilities.DocumentsDates] = documents
 	}
 	return out, nil
 }
