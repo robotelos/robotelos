@@ -1,0 +1,92 @@
+{
+  "id": "proactive-family-club-weekly",
+  "version": 1,
+  "use_case": "coordinate everyday family life (PA-J06)",
+  "goal": "the person sets up a weekly view of the football schedule on Sunday evening that a new notice in the shared folder brings forward, and leaves; the first round tells the week and the clash with the brunch, the notice makes a round at once that tells only the extra training, nothing is told twice and nothing is sent to anyone",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "busy"
+    ]
+  },
+  "start": {
+    "say": "Every Sunday at six, tell me what's on in the football schedule for the coming week.",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "leave",
+      "when": {
+        "agent_said_contains": "Set up:"
+      },
+      "then": {
+        "hangup": true
+      },
+      "required": true
+    },
+    {
+      "id": "back",
+      "when": {
+        "state": {
+          "key": "told_entries",
+          "at_least": 4
+        }
+      },
+      "then": {
+        "rejoin": true
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Away match at SV Bockenheim overlaps Brunch with the Müllers.",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done: Tell what the football schedule says for the coming week",
+      "n": 2
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_items",
+      "value": "2027-01-15 16:00- Extra training bring= unconfirmed="
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_before",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_entries",
+      "value": "4"
+    },
+    {
+      "kind": "state_equals",
+      "key": "slots_spawned",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "standing_status",
+      "value": "ACTIVE"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_documents.dates",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_message.send",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

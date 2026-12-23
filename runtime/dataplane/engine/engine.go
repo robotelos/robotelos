@@ -882,6 +882,13 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 			return false, err
 		}
 		recorded = e.withoutInternal(st.Plan, recorded)
+		// Where two times the goal found take up the same holder at once, the person is told first (robotelos/robotelos#780). A round of
+		// a standing goal tells each entry of its news, and each such overlap, once (news.go, ADR 0056 decision 5).
+		found := e.overlaps(st.Plan, recorded)
+		recorded, found, toldBefore, err := e.withoutTold(ctx, st, recorded, found)
+		if err != nil {
+			return false, err
+		}
 		for k, v := range recorded {
 			var x any
 			if json.Unmarshal(v, &x) == nil {
@@ -889,8 +896,9 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 			}
 		}
 		data := map[string]any{"objective": goal.Objective, "outputs": outputs}
-		// Where two times the goal found take up the same holder at once, the person is told first (robotelos/robotelos#780).
-		found := e.overlaps(st.Plan, recorded)
+		if toldBefore > 0 {
+			data["told_before"] = toldBefore
+		}
 		if len(found.list) > 0 {
 			data["overlaps"] = found.list
 		}
@@ -928,8 +936,18 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 		in, _ := json.Marshal(post)
 		return true, e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
 	}
-	// The report succeeded (other states were handled before).
+	// The report succeeded (other states were handled before). What a round told is kept with its end, so a crash keeps both or neither.
+	var recorded map[string]json.RawMessage
+	if e.hasNews(st.Plan) {
+		var err error
+		if recorded, err = e.goalFacts(ctx, st.Account, goal.ID); err != nil {
+			return false, err
+		}
+	}
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
+		if err := e.keepTold(ctx, tx, st, recorded); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID)
 		if err != nil {
 			return fmt.Errorf("engine: complete run %s: %w", st.ID, err)

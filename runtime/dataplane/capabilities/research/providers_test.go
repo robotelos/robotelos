@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -119,12 +120,14 @@ func declared(t *testing.T, capability string, raw json.RawMessage) {
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &fields)
 	for _, o := range def.Outputs {
-		if _, ok := fields[o]; !ok {
+		if _, ok := fields[o]; !ok && !slices.Contains(def.OptionalOutputs, o) {
 			t.Errorf("%s declares %s and does not answer it", capability, o)
 		}
 	}
-	if len(fields) != len(def.Outputs) {
-		t.Errorf("%s answers %d fields and declares %v", capability, len(fields), def.Outputs)
+	for f := range fields {
+		if !slices.Contains(def.Outputs, f) {
+			t.Errorf("%s answers %s and does not declare it: %v", capability, f, def.Outputs)
+		}
 	}
 }
 

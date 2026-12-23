@@ -87,10 +87,10 @@ SELECT lives_ok(
      VALUES ('std_8', 'acct_1', 'conv_1', '{}', ARRAY['permit/42'], now() + interval '1 day', now() + interval '1 day') $$,
   'a standing goal that events start is stored'
 );
-SELECT throws_ok(
+SELECT lives_ok(
   $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, every_seconds, trigger_keys, next_slot_at, until_at)
      VALUES ('std_9', 'acct_1', 'conv_1', '{}', 60, ARRAY['permit/42'], now(), now() + interval '1 day') $$,
-  '23514', NULL, 'a period and keys together are refused'
+  'a period and keys together are stored (ADR 0056 decision 5)'
 );
 SELECT throws_ok(
   $$ INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, request, trigger_keys, next_slot_at, until_at, max_per_period)

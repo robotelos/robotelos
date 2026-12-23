@@ -277,6 +277,30 @@ func TestSpansMustNameAVisibleOutputWithAStart(t *testing.T) {
 	}
 }
 
+// News names visible outputs and the members that make an entry the same.
+func TestNewsNamesVisibleOutputsAndTheMembersOfAnEntry(t *testing.T) {
+	d := reminderDef()
+	d.Outputs = append(d.Outputs, "items", "hidden")
+	d.Internal = append(d.Internal, "hidden")
+	d.News = &News{Outputs: []string{"items"}, Key: []string{"title", "when.day"}}
+	if _, err := NewRegistry(d); err != nil {
+		t.Fatalf("good news is refused: %v", err)
+	}
+	for name, n := range map[string]News{
+		"not an output":  {Outputs: []string{"nothing"}, Key: []string{"title"}},
+		"internal":       {Outputs: []string{"hidden"}, Key: []string{"title"}},
+		"no outputs":     {Key: []string{"title"}},
+		"no key":         {Outputs: []string{"items"}},
+		"an empty key":   {Outputs: []string{"items"}, Key: []string{" "}},
+		"too many parts": {Outputs: []string{"items"}, Key: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"}},
+	} {
+		d.News = &n
+		if _, err := NewRegistry(d); err == nil {
+			t.Errorf("%s: taken, want it refused", name)
+		}
+	}
+}
+
 // A presentation names a widget there is, shows an output the person may see, and says what fills it.
 func TestAPresentationNamesAWidgetAndAVisibleOutput(t *testing.T) {
 	d := reminderDef()

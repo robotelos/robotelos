@@ -33,13 +33,19 @@ func documentsDates() taskplanner.CapabilityDef {
 				},
 			},
 		},
-		Outputs:  []string{"items", "count", "timed", "left_out", "left_out_count", "basis", "retrieved_at", "source"},
-		Internal: []string{"source"}, RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
+		// private_count is there only where the owner's private items were counted instead of told: others read along, or a round tells
+		// whoever is there when it ends (ADR 0056 decision 7).
+		Outputs:         []string{"items", "count", "timed", "left_out", "left_out_count", "private_count", "basis", "retrieved_at", "source"},
+		OptionalOutputs: []string{"private_count"},
+		Internal:        []string{"source"}, RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 		// The events with a time of day take up the person's time; code compares them with the other times a goal read (ADR 0056
 		// decision 4). Days off and deadlines take up no time and are not compared. There is no holder: an item names whom it concerns
 		// (a child, a team), not whose time it takes up, so it is compared with every time of the person's own.
 		Spans: map[string]taskplanner.Span{"timed": {Start: "starts_at", End: "ends_at", Label: "title"}},
+		// A standing goal, such as the weekly view, tells an item once; one whose day, time or what to bring changed is told again (ADR 0056
+		// decision 5).
+		News: &taskplanner.News{Outputs: []string{"items", "timed"}, Key: []string{"kind", "title", "day", "start", "end", "concerns", "bring"}},
 		// The items one below the other: what, on which day and at what time, for whom and from which document.
 		Presents: &taskplanner.Presentation{
 			Widget: taskplanner.WidgetList, From: "items", Title: "title", Details: []string{"day", "start", "end", "concerns", "document"},

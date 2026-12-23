@@ -55,12 +55,14 @@ func (e *Engine) standUp(ctx context.Context, st *runState, s taskplanner.Standi
 func standingFactData(s taskplanner.Standing, zone string) map[string]any {
 	data := map[string]any{"task": s.Task}
 	loc := time.UTC
+	if len(s.On) > 0 {
+		data["on"], data["per_day"] = s.On, s.MaxPerDay
+	}
 	switch c := s.Calendar; {
-	case len(s.On) > 0:
+	case len(s.On) > 0 && c == nil && s.Every == 0:
 		if l, err := time.LoadLocation(zone); err == nil && zone != "" {
 			loc = l
 		}
-		data["on"], data["per_day"] = s.On, s.MaxPerDay
 	case c != nil:
 		if l, err := time.LoadLocation(c.Zone); err == nil {
 			loc = l

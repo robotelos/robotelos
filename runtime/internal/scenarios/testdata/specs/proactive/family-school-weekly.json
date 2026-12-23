@@ -1,0 +1,92 @@
+{
+  "id": "proactive-family-school-weekly",
+  "version": 1,
+  "use_case": "coordinate everyday family life (PA-J06)",
+  "goal": "the person sets up a weekly view of the school letters on Sunday evening that a new letter in the shared folder brings forward, and leaves; the first round tells the week and the clash with the dentist, the letter of the week makes a round at once that tells only the new lantern festival, nothing is told twice and nothing is sent to anyone",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "busy"
+    ]
+  },
+  "start": {
+    "say": "Every Sunday at six, tell me what the school letters say for the coming week.",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "leave",
+      "when": {
+        "agent_said_contains": "Set up:"
+      },
+      "then": {
+        "hangup": true
+      },
+      "required": true
+    },
+    {
+      "id": "back",
+      "when": {
+        "state": {
+          "key": "told_entries",
+          "at_least": 4
+        }
+      },
+      "then": {
+        "rejoin": true
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Ausflug in den Zoo overlaps Zahnarzt.",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done: Tell what the school letters say for the coming week",
+      "n": 2
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_items",
+      "value": "2027-01-15 17:00- Laternenfest bring= unconfirmed="
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_before",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_entries",
+      "value": "4"
+    },
+    {
+      "kind": "state_equals",
+      "key": "slots_spawned",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "standing_status",
+      "value": "ACTIVE"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_documents.dates",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_message.send",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

@@ -1045,4 +1045,39 @@ unrelated sources):
 - Unit tests (`corrections_test.go`): another owner's correction, words that do not write the value, another document, day or item, the
   latest correction, a move out of the days asked for, and the refusals of the action.
 
-Next slice: the weekly view and change alerts as standing goals, with private items hidden where others read along.
+Next slice: 3.43.
+
+### 3.43 The weekly view, told once, and private items where others read along (PA-J06, robotelos/robotelos#785, slice 3 of ADR 0056)
+
+> Every Sunday at six, tell me what the school letters say for the coming week.
+
+Slice 3 of ADR 0056 (decisions 5 and 7).
+
+**A standing goal tells each entry once.** A capability declares which of its list outputs a standing goal tells once and which members
+make an entry the same (`taskplanner.News`; `documents.dates` declares `items` and `timed` by kind, title, day, start, end, concerns and
+things to bring). In a round, the engine leaves out of the report the entries its standing goal already told, and says how many under
+`told_before` (`engine/news.go`); an entry whose members changed has another hash and is told again. What a round told is kept by its hash
+in `robotelos_standing_told` (migration `20270112100000`), in the transaction that completes the round after its report was posted. A
+crash before that is completed by the next engine from the same facts, and a report posted again posts the same entries, so nothing is
+told twice and nothing is lost. Overlaps and widgets are made from what is told. Outside a round nothing changes. Narrator rule 36 tells
+only what is new, or that nothing new came.
+
+**A calendar and events in one standing goal.** A standing goal may now have keys beside a period or a calendar (migration
+`20270112110000` replaces the check "exactly one" by "at most one of a period and a calendar, and at least one trigger"). The calendar makes
+the Sunday round; an event of the shared folder's key makes a round at once, keyed by the event as before (3.27), within the firing limit.
+Planner prompt 16 writes the time and `"on"` together when the person asks for both.
+
+**Private items where others read along.** `documents.dates` tells the owner's private items only where the owner reads alone and the run
+is not a round, the rule of 3.33 applied to each item (`capabilities.AloneWith`, which `schedule.list` now uses too). Elsewhere it answers
+`private_count`, and narrator prompt 43 says only that there are that many private items.
+
+Fit check (3.14): (a) news, the calendar with events and the audience know no documents; any list capability can declare news. (b) A
+round is still one Goal; `told_before` is data of `goal.achieved`, no new status. (c) Code decides what is new and who reads along, never
+the model. (d) No new node; the engine keeps one more table. (e) Each read is still a capability call against the research budget.
+
+Scenarios (`family_test.go`, specs `proactive/family-{school,club}-weekly.json`; two unrelated sources):
+- **TheWeeklyViewTellsEachItemOnceAcrossRounds**: the first round tells the week and its clash; the letter of the week makes a round at
+  once that tells the letter alone (the same event again makes none); the engine dies after that round's report and the next one completes
+  it; Sunday's round tells nothing new.
+- **TheOwnersPrivateItemsAreCountedWhereOthersReadAlong**: alone, the person's own private appointment is told; in a group with another
+  person it is counted, and neither its title nor its time reaches the result or the narrator.
