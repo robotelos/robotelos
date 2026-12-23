@@ -241,7 +241,7 @@ func familyProviders(w *world, src *documentSource, calendar string) map[string]
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	corrections, err := research.NewCorrections(src, berlin, nil)
+	corrections, err := research.NewCorrections(src, berlin)
 	if err != nil {
 		w.t.Fatal(err)
 	}

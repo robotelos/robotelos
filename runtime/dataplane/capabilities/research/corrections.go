@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,7 +42,7 @@ type CorrectedValue struct {
 	Words string `json:"words"`
 }
 
-// maxWords bounds the owner's words of a correction; maxCorrections the corrections of one answer that are looked at.
+// maxWords bounds the owner's words of a correction; maxCorrections the latest corrections of one answer that are looked at.
 const (
 	maxWords       = 300
 	maxCorrections = 200
@@ -51,43 +52,50 @@ func (c Correction) told() CorrectedValue {
 	return CorrectedValue{Field: c.Field, Value: c.Value, Words: clean(c.Words, maxWords)}
 }
 
-// Shown says whether the owner's words write the value. ref is the day the item was told for, or the date of its document: a day written
-// without its month (the 15th, am 15.) or as a weekday (on Thursday) is the one nearest to it within the week before or after, in the
-// same month for a day of the month.
+// Shown says whether the owner's words write the value, and no other value of its kind: "nicht um 15, sondern um 16 Uhr" grounds
+// neither. ref is the day the item was told for. A day written without its month (the 15th, am 15.) is that day of ref's month; a weekday
+// (on Thursday) is the day of that weekday nearest to ref, three days before it at most or three after. Without ref, only a day written
+// with its month counts.
 func (c Correction) Shown(ref time.Time) bool {
 	switch c.Field {
 	case "start", "end":
-		return isClock(c.Value) && shownTime(c.Words, c.Value)
+		times := slices.Compact(slices.Sorted(slices.Values(writtenTimes(c.Words))))
+		return isClock(c.Value) && len(times) == 1 && times[0] == c.Value && !timeRange.MatchString(evenText(c.Words))
 	case "day":
 		day, err := time.Parse(time.DateOnly, c.Value)
 		if err != nil {
 			return false
 		}
-		if ok, _ := shownDay(c.Words, day, ref); ok {
-			return true
+		if len(writtenDays(c.Words)) > 0 {
+			ok, _ := shownDay(c.Words, day, ref)
+			return ok
 		}
-		if ref.IsZero() || day.Sub(ref) > 7*24*time.Hour || ref.Sub(day) > 7*24*time.Hour {
+		if ref.IsZero() {
 			return false
 		}
-		return bareDayShown(c.Words, day, ref) || weekdayShown(c.Words, day)
+		return bareDayShown(c.Words, day, ref) || weekdayShown(c.Words, day, ref)
 	}
 	return false
 }
 
-var bareDay = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th|er|\.)(?:\s|$|[,;!?)])`)
+// timeRange is a span of hours whose first hour may not be read as a time on its own: "von 15 bis 17 Uhr", "from 3 to 5 pm".
+var timeRange = regexp.MustCompile(`(?i)\b\d{1,2}(?:[:.h]\d{2})?\s*(?:-|bis|to|till|until|à|a|al|tot|alle)\s*\d{1,2}\b`)
 
-// bareDayShown says whether words write the day of the month of day alone ("the 15th", "am 15."), in the month of ref.
+// bareDay is a day of the month written alone: "the 15th", "am 15.". After "um" or "at" a number with a dot is an hour.
+var bareDay = regexp.MustCompile(`(?i)(?:^|[\s(,;])(?:(um|at|bis|gegen|ab)\s+)?(?:the\s+|den\s+|am\s+)?(\d{1,2})(?:st|nd|rd|th|\.)(?:\s|$|[,;!?)])`)
+
+// bareDayShown says whether words write the day of the month of day alone, once, in the month of ref.
 func bareDayShown(words string, day, ref time.Time) bool {
 	if day.Month() != ref.Month() || day.Year() != ref.Year() {
 		return false
 	}
-	t := evenText(words) + " "
-	for _, g := range bareDay.FindAllStringSubmatch(t, -1) {
-		if atoi(g[1]) == day.Day() && len(writtenDays(words)) == 0 {
-			return true
+	var days []int
+	for _, g := range bareDay.FindAllStringSubmatch(evenText(words)+" ", -1) {
+		if g[1] == "" {
+			days = append(days, atoi(g[2]))
 		}
 	}
-	return false
+	return len(days) == 1 && days[0] == day.Day()
 }
 
 // weekdays are the names of the days of the week in the languages of the months, Sunday first.
@@ -101,41 +109,45 @@ var weekdays = [7][]string{
 	{"saturday", "samstag", "sonnabend", "samedi", "sábado", "sabado", "sabato", "zaterdag"},
 }
 
-// weekdayShown says whether words name the weekday of day, and no other weekday.
-func weekdayShown(words string, day time.Time) bool {
+// weekdayShown says whether words name one weekday, and day is the day of that weekday nearest to ref.
+func weekdayShown(words string, day, ref time.Time) bool {
 	t := plainText(words)
-	found := false
+	named := -1
 	for wd, names := range weekdays {
 		for _, n := range names {
 			if within(n, t) {
-				if time.Weekday(wd) != day.Weekday() {
+				if named >= 0 && named != wd {
 					return false
 				}
-				found = true
+				named = wd
 			}
 		}
 	}
-	return found
+	if named < 0 || time.Weekday(named) != day.Weekday() {
+		return false
+	}
+	off := int(day.Sub(ref).Hours() / 24)
+	return off >= -3 && off <= 3
 }
 
-// fixesOf is the owner's corrections of the item it of document d, by field: the latest one for each whose words write its value. A
-// correction names the item by its title, and by its document and day when it names them.
-func fixesOf(all []Correction, owner string, d Document, it DocumentItem, documentDate time.Time) map[string]Correction {
+// fixesOf is the owner's corrections of the item it, by field: the latest one for each whose words write its value. A correction names
+// the item by its title and the day it was told for, in whichever document it is: a reminder that repeats a letter says the same item,
+// and the owner corrected the item, not one copy of it. The document it names is kept as where it was told. The day told for may be one
+// an earlier correction gave it: after a move to Friday, "it starts at 9" names the item on Friday. A correction of the day without the
+// day it was told for is not used: it would move every item of that title.
+func fixesOf(all []Correction, owner string, it DocumentItem) map[string]Correction {
 	var out map[string]Correction
-	title, docTitle := plainText(clean(it.Title, maxItemTitle)), plainText(clean(d.Title, maxItemTitle))
-	day := strings.TrimSpace(it.Day)
-	for _, c := range all {
+	title := plainText(clean(it.Title, maxItemTitle))
+	toldFor := []string{strings.TrimSpace(it.Day)}
+	for _, c := range all { // oldest first
 		switch {
 		case owner == "" || c.Owner != owner,
 			plainText(clean(c.Title, maxItemTitle)) != title,
-			c.Document != "" && plainText(clean(c.Document, maxItemTitle)) != docTitle,
-			c.Day != "" && c.Day != day:
+			c.Day != "" && !slices.Contains(toldFor, c.Day),
+			c.Day == "" && c.Field == "day":
 			continue
 		}
-		ref := documentDate
-		if told, err := time.Parse(time.DateOnly, c.Day); err == nil {
-			ref = told
-		}
+		ref, _ := time.Parse(time.DateOnly, c.Day)
 		if !c.Shown(ref) {
 			continue
 		}
@@ -143,6 +155,9 @@ func fixesOf(all []Correction, owner string, d Document, it DocumentItem, docume
 			out = map[string]Correction{}
 		}
 		out[c.Field] = c
+		if c.Field == "day" {
+			toldFor = append(toldFor, c.Value)
+		}
 	}
 	return out
 }
@@ -164,20 +179,16 @@ type CorrectionRequest struct {
 type Corrections struct {
 	source DocumentCorrector
 	zone   *time.Location
-	now    func() time.Time
 }
 
 var _ engine.Provider = (*Corrections)(nil)
 
-// NewCorrections builds the provider. zone is the person's; now may be nil.
-func NewCorrections(s DocumentCorrector, zone *time.Location, now func() time.Time) (*Corrections, error) {
+// NewCorrections builds the provider. zone is the person's: a time the clocks skip there is not kept.
+func NewCorrections(s DocumentCorrector, zone *time.Location) (*Corrections, error) {
 	if s == nil || zone == nil {
 		return nil, errors.New("research: documents.correct needs a source of documents and a time zone")
 	}
-	if now == nil {
-		now = time.Now
-	}
-	return &Corrections{source: s, zone: zone, now: now}, nil
+	return &Corrections{source: s, zone: zone}, nil
 }
 
 // Invoke implements engine.Provider. It keeps the correction only when the person's words write the value: a correction the words do
@@ -196,13 +207,19 @@ func (p *Corrections) Invoke(ctx context.Context, c engine.Call) (json.RawMessag
 		Owner: c.Subject, Document: clean(in.Document, maxItemTitle), Title: clean(in.Title, maxItemTitle), Day: in.Day, Field: in.Field,
 		Value: strings.TrimSpace(in.Value), Words: clean(in.Words, maxWords),
 	}
-	ref := p.now().In(p.zone)
-	ref = time.Date(ref.Year(), ref.Month(), ref.Day(), 0, 0, 0, 0, time.UTC)
-	if told, err := time.Parse(time.DateOnly, corr.Day); err == nil {
-		ref = told
+	// The same day as at every read: the day the item was told for.
+	ref, _ := time.Parse(time.DateOnly, corr.Day)
+	if corr.Field == "day" && ref.IsZero() {
+		return nil, refuse(errors.New("research: a correction of the day names the day the item was told for"))
 	}
 	if corr.Title == "" || utf8.RuneCountInString(corr.Words) < 3 || !corr.Shown(ref) {
 		return nil, refuse(fmt.Errorf("research: the person's words do not say that the %s is %s", corr.Field, corr.Value))
+	}
+	if corr.Field != "day" && !ref.IsZero() {
+		h, m := atoi(corr.Value[:2]), atoi(corr.Value[3:])
+		if at := time.Date(ref.Year(), ref.Month(), ref.Day(), h, m, 0, 0, p.zone); at.Hour() != h || at.Minute() != m {
+			return nil, refuse(fmt.Errorf("research: %s does not exist on %s, when the clocks change", corr.Value, corr.Day))
+		}
 	}
 	id, err := p.source.Correct(ctx, CorrectionRequest{Key: c.IdempotencyKey, Correction: corr})
 	if err != nil {

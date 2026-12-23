@@ -199,7 +199,7 @@ func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[s
 			return nil, fmt.Errorf("documents: %w", err)
 		}
 		out[capabilities.DocumentsDates] = documents
-		corrections, err := research.NewCorrections(source, zone, nil)
+		corrections, err := research.NewCorrections(source, zone)
 		if err != nil {
 			return nil, fmt.Errorf("documents: %w", err)
 		}

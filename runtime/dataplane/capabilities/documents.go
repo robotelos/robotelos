@@ -62,7 +62,7 @@ func documentsCorrect() taskplanner.CapabilityDef {
 			"properties": map[string]any{
 				"document": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 120.0, "description": "The document the item came from, as it was told; leave it out when not known."},
 				"title":    map[string]any{"type": "string", "minLength": 1.0, "maxLength": 120.0, "description": "The item, as it was told."},
-				"day":      map[string]any{"type": "string", "format": "date", "description": "The day the item was told for, YYYY-MM-DD; leave it out when it was told without one."},
+				"day":      map[string]any{"type": "string", "format": "date", "description": "The day the item was told for, YYYY-MM-DD. Always needed when the day is corrected."},
 				"field":    map[string]any{"type": "string", "enum": []any{"day", "start", "end"}, "description": "What is corrected: the day, the time it starts or the time it ends."},
 				"value":    map[string]any{"type": "string", "minLength": 5.0, "maxLength": 10.0, "description": "The right value: a day as YYYY-MM-DD, a time as HH:MM on the 24-hour clock."},
 				"words":    map[string]any{"type": "string", "minLength": 3.0, "maxLength": 300.0, "description": "The person's own words that say it, copied exactly."},

@@ -5,7 +5,9 @@
 // owner's corrections there:
 //
 //   - POST /v1/documents/dates with a research.DocumentQuery, answered with {"documents": [research.Document, ...], "corrections":
-//     [research.Correction, ...]}, the owner's corrections oldest first;
+//     [research.Correction, ...]}, the owner's corrections oldest first. The service answers the documents by what they are about, not
+//     by the days the model read from them, and answers every correction of the owner: a correction may move an item into the days
+//     asked for;
 //   - POST /v1/documents/corrections with a research.CorrectionRequest, answered with {"id": "..."}: kept once under its key, and the
 //     same id when asked again with that key;
 //   - POST /v1/documents/corrections/lookup with {"owner": "...", "key": "..."}, answered with {"id": "...", "found": true|false}.

@@ -186,7 +186,7 @@ func ReadDates(docs []Document, corrections []Correction, req DatesRequest, zone
 				break
 			}
 			read++
-			fixes := fixesOf(corrections, req.Owner, d, it, date)
+			fixes := fixesOf(corrections, req.Owner, it)
 			_, newDay := fixes["day"]
 			if day, err := time.Parse(time.DateOnly, strings.TrimSpace(it.Day)); err == nil && !newDay && (day.Before(req.From) || day.After(req.To)) {
 				continue // not asked for, whether the document shows it or not
@@ -271,16 +271,24 @@ func shown(it DocumentItem, pages map[int]string, date time.Time, zone *time.Loc
 	}
 	start, end := strings.TrimSpace(it.Start), strings.TrimSpace(it.End)
 	startShown, endShown := isClock(start) && shownTime(quote, start), isClock(end) && shownTime(quote, end)
-	if fix, ok := fixes["start"]; ok {
-		start, startShown = fix.Value, true
-		item.Corrected = append(item.Corrected, fix.told())
-	}
-	if fix, ok := fixes["end"]; ok {
-		end, endShown = fix.Value, true
-		item.Corrected = append(item.Corrected, fix.told())
+	fixStart, fixedStart := fixes["start"]
+	if fixedStart {
+		start, startShown = fixStart.Value, true
 	}
 	item.Start = confirm("start", start, startShown)
+	// An end the owner gave before the start is not used: the item keeps what its document shows.
+	fixEnd, fixedEnd := fixes["end"]
+	if fixedEnd = fixedEnd && item.Start != "" && fixEnd.Value > item.Start; fixedEnd {
+		end, endShown = fixEnd.Value, true
+	}
 	item.End = confirm("end", end, item.Start != "" && end > item.Start && endShown)
+	// A correction is told only where the item carries its value: an end before the start is not.
+	if fixedStart {
+		item.Corrected = append(item.Corrected, fixStart.told())
+	}
+	if fixedEnd {
+		item.Corrected = append(item.Corrected, fixEnd.told())
+	}
 	concerns := clean(it.Concerns, maxItemTitle)
 	item.Concerns = confirm("concerns", concerns, within(plainText(concerns), plain))
 	unshown := false
@@ -376,7 +384,7 @@ func (p *Documents) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 	}); err != nil {
 		return nil, err
 	}
-	found := ReadDates(got.Documents, got.Corrections[:min(len(got.Corrections), maxCorrections)], DatesRequest{From: from, To: to, Owner: c.Subject}, p.zone)
+	found := ReadDates(got.Documents, got.Corrections[max(0, len(got.Corrections)-maxCorrections):], DatesRequest{From: from, To: to, Owner: c.Subject}, p.zone)
 	return encode(datesResult(found, q, p.calls.cfg.Now().UTC(), p.calls.cfg.Source))
 }
 

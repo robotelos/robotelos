@@ -1021,11 +1021,14 @@ and the person's own words. The same source keeps the correction next to the doc
 call's key; `POST /v1/documents/corrections/lookup` answers whether it kept one, so a crash between the source and the engine keeps it
 once) and answers the owner's corrections with every read. The document itself stays as it is.
 
-A correction counts only where the person's words write the value, at the time it is kept and at every read: a day in the forms of 3.41,
-a day of the month alone ("the 15th", "am 15.") in the month of the day it was told for, or a weekday ("am Freitag") within the week
-around it, and no other weekday; a time as 3.41 reads it. Words that do not show the value are refused, so nothing is told as kept that
-would never be used. At a read, `research.ReadDates` uses only the corrections of the run's owner, the latest for each field; a correction
-of the day may move an item into the days asked for or out of them. A corrected item names what changed under `corrected`, with the
+A correction counts only where the person's words write the value, and no other value of its kind, at the time it is kept and at every
+read, against the same day: the day the item was told for, which a correction of the day must name. A day counts in the forms of 3.41, as
+a day of the month alone ("the 15th", "am 15.") in that day's month, or as a weekday ("am Freitag") on the nearest such day, three days
+before or after at most; a time as 3.41 reads it, never the first hour of a span ("von 15 bis 17 Uhr"); "nicht am 14., sondern am 15."
+grounds neither day. Words that do not show the value are refused, so nothing is told as kept that would never be used; so is a time the
+clocks skip that day. At a read, `research.ReadDates` uses only the latest 200 corrections of the run's owner, the latest for each field,
+and names the item by its title and the day it was told for, also a day an earlier correction moved it to, in every document that repeats
+it. A correction of the day may move an item into the days asked for or out of them; an end before the start is not used. A corrected item names what changed under `corrected`, with the
 person's words, and its time is the corrected one, so the overlap check (3.29) works on what the person said. A run without a person
 corrects nothing. Narrator prompt 42, rule 35, tells a corrected value as the person's own correction, never as what the document writes.
 
