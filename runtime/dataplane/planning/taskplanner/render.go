@@ -147,6 +147,9 @@ func renderCatalog(defs []CapabilityDef) string {
 		}
 		if d.Watchable != nil {
 			fmt.Fprintf(&b, watchNote, strings.Join(d.Watchable.Fields, ", "), d.Watchable.MinEverySeconds)
+			if d.Watchable.About != "" {
+				b.WriteString(" (" + d.Watchable.About + ")")
+			}
 		}
 		if len(d.Askable) > 0 {
 			b.WriteString(" (ask for " + strings.Join(d.Askable, ", ") + " like a required value when this request needs it and does not give it; leave out what it does not need)")

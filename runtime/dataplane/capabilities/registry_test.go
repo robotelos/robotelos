@@ -205,7 +205,7 @@ func TestOnlyTheComparisonOfOffersIsWatchable(t *testing.T) {
 	for _, d := range capabilities.Registry().List() {
 		switch d.ID {
 		case capabilities.OffersCompare:
-			if w := d.Watchable; w == nil || w.MinEverySeconds != 6*3600 || w.Confirm != 2 || !slices.Equal(w.Fields, []string{"lowest_total"}) || d.NoWatch {
+			if w := d.Watchable; w == nil || w.MinEverySeconds != 6*3600 || w.Confirm != 2 || !slices.Equal(w.Fields, []string{"lowest_total", "best_saving"}) || d.NoWatch {
 				t.Errorf("%s: %+v", d.ID, w)
 			}
 		case capabilities.WebSearch, capabilities.RestaurantSearch:

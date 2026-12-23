@@ -1,0 +1,57 @@
+{
+  "id": "research-energy-renewal",
+  "version": 1,
+  "use_case": "monitor energy offers before contract renewal (PA-J14)",
+  "goal": "the planner watches the largest saving of the eligible tariffs every six hours until the renewal: cheaper tariffs with worse conditions, an offer that ended, one seen too long ago and a bonus that alone would save never count; a saving of at least 120 a year on two readings in a row is told once, and nothing is switched",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "My electricity contract renews in six weeks. Let me know if an eligible tariff saves at least 120 euros a year without worse contract conditions. I use 3500 kWh in 60311 and pay 12 a month and 0.32 per kWh, with 12 months of contract and a 12 month price guarantee.",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "readings",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "request_cost",
+      "value": "15000"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_conditional",
+      "value": "Neukunde 12 975.00"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_left_out",
+      "value": "NOT_VALID_THEN 1, REQUIREMENT_NOT_MET 2, STALE 1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "other_calls",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}
