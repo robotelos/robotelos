@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
@@ -241,6 +242,7 @@ func familyProviders(w *world, src *documentSource, calendar string) map[string]
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	docs.WithAudience(capabilities.AloneWith(pgtest.OpenDB(w.t, w.sch.Engine, 2), capabilities.ConversationPeople(w.conv)))
 	corrections, err := research.NewCorrections(src, berlin)
 	if err != nil {
 		w.t.Fatal(err)
@@ -499,6 +501,95 @@ func TestPAJ06_TheOwnersCorrectionIsKeptAndTheNextReadUsesIt(t *testing.T) {
 			if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'message.send'`); n != 0 {
 				t.Errorf("%d messages: a correction sends nothing", n)
 			}
+		})
+	}
+}
+
+// ownPrivate is a private document of the person who asks, one for each source: their child's paediatrician and their own physiotherapy.
+func ownPrivate(name string) research.Document {
+	if name == "school letters" {
+		return research.Document{
+			ID: "own-1", Title: "Kinderarzt", Private: true, Date: "2027-01-05",
+			Pages: []research.DocumentPage{{Number: 1, Text: "Vorsorgeuntersuchung am 13.01.2027 um 16:00 Uhr in der Praxis Dr. Lang."}},
+			Items: []research.DocumentItem{{Kind: "event", Title: "Vorsorgeuntersuchung", Day: "2027-01-13", Start: "16:00", Page: 1, Quote: "Vorsorgeuntersuchung am 13.01.2027 um 16:00 Uhr"}},
+		}
+	}
+	return research.Document{
+		ID: "own-2", Title: "Physio plan", Private: true, Date: "2027-01-02",
+		Pages: []research.DocumentPage{{Number: 1, Text: "Physiotherapy session on 15 January 2027 at 7:30 pm, knee."}},
+		Items: []research.DocumentItem{{Kind: "event", Title: "Physiotherapy session", Day: "2027-01-15", Start: "19:30", Page: 1, Quote: "Physiotherapy session on 15 January 2027 at 7:30 pm"}},
+	}
+}
+
+// The person's own private document is told where they read alone, and only counted in a group where somebody else reads along: what
+// the group hears holds neither its title nor its time (ADR 0056 decision 7, the rule of robotelos/robotelos#597 applied to each item).
+func TestPAJ06_TheOwnersPrivateItemsAreCountedWhereOthersReadAlong(t *testing.T) {
+	for _, d := range familyDays() {
+		t.Run(d.name, func(t *testing.T) {
+			own := ownPrivate(d.name)
+			result := func(w *world) string {
+				return w.str(`SELECT result::text FROM robotelos_engine_operations WHERE capability = '` + capabilities.DocumentsDates + `' AND state = 'SUCCEEDED' ORDER BY created_at DESC LIMIT 1`)
+			}
+			t.Run("alone", func(t *testing.T) {
+				w := newWorld(t, familyPlan(d))
+				src := &documentSource{docs: append(d.documents(), own)}
+				w.catalog, w.providers = familyCatalog(t), familyProviders(w, src, d.calendar)
+				w.interp.On(d.says, InterpretWork)
+				w.start(w.engine("engine-1", engine.Hooks{}))
+				w.converse().send(d.says)
+				w.achieved()
+				if raw := result(w); !strings.Contains(raw, own.Items[0].Title) || strings.Contains(raw, "private_count") {
+					t.Errorf("alone, the person's own private item is told: %s", raw)
+				}
+			})
+			t.Run("in a group", func(t *testing.T) {
+				w := newWorld(t, familyPlan(d))
+				src := &documentSource{docs: append(d.documents(), own)}
+				w.catalog, w.providers = familyCatalog(t), familyProviders(w, src, d.calendar)
+				w.interp.On(d.says, InterpretWork)
+				group, err := w.client.StartGroup(w.ctx, "Family", "concierge")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := group.Invite(w.ctx, bob.ID, ""); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := telephoneScenarioClient(t, w, bob, "text").Join(w.ctx, group.ID()); err != nil {
+					t.Fatal(err)
+				}
+				w.start(w.engine("engine-1", engine.Hooks{}))
+				var agent string
+				for _, p := range group.Participants() {
+					if p.Kind == "agent" {
+						agent = p.ID
+					}
+				}
+				if err := group.Send(w.ctx, d.says, robotelos.Mention(agent)); err != nil {
+					t.Fatal(err)
+				}
+				for {
+					m, err := group.Next(w.ctx)
+					if err != nil {
+						t.Fatalf("waiting for the answer: %v", err)
+					}
+					if !m.Mine && strings.Contains(m.Text, "Done:") {
+						break
+					}
+				}
+				raw := result(w)
+				var out struct {
+					Count   int `json:"count"`
+					Private int `json:"private_count"`
+				}
+				_ = json.Unmarshal([]byte(raw), &out)
+				if out.Private != 1 || out.Count != len(d.told) || strings.Contains(raw, own.Items[0].Title) || strings.Contains(raw, own.Items[0].Start) || strings.Contains(raw, own.Title) {
+					t.Errorf("in the group: %s", raw)
+				}
+				told, _ := json.Marshal(w.narr.Requests())
+				if strings.Contains(string(told), own.Items[0].Title) {
+					t.Error("the narrator was told the private item in the group")
+				}
+			})
 		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -325,9 +326,17 @@ func isClock(s string) bool {
 
 // Documents is the provider of documents.dates over any DocumentSource.
 type Documents struct {
-	source DocumentSource
-	calls  *caller
-	zone   *time.Location
+	source   DocumentSource
+	calls    *caller
+	zone     *time.Location
+	audience capabilities.Audience
+}
+
+// WithAudience lets the provider tell the owner's private items where the owner reads alone (ADR 0056 decision 7). Without it, and
+// wherever others read along or a round tells whoever is there, a private item is only counted.
+func (p *Documents) WithAudience(a capabilities.Audience) *Documents {
+	p.audience = a
+	return p
 }
 
 var _ engine.Provider = (*Documents)(nil)
@@ -385,7 +394,27 @@ func (p *Documents) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, err
 	}
 	found := ReadDates(got.Documents, got.Corrections[max(0, len(got.Corrections)-maxCorrections):], DatesRequest{From: from, To: to, Owner: c.Subject}, p.zone)
-	return encode(datesResult(found, q, p.calls.cfg.Now().UTC(), p.calls.cfg.Source))
+	alone := false
+	if p.audience != nil && slices.ContainsFunc(found.Items, func(it DatedItem) bool { return it.Private }) {
+		var err error
+		if alone, err = p.audience(ctx, c); err != nil {
+			return nil, fmt.Errorf("research: who reads along: %w", err)
+		}
+	}
+	hidden := 0
+	if !alone {
+		found.Items = slices.DeleteFunc(found.Items, func(it DatedItem) bool {
+			if it.Private {
+				hidden++
+			}
+			return it.Private
+		})
+	}
+	out := datesResult(found, q, p.calls.cfg.Now().UTC(), p.calls.cfg.Source)
+	if hidden > 0 {
+		out["private_count"] = hidden
+	}
+	return encode(out)
 }
 
 // Lookup implements engine.Provider: a read has no effect, so there is no evidence of an earlier one; the engine asks again.

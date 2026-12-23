@@ -29,6 +29,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	convstore "github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/agentauthoring"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/platform"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/reservation"
@@ -574,6 +575,10 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	bus := postgres.NewBus(engineDB, "") // publish only: the gateways listen
 	// A person alone in a conversation hears what they set up elsewhere (robotelos/robotelos#597).
 	schedules.WithPeople(capabilities.ConversationPeople(store))
+	// The owner's private items are told only where they read alone (ADR 0056 decision 7).
+	if documents, ok := researchers[capabilities.DocumentsDates].(*research.Documents); ok {
+		documents.WithAudience(capabilities.AloneWith(engineDB, capabilities.ConversationPeople(store)))
+	}
 	presence := postgres.NewPresence(engineDB)
 	notifier := engineNotifier(cfg, engineDB, store, presence, logger)
 	var afterReport func(ctx context.Context, account, conversation, eventID string, people []string) error
