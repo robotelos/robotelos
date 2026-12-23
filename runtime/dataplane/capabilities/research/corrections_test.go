@@ -328,6 +328,17 @@ func TestTheOwnersPrivateItemsAreToldOnlyWhereTheyReadAlone(t *testing.T) {
 			t.Errorf("%s: %s %v", name, raw, err)
 		}
 	}
+	// A private document that shows nothing clearly is not named where others read along: it is counted as private.
+	unclear := private
+	unclear.Title, unclear.Items = "Termin Psychiatrie", []DocumentItem{{Kind: "event", Title: "Sitzung", Day: "2027-01-13", Page: 1, Quote: "Eine Sitzung, die es nicht gibt."}}
+	got, err = read(alone(false), unclear, schoolLetter())
+	raw, _ := json.Marshal(got)
+	if err != nil || strings.Contains(string(raw), "Psychiatrie") || got["private_count"] != 1.0 {
+		t.Errorf("a private document left out was named: %s %v", raw, err)
+	}
+	if got, _ := read(alone(true), unclear); !strings.Contains(fmt.Sprint(got["left_out"]), "Psychiatrie") {
+		t.Errorf("alone, the owner hears what was left out of their own document: %v", got)
+	}
 	asked = 0
 	if _, err := read(alone(false), schoolLetter()); err != nil || asked != 0 {
 		t.Errorf("asked who reads along %d times without a private item (%v)", asked, err)

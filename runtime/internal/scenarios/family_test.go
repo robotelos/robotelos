@@ -626,6 +626,7 @@ type familyWeek struct {
 	request, task string
 	letter        func() research.Document // a new document of the week, with one new item
 	first, second []string                 // the items the first round tells, and the second
+	added, clash  string                   // an appointment the person adds before Sunday, beside the new item, and the clash told then
 }
 
 func familyWeeks() map[string]familyWeek {
@@ -641,6 +642,8 @@ func familyWeeks() map[string]familyWeek {
 			},
 			first:  []string{"2027-01-14 08:15-15:30 Ausflug in den Zoo bring=Regenjacke,Brotdose unconfirmed=concerns,bring", "2027-01-15 - Pädagogischer Tag bring= unconfirmed="},
 			second: []string{"2027-01-15 17:00- Laternenfest bring= unconfirmed="},
+			added:  `{"title":"Elterngespräch","start":"2027-01-15T16:30:00+01:00","end":"2027-01-15T17:30:00+01:00"}`,
+			clash:  "Elterngespräch overlaps Laternenfest.",
 		},
 		"club schedule": {
 			request: "Every Sunday at six, tell me what's on in the football schedule for the coming week.", task: "Tell what the football schedule says for the coming week",
@@ -653,6 +656,8 @@ func familyWeeks() map[string]familyWeek {
 			},
 			first:  []string{"2027-01-13 17:00-18:30 Training bring= unconfirmed=", "2027-01-16 10:30-12:30 Away match at SV Bockenheim bring= unconfirmed=concerns,bring"},
 			second: []string{"2027-01-15 16:00- Extra training bring= unconfirmed="},
+			added:  `{"title":"Dentist","start":"2027-01-15T15:30:00+01:00","end":"2027-01-15T16:30:00+01:00"}`,
+			clash:  "Dentist overlaps Extra training.",
 		},
 	}
 }
@@ -674,7 +679,8 @@ func lastToldBefore(w *world) int {
 // each round reads the documents of the coming week, and tells only what it did not tell before. The letter that comes during the week is
 // an event of the folder's key, which makes a round at once that tells the letter alone; the same event again makes none. The engine dies
 // after that round's report was posted and before the round was completed: the next engine completes it, and what it told is kept once,
-// so Sunday's round tells nothing again. Two unrelated sources.
+// so Sunday's round tells no item again, only the clash with an appointment the person added beside an item told before. Two unrelated
+// sources.
 func TestPAJ06_TheWeeklyViewTellsEachItemOnceAcrossRounds(t *testing.T) {
 	for _, d := range familyDays() {
 		t.Run(d.name, func(t *testing.T) {
@@ -683,8 +689,13 @@ func TestPAJ06_TheWeeklyViewTellsEachItemOnceAcrossRounds(t *testing.T) {
 			folder := "folder/" + strings.ReplaceAll(d.name, " ", "-")
 			w := newWorld(t, standingAnswerOf(`{"task":"`+wk.task+`","calendar":{"at":"18:00","days":[0]},"on":["`+folder+`"]}`), round, round, round)
 			w.zone = "Europe/Berlin"
-			src := &documentSource{docs: d.documents()}
+			// The person's own private document is in the folder too: a round tells whoever is there when it ends, so it only counts it.
+			own := ownPrivate(d.name)
+			src := &documentSource{docs: append(d.documents(), own)}
 			w.catalog, w.providers = familyCatalog(t), familyProviders(w, src, d.calendar)
+			// Before Sunday the person adds an appointment that takes up the time of the item the letter of the week brought.
+			sunday := strings.Replace(d.calendar, `{"events":[`, `{"events":[`+wk.added+`,`, 1)
+			w.providers["calendar.events.list"] = &Source{Answers: []string{d.calendar, d.calendar, sunday}}
 			w.interp.On(wk.request, InterpretWork)
 			var armed, crashed atomic.Bool
 			w.start(w.engine("engine-1", engine.Hooks{AfterDispatch: func(op string) error {
@@ -693,8 +704,15 @@ func TestPAJ06_TheWeeklyViewTellsEachItemOnceAcrossRounds(t *testing.T) {
 				}
 				return nil
 			}}))
-			w.converse().send(wk.request)
+			talk := w.converse()
+			talk.send(wk.request)
 			w.eventually("the weekly view to be set up", func() bool { return w.count(`SELECT count(*) FROM robotelos_standing_goals`) == 1 })
+			// It is listed with its time and its key: Sunday at six, next on Sunday, and as soon as the folder changes.
+			list, err := engine.ListStandingFor(w.ctx, pgtest.OpenDB(t, w.sch.Engine, 2), alice.Account, talk.conv.ID(), alice.ID)
+			if err != nil || len(list) != 1 || list[0].At != "18:00" || len(list[0].Days) != 1 || list[0].Days[0] != "sunday" || list[0].Next == "" ||
+				!slices.Equal(list[0].On, []string{folder}) || list[0].Zone != "Europe/Berlin" {
+				t.Errorf("listed %+v (%v)", list, err)
+			}
 			roundDone := func(n int) {
 				t.Helper()
 				w.dueNow()
@@ -705,6 +723,9 @@ func TestPAJ06_TheWeeklyViewTellsEachItemOnceAcrossRounds(t *testing.T) {
 			roundDone(1)
 			if got, want := lastToldItems(w), strings.Join(wk.first, " | "); got != want {
 				t.Errorf("round 1 told\n%s\nwant\n%s", got, want)
+			}
+			if raw := w.str(`SELECT result::text FROM robotelos_engine_operations WHERE capability = '` + capabilities.DocumentsDates + `' AND state = 'SUCCEEDED' LIMIT 1`); strings.Contains(raw, own.Items[0].Title) || !strings.Contains(raw, `"private_count": 1`) && !strings.Contains(raw, `"private_count":1`) {
+				t.Errorf("a round told the person's private item: %s", raw)
 			}
 			if got := lastOverlaps(w); got != d.overlaps {
 				t.Errorf("round 1: overlaps %q, want %q", got, d.overlaps)
@@ -743,12 +764,15 @@ func TestPAJ06_TheWeeklyViewTellsEachItemOnceAcrossRounds(t *testing.T) {
 			if got := lastToldItems(w); got != "" {
 				t.Errorf("round 3 told %q: nothing is new", got)
 			}
+			if got := lastOverlaps(w); got != wk.clash {
+				t.Errorf("round 3: overlaps %q, want only the new clash %q", got, wk.clash)
+			}
 			if got := lastToldBefore(w); got != len(wk.first)+len(wk.second) {
 				t.Errorf("round 3 left out %d as told before, want %d", got, len(wk.first)+len(wk.second))
 			}
 			id := w.str(`SELECT standing_id FROM robotelos_standing_goals`)
-			if n := w.count(`SELECT count(*) FROM robotelos_standing_told WHERE standing_id = $1`, id); n != len(wk.first)+len(wk.second) {
-				t.Errorf("%d entries kept as told, want %d", n, len(wk.first)+len(wk.second))
+			if n := w.count(`SELECT count(*) FROM robotelos_standing_told WHERE standing_id = $1`, id); n != len(wk.first)+len(wk.second)+2 {
+				t.Errorf("%d kept as told, want %d entries and the two clashes", n, len(wk.first)+len(wk.second))
 			}
 			if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'message.send'`); n != 0 {
 				t.Errorf("%d messages: the weekly view sends nothing", n)

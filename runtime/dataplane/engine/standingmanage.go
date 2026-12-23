@@ -156,12 +156,13 @@ func listStanding(ctx context.Context, q querier, account, conversation, subject
 		}
 		v.Task, v.starter = r.Text, r.Origin.Subject
 		loc := time.UTC
-		switch {
-		case keysRaw != nil && string(keysRaw) != "null":
+		if keysRaw != nil && string(keysRaw) != "null" { // alone, or beside a period or a calendar
 			if err := json.Unmarshal(keysRaw, &v.On); err != nil {
 				return nil, fmt.Errorf("engine: read the keys of a schedule: %w", err)
 			}
 			v.Limit = map[string]any{"runs": limit, "per": periodWords(time.Duration(limitSeconds) * time.Second)}
+		}
+		switch {
 		case calRaw != nil:
 			var c Calendar
 			if err := json.Unmarshal(calRaw, &c); err != nil {
@@ -174,7 +175,7 @@ func listStanding(ctx context.Context, q querier, account, conversation, subject
 			for _, d := range c.Days {
 				v.Days = append(v.Days, strings.ToLower(d.String()))
 			}
-		default:
+		case every.Valid:
 			v.Every = periodWords(time.Duration(every.Int64) * time.Second)
 		}
 		if v.Zone == "" {

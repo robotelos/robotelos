@@ -25,3 +25,6 @@ CREATE POLICY engine_all ON robotelos_standing_told FOR ALL TO robotelos_engine 
 DROP POLICY IF EXISTS account_isolation ON robotelos_standing_told;
 CREATE POLICY account_isolation ON robotelos_standing_told FOR SELECT TO robotelos_app
     USING (account_id = (SELECT NULLIF(current_setting('robotelos.account_id', true), '')));
+
+-- A round is found by its run when it reports and when it completes (engine.roundOf), and so is who reads along (capabilities.AloneWith).
+CREATE INDEX IF NOT EXISTS robotelos_standing_slots_run ON robotelos_standing_slots (run_id) WHERE run_id IS NOT NULL;

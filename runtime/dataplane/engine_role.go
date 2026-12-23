@@ -578,6 +578,8 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	// The owner's private items are told only where they read alone (ADR 0056 decision 7).
 	if documents, ok := researchers[capabilities.DocumentsDates].(*research.Documents); ok {
 		documents.WithAudience(capabilities.AloneWith(engineDB, capabilities.ConversationPeople(store)))
+	} else if researchers[capabilities.DocumentsDates] != nil {
+		logger.Warn("documents.dates cannot tell who reads along: the owner's private items are only counted")
 	}
 	presence := postgres.NewPresence(engineDB)
 	notifier := engineNotifier(cfg, engineDB, store, presence, logger)

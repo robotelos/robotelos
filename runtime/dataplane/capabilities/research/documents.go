@@ -139,6 +139,8 @@ type DatedItem struct {
 type ItemLeftOut struct {
 	Document string `json:"document"`
 	Reason   string `json:"reason"`
+	// Private says that the document is the owner's private one: where the owner does not read alone, not even its title is told.
+	Private bool `json:"-"`
 }
 
 // DatesRequest is what dated items are read for.
@@ -172,7 +174,7 @@ func ReadDates(docs []Document, corrections []Correction, req DatesRequest, zone
 		}
 		title := clean(d.Title, maxItemTitle)
 		if len(d.Pages) == 0 && len(d.Items) == 0 {
-			out.LeftOut = append(out.LeftOut, ItemLeftOut{Document: title, Reason: Unreadable})
+			out.LeftOut = append(out.LeftOut, ItemLeftOut{Document: title, Reason: Unreadable, Private: d.Private})
 			continue
 		}
 		pages := map[int]string{} // each page as plain text, once
@@ -194,7 +196,7 @@ func ReadDates(docs []Document, corrections []Correction, req DatesRequest, zone
 			}
 			item, why := shown(it, pages, date, zone, fixes)
 			if why != "" {
-				out.LeftOut = append(out.LeftOut, ItemLeftOut{Document: title, Reason: why})
+				out.LeftOut = append(out.LeftOut, ItemLeftOut{Document: title, Reason: why, Private: d.Private})
 				continue
 			}
 			if day, _ := time.Parse(time.DateOnly, item.Day); day.Before(req.From) || day.After(req.To) {
@@ -395,7 +397,8 @@ func (p *Documents) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 	}
 	found := ReadDates(got.Documents, got.Corrections[max(0, len(got.Corrections)-maxCorrections):], DatesRequest{From: from, To: to, Owner: c.Subject}, p.zone)
 	alone := false
-	if p.audience != nil && slices.ContainsFunc(found.Items, func(it DatedItem) bool { return it.Private }) {
+	if p.audience != nil && (slices.ContainsFunc(found.Items, func(it DatedItem) bool { return it.Private }) ||
+		slices.ContainsFunc(found.LeftOut, func(l ItemLeftOut) bool { return l.Private })) {
 		var err error
 		if alone, err = p.audience(ctx, c); err != nil {
 			return nil, fmt.Errorf("research: who reads along: %w", err)
@@ -408,6 +411,13 @@ func (p *Documents) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 				hidden++
 			}
 			return it.Private
+		})
+		// What was left out of a private document is not told either, nor counted by its reason: only as private.
+		found.LeftOut = slices.DeleteFunc(found.LeftOut, func(l ItemLeftOut) bool {
+			if l.Private {
+				hidden++
+			}
+			return l.Private
 		})
 	}
 	out := datesResult(found, q, p.calls.cfg.Now().UTC(), p.calls.cfg.Source)

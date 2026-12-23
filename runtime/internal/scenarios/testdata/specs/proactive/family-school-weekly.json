@@ -29,7 +29,7 @@
       "when": {
         "state": {
           "key": "told_entries",
-          "at_least": 3
+          "at_least": 4
         }
       },
       "then": {
@@ -62,7 +62,7 @@
     {
       "kind": "state_equals",
       "key": "told_entries",
-      "value": "3"
+      "value": "4"
     },
     {
       "kind": "state_equals",
