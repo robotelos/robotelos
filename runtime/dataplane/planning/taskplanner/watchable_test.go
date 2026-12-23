@@ -18,7 +18,7 @@ func watchableDefs() []CapabilityDef {
 	price := compareDef()
 	price.Outputs = []string{"count", "lowest_total", "source"}
 	price.Internal = []string{"source"}
-	price.Watchable = &Watchable{MinEverySeconds: 6 * 3600, Fields: []string{"lowest_total"}, Confirm: 2}
+	price.Watchable = &Watchable{MinEverySeconds: 6 * 3600, Fields: []string{"lowest_total"}, Confirm: 2, About: "over the months compared"}
 	places := CapabilityDef{
 		ID: "course.places.get", Version: "1", Description: "Reads the free places of a course.", Kind: KindQuery, RetrySafe: true,
 		InputSchema: map[string]any{
@@ -145,7 +145,7 @@ func TestOnlyAWatchableCapabilityOffersAWatch(t *testing.T) {
 			t.Errorf("the entry %q tells of a watch: %v", line[:min(len(line), 40)], !watchable)
 		}
 	}
-	if !strings.Contains(cat, "at least 21600") || !strings.Contains(cat, "once lowest_total crosses") {
+	if !strings.Contains(cat, "at least 21600") || !strings.Contains(cat, "once lowest_total crosses") || !strings.Contains(cat, "(over the months compared)") {
 		t.Errorf("the entry of the price does not name its field and least period: %s", cat)
 	}
 }
@@ -167,6 +167,7 @@ func TestARegistryRefusesAWatchableItCannotHonour(t *testing.T) {
 		"too long a period": func(d *CapabilityDef) { d.Watchable.MinEverySeconds = int(MaxWatchHorizon/time.Second) + 1 },
 		"negative confirm":  func(d *CapabilityDef) { d.Watchable.Confirm = -1 },
 		"too many in a row": func(d *CapabilityDef) { d.Watchable.Confirm = MaxWatchCount + 1 },
+		"too long an about": func(d *CapabilityDef) { d.Watchable.About = strings.Repeat("x", MaxWatchableAbout+1) },
 	} {
 		d := base
 		w := *base.Watchable

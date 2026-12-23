@@ -373,3 +373,65 @@ func TestAHasNeedMayBeWrittenWithAnyBlank(t *testing.T) {
 		t.Errorf("requirement = %+v, %v", r, err)
 	}
 }
+
+// A comparison gives the largest saving of the offers that fit against what the person pays now, for a watch: a bonus that depends on a
+// condition is not part of it, and it is null when what is paid now is not known.
+func TestAComparisonGivesTheLargestSavingForAWatch(t *testing.T) {
+	answer := []Offer{
+		line("Plain", nil), // 50 once and 30 a month: 410 over 12 months
+		line("Bonus", func(o *Offer) {
+			o.Monthly = new("52")
+			o.Bonuses = []Bonus{{Amount: "300", For: "new customers"}}
+		}),
+		line("Slow", func(o *Offer) {
+			o.Monthly = new("10")
+			o.Features = []Feature{{Name: "download speed", Value: "16", Unit: "Mbit/s"}}
+		}),
+	}
+	o, err := NewOffers(offersFunc(func(context.Context, OfferQuery) ([]Offer, error) { return answer, nil }), time.UTC, config(&fakeBudget{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(in string) map[string]any {
+		t.Helper()
+		raw, err := o.Invoke(context.Background(), call(capabilities.OffersCompare, in, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		declared(t, capabilities.OffersCompare, raw)
+		var out map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	out := read(`{"subject":"home internet","months":12,"currency":"EUR","current_monthly":49.99,"needs":["download speed >= 50 Mbit/s"]}`)
+	if out["best_saving"] != nil {
+		t.Errorf("no offer states a speed: %v", out["best_saving"])
+	}
+	for i := range answer[:2] {
+		answer[i].Features = []Feature{{Name: "download speed", Value: "100", Unit: "Mbit/s"}}
+	}
+	out = read(`{"subject":"home internet","months":12,"currency":"EUR","current_monthly":49.99,"needs":["download speed >= 50 Mbit/s"]}`)
+	if out["best_saving"] != 189.88 {
+		t.Errorf("largest saving %v, want 189.88: 599.88 now against 410, the bonus not counted", out["best_saving"])
+	}
+	// A promotion saves only while it lasts: the lower saving, after it, counts. A price that may change within the year counts not at all.
+	answer = []Offer{
+		line("Teaser", func(o *Offer) {
+			o.Monthly, o.PromoMonths, o.PromoMonthly = new("45"), 6, new("5")
+			o.Features = []Feature{{Name: "download speed", Value: "100", Unit: "Mbit/s"}}
+		}),
+		line("Short", func(o *Offer) {
+			o.Monthly, o.PriceGuaranteeMonths = new("20"), new(3)
+			o.Features = []Feature{{Name: "download speed", Value: "100", Unit: "Mbit/s"}}
+		}),
+	}
+	out = read(`{"subject":"home internet","months":12,"currency":"EUR","current_monthly":49.99,"needs":["download speed >= 50 Mbit/s"]}`)
+	if out["best_saving"] != 59.88 {
+		t.Errorf("largest lasting saving %v, want 59.88: 599.88 now against 45 a month after the promotion", out["best_saving"])
+	}
+	if out := read(`{"subject":"home internet","months":12,"currency":"EUR"}`); out["best_saving"] != nil {
+		t.Errorf("without what is paid now: %v", out["best_saving"])
+	}
+}

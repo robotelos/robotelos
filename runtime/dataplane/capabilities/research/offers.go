@@ -171,14 +171,41 @@ func result(cmp Comparison, q OfferQuery, reqs []Requirement, now time.Time, sou
 		// The lowest total of the offers that fit, as a number, so that a watch can wait for it to fall below a price; null when none
 		// fits, which a watch reads as no, never as zero.
 		"lowest_total": lowest(cmp.Offers),
+		"best_saving":  largestSaving(cmp.Offers),
 	}
 }
 
 // lowest is the lowest total of the ranked offers, whatever their rank: a wish puts an offer first, not its price.
 func lowest(offers []Ranked) any {
+	return extreme(offers, func(r Ranked) string { return r.Total }, -1)
+}
+
+// largestSaving is the largest saving of the ranked offers against what the person pays now that lasts: it leaves out a sum that depends
+// on a condition, as the saving does, counts the lower of the saving with and after a promotion, and leaves out an offer whose price may
+// change within the months compared. Null when nothing fits or what is paid now is not known.
+func largestSaving(offers []Ranked) any {
+	return extreme(offers, lasting, 1)
+}
+
+func lasting(r Ranked) string {
+	if may, ok := r.PriceMayChange.(bool); ok && may {
+		return ""
+	}
+	now, ok := new(big.Rat).SetString(r.Saving)
+	if !ok {
+		return ""
+	}
+	if later, ok := new(big.Rat).SetString(r.LaterSaving); ok && later.Cmp(now) < 0 {
+		return r.LaterSaving
+	}
+	return r.Saving
+}
+
+// extreme is the smallest (sign -1) or largest (sign 1) amount of the offers, as a number, or nil when none states it.
+func extreme(offers []Ranked, amount func(Ranked) string, sign int) any {
 	var best *big.Rat
 	for _, o := range offers {
-		if v, ok := new(big.Rat).SetString(o.Total); ok && (best == nil || v.Cmp(best) < 0) {
+		if v, ok := new(big.Rat).SetString(amount(o)); ok && (best == nil || v.Cmp(best) == sign) {
 			best = v
 		}
 	}

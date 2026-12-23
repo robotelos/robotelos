@@ -943,3 +943,33 @@ the stored times of the readings move six hours into the past instead of waiting
 
 Limits: a spent budget ends the watch only after three refused readings, which ask the source nothing. A watch with yes or no conditions,
 or on text, is still only in the explicit plan format. Which device is "good" beyond the needs and the price line is the person's to say.
+
+### 3.40 Monitor energy offers before contract renewal (PA-J14, robotelos/robotelos#793)
+
+> My electricity contract renews in six weeks. Let me know if an eligible tariff saves at least €120 a year without worse contract conditions.
+
+Built on 3.36 (tariffs) and 3.39 (watches the model writes). The only new code is one output of `offers.compare`: `best_saving`, the
+largest saving of the offers that fit against what is paid now. Like `saving`, it leaves out every sum that depends on a condition, so a
+bonus alone never crosses the line. It is null when nothing fits or what is paid now is not known. `offers.compare` is watchable on it as on
+`lowest_total`. The planner writes the comparison over twelve months with the person's household and current price, the conditions of the
+contract they have as needs (`contract months <= 12 months`, `price guarantee months >= 12 months`), and a watch over `best_saving >= 120`
+with the renewal as its end. Every reading compares again: freshness, the day an offer is valid and the needs are checked each time before
+anything is told. Narrator prompt 40 names the saving and the offer it comes from.
+
+Fit check (3.14): (a) no code knows electricity or a renewal; the saving is a number of any comparison against what is paid now. (b) One
+Goal until the line or the end; a raised line is a revision of it; a pause holds it. (c) The model writes the watch within the owner's
+`Watchable`; code completes and checks it. (d) No node and no engine state was added. (e) Each reading is a capability call and a request
+against the research budget, which `request_cost` tracks.
+
+Scenarios (`energy_test.go`, spec `research/energy-renewal.json`; the household of PA-J12, a source whose prices and bonus change):
+- **AVerifiedSavingIsToldOnceAndNoBonusAlone**: tariffs that are cheaper but have a 24 month contract or no price guarantee, an offer that
+  ended yesterday and one seen three days ago never count; a bonus that grows from 150 to 300 is named apart and never counts. Fair 12 saves
+  94, then 129 twice: told once after three readings, at a cost of three requests.
+- **ACrashAtTheConfirmingReadingTellsOnce**: the engine dies after the source answered the third reading; the next engine asks it again as
+  a second attempt of the same Operation and tells once.
+- **TheWatchEndsAtTheRenewal**: no saving before the end: the run ends there and the source is not asked again.
+- **AHeldWatchReadsNothing**: on hold, nothing is read for a day; after resuming, the saving is told.
+- **ARaisedLineReplacesTheWatch**: "only at 150" plans the same goal again with a new watch at 150, and 129 reaches nothing.
+
+Limits: the person cannot yet accept a bonus as part of the saving; the comparison never counts it. A notice period is not compared with
+the renewal date.

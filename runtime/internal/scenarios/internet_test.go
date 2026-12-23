@@ -291,6 +291,7 @@ func TestPAJ13_ARevisedSpeedUpdatesTheSameComparison(t *testing.T) {
 	agent.after = 0
 	agent.mu.Unlock()
 	w.achieved()
+	w.eventually("the goal to be told", func() bool { return w.narr.CallsWithKind("goal.achieved") >= 1 })
 	if got := namesAndTotals(toldOffers(w)); got != "Cable 1000 1079.76" {
 		t.Errorf("told %q, want only the plan with 1000 Mbit/s", got)
 	}

@@ -61,13 +61,17 @@ func offersCompare() taskplanner.CapabilityDef {
 		},
 		// A tariff depends on the place and the usage, and a saving on the current price; a product bought once needs none of them.
 		Askable:  []string{"postal_code", "yearly_usage", "usage_unit", "current_monthly", "current_unit_price"},
-		Outputs:  []string{"offers", "count", "lowest_total", "left_out", "left_out_count", "basis", "current_total", "whole_market", "retrieved_at", "source"},
+		Outputs:  []string{"offers", "count", "lowest_total", "best_saving", "left_out", "left_out_count", "basis", "current_total", "whole_market", "retrieved_at", "source"},
 		Internal: []string{"source"}, RetrySafe: true, Kind: taskplanner.KindQuery,
 		// Offers may be watched for a price ("tell me when one costs less than 600"), but every reading is a paid request at the source and
 		// counts against the research budget: not more often than every six hours, and a price counts once two readings in a row agree, so
 		// that a price that drops for an hour tells nothing (robotelos/robotelos#786).
-		Watchable: &taskplanner.Watchable{MinEverySeconds: 6 * 3600, Fields: []string{"lowest_total"}, Confirm: 2},
-		Outcome:   &taskplanner.Outcome{Field: "count", Op: "exists"},
+		Watchable: &taskplanner.Watchable{
+			MinEverySeconds: 6 * 3600, Fields: []string{"lowest_total", "best_saving"}, Confirm: 2,
+			About: "both are over the months compared: lowest_total is the lowest total of the offers that fit, best_saving the largest lasting saving " +
+				"against what is paid now, without bonuses that have a condition; for a line per year compare 12 months",
+		},
+		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 		// The ranked offers side by side: who sells it, what it is, what it costs in all and what it saves (ADR 0054).
 		Presents: &taskplanner.Presentation{Widget: taskplanner.WidgetTable, From: "offers", Details: []string{"seller", "name", "total", "saving"}},
 	}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"time"
+	"unicode/utf8"
 )
 
 // Watchable is what the owner of a capability that only reads allows the planner's model to watch: which numeric outputs, how often at
@@ -24,7 +25,12 @@ type Watchable struct {
 	// Confirm is how many readings in a row must hold before the condition counts, so that a value that jumps for one reading does not
 	// end the watch. Zero and one mean a single reading.
 	Confirm int `json:"confirm,omitempty"`
+	// About says what the fields mean, in one sentence the model reads with the entry: over which span a number is, what it leaves out.
+	About string `json:"about,omitempty"`
 }
+
+// MaxWatchableAbout bounds Watchable.About.
+const MaxWatchableAbout = 300
 
 // MinEvery is the least period as a duration.
 func (w Watchable) MinEvery() time.Duration { return time.Duration(w.MinEverySeconds) * time.Second }
@@ -45,6 +51,8 @@ func (w Watchable) check(d CapabilityDef) error {
 		return errors.New("a watchable capability names the outputs that may be watched")
 	case w.Confirm < 0 || w.Confirm > MaxWatchCount:
 		return fmt.Errorf("the readings in a row of a watch are outside 0 and %d", MaxWatchCount)
+	case utf8.RuneCountInString(w.About) > MaxWatchableAbout:
+		return fmt.Errorf("what the watched outputs mean is longer than %d characters", MaxWatchableAbout)
 	}
 	for i, f := range w.Fields {
 		if !slices.Contains(d.Outputs, f) || slices.Contains(d.Internal, f) || slices.Contains(w.Fields[:i], f) {
