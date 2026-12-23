@@ -31,11 +31,12 @@ func documentsDates() taskplanner.CapabilityDef {
 				},
 			},
 		},
-		Outputs:  []string{"items", "count", "timed", "left_out", "left_out_count", "private_withheld", "basis", "retrieved_at", "source"},
+		Outputs:  []string{"items", "count", "timed", "left_out", "left_out_count", "basis", "retrieved_at", "source"},
 		Internal: []string{"source"}, RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
-		// The items with a time of day take up the person's time; code compares them with the other times a goal read (ADR 0056
-		// decision 4). Days off and deadlines take up no time and are not compared.
+		// The events with a time of day take up the person's time; code compares them with the other times a goal read (ADR 0056
+		// decision 4). Days off and deadlines take up no time and are not compared. There is no holder: an item names whom it concerns
+		// (a child, a team), not whose time it takes up, so it is compared with every time of the person's own.
 		Spans: map[string]taskplanner.Span{"timed": {Start: "starts_at", End: "ends_at", Label: "title"}},
 		// The items one below the other: what, on which day and at what time, for whom and from which document.
 		Presents: &taskplanner.Presentation{

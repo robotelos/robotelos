@@ -284,11 +284,11 @@ func TestTheNarratorPromptKnowsHasNeedsAndOfferWatches(t *testing.T) {
 	}
 }
 
-// Dates read from documents are told with the document they come from, what it does not confirm, and private items only counted
+// Dates read from documents are told with the document they come from and what it does not confirm, and nobody is offered a message
 // (robotelos/robotelos#785, ADR 0056).
 func TestTheNarratorPromptKnowsDatesFromDocuments(t *testing.T) {
 	p := Narrator()
-	for _, words := range []string{`dated "items"`, `"unconfirmed"`, "never guess it", `"private_withheld" above 0`, "never what they are", "do not offer to write to a school"} {
+	for _, words := range []string{`dated "items"`, `"unconfirmed"`, "never guess it", "do not offer to write to anyone"} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the narrator prompt does not say %q", words)
 		}

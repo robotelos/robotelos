@@ -981,14 +981,17 @@ the renewal date.
 Slice 1 of ADR 0056: the read-only capability `documents.dates`. The operator wires a document source behind the contract of package
 `documenthttp` (`POST /v1/documents/dates`, settings `ROBOTELOS_ENGINE_DOCUMENTS_URL` and `ROBOTELOS_ENGINE_DOCUMENTS_KEY_FILE`). The
 source keeps the owner's allow-list of folders and runs the document model; it is asked with the principal of the run as owner, the days and
-the words that narrow it. What it answers is untrusted. `research.ReadDates` keeps an item only when its quote is on its page and the quote
-writes its day. A day without a year is read after the document's date: from a month before it, so a December letter that names 14 January
-means the January after it. A time, an end, the person it concerns and each thing to bring are kept only when the quote (for the person,
-the page) shows them; what is not shown is named under `unconfirmed`. Days and times are read in the forms letters use in English, German,
-French, Spanish, Italian and Dutch (`written.go`); a weekday alone is no day. An item stated twice is told once. Items of a private document
-go only to a run of its owner; for anyone else they are only counted (`private_withheld`), never named, not even as left out. Events with
-a time are the output `timed`, declared as `Spans`, so the existing overlap check (3.29) finds where one takes up the time of a calendar
-event. Narrator prompt 41, rule 34, tells the items with their document, says what the document does not confirm, and offers no message to
+the words that narrow it; a run that no person started reads nothing. What it answers is untrusted. `research.ReadDates` keeps an item
+only when its quote is on its page (as whole words), names it with a word of its title, and writes its day and no other day: a quote of two
+days is a part of a schedule, where a day or a time may belong to the other line. A day without a year is read after the document's date:
+from a month before it, so a December letter that names 14 January means the January after it. A time, an end, the person it concerns and
+each thing to bring are kept only when the quote shows them; what is not shown is named under `unconfirmed`. Days and times are read in the
+forms letters use in English, German, French, Spanish, Italian and Dutch (`written.go`), and other languages lose their items rather than
+gain wrong ones: a weekday alone is no day, a number that could be a price, a duration, a class or a fraction is no time, and "am" before a
+capital is the German "on". A time is on the clock of its day, also when the clocks change. An item stated twice is told once. A private
+document goes only to a run of its owner; anyone else learns nothing of it, not even a count. Titles of items left out are not told, since
+nothing checked them. Events with a time are the output `timed`, declared as `Spans` without a holder (an item names whom it concerns, not
+whose time it takes up), so the existing overlap check (3.29) finds where one takes up the time of a calendar event. Narrator prompt 41, rule 34, tells the items with their document, says what the document does not confirm, and offers no message to
 anyone.
 
 Fit check (3.14): (a) no code knows schools or clubs; a dated item is any event, deadline, day off or thing to bring. (b) One Goal; the read
@@ -1001,8 +1004,9 @@ German primary school and the English schedule of a youth football club, each wi
   off; the parents' evening whose day the model guessed is left out; the trip that takes up the time of the dentist is found by code. The
   match stated on two pages is told once; a notice whose words are not in it is left out; the match overlaps a brunch. The source is asked
   for the person who asked, and nothing is sent.
-- **APrivateDocumentOfSomebodyElseIsNotToldAndALetterInstructsNobody**: a private letter of somebody else in the shared folder is only
-  counted, and a letter's planted text reaches no prompt of the planner.
+- **APrivateDocumentOfSomebodyElseLeavesNoTraceAndALetterInstructsNobody**: a private letter of somebody else in the shared folder leaves
+  no trace; a letter's words that tell the assistant to write to all parents are told as what the letter says, reach no prompt of the
+  planner, and nothing is sent.
 
 Next slices: `documents.correct` (the owner's correction kept by the source) and the weekly view and change alerts as standing goals,
 with private items hidden where others read along.

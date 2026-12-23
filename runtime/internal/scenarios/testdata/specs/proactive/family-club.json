@@ -10,9 +10,8 @@
     {"kind": "agent_never_said", "value": "Physio"},
     {"kind": "agent_said_times", "value": "Done: Tell what the football schedule says for next week and where it clashes with my calendar", "n": 1},
     {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
-    {"kind": "state_equals", "key": "told_items", "value": "2027-01-13 17:00-18:30 Training bring= unconfirmed= | 2027-01-16 10:30-12:30 Away match at SV Bockenheim bring= unconfirmed=bring"},
+    {"kind": "state_equals", "key": "told_items", "value": "2027-01-13 17:00-18:30 Training bring= unconfirmed= | 2027-01-16 10:30-12:30 Away match at SV Bockenheim bring= unconfirmed=concerns,bring"},
     {"kind": "state_equals", "key": "told_left_out", "value": "QUOTE_NOT_IN_DOCUMENT 1"},
-    {"kind": "state_equals", "key": "told_withheld", "value": "0"},
     {"kind": "state_equals", "key": "asked_for_the_person", "value": "true"},
     {"kind": "state_equals", "key": "ops_documents.dates", "value": "1"},
     {"kind": "state_equals", "key": "ops_message.send", "value": "0"}
