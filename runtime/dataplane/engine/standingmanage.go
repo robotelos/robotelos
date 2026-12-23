@@ -77,7 +77,12 @@ type StandingRound struct {
 	Why     string `json:"why,omitempty"`
 }
 
-// roundOutcome tells how a round went from the decision of its slot and the status of its run.
+// roundStatus is the SQL expression for how the run r of a round stands, as roundOutcome reads it: its status, or WAITING while it is
+// running and a question for the person is open. A run that stopped by itself is PAUSED: nobody was asked anything.
+const roundStatus = `CASE WHEN r.status = 'RUNNING' AND EXISTS (SELECT 1 FROM robotelos_engine_waits w WHERE w.run_id = r.run_id
+	AND w.kind IN ('APPROVAL', 'INPUT') AND w.status = 'OPEN' AND w.expires_at > now()) THEN 'WAITING' ELSE r.status END`
+
+// roundOutcome tells how a round went from the decision of its slot and the status of its run (roundStatus).
 func roundOutcome(decision, runStatus string) (outcome, why string) {
 	if decision != "SPAWNED" {
 		return "skipped", strings.ReplaceAll(strings.ToLower(strings.TrimPrefix(decision, "SKIPPED_")), "catchup", "catch-up")
@@ -91,6 +96,8 @@ func roundOutcome(decision, runStatus string) (outcome, why string) {
 		return "cancelled", ""
 	case "RUNNING":
 		return "running", ""
+	case "WAITING":
+		return "waiting", ""
 	default:
 		return "unknown", ""
 	}
@@ -114,7 +121,7 @@ func listStanding(ctx context.Context, q querier, account, conversation, subject
 	rows, err := q.QueryContext(ctx, `
 		SELECT g.standing_id, g.number, g.next_slot_at, g.updated_at, g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
 		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED'),
-		       l.due_at, COALESCE(l.decision, ''), COALESCE(r.status, ''), g.conversation_id <> $2
+		       l.due_at, COALESCE(l.decision, ''), COALESCE(`+roundStatus+`, ''), g.conversation_id <> $2
 		  FROM (SELECT *, row_number() OVER (PARTITION BY conversation_id ORDER BY created_at, standing_id) AS number,
 		               row_number() OVER (PARTITION BY conversation_id, status = 'ENDED' ORDER BY updated_at DESC, standing_id) AS latest
 		          FROM robotelos_standing_goals
@@ -359,13 +366,14 @@ func scheduleStep(every sql.NullInt64, calRaw []byte) (func(time.Time) time.Time
 	return func(t time.Time) time.Time { return t.Add(period) }, nil
 }
 
-// StandingRoundOfChange says what the round of the standing goal that the change with this key changed is doing now: "running", "waiting"
-// (for an answer or a yes, and going on once it has one) or "" when none is under way. A pause or an end stops the rounds to come, not the
+// StandingRoundOfChange says what the round of the standing goal that the change with this key changed is doing now, in the
+// words of the list (roundOutcome): "running", "waiting" (for an answer or a yes, and going on once it has one), "stopped" (it did not work,
+// and nobody was asked anything) or "" when none is under way. A pause or an end stops the rounds to come, not the
 // one under way: it goes on to its end unless the person cancels it as any other work in the conversation.
 func StandingRoundOfChange(ctx context.Context, db *sql.DB, account, key string) (string, error) {
 	var status string
 	err := db.QueryRowContext(ctx, `
-		SELECT COALESCE((SELECT r.status FROM robotelos_standing_slots s JOIN robotelos_engine_runs r ON r.run_id = s.run_id
+		SELECT COALESCE((SELECT `+roundStatus+` FROM robotelos_standing_slots s JOIN robotelos_engine_runs r ON r.run_id = s.run_id
 		                  WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED' ORDER BY s.slot DESC LIMIT 1), '')
 		  FROM robotelos_standing_goals g WHERE g.account_id = $1 AND g.last_change_key = $2
 		 ORDER BY g.updated_at DESC LIMIT 1`, account, key).Scan(&status)
@@ -375,5 +383,9 @@ func StandingRoundOfChange(ctx context.Context, db *sql.DB, account, key string)
 	case err != nil:
 		return "", fmt.Errorf("engine: read the round of the schedule changed by %s: %w", key, err)
 	}
-	return map[string]string{"RUNNING": "running", "PAUSED": "waiting"}[status], nil
+	switch outcome, _ := roundOutcome("SPAWNED", status); outcome {
+	case "running", "waiting", "stopped":
+		return outcome, nil
+	}
+	return "", nil
 }

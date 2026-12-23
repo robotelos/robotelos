@@ -127,3 +127,32 @@ func TestAPlanThatDoesWhatAButtonDoesReadsTheWidgetAgain(t *testing.T) {
 		t.Error("a plan that reads nothing again is said to")
 	}
 }
+
+// A widget that a plan reads before the change is read again after it, and the plan of a revision has room for the steps of a revision and
+// names the step after the revision: the step of an earlier plan was done before the change, or was cancelled.
+func TestARevisedPlanReadsTheWidgetAfterTheChange(t *testing.T) {
+	cat := hallCatalog(t)
+	stop, list := ProposedStep{Key: "s", Capability: "hall.stop"}, ProposedStep{Key: "l", Capability: "hall.list"}
+	shown := []WidgetSource{hallB}
+	if p := (Proposal{Steps: []ProposedStep{list, stop}}).ReadingAgain(cat, shown); len(p.Steps) != 3 || p.Steps[2].Key != RefreshStep {
+		t.Errorf("a first plan that reads the widget before the change: %+v", p.Steps)
+	}
+	before := ProposedStep{Key: RefreshStep, Capability: "hall.list"}
+	p := Proposal{Steps: []ProposedStep{stop, before, {Key: "s2", Capability: "hall.stop"}}}.ReadingAgainRevised(cat, shown, 2)
+	if len(p.Steps) != 4 || p.Steps[3].Key != RefreshStep+"_2" || fmt.Sprint(p.Steps[3].DependsOn) != "[s s2]" {
+		t.Fatalf("the plan of a revision: %+v, want the widget read once more after both", p.Steps)
+	}
+	if again := p.ReadingAgainRevised(cat, shown, 2); len(again.Steps) != 4 {
+		t.Errorf("the widget is read twice: %+v", again.Steps)
+	}
+	if q, had := p.WithoutReadingAgain(); !had || len(q.Steps) != 3 {
+		t.Errorf("without the step of the revision: %+v %v", q.Steps, had)
+	}
+	full := Proposal{Steps: []ProposedStep{stop, {Key: "a", Capability: "x"}, {Key: "b", Capability: "x"}, {Key: "c", Capability: "x"}, {Key: "d", Capability: "x"}, {Key: "e", Capability: "x"}}}
+	if got := full.ReadingAgainRevised(cat, shown, 2); len(got.Steps) != MaxRevisedSteps {
+		t.Errorf("a full plan got a step more: %+v", got.Steps)
+	}
+	if got := (Proposal{Steps: []ProposedStep{stop, before}}).ReadingAgainRevised(cat, shown, 2); len(got.Steps) != 2 {
+		t.Errorf("a revision after which the widget is read already: %+v", got.Steps)
+	}
+}

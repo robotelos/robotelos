@@ -406,3 +406,70 @@ func (w *world) hides(conv *robotelos.Conversation, id string) {
 		w.t.Errorf("%d reports are made from an identifier %s…", n, id)
 	}
 }
+
+// WG8: the person first asks for something else, and then changes that request into a pause. The plan is revised, and the list they see
+// follows as it does for a change they ask for at once (robotelos/robotelos#884). A revision that touches nothing the list shows reads
+// nothing again, and one that finds the list read already, but before the change, reads it after the change.
+func TestWG8_AChangeOfMindInWordsShowsInTheWidget(t *testing.T) {
+	const watch = "Tell me when the camera costs less than 800"
+	pause := `{"key":"pause","capability":"` + capabilities.SchedulePause + `","input":{"task":"the permit"},"dependsOn":[]}`
+	list := `{"key":"look","capability":"` + capabilities.ScheduleList + `","input":{},"dependsOn":[]}`
+	revised := func(steps ...string) string {
+		return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Pause the permit"},"steps":[` + strings.Join(steps, ",") + `]}`
+	}
+	for _, tc := range []struct {
+		name, change, plan string
+		shown              bool
+	}{
+		{"the change does what a button does", "Forget the camera, pause the permit", revised(pause), true},
+		{"the revised plan reads the list before the change", "Forget the camera, show me what runs and pause the permit", revised(list, pause), true},
+		{"the change touches nothing the list shows", "Forget the limit, just tell me the camera price",
+			revised(`{"key":"price","capability":"shop.price.get","input":{"product":"camera"},"dependsOn":[]}`), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, conv := schedulesWorld(t, listPlan, priceWatch(inSeconds(600)), tc.plan)
+			w.exec(`UPDATE robotelos_standing_goals SET status = 'ACTIVE', end_reason = '' WHERE standing_id = 'std_permit'`)
+			id := "srf_list:" + capabilities.ScheduleList
+			first := w.widgetOf(conv, id, w.askIn(conv, whatRuns))
+			w.interp.On(watch, InterpretWork)
+			if err := conv.Send(w.ctx, watch); err != nil {
+				t.Fatal(err)
+			}
+			w.eventually("the watch to run", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'RUNNING' AND plan IS NOT NULL`) == 1
+			})
+			if err := w.amend(tc.change, "evt_change"); err != nil {
+				t.Fatal(err)
+			}
+			w.eventually("the revised plan to end", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED' AND plan_revision = 2`) == 1
+			})
+			if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE 'c/%/show_again%'`); (n == 1) != tc.shown {
+				t.Fatalf("the list was read again %d times, want it: %v", n, tc.shown)
+			}
+			if !tc.shown {
+				return
+			}
+			next := w.nextRevision(conv, id, first.Revision)
+			if got := statusOf(w, "std_permit"); got != "PAUSED" || componentsOf(t, next)["r1_i"]["name"] != "pause" {
+				t.Errorf("the permit is %s and the icon of its row %v, want it shown as paused", got, componentsOf(t, next)["r1_i"])
+			}
+		})
+	}
+}
+
+// SM9: the planner's own answer format makes every output of a capability a fact. A list that has nothing elsewhere and a pause without a
+// round under way leave an output out, and the goal still ends: before, it stopped as if its outcome were in doubt.
+func TestSM9_AScheduleIsListedAndChangedInTheFormatOfThePlanner(t *testing.T) {
+	for capability, input := range map[string]string{
+		capabilities.ScheduleList: `{}`, capabilities.SchedulePause: `{"task":"the camera price"}`,
+		capabilities.ScheduleResume: `{"task":"the permit"}`, capabilities.ScheduleEnd: `{"task":"the permit"}`,
+	} {
+		t.Run(capability, func(t *testing.T) {
+			w, conv := schedulesWorld(t, `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"`+whatRuns+`"},
+			  "steps":[{"key":"s","capability":"`+capability+`","input":`+input+`,"dependsOn":[]}]}`)
+			w.askIn(conv, whatRuns)
+			w.achieved()
+		})
+	}
+}

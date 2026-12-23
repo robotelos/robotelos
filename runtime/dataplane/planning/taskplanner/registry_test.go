@@ -445,3 +445,24 @@ func TestAnInternalInputIsForTheSystemOnly(t *testing.T) {
 		}
 	}
 }
+
+// An output may be optional only when nothing rests on it: neither the outcome nor the type of another step's input.
+func TestAnOptionalOutputIsOneThatNothingRestsOn(t *testing.T) {
+	d := reminderDef()
+	d.Outputs = append(slices.Clone(d.Outputs), "note")
+	d.OptionalOutputs = []string{"note"}
+	if _, err := NewRegistry(d); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*CapabilityDef){
+		"no output":             func(d *CapabilityDef) { d.OptionalOutputs = []string{"nothing"} },
+		"read by the outcome":   func(d *CapabilityDef) { d.OptionalOutputs = []string{d.Outcome.Field} },
+		"the type of something": func(d *CapabilityDef) { d.OutputTypes = map[string]PortType{"note": {Type: "note"}} },
+	} {
+		bad := d
+		change(&bad)
+		if _, err := NewRegistry(bad); err == nil || !strings.Contains(err.Error(), "optional output") {
+			t.Errorf("an optional output that is %s: %v", name, err)
+		}
+	}
+}

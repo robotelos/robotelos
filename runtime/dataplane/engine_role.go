@@ -451,6 +451,10 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 	services = append([]shutdown.Step{{Name: "profiler listener", Run: stopDiag}}, services...)
 	stop := newEngineStop(cfg, built.StopProgress, services, pools)
 	handedToStop = true // every return below runs stop.run, or leaves everything open for a hung pass
+	// The interpreter runs in the gateway: it is told what this engine offers. It is orientation only, so the engine works without it.
+	if err := engine.PublishOffer(ctx, engineDB, built.Catalog); err != nil {
+		logger.Warn("the gateway is not told what the engine offers", "error", err)
+	}
 	stop.servicePools = servicePools
 	health := &engineHealth{
 		pass: built.Engine, limit: cfg.PassLimit, engineDB: engineDB, appDB: appDB,

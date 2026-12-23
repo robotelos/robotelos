@@ -154,26 +154,45 @@ func TestAChangeSaysWhetherARoundIsRunning(t *testing.T) {
 	r.stand("std_brief", "Brief me on the week", nil)
 	r.stand("std_watch", "Watch for a cancellation at the dentist", nil)
 	r.stand("std_bills", "Tell me when a bill is due", nil)
+	r.stand("std_order", "Order coffee when it runs out", nil)
+	r.stand("std_lapsed", "Order tea when it runs out", nil)
 	if _, err := r.admin.ExecContext(r.ctx, `
 		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status, fact_seq, lineage_root)
 		VALUES ('run_brief_1', 'acct_1', 'conv_1', '{"text":"Brief me on the week"}', 'RUNNING', 0, 'conv_1'),
 		       ('run_watch_1', 'acct_1', 'conv_1', '{"text":"Watch for a cancellation at the dentist"}', 'COMPLETED', 0, 'conv_1'),
-		       ('run_bills_1', 'acct_1', 'conv_1', '{"text":"Tell me when a bill is due"}', 'PAUSED', 0, 'conv_1');
+		       ('run_bills_1', 'acct_1', 'conv_1', '{"text":"Tell me when a bill is due"}', 'PAUSED', 0, 'conv_1'),
+		       ('run_order_1', 'acct_1', 'conv_1', '{"text":"Order coffee when it runs out"}', 'RUNNING', 0, 'conv_1'),
+		       ('run_lapsed_1', 'acct_1', 'conv_1', '{"text":"Order tea when it runs out"}', 'RUNNING', 0, 'conv_1');
+		INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, node_key, request, payload, asked, expires_at)
+		VALUES ('wait_order', 'acct_1', 'conv_1', 'run_order_1', 'APPROVAL', 'await:order', '', '{}', 1, now() + interval '1 hour'),
+		       ('wait_lapsed', 'acct_1', 'conv_1', 'run_lapsed_1', 'APPROVAL', 'await:order', '', '{}', 1, now() - interval '1 hour');
 		INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, run_id)
 		VALUES ('std_brief', 1, 'acct_1', now(), 'SPAWNED', 'run_brief_1'), ('std_watch', 1, 'acct_1', now(), 'SPAWNED', 'run_watch_1'),
-		       ('std_bills', 1, 'acct_1', now(), 'SPAWNED', 'run_bills_1')`); err != nil {
+		       ('std_bills', 1, 'acct_1', now(), 'SPAWNED', 'run_bills_1'), ('std_order', 1, 'acct_1', now(), 'SPAWNED', 'run_order_1'),
+		       ('std_lapsed', 1, 'acct_1', now(), 'SPAWNED', 'run_lapsed_1')`); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ words, action, key, round string }{
 		{"week", StandingPause, "k_brief", "running"},
 		{"dentist", StandingEnd, "k_watch", ""},
-		{"bill", StandingPause, "k_bills", "waiting"},
+		{"bill", StandingPause, "k_bills", "stopped"}, // it stopped by itself: nobody was asked anything
+		{"coffee", StandingPause, "k_order", "waiting"},
+		{"tea", StandingPause, "k_lapsed", "running"}, // its question lapsed
 	} {
 		if _, err := r.change(c.words, c.action, 0, c.key); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := StandingRoundOfChange(r.ctx, r.eng, "acct_1", c.key); err != nil || got != c.round {
 			t.Errorf("%s %s: round %q %v, want %q", c.action, c.words, got, err, c.round)
+		}
+		list, err := ListStanding(r.ctx, r.eng, "acct_1", "conv_1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range list {
+			if c.round != "" && strings.Contains(v.Task, c.words) && (v.Last == nil || v.Last.Outcome != c.round) {
+				t.Errorf("the list says %+v for %s, and the change %q", v.Last, c.words, c.round)
+			}
 		}
 	}
 	if got, err := StandingRoundOfChange(r.ctx, r.eng, "acct_other", "k_brief"); err != nil || got != "" {
@@ -279,6 +298,7 @@ func TestARoundIsToldByItsSlotAndItsRun(t *testing.T) {
 	for _, c := range []struct{ decision, run, outcome, why string }{
 		{"SPAWNED", "RUNNING", "running", ""},
 		{"SPAWNED", "COMPLETED", "done", ""},
+		{"SPAWNED", "WAITING", "waiting", ""},
 		{"SPAWNED", "PAUSED", "stopped", ""},
 		{"SPAWNED", "CANCELLED", "cancelled", ""},
 		{"SPAWNED", "", "unknown", ""},

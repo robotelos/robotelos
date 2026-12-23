@@ -690,10 +690,10 @@ Mutations killed (27 of 27), among them: the gate at the root of the tree, no ca
 - **Changes.** A person may change what they set up, and anything in the asking conversation that nobody set up. Another person's schedule stays theirs. When words match several schedules, one in the asking conversation wins. Otherwise the change is refused as ambiguous.
 - **What a list shows.** `schedule.list` gives each schedule:
   - `next`: when the next round falls due, in its own zone (`UTC` without a calendar). It is empty while the schedule is paused, and for a goal that events start.
-  - `last`: when the latest round fell due, and its outcome. The outcome is `running`, `done`, `stopped`, `cancelled`, `unknown`, or `skipped` with why.
+  - `last`: when the latest round fell due, and its outcome. The outcome is `running`, `waiting` (a question for the person is open), `done`, `stopped`, `cancelled`, `unknown`, or `skipped` with why.
 
   Both come from the slot ledger and the run of the slot.
-- **Pause and end.** They stop the rounds to come, not the one running. The running round goes on to its end, unless the person cancels it like any other work in the conversation. The change says so in `current_round`: `running`, or `waiting` when the round waits for the person. The value is found by the change's idempotency key (`engine.StandingRoundOfChange`), with the newest change winning when a key is reused, so `Lookup` answers the same.
+- **Pause and end.** They stop the rounds to come, not the one running. The running round goes on to its end, unless the person cancels it like any other work in the conversation. The change says so in `current_round`, in the words of the list: `running`, `waiting` when the round waits for the person, or `stopped` when it did not work and nobody was asked anything (robotelos/robotelos#885). Without such a round the output is missing, as `elsewhere_count` of a list is when there is nothing elsewhere. Both are declared as `CapabilityDef.OptionalOutputs`: the planner's format makes every output a fact, and a missing output that is not declared makes the result unreadable and stops the run. The value is found by the change's idempotency key (`engine.StandingRoundOfChange`), with the newest change winning when a key is reused, so `Lookup` answers the same.
 - **Indexes.** New indexes on conversation and starter (migration `20270110110000`).
 
 **Tests.**
@@ -705,6 +705,7 @@ Mutations killed (27 of 27), among them: the gate at the root of the tree, no ca
 - Unit: `TestARoundIsToldByItsSlotAndItsRun`.
 - Scenario `TestSM6`: a weekly briefing and a cancellation watch are listed in words with next and last. Then the briefing is paused in words while its round runs. The round goes on, and the watch is untouched.
 - Scenario `TestSM7`: a watch set up in one conversation is listed (marked elsewhere) and paused in words from another conversation. Another person's schedule with the same words is neither listed nor changed.
+- Scenario `TestSM9`: list, pause, resume and end, planned in the format the planner answers in; each goal ends although an optional output is missing.
 - Scenario `TestSM8`: in a group with another person, the person's watch from elsewhere is counted, not told.
 - Mutations killed. The first 10 of 10:
   - `next` left out;
@@ -753,7 +754,9 @@ Mutations killed (38 of 38): among them each refusal of the server, a press take
 
 **Identity (robotelos/robotelos#881).** A button acts on the thing of its row, also when another row reads the same. The reading capability returns the identifiers of its items in an internal output (`Presentation.Refs`), and the button puts its item's into an internal input of its capability (`WidgetAction.Ref`, `CapabilityDef.InternalInputs`). It is kept beside the report and in the step of the plan. The model's schema, the approval question, the values a person may change and the steps a revision shows the planner leave it out. Who may change the thing is checked as for words. `TestWG7`: two machines of one name, two schedules with the same task, and one whose task contains the other's; no identifier in the client's projection, a model call or the facts of a report.
 
-**Limits.** Only lists have buttons. A change in words reads again one widget, the latest whose buttons do what the plan does, and only when the plan has fewer than three steps.
+**A change of mind (robotelos/robotelos#884).** The plan of a revision gets the step that reads a widget again like a first plan does (`Proposal.ReadingAgainRevised`), under a key of its revision, because the step of an earlier plan was done before the change or was cancelled. A plan that reads the widget before the change, not after it, gets the step too. `TestWG8`: a watch is changed into a pause, with and without a list before it, and into something the list does not show.
+
+**Limits.** Only lists have buttons. A change in words reads again one widget, the latest whose buttons do what the plan does, and only when there is room: a first plan has fewer than three steps, the plan of a revision fewer than six.
 
 ### 3.36 Find a cheaper electricity tariff for a household (PA-J12, robotelos/robotelos#791)
 
