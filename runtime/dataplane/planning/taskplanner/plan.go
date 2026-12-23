@@ -26,12 +26,18 @@ type CapabilityDef struct {
 	// InputSchema describes the input of a step in the profile of package inputschema.
 	InputSchema map[string]any `json:"inputSchema"`
 	Outputs     []string       `json:"outputs"`
+	// OptionalOutputs lists outputs that a result may leave out, because there is nothing to say: the round under way of a schedule that has
+	// none. Any other output that a result does not have makes the result unreadable, and the run stops for a person to look at.
+	OptionalOutputs []string `json:"optionalOutputs,omitempty"`
 	// Outcome is what the result must show for the step to count as done. The Goal's
 	// criteria are derived from it, so every criterion is reachable by construction.
 	Outcome *Outcome `json:"outcome"`
 	// Internal lists outputs that are for the system and not for the person, such as the
 	// identifier of a row. They are recorded as facts but never shown to the narrator.
 	Internal []string `json:"internal,omitempty"`
+	// InternalInputs lists optional inputs that only the system fills, such as the identifier behind a button (WidgetAction.Ref). The
+	// model is not shown them (ModelInputSchema) and a person is told neither the input nor its value (ShownInput).
+	InternalInputs []string `json:"internalInputs,omitempty"`
 	// Kind says whether the capability only reads (QUERY) or has an effect (ACTION).
 	Kind string `json:"kind"`
 	// RetrySafe says that calling it again with the same idempotency key cannot
@@ -39,6 +45,11 @@ type CapabilityDef struct {
 	// unknown only if the capability is retry-safe and the provider has no record
 	// of it.
 	RetrySafe bool `json:"retrySafe"`
+	// NoWatch says that no step may read it over and over (a watch): each reading costs money at a source, and what may repeat such
+	// readings on its own is not decided (robotelos/robotelos#294).
+	NoWatch bool `json:"noWatch,omitempty"`
+	// Watchable lets the planner's model write a watch over it (see Watchable). Without it, only an explicit plan watches it.
+	Watchable *Watchable `json:"watchable,omitempty"`
 	// SharedAnswer says that the answer depends on the input alone and not on who asks (a public price, a public page): one reading
 	// may serve every watch of the same input in its window (epic #592, R2). Only a capability that reads (QUERY) is shared. The owner
 	// of the capability sets it; the model cannot. It promises that the provider ignores the account and the subject of a call: a
@@ -47,6 +58,10 @@ type CapabilityDef struct {
 	// RequiresApproval says that a step that uses the capability waits for the person's yes
 	// before anything is sent. The owner of the capability sets it; the model cannot.
 	RequiresApproval bool `json:"requiresApproval,omitempty"`
+	// NotifyOnly says that all an ACTION does is to tell the person something later, such as a reminder: a run that nobody started may
+	// use it without a yes. Any other ACTION of such a run waits for one, whatever RequiresApproval says (Plan.Unattended, ADR 0052
+	// decision 6). The owner of the capability sets it; the model cannot.
+	NotifyOnly bool `json:"notifyOnly,omitempty"`
 	// WrongDateIsCheap says that a wrong date costs little to put right: a day that the person's words gave and nothing known confirms is
 	// then set without asking, and the person is told which date it is (DESIGN-TYPED-DATE-ANSWERS.md). Unset, such a day is asked back.
 	WrongDateIsCheap bool `json:"wrongDateIsCheap,omitempty"`
@@ -64,6 +79,85 @@ type CapabilityDef struct {
 	// owner of the capability. It lets the engine tell that a step that books the same thing again after a cancel is a new booking and not a
 	// repeat (docs/architecture/design-superseding-capabilities.md). It is no part of the capability's protocol shape (ADR 0019).
 	Supersedes []Supersede `json:"supersedes,omitempty"`
+	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
+	// owner of the capability declares it; it is no part of what the model is shown.
+	Lasting *Lasting `json:"lasting,omitempty"`
+	// Handoff says that the required inputs are what the person comes back with after doing something themselves (handoff.go). The owner
+	// of the capability declares it.
+	Handoff *Handoff `json:"handoff,omitempty"`
+	// Askable names optional input fields that some requests need and others do not: the postal code and the yearly usage of a tariff,
+	// which a product bought once has no use for. The model decides whether this request needs one; when it does and the request does
+	// not give it, it labels the field "default" as it would a required one, and the person is asked for it. A field the model leaves
+	// out and does not label is not asked. The owner of the capability declares them; code accepts no other optional field as missing.
+	Askable []string `json:"askable,omitempty"`
+	// Spans says which outputs are times that something takes up: an appointment, a maintenance window, a shift, a reservation of a
+	// machine. The owner of the capability declares where in the output its start and its end are, and what it takes up. The engine
+	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);
+	// the model does not decide it.
+	Spans map[string]Span `json:"spans,omitempty"`
+	// Presents says which prefabricated widget shows the capability's result, and which members of the result fill it (ADR 0054). The
+	// owner of the capability declares it; the model does not choose it. Without it the result is told in words only.
+	Presents *Presentation `json:"presents,omitempty"`
+}
+
+// The widgets a capability can present its result with (ADR 0054, package widgets).
+const (
+	WidgetList  = "list"  // one row per item: a title, details below it, an icon for its status
+	WidgetTable = "table" // one row per item, the same members in columns
+)
+
+// Presentation binds a widget to a capability's result. From is the output that holds the items, a list of objects; the other fields
+// name members of an item, by path ("last.at" is member at of member last). No label is written: a widget shows the result's own values,
+// and the status as an icon, so it reads the same in every language.
+type Presentation struct {
+	Widget string `json:"widget"`
+	From   string `json:"from"`
+	// Title is the member shown first and largest (list).
+	Title string `json:"title,omitempty"`
+	// Details are the members shown after the title (list), or the columns (table), in order.
+	Details []string `json:"details,omitempty"`
+	// Refs is an internal output with the identifier of each item of From, a list of strings in the same order. A button finds its item by
+	// it (WidgetAction.Ref); it is never shown.
+	Refs string `json:"refs,omitempty"`
+	// Status is the member whose value picks an icon from Icons (list); a value without one shows no icon.
+	Status string            `json:"status,omitempty"`
+	Icons  map[string]string `json:"icons,omitempty"`
+	// Actions are the buttons of each item of a list (ADR 0054, decisions 4 to 6). A press runs the action's capability as a goal of one
+	// step, with an input made from the item, and then reads this capability again, so that the widget shows what changed.
+	Actions []WidgetAction `json:"actions,omitempty"`
+}
+
+// WidgetAction is a button of each item of a list widget. ID names it (the item's button is ID-r<n>), Icon shows it (no label is written),
+// Capability is what a press does, and Input makes its input: each field of the capability's input from a member of the item, by path.
+// When, if set, are the values of the presentation's Status for which the item has the button (a running thing can be paused, not
+// resumed). An item that lacks a member the input needs has no button.
+type WidgetAction struct {
+	ID         string            `json:"id"`
+	Icon       string            `json:"icon"`
+	Capability string            `json:"capability"`
+	Input      map[string]string `json:"input,omitempty"`
+	// Ref is the internal input of Capability that takes the item's identifier (Presentation.Refs), so that a press acts on this item and
+	// no other one that reads the same.
+	Ref  string   `json:"ref,omitempty"`
+	When []string `json:"when,omitempty"`
+}
+
+// SurfaceID is the id of the surface that shows capability's result: one per capability and widget in a conversation, so that a later
+// result replaces it (ADR 0054, decision 6).
+func (p Presentation) SurfaceID(capability string) string {
+	return "srf_" + p.Widget + ":" + capability
+}
+
+// Span names the members of an output that hold a time something takes up. The output is one object or a list of them. A member is a
+// name or a dotted path into nested objects ("when.start"). Start and End hold RFC 3339 times or dates (midnight in the person's zone);
+// without End the span is a point in time, such as a deadline. Label, when set, holds the words that name the thing. Holder, when set,
+// holds what the span takes up (a machine, a room, a vehicle): only spans with the same holder overlap. Without Holder a span takes up
+// the time of the person the goal is for.
+type Span struct {
+	Start  string `json:"start"`
+	End    string `json:"end,omitempty"`
+	Label  string `json:"label,omitempty"`
+	Holder string `json:"holder,omitempty"`
 }
 
 // PortType is the semantic type of an input or an output: a stable name of a kind of fact ("thing.version") and the inputs that say which
@@ -166,6 +260,14 @@ type Step struct {
 	// Watch makes the step an observation over time: the engine calls the capability every period until the condition holds or the
 	// horizon passes, and the behavior tree holds the step as one leaf for all of it (see Watch).
 	Watch *Watch `json:"watch,omitempty"`
+	// Handoff is set from the capability when the plan is admitted: while the step has open values, the steps before it run, and the
+	// person is asked when it is reached (handoff.go).
+	Handoff *Handoff `json:"handoff,omitempty"`
+	// InternalInputs is set from the capability when the plan is admitted: inputs that only the system fills, which are no values a person
+	// is told of or may change.
+	InternalInputs []string `json:"internalInputs,omitempty"`
+	// OptionalOutputs is set from the capability when the plan is admitted: outputs that the result may leave out.
+	OptionalOutputs []string `json:"optionalOutputs,omitempty"`
 }
 
 // CapabilityPin records the contract version the plan was admitted against.
@@ -181,7 +283,7 @@ func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol P
 		return Plan{}, err
 	}
 	pins := map[string]string{}
-	approvals := map[string]bool{}
+	defs := map[string]CapabilityDef{}
 	for _, s := range p.Steps {
 		if _, done := pins[s.Capability]; done {
 			continue
@@ -191,9 +293,9 @@ func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol P
 		}
 		def, _ := cat.Lookup(s.Capability) // Validate found it
 		pins[s.Capability] = def.Version
-		approvals[s.Capability] = def.RequiresApproval
+		defs[s.Capability] = def
 	}
-	return compile(p, pins, approvals)
+	return compile(p, pins, defs)
 }
 
 // Compile is deterministic: the same proposal and pins always give the same plan and
@@ -205,8 +307,10 @@ func Compile(p Proposal, pins map[string]string) (Plan, error) {
 	return compile(p, pins, nil)
 }
 
-func compile(p Proposal, pins map[string]string, approvals map[string]bool) (Plan, error) {
-	ordered, err := order(p.Steps, p.Alternatives)
+// compile is Compile with the definitions of the capabilities, from which a step takes what their owners declared; without them it takes
+// nothing.
+func compile(p Proposal, pins map[string]string, defs map[string]CapabilityDef) (Plan, error) {
+	ordered, err := order(p.Steps, p.Alternatives, defs)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -221,7 +325,7 @@ func compile(p Proposal, pins map[string]string, approvals map[string]bool) (Pla
 		if len(in) == 0 {
 			in = json.RawMessage(`{}`)
 		}
-		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: approvals[s.Capability], Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
+		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: defs[s.Capability].RequiresApproval, Handoff: defs[s.Capability].Handoff, InternalInputs: defs[s.Capability].InternalInputs, OptionalOutputs: defs[s.Capability].OptionalOutputs, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
 	}
 	for _, a := range p.Alternatives {
 		plan.Alternatives = append(plan.Alternatives, Alternative{Key: a.Key, Branches: append([]string(nil), a.Branches...)})
@@ -238,8 +342,9 @@ func compile(p Proposal, pins map[string]string, approvals map[string]bool) (Pla
 // order sorts steps topologically; among the ready ones, the one written first in the proposal comes
 // first. A set of alternatives is one unit, named by its key: it waits for what its branches wait for,
 // what waits for it waits for all of it, its branches stay together, in the order they are tried, and
-// it ranks by the first written of its branches.
-func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, error) {
+// it ranks by the first written of its branches. A step that waits for the person to do something (defs, Handoff) comes after every ready
+// step that does not wait for it: the tree is a sequence, and work that has nothing to do with the wait must not stand still for weeks.
+func order(steps []ProposedStep, alts []ProposedAlternative, defs map[string]CapabilityDef) ([]ProposedStep, error) {
 	member := membersOf(alts)
 	unit := func(k string) string {
 		if set, ok := member[k]; ok {
@@ -254,7 +359,8 @@ func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, er
 	type node struct {
 		steps []ProposedStep
 		deps  map[string]bool
-		rank  int // the smallest index in steps of what the node holds
+		rank  int  // the smallest index in steps of what the node holds
+		waits bool // it holds a handoff
 	}
 	nodes := map[string]*node{}
 	for _, a := range alts {
@@ -274,6 +380,7 @@ func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, er
 			nodes[u] = n
 		}
 		n.rank = min(n.rank, i)
+		n.waits = n.waits || defs[s.Capability].Handoff != nil
 		for _, d := range s.DependsOn {
 			if du := unit(d); du != u {
 				n.deps[du] = true
@@ -302,8 +409,12 @@ func order(steps []ProposedStep, alts []ProposedAlternative) ([]ProposedStep, er
 		// Written order first; the key only separates nodes of the same rank, which a valid proposal
 		// with unique keys never has.
 		sort.Slice(ready, func(i, j int) bool {
-			if a, b := nodes[ready[i]].rank, nodes[ready[j]].rank; a != b {
-				return a < b
+			a, b := nodes[ready[i]], nodes[ready[j]]
+			if a.waits != b.waits {
+				return b.waits
+			}
+			if a.rank != b.rank {
+				return a.rank < b.rank
 			}
 			return ready[i] < ready[j]
 		})

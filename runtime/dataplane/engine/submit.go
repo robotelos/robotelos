@@ -50,6 +50,17 @@ type Request struct {
 	// one. Both are made by the engine (standing.go), never by a message.
 	Slot   *SlotRef `json:"slot,omitempty"`
 	Notice *Notice  `json:"notice,omitempty"`
+	// Follows is the achieved goal whose effect the world undid, when the request does its work again (effects.go, ADR 0052 decision
+	// 4). The engine makes it from a trusted observation, never from a message.
+	Follows string `json:"follows,omitempty"`
+	// Press says that the request is a press of a widget's button (press.go, ADR 0054): it is planned from what the button does, without
+	// a model, and needs no text.
+	Press *PressRef `json:"press,omitempty"`
+}
+
+// unattended says that no person started the run: it is a round of a standing goal, or does work again that the world undid.
+func (r Request) unattended() bool {
+	return r.Class == ClassBackground || r.Slot != nil || r.Follows != ""
 }
 
 // HistoryItem is one earlier turn of the conversation of a request. Its text is data, never an instruction of the system.
@@ -92,7 +103,7 @@ func Submit(ctx context.Context, db *sql.DB, r Request) (runID string, created b
 // submit inserts the run and, in the same transaction, runs before when it is given: the place
 // for what must happen if and only if the run is made, such as closing the question it answers.
 func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) error) (runID string, created bool, err error) {
-	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" || r.Text == "" {
+	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" || (r.Text == "" && r.Press == nil) {
 		return "", false, errors.New("engine: a request needs account, conversation, trigger event and text")
 	}
 	if r.Class != ClassInteractive && r.Class != ClassBackground {

@@ -42,6 +42,8 @@ const (
 	IntentResume  = "resume"
 	// IntentRepeat asks to hear the open question again (robotelos/robotelos#522).
 	IntentRepeat = "repeat"
+	// IntentStatus asks how something the assistant does for the person is going (robotelos/robotelos#855).
+	IntentStatus = "status"
 )
 
 // Modifier kinds: behaviours that make a user less cooperative (the research on
@@ -524,7 +526,7 @@ func Decode(raw []byte) (Spec, error) {
 
 var answerSources = map[string]bool{"command": true, "ui": true, "voice": true, "text": true}
 
-var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true, IntentRepeat: true}
+var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true, IntentRepeat: true, IntentStatus: true}
 
 // Validate checks the spec against the format.
 func (s Spec) Validate() error {

@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/robotelos/robotelos/protocol/server/store"
@@ -82,6 +83,24 @@ type Notifications struct {
 	Lease time.Duration
 	// Batch bounds one Tick; zero takes 50.
 	Batch int
+	// Reads says whether a person has read a message (ADR 0053): a notification for what they read, on any device, is not needed. Nil
+	// checks nothing.
+	Reads Reads
+	// Questions says whether a message asks a question that is no longer open (ADR 0053): answered, withdrawn or expired. A
+	// notification for it is not needed. Nil checks nothing.
+	Questions Questions
+}
+
+// Reads is what a person has read.
+type Reads interface {
+	HasRead(ctx context.Context, account, conversation, principal, eventID string) (bool, error)
+}
+
+// Questions is what the agent still waits for an answer to.
+type Questions interface {
+	// Closed reports whether the message eventID asked a question that is no longer open. A message that asks nothing, or that it does
+	// not know, is not closed.
+	Closed(ctx context.Context, account, conversation, eventID string) (bool, error)
 }
 
 // NotificationKey is the stable key of the notification of one message to one destination.
@@ -138,11 +157,22 @@ type NotifyResult struct {
 	Sent, Retry, Unknown, Failed, Suppressed, Refused, Held int
 }
 
+// Processed is the number of notifications the Tick decided.
+func (r NotifyResult) Processed() int {
+	return r.Sent + r.Retry + r.Unknown + r.Failed + r.Suppressed + r.Refused + r.Held
+}
+
+// BatchSize is the most notifications one Tick takes.
+func (n *Notifications) BatchSize() int {
+	_, _, _, batch := n.defaults()
+	return batch
+}
+
 type claimed struct {
-	id, account, conversation, event, destination, channel, address string
-	attempts                                                        int
-	stale                                                           bool   // the row was DISPATCHING or UNKNOWN: a send may have happened
-	decided                                                         string // set when the claim settled the row itself: refused, held or suppressed
+	id, account, conversation, event, destination, channel, address, principal string
+	attempts                                                                   int
+	mayBeSent                                                                  bool   // the row was DISPATCHING or UNKNOWN: a send may have happened
+	decided                                                                    string // set when the claim settled the row itself: refused, held or suppressed
 }
 
 func (n *Notifications) defaults() (maxAttempts int, backoff, lease time.Duration, batch int) {
@@ -214,20 +244,20 @@ func (n *Notifications) claim(ctx context.Context, lease time.Duration) (claimed
 	}
 	err = tx.QueryRowContext(ctx, `
 		SELECT n.notification_id, n.account_id, n.conversation_id, n.event_id, n.destination_id, n.state, n.attempts,
-		       d.channel, d.address, d.opted_in_at IS NOT NULL, d.revoked_at IS NOT NULL
+		       d.channel, d.address, d.principal_id, d.opted_in_at IS NOT NULL, d.revoked_at IS NOT NULL
 		  FROM robotelos_notifications n JOIN robotelos_notification_destinations d USING (destination_id)
-		 WHERE (n.state = 'PENDING' AND n.next_attempt_at <= now())
-		    OR (n.state IN ('DISPATCHING', 'UNKNOWN') AND n.updated_at <= now() - make_interval(secs => $1))
+		 WHERE ((n.state = 'PENDING' AND n.next_attempt_at <= now())
+		     OR (n.state IN ('DISPATCHING', 'UNKNOWN') AND n.updated_at <= now() - make_interval(secs => $1)))
 		   AND n.notification_id = $2
 		 FOR UPDATE OF n SKIP LOCKED`, lease.Seconds(), candidate).
-		Scan(&c.id, &c.account, &c.conversation, &c.event, &c.destination, &state, &c.attempts, &c.channel, &c.address, &optedIn, &revoked)
+		Scan(&c.id, &c.account, &c.conversation, &c.event, &c.destination, &state, &c.attempts, &c.channel, &c.address, &c.principal, &optedIn, &revoked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return claimed{decided: decidedRetry}, true, nil // taken by another notifier meanwhile
 	}
 	if err != nil {
 		return claimed{}, false, fmt.Errorf("proactive: claim a notification: %w", err)
 	}
-	c.stale = state != StatePending
+	c.mayBeSent = state != StatePending
 	// A destination that is revoked or without an adapter is refused before anything is sent.
 	switch {
 	case !optedIn || revoked:
@@ -236,11 +266,19 @@ func (n *Notifications) claim(ctx context.Context, lease time.Duration) (claimed
 		err = setTx(ctx, tx, c.id, StateRefused, "no_channel", "")
 	default:
 		var verdict gateVerdict
-		if !c.stale {
-			verdict, err = n.gate(ctx, tx, c)
+		why := ""
+		if !c.mayBeSent {
+			// What needs no notification any more is settled before the gates, so that it is never held, never counts against a limit
+			// and never holds back another notification.
+			if why = n.unneeded(ctx, c); why == "" {
+				verdict, err = n.gate(ctx, tx, c)
+			}
 		}
 		switch {
 		case err != nil:
+		case why != "":
+			c.decided = StateSuppressed
+			err = setTx(ctx, tx, c.id, StateSuppressed, why, "")
 		case verdict.state != "":
 			c.decided = verdict.state
 			err = holdTx(ctx, tx, c.id, verdict)
@@ -303,7 +341,7 @@ func (n *Notifications) handle(ctx context.Context, c claimed, maxAttempts int, 
 	ch := n.Channels[c.channel]
 	note := Notification{Key: c.id, Channel: c.channel, Address: c.address, Template: TemplateUpdate, ConversationID: c.conversation, EventID: c.event}
 	// What may have been sent is asked of the channel before anything is sent again.
-	if c.stale {
+	if c.mayBeSent {
 		receipt, found, err := ch.Lookup(ctx, c.id)
 		switch {
 		case err != nil: // ErrNoLookup, or a provider that cannot answer now
@@ -314,6 +352,12 @@ func (n *Notifications) handle(ctx context.Context, c claimed, maxAttempts int, 
 			return n.set(ctx, c.id, StateSent, "", receipt, 0)
 		}
 		// The provider says it never accepted this key: sending it again cannot repeat an effect.
+	}
+	// A message the person has read, on any device, or a question that is no longer open, needs no notification (ADR 0053). Both are
+	// asked again on every attempt, so a notification held by quiet hours or a limit, or waiting for a retry, is dropped once either holds.
+	if why := n.unneeded(ctx, c); why != "" {
+		res.Suppressed++
+		return n.set(ctx, c.id, StateSuppressed, why, "", 0)
 	}
 	// A message that somebody can read now needs no notification.
 	if listeners, err := n.Presence.Listeners(ctx, c.account, c.conversation); err == nil && len(listeners) > 0 {
@@ -349,4 +393,28 @@ func (n *Notifications) handle(ctx context.Context, c claimed, maxAttempts int, 
 		res.Unknown++
 		return n.set(ctx, c.id, StateUnknown, "ambiguous", "", 0)
 	}
+}
+
+// unneeded says why a notification is no longer needed (ADR 0053): "read" when its recipient has read the message on any device, "stale"
+// when the message asks a question that is no longer open, "" otherwise. It is asked when the notification is claimed and again just
+// before it is sent. A check that cannot answer does not stop delivery: the notification is sent, one interruption too many rather than
+// one lost.
+func (n *Notifications) unneeded(ctx context.Context, c claimed) string {
+	if n.Reads != nil {
+		read, err := n.Reads.HasRead(ctx, c.account, c.conversation, c.principal, c.event)
+		if err != nil {
+			slog.WarnContext(ctx, "notify: read state unknown, notifying", "notification", c.id, "err", err)
+		} else if read {
+			return "read"
+		}
+	}
+	if n.Questions != nil {
+		closed, err := n.Questions.Closed(ctx, c.account, c.conversation, c.event)
+		if err != nil {
+			slog.WarnContext(ctx, "notify: question state unknown, notifying", "notification", c.id, "err", err)
+		} else if closed {
+			return "stale"
+		}
+	}
+	return ""
 }

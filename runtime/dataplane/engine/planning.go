@@ -37,8 +37,9 @@ type planCall struct {
 const (
 	reportNeedsInput   = "r/plan/needs_input"
 	reportUnsupported  = "r/plan/unsupported"
-	reportNotice       = "r/plan/notice"  // a standing goal tells the person that a slot was skipped, or that the goal stopped
-	reportBlocked      = "r/plan/blocked" // the person was asked as often as allowed and still did not give the values
+	reportNotice       = "r/plan/notice"   // a standing goal tells the person that a slot was skipped, or that the goal stopped
+	reportBlocked      = "r/plan/blocked"  // the person was asked as often as allowed and still did not give the values
+	reportStanding     = "r/plan/standing" // a standing schedule was set up: the person is told what, when and until when
 	planningKeyPrefix  = "m"
 	planningReportRoot = "r/plan/"
 )
@@ -73,6 +74,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 			e.runEnded(ctx, st, "completed")
 		}
 		return true, err
+	}
+	if st.Request.Press != nil {
+		return e.pressed(ctx, st)
 	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {
@@ -129,7 +133,7 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		if d.FromSlots && len(d.Proposal.Steps) > 0 {
 			// The plan is good except for values the person has to give: adopt it, and let each step that lacks a
 			// value wait for it, instead of throwing the plan away and asking before there is one.
-			plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
+			plan, err := e.admit(ctx, st, d.Proposal)
 			if err != nil {
 				if errors.Is(err, taskplanner.ErrNotAuthorized) {
 					return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
@@ -159,8 +163,10 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))
 	case taskplanner.DecideUnsupported:
 		return true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": d.Reason}))
+	case taskplanner.DecideStanding:
+		return true, e.standUp(ctx, st, *d.Standing)
 	case taskplanner.DecidePlan, taskplanner.DecideLegacy:
-		plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
+		plan, err := e.admitReadingAgain(ctx, st, e.withRefresh(ctx, st, d.Proposal))
 		if err != nil {
 			if errors.Is(err, taskplanner.ErrNotAuthorized) {
 				return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
@@ -209,6 +215,17 @@ func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanne
 		}
 	}
 	return allowed, nil
+}
+
+// admit admits a proposal as the plan of the run: every plan of the engine, a first one, a changed one and that of a press, passes here.
+// In a run that nobody started each step with an effect waits for the person's yes (taskplanner.Plan.Unattended); an allowance may give
+// it in advance (coverByAllowance).
+func (e *Engine) admit(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
+	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+	if err != nil || !st.Request.unattended() {
+		return plan, err
+	}
+	return plan.Unattended(e.cfg.Catalog)
 }
 
 // planningCallFor is the planning call over the given capabilities.
@@ -275,7 +292,7 @@ func (e *Engine) adoptWith(ctx context.Context, st *runState, plan taskplanner.P
 	goalID := "goal_" + strings.TrimPrefix(st.ID, "run_")
 	g, evs, err := goals.Propose(goals.ProposeInput{
 		ID: goalID, AccountID: st.Account, ConversationID: st.Conversation,
-		Objective: plan.Goal.Statement, Criteria: plan.Goal.Criteria, Now: now,
+		Objective: plan.Goal.Statement, Criteria: plan.Goal.Criteria, Follows: st.Request.Follows, Now: now,
 	})
 	if err != nil {
 		return e.stop(ctx, st, "goal_refused", "the goal was refused: "+err.Error(), stopInternal)

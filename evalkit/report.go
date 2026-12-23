@@ -22,7 +22,7 @@ const (
 	SetHeld = "held"
 )
 
-var labels = []string{Work, ThanksAndWork, Chat, Question, Silent, Answer, Cancel, Approve, Reject, Amend, Suspend, Resume}
+var labels = []string{Work, ThanksAndWork, Chat, Question, Silent, Answer, Cancel, Approve, Reject, Amend, Suspend, Resume, Status}
 
 // DecodeCases parses a dataset strictly: unknown fields, unknown labels, duplicate ids or
 // texts and trailing data are errors, so a typo cannot quietly change what is measured.

@@ -182,3 +182,104 @@ func TestTheNarratorPromptTellsASpentBudget(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 28 or later", p.Version)
 	}
 }
+
+// A goal that does again what the world undid (ADR 0052 decision 4) is told as such, once, and the prompt version moved with it.
+func TestTheNarratorPromptTellsAGoalDoneAgain(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"again": true`, "undone by the other side", "you did it again on your own"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 31 {
+		t.Errorf("the narrator prompt version is %q, want 31 or later", p.Version)
+	}
+}
+
+// A question that comes from a report nobody checked says so (robotelos/robotelos#880), and the prompt version moved with it.
+func TestTheNarratorPromptSaysThatAReportWasNotChecked(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"reported_undone" is true`, "you have not checked it yourself"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 40 {
+		t.Errorf("the narrator prompt version is %q, want 40 or later", p.Version)
+	}
+}
+
+// A schedule that events start (ADR 0052 decisions 7 and 8) is planned with keys the request writes and told without them, and both
+// prompt versions moved with it.
+func TestThePromptsKnowSchedulesThatEventsStart(t *testing.T) {
+	planner, narrator := Planner(), Narrator()
+	for _, words := range []string{`"on"`, "never make a key up", `"maxPerDay"`} {
+		if !strings.Contains(planner.Text, words) {
+			t.Errorf("the planner prompt does not say %q", words)
+		}
+	}
+	for _, words := range []string{"STANDING_LIMIT", `"per_day"`, `never name the keys of "on"`} {
+		if !strings.Contains(narrator.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(planner.Version); err != nil || v < 15 {
+		t.Errorf("the planner prompt version is %q, want 15 or later", planner.Version)
+	}
+	if v, err := strconv.Atoi(narrator.Version); err != nil || v < 32 {
+		t.Errorf("the narrator prompt version is %q, want 32 or later", narrator.Version)
+	}
+}
+
+// A step that is the person's own is handed over with what was prepared, and nobody is said to have sent anything (robotelos/robotelos#783).
+func TestTheNarratorPromptKnowsAHandoff(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"handoff": true`, `"prepared"`, `"reminder": true`, "never say or suggest that you, or anyone, sent, submitted or filed anything"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 35 {
+		t.Errorf("the narrator prompt version is %q, want 35 or later", p.Version)
+	}
+}
+
+// Places with a free table are told as found, not booked, and nobody who comes is written to (robotelos/robotelos#781).
+func TestTheNarratorPromptKnowsFoundPlaces(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`found "options"`, `"preferred"`, "unless another fact of the same goal shows a booking", "a draft the user sends themselves"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 37 {
+		t.Errorf("the narrator prompt version is %q, want 37 or later", p.Version)
+	}
+}
+
+// Offers are told with what the person needed of them: the values asked about, wishes not met or not stated, and an address that only the
+// seller can check (robotelos/robotelos#792).
+func TestTheNarratorPromptKnowsNeedsAndWishes(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"features"`, `"wishes_missed"`, `"wishes_unknown"`, `"address_check" is true`, `"requirements"`, `the "feature" a requirement concerned`, "when a cheaper one comes later"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 38 {
+		t.Errorf("the narrator prompt version is %q, want 38 or later", p.Version)
+	}
+}
+
+// The narrator tells a property an offer has or has not, a need to have one, and a watch over offers that ended at the user's line.
+func TestTheNarratorPromptKnowsHasNeedsAndOfferWatches(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`a feature without a unit is "yes" or "no"`, `one with "has" is a thing the offer must have`, `"lowest_total" or "best_saving" crossed the line`, "nothing was bought or switched"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 40 {
+		t.Errorf("the narrator prompt version is %q, want 40 or later", p.Version)
+	}
+}

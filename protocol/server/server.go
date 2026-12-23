@@ -505,6 +505,7 @@ func asText(ev protocol.Event) protocol.Event {
 		return ev
 	}
 	sc.Messages = []json.RawMessage{}
+	sc.Actions = nil // no button to press in text
 	sc.Format = protocol.SurfaceFormatText
 	b, err := json.Marshal(sc)
 	if err != nil {
@@ -676,6 +677,14 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		// leave the turn alone, so its lease expires and it is claimed again.
 		hist, choices, unh, hrd, herr := s.readHistory(ctx, t)
 		history, unheard, heard = hist, unh, hrd
+		// The press that caused the turn, if one did, is read the same way: a read that fails is no failure of the agent's.
+		var (
+			pr      protocol.Event
+			pressed bool
+		)
+		if herr == nil && t.Kind != store.TurnResume {
+			pr, pressed, herr = s.pressOf(ctx, t)
+		}
 		if herr != nil {
 			if ctx.Err() == nil {
 				s.log.Warn("could not read the history of a turn; giving it back to the queue", "turn", t.ID, "error", herr)
@@ -699,6 +708,13 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		turn, err = s.callAgent(actx, spec, t, func(ctx context.Context) (protocol.AgentTurn, error) {
 			if t.Kind == store.TurnResume && t.Resume != nil {
 				return spec.Agent.Resume(ctx, history, t.Resume.Request, t.Resume.Approved)
+			}
+			if pressed {
+				presser, ok := spec.Agent.(Presser)
+				if !ok {
+					return protocol.AgentTurn{}, fmt.Errorf("agent %s takes no presses", spec.ID)
+				}
+				return presser.Press(ctx, history, pr)
 			}
 			return spec.Agent.Reply(ctx, history)
 		})

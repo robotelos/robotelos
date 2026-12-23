@@ -48,7 +48,7 @@ type AgentConfig struct {
 	DB            *sql.DB     // connects as robotelos_app; used to submit runs
 	AgentID       string
 	Models        Models
-	Capabilities  []string // ids shown to the interpreter for orientation; they grant nothing
+	Capabilities  []string // ids shown to the interpreter while no engine has published its own (engine.PublishOffer); they grant nothing
 }
 
 // Agent builds the protocol agent and the narrator it writes with. The same narrator
@@ -138,6 +138,8 @@ type Built struct {
 	Emitter *goalagent.ProgressEmitter
 	// Capabilities lists the registered providers, sorted.
 	Capabilities []string
+	// Catalog is what the engine plans with.
+	Catalog taskplanner.Catalog
 }
 
 // Wait returns once the progress lines in flight have ended.
@@ -204,5 +206,5 @@ func Engine(c EngineConfig) (*Built, error) {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	return &Built{Engine: e, Emitter: emitter, Capabilities: ids}, nil
+	return &Built{Engine: e, Emitter: emitter, Capabilities: ids, Catalog: c.Catalog}, nil
 }

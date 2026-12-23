@@ -6,6 +6,7 @@ package taskplanner
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -42,6 +43,14 @@ func ClassifySlotsFor(def CapabilityDef, input json.RawMessage, prov map[string]
 	for i, s := range slots {
 		label, labelled := prov[s.Field]
 		if s.Status != SlotFilled {
+			continue
+		}
+		// The schema does not make the model label an askable input (CapabilityDef.Askable): a value it wrote without saying where it came
+		// from counts only when the request shows it, and is otherwise a guess the person confirms.
+		if !labelled && slices.Contains(def.Askable, s.Field) {
+			if !askableShown(values[s.Field], request) {
+				slots[i].Status = SlotLowConfidence
+			}
 			continue
 		}
 		// A free text that is the whole request took nothing out of it, when another value already leans on words of the request.
@@ -357,4 +366,14 @@ func clockMentions(text string) []clockMention {
 		}
 	}
 	return out
+}
+
+// askableShown says whether the request shows a value the model wrote without a label: a number as shownInRequest finds one, any other
+// value by its words.
+func askableShown(value any, request string) bool {
+	if n, ok := value.(float64); ok {
+		return shownInRequest(n, "", request)
+	}
+	text, _ := value.(string)
+	return quoteIsIn(text, request)
 }

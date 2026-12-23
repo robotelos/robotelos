@@ -100,7 +100,7 @@ func ReviseStale(old Plan, kept, stale []string, answer PlanAnswer, cat Catalog)
 				deps = append(deps, d)
 			}
 		}
-		merged.Steps = append(merged.Steps, AnswerStep{Key: s.Key, Capability: s.Capability, Input: s.Input, DependsOn: deps})
+		merged.Steps = append(merged.Steps, AnswerStep{Key: s.Key, Capability: s.Capability, Input: s.Input, DependsOn: deps, Bindings: s.Bindings, Open: s.Open})
 	}
 	for _, a := range sets {
 		merged.Alternatives = append(merged.Alternatives, AnswerAlternative{Key: a.Key, Branches: slices.Clone(a.Branches)})
@@ -112,6 +112,14 @@ func ReviseStale(old Plan, kept, stale []string, answer PlanAnswer, cat Catalog)
 	proposal, err := derivePlanWithout(merged, cat, MaxRevisedSteps, skip)
 	if err != nil {
 		return Revision{}, err
+	}
+	// A step that stays keeps its watch as it was planned, its end and its readings in a row included: a revision never turns a watch
+	// that is under way into a single reading.
+	for i := range proposal.Steps {
+		if old, ok := byKey[proposal.Steps[i].Key]; ok && staying[old.Key] && old.Watch != nil {
+			w := *old.Watch
+			proposal.Steps[i].Watch = &w
+		}
 	}
 	// The issues are made; now the steps that stay come first, in the order of the old plan, and the new ones after them in the
 	// order of the answer, so that a new step does not overtake a kept one that is still pending (issue 495). A step of the answer

@@ -170,11 +170,13 @@ func (o *Obligation) readPayload(payload string) error {
 		Parts map[string]partValue `json:"parts"`
 		// Superseded are the messages whose kept values were corrected (replace.go).
 		Superseded []string `json:"superseded"`
+		handedOver
 	}
 	if err := json.Unmarshal([]byte(payload), &p); err != nil {
 		return fmt.Errorf("engine: the asks of %s cannot be read: %w", o.ID, err)
 	}
 	o.Asks, o.Zone, o.Days, o.Schema, o.OtherDays = p.Ask, p.Zone, p.Days, p.Schema, p.OtherDays
+	o.handedOver = p.handedOver
 	// The stored asks stay whole (partial.go): what is still open is computed here.
 	o.asked, o.kept, o.parts, o.superseded = p.Ask, p.Given, p.Parts, p.Superseded
 	if len(p.Given) > 0 {
@@ -462,7 +464,7 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 			o.Zone = first.Input.Zone
 		}
 	}
-	filled, doubt, err := o.take(answer, def, step.Input, body.At)
+	filled, doubt, err := o.take(answer, withoutBound(def, step.Bindings), step.Input, body.At)
 	if err != nil {
 		if invalid, ok := errors.AsType[*InputError](err); ok {
 			faults = invalid.Faults
@@ -593,7 +595,7 @@ func (e *Engine) withAnswer(st *runState, task string, filled json.RawMessage, c
 		if !ok {
 			return taskplanner.Plan{}, fmt.Errorf("%w: step %q has no capability", ErrChangeRefused, stepKey)
 		}
-		if props, _ := def.InputSchema["properties"].(map[string]any); props[field] == nil {
+		if props, _ := def.InputSchema["properties"].(map[string]any); props[field] == nil || slices.Contains(def.InternalInputs, field) {
 			return taskplanner.Plan{}, fmt.Errorf("%w: step %q has no field %q", ErrChangeRefused, stepKey, field)
 		}
 		base := step.Input
@@ -623,7 +625,7 @@ func (e *Engine) withAnswer(st *runState, task string, filled json.RawMessage, c
 				continue
 			}
 			if def, ok := e.cfg.Catalog.Lookup(s.Capability); ok {
-				if issues := inputschema.Validate(def.InputSchema, inputs[stepKey]); len(issues) > 0 {
+				if issues := inputschema.Validate(withoutBound(def, s.Bindings).InputSchema, inputs[stepKey]); len(issues) > 0 {
 					return taskplanner.Plan{}, fmt.Errorf("%w: step %q: %s %s", ErrAnswerInvalid, stepKey, issues[0].Path, issues[0].Code)
 				}
 			}
@@ -718,6 +720,9 @@ func ChangeableValues(ctx context.Context, db *sql.DB, account, conversation str
 		}
 		sort.Strings(fields)
 		for _, f := range fields {
+			if slices.Contains(s.InternalInputs, f) {
+				continue // the system's own: no person is told of it
+			}
 			if slices.Contains(s.Open, f) {
 				continue // an open value is answered by its own question
 			}

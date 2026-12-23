@@ -13,7 +13,7 @@ import (
 	"github.com/firebase/genkit/go/genkit"
 	gollama "github.com/firebase/genkit/go/plugins/ollama"
 
-	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
+	"github.com/robotelos/robotelos/runtime/internal/domain/toolschema"
 )
 
 // ToolSpec describes a tool that the model may request. The model adapter never executes it.
@@ -87,7 +87,6 @@ type toolStep struct {
 	messages   []*ai.Message
 	digest     string
 	round      int
-	noTools    bool
 }
 
 // prepareTools builds the request of a step. An error means that nothing was sent.
@@ -104,11 +103,15 @@ func (m *Models) prepareTools(req ToolModelRequest) (toolStep, error) {
 		if _, exists := toolByName[spec.Name]; exists {
 			return toolStep{}, fmt.Errorf("models: duplicate tool name %q", spec.Name)
 		}
-		schema, err := decodeToolSchema(spec.InputSchema)
-		if err != nil {
+		// The schema is checked as release admission checks it, and offered to the model as it was published.
+		if len(spec.InputSchema) == 0 {
+			return toolStep{}, fmt.Errorf("models: tool %q schema: input schema is required", spec.Name)
+		}
+		if err := toolschema.Check(spec.InputSchema); err != nil {
 			return toolStep{}, fmt.Errorf("models: tool %q schema: %w", spec.Name, err)
 		}
-		if err := inputschema.Check(schema); err != nil {
+		schema, err := decodeToolSchema(spec.InputSchema)
+		if err != nil {
 			return toolStep{}, fmt.Errorf("models: tool %q schema: %w", spec.Name, err)
 		}
 		toolByName[spec.Name] = spec
@@ -138,7 +141,7 @@ func (m *Models) prepareTools(req ToolModelRequest) (toolStep, error) {
 		return toolStep{}, fmt.Errorf("models: encode the ReAct conversation: %w", err)
 	}
 	digest := requestDigest(m.cfg.DigestKey, m.cfg.ReAct, req.System, string(conversation), req.Tools)
-	return toolStep{toolByName: toolByName, toolRefs: toolRefs, messages: messages, digest: digest, round: len(req.History), noTools: req.NoTools}, nil
+	return toolStep{toolByName: toolByName, toolRefs: toolRefs, messages: messages, digest: digest, round: len(req.History)}, nil
 }
 
 // sendTools asks the ReAct model once. On Azure it goes through the plugin that never retries.
@@ -183,14 +186,10 @@ func (m *Models) normalizeToolResponse(resp *ai.ModelResponse, step toolStep) (T
 	result := ToolModelResponse{Text: resp.Text(), Requests: make([]ToolCall, 0, len(parts))}
 	seenCallIDs := make(map[string]struct{}, len(parts))
 	for i, part := range parts {
-		var call ToolCall
-		var err error
-		if step.noTools {
-			// Nothing was offered: a request is not checked against the tools, the caller decides what it means.
-			call, err = unvalidatedToolRequest(part, step.toolByName, step.round, i)
-		} else {
-			call, err = m.validateToolRequest(part, step.toolByName, step.round, i)
-		}
+		// A request is handed on as the model made it, whether it names a tool of the release or not and whatever
+		// its arguments are: the engine settles an unknown tool as not linked and refuses arguments it cannot send,
+		// and the MCP server judges the rest. The caller decides what a request means.
+		call, err := toolRequestOf(part, step.toolByName, step.round, i)
 		if err != nil {
 			return ToolModelResponse{}, err
 		}
@@ -203,8 +202,8 @@ func (m *Models) normalizeToolResponse(resp *ai.ModelResponse, step toolStep) (T
 	return result, nil
 }
 
-// unvalidatedToolRequest returns a request of the model as it is, with the id of the tool when the name is known.
-func unvalidatedToolRequest(part *ai.Part, toolByName map[string]ToolSpec, round, partIndex int) (ToolCall, error) {
+// toolRequestOf returns a request of the model as it is, with the id of the tool when the name is known.
+func toolRequestOf(part *ai.Part, toolByName map[string]ToolSpec, round, partIndex int) (ToolCall, error) {
 	if part == nil || part.ToolRequest == nil {
 		return ToolCall{}, errors.New("models: Genkit returned an empty tool request")
 	}
@@ -286,13 +285,14 @@ func buildToolMessages(req ToolModelRequest, toolByName map[string]ToolSpec) ([]
 			if !ok || !matched || call.CallID == "" || call.ToolID != spec.ID || result.ToolID != call.ToolID || result.Name != call.Name {
 				return nil, fmt.Errorf("models: tool history exchange %d contains an unmatched result", i)
 			}
-			schema, err := decodeToolSchema(spec.InputSchema)
-			if err != nil {
-				return nil, fmt.Errorf("models: tool history exchange %d has an invalid schema", i)
+			// The call was sent, so its arguments passed the check of the engine: one JSON object within bounds.
+			// Whether they fit the schema was the business of the MCP server.
+			if err := toolschema.CheckArguments(call.Input); err != nil {
+				return nil, fmt.Errorf("models: tool history exchange %d contains invalid input", i)
 			}
 			input := map[string]any{}
-			if err := json.Unmarshal(call.Input, &input); err != nil || len(inputschema.Validate(schema, call.Input)) != 0 {
-				return nil, fmt.Errorf("models: tool history exchange %d contains invalid input", i)
+			if err := json.Unmarshal(call.Input, &input); err != nil || input == nil {
+				input = map[string]any{} // empty arguments and null are the empty object
 			}
 			parts = append(parts, ai.NewToolRequestPart(&ai.ToolRequest{Name: call.Name, Ref: call.CallID, Input: input}))
 			delete(results, call.CallID)
@@ -322,27 +322,4 @@ func findResult(results []ToolResult, callID string) ToolResult {
 		}
 	}
 	return ToolResult{}
-}
-
-func (m *Models) validateToolRequest(part *ai.Part, toolByName map[string]ToolSpec, round, partIndex int) (ToolCall, error) {
-	if part == nil || part.ToolRequest == nil {
-		return ToolCall{}, errors.New("models: Genkit returned an empty tool request")
-	}
-	request := part.ToolRequest
-	spec, ok := toolByName[request.Name]
-	if !ok {
-		return ToolCall{}, fmt.Errorf("models: Genkit requested unregistered tool %q", request.Name)
-	}
-	input, err := json.Marshal(request.Input)
-	if err != nil {
-		return ToolCall{}, fmt.Errorf("models: encode input for tool %q: %w", request.Name, err)
-	}
-	schema, err := decodeToolSchema(spec.InputSchema)
-	if err != nil {
-		return ToolCall{}, fmt.Errorf("models: tool %q schema: %w", spec.Name, err)
-	}
-	if issues := inputschema.Validate(schema, input); len(issues) != 0 {
-		return ToolCall{}, fmt.Errorf("models: Genkit returned invalid input for tool %q: %v", request.Name, issues)
-	}
-	return ToolCall{CallID: callIDOf(request, round, partIndex), ToolID: spec.ID, Name: spec.Name, Input: input}, nil
 }

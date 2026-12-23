@@ -5,6 +5,7 @@ package devstack
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -83,6 +84,16 @@ func Doctor(ctx context.Context, o Options, p Probes) []CheckResult {
 	add("fleet grpc port", p.PortFree(o.FleetGRPCAddr), o.FleetGRPCAddr+" is free")
 	if !off(o.ControlAPIAddr) {
 		add("control api port", p.PortFree(o.ControlAPIAddr), o.ControlAPIAddr+" is free")
+	}
+	if o.builtinKeycloak() {
+		var err error
+		if version == "" {
+			err = errNoDockerForKeycloak(errors.New("the Docker daemon is not reachable"))
+		} else if status, serr := p.ContainerStatus(ctx, o.KeycloakContainerName); serr != nil || status == "" {
+			err = p.PortFree(fmt.Sprintf("127.0.0.1:%d", o.KeycloakPort)) // a container of ours is removed and made again by up
+		}
+		add("identity provider", err, fmt.Sprintf("built-in Keycloak on 127.0.0.1:%d (container %s)", o.KeycloakPort, o.KeycloakContainerName))
+		return out
 	}
 	probe := p.Issuer
 	if probe == nil {

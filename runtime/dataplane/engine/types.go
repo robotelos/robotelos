@@ -165,6 +165,10 @@ type Hooks struct {
 	// NoWatch makes the engine behave as one that predates the watch step: it does not claim a run whose plan has one (RunOnce). It
 	// is the seam for the test of a deploy in which old and new engines run side by side.
 	NoWatch bool
+	// BeforeStandingCommit runs when the slots of a standing goal are decided and their runs made, before that is committed. A hook
+	// that returns ErrCrash makes the engine die there, so that a test can show that nothing of the decision is kept and that the
+	// next engine makes each slot exactly once.
+	BeforeStandingCommit func(standing string) error
 }
 
 // ErrCrash is returned by a hook to simulate the process dying.

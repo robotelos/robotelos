@@ -154,14 +154,40 @@ func requireDeniedOnce(t *testing.T, o *obstest.Observer, reason string) {
 	}
 }
 
-func TestInvalidArgumentsAreRefusedWithTheirPaths(t *testing.T) {
+// Arguments that are an object but break the schema of the tool are sent: the engine has no JSON Schema
+// validator, the MCP server judges them (owner decision 2026-12-17).
+func TestArgumentsThatBreakTheSchemaButAreAnObjectAreSent(t *testing.T) {
+	w := newWorld(t)
+	mock := w.mcpMock()
+	w.agents = &fakeAgents{agent: reactAgent(echoWithSchema())}
+	const answer = "The server decided."
+	sm := toolThenAnswer("echo", `{"message":{"x":"`+plantedArgument+`"},"extra":1}`, answer)
+	w.start(w.reactEngine("engine-1", engine.Hooks{}, sm, mock.withTools))
+
+	runID, convID := w.submitReact("Say hello.")
+	w.eventually("the run to complete", func() bool { return w.runStatus(runID) == "COMPLETED" })
+	w.claimGivenBack(runID)
+
+	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE run_id = $1 AND op_key = $2`, runID, toolOpKey); got != "SUCCEEDED" {
+		t.Errorf("the call is %q, want SUCCEEDED: it was sent", got)
+	}
+	if n := mock.calls("echo"); n != 1 {
+		t.Errorf("the mock was called %d times, want once", n)
+	}
+	if n := w.messagesWith(convID, answer); n != 1 {
+		t.Errorf("the answer was posted %d times, want once", n)
+	}
+	checkEngine(t, w.admin)
+}
+
+func TestArgumentsThatAreNoObjectAreRefusedWithoutTheirValue(t *testing.T) {
 	o := obstest.New(t)
 	w := newWorld(t)
 	w.telemetry = o.Providers
 	mock := w.mcpMock()
 	w.agents = &fakeAgents{agent: reactAgent(echoWithSchema())}
 	const answer = "I could not call it."
-	sm := toolThenAnswer("echo", `{"message":{"x":"`+plantedArgument+`"}}`, answer)
+	sm := toolThenAnswer("echo", `["`+plantedArgument+`"]`, answer)
 	w.start(w.reactEngine("engine-1", engine.Hooks{}, sm, mock.withTools))
 
 	runID, convID := w.submitReact("Say hello.")
@@ -169,8 +195,8 @@ func TestInvalidArgumentsAreRefusedWithTheirPaths(t *testing.T) {
 	w.claimGivenBack(runID)
 
 	text := requireSettledCall(t, w, runID, sm, "invalid_arguments")
-	if !strings.Contains(text, `"/message" TYPE`) || strings.Contains(text, plantedArgument) {
-		t.Errorf("the model was told %q: want the path and code, never the value", text)
+	if !strings.Contains(text, "not a JSON object") || strings.Contains(text, plantedArgument) {
+		t.Errorf("the model was told %q: want the rule that was broken, never the value", text)
 	}
 	if n := mock.calls("echo"); n != 0 {
 		t.Errorf("the mock was called %d times, want never", n)
@@ -264,12 +290,12 @@ func TestARestartAfterANotAllowedCallDoesNotCountTwice(t *testing.T) {
 	checkEngine(t, w.admin)
 }
 
-// A schema the engine cannot use is no fault of the model: the run stops and nothing is sent.
-func TestASchemaOutsideTheProfileStopsTheRunAndSendsNothing(t *testing.T) {
+// A schema release admission refuses (a recursive $ref here) is no fault of the model: the run stops and nothing is sent.
+func TestASchemaThatAdmissionRefusesStopsTheRunAndSendsNothing(t *testing.T) {
 	w := newWorld(t)
 	mock := w.mcpMock()
 	tool := echoTool
-	tool.InputSchema = json.RawMessage(`{"type":"object","oneOf":[]}`)
+	tool.InputSchema = json.RawMessage(`{"type":"object","properties":{"self":{"$ref":"#"}}}`)
 	w.agents = &fakeAgents{agent: reactAgent(tool)}
 	sm := toolThenAnswer("echo", `{"message":"hi"}`, "done")
 	w.start(w.reactEngine("engine-1", engine.Hooks{}, sm, mock.withTools))

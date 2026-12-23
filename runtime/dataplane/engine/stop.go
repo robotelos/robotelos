@@ -80,7 +80,8 @@ func stopReportKey(st *runState, why string) string {
 //   - no capability step is UNKNOWN or DISPATCHING, or AUTHORIZED after an attempt: no effect is in doubt;
 //   - no question (INPUT) or approval of the run is open: the questions of a plan are opened when the plan is adopted, the person cannot
 //     answer a paused run (OpenObligations reads RUNNING runs only), and a resumed run would end at once when the question lapsed
-//     (input_expired). The limit: a plan with a later INPUT step is not revisable after an earlier refusal.
+//     (input_expired). The limit: a plan with a later INPUT step is not revisable after an earlier refusal, unless that step is a
+//     handoff, whose question is opened only when it is reached.
 func revisableStop(st *runState, why string) bool {
 	if st == nil || st.Plan == nil || st.Request.Strategy == steps.StrategyReact || st.Abandon != nil {
 		return false

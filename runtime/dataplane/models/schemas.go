@@ -37,7 +37,7 @@ func interpretationSchema(dates, times bool) map[string]any {
 				"properties": map[string]any{
 					"key": map[string]any{"type": "string"},
 					"kind": map[string]any{"type": "string", "enum": []string{
-						interaction.ActSocial, interaction.ActAcknowledgement, interaction.ActQuestion, interaction.ActRequestWork, interaction.ActAnswerInput, interaction.ActCancelWork, interaction.ActApprove, interaction.ActReject, interaction.ActAmendWork, interaction.ActSuspendWork, interaction.ActResumeWork, interaction.ActRepeatQuestion,
+						interaction.ActSocial, interaction.ActAcknowledgement, interaction.ActQuestion, interaction.ActRequestWork, interaction.ActAnswerInput, interaction.ActCancelWork, interaction.ActApprove, interaction.ActReject, interaction.ActAmendWork, interaction.ActSuspendWork, interaction.ActResumeWork, interaction.ActRepeatQuestion, interaction.ActAskStatus,
 					}},
 					"question":  map[string]any{"type": "string"},
 					"objective": map[string]any{"type": "string"},

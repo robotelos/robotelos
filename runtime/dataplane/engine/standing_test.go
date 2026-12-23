@@ -6,6 +6,8 @@ package engine
 import (
 	"testing"
 	"time"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 )
 
 // dueSlots is a pure function of its arguments: which slots have fallen due at a time that is passed in.
@@ -46,8 +48,8 @@ func TestDueSlots(t *testing.T) {
 }
 
 func TestNoticeFor(t *testing.T) {
-	for decision, want := range map[string]string{
-		slotSpawned: "", slotSkippedCatchUp: "", slotSkippedOverlap: "STANDING_OVERLAP", slotSkippedFull: "STANDING_FULL", slotSkippedBudget: "STANDING_BUDGET",
+	for decision, want := range map[goals.SlotDecision]string{
+		goals.SlotSpawned: "", goals.SlotSkippedCatchUp: "", goals.SlotSkippedOverlap: "STANDING_OVERLAP", goals.SlotSkippedFull: "STANDING_FULL", goals.SlotSkippedBudget: "STANDING_BUDGET",
 	} {
 		if got := noticeFor(decision); got != want {
 			t.Errorf("%s: %q, want %q", decision, got, want)

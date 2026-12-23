@@ -50,6 +50,7 @@ type Answer struct {
 	Plan        *PlanAnswer
 	Clarify     *Clarification
 	Unsupported *Unsupported
+	Standing    *StandingAnswer
 }
 
 // PlanAnswer is the plan a model proposes: a goal statement and independent steps.
@@ -89,6 +90,11 @@ type AnswerStep struct {
 	// Bindings say that an input is the output of an earlier step. Code derives them (ExpandAnswer); an answer of the model that has
 	// them is refused.
 	Bindings map[string]Binding `json:"bindings,omitempty"`
+	// Open are the inputs the step still waits for the person to give: code sets them (leaveOpen, and a revision for a step that stays).
+	Open []string `json:"-"`
+	// Watch makes the step wait for a value of its result to cross a line, reading it again and again (AnswerWatch). Only a watchable
+	// capability has it in its schema.
+	Watch *AnswerWatch `json:"watch,omitempty"`
 }
 
 // Binding is a reference to an output of another step of the plan.
@@ -154,6 +160,12 @@ func DecodeAnswer(raw []byte) (Answer, error) {
 			return Answer{}, err
 		}
 		return Answer{Status: StatusUnsupported, Unsupported: &u}, nil
+	case StatusStanding:
+		var st StandingAnswer
+		if err := strict(raw, &st); err != nil {
+			return Answer{}, err
+		}
+		return Answer{Status: StatusStanding, Standing: &st}, nil
 	}
 	return Answer{}, fmt.Errorf("%w: the status is %q", ErrMalformed, head.Status)
 }
@@ -236,6 +248,9 @@ func derivePlanWithout(p PlanAnswer, cat Catalog, maxSteps int, skip map[string]
 			if _, bound := s.Bindings[strings.TrimPrefix(is.Path, "/")]; bound && is.Code == inputschema.Required {
 				continue // the value comes from the output of another step
 			}
+			if is.Code == inputschema.Required && slices.Contains(s.Open, strings.TrimPrefix(is.Path, "/")) {
+				continue // the person gives it later
+			}
 			add(CodeInput, path+".input"+is.Path, is.Code)
 		}
 		for field, b := range s.Bindings {
@@ -245,7 +260,10 @@ func derivePlanWithout(p PlanAnswer, cat Catalog, maxSteps int, skip map[string]
 		}
 		deps := append([]string{}, s.DependsOn...)
 		sort.Strings(deps)
-		step := ProposedStep{Key: s.Key, Capability: s.Capability, Input: in, DependsOn: deps, Produces: map[string]string{}, Bindings: s.Bindings}
+		step := ProposedStep{
+			Key: s.Key, Capability: s.Capability, Input: in, DependsOn: deps, Produces: map[string]string{}, Bindings: s.Bindings, Open: s.Open,
+			Watch: proposedWatch(s.Watch, def),
+		}
 		// The facts of a step carry its name; the facts of a branch carry the name of its set,
 		// so that whichever branch ran, the Goal finds what it reads.
 		owner := s.Key
@@ -404,6 +422,9 @@ func CheckClarification(c Clarification, cat Catalog) error {
 			add(CodeUnknownCap, path+".capability", "")
 		case !isRequired(def.InputSchema, m.Field):
 			add(CodeUnneededClarification, path+".field", "NOT_REQUIRED")
+		case def.Handoff != nil:
+			// The person can know it only after the steps before it: it is planned, and asked for when it is reached.
+			add(CodeUnneededClarification, path+".field", "HANDOFF")
 		case m.Reason != "" && m.Reason != AskMissing && m.Reason != AskInvalid:
 			add(CodeUnneededClarification, path+".reason", "UNKNOWN_REASON")
 		}

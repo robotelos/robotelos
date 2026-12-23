@@ -476,7 +476,10 @@ func TestAStaleEngineNeverChangesASucceededOperation(t *testing.T) {
 // Here the capability cannot be repeated and the provider has no evidence, so the
 // right decision is to pause, and nothing is sent again.
 func TestDecisionOnSupersededFactsIsMadeAgain(t *testing.T) {
-	catalog := Catalog{"restaurant.reserve": {ID: "restaurant.reserve", Version: "1", Outputs: []string{"status", "reservation_id"}, RetrySafe: false}}
+	catalog := RestaurantCatalog()
+	reserve := catalog["restaurant.reserve"]
+	reserve.RetrySafe = false
+	catalog["restaurant.reserve"] = reserve
 	r := newFaultRig(t, catalog)
 	r.evidence()
 	f := &forgetful{Restaurant: r.rest, onFirst: func() {

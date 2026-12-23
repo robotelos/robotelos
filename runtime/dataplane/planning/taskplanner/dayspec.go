@@ -16,7 +16,7 @@ import (
 // out the date. The code holds no word of any language, and the model does no counting, which a small local model does badly.
 type DaySpec struct {
 	Weekday string `json:"weekday,omitempty"`  // an identifier of Weekdays: the next such day after today
-	InDays  *int   `json:"in_days,omitempty"`  // 0 today, 1 tomorrow, and so on
+	InDays  *int   `json:"in_days,omitempty"`  // 0 today, 1 tomorrow, and so on; -1 yesterday, for a day that has been
 	Month   int    `json:"on_month,omitempty"` // with Day: that date, in Year, or the next one from today when no year is given
 	Day     int    `json:"on_day,omitempty"`
 	Year    int    `json:"on_year,omitempty"`
@@ -32,8 +32,16 @@ var weekdayOf = map[string]time.Weekday{
 
 // Resolve gives the calendar day (YYYY-MM-DD) the spec means, counted from the day of now in its own zone. It says false for a spec that
 // means nothing or means two things, and for a date that does not exist.
-func (d DaySpec) Resolve(now time.Time) (string, bool) {
+func (d DaySpec) Resolve(now time.Time) (string, bool) { return d.ResolveIn(now, false) }
+
+// ResolveIn is Resolve, and with past the same for a day that has been (Handoff.Past): a weekday is the last such day before today, a
+// month and a day without a year the last such date up to today, days are counted back as negative numbers, and a day after today is none.
+func (d DaySpec) ResolveIn(now time.Time, past bool) (string, bool) {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	sign := 1
+	if past {
+		sign = -1
+	}
 	kinds := 0
 	if d.Weekday != "" {
 		kinds++
@@ -54,13 +62,13 @@ func (d DaySpec) Resolve(now time.Time) (string, bool) {
 			return "", false
 		}
 		for i := 1; i <= 7; i++ {
-			day := today.AddDate(0, 0, i)
+			day := today.AddDate(0, 0, i*sign)
 			if day.Weekday() == want {
 				return day.Format("2006-01-02"), true
 			}
 		}
 	case d.InDays != nil:
-		if *d.InDays < 0 || *d.InDays > DayHorizon {
+		if n := *d.InDays * sign; n < 0 || n > DayHorizon {
 			return "", false
 		}
 		return today.AddDate(0, 0, *d.InDays).Format("2006-01-02"), true
@@ -76,11 +84,14 @@ func (d DaySpec) Resolve(now time.Time) (string, bool) {
 		if int(day.Month()) != d.Month || day.Day() != d.Day {
 			return "", false // there is no such date
 		}
-		if d.Year == 0 && day.Before(today) {
-			day = day.AddDate(1, 0, 0)
+		if d.Year == 0 && (day.Before(today) && !past || day.After(today) && past) {
+			day = day.AddDate(sign, 0, 0)
 			if int(day.Month()) != d.Month || day.Day() != d.Day {
 				return "", false // 29 February of a year without one
 			}
+		}
+		if past && day.After(today) {
+			return "", false
 		}
 		return day.Format("2006-01-02"), true
 	}
@@ -116,7 +127,7 @@ func ApplyDays(w When, p *PlanAnswer, cat Catalog) {
 				continue
 			}
 			format, _ := props[field].(map[string]any)["format"].(string)
-			day, ok := label.Day.Resolve(now)
+			day, ok := label.Day.ResolveIn(now, def.Handoff.isPast(field))
 			if !ok {
 				continue
 			}

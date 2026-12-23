@@ -30,7 +30,7 @@ func TestTheCatalogHoldsTheDomainCapabilitiesAndTheyAreWellFormed(t *testing.T) 
 	if !slices.Contains(def.Internal, "reminder_id") {
 		t.Errorf("the identifier of a reminder is for the system, not for the person: %v", def.Internal)
 	}
-	if got := capabilities.IDs(); !slices.Equal(got, []string{capabilities.ReminderCreate, capabilities.RestaurantReserve, capabilities.TaxiBook}) {
+	if got := capabilities.IDs(); !slices.Equal(got, []string{capabilities.OffersCompare, capabilities.ReminderCreate, capabilities.RestaurantReserve, capabilities.RestaurantSearch, capabilities.ScheduleEnd, capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.TaxiBook, capabilities.WebSearch}) {
 		t.Errorf("ids %v", got)
 	}
 	// The input says when in the local time of the account, never as an instant.
@@ -196,5 +196,26 @@ func TestTheCancelNamesTheBookingByReferenceAndHasNoIDInput(t *testing.T) {
 	}
 	if issues := inputschema.Validate(def.InputSchema, json.RawMessage(`{}`)); len(issues) != 0 {
 		t.Errorf("a cancel without a reference must pass the schema: %v", issues)
+	}
+}
+
+// The comparison of offers may be watched for its lowest total, but every reading is a paid request: not more often than every six
+// hours, and two readings in a row must agree. The searches may not be watched at all.
+func TestOnlyTheComparisonOfOffersIsWatchable(t *testing.T) {
+	for _, d := range capabilities.Registry().List() {
+		switch d.ID {
+		case capabilities.OffersCompare:
+			if w := d.Watchable; w == nil || w.MinEverySeconds != 6*3600 || w.Confirm != 2 || !slices.Equal(w.Fields, []string{"lowest_total", "best_saving"}) || d.NoWatch {
+				t.Errorf("%s: %+v", d.ID, w)
+			}
+		case capabilities.WebSearch, capabilities.RestaurantSearch:
+			if d.Watchable != nil || !d.NoWatch {
+				t.Errorf("%s may be watched", d.ID)
+			}
+		default:
+			if d.Watchable != nil {
+				t.Errorf("%s offers the model a watch", d.ID)
+			}
+		}
 	}
 }

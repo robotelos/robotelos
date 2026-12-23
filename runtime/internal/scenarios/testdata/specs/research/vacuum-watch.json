@@ -1,0 +1,62 @@
+{
+  "id": "research-vacuum-watch",
+  "version": 1,
+  "use_case": "find and monitor a product offer (PA-J07)",
+  "goal": "the planner watches the lowest delivered total of the robot vacuums that have what was asked, every six hours: the cheap one without a pet hair brush, a sale that ended, an offer seen too long ago and a newsletter discount never cross the line, a drop for one reading tells nothing, the offer under 700 on two readings in a row is told once, and nothing is bought",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Find a robot vacuum for two floors, carpets and pet hair, up to 700 euros. Tell me when a good offer appears.",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "readings",
+      "value": "5"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_answered",
+      "value": "5"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_offers",
+      "value": "Robo S9 689.00, Clean X2 729.00, Clean X2 749.00"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_conditional",
+      "value": "Clean X2 649.00"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_left_out",
+      "value": "NOT_VALID_THEN 1, REQUIREMENT_NOT_MET 1, STALE 1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "other_calls",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

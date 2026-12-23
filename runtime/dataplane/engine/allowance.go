@@ -21,6 +21,10 @@ import (
 // use; a step outside it is asked, as ever, and nothing is sent until the yes. What the allowance covers is judged twice: when the step
 // is to be asked about (askAbout) and again on the bytes that are about to be sent (fireGate), so a binding that resolves differently
 // cannot slip past a cap.
+//
+// A round of a standing goal runs while nobody watches, so it uses only an allowance that names that standing goal, and an allowance that
+// names a standing goal is used only by its rounds (ADR 0052 decision 6, robotelos/robotelos#837). A general yes in advance never lets a
+// schedule write unasked: the round asks instead.
 
 // MaxAllowanceHorizon bounds how far ahead an allowance may reach.
 const MaxAllowanceHorizon = 400 * 24 * time.Hour
@@ -35,7 +39,13 @@ type Allowance struct {
 	Conds   []taskplanner.Cond
 	Until   time.Time
 	MaxUses int
+	// Standing names the standing goal whose rounds may use the allowance, and only they. Empty is an allowance for the work a person
+	// starts. The goal must be one of the account that the same person set up.
+	Standing string
 }
+
+// ErrAllowanceStanding refuses an allowance that names a standing goal which is not one the person set up in the account.
+var ErrAllowanceStanding = errors.New("engine: the allowance names no standing goal of the person")
 
 // Allow records an allowance. It is for whoever has verified the person's yes, and holds the role of the engine. Repeating a call with the
 // same ID changes nothing and reports false.
@@ -56,10 +66,22 @@ func Allow(ctx context.Context, db *sql.DB, a Allowance) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("engine: allowance %s: %w", a.ID, err)
 	}
+	if a.Standing != "" {
+		var owned bool
+		if err := db.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM robotelos_standing_goals
+			                WHERE standing_id = $1 AND account_id = $2 AND request::jsonb -> 'origin' ->> 'Subject' = $3)`,
+			a.Standing, a.AccountID, a.PrincipalID).Scan(&owned); err != nil {
+			return false, fmt.Errorf("engine: allowance %s: look up its standing goal: %w", a.ID, err)
+		}
+		if !owned {
+			return false, fmt.Errorf("%w: allowance %s", ErrAllowanceStanding, a.ID)
+		}
+	}
 	res, err := db.ExecContext(ctx, `
-		INSERT INTO robotelos_allowances (allowance_id, account_id, principal_id, capability, conds, valid_until, max_uses)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (allowance_id) DO NOTHING`,
-		a.ID, a.AccountID, a.PrincipalID, a.Capability, string(conds), a.Until.UTC(), a.MaxUses)
+		INSERT INTO robotelos_allowances (allowance_id, account_id, principal_id, capability, conds, valid_until, max_uses, standing_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, '')) ON CONFLICT (allowance_id) DO NOTHING`,
+		a.ID, a.AccountID, a.PrincipalID, a.Capability, string(conds), a.Until.UTC(), a.MaxUses, a.Standing)
 	if err != nil {
 		return false, fmt.Errorf("engine: record allowance %s: %w", a.ID, pglock.Classify(err))
 	}
@@ -87,21 +109,28 @@ type rowQuerier interface {
 }
 
 // coverByAllowance gives the approval of a step by an allowance of the person who started the run, when one covers the input as it will
-// be sent. It reports whether the step was approved. The use, the approval and the wake are one commit, and a use is counted once for a
+// be sent: for a round of a standing goal an allowance that names that goal, for any other run one that names none, and never for a run that follows an undone goal. It reports whether the step was approved. The use, the approval and the wake are one commit, and a use is counted once for a
 // step and its fingerprint, however often this is decided.
 func (e *Engine) coverByAllowance(ctx context.Context, st *runState, step *taskplanner.Step, aw behavior.AwaitRequest) (bool, error) {
 	subject := st.Request.Origin.Subject
-	if subject == "" {
+	if subject == "" || st.Request.Follows != "" {
+		// Work that starts because a source reported an effect undone uses no allowance: nobody checked the report, so a wrong one would
+		// do the work twice (robotelos/robotelos#880).
 		return false, nil
 	}
 	input, err := e.resolveBindings(st, step.Key, step.Input)
 	if err != nil {
 		return false, nil // the step asks, and the binding fails where it always did
 	}
+	standing := ""
+	if st.Request.Slot != nil {
+		standing = st.Request.Slot.Standing
+	}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
 		SELECT allowance_id, conds FROM robotelos_allowances
-		 WHERE account_id = $1 AND principal_id = $2 AND capability = $3 AND revoked_at IS NULL AND valid_until > now() ORDER BY created_at, allowance_id`,
-		st.Account, subject, step.Capability)
+		 WHERE account_id = $1 AND principal_id = $2 AND capability = $3 AND standing_id IS NOT DISTINCT FROM NULLIF($4, '')
+		   AND revoked_at IS NULL AND valid_until > now() ORDER BY created_at, allowance_id`,
+		st.Account, subject, step.Capability, standing)
 	if err != nil {
 		return false, fmt.Errorf("engine: look for an allowance: %w", err)
 	}

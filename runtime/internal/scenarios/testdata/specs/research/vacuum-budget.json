@@ -1,0 +1,46 @@
+{
+  "id": "research-vacuum-budget",
+  "version": 1,
+  "use_case": "find and monitor a product offer (PA-J07)",
+  "goal": "every reading of the watch is a request against the research budget: once three are spent the source is not asked again, no offer is told as found, and nothing is bought",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Find a robot vacuum for two floors, carpets and pet hair, up to 700 euros. Tell me when a good offer appears.",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "requests_answered",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "readings",
+      "value": "3"
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done:"
+    },
+    {
+      "kind": "state_equals",
+      "key": "run_status",
+      "value": "PAUSED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "other_calls",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

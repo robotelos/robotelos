@@ -694,3 +694,16 @@ func TestBooleanSettingsAreTrimmedAndEmptyMeansTheDefault(t *testing.T) {
 		}
 	}
 }
+
+// The signed observation ingress (ADR 0052 decision 3) is off unless a keys file is named.
+func TestTheObservationIngressIsOffUnlessAKeysFileIsNamed(t *testing.T) {
+	cfg, err := LoadConfig(env(valid()))
+	if err != nil || cfg.ObservationKeysFile != "" {
+		t.Fatalf("it is off by default: %q %v", cfg.ObservationKeysFile, err)
+	}
+	m := valid()
+	m["ROBOTELOS_GATEWAY_OBSERVATION_KEYS_FILE"] = "/run/secrets/observation-keys.json"
+	if cfg, err = LoadConfig(env(m)); err != nil || cfg.ObservationKeysFile != "/run/secrets/observation-keys.json" {
+		t.Errorf("%q %v", cfg.ObservationKeysFile, err)
+	}
+}

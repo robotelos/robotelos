@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -189,6 +191,8 @@ type ScriptedInterpreter struct {
 	approvals [][]string
 	// works is what each call was told is being worked on.
 	works [][]string
+	// goals is what each call was told the person can ask about.
+	goals [][]interaction.KnownGoal
 	// stopped is what each call was told stopped by itself and can only be dropped.
 	stopped [][]string
 	// fields is what each call was told the assistant waits for, by name, and known what it was told the person may change.
@@ -264,6 +268,7 @@ func (s *ScriptedInterpreter) Infer(ctx context.Context, req interaction.Request
 	s.approvals = append(s.approvals, req.OpenApproval)
 	s.works = append(s.works, req.OpenWork)
 	s.stopped = append(s.stopped, req.OpenStopped)
+	s.goals = append(s.goals, req.Goals)
 	s.fields = append(s.fields, req.OpenFields)
 	s.known = append(s.known, req.KnownFields)
 	if s.fail[req.TurnText] > 0 {
@@ -282,6 +287,13 @@ func (s *ScriptedInterpreter) OpenWorks() [][]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([][]string(nil), s.works...)
+}
+
+// Goals is, for every call in order, what the interpreter was told the person can ask about.
+func (s *ScriptedInterpreter) Goals() [][]interaction.KnownGoal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]interaction.KnownGoal(nil), s.goals...)
 }
 
 // OpenStopped is, for every call in order, what the interpreter was told stopped by itself.
@@ -335,6 +347,9 @@ const (
 	InterpretResume  = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"RESUME_WORK"}]}`
 	// InterpretRepeat is the person asking to hear the open question again (robotelos/robotelos#522).
 	InterpretRepeat = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"REPEAT_QUESTION"}]}`
+	// InterpretStatus is the person asking how something is going (robotelos/robotelos#855), and InterpretApproveAndStatus a yes with it.
+	InterpretStatus           = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"ASK_STATUS"}]}`
+	InterpretApproveAndStatus = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"APPROVE"},{"key":"b","kind":"ASK_STATUS"}]}`
 	// InterpretSilent is a turn that was not for the assistant.
 	InterpretSilent = `{"format":"interaction-v1","disposition":"SILENT","acts":[]}`
 )
@@ -464,6 +479,17 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		b, _ := json.Marshal(map[string]any{"text": text, "asserts": asserts})
 		return b, nil
 	}
+	if gs, ok := by[narrator.KindGoalStatus]; ok {
+		// How the goals stand (robotelos/robotelos#855), and the question that is still open, if there is one.
+		asserts := []map[string]string{{"kind": narrator.AssertGoalStatus, "fact": gs.ID}}
+		text := statusText(gs)
+		if ni, ok := by[narrator.KindPlanNeedsInput]; ok {
+			asserts = append(asserts, map[string]string{"kind": narrator.AssertNeedsInput, "fact": ni.ID})
+			text += " And my question is still open."
+		}
+		b, _ := json.Marshal(map[string]any{"text": text, "asserts": asserts})
+		return b, nil
+	}
 	if ni, ok := by[narrator.KindPlanNeedsInput]; ok {
 		// The narrator speaks from the asks, as the real one does: what each value means.
 		var qs []string
@@ -474,7 +500,19 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 				qs = append(qs, s)
 			}
 		}
-		return answer("Quick question: "+strings.Join(qs, " "), narrator.AssertNeedsInput, ni.ID), nil
+		opening := "Quick question: "
+		if reminder, _ := ni.Data["reminder"].(bool); reminder {
+			opening = "A reminder: "
+		} else if handoff, _ := ni.Data["handoff"].(bool); handoff {
+			// What was prepared is handed over in the words of the fact, in a fixed order.
+			prepared, _ := ni.Data["prepared"].(map[string]any)
+			parts := []string{"Over to you. "}
+			for _, name := range slices.Sorted(maps.Keys(prepared)) {
+				parts = append(parts, fmt.Sprintf("[%v] ", prepared[name]))
+			}
+			opening = strings.Join(parts, "")
+		}
+		return answer(opening+strings.Join(qs, " "), narrator.AssertNeedsInput, ni.ID), nil
 	}
 	if wc, ok := by[narrator.KindWorkCancelled]; ok {
 		obj, _ := wc.Data["objective"].(string)
@@ -488,6 +526,9 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		return answer(text, narrator.AssertCancelled, wc.ID), nil
 	}
 	if ap, ok := by[narrator.KindApprovalRequested]; ok {
+		if reported, _ := ap.Data["reported_undone"].(bool); reported {
+			return answer("I was told that it no longer stands, unchecked. Shall I do it again? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
+		}
 		return answer("Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 	}
 	if rv, ok := by[narrator.KindWorkRevised]; ok {
@@ -517,6 +558,12 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 			return answer("I skipped this round because you have too much work open at once.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopStandingBudget:
 			return answer("I paused this because the number of rounds you allowed is used up.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopStandingLate:
+			return answer("I skipped this round because it was too late for it by the time I could act.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopStandingFailed:
+			return answer("I paused this schedule because the last round did not work.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopStandingLimit:
+			return answer("I skipped this round because it already ran as often as you allowed for now.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopNotAllowed:
 			return answer("I am not allowed to do that.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopApprovalWithdrawn:
@@ -533,6 +580,14 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 			return answer("I am not sure whether it went through, so I will not repeat it.", narrator.AssertWorkStopped, ws.ID), nil
 		}
 		return answer("I had to stop.", narrator.AssertWorkStopped, ws.ID), nil
+	}
+	if sc, ok := by[narrator.KindStandingCreated]; ok {
+		task, _ := sc.Data["task"].(string)
+		until, _ := sc.Data["until"].(string)
+		if on, ok := sc.Data["on"].([]any); ok && len(on) > 0 {
+			return answer(fmt.Sprintf("Set up: %s, each time it changes, at most %v times a day, until %s.", task, sc.Data["per_day"], until), narrator.AssertStandingCreated, sc.ID), nil
+		}
+		return answer("Set up: "+task+", until "+until+".", narrator.AssertStandingCreated, sc.ID), nil
 	}
 	if wn, ok := by[narrator.KindWorkNone]; ok {
 		return answer("There is nothing to stop.", narrator.AssertNothingToCancel, wn.ID), nil
@@ -553,6 +608,12 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 	}
 	if done, ok := by[narrator.KindGoalAchieved]; ok {
 		obj, _ := done.Data["objective"].(string)
+		if clash := overlapWords(done.Data["overlaps"]); clash != "" {
+			return answer(clash+" Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
+		}
+		if again, _ := done.Data["again"].(bool); again {
+			return answer("It was undone, so I did it again. Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
+		}
 		return answer("Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
 	}
 	if acc, ok := by[narrator.KindWorkAccepted]; ok {
@@ -579,6 +640,43 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		return answer(text, narrator.AssertReply, act.ID), nil
 	}
 	return nil, errors.New("nothing to say")
+}
+
+// statusText says how the goals of a goal.status fact stand, each as "goal: STATE" with what the state has, so that a scenario can read
+// from the reply what the narrator was given.
+func statusText(f narrator.Fact) string {
+	var data struct { // as the model reads it
+		About     string           `json:"about"`
+		Goals     []map[string]any `json:"goals"`
+		Unchanged bool             `json:"unchanged"`
+	}
+	raw, _ := json.Marshal(f.Data)
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return "I cannot read how it stands."
+	}
+	if len(data.Goals) == 0 {
+		return "I am not working on anything."
+	}
+	parts := make([]string, len(data.Goals))
+	for i, m := range data.Goals {
+		parts[i] = fmt.Sprintf("%v: %v", m["goal"], m["state"])
+		for _, key := range []string{"reason", "asks", "told", "others", "handoff"} {
+			if v, ok := m[key]; ok {
+				parts[i] += fmt.Sprintf(" (%s: %v)", key, v)
+			}
+		}
+		if round, ok := m["round"].(map[string]any); ok {
+			parts[i] += fmt.Sprintf(" (last round: %v)", round["state"])
+		}
+	}
+	head := "All I have: "
+	if data.About == "ONE" {
+		head = "That one: "
+	}
+	if data.Unchanged {
+		head = "Not changed. " + head
+	}
+	return head + strings.Join(parts, "; ") + "."
 }
 
 func answer(text, kind, fact string) json.RawMessage {
@@ -690,6 +788,7 @@ type ScriptedChooser struct {
 	mu      sync.Mutex
 	answers map[string]string
 	asked   []interaction.ChooseRequest
+	down    bool
 }
 
 // NewScriptedChooser returns a chooser that knows no turn.
@@ -703,6 +802,9 @@ func (s *ScriptedChooser) On(text, ref string) *ScriptedChooser {
 	return s
 }
 
+// Down makes every call fail from now on, as a model that cannot be reached does.
+func (s *ScriptedChooser) Down() { s.mu.Lock(); defer s.mu.Unlock(); s.down = true }
+
 // Asked is what the chooser was asked, in order.
 func (s *ScriptedChooser) Asked() []interaction.ChooseRequest {
 	s.mu.Lock()
@@ -715,9 +817,35 @@ func (s *ScriptedChooser) Choose(_ context.Context, req interaction.ChooseReques
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.asked = append(s.asked, req)
+	if s.down {
+		return nil, errors.New("the model is unavailable")
+	}
 	ref, ok := s.answers[req.TurnText]
 	if !ok {
 		ref = interaction.None
 	}
 	return json.RawMessage(`{"ref":"` + ref + `"}`), nil
+}
+
+// overlapWords says each overlap of a goal.achieved fact as the narrator's rule 28 asks: both sides by their words, first.
+func overlapWords(v any) string {
+	list, _ := v.([]any)
+	var parts []string
+	for _, o := range list {
+		m, _ := o.(map[string]any)
+		name := func(side string) string {
+			s, _ := m[side].(map[string]any)
+			if l, _ := s["label"].(string); l != "" {
+				return l
+			}
+			f, _ := s["fact"].(string)
+			return f
+		}
+		on := ""
+		if h, _ := m["holder"].(string); h != "" {
+			on = " on " + h
+		}
+		parts = append(parts, name("a")+" overlaps "+name("b")+on+".")
+	}
+	return strings.Join(parts, " ")
 }
