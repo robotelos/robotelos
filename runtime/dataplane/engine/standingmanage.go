@@ -182,7 +182,7 @@ func listStanding(ctx context.Context, q querier, account, conversation, subject
 		}
 		const shown = "2006-01-02 15:04"
 		v.Until = until.In(loc).Format(shown)
-		if v.Status == "ACTIVE" && v.On == nil {
+		if v.Status == "ACTIVE" && (v.On == nil || v.Every != nil || v.At != "") {
 			v.Next = v.next.In(loc).Format(shown)
 		}
 		if lastAt.Valid {
@@ -238,7 +238,7 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	defer func() { _ = tx.Rollback() }()
 	words := strings.ToLower(strings.TrimSpace(c.Words))
 	rows, err := tx.QueryContext(ctx, `
-		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, trigger_keys IS NOT NULL, next_slot_at, max_slots, now(),
+		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, (trigger_keys IS NOT NULL AND every_seconds IS NULL AND calendar IS NULL), next_slot_at, max_slots, now(),
 		       g.conversation_id = $2
 		  FROM robotelos_standing_goals g
 		 WHERE g.account_id = $1 AND `+changeable+` AND g.status <> 'ENDED' AND `+named+`

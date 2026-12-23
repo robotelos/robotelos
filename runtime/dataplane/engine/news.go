@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -41,7 +43,7 @@ func (e *Engine) newsOf(plan *taskplanner.Plan, recorded map[string]json.RawMess
 		}
 		for fact, output := range s.Produces {
 			raw, ok := recorded[fact]
-			if _, seen := out[fact]; !ok || seen || !containsString(def.News.Outputs, output) {
+			if _, seen := out[fact]; !ok || seen || !slices.Contains(def.News.Outputs, output) {
 				continue
 			}
 			var entries []any
@@ -124,9 +126,7 @@ func (e *Engine) withoutTold(ctx context.Context, st *runState, recorded map[str
 		return nil, 0, fmt.Errorf("engine: read what %s told: %w", standing, err)
 	}
 	out := make(map[string]json.RawMessage, len(recorded))
-	for k, v := range recorded {
-		out[k] = v
-	}
+	maps.Copy(out, recorded)
 	before := map[string]bool{} // an entry in two facts is counted once
 	facts := make([]string, 0, len(news))
 	for fact := range news {
@@ -185,13 +185,4 @@ func jsonList(keys []string) string {
 	}
 	b, _ := json.Marshal(keys)
 	return string(b)
-}
-
-func containsString(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

@@ -59,10 +59,11 @@ type Standing struct {
 	// Every is the period; the first slot falls due one period after the goal was made. Until is the end, a time in the future.
 	Every time.Duration
 	// Calendar, instead of Every, makes the slots fall due by the calendar: the first at the first time the calendar names after the
-	// goal was made. Exactly one of Every, Calendar and On is set.
+	// goal was made. At most one of Every and Calendar is set, and On, Every or Calendar.
 	Calendar *Calendar
-	// On, instead of Every or Calendar, makes a slot fall due for each observation of one of these keys within the horizon (ADR 0052
-	// decision 7): the slot is keyed by the key and the version of the event, so a duplicate event starts nothing.
+	// On makes a slot fall due for each observation of one of these keys within the horizon (ADR 0052 decision 7), alone or beside the
+	// slots of Every or Calendar, where an event brings a round forward (ADR 0056 decision 5): the slot is keyed by the key and the version
+	// of the event, so a duplicate event starts nothing.
 	On []string
 	// MaxPerPeriod and LimitPeriod are the firing limit of an event-triggered goal (ADR 0052 decision 8): at most MaxPerPeriod runs
 	// within any LimitPeriod; an event beyond is a skipped slot, told once per streak. Zero is DefaultStandingFirings a day; at most
@@ -103,13 +104,15 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	if s.ID == "" || s.AccountID == "" || s.ConversationID == "" || s.Text == "" {
 		return false, errors.New("engine: a standing goal needs an id, an account, a conversation and a text")
 	}
-	switch {
-	case (s.Calendar != nil && s.Every != 0) || (len(s.On) > 0 && (s.Calendar != nil || s.Every != 0)):
-		return false, errors.New("engine: a standing goal has one of a period, a calendar and keys")
-	case len(s.On) > 0:
+	if len(s.On) > 0 {
 		if err := checkStandingKeys(s.On); err != nil {
 			return false, err
 		}
+	}
+	switch {
+	case s.Calendar != nil && s.Every != 0:
+		return false, errors.New("engine: a standing goal has one of a period and a calendar, with keys or without")
+	case len(s.On) > 0 && s.Calendar == nil && s.Every == 0: // events alone
 	case s.Calendar != nil:
 		if err := s.Calendar.check(); err != nil {
 			return false, err
@@ -164,14 +167,17 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 		return false, fmt.Errorf("engine: read the clock: %w", err)
 	}
 	every, first, calendar, keys := sql.NullInt64{}, now.Add(s.Every), sql.NullString{}, sql.NullString{}
-	switch {
-	case len(s.On) > 0:
+	if len(s.On) > 0 {
 		raw, err := json.Marshal(s.On)
 		if err != nil {
 			return false, fmt.Errorf("engine: encode the keys of %s: %w", s.ID, err)
 		}
+		keys = sql.NullString{String: string(raw), Valid: true}
+	}
+	switch {
+	case len(s.On) > 0 && s.Calendar == nil && s.Every == 0:
 		// Events make the slots; the schedule pass only ends the goal when its horizon passes.
-		first, keys = s.Until, sql.NullString{String: string(raw), Valid: true}
+		first = s.Until
 	case s.Calendar != nil:
 		raw, err := json.Marshal(s.Calendar)
 		if err != nil {
@@ -294,7 +300,7 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 		onEvents                                           bool
 	)
 	err = tx.QueryRowContext(ctx, `
-		SELECT standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, next_slot, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, trigger_keys IS NOT NULL, now()
+		SELECT standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, next_slot_at, next_slot, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, (trigger_keys IS NOT NULL AND every_seconds IS NULL AND calendar IS NULL), now()
 		  FROM robotelos_standing_goals
 		 WHERE status = 'ACTIVE' AND (next_slot_at <= now() OR until_at <= now())
 		 ORDER BY next_slot_at LIMIT 1 FOR UPDATE SKIP LOCKED`).

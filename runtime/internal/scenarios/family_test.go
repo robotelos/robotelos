@@ -170,6 +170,7 @@ func familyCatalog(t *testing.T) *taskplanner.Registry {
 type documentSource struct {
 	mu          sync.Mutex
 	docs        []research.Document
+	later       []research.Document // documents that come after the first read: a letter of the week
 	queries     []research.DocumentQuery
 	corrections []research.CorrectionRequest
 }
@@ -178,8 +179,12 @@ func (s *documentSource) Documents(_ context.Context, q research.DocumentQuery) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.queries = append(s.queries, q)
-	out := research.Shared{Documents: make([]research.Document, len(s.docs))}
-	for i, d := range s.docs {
+	docs := s.docs
+	if len(s.queries) > 1 {
+		docs = append(slices.Clone(s.docs), s.later...)
+	}
+	out := research.Shared{Documents: make([]research.Document, len(docs))}
+	for i, d := range docs {
 		if d.Owner == "" {
 			d.Owner = q.Owner
 		}
@@ -265,6 +270,25 @@ func init() {
 			return familyProviders(w, src, d.calendar)
 		}
 		proactiveProfiles[id] = profile{plan: func() string { return familyPlan(d) }, catalog: familyCatalog, zone: "Europe/Berlin", providers: providers}
+		// The weekly view: set up in words, the first round when its time comes, a round for the letter of the week when it comes.
+		wk := familyWeeks()[d.name]
+		folder := "folder/" + strings.ReplaceAll(d.name, " ", "-")
+		round := strings.Replace(familyPlan(d), d.task, wk.task, 1)
+		setUp := standingAnswerOf(`{"task":"` + wk.task + `","calendar":{"at":"18:00","days":[0]},"on":["` + folder + `"]}`)
+		proactiveProfiles[id+"-weekly"] = profile{
+			plan: func() string { return setUp }, answers: func() []string { return []string{round, round} },
+			catalog: familyCatalog, zone: "Europe/Berlin", dueWhenAway: true,
+			// The calendar is the source the runner waits on: the letter's event comes once the first round read it.
+			shop: func() *Source { return &Source{Answers: []string{d.calendar}} },
+			providers: func(w *world, calendar *Source) map[string]engine.Provider {
+				src := &documentSource{docs: d.documents(), later: []research.Document{wk.letter()}}
+				w.outside = func() map[string]string { return familyState(w, src) }
+				ps := familyProviders(w, src, d.calendar)
+				ps["calendar.events.list"] = calendar
+				return ps
+			},
+			events: []scriptedEvent{{After: 1500 * time.Millisecond, Obs: engine.Observation{Key: folder, Version: 1, Source: "documents-feed"}}},
+		}
 		// The owner corrects one item, and asks for the week again.
 		fix := familyCorrections()[d.name]
 		proactiveProfiles[id+"-correction"] = profile{
@@ -280,6 +304,8 @@ func familyState(w *world, src *documentSource) map[string]string {
 	st := map[string]string{}
 	st["told_items"] = lastToldItems(w)
 	st["corrections_kept"] = strconv.Itoa(len(src.kept()))
+	st["told_before"] = strconv.Itoa(lastToldBefore(w))
+	st["told_entries"] = strconv.Itoa(w.count(`SELECT count(*) FROM robotelos_standing_told`))
 	st["told_overlaps"] = w.achievedOverlaps()
 	owners := map[string]bool{}
 	for _, q := range src.sent() {
@@ -644,16 +670,18 @@ func lastToldBefore(w *world) int {
 	return -1
 }
 
-// The weekly view is a standing goal: each round reads the documents of the coming week, and tells only what it did not tell before. A
-// letter that comes during the week is told in the next round, alone; a round with nothing new says so. The engine dies after the second
-// round's report was posted and before the round was completed: the next engine completes it, and what it told is kept once, so the third
-// round tells nothing again. Two unrelated sources.
+// The weekly view is a standing goal on Sunday evening that a new document in the shared folder brings forward (ADR 0056 decision 5):
+// each round reads the documents of the coming week, and tells only what it did not tell before. The letter that comes during the week is
+// an event of the folder's key, which makes a round at once that tells the letter alone; the same event again makes none. The engine dies
+// after that round's report was posted and before the round was completed: the next engine completes it, and what it told is kept once,
+// so Sunday's round tells nothing again. Two unrelated sources.
 func TestPAJ06_TheWeeklyViewTellsEachItemOnceAcrossRounds(t *testing.T) {
 	for _, d := range familyDays() {
 		t.Run(d.name, func(t *testing.T) {
 			wk := familyWeeks()[d.name]
 			round := strings.Replace(familyPlan(d), d.task, wk.task, 1)
-			w := newWorld(t, standingAnswerOf(`{"task":"`+wk.task+`","calendar":{"at":"18:00","days":[0]}}`), round, round, round)
+			folder := "folder/" + strings.ReplaceAll(d.name, " ", "-")
+			w := newWorld(t, standingAnswerOf(`{"task":"`+wk.task+`","calendar":{"at":"18:00","days":[0]},"on":["`+folder+`"]}`), round, round, round)
 			w.zone = "Europe/Berlin"
 			src := &documentSource{docs: d.documents()}
 			w.catalog, w.providers = familyCatalog(t), familyProviders(w, src, d.calendar)
@@ -687,7 +715,9 @@ func TestPAJ06_TheWeeklyViewTellsEachItemOnceAcrossRounds(t *testing.T) {
 			src.docs = append(src.docs, wk.letter())
 			src.mu.Unlock()
 			armed.Store(true)
-			w.dueNow()
+			if got := w.observe(engine.Observation{Key: folder, Version: 1}); !got.Applied {
+				t.Fatalf("the new letter was not observed: %+v", got)
+			}
 			w.eventually("the engine to die after the report", crashed.Load)
 			w.start(w.engine("engine-2", engine.Hooks{}))
 			w.eventually("round 2 to be completed", func() bool {
@@ -703,6 +733,12 @@ func TestPAJ06_TheWeeklyViewTellsEachItemOnceAcrossRounds(t *testing.T) {
 				t.Errorf("round 2 told the overlap again: %q", got)
 			}
 
+			if got := w.observe(engine.Observation{Key: folder, Version: 1}); got.Applied {
+				t.Errorf("the same event again was taken: %+v", got)
+			}
+			if n := w.count(`SELECT count(*) FROM robotelos_standing_slots WHERE event_key = $1`, folder); n != 1 {
+				t.Errorf("%d rounds for the letter, want 1", n)
+			}
 			roundDone(3)
 			if got := lastToldItems(w); got != "" {
 				t.Errorf("round 3 told %q: nothing is new", got)
