@@ -116,11 +116,11 @@ Added 2026-11-25. These scenarios make "less dependence on the model" a set of c
 
 ### Fixture
 
-- The `world` fixture of `runtime/internal/scenarios/scenario_test.go` (build tag `integration`, package `scenarios`): PostgreSQL from Testcontainers or `ROBOTELOS_TEST_DATABASE_URL`, the scripted interpreter, planner, narrator and chooser of `runtime/internal/scenarios/fakes.go` (each counts its calls), `obstest` for telemetry, and the engine oracle (`engine_oracle_test.go`) after every run.
-- Catalogs that exist: `thingCatalog` (`thing.get` with a typed output, `thing.update` with a typed input) and `bigCatalog` (26 capabilities), both in `runtime/internal/scenarios/bindings_test.go`.
-- **New tests go into new files `runtime/internal/scenarios/consolidation_*_test.go`.** `fact_changed_test.go`, `live_edge_test.go` and `purpose_test.go` carry uncommitted edits of another session (seen 2026-11-25), and the ReAct plan reserves `react_*_test.go`.
+- The `world` fixture of `runtime/internal/suites/scenarios/scenario_test.go` (build tag `integration`, package `scenarios`): PostgreSQL from Testcontainers or `ROBOTELOS_TEST_DATABASE_URL`, the scripted interpreter, planner, narrator and chooser of `runtime/internal/suites/scenarios/fakes.go` (each counts its calls), `obstest` for telemetry, and the engine oracle (`engine_oracle_test.go`) after every run.
+- Catalogs that exist: `thingCatalog` (`thing.get` with a typed output, `thing.update` with a typed input) and `bigCatalog` (26 capabilities), both in `runtime/internal/suites/scenarios/bindings_test.go`.
+- **New tests go into new files `runtime/internal/suites/scenarios/consolidation_*_test.go`.** `fact_changed_test.go`, `live_edge_test.go` and `purpose_test.go` carry uncommitted edits of another session (seen 2026-11-25), and the ReAct plan reserves `react_*_test.go`.
 - **"Real MCP mock."** No scenario of the goal path uses `mcpmock` today: the providers are in-process fakes. What makes it possible is a capability implemented by an MCP tool (ADR 0019 stage 2, owner decision O14) over the connection layer shared with `react` (`ri/mcpconn`). DET-MCP-1 is written by stage 2 task S2-6; until then the scenarios below run with the in-process providers and say so.
-- Run one: `go test -tags=integration ./runtime/internal/scenarios/ -run '<Test>' -count=1` (PowerShell, repository root, once per shell `$env:DOCKER_HOST='npipe:////./pipe/docker_engine'`).
+- Run one: `go test -tags=integration ./runtime/internal/suites/scenarios/ -run '<Test>' -count=1` (PowerShell, repository root, once per shell `$env:DOCKER_HOST='npipe:////./pipe/docker_engine'`).
 
 Status values: **exists** (test name and line given), **new** (specified here, written by the named task of [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md)), **deferred** (specified, not written before its trigger), **ReAct** (owned by the ReAct plan). The column "E" gives the id the scenario had in the measurement study of the consolidation, where it had one.
 
@@ -219,7 +219,7 @@ There is no proactive feature. A Goal is achieved by a plan, and a plan step may
 
 A behaviour is tested at the lowest layer that can show it (test-pyramid.md). Each scenario has up to two parts:
 
-1. **A spec** (`evals.Spec`) in `runtime/internal/scenarios/testdata/specs/proactive/<id>.json`, played by the in-process runner `TestProactiveSpecs` on the real composition with scripted edges. Judged by `evals.Evaluate`: the transcript (what the agent said, and how long after the person's last message) and `state_equals` over a state snapshot that the runner builds from the database and the fakes (goal and run status, counts of Operations per capability, reads seen by the provider, notifications delivered, the stop code, facts). The runner does **not** judge `expected_effects`; the provider's record reaches a spec as a state key. The spec file stays the shared format; what belongs to the scripted edges (plan, catalog, providers, sources) is a profile in the runner, found by the spec id.
+1. **A spec** (`evals.Spec`) in `runtime/internal/suites/scenarios/testdata/specs/proactive/<id>.json`, played by the in-process runner `TestProactiveSpecs` on the real composition with scripted edges. Judged by `evals.Evaluate`: the transcript (what the agent said, and how long after the person's last message) and `state_equals` over a state snapshot that the runner builds from the database and the fakes (goal and run status, counts of Operations per capability, reads seen by the provider, notifications delivered, the stop code, facts). The runner does **not** judge `expected_effects`; the provider's record reaches a spec as a state key. The spec file stays the shared format; what belongs to the scripted edges (plan, catalog, providers, sources) is a profile in the runner, found by the spec id.
 2. **A Go integration test** only for what no conversation can show: a crash between two commits, two engines at once, a skewed clock, a tenant boundary.
 
 The in-process runner ends a spec when every required `state_equals` holds for a quiet second, or at `max_seconds`. It does not use `end: on_goal`, whose contract (a simulated user, the deployed runner) stays unchanged.
@@ -301,7 +301,7 @@ Built: W1 wait then act; W2 price watch to ACHIEVED; W3 horizon expiry; W4 unobs
 gofmt -l runtime
 go vet -tags=integration ./runtime/...
 go test ./evalkit/evals/ -count=1
-ROBOTELOS_TEST_DATABASE_URL=... go test -tags=integration ./runtime/internal/scenarios/ -run 'TestProactiveSpecs|TestW[0-9]_|TestN[0-9]|TestG[0-9]' -count=1
+ROBOTELOS_TEST_DATABASE_URL=... go test -tags=integration ./runtime/internal/suites/scenarios/ -run 'TestProactiveSpecs|TestW[0-9]_|TestN[0-9]|TestG[0-9]' -count=1
 ROBOTELOS_TEST_DATABASE_URL=... go test -tags=integration ./runtime/dataplane/... ./evalkit/... -count=1
 ```
 
@@ -609,7 +609,7 @@ An operator has to accept these terms for their users before switching it on. An
 **Tests.**
 
 - *End to end* (`runtime/dataplane/research_path_integration_test.go`): a WebSocket client, the gateway and the engine role with their real settings, key files and database roles, and both sources as HTTP services; only the models are scripts. (1) Two unrelated sources answer one Goal: a 429 first, then stale, contradictory, duplicate, malicious, untaxed and unreadable entries beside valid ones, one report with exact totals. (2) The first branch of an alternative is refused and the Behavior Tree takes the second. (3) A source that rejects the key: the Goal is not reached, and the person is told the work stopped with no effect. (4) The daily limit of the account stops a second task before a request is sent. Each also checks that a key goes to its own source only (no model message, message to the person, or checked table holds it), that no source receives an account, person, conversation, run or Goal id, and that nothing was booked.
-- *Scenario specs* (`runtime/internal/scenarios/testdata/specs/research`, run with evalkit): electricity, mobile plans, web pages, a service that is down, a source that denies; and in Go a crash after the answer (asked again, told once), a spent task budget, what is told between two dependent searches, several goals open at once (below), and a replaced search service.
+- *Scenario specs* (`runtime/internal/suites/scenarios/testdata/specs/research`, run with evalkit): electricity, mobile plans, web pages, a service that is down, a source that denies; and in Go a crash after the answer (asked again, told once), a spent task budget, what is told between two dependent searches, several goals open at once (below), and a replaced search service.
 - *Several goals at once* (`TestResearch_AChangeInWordsReachesTheRightGoalAmongSeveral`): a ride waits for a yes, a comparison with a ride after it waits for another, and a search is asked and answered in between. The person changes the comparison in their own words and drops the ride, never naming an id: only the named goal is planned and asked again, the others keep their plan and their question. Asking what state a goal is in is not part of this issue.
 - *Unit and database*: every reason, the arithmetic, retries, pauses, timeout, both adapters, concurrent reservations, account isolation; pgTAP `research-requests.test.sql`.
 - *Mutations*: 34 of 34 killed (21 in the package, 6 through the end-to-end tests, 7 for what the review found).

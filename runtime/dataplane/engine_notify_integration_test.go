@@ -18,7 +18,7 @@ import (
 
 // The engine role runs the notifier when channels are configured (robotelos/robotelos#595): a notification that is due is delivered
 // through the simulated channel of its destination, one whose channel the role does not serve is refused, and the notifier stops with
-// the role. What is planned, gated, read and asked is the notifier's own business, played end to end in internal/scenarios.
+// the role. What is planned, gated, read and asked is the notifier's own business, played end to end in internal/suites/scenarios.
 func TestTheEngineRoleDeliversDueNotificationsThroughItsChannels(t *testing.T) {
 	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, sd.Admin, 2)

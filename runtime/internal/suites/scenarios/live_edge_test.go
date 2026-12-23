@@ -19,7 +19,7 @@ import (
 // what must be true at the end. They skip unless ROBOTELOS_EVAL_OLLAMA_URL is set. A case that fails is not always a defect of the code:
 // the report says what happened, and the ledger says which failures are the model's.
 //
-//	ROBOTELOS_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ROBOTELOS_EVAL_MODEL=qwen3:8b go test -tags=integration ./runtime/internal/scenarios -run TestLiveEdge -v
+//	ROBOTELOS_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ROBOTELOS_EVAL_MODEL=qwen3:8b go test -tags=integration ./runtime/internal/suites/scenarios -run TestLiveEdge -v
 
 type edgeTurn struct {
 	say string

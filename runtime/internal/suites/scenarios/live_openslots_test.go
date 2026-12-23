@@ -25,7 +25,7 @@ import (
 // planner and the narrator are a real model, served by Ollama. It skips unless ROBOTELOS_EVAL_OLLAMA_URL is set. The fixture lane
 // (openslots_test.go) shows that the code does what a script says; only a real model shows that a person's words reach the step.
 //
-//	ROBOTELOS_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ROBOTELOS_EVAL_MODEL=gemma4:12b go test -tags=integration ./runtime/internal/scenarios -run TestLive -v
+//	ROBOTELOS_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ROBOTELOS_EVAL_MODEL=gemma4:12b go test -tags=integration ./runtime/internal/suites/scenarios -run TestLive -v
 
 // liveRec holds the recording interpreter of each live test, by name.
 var liveRec = map[string]*recordingInterpreter{}

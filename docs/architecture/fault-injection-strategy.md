@@ -256,8 +256,8 @@ process tests are not built on Windows (`SIGSTOP`); they passed 20 repeats of al
 
 **Phase 1 status (2026-11-17).** The engine of ADR 0002 is in `runtime/dataplane/engine` (epochs, `progress_version`, `fact_seq`, Operations with
 intent before dispatch and `UNKNOWN` resolved by evidence). It has crash hooks (`Hooks.AfterIntent`, `Hooks.AfterDispatch`, nil in production) and
-`runtime/internal/scenarios` already covers three single-crash rows with them (S1: after the intent, after the dispatch, during planning).
-`runtime/internal/scenarios/fault_test.go` adds the rows those cannot show, against PostgreSQL:
+`runtime/internal/suites/scenarios` already covers three single-crash rows with them (S1: after the intent, after the dispatch, during planning).
+`runtime/internal/suites/scenarios/fault_test.go` adds the rows those cannot show, against PostgreSQL:
 
 | Crash-matrix row | Test | What it proves |
 |---|---|---|
@@ -284,7 +284,7 @@ kill). Whether to keep the hooks or replace the last uses by those means is a de
 
 Not covered yet: several Operations in flight, and timers and waits (the engine has none yet; see section 16).
 
-**The engine's invariants (oracle).** `runtime/internal/scenarios/engine_oracle_test.go` is the engine's counterpart of `faulttest.CheckJournal`. A rig starts it with
+**The engine's invariants (oracle).** `runtime/internal/suites/scenarios/engine_oracle_test.go` is the engine's counterpart of `faulttest.CheckJournal`. A rig starts it with
 every test (`watchEngine`), and the scenario world of `scenario_test.go` too, so a new scenario is checked without writing the rules again:
 - *Snapshot rules* (`engineViolations`, checked at the end of the test): a paused run has a reason; a completed run has no wake-up, only succeeded Operations (progress lines
   excepted) and an ACHIEVED goal; goal and plan come together; an owner comes with a lease; `fact_seq` is at least the number of succeeded Operations; no Operation was
