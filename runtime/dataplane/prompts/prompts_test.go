@@ -315,7 +315,7 @@ func TestTheNarratorPromptKnowsTheOwnersCorrections(t *testing.T) {
 // The owner's private items are only counted where others read along (ADR 0056 decision 7).
 func TestTheNarratorPromptKeepsPrivateItemsToACount(t *testing.T) {
 	p := Narrator()
-	for _, words := range []string{`A "private_count"`, "say only that there are that many private items", "never what or when they are"} {
+	for _, words := range []string{`A "private_count"`, "say only that there are that many private items", "never what or when they are", `with "told_before"`, "nothing new came since the last time"} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the narrator prompt does not say %q", words)
 		}

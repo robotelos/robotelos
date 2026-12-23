@@ -43,6 +43,9 @@ func documentsDates() taskplanner.CapabilityDef {
 		// decision 4). Days off and deadlines take up no time and are not compared. There is no holder: an item names whom it concerns
 		// (a child, a team), not whose time it takes up, so it is compared with every time of the person's own.
 		Spans: map[string]taskplanner.Span{"timed": {Start: "starts_at", End: "ends_at", Label: "title"}},
+		// A standing goal, such as the weekly view, tells an item once; one whose day, time or what to bring changed is told again (ADR 0056
+		// decision 5).
+		News: &taskplanner.News{Outputs: []string{"items", "timed"}, Key: []string{"kind", "title", "day", "start", "end", "concerns", "bring"}},
 		// The items one below the other: what, on which day and at what time, for whom and from which document.
 		Presents: &taskplanner.Presentation{
 			Widget: taskplanner.WidgetList, From: "items", Title: "title", Details: []string{"day", "start", "end", "concerns", "document"},

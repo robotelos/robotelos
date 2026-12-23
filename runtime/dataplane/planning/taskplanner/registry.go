@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -142,6 +143,11 @@ func checkDef(d CapabilityDef) error {
 	if err := checkAskable(d); err != nil {
 		return err
 	}
+	if d.News != nil {
+		if err := checkNews(d); err != nil {
+			return err
+		}
+	}
 	if d.Presents != nil {
 		if err := checkPresents(d); err != nil {
 			return err
@@ -261,6 +267,31 @@ func checkSpans(d CapabilityDef) error {
 			return fmt.Errorf("the span %q is internal, but the person is told about it", out)
 		case sp.Start == "" || sp.Start == sp.End:
 			return fmt.Errorf("the span %q needs a start, and an end apart from it or none", out)
+		}
+	}
+	return nil
+}
+
+// maxNewsKey bounds the members that make an entry the same.
+const maxNewsKey = 12
+
+// checkNews refuses news of an output the capability does not have or that is internal (the person is told about it), and news without
+// the members that make an entry the same.
+func checkNews(d CapabilityDef) error {
+	if len(d.News.Outputs) == 0 || len(d.News.Key) == 0 || len(d.News.Key) > maxNewsKey {
+		return fmt.Errorf("news needs outputs and between 1 and %d members that make an entry the same", maxNewsKey)
+	}
+	for _, out := range d.News.Outputs {
+		switch {
+		case !slices.Contains(d.Outputs, out):
+			return fmt.Errorf("the news %q is not an output", out)
+		case slices.Contains(d.Internal, out):
+			return fmt.Errorf("the news %q is internal, but the person is told about it", out)
+		}
+	}
+	for _, k := range d.News.Key {
+		if strings.TrimSpace(k) == "" {
+			return errors.New("a member that makes an entry the same has no name")
 		}
 	}
 	return nil

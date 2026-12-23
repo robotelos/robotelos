@@ -95,6 +95,10 @@ type CapabilityDef struct {
 	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);
 	// the model does not decide it.
 	Spans map[string]Span `json:"spans,omitempty"`
+	// News says which outputs are lists whose entries a standing goal tells once (ADR 0056 decision 5): in a round, an entry that the goal
+	// already told, with the same values of Key, is left out of what the person is told, and one whose values changed is told again. The
+	// engine keeps what each standing goal told (news.go in package engine); the model does not decide it. Outside a round it does nothing.
+	News *News `json:"news,omitempty"`
 	// Presents says which prefabricated widget shows the capability's result, and which members of the result fill it (ADR 0054). The
 	// owner of the capability declares it; the model does not choose it. Without it the result is told in words only.
 	Presents *Presentation `json:"presents,omitempty"`
@@ -158,6 +162,14 @@ type Span struct {
 	End    string `json:"end,omitempty"`
 	Label  string `json:"label,omitempty"`
 	Holder string `json:"holder,omitempty"`
+}
+
+// News names the list outputs of a capability whose entries a standing goal tells once, and the members of an entry whose values make it
+// the same entry: an entry whose values of all of them were told before is not told again. A member is a name or a dotted path. Every
+// output named holds entries of the same shape, so one entry in two outputs (all items, and those with a time) is told in both or in none.
+type News struct {
+	Outputs []string `json:"outputs"`
+	Key     []string `json:"key"`
 }
 
 // PortType is the semantic type of an input or an output: a stable name of a kind of fact ("thing.version") and the inputs that say which

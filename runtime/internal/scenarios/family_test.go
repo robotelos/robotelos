@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -590,6 +591,132 @@ func TestPAJ06_TheOwnersPrivateItemsAreCountedWhereOthersReadAlong(t *testing.T)
 					t.Error("the narrator was told the private item in the group")
 				}
 			})
+		})
+	}
+}
+
+// familyWeek is the weekly view of one source: what the person asks for, the letter that comes during the week, and what each round tells.
+type familyWeek struct {
+	request, task string
+	letter        func() research.Document // a new document of the week, with one new item
+	first, second []string                 // the items the first round tells, and the second
+}
+
+func familyWeeks() map[string]familyWeek {
+	return map[string]familyWeek{
+		"school letters": {
+			request: "Every Sunday at six, tell me what the school letters say for the coming week.", task: "Tell what the school letters say for the coming week",
+			letter: func() research.Document {
+				return research.Document{
+					ID: "letter-4", Title: "Laternenfest", Date: "2027-01-07",
+					Pages: []research.DocumentPage{{Number: 1, Text: "Liebe Eltern, am Freitag, 15.01., feiern wir um 17:00 Uhr unser Laternenfest auf dem Schulhof."}},
+					Items: []research.DocumentItem{{Kind: "event", Title: "Laternenfest", Day: "2027-01-15", Start: "17:00", Page: 1, Quote: "am Freitag, 15.01., feiern wir um 17:00 Uhr unser Laternenfest"}},
+				}
+			},
+			first:  []string{"2027-01-14 08:15-15:30 Ausflug in den Zoo bring=Regenjacke,Brotdose unconfirmed=concerns,bring", "2027-01-15 - Pädagogischer Tag bring= unconfirmed="},
+			second: []string{"2027-01-15 17:00- Laternenfest bring= unconfirmed="},
+		},
+		"club schedule": {
+			request: "Every Sunday at six, tell me what's on in the football schedule for the coming week.", task: "Tell what the football schedule says for the coming week",
+			letter: func() research.Document {
+				return research.Document{
+					ID: "club-3", Title: "Extra training", Date: "2027-01-08",
+					Pages: []research.DocumentPage{{Number: 1, Text: "Extra training on Fri 15 Jan from 4:00 pm in the sports hall."}},
+					Items: []research.DocumentItem{{Kind: "event", Title: "Extra training", Day: "2027-01-15", Start: "16:00", Page: 1, Quote: "Extra training on Fri 15 Jan from 4:00 pm"}},
+				}
+			},
+			first:  []string{"2027-01-13 17:00-18:30 Training bring= unconfirmed=", "2027-01-16 10:30-12:30 Away match at SV Bockenheim bring= unconfirmed=concerns,bring"},
+			second: []string{"2027-01-15 16:00- Extra training bring= unconfirmed="},
+		},
+	}
+}
+
+// lastToldBefore is how many entries the last goal.achieved fact left out as told before.
+func lastToldBefore(w *world) int {
+	for _, r := range slices.Backward(w.narr.Requests()) {
+		for _, f := range r.Facts {
+			if f.Kind == narrator.KindGoalAchieved {
+				n, _ := f.Data["told_before"].(float64)
+				return int(n)
+			}
+		}
+	}
+	return -1
+}
+
+// The weekly view is a standing goal: each round reads the documents of the coming week, and tells only what it did not tell before. A
+// letter that comes during the week is told in the next round, alone; a round with nothing new says so. The engine dies after the second
+// round's report was posted and before the round was completed: the next engine completes it, and what it told is kept once, so the third
+// round tells nothing again. Two unrelated sources.
+func TestPAJ06_TheWeeklyViewTellsEachItemOnceAcrossRounds(t *testing.T) {
+	for _, d := range familyDays() {
+		t.Run(d.name, func(t *testing.T) {
+			wk := familyWeeks()[d.name]
+			round := strings.Replace(familyPlan(d), d.task, wk.task, 1)
+			w := newWorld(t, standingAnswerOf(`{"task":"`+wk.task+`","calendar":{"at":"18:00","days":[0]}}`), round, round, round)
+			w.zone = "Europe/Berlin"
+			src := &documentSource{docs: d.documents()}
+			w.catalog, w.providers = familyCatalog(t), familyProviders(w, src, d.calendar)
+			w.interp.On(wk.request, InterpretWork)
+			var armed, crashed atomic.Bool
+			w.start(w.engine("engine-1", engine.Hooks{AfterDispatch: func(op string) error {
+				if armed.Load() && strings.HasPrefix(op, "r/") && strings.HasSuffix(op, "/achieved") && !crashed.Swap(true) {
+					return engine.ErrCrash // the report was posted; the round is not completed
+				}
+				return nil
+			}}))
+			w.converse().send(wk.request)
+			w.eventually("the weekly view to be set up", func() bool { return w.count(`SELECT count(*) FROM robotelos_standing_goals`) == 1 })
+			roundDone := func(n int) {
+				t.Helper()
+				w.dueNow()
+				w.eventually("round "+strconv.Itoa(n)+" to be completed", func() bool {
+					return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED' AND request->'slot' IS NOT NULL`) == n
+				})
+			}
+			roundDone(1)
+			if got, want := lastToldItems(w), strings.Join(wk.first, " | "); got != want {
+				t.Errorf("round 1 told\n%s\nwant\n%s", got, want)
+			}
+			if got := lastOverlaps(w); got != d.overlaps {
+				t.Errorf("round 1: overlaps %q, want %q", got, d.overlaps)
+			}
+
+			// A new letter comes during the week; the engine dies after the next round's report.
+			src.mu.Lock()
+			src.docs = append(src.docs, wk.letter())
+			src.mu.Unlock()
+			armed.Store(true)
+			w.dueNow()
+			w.eventually("the engine to die after the report", crashed.Load)
+			w.start(w.engine("engine-2", engine.Hooks{}))
+			w.eventually("round 2 to be completed", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED' AND request->'slot' IS NOT NULL`) == 2
+			})
+			if got, want := lastToldItems(w), strings.Join(wk.second, " | "); got != want {
+				t.Errorf("round 2 told\n%s\nwant\n%s", got, want)
+			}
+			if got := lastToldBefore(w); got != len(wk.first) {
+				t.Errorf("round 2 left out %d as told before, want %d", got, len(wk.first))
+			}
+			if got := lastOverlaps(w); got != "" {
+				t.Errorf("round 2 told the overlap again: %q", got)
+			}
+
+			roundDone(3)
+			if got := lastToldItems(w); got != "" {
+				t.Errorf("round 3 told %q: nothing is new", got)
+			}
+			if got := lastToldBefore(w); got != len(wk.first)+len(wk.second) {
+				t.Errorf("round 3 left out %d as told before, want %d", got, len(wk.first)+len(wk.second))
+			}
+			id := w.str(`SELECT standing_id FROM robotelos_standing_goals`)
+			if n := w.count(`SELECT count(*) FROM robotelos_standing_told WHERE standing_id = $1`, id); n != len(wk.first)+len(wk.second) {
+				t.Errorf("%d entries kept as told, want %d", n, len(wk.first)+len(wk.second))
+			}
+			if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'message.send'`); n != 0 {
+				t.Errorf("%d messages: the weekly view sends nothing", n)
+			}
 		})
 	}
 }
