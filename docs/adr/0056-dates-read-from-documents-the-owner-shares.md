@@ -1,6 +1,6 @@
 # ADR 0056: Dates read from documents the owner shares
 
-- **Status:** Proposed, 2026-12-23.
+- **Status:** Accepted, 2026-12-23. The owner accepted the recommendation of each of items 1 to 8, one by one.
 - **Implemented:** no.
 - **Date:** 2026-12-23
 - **Scope:** How the assistant reads dates, deadlines and things to bring from documents the owner shares (school letters, club schedules, appointment letters), finds conflicts with the owner's calendar, prepares a weekly view, keeps a correction the owner makes, and tells only the owner.
