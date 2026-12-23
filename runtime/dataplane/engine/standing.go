@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
@@ -34,18 +35,6 @@ type SlotRef struct {
 type Notice struct {
 	Reason string `json:"reason"`
 }
-
-// The decisions about a slot.
-const (
-	slotSpawned        = "SPAWNED"
-	slotSkippedCatchUp = "SKIPPED_CATCHUP"
-	slotSkippedOverlap = "SKIPPED_OVERLAP"
-	slotSkippedFull    = "SKIPPED_FULL"
-	slotSkippedBudget  = "SKIPPED_BUDGET"
-	slotSkippedLate    = "SKIPPED_LATE"   // found later than the catch-up window after its due time
-	slotSkippedFailed  = "SKIPPED_FAILED" // the round before it failed: the goal pauses instead
-	slotSkippedLimit   = "SKIPPED_LIMIT"  // an event came when the goal had made as many runs as its firing limit allows
-)
 
 // The policies of a standing goal.
 const (
@@ -342,7 +331,11 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 		}
 	}
 	if len(due) == 0 { // the end has come
-		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_standing_goals SET status = 'ENDED', end_reason = 'until', updated_at = now() WHERE standing_id = $1`, id); err != nil {
+		over, err := goals.Standing{Status: goals.StandingActive}.Expire()
+		if err != nil {
+			return false, fmt.Errorf("engine: end standing goal %s: %w", id, err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_standing_goals SET status = $2, end_reason = $3, updated_at = now() WHERE standing_id = $1`, id, over.Status, over.Reason); err != nil {
 			return false, fmt.Errorf("engine: end standing goal %s: %w", id, err)
 		}
 		if err := tx.Commit(); err != nil {
@@ -355,30 +348,25 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	window := time.Duration(windowSeconds) * time.Second
-	paused, pauseReason := false, ""
 	last := due[len(due)-1]
 	for _, d := range due {
 		if catchUp == CatchUpLatest && d.N != last.N {
-			if err := g.record(ctx, tx, d, slotSkippedCatchUp, "", nil); err != nil {
+			if err := g.record(ctx, tx, d, goals.SlotSkippedCatchUp, "", nil); err != nil {
 				return false, err
 			}
 			continue
 		}
 		late := window > 0 && now.Sub(d.Due) > window
-		if paused, pauseReason, err = g.decide(ctx, tx, d, late, step(d.Due).Sub(d.Due), nil); err != nil {
+		if err := g.decide(ctx, tx, d, late, step(d.Due).Sub(d.Due), nil); err != nil {
 			return false, err
 		}
-		if paused {
+		if g.state.Status != goals.StandingActive {
 			break
 		}
 	}
-	status := "ACTIVE"
-	if paused {
-		status = "PAUSED"
-	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_standing_goals SET next_slot_at = $2, next_slot = $3, status = $4, end_reason = $5, updated_at = now() WHERE standing_id = $1`,
-		id, step(last.Due), last.N+1, status, pauseReason); err != nil {
+		id, step(last.Due), last.N+1, g.state.Status, g.state.Reason); err != nil {
 		return false, fmt.Errorf("engine: advance standing goal %s: %w", id, pglock.Classify(err))
 	}
 	if h := e.cfg.Hooks.BeforeStandingCommit; h != nil {
@@ -393,19 +381,19 @@ func (e *Engine) SpawnDue(ctx context.Context) (bool, error) {
 }
 
 // noticeFor is the reason a skip is told with, empty for a skip that is silent: a catch-up skips slots nobody was waiting for.
-func noticeFor(decision string) string {
+func noticeFor(decision goals.SlotDecision) string {
 	switch decision {
-	case slotSkippedOverlap:
+	case goals.SlotSkippedOverlap:
 		return "STANDING_OVERLAP"
-	case slotSkippedFull:
+	case goals.SlotSkippedFull:
 		return "STANDING_FULL"
-	case slotSkippedBudget:
+	case goals.SlotSkippedBudget:
 		return "STANDING_BUDGET"
-	case slotSkippedLate:
+	case goals.SlotSkippedLate:
 		return "STANDING_LATE"
-	case slotSkippedFailed:
+	case goals.SlotSkippedFailed:
 		return "STANDING_FAILED"
-	case slotSkippedLimit:
+	case goals.SlotSkippedLimit:
 		return "STANDING_LIMIT"
 	}
 	return ""

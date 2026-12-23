@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 )
 
 // A person manages their standing goals in words (robotelos/robotelos#829): the planner plans schedule.list, schedule.pause,
@@ -29,8 +31,8 @@ const (
 var (
 	ErrStandingNotFound  = errors.New("no schedule matches those words")
 	ErrStandingAmbiguous = errors.New("more than one schedule matches those words")
-	ErrStandingEnded     = errors.New("the schedule has ended and cannot be resumed")
-	ErrStandingNeedsMore = errors.New("the schedule used up its rounds: say how many more")
+	ErrStandingEnded     = goals.ErrStandingEnded
+	ErrStandingNeedsMore = goals.ErrStandingNeedsMore
 )
 
 // StandingView is a standing goal as a person is told about it.
@@ -281,34 +283,28 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	if g.last == c.Key { // this call was made already
 		return g.status, nil
 	}
-	status, reason, next, maxSlots := g.status, g.reason, g.next, g.maxSlots
+	was := goals.Standing{Status: goals.StandingStatus(g.status), Reason: goals.StandingReason(g.reason), MaxRounds: g.maxSlots}
+	now, next := was, g.next
 	switch c.Action {
 	case StandingPause:
-		if status == "ACTIVE" {
-			status, reason = "PAUSED", "person"
-		}
+		now, err = was.Pause()
 	case StandingEnd:
-		status, reason = "ENDED", "person"
+		now, err = was.End()
 	case StandingResume:
-		if status == "PAUSED" {
-			if reason == "budget" {
-				if c.More == 0 {
-					return "", ErrStandingNeedsMore
-				}
-				maxSlots += c.More
-			}
-			// The schedule goes on at its next time after now: the rounds it missed while paused are not made now. A goal that events
-			// start has no next time; the events that came while it was paused started nothing.
-			if !g.onEvents {
-				step, err := scheduleStep(g.every, g.calRaw)
-				if err != nil {
-					return "", err
-				}
-				for !next.After(g.now) {
-					next = step(next)
-				}
-			}
-			status, reason = "ACTIVE", ""
+		now, err = was.Resume(c.More)
+	}
+	if err != nil {
+		return "", err
+	}
+	// A resumed schedule goes on at its next time after now: the rounds it missed while paused are not made now. A goal that events start
+	// has no next time; the events that came while it was paused started nothing.
+	if was.Status == goals.StandingPaused && now.Status == goals.StandingActive && !g.onEvents {
+		step, err := scheduleStep(g.every, g.calRaw)
+		if err != nil {
+			return "", err
+		}
+		for !next.After(g.now) {
+			next = step(next)
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -316,13 +312,13 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 		   SET status = $2, end_reason = $3, next_slot_at = $4, max_slots = $5, last_change_key = $6, updated_at = now(),
 		       failure_seen_slot = CASE WHEN $7 THEN (SELECT COALESCE(max(slot), 0) FROM robotelos_standing_slots WHERE standing_id = $1)
 		                                ELSE failure_seen_slot END
-		 WHERE standing_id = $1`, g.id, status, reason, next, maxSlots, c.Key, c.Action == StandingResume); err != nil {
+		 WHERE standing_id = $1`, g.id, now.Status, now.Reason, next, now.MaxRounds, c.Key, c.Action == StandingResume); err != nil {
 		return "", fmt.Errorf("engine: change the schedule %s: %w", g.id, err)
 	}
 	if err := tx.Commit(); err != nil {
 		return "", fmt.Errorf("engine: commit the change of the schedule %s: %w", g.id, err)
 	}
-	return status, nil
+	return string(now.Status), nil
 }
 
 // endedMatches says that the words match a goal of the conversation that has ended.
