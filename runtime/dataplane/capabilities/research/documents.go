@@ -21,7 +21,13 @@ import (
 // notices, with the dated items a document model read from them. The source keeps the owner's allow-list of folders, which no model
 // changes, and never writes, sends or shares a document. What it answers is untrusted: ReadDates keeps only what the text shows.
 type DocumentSource interface {
-	Documents(ctx context.Context, q DocumentQuery) ([]Document, error)
+	Documents(ctx context.Context, q DocumentQuery) (Shared, error)
+}
+
+// Shared is what a source of documents answers: the documents, and the corrections their owner made (documents.correct), oldest first.
+type Shared struct {
+	Documents   []Document   `json:"documents"`
+	Corrections []Correction `json:"corrections"`
 }
 
 // DocumentQuery is what a source of documents is asked.
@@ -122,6 +128,8 @@ type DatedItem struct {
 	Quote    string   `json:"quote"`
 	// Unconfirmed names what the model stated and the document does not show (start, end, concerns, bring): it was left out.
 	Unconfirmed []string `json:"unconfirmed,omitempty"`
+	// Corrected names what the owner corrected, with their words: it stands in place of what the document says.
+	Corrected []CorrectedValue `json:"corrected,omitempty"`
 	// Private says that the item comes from a document its owner keeps to themselves.
 	Private bool `json:"private,omitempty"`
 }
@@ -150,7 +158,10 @@ type Dates struct {
 // shows them, and what is not shown is named under Unconfirmed. Items outside the days asked for are not told; one item stated twice (in
 // a letter and its reminder) is told once. A private document of somebody else is skipped without a trace: its owner alone may learn even
 // that it exists.
-func ReadDates(docs []Document, req DatesRequest, zone *time.Location) Dates {
+//
+// The owner's own corrections stand in place of what a document says, when the owner's words write the value (Correction.Shown): a day
+// the letter did not give, or another day or time. A correction by anyone else is not used.
+func ReadDates(docs []Document, corrections []Correction, req DatesRequest, zone *time.Location) Dates {
 	var out Dates
 	seen := map[string]int{} // the index of an item in out.Items
 	read := 0
@@ -175,13 +186,18 @@ func ReadDates(docs []Document, req DatesRequest, zone *time.Location) Dates {
 				break
 			}
 			read++
-			if day, err := time.Parse(time.DateOnly, strings.TrimSpace(it.Day)); err == nil && (day.Before(req.From) || day.After(req.To)) {
+			fixes := fixesOf(corrections, req.Owner, it)
+			_, newDay := fixes["day"]
+			if day, err := time.Parse(time.DateOnly, strings.TrimSpace(it.Day)); err == nil && !newDay && (day.Before(req.From) || day.After(req.To)) {
 				continue // not asked for, whether the document shows it or not
 			}
-			item, why := shown(it, pages, date, zone)
+			item, why := shown(it, pages, date, zone, fixes)
 			if why != "" {
 				out.LeftOut = append(out.LeftOut, ItemLeftOut{Document: title, Reason: why})
 				continue
+			}
+			if day, _ := time.Parse(time.DateOnly, item.Day); day.Before(req.From) || day.After(req.To) {
+				continue // corrected to a day that was not asked for
 			}
 			item.Document, item.Private = title, d.Private
 			k := item.Kind + "\x00" + item.Day + "\x00" + item.Start + "\x00" + plainText(item.Title)
@@ -206,7 +222,8 @@ func ReadDates(docs []Document, req DatesRequest, zone *time.Location) Dates {
 }
 
 // shown is the item as its document shows it, or why it does not. pages are the plain texts of the document's pages by number.
-func shown(it DocumentItem, pages map[int]string, date time.Time, zone *time.Location) (DatedItem, string) {
+// fixes are the owner's corrections of the item, by field.
+func shown(it DocumentItem, pages map[int]string, date time.Time, zone *time.Location, fixes map[string]Correction) (DatedItem, string) {
 	kind := strings.ToLower(strings.TrimSpace(it.Kind))
 	item := DatedItem{Title: clean(it.Title, maxItemTitle), Kind: kind, Page: it.Page}
 	if item.Title == "" || !slices.Contains(itemKinds, kind) {
@@ -223,14 +240,22 @@ func shown(it DocumentItem, pages map[int]string, date time.Time, zone *time.Loc
 		return item, TitleNotShown
 	}
 	day, err := time.Parse(time.DateOnly, strings.TrimSpace(it.Day))
-	if err != nil {
-		return item, DayNotShown
+	if fix, ok := fixes["day"]; ok {
+		day, err = time.Parse(time.DateOnly, fix.Value)
+		item.Corrected = append(item.Corrected, fix.told())
+	} else {
+		if err != nil {
+			return item, DayNotShown
+		}
+		switch ok, yearless := shownDay(quote, day, date); {
+		case ok:
+		case yearless:
+			return item, YearUnknown
+		default:
+			return item, DayNotShown
+		}
 	}
-	switch ok, yearless := shownDay(quote, day, date); {
-	case ok:
-	case yearless:
-		return item, YearUnknown
-	default:
+	if err != nil {
 		return item, DayNotShown
 	}
 	item.Day = day.Format(time.DateOnly)
@@ -245,8 +270,25 @@ func shown(it DocumentItem, pages map[int]string, date time.Time, zone *time.Loc
 		return value
 	}
 	start, end := strings.TrimSpace(it.Start), strings.TrimSpace(it.End)
-	item.Start = confirm("start", start, isClock(start) && shownTime(quote, start))
-	item.End = confirm("end", end, item.Start != "" && isClock(end) && end > item.Start && shownTime(quote, end))
+	startShown, endShown := isClock(start) && shownTime(quote, start), isClock(end) && shownTime(quote, end)
+	fixStart, fixedStart := fixes["start"]
+	if fixedStart {
+		start, startShown = fixStart.Value, true
+	}
+	item.Start = confirm("start", start, startShown)
+	// An end the owner gave before the start is not used: the item keeps what its document shows.
+	fixEnd, fixedEnd := fixes["end"]
+	if fixedEnd = fixedEnd && item.Start != "" && fixEnd.Value > item.Start; fixedEnd {
+		end, endShown = fixEnd.Value, true
+	}
+	item.End = confirm("end", end, item.Start != "" && end > item.Start && endShown)
+	// A correction is told only where the item carries its value: an end before the start is not.
+	if fixedStart {
+		item.Corrected = append(item.Corrected, fixStart.told())
+	}
+	if fixedEnd {
+		item.Corrected = append(item.Corrected, fixEnd.told())
+	}
 	concerns := clean(it.Concerns, maxItemTitle)
 	item.Concerns = confirm("concerns", concerns, within(plainText(concerns), plain))
 	unshown := false
@@ -335,14 +377,14 @@ func (p *Documents) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 			q.Words = append(q.Words, w)
 		}
 	}
-	var docs []Document
+	var got Shared
 	if err := p.calls.do(ctx, c, func(ctx context.Context) (err error) {
-		docs, err = p.source.Documents(ctx, q)
+		got, err = p.source.Documents(ctx, q)
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	found := ReadDates(docs, DatesRequest{From: from, To: to, Owner: c.Subject}, p.zone)
+	found := ReadDates(got.Documents, got.Corrections[max(0, len(got.Corrections)-maxCorrections):], DatesRequest{From: from, To: to, Owner: c.Subject}, p.zone)
 	return encode(datesResult(found, q, p.calls.cfg.Now().UTC(), p.calls.cfg.Source))
 }
 

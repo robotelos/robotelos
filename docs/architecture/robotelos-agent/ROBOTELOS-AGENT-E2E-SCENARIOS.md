@@ -1010,3 +1010,39 @@ German primary school and the English schedule of a youth football club, each wi
 
 Next slices: `documents.correct` (the owner's correction kept by the source) and the weekly view and change alerts as standing goals,
 with private items hidden where others read along.
+
+### 3.42 The owner corrects what the documents say (PA-J06, robotelos/robotelos#785, slice 2 of ADR 0056)
+
+> Der Zooausflug ist erst am Freitag.
+
+Slice 2 of ADR 0056: the action `documents.correct`. The person says that an item read from their documents is wrong: the planner names
+the item as it was told (its title, and its document and day when they were told), the field (`day`, `start` or `end`), the right value
+and the person's own words. The same source keeps the correction next to the documents (`POST /v1/documents/corrections`, once under the
+call's key; `POST /v1/documents/corrections/lookup` answers whether it kept one, so a crash between the source and the engine keeps it
+once) and answers the owner's corrections with every read. The document itself stays as it is.
+
+A correction counts only where the person's words write the value, and no other value of its kind, at the time it is kept and at every
+read, against the same day: the day the item was told for, which a correction of the day must name. A day counts in the forms of 3.41, as
+a day of the month alone ("the 15th", "am 15.") in that day's month, or as a weekday ("am Freitag") on the nearest such day, three days
+before or after at most; a time as 3.41 reads it, never the first hour of a span ("von 15 bis 17 Uhr"); "nicht am 14., sondern am 15."
+grounds neither day. Words that do not show the value are refused, so nothing is told as kept that would never be used; so is a time the
+clocks skip that day. At a read, `research.ReadDates` uses only the latest 200 corrections of the run's owner, the latest for each field,
+and names the item by its title and the day it was told for, also a day an earlier correction moved it to, in every document that repeats
+it. A correction of the day may move an item into the days asked for or out of them; an end before the start is not used. A corrected item names what changed under `corrected`, with the
+person's words, and its time is the corrected one, so the overlap check (3.29) works on what the person said. A run without a person
+corrects nothing. Narrator prompt 42, rule 35, tells a corrected value as the person's own correction, never as what the document writes.
+
+Fit check (3.14): (a) no code knows schools or clubs; any dated item can be corrected by its day or times. (b) One Goal; the correction
+is one step whose outcome is `status` = `kept`. (c) The model only names the item and copies the words; code decides whether the words
+write the value. (d) No node, no engine state and no migration were added; the source keeps the corrections. (e) The action is retry
+safe by its key and has a lookup.
+
+Scenarios (`family_test.go`, specs `proactive/family-school-correction.json` and `proactive/family-club-correction.json`; the same two
+unrelated sources):
+- **TheOwnersCorrectionIsKeptAndTheNextReadUsesIt**: the person reads the week, corrects one item and asks again. The school's zoo trip is
+  moved to Friday by a weekday, the club's away match to 12:15; the engine crashes after the source kept the correction, and it is kept
+  once; the second read tells the item as corrected, and the clash it had is gone. The document stays as it is, and nothing is sent.
+- Unit tests (`corrections_test.go`): another owner's correction, words that do not write the value, another document, day or item, the
+  latest correction, a move out of the days asked for, and the refusals of the action.
+
+Next slice: the weekly view and change alerts as standing goals, with private items hidden where others read along.

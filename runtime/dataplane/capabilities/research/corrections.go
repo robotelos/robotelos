@@ -1,0 +1,249 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package research
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+)
+
+// The owner's corrections of what their documents say (ADR 0056 decision 6). The source keeps each one next to the documents, as the
+// owner's own note; the documents stay as they are. A correction names the item as it was told (its title, and its document and day
+// when they were told) and holds the owner's words: a value counts only when those words write it.
+
+// Correction is one correction as the source keeps it.
+type Correction struct {
+	ID    string `json:"id"`
+	Owner string `json:"owner"`
+	// Document, Title and Day name the item as it was told; Document and Day are empty when they were not told.
+	Document string `json:"document"`
+	Title    string `json:"title"`
+	Day      string `json:"day"` // YYYY-MM-DD
+	Field    string `json:"field"`
+	Value    string `json:"value"` // YYYY-MM-DD for a day, HH:MM for a time
+	Words    string `json:"words"`
+}
+
+// CorrectedValue is a correction as it is told with the item.
+type CorrectedValue struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
+	Words string `json:"words"`
+}
+
+// maxWords bounds the owner's words of a correction; maxCorrections the latest corrections of one answer that are looked at.
+const (
+	maxWords       = 300
+	maxCorrections = 200
+)
+
+func (c Correction) told() CorrectedValue {
+	return CorrectedValue{Field: c.Field, Value: c.Value, Words: clean(c.Words, maxWords)}
+}
+
+// Shown says whether the owner's words write the value, and no other value of its kind: "nicht um 15, sondern um 16 Uhr" grounds
+// neither. ref is the day the item was told for. A day written without its month (the 15th, am 15.) is that day of ref's month; a weekday
+// (on Thursday) is the day of that weekday nearest to ref, three days before it at most or three after. Without ref, only a day written
+// with its month counts.
+func (c Correction) Shown(ref time.Time) bool {
+	switch c.Field {
+	case "start", "end":
+		times := slices.Compact(slices.Sorted(slices.Values(writtenTimes(c.Words))))
+		return isClock(c.Value) && len(times) == 1 && times[0] == c.Value && !timeRange.MatchString(evenText(c.Words))
+	case "day":
+		day, err := time.Parse(time.DateOnly, c.Value)
+		if err != nil {
+			return false
+		}
+		if len(writtenDays(c.Words)) > 0 {
+			ok, _ := shownDay(c.Words, day, ref)
+			return ok
+		}
+		if ref.IsZero() {
+			return false
+		}
+		return bareDayShown(c.Words, day, ref) || weekdayShown(c.Words, day, ref)
+	}
+	return false
+}
+
+// timeRange is a span of hours whose first hour may not be read as a time on its own: "von 15 bis 17 Uhr", "from 3 to 5 pm".
+var timeRange = regexp.MustCompile(`(?i)\b\d{1,2}(?:[:.h]\d{2})?\s*(?:-|bis|to|till|until|à|a|al|tot|alle)\s*\d{1,2}\b`)
+
+// bareDay is a day of the month written alone: "the 15th", "am 15.". After "um" or "at" a number with a dot is an hour.
+var bareDay = regexp.MustCompile(`(?i)(?:^|[\s(,;])(?:(um|at|bis|gegen|ab)\s+)?(?:the\s+|den\s+|am\s+)?(\d{1,2})(?:st|nd|rd|th|\.)(?:\s|$|[,;!?)])`)
+
+// bareDayShown says whether words write the day of the month of day alone, once, in the month of ref.
+func bareDayShown(words string, day, ref time.Time) bool {
+	if day.Month() != ref.Month() || day.Year() != ref.Year() {
+		return false
+	}
+	var days []int
+	for _, g := range bareDay.FindAllStringSubmatch(evenText(words)+" ", -1) {
+		if g[1] == "" {
+			days = append(days, atoi(g[2]))
+		}
+	}
+	return len(days) == 1 && days[0] == day.Day()
+}
+
+// weekdays are the names of the days of the week in the languages of the months, Sunday first.
+var weekdays = [7][]string{
+	{"sunday", "sonntag", "dimanche", "domingo", "domenica", "zondag"},
+	{"monday", "montag", "lundi", "lunes", "lunedì", "lunedi", "maandag"},
+	{"tuesday", "dienstag", "mardi", "martes", "martedì", "martedi", "dinsdag"},
+	{"wednesday", "mittwoch", "mercredi", "miércoles", "miercoles", "mercoledì", "mercoledi", "woensdag"},
+	{"thursday", "donnerstag", "jeudi", "jueves", "giovedì", "giovedi", "donderdag"},
+	{"friday", "freitag", "vendredi", "viernes", "venerdì", "venerdi", "vrijdag"},
+	{"saturday", "samstag", "sonnabend", "samedi", "sábado", "sabado", "sabato", "zaterdag"},
+}
+
+// weekdayShown says whether words name one weekday, and day is the day of that weekday nearest to ref.
+func weekdayShown(words string, day, ref time.Time) bool {
+	t := plainText(words)
+	named := -1
+	for wd, names := range weekdays {
+		for _, n := range names {
+			if within(n, t) {
+				if named >= 0 && named != wd {
+					return false
+				}
+				named = wd
+			}
+		}
+	}
+	if named < 0 || time.Weekday(named) != day.Weekday() {
+		return false
+	}
+	off := int(day.Sub(ref).Hours() / 24)
+	return off >= -3 && off <= 3
+}
+
+// fixesOf is the owner's corrections of the item it, by field: the latest one for each whose words write its value. A correction names
+// the item by its title and the day it was told for, in whichever document it is: a reminder that repeats a letter says the same item,
+// and the owner corrected the item, not one copy of it. The document it names is kept as where it was told. The day told for may be one
+// an earlier correction gave it: after a move to Friday, "it starts at 9" names the item on Friday. A correction of the day without the
+// day it was told for is not used: it would move every item of that title.
+func fixesOf(all []Correction, owner string, it DocumentItem) map[string]Correction {
+	var out map[string]Correction
+	title := plainText(clean(it.Title, maxItemTitle))
+	toldFor := []string{strings.TrimSpace(it.Day)}
+	for _, c := range all { // oldest first
+		switch {
+		case owner == "" || c.Owner != owner,
+			plainText(clean(c.Title, maxItemTitle)) != title,
+			c.Day != "" && !slices.Contains(toldFor, c.Day),
+			c.Day == "" && c.Field == "day":
+			continue
+		}
+		ref, _ := time.Parse(time.DateOnly, c.Day)
+		if !c.Shown(ref) {
+			continue
+		}
+		if out == nil {
+			out = map[string]Correction{}
+		}
+		out[c.Field] = c
+		if c.Field == "day" {
+			toldFor = append(toldFor, c.Value)
+		}
+	}
+	return out
+}
+
+// DocumentCorrector keeps the owner's corrections next to their documents. Correct keeps one under its key, once: asked again with the
+// same key, it answers the same id and keeps nothing more. Corrected says whether one was kept under the key.
+type DocumentCorrector interface {
+	Correct(ctx context.Context, c CorrectionRequest) (id string, err error)
+	Corrected(ctx context.Context, owner, key string) (id string, found bool, err error)
+}
+
+// CorrectionRequest is what a source is asked to keep.
+type CorrectionRequest struct {
+	Key string `json:"key"`
+	Correction
+}
+
+// Corrections is the provider of documents.correct over any DocumentCorrector.
+type Corrections struct {
+	source DocumentCorrector
+	zone   *time.Location
+}
+
+var _ engine.Provider = (*Corrections)(nil)
+
+// NewCorrections builds the provider. zone is the person's: a time the clocks skip there is not kept.
+func NewCorrections(s DocumentCorrector, zone *time.Location) (*Corrections, error) {
+	if s == nil || zone == nil {
+		return nil, errors.New("research: documents.correct needs a source of documents and a time zone")
+	}
+	return &Corrections{source: s, zone: zone}, nil
+}
+
+// Invoke implements engine.Provider. It keeps the correction only when the person's words write the value: a correction the words do
+// not show would be told as kept and never used.
+func (p *Corrections) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, error) {
+	var in struct {
+		Document, Title, Day, Field, Value, Words string
+	}
+	if err := read(capabilities.DocumentsCorrect, c, &in); err != nil {
+		return nil, err
+	}
+	if c.Subject == "" {
+		return nil, refuse(errors.New("research: only the person who shared the documents corrects them"))
+	}
+	corr := Correction{
+		Owner: c.Subject, Document: clean(in.Document, maxItemTitle), Title: clean(in.Title, maxItemTitle), Day: in.Day, Field: in.Field,
+		Value: strings.TrimSpace(in.Value), Words: clean(in.Words, maxWords),
+	}
+	// The same day as at every read: the day the item was told for.
+	ref, _ := time.Parse(time.DateOnly, corr.Day)
+	if corr.Field == "day" && ref.IsZero() {
+		return nil, refuse(errors.New("research: a correction of the day names the day the item was told for"))
+	}
+	if corr.Title == "" || utf8.RuneCountInString(corr.Words) < 3 || !corr.Shown(ref) {
+		return nil, refuse(fmt.Errorf("research: the person's words do not say that the %s is %s", corr.Field, corr.Value))
+	}
+	if corr.Field != "day" && !ref.IsZero() {
+		h, m := atoi(corr.Value[:2]), atoi(corr.Value[3:])
+		if at := time.Date(ref.Year(), ref.Month(), ref.Day(), h, m, 0, 0, p.zone); at.Hour() != h || at.Minute() != m {
+			return nil, refuse(fmt.Errorf("research: %s does not exist on %s, when the clocks change", corr.Value, corr.Day))
+		}
+	}
+	id, err := p.source.Correct(ctx, CorrectionRequest{Key: c.IdempotencyKey, Correction: corr})
+	if err != nil {
+		if errors.Is(err, ErrRejected) {
+			return nil, refuse(err)
+		}
+		return nil, fmt.Errorf("research: keep the correction: %w", err)
+	}
+	return correctionResult(id)
+}
+
+// Lookup implements engine.Provider: the source says whether it kept a correction under the call's key.
+func (p *Corrections) Lookup(ctx context.Context, c engine.Call) (json.RawMessage, bool, error) {
+	id, found, err := p.source.Corrected(ctx, c.Subject, c.IdempotencyKey)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	out, err := correctionResult(id)
+	return out, err == nil, err
+}
+
+func correctionResult(id string) (json.RawMessage, error) {
+	if id = clean(id, 80); id == "" {
+		return nil, fmt.Errorf("research: %w: the source kept a correction without an id", ErrUnusable)
+	}
+	return encode(map[string]any{"status": "kept", "correction_id": id})
+}

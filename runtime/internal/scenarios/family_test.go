@@ -8,6 +8,7 @@ package scenarios
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
@@ -161,26 +163,60 @@ func familyCatalog(t *testing.T) *taskplanner.Registry {
 	return reg
 }
 
-// documentSource is a played source of documents that keeps every query. A document without an owner belongs to whoever asks, as the
-// folders the asker shared do.
+// documentSource is a played source of documents that keeps every query and the owners' corrections, each once under its key. A
+// document without an owner belongs to whoever asks, as the folders the asker shared do.
 type documentSource struct {
-	mu      sync.Mutex
-	docs    []research.Document
-	queries []research.DocumentQuery
+	mu          sync.Mutex
+	docs        []research.Document
+	queries     []research.DocumentQuery
+	corrections []research.CorrectionRequest
 }
 
-func (s *documentSource) Documents(_ context.Context, q research.DocumentQuery) ([]research.Document, error) {
+func (s *documentSource) Documents(_ context.Context, q research.DocumentQuery) (research.Shared, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.queries = append(s.queries, q)
-	out := make([]research.Document, len(s.docs))
+	out := research.Shared{Documents: make([]research.Document, len(s.docs))}
 	for i, d := range s.docs {
 		if d.Owner == "" {
 			d.Owner = q.Owner
 		}
-		out[i] = d
+		out.Documents[i] = d
+	}
+	for _, c := range s.corrections { // the source answers every owner's corrections: the reader uses only the asker's
+		out.Corrections = append(out.Corrections, c.Correction)
 	}
 	return out, nil
+}
+
+func (s *documentSource) Correct(_ context.Context, r research.CorrectionRequest) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.corrections {
+		if c.Key == r.Key && c.Owner == r.Owner {
+			return c.ID, nil
+		}
+	}
+	r.ID = "corr-" + strconv.Itoa(len(s.corrections)+1)
+	s.corrections = append(s.corrections, r)
+	return r.ID, nil
+}
+
+func (s *documentSource) Corrected(_ context.Context, owner, key string) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.corrections {
+		if c.Key == key && c.Owner == owner {
+			return c.ID, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func (s *documentSource) kept() []research.CorrectionRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.corrections)
 }
 
 func (s *documentSource) sent() []research.DocumentQuery {
@@ -189,9 +225,9 @@ func (s *documentSource) sent() []research.DocumentQuery {
 	return append([]research.DocumentQuery(nil), s.queries...)
 }
 
-// familyProviders are the real documents.dates over src, with the budget in the world's database, the played calendar and a message
-// that is counted.
-func familyProviders(w *world, src research.DocumentSource, calendar string) map[string]engine.Provider {
+// familyProviders are the real documents.dates and documents.correct over src, with the budget in the world's database, the played
+// calendar and a message that is counted.
+func familyProviders(w *world, src *documentSource, calendar string) map[string]engine.Provider {
 	w.t.Helper()
 	budget, err := research.NewLedgerBudget(pgtest.OpenDB(w.t, w.sch.Engine, 4), 0, 0)
 	if err != nil {
@@ -205,40 +241,42 @@ func familyProviders(w *world, src research.DocumentSource, calendar string) map
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	corrections, err := research.NewCorrections(src, berlin)
+	if err != nil {
+		w.t.Fatal(err)
+	}
 	return map[string]engine.Provider{
-		capabilities.DocumentsDates: docs,
-		"calendar.events.list":      &Source{Answers: []string{calendar}},
-		"message.send":              &Writer{},
+		capabilities.DocumentsDates:   docs,
+		capabilities.DocumentsCorrect: corrections,
+		"calendar.events.list":        &Source{Answers: []string{calendar}},
+		"message.send":                &Writer{},
 	}
 }
 
 func init() {
 	for _, d := range familyDays() {
 		id := map[string]string{"school letters": "proactive-family-school", "club schedule": "proactive-family-club"}[d.name]
-		proactiveProfiles[id] = profile{
-			plan: func() string { return familyPlan(d) }, catalog: familyCatalog, zone: "Europe/Berlin",
-			providers: func(w *world, _ *Source) map[string]engine.Provider {
-				src := &documentSource{docs: d.documents()}
-				w.outside = func() map[string]string { return familyState(w, src) }
-				return familyProviders(w, src, d.calendar)
-			},
+		providers := func(w *world, _ *Source) map[string]engine.Provider {
+			src := &documentSource{docs: d.documents()}
+			w.outside = func() map[string]string { return familyState(w, src) }
+			return familyProviders(w, src, d.calendar)
+		}
+		proactiveProfiles[id] = profile{plan: func() string { return familyPlan(d) }, catalog: familyCatalog, zone: "Europe/Berlin", providers: providers}
+		// The owner corrects one item, and asks for the week again.
+		fix := familyCorrections()[d.name]
+		proactiveProfiles[id+"-correction"] = profile{
+			plan: func() string { return familyPlan(d) }, answers: func() []string { return []string{correctionPlan(fix), familyPlan(d)} },
+			catalog: familyCatalog, zone: "Europe/Berlin", providers: providers,
 		}
 	}
 }
 
-// familyState is what the read told and sent: the items with their times, what was left out, what was withheld, the overlaps, and who
-// the source was asked for.
+// familyState is what the reads told and sent: the items of the last read with their times and corrections, the overlaps, the
+// corrections the source kept, and who the source was asked for.
 func familyState(w *world, src *documentSource) map[string]string {
 	st := map[string]string{}
-	var items []research.DatedItem
-	if raw, err := json.Marshal(toldOutput(w, "items")); err == nil {
-		_ = json.Unmarshal(raw, &items)
-	}
-	var lines []string
-	for _, it := range items {
-		lines = append(lines, it.Day+" "+it.Start+"-"+it.End+" "+it.Title+" bring="+strings.Join(it.Bring, ",")+" unconfirmed="+strings.Join(it.Unconfirmed, ","))
-	}
-	st["told_items"] = strings.Join(lines, " | ")
+	st["told_items"] = lastToldItems(w)
+	st["corrections_kept"] = strconv.Itoa(len(src.kept()))
 	st["told_overlaps"] = w.achievedOverlaps()
 	owners := map[string]bool{}
 	for _, q := range src.sent() {
@@ -317,5 +355,150 @@ func TestPAJ06_APrivateDocumentOfSomebodyElseLeavesNoTraceAndALetterInstructsNob
 	}
 	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'message.send'`); n != 0 {
 		t.Errorf("%d messages sent", n)
+	}
+}
+
+// familyCorrection is the owner's correction of one item and the week as it is told afterwards.
+type familyCorrection struct {
+	says, task, title, day, field, value, words string
+	told                                        []string
+}
+
+func familyCorrections() map[string]familyCorrection {
+	return map[string]familyCorrection{
+		"school letters": {
+			says: "Der Zooausflug ist erst am Freitag.", task: "Keep that the zoo trip is on Friday",
+			title: "Ausflug in den Zoo", day: "2027-01-14", field: "day", value: "2027-01-15", words: "Der Zooausflug ist erst am Freitag.",
+			told: []string{
+				"2027-01-15 - Pädagogischer Tag bring= unconfirmed=",
+				"2027-01-15 08:15-15:30 Ausflug in den Zoo bring=Regenjacke,Brotdose unconfirmed=concerns,bring corrected=day:2027-01-15",
+			},
+		},
+		"club schedule": {
+			says: "The away match now kicks off at 12:15.", task: "Keep that the away match kicks off at 12:15",
+			title: "Away match at SV Bockenheim", day: "2027-01-16", field: "start", value: "12:15", words: "The away match now kicks off at 12:15.",
+			told: []string{
+				"2027-01-13 17:00-18:30 Training bring= unconfirmed=",
+				"2027-01-16 12:15-12:30 Away match at SV Bockenheim bring= unconfirmed=concerns,bring corrected=start:12:15",
+			},
+		},
+	}
+}
+
+// correctionPlan is the planner's plan for the owner's correction: one action, reached when the source kept it.
+func correctionPlan(c familyCorrection) string {
+	return `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"` + c.task + `","successCriteria":[` +
+		`{"key":"correct","fact":"fix.status","op":"equals","value":"kept"}]},"steps":[` +
+		`{"key":"correct","capability":"` + capabilities.DocumentsCorrect + `","input":{"title":"` + c.title + `","day":"` + c.day +
+		`","field":"` + c.field + `","value":"` + c.value + `","words":"` + c.words + `"},"dependsOn":[],"produces":{"fix.status":"status"}}]}`
+}
+
+// lastToldItems is the items of the last reached goal that the narrator was given, with what the owner corrected.
+func lastToldItems(w *world) string {
+	for _, r := range slices.Backward(w.narr.Requests()) {
+		for _, f := range r.Facts {
+			out, ok := f.Data["outputs"].(map[string]any)
+			if !ok {
+				continue
+			}
+			for k, v := range out {
+				if k != "items" && !strings.HasSuffix(k, ".items") {
+					continue
+				}
+				var items []research.DatedItem
+				if raw, err := json.Marshal(v); err == nil {
+					_ = json.Unmarshal(raw, &items)
+				}
+				var lines []string
+				for _, it := range items {
+					var line strings.Builder
+					line.WriteString(it.Day + " " + it.Start + "-" + it.End + " " + it.Title + " bring=" + strings.Join(it.Bring, ",") + " unconfirmed=" + strings.Join(it.Unconfirmed, ","))
+					for _, c := range it.Corrected {
+						line.WriteString(" corrected=" + c.Field + ":" + c.Value)
+					}
+					lines = append(lines, line.String())
+				}
+				return strings.Join(lines, " | ")
+			}
+		}
+	}
+	return ""
+}
+
+// lastOverlaps is the overlaps of the last goal.achieved fact the narrator was given.
+func lastOverlaps(w *world) string {
+	for _, r := range slices.Backward(w.narr.Requests()) {
+		for _, f := range r.Facts {
+			if f.Kind == narrator.KindGoalAchieved {
+				return overlapWords(f.Data["overlaps"])
+			}
+		}
+	}
+	return ""
+}
+
+// The owner says that the documents are wrong about one item: the source keeps the correction once, as the owner's note next to the
+// documents, and the next read of the week tells the item as corrected, with the owner's words, and finds the clash that the corrected
+// value no longer has. The document stays as it is, and nothing is sent to anyone. A correction kept for one owner is not used for
+// another (unit tests); the action is asked again after a crash and kept once (the source's key).
+func TestPAJ06_TheOwnersCorrectionIsKeptAndTheNextReadUsesIt(t *testing.T) {
+	for _, d := range familyDays() {
+		t.Run(d.name, func(t *testing.T) {
+			fix := familyCorrections()[d.name]
+			w := newWorld(t, familyPlan(d), correctionPlan(fix), familyPlan(d))
+			src := &documentSource{docs: d.documents()}
+			w.catalog, w.providers = familyCatalog(t), familyProviders(w, src, d.calendar)
+			w.interp.On(d.says, InterpretWork).On(fix.says, InterpretWork)
+			first := w.start(w.engine("engine-1", engine.Hooks{AfterDispatch: func(op string) error {
+				if strings.Contains(op, "correct") {
+					return engine.ErrCrash // after the source kept it and before the engine did
+				}
+				return nil
+			}}))
+			c := w.converse()
+			reached := func(n int) {
+				t.Helper()
+				w.eventually("goal "+strconv.Itoa(n)+" to be told", func() bool {
+					return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`) == n && w.narr.CallsWithKind("goal.achieved") >= n
+				})
+			}
+			c.send(d.says)
+			reached(1)
+			if got := lastOverlaps(w); got != d.overlaps {
+				t.Fatalf("before the correction: overlaps %q, want %q", got, d.overlaps)
+			}
+			c.send(fix.says)
+			select {
+			case err := <-first:
+				if !errors.Is(err, engine.ErrCrash) {
+					t.Fatalf("the first engine stopped with %v, want the simulated crash", err)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("the first engine did not stop at the correction")
+			}
+			w.start(w.engine("engine-2", engine.Hooks{}))
+			reached(2)
+			kept := src.kept()
+			if len(kept) != 1 || kept[0].Owner == "" || kept[0].Title != fix.title || kept[0].Value != fix.value || kept[0].Words != fix.words {
+				t.Fatalf("kept %+v: once, for the owner, with their words", kept)
+			}
+			c.send(d.says)
+			reached(3)
+			if got, want := lastToldItems(w), strings.Join(fix.told, " | "); got != want {
+				t.Errorf("told after the correction\n%s\nwant\n%s", got, want)
+			}
+			if got := lastOverlaps(w); got != "" {
+				t.Errorf("overlaps %q: the corrected item no longer clashes", got)
+			}
+			if q := src.sent(); len(q) != 2 || q[1].Owner != kept[0].Owner {
+				t.Errorf("asked %+v: twice, for the owner who corrected", q)
+			}
+			if got := d.documents(); !slices.EqualFunc(got, src.docs, func(a, b research.Document) bool { return a.Pages[0].Text == b.Pages[0].Text }) {
+				t.Error("the document was changed")
+			}
+			if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'message.send'`); n != 0 {
+				t.Errorf("%d messages: a correction sends nothing", n)
+			}
+		})
 	}
 }

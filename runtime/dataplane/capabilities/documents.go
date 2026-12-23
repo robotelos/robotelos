@@ -4,6 +4,8 @@
 package capabilities
 
 import (
+	"encoding/json"
+
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
@@ -43,5 +45,30 @@ func documentsDates() taskplanner.CapabilityDef {
 			Widget: taskplanner.WidgetList, From: "items", Title: "title", Details: []string{"day", "start", "end", "concerns", "document"},
 			Status: "kind", Icons: map[string]string{"event": "event", "deadline": "warning", "holiday": "info", "bring": "check"},
 		},
+	}
+}
+
+// DocumentsCorrect is the id of the capability that keeps the owner's correction of an item read from their documents (ADR 0056
+// decision 6): the source keeps it next to the documents, and later reads of documents.dates use it where the owner's words show it.
+const DocumentsCorrect = "documents.correct"
+
+func documentsCorrect() taskplanner.CapabilityDef {
+	return taskplanner.CapabilityDef{
+		ID: DocumentsCorrect, Version: "1",
+		Description: "Keeps the person's correction of an item read from their documents, such as another day or time, so that every later read uses it. " +
+			"Only for what the person said is wrong. It changes no document and tells nobody.",
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"title", "field", "value", "words"},
+			"properties": map[string]any{
+				"document": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 120.0, "description": "The document the item came from, as it was told; leave it out when not known."},
+				"title":    map[string]any{"type": "string", "minLength": 1.0, "maxLength": 120.0, "description": "The item, as it was told."},
+				"day":      map[string]any{"type": "string", "format": "date", "description": "The day the item was told for, YYYY-MM-DD. Always needed when the day is corrected."},
+				"field":    map[string]any{"type": "string", "enum": []any{"day", "start", "end"}, "description": "What is corrected: the day, the time it starts or the time it ends."},
+				"value":    map[string]any{"type": "string", "minLength": 5.0, "maxLength": 10.0, "description": "The right value: a day as YYYY-MM-DD, a time as HH:MM on the 24-hour clock."},
+				"words":    map[string]any{"type": "string", "minLength": 3.0, "maxLength": 300.0, "description": "The person's own words that say it, copied exactly."},
+			},
+		},
+		Outputs: []string{"status", "correction_id"}, Internal: []string{"correction_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
+		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"kept"`)},
 	}
 }

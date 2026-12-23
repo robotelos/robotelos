@@ -804,6 +804,9 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		_, comp := reg.Lookup(capabilities.OffersCompare)
 		_, venue := reg.Lookup(capabilities.RestaurantSearch)
 		_, docs := reg.Lookup(capabilities.DocumentsDates)
+		if _, corrects := reg.Lookup(capabilities.DocumentsCorrect); corrects != docs {
+			t.Errorf("%s: documents.correct %v, documents.dates %v: both come with the same source", name, corrects, docs)
+		}
 		if web != tc.web || comp != tc.comp || venue != tc.venue || docs != tc.docs {
 			t.Errorf("%s: web.search %v, offers.compare %v, restaurant.search %v, documents.dates %v, want %v, %v, %v and %v", name, web, comp, venue, docs, tc.web, tc.comp, tc.venue, tc.docs)
 		}
