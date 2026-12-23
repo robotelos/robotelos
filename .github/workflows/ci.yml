@@ -137,7 +137,7 @@ jobs:
       # Go, Buf, the protobuf plugins and Node at the versions of mise.toml, from the committed mise.lock: the action
       # installs with --locked when the lockfile exists, so CI never resolves a newer version. It needs no secret; the
       # job's own token only raises the GitHub API rate limit for the downloads. Only the tools this job uses.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: >-
             go node buf
@@ -466,7 +466,7 @@ jobs:
         with:
           go-version: "1.27.5"
       # Build from source so the linter understands the module Go version.
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           install-mode: goinstall
           # Pinned to the version that runs clean on this module with Go 1.27.
@@ -555,7 +555,7 @@ jobs:
           # The version comes from the tags (scripts/buildversion); a shallow clone has none.
           fetch-depth: 0
       # Helm (major 4) and Go (scripts/release-env.sh runs scripts/buildversion) at the versions of mise.toml.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: helm go
       - name: Wait for the registry
@@ -603,7 +603,7 @@ jobs:
   osv-pr:
     name: OSV-Scanner pull request
     if: ${{ github.event_name == 'pull_request' }}
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
     permissions:
       actions: read
       contents: read
