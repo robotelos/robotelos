@@ -196,7 +196,7 @@ jobs:
       - name: Install go-licenses
         run: go install github.com/google/go-licenses/v2@v2.0.1
       # helm at the version of mise.lock, only helm.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: helm
           cache: false # no restored tools in a signing job
@@ -376,7 +376,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       # helm at the version of mise.lock, only helm.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: helm
           cache: false # no restored tools in a signing job
@@ -415,7 +415,7 @@ jobs:
           fetch-depth: 0
       # helm and cosign for the chart step of release-promote.sh (release-charts.sh publish or verify). cosign is not in
       # mise.toml, so it comes from the same pinned installer as the jobs release and smoke.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: helm
           cache: false # no restored tools in a signing job
