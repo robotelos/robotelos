@@ -1,6 +1,7 @@
 # ADR 0056: Dates read from documents the owner shares
 
 - **Status:** Accepted, 2026-12-23. The owner accepted the recommendation of each of items 1 to 8, one by one.
+- **Implemented:** 2026-12-23, in three slices: `documents.dates` (plan 3.41), `documents.correct` (3.42), and the weekly view told once with private items counted where others read along (3.43). For decision 5 the owner chose two mechanisms on 2026-12-23: the engine keeps per standing goal what it told (`taskplanner.News`, `robotelos_standing_told`), and one standing goal has a calendar and event keys together.
 - **Implemented:** no.
 - **Date:** 2026-12-23
 - **Scope:** How the assistant reads dates, deadlines and things to bring from documents the owner shares (school letters, club schedules, appointment letters), finds conflicts with the owner's calendar, prepares a weekly view, keeps a correction the owner makes, and tells only the owner.
