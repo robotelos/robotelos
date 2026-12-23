@@ -1,7 +1,7 @@
 # ADR 0052: Unattended work: observations, standing goals and successors of achieved goals
 
 - **Status:** Accepted, 2026-12-21. The owner took every recommendation of decisions 1 to 9 and decided decision 10.
-- **Implemented:** in part. Epic robotelos/robotelos#592, milestones M3 to M8 (PR robotelos/robotelos#810), built the engine side: standing goals, watch steps, observations as wake hints, allowances, delivery gates, quarantine and compaction. Issues #771, #772 and PR #816 added the budget of model calls and background claim order. Nothing outside tests calls `engine.Stand`, `engine.Observe` or `engine.Allow` yet.
+- **Implemented:** in part. Epic robotelos/robotelos#592, milestones M3 to M8 (PR robotelos/robotelos#810), built the engine side: standing goals, watch steps, observations as wake hints, allowances, delivery gates, quarantine and compaction. Issues #771, #772 and PR #816 added the budget of model calls and background claim order. Slices 1 to 5 are built: the planner sets up what repeats (plan 3.21 and 3.24), the gateway takes signed observations (robotelos/robotelos#834, plan 3.25), an undone effect starts a successor (robotelos/robotelos#835, plan 3.26), events start a round within a firing limit (robotelos/robotelos#836, plan 3.27), and an allowance can name a standing goal (robotelos/robotelos#837, plan 3.28). Not built: slice 6; nothing outside tests calls `engine.Allow`.
 - **Date:** 2026-12-21
 - **Scope:** How work starts and continues without a person's message: schedules, events from outside, and what happens to a goal that was achieved when the world changes later. Not the user-facing contract for responsibilities (robotelos/robotelos#597), not notification channels (#595), not the ReAct strategy (#775).
 - **Answers:** robotelos/robotelos#294 (scenario S34).
@@ -59,11 +59,11 @@ The owner decided on 2026-12-21 to follow the recommendation of every item. Item
 Each slice gets an issue with a deterministic test: scripted model, real PostgreSQL, provider stub.
 
 1. **Planner writes a standing schedule and watch keys.** A plan field `standing` (period, horizon, budget) is validated at admission, and the gateway calls `Stand` after admission. It closes the open gap of plan 3.14 (M3). Built: the planner's STANDING answer (PR robotelos/robotelos#819, plan 3.21), and listing, pausing, resuming and ending a schedule in words (PR robotelos/robotelos#831, plan 3.24).
-2. **Signed observation ingress** (decision 3). Gateway endpoint, secret per source and account, replay window, delivery id, and tests for a forged, replayed and cross-account event.
-3. **Horizon and successor** (decisions 4 and 5). `valid_until` is derived by code, a `goal.undone` fact goes on the achieved goal, and a successor run follows. Scenarios S34a, S34b and S34c.
-4. **Event trigger and firing limit** (decisions 7 and 8). Scenarios Q1 (asks before booking) and Q2 (one run per Friday across a restart).
-5. **Allowance for a standing goal** (decision 6).
-6. **The person's yes becomes an allowance.** An approval card can say "also next time, up to …", which writes an allowance through the run starter's identity (ADR 0029). Today `Allow` has no production caller.
+2. **Signed observation ingress** (decision 3). Built (robotelos/robotelos#834). Gateway endpoint, secret per source and account, replay window, delivery id, and tests for a forged, replayed and cross-account event.
+3. **Horizon and successor** (decisions 4 and 5). Built (robotelos/robotelos#835). `valid_until` is derived by code, a `goal.undone` fact goes on the achieved goal, and a successor run follows. Scenarios S34a, S34b and S34c.
+4. **Event trigger and firing limit** (decisions 7 and 8). Built (robotelos/robotelos#836). Scenarios Q1 (asks before booking) and Q2 (one run per Friday across a restart).
+5. **Allowance for a standing goal** (decision 6). Built (robotelos/robotelos#837).
+6. **The person's yes becomes an allowance.** Not built. An approval card can say "also next time, up to …", which writes an allowance through the run starter's identity (ADR 0029). Today `Allow` has no production caller.
 
 ## Consequences
 
