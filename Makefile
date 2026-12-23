@@ -243,7 +243,7 @@ test-faults:
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
 		-run 'Chaos|Crash|Concurrent|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/dataplane/conversations/postgres
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
-		-run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/scenarios
+		-run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/suites/scenarios
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) ./runtime/dataplane/participationstore ./runtime/participation ./runtime/participation/participationapp
 
 # The services of the web slices under the race detector, with their integration tests on PostgreSQL: the concurrent
@@ -439,7 +439,7 @@ coverage:
 # zero count there, so it still shows as uncovered after the merge, as in `coverage`.
 COVERAGE_SHARDS ?= 5
 COVERAGE_SHARD ?= 1
-COVERAGE_ALONE ?= github.com/robotelos/robotelos/runtime/internal/scenarios
+COVERAGE_ALONE ?= github.com/robotelos/robotelos/runtime/internal/suites/scenarios
 COVERAGE_DIR ?= covdata
 coverage-tests:
 	mkdir -p "$(COVERAGE_DIR)"

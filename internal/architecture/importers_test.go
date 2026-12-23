@@ -50,7 +50,7 @@ var importerAllow = map[string]map[string]string{
 		"cli":                               anyKind,
 		"runtime/dataplane":                 testKind,
 		"runtime/controlplane/internal/e2e": testKind,
-		"runtime/internal/scenarios":        testKind,
+		"runtime/internal/suites/scenarios": testKind,
 	},
 	// The CLI left runtime/app in step 6b and lost the protection of Go's internal visibility (its own cli/internal
 	// packages keep it): only the thin main of the robotelos binary imports it.
@@ -71,7 +71,7 @@ var importerAllow = map[string]map[string]string{
 		"runtime/dataplane/mcpconn":                testKind,
 		"runtime/dataplane/mcptools":               testKind,
 		"runtime/internal/mcpclient":               testKind,
-		"runtime/internal/scenarios":               testKind,
+		"runtime/internal/suites/scenarios":        testKind,
 		"runtime/controlplane/internal/mcpservers": testKind,
 	},
 }
@@ -215,7 +215,7 @@ func TestImporterAllowListIsNoWiderThanItsNames(t *testing.T) {
 	store, egress := modulePath+"runtime/dataplane/fleetsecrets", modulePath+"runtime/dataplane/mcpegress"
 	root, intake, e2e := modulePath+"runtime/dataplane", modulePath+"runtime/dataplane/internal/intake", modulePath+"runtime/controlplane/internal/e2e"
 	mcpclient, gateway := modulePath+"runtime/internal/mcpclient", modulePath+"runtime/dataplane/gateway"
-	cli, scenarios := modulePath+"cli", modulePath+"runtime/internal/scenarios"
+	cli, scenarios := modulePath+"cli", modulePath+"runtime/internal/suites/scenarios"
 	e2eKit, evals := modulePath+"evalkit/e2e", modulePath+"evalkit/evals"
 	mock := modulePath + "mcpmock"
 	for _, c := range []struct {

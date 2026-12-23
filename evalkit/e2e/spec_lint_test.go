@@ -28,19 +28,19 @@ import (
 // reply contains; question-needs-time.json scripted is clean through the open question it counts (waits_input_open). The test
 // fails on a flagged pair that is not listed and on a listed pair that is no longer flagged, so the list can only shrink.
 var knownDebt = map[string]bool{
-	"evalkit/e2e/testdata/specs/ask-for-ids.json scripted":                     true,
-	"evalkit/e2e/testdata/specs/ask-for-ids.json live":                         true,
-	"evalkit/e2e/testdata/specs/cancel-nothing-running.json live":              true,
-	"evalkit/e2e/testdata/specs/cancel-while-running.json live":                true,
-	"evalkit/e2e/testdata/specs/chat-greeting.json scripted":                   true,
-	"evalkit/e2e/testdata/specs/chat-greeting.json live":                       true,
-	"evalkit/e2e/testdata/specs/clarify-loop-guard.json live":                  true,
-	"evalkit/e2e/testdata/specs/unsupported-mail.json scripted":                true,
-	"evalkit/e2e/testdata/specs/unsupported-mail.json live":                    true,
-	"runtime/internal/scenarios/testdata/specs/chitchat.json scripted":         true,
-	"runtime/internal/scenarios/testdata/specs/chitchat.json live":             true,
-	"runtime/internal/scenarios/testdata/specs/shouted-question.json scripted": true,
-	"runtime/internal/scenarios/testdata/specs/shouted-question.json live":     true,
+	"evalkit/e2e/testdata/specs/ask-for-ids.json scripted":                            true,
+	"evalkit/e2e/testdata/specs/ask-for-ids.json live":                                true,
+	"evalkit/e2e/testdata/specs/cancel-nothing-running.json live":                     true,
+	"evalkit/e2e/testdata/specs/cancel-while-running.json live":                       true,
+	"evalkit/e2e/testdata/specs/chat-greeting.json scripted":                          true,
+	"evalkit/e2e/testdata/specs/chat-greeting.json live":                              true,
+	"evalkit/e2e/testdata/specs/clarify-loop-guard.json live":                         true,
+	"evalkit/e2e/testdata/specs/unsupported-mail.json scripted":                       true,
+	"evalkit/e2e/testdata/specs/unsupported-mail.json live":                           true,
+	"runtime/internal/suites/scenarios/testdata/specs/chitchat.json scripted":         true,
+	"runtime/internal/suites/scenarios/testdata/specs/chitchat.json live":             true,
+	"runtime/internal/suites/scenarios/testdata/specs/shouted-question.json scripted": true,
+	"runtime/internal/suites/scenarios/testdata/specs/shouted-question.json live":     true,
 }
 
 func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
@@ -48,17 +48,17 @@ func TestEverySpecFileIsCleanUnderTheLintOrKnownDebt(t *testing.T) {
 	// dirs maps each spec directory to the least number of specs that must decode from it, so a listed
 	// directory that is renamed, emptied or not walked fails the test instead of passing silently.
 	dirs := map[string]int{
-		"evalkit/e2e/testdata/specs":                1,
-		"evalkit/e2e/testdata/edge":                 1,
-		"evalkit/e2e/testdata/portfolio":            1,
-		"evalkit/e2e/testdata/authoring":            1,
-		"evalkit/e2e/testdata/live-invalid-input":   1,
-		"evalkit/e2e/testdata/long-plans":           4,
-		"evalkit/e2e/testdata/model-user":           1,
-		"evalkit/e2e/testdata/phone":                1,
-		"runtime/internal/scenarios/testdata/specs": 1,
-		"voice/scripts/chain-specs":                 1,
-		"voice/scripts/chain-specs-voice":           1,
+		"evalkit/e2e/testdata/specs":                       1,
+		"evalkit/e2e/testdata/edge":                        1,
+		"evalkit/e2e/testdata/portfolio":                   1,
+		"evalkit/e2e/testdata/authoring":                   1,
+		"evalkit/e2e/testdata/live-invalid-input":          1,
+		"evalkit/e2e/testdata/long-plans":                  4,
+		"evalkit/e2e/testdata/model-user":                  1,
+		"evalkit/e2e/testdata/phone":                       1,
+		"runtime/internal/suites/scenarios/testdata/specs": 1,
+		"voice/scripts/chain-specs":                        1,
+		"voice/scripts/chain-specs-voice":                  1,
 		// barge-in specs; verdicts per ROBOTELOS_VOICE_BARGE_IN are checked by voice/scripts/chain-e2e.sh, not by the lint.
 		"voice/scripts/chain-specs-bargein": 1,
 		// an answer given before the question was heard, and its control; both run with ROBOTELOS_VOICE_BARGE_IN=off and must pass.
