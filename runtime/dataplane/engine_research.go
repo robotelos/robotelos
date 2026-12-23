@@ -23,7 +23,7 @@ import (
 )
 
 // The settings of web.search and offers.compare (robotelos/robotelos#779), of restaurant.search (robotelos/robotelos#781) and of
-// documents.dates (robotelos/robotelos#785). A key is read from a file at start, stays in the process and
+// documents.dates and documents.correct (robotelos/robotelos#785). A key is read from a file at start, stays in the process and
 // goes to its source only: no model, no client and no record sees it.
 const (
 	// envEngineWebSearch names the search service ("perplexity"); empty offers no web.search.
@@ -36,7 +36,7 @@ const (
 	// envEngineVenuesURL is a service that speaks the contract of package venuehttp; empty offers no restaurant.search.
 	envEngineVenuesURL     = "ROBOTELOS_ENGINE_VENUES_URL"
 	envEngineVenuesKeyFile = "ROBOTELOS_ENGINE_VENUES_KEY_FILE"
-	// envEngineDocumentsURL is a service that speaks the contract of package documenthttp; empty offers no documents.dates.
+	// envEngineDocumentsURL is a service that speaks the contract of package documenthttp; empty offers neither documents.dates nor documents.correct.
 	envEngineDocumentsURL     = "ROBOTELOS_ENGINE_DOCUMENTS_URL"
 	envEngineDocumentsKeyFile = "ROBOTELOS_ENGINE_DOCUMENTS_KEY_FILE"
 	// The most requests of one task, and of one account within 24 hours, attempts included; empty selects the defaults.
@@ -199,6 +199,11 @@ func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[s
 			return nil, fmt.Errorf("documents: %w", err)
 		}
 		out[capabilities.DocumentsDates] = documents
+		corrections, err := research.NewCorrections(source, zone, nil)
+		if err != nil {
+			return nil, fmt.Errorf("documents: %w", err)
+		}
+		out[capabilities.DocumentsCorrect] = corrections
 	}
 	return out, nil
 }

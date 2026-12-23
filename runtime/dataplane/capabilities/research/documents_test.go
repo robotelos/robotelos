@@ -100,7 +100,7 @@ func reasonsOf(left []ItemLeftOut) []string {
 }
 
 func TestOnlyWhatALetterShowsInItsOwnWordsIsKept(t *testing.T) {
-	got := ReadDates([]Document{schoolLetter()}, january(), berlin)
+	got := ReadDates([]Document{schoolLetter()}, nil, january(), berlin)
 	want := []string{
 		"2027-01-08 - Abschnitt zurückgeben [] unconfirmed=",
 		"2027-01-14 08:15-15:30 Ausflug in den Zoo [Regenjacke,Brotdose] unconfirmed=concerns,bring",
@@ -128,7 +128,7 @@ func TestOnlyWhatALetterShowsInItsOwnWordsIsKept(t *testing.T) {
 func TestASecondUnrelatedSourceIsReadTheSameWay(t *testing.T) {
 	req := january()
 	req.Owner = "p_2"
-	got := ReadDates([]Document{clubSchedule()}, req, berlin)
+	got := ReadDates([]Document{clubSchedule()}, nil, req, berlin)
 	want := []string{
 		"2027-01-16 09:15- Away match at SV Bockenheim [] unconfirmed=end,concerns",
 		"2027-01-23 11:00- Home match against Eintracht Youth [] unconfirmed=",
@@ -167,7 +167,7 @@ func TestADayWithoutAYearIsReadAfterTheDocumentsDate(t *testing.T) {
 		{"a day that does not exist", "2027-01-04", "2027-02-30", "Trip on 30 February.", DayNotShown},
 		{"two days in one quote", "2027-01-04", "2027-01-14", "Trip on 14 January, back on 15 January.", DayNotShown},
 	} {
-		got := ReadDates(letter(c.date, c.day, c.quote), all, time.UTC)
+		got := ReadDates(letter(c.date, c.day, c.quote), nil, all, time.UTC)
 		reason := ""
 		if len(got.LeftOut) == 1 {
 			reason = got.LeftOut[0].Reason
@@ -289,7 +289,7 @@ func TestATimeIsOnTheClockOfItsDayWhenTheClocksChange(t *testing.T) {
 			Title: "Plan", Owner: "p_1", Date: "2027-01-01", Pages: []DocumentPage{{Number: 1, Text: quote}},
 			Items: []DocumentItem{{Kind: "event", Title: "Spiel", Day: day, Start: "15:30", Page: 1, Quote: quote}},
 		}
-		got := ReadDates([]Document{doc}, DatesRequest{From: d, To: d, Owner: "p_1"}, berlin)
+		got := ReadDates([]Document{doc}, nil, DatesRequest{From: d, To: d, Owner: "p_1"}, berlin)
 		if len(got.Items) != 1 || got.Items[0].StartsAt != want {
 			t.Errorf("%s: %+v, want %s", day, got, want)
 		}
@@ -305,14 +305,14 @@ func TestAPrivateDocumentGoesToItsOwnerOnlyAndOthersLearnNothingOfIt(t *testing.
 	broken := private
 	broken.Pages, broken.Items = nil, nil
 	docs := []Document{private, schoolLetter(), broken}
-	mine := ReadDates(docs, january(), berlin)
+	mine := ReadDates(docs, nil, january(), berlin)
 	if len(mine.Items) != 4 || !mine.Items[2].Private || mine.Items[2].Title != "Zahnarzt" || !slices.Contains(reasonsOf(mine.LeftOut), Unreadable) {
 		t.Errorf("the owner's run: %+v", mine)
 	}
 	for _, owner := range []string{"p_2", ""} {
 		req := january()
 		req.Owner = owner
-		other := ReadDates(docs, req, berlin)
+		other := ReadDates(docs, nil, req, berlin)
 		raw, _ := json.Marshal(other)
 		if strings.Contains(string(raw), "Arzttermin") || strings.Contains(string(raw), "Zahnarzt") || strings.Contains(string(raw), `"private":true`) {
 			t.Errorf("owner %q learns of a private document: %s", owner, raw)
@@ -324,7 +324,7 @@ func TestAPrivateDocumentGoesToItsOwnerOnlyAndOthersLearnNothingOfIt(t *testing.
 	// One item in a document of everyone and in a private one of the owner is told as private: where the private one may be told.
 	public := private
 	public.Private = false
-	both := ReadDates([]Document{public, private}, january(), berlin)
+	both := ReadDates([]Document{public, private}, nil, january(), berlin)
 	if len(both.Items) != 1 || !both.Items[0].Private {
 		t.Errorf("both: %+v", both.Items)
 	}
@@ -332,9 +332,9 @@ func TestAPrivateDocumentGoesToItsOwnerOnlyAndOthersLearnNothingOfIt(t *testing.
 
 func TestReadingDatesAsksTheOwnersSourceAndAnswersWhatItDeclares(t *testing.T) {
 	var asked DocumentQuery
-	src := documentsFunc(func(_ context.Context, q DocumentQuery) ([]Document, error) {
+	src := documentsFunc(func(_ context.Context, q DocumentQuery) (Shared, error) {
 		asked = q
-		return []Document{schoolLetter(), clubSchedule()}, nil
+		return Shared{Documents: []Document{schoolLetter(), clubSchedule()}}, nil
 	})
 	b := &fakeBudget{}
 	p, err := NewDocuments(src, berlin, config(b))
@@ -406,7 +406,7 @@ func TestAnItemStatedTwiceIsToldOnceAndTheBoundsHold(t *testing.T) {
 	letter := schoolLetter()
 	reminder := schoolLetter()
 	reminder.ID, reminder.Title = "doc-3", "Erinnerung Zoo"
-	got := ReadDates([]Document{letter, reminder}, january(), berlin)
+	got := ReadDates([]Document{letter, reminder}, nil, january(), berlin)
 	if len(got.Items) != 3 {
 		t.Errorf("%d items: the reminder states the same three again", len(got.Items))
 	}
@@ -417,7 +417,7 @@ func TestAnItemStatedTwiceIsToldOnceAndTheBoundsHold(t *testing.T) {
 	for range maxItemsRead + 10 {
 		many.Items = append(many.Items, DocumentItem{Kind: "event", Title: "Trip " + strings.Repeat("i", len(many.Items)%50), Day: "2027-01-14", Page: 1, Quote: "Trip on 14 January."})
 	}
-	got = ReadDates([]Document{many}, january(), berlin)
+	got = ReadDates([]Document{many}, nil, january(), berlin)
 	if len(got.Items) != 50 {
 		t.Errorf("%d items", len(got.Items))
 	}
@@ -429,21 +429,21 @@ func TestAnItemStatedTwiceIsToldOnceAndTheBoundsHold(t *testing.T) {
 		Title: "Long quote", Owner: "p_1", Date: "2027-01-04", Pages: []DocumentPage{{Number: 1, Text: strings.Repeat("Trip on 14 January. ", 30)}},
 		Items: []DocumentItem{{Kind: "event", Title: "Trip", Day: "2027-01-14", Page: 1, Quote: strings.Repeat("Trip on 14 January. ", 30)}},
 	}
-	if got := ReadDates([]Document{long}, january(), berlin); len(got.LeftOut) != 1 || got.LeftOut[0].Reason != QuoteNotShown {
+	if got := ReadDates([]Document{long}, nil, january(), berlin); len(got.LeftOut) != 1 || got.LeftOut[0].Reason != QuoteNotShown {
 		t.Errorf("a quote longer than %d characters shows nothing: %+v", maxQuote, got)
 	}
 	part := Document{
 		Title: "Part", Owner: "p_1", Date: "2027-01-04", Pages: []DocumentPage{{Number: 1, Text: "Großes Fest am 24.1.2027."}},
 		Items: []DocumentItem{{Kind: "event", Title: "Fest", Day: "2027-01-04", Page: 1, Quote: "Fest am 4.1.2027."}},
 	}
-	if got := ReadDates([]Document{part}, january(), berlin); len(got.Items) != 0 {
+	if got := ReadDates([]Document{part}, nil, january(), berlin); len(got.Items) != 0 {
 		t.Errorf("a quote that is part of a word grounds a day: %+v", got)
 	}
 	tricky := Document{
 		Title: "Party", Owner: "p_1", Date: "2027-01-04", Pages: []DocumentPage{{Number: 1, Text: "Party on 14 January at 18:00 (doors 17:00), bring cake."}},
 		Items: []DocumentItem{{Kind: "event", Title: "Party", Day: "2027-01-14", Start: "18:00", End: "17:00", Bring: []string{"art", "cake", "cake"}, Page: 1, Quote: "Party on 14 January at 18:00 (doors 17:00), bring cake."}},
 	}
-	got = ReadDates([]Document{tricky}, january(), berlin)
+	got = ReadDates([]Document{tricky}, nil, january(), berlin)
 	if it := got.Items[0]; it.End != "" || !slices.Equal(it.Bring, []string{"cake"}) || !slices.Equal(it.Unconfirmed, []string{"end", "bring"}) {
 		t.Errorf("party %+v: an end before the start and a part of a word are not shown", it)
 	}
@@ -451,13 +451,13 @@ func TestAnItemStatedTwiceIsToldOnceAndTheBoundsHold(t *testing.T) {
 		Title: "Small", Owner: "p_1", Date: "2027-01-04", Pages: []DocumentPage{{Number: 1, Text: "On 14 January the school is open."}},
 		Items: []DocumentItem{{Kind: "event", Title: "The concert", Day: "2027-01-14", Page: 1, Quote: "On 14 January the school is open."}},
 	}
-	if got := ReadDates([]Document{small}, january(), berlin); len(got.LeftOut) != 1 || got.LeftOut[0].Reason != TitleNotShown {
+	if got := ReadDates([]Document{small}, nil, january(), berlin); len(got.LeftOut) != 1 || got.LeftOut[0].Reason != TitleNotShown {
 		t.Errorf("a title shown only by a small word: %+v", got)
 	}
 }
 
-type documentsFunc func(context.Context, DocumentQuery) ([]Document, error)
+type documentsFunc func(context.Context, DocumentQuery) (Shared, error)
 
-func (f documentsFunc) Documents(ctx context.Context, q DocumentQuery) ([]Document, error) {
+func (f documentsFunc) Documents(ctx context.Context, q DocumentQuery) (Shared, error) {
 	return f(ctx, q)
 }
