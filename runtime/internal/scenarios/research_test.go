@@ -244,8 +244,8 @@ func (w *world) researchState(st map[string]string) {
 	}
 	st["told_places"] = optionLines(places)
 	// What the plan did besides looking: nothing was bought, switched, booked or sent to anyone, and nothing else is called.
-	st["other_calls"] = w.str(`SELECT count(*)::text FROM robotelos_engine_operations WHERE kind = 'capability' AND capability NOT IN ($1, $2, $3, $4)`,
-		capabilities.OffersCompare, capabilities.WebSearch, capabilities.RestaurantSearch, engine.ReportCapability)
+	st["other_calls"] = w.str(`SELECT count(*)::text FROM robotelos_engine_operations WHERE kind = 'capability' AND capability NOT IN ($1, $2, $3, $4, $5)`,
+		capabilities.OffersCompare, capabilities.WebSearch, capabilities.RestaurantSearch, capabilities.DocumentsDates, engine.ReportCapability)
 	var pages []research.WebResult
 	if raw, err := json.Marshal(outputs["research.results"]); err == nil {
 		_ = json.Unmarshal(raw, &pages)
