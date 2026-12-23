@@ -17,7 +17,7 @@ import (
 // rounds fall due: a period or a calendar. It names no capability: each round is a request of its own, planned and admitted against
 // the catalog when it falls due, so the schedule cannot carry a step past the checks a step goes through. Instead of a time, the rounds
 // may fall due by events: "on" names observation keys, and each event about one of them makes a round, at most "maxPerDay" a day (ADR
-// 0052 decisions 7 and 8, robotelos/robotelos#836).
+// 0052 decisions 7 and 8, robotelos/robotelos#836), also beside a period or a calendar (ADR 0056 decision 5).
 //
 // Everything in it is typed and bounded by code. The model picks the words of the task and the numbers; the zone when the person names
 // none, the end when the person names none and the policies are code's.
@@ -65,8 +65,8 @@ type StandingSpec struct {
 	Calendar     *StandingCalendar `json:"calendar,omitempty"`
 	Until        string            `json:"until,omitempty"`
 	MaxSlots     int               `json:"maxSlots,omitempty"`
-	// On, instead of EverySeconds or Calendar, are observation keys: an event about one of them makes a round. MaxPerDay bounds the
-	// rounds events make in a day; zero is DefaultStandingPerDay.
+	// On are observation keys: an event about one of them makes a round, alone or beside the rounds of EverySeconds or Calendar.
+	// MaxPerDay bounds the rounds events make in a day; zero is DefaultStandingPerDay.
 	On        []string `json:"on,omitempty"`
 	MaxPerDay int      `json:"maxPerDay,omitempty"`
 }
@@ -123,12 +123,9 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 	if s.MaxPerDay != 0 && len(s.On) == 0 {
 		bad("maxPerDay", "NO_EVENTS")
 	}
-	switch {
-	case s.Calendar != nil && s.EverySeconds != 0:
-		bad("calendar", "TWO_SCHEDULES")
-	case len(s.On) > 0 && (s.Calendar != nil || s.EverySeconds != 0):
-		bad("on", "TWO_SCHEDULES")
-	case len(s.On) > 0:
+	if len(s.On) > 0 {
+		// Events make rounds of their own, or bring one forward beside a period or a calendar (ADR 0056 decision 5: the weekly view, and
+		// a round when a new letter comes).
 		if len(s.On) > MaxWatchKeys {
 			bad("on", "RANGE")
 		}
@@ -138,13 +135,19 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 				break
 			}
 		}
-		out.On, out.MaxPerDay, out.CatchUpWindow = slices.Clone(s.On), s.MaxPerDay, 0
+		out.On, out.MaxPerDay = slices.Clone(s.On), s.MaxPerDay
 		if out.MaxPerDay == 0 {
 			out.MaxPerDay = DefaultStandingPerDay
 		}
 		if out.MaxPerDay < 1 || out.MaxPerDay > MaxStandingPerDay {
 			bad("maxPerDay", "RANGE")
 		}
+	}
+	switch {
+	case s.Calendar != nil && s.EverySeconds != 0:
+		bad("calendar", "TWO_SCHEDULES")
+	case len(s.On) > 0 && s.Calendar == nil && s.EverySeconds == 0:
+		out.CatchUpWindow = 0 // events alone make the rounds
 	case s.Calendar != nil:
 		cal := *s.Calendar
 		cal.Days = slices.Clone(cal.Days)

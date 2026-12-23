@@ -30,7 +30,7 @@ func TestTheCatalogHoldsTheDomainCapabilitiesAndTheyAreWellFormed(t *testing.T) 
 	if !slices.Contains(def.Internal, "reminder_id") {
 		t.Errorf("the identifier of a reminder is for the system, not for the person: %v", def.Internal)
 	}
-	if got := capabilities.IDs(); !slices.Equal(got, []string{capabilities.OffersCompare, capabilities.ReminderCreate, capabilities.RestaurantReserve, capabilities.RestaurantSearch, capabilities.ScheduleEnd, capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.TaxiBook, capabilities.WebSearch}) {
+	if got := capabilities.IDs(); !slices.Equal(got, []string{capabilities.DocumentsCorrect, capabilities.DocumentsDates, capabilities.OffersCompare, capabilities.ReminderCreate, capabilities.RestaurantReserve, capabilities.RestaurantSearch, capabilities.ScheduleEnd, capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.TaxiBook, capabilities.WebSearch}) {
 		t.Errorf("ids %v", got)
 	}
 	// The input says when in the local time of the account, never as an instant.

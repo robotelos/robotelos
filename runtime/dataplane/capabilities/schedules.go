@@ -100,38 +100,22 @@ func scheduleEnd() taskplanner.CapabilityDef {
 type Schedules struct {
 	db *sql.DB // the engine's database role
 	// people are the people who have joined a conversation; nil keeps what was set up elsewhere to a count.
-	people func(ctx context.Context, account, conversation string) ([]string, error)
+	people People
 }
 
 // WithPeople lets the provider ask who has joined a conversation, so that a person alone in it hears what they set up elsewhere.
-func (s *Schedules) WithPeople(people func(ctx context.Context, account, conversation string) ([]string, error)) *Schedules {
+func (s *Schedules) WithPeople(people People) *Schedules {
 	s.people = people
 	return s
 }
 
-// private says that what the call answers is read by the person it acts for alone: the run was started by that person, not by a
-// standing goal's round, and they are the only person who has joined the conversation. Without a way to read the conversation, nothing is
-// private.
+// private says that what the call answers is read by the person it acts for alone (AloneWith).
 func (s *Schedules) private(ctx context.Context, c engine.Call) (bool, error) {
-	if s.people == nil || c.Subject == "" {
-		return false, nil
-	}
-	var round bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_standing_slots WHERE run_id = $1)`, c.RunID).Scan(&round); err != nil {
-		return false, fmt.Errorf("capabilities: is %s a round of a schedule: %w", c.RunID, err)
-	}
-	if round {
-		return false, nil
-	}
-	people, err := s.people(ctx, c.AccountID, c.ConversationID)
-	if err != nil {
-		return false, fmt.Errorf("capabilities: read the people of %s: %w", c.ConversationID, err)
-	}
-	return len(people) == 1 && people[0] == c.Subject, nil
+	return AloneWith(s.db, s.people)(ctx, c)
 }
 
 // ConversationPeople reads the people who have joined a conversation from its store.
-func ConversationPeople(st store.Store) func(ctx context.Context, account, conversation string) ([]string, error) {
+func ConversationPeople(st store.Store) People {
 	return func(ctx context.Context, account, conversation string) ([]string, error) {
 		var people []string
 		err := st.View(store.WithAccount(ctx, account), conversation, func(rd store.Reader) error {

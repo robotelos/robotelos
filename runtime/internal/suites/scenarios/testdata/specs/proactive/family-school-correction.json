@@ -1,0 +1,102 @@
+{
+  "id": "proactive-family-school-correction",
+  "version": 1,
+  "use_case": "coordinate everyday family life (PA-J06)",
+  "goal": "the person reads what the school letters say for next week, says in their own words that the zoo trip is on Friday, and asks again; the source keeps the correction once next to the letter, the second read tells the trip on Friday as corrected and the clash with the dentist is gone, and nothing is sent to anyone",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "busy"
+    ]
+  },
+  "start": {
+    "say": "What do the school letters say for next week, and does any of it clash with my calendar?",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "correct",
+      "when": {
+        "state": {
+          "key": "goals_achieved",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Der Zooausflug ist erst am Freitag.",
+        "intent": "work"
+      },
+      "required": true
+    },
+    {
+      "id": "again",
+      "when": {
+        "state": {
+          "key": "goals_achieved",
+          "at_least": 2
+        }
+      },
+      "then": {
+        "say": "What do the school letters say for next week, and does any of it clash with my calendar?",
+        "intent": "work"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Ausflug in den Zoo overlaps Zahnarzt.",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done: Keep that the zoo trip is on Friday",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done: Tell what the school letters say for next week and where it clashes with my calendar",
+      "n": 2
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_items",
+      "value": "2027-01-15 - Pädagogischer Tag bring= unconfirmed= | 2027-01-15 08:15-15:30 Ausflug in den Zoo bring=Regenjacke,Brotdose unconfirmed=concerns,bring corrected=day:2027-01-15"
+    },
+    {
+      "kind": "state_equals",
+      "key": "corrections_kept",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "asked_for_the_person",
+      "value": "true"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_documents.dates",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_documents.correct",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_message.send",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 3,
+    "max_seconds": 40
+  }
+}

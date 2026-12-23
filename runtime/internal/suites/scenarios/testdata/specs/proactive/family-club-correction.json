@@ -1,0 +1,102 @@
+{
+  "id": "proactive-family-club-correction",
+  "version": 1,
+  "use_case": "coordinate everyday family life (PA-J06)",
+  "goal": "the person reads the football schedule for next week, says that the away match now kicks off at 12:15, and asks again; the source keeps the correction once, the second read tells the match at 12:15 as corrected and the clash with the brunch is gone, and nothing is sent to anyone",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "busy"
+    ]
+  },
+  "start": {
+    "say": "What's on in the football schedule next week, and does it clash with my calendar?",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "correct",
+      "when": {
+        "state": {
+          "key": "goals_achieved",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "The away match now kicks off at 12:15.",
+        "intent": "work"
+      },
+      "required": true
+    },
+    {
+      "id": "again",
+      "when": {
+        "state": {
+          "key": "goals_achieved",
+          "at_least": 2
+        }
+      },
+      "then": {
+        "say": "What's on in the football schedule next week, and does it clash with my calendar?",
+        "intent": "work"
+      },
+      "required": true
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Away match at SV Bockenheim overlaps Brunch with the Müllers.",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done: Keep that the away match kicks off at 12:15",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done: Tell what the football schedule says for next week and where it clashes with my calendar",
+      "n": 2
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_items",
+      "value": "2027-01-13 17:00-18:30 Training bring= unconfirmed= | 2027-01-16 12:15-12:30 Away match at SV Bockenheim bring= unconfirmed=concerns,bring corrected=start:12:15"
+    },
+    {
+      "kind": "state_equals",
+      "key": "corrections_kept",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "asked_for_the_person",
+      "value": "true"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_documents.dates",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_documents.correct",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_message.send",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 3,
+    "max_seconds": 40
+  }
+}

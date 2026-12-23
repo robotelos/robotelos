@@ -73,29 +73,29 @@ func TestAStandingScheduleIsBounded(t *testing.T) {
 		spec StandingSpec
 		path string
 	}{
-		"no task":       {StandingSpec{EverySeconds: 3600}, "standing.task"},
-		"long task":     {StandingSpec{Task: strings.Repeat("a", maxStandingTask+1), EverySeconds: 3600}, "standing.task"},
-		"no schedule":   {StandingSpec{Task: "x"}, "standing.everySeconds"},
-		"two schedules": {StandingSpec{Task: "x", EverySeconds: 3600, Calendar: &StandingCalendar{At: "07:00"}}, "standing.calendar"},
-		"too often":     {StandingSpec{Task: "x", EverySeconds: 899}, "standing.everySeconds"},
-		"too rare":      {StandingSpec{Task: "x", EverySeconds: int(MaxStandingHorizon/time.Second) + 1}, "standing.everySeconds"},
-		"bad time":      {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "24:00"}}, "standing.calendar.at"},
-		"bad day":       {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00", Days: []int{7}}}, "standing.calendar.days"},
-		"day twice":     {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00", Days: []int{1, 1}}}, "standing.calendar.days"},
-		"bad zone":      {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00", Zone: "Nowhere/City"}}, "standing.calendar.zone"},
-		"past end":      {StandingSpec{Task: "x", EverySeconds: 3600, Until: "2026-03-01T00:00:00"}, "standing.until"},
-		"far end":       {StandingSpec{Task: "x", EverySeconds: 3600, Until: "2027-06-01T00:00:00"}, "standing.until"},
-		"no time":       {StandingSpec{Task: "x", EverySeconds: 3600, Until: "next spring"}, "standing.until"},
-		"budget":        {StandingSpec{Task: "x", EverySeconds: 3600, MaxSlots: MaxStandingSlots + 1}, "standing.maxSlots"},
-		"negative":      {StandingSpec{Task: "x", EverySeconds: 3600, MaxSlots: -1}, "standing.maxSlots"},
-		"time and keys": {StandingSpec{Task: "x", EverySeconds: 3600, On: []string{"permit/42"}}, "standing.on"},
-		"keys and days": {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00"}, On: []string{"permit/42"}}, "standing.on"},
-		"many keys":     {StandingSpec{Task: "x", On: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}, "standing.on"},
-		"empty key":     {StandingSpec{Task: "x", On: []string{""}}, "standing.on"},
-		"long key":      {StandingSpec{Task: "x", On: []string{strings.Repeat("k", MaxKeyLength+1)}}, "standing.on"},
-		"nul key":       {StandingSpec{Task: "x", On: []string{"a\x00b"}}, "standing.on"},
-		"per day":       {StandingSpec{Task: "x", On: []string{"a"}, MaxPerDay: MaxStandingPerDay + 1}, "standing.maxPerDay"},
-		"limit no keys": {StandingSpec{Task: "x", EverySeconds: 3600, MaxPerDay: 2}, "standing.maxPerDay"},
+		"no task":                 {StandingSpec{EverySeconds: 3600}, "standing.task"},
+		"long task":               {StandingSpec{Task: strings.Repeat("a", maxStandingTask+1), EverySeconds: 3600}, "standing.task"},
+		"no schedule":             {StandingSpec{Task: "x"}, "standing.everySeconds"},
+		"two schedules":           {StandingSpec{Task: "x", EverySeconds: 3600, Calendar: &StandingCalendar{At: "07:00"}}, "standing.calendar"},
+		"too often":               {StandingSpec{Task: "x", EverySeconds: 899}, "standing.everySeconds"},
+		"too rare":                {StandingSpec{Task: "x", EverySeconds: int(MaxStandingHorizon/time.Second) + 1}, "standing.everySeconds"},
+		"bad time":                {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "24:00"}}, "standing.calendar.at"},
+		"bad day":                 {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00", Days: []int{7}}}, "standing.calendar.days"},
+		"day twice":               {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00", Days: []int{1, 1}}}, "standing.calendar.days"},
+		"bad zone":                {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00", Zone: "Nowhere/City"}}, "standing.calendar.zone"},
+		"past end":                {StandingSpec{Task: "x", EverySeconds: 3600, Until: "2026-03-01T00:00:00"}, "standing.until"},
+		"far end":                 {StandingSpec{Task: "x", EverySeconds: 3600, Until: "2027-06-01T00:00:00"}, "standing.until"},
+		"no time":                 {StandingSpec{Task: "x", EverySeconds: 3600, Until: "next spring"}, "standing.until"},
+		"budget":                  {StandingSpec{Task: "x", EverySeconds: 3600, MaxSlots: MaxStandingSlots + 1}, "standing.maxSlots"},
+		"negative":                {StandingSpec{Task: "x", EverySeconds: 3600, MaxSlots: -1}, "standing.maxSlots"},
+		"keys, a period and days": {StandingSpec{Task: "x", EverySeconds: 3600, Calendar: &StandingCalendar{At: "07:00"}, On: []string{"permit/42"}}, "standing.calendar"},
+		"bad keys beside days":    {StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "07:00"}, On: []string{""}}, "standing.on"},
+		"many keys":               {StandingSpec{Task: "x", On: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}, "standing.on"},
+		"empty key":               {StandingSpec{Task: "x", On: []string{""}}, "standing.on"},
+		"long key":                {StandingSpec{Task: "x", On: []string{strings.Repeat("k", MaxKeyLength+1)}}, "standing.on"},
+		"nul key":                 {StandingSpec{Task: "x", On: []string{"a\x00b"}}, "standing.on"},
+		"per day":                 {StandingSpec{Task: "x", On: []string{"a"}, MaxPerDay: MaxStandingPerDay + 1}, "standing.maxPerDay"},
+		"limit no keys":           {StandingSpec{Task: "x", EverySeconds: 3600, MaxPerDay: 2}, "standing.maxPerDay"},
 	}
 	for name, c := range cases {
 		_, issues := CheckStanding(c.spec, standingWhen)
@@ -168,5 +168,14 @@ func TestAScheduleThatEventsStartGetsTheDefaultLimit(t *testing.T) {
 	top, issues := CheckStanding(StandingSpec{Task: "x", On: []string{"a", "b", "c", "d", "e", "f", "g", "h"}, MaxPerDay: MaxStandingPerDay}, standingWhen)
 	if len(issues) > 0 || top.MaxPerDay != MaxStandingPerDay {
 		t.Errorf("the bounds were refused: %+v %v", top, issues)
+	}
+	// Beside a calendar or a period, events bring a round forward; the calendar keeps its window and jitter (ADR 0056 decision 5).
+	week, issues := CheckStanding(StandingSpec{Task: "x", Calendar: &StandingCalendar{At: "18:00", Days: []int{0}}, On: []string{"folder/school"}}, standingWhen)
+	if len(issues) > 0 || week.Calendar == nil || len(week.On) != 1 || week.MaxPerDay != DefaultStandingPerDay || week.CatchUpWindow == 0 || week.Jitter == 0 {
+		t.Errorf("a calendar with keys %+v %v", week, issues)
+	}
+	hourly, issues := CheckStanding(StandingSpec{Task: "x", EverySeconds: 3600, On: []string{"folder/school"}, MaxPerDay: 2}, standingWhen)
+	if len(issues) > 0 || hourly.Every != time.Hour || len(hourly.On) != 1 || hourly.MaxPerDay != 2 || hourly.CatchUpWindow == 0 {
+		t.Errorf("a period with keys %+v %v", hourly, issues)
 	}
 }

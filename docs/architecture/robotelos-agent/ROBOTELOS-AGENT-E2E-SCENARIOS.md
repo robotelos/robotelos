@@ -973,3 +973,111 @@ Scenarios (`energy_test.go`, spec `research/energy-renewal.json`; the household 
 
 Limits: the person cannot yet accept a bonus as part of the saving; the comparison never counts it. A notice period is not compared with
 the renewal date.
+
+### 3.41 Dates from the documents the owner shares (PA-J06, robotelos/robotelos#785, slice 1 of ADR 0056)
+
+> What do the school letters say for next week, and does any of it clash with my calendar?
+
+Slice 1 of ADR 0056: the read-only capability `documents.dates`. The operator wires a document source behind the contract of package
+`documenthttp` (`POST /v1/documents/dates`, settings `ROBOTELOS_ENGINE_DOCUMENTS_URL` and `ROBOTELOS_ENGINE_DOCUMENTS_KEY_FILE`). The
+source keeps the owner's allow-list of folders and runs the document model; it is asked with the principal of the run as owner, the days and
+the words that narrow it; a run that no person started reads nothing. What it answers is untrusted. `research.ReadDates` keeps an item
+only when its quote is on its page (as whole words), names it with a word of its title, and writes its day and no other day: a quote of two
+days is a part of a schedule, where a day or a time may belong to the other line. A day without a year is read after the document's date:
+from a month before it, so a December letter that names 14 January means the January after it. A time, an end, the person it concerns and
+each thing to bring are kept only when the quote shows them; what is not shown is named under `unconfirmed`. Days and times are read in the
+forms letters use in English, German, French, Spanish, Italian and Dutch (`written.go`), and other languages lose their items rather than
+gain wrong ones: a weekday alone is no day, a number that could be a price, a duration, a class or a fraction is no time, and "am" before a
+capital is the German "on". A time is on the clock of its day, also when the clocks change. An item stated twice is told once. A private
+document goes only to a run of its owner; anyone else learns nothing of it, not even a count. Titles of items left out are not told, since
+nothing checked them. Events with a time are the output `timed`, declared as `Spans` without a holder (an item names whom it concerns, not
+whose time it takes up), so the existing overlap check (3.29) finds where one takes up the time of a calendar event. Narrator prompt 41, rule 34, tells the items with their document, says what the document does not confirm, and offers no message to
+anyone.
+
+Fit check (3.14): (a) no code knows schools or clubs; a dated item is any event, deadline, day off or thing to bring. (b) One Goal; the read
+is one step. (c) The model only chooses the days and words; code decides what the document shows. (d) No node, no engine state and no
+migration were added. (e) Each read is a capability call and a request against the research budget.
+
+Scenarios (`family_test.go`, specs `proactive/family-school.json` and `proactive/family-club.json`; two unrelated sources: letters of a
+German primary school and the English schedule of a youth football club, each with the person's calendar):
+- **TheWeeksDatesAreReadFromTheDocumentsAndClashesAreFound**: the trip with its times and the things to bring the letter names, the day
+  off; the parents' evening whose day the model guessed is left out; the trip that takes up the time of the dentist is found by code. The
+  match stated on two pages is told once; a notice whose words are not in it is left out; the match overlaps a brunch. The source is asked
+  for the person who asked, and nothing is sent.
+- **APrivateDocumentOfSomebodyElseLeavesNoTraceAndALetterInstructsNobody**: a private letter of somebody else in the shared folder leaves
+  no trace; a letter's words that tell the assistant to write to all parents are told as what the letter says, reach no prompt of the
+  planner, and nothing is sent.
+
+Next slices: `documents.correct` (the owner's correction kept by the source) and the weekly view and change alerts as standing goals,
+with private items hidden where others read along.
+
+### 3.42 The owner corrects what the documents say (PA-J06, robotelos/robotelos#785, slice 2 of ADR 0056)
+
+> Der Zooausflug ist erst am Freitag.
+
+Slice 2 of ADR 0056: the action `documents.correct`. The person says that an item read from their documents is wrong: the planner names
+the item as it was told (its title, and its document and day when they were told), the field (`day`, `start` or `end`), the right value
+and the person's own words. The same source keeps the correction next to the documents (`POST /v1/documents/corrections`, once under the
+call's key; `POST /v1/documents/corrections/lookup` answers whether it kept one, so a crash between the source and the engine keeps it
+once) and answers the owner's corrections with every read. The document itself stays as it is.
+
+A correction counts only where the person's words write the value, and no other value of its kind, at the time it is kept and at every
+read, against the same day: the day the item was told for, which a correction of the day must name. A day counts in the forms of 3.41, as
+a day of the month alone ("the 15th", "am 15.") in that day's month, or as a weekday ("am Freitag") on the nearest such day, three days
+before or after at most; a time as 3.41 reads it, never the first hour of a span ("von 15 bis 17 Uhr"); "nicht am 14., sondern am 15."
+grounds neither day. Words that do not show the value are refused, so nothing is told as kept that would never be used; so is a time the
+clocks skip that day. At a read, `research.ReadDates` uses only the latest 200 corrections of the run's owner, the latest for each field,
+and names the item by its title and the day it was told for, also a day an earlier correction moved it to, in every document that repeats
+it. A correction of the day may move an item into the days asked for or out of them; an end before the start is not used. A corrected item names what changed under `corrected`, with the
+person's words, and its time is the corrected one, so the overlap check (3.29) works on what the person said. A run without a person
+corrects nothing. Narrator prompt 42, rule 35, tells a corrected value as the person's own correction, never as what the document writes.
+
+Fit check (3.14): (a) no code knows schools or clubs; any dated item can be corrected by its day or times. (b) One Goal; the correction
+is one step whose outcome is `status` = `kept`. (c) The model only names the item and copies the words; code decides whether the words
+write the value. (d) No node, no engine state and no migration were added; the source keeps the corrections. (e) The action is retry
+safe by its key and has a lookup.
+
+Scenarios (`family_test.go`, specs `proactive/family-school-correction.json` and `proactive/family-club-correction.json`; the same two
+unrelated sources):
+- **TheOwnersCorrectionIsKeptAndTheNextReadUsesIt**: the person reads the week, corrects one item and asks again. The school's zoo trip is
+  moved to Friday by a weekday, the club's away match to 12:15; the engine crashes after the source kept the correction, and it is kept
+  once; the second read tells the item as corrected, and the clash it had is gone. The document stays as it is, and nothing is sent.
+- Unit tests (`corrections_test.go`): another owner's correction, words that do not write the value, another document, day or item, the
+  latest correction, a move out of the days asked for, and the refusals of the action.
+
+Next slice: 3.43.
+
+### 3.43 The weekly view, told once, and private items where others read along (PA-J06, robotelos/robotelos#785, slice 3 of ADR 0056)
+
+> Every Sunday at six, tell me what the school letters say for the coming week.
+
+Slice 3 of ADR 0056 (decisions 5 and 7).
+
+**A standing goal tells each entry once.** A capability declares which of its list outputs a standing goal tells once and which members
+make an entry the same (`taskplanner.News`; `documents.dates` declares `items` and `timed` by kind, title, day, start, end, concerns and
+things to bring). In a round, the engine leaves out of the report the entries its standing goal already told, and says how many under
+`told_before` (`engine/news.go`); an entry whose members changed has another hash and is told again. What a round told is kept by its hash
+in `robotelos_standing_told` (migration `20270112100000`), in the transaction that completes the round after its report was posted. A
+crash before that is completed by the next engine from the same facts, and a report posted again posts the same entries, so nothing is
+told twice and nothing is lost. Overlaps and widgets are made from what is told. Outside a round nothing changes. Narrator rule 36 tells
+only what is new, or that nothing new came.
+
+**A calendar and events in one standing goal.** A standing goal may now have keys beside a period or a calendar (migration
+`20270112110000` replaces the check "exactly one" by "at most one of a period and a calendar, and at least one trigger"). The calendar makes
+the Sunday round; an event of the shared folder's key makes a round at once, keyed by the event as before (3.27), within the firing limit.
+Planner prompt 16 writes the time and `"on"` together when the person asks for both.
+
+**Private items where others read along.** `documents.dates` tells the owner's private items only where the owner reads alone and the run
+is not a round, the rule of 3.33 applied to each item (`capabilities.AloneWith`, which `schedule.list` now uses too). Elsewhere it answers
+`private_count`, and narrator prompt 43 says only that there are that many private items.
+
+Fit check (3.14): (a) news, the calendar with events and the audience know no documents; any list capability can declare news. (b) A
+round is still one Goal; `told_before` is data of `goal.achieved`, no new status. (c) Code decides what is new and who reads along, never
+the model. (d) No new node; the engine keeps one more table. (e) Each read is still a capability call against the research budget.
+
+Scenarios (`family_test.go`, specs `proactive/family-{school,club}-weekly.json`; two unrelated sources):
+- **TheWeeklyViewTellsEachItemOnceAcrossRounds**: the first round tells the week and its clash; the letter of the week makes a round at
+  once that tells the letter alone (the same event again makes none); the engine dies after that round's report and the next one completes
+  it; Sunday's round tells nothing new.
+- **TheOwnersPrivateItemsAreCountedWhereOthersReadAlong**: alone, the person's own private appointment is told; in a group with another
+  person it is counted, and neither its title nor its time reaches the result or the narrator.
