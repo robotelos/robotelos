@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -11,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -110,7 +112,9 @@ var (
 
 // StandingExistsError says that the person already has the same schedule in the conversation: the same task, falling due at the same times.
 type StandingExistsError struct {
-	Until  time.Time
+	Until time.Time
+	// Zone is the one of its calendar, empty without one.
+	Zone   string
 	Paused bool
 }
 
@@ -206,10 +210,10 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	default:
 		every = sql.NullInt64{Int64: int64(s.Every / time.Second), Valid: true}
 	}
-	if exists, err := standable(ctx, tx, s, every, calendar, keys); err != nil || exists {
+	if exists, err := standable(ctx, tx, s, now); err != nil || exists {
 		return false, err
 	}
-	if first.After(s.Until) {
+	if len(s.On) == 0 && first.After(s.Until) { // an event may come at any time before the end
 		return false, ErrStandingNoRound
 	}
 	res, err := tx.ExecContext(ctx, `
@@ -231,8 +235,8 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 
 // standable says whether the goal is recorded already (a run that is decided again after a crash), and refuses one that the person has
 // already under another id or that is beyond MaxStandings. A lock makes the look and the insert that follows one decision for the person.
-// A paused goal whose end has passed is over, though nothing has marked it.
-func standable(ctx context.Context, tx *sql.Tx, s Standing, every sql.NullInt64, calendar, keys sql.NullString) (exists bool, err error) {
+// A goal that will have no round any more is over for this, though nothing has marked it yet.
+func standable(ctx context.Context, tx *sql.Tx, s Standing, now time.Time) (exists bool, err error) {
 	owner := s.Origin.Subject
 	if owner == "" {
 		owner = "conversation/" + s.ConversationID
@@ -246,28 +250,114 @@ func standable(ctx context.Context, tx *sql.Tx, s Standing, every sql.NullInt64,
 	if exists {
 		return true, nil
 	}
-	const theirs = `account_id = $1 AND COALESCE(request->'origin'->>'Subject', '') = $2 AND ($2 <> '' OR conversation_id = $3) AND status <> 'ENDED' AND until_at > now()`
-	same := &StandingExistsError{}
-	err = tx.QueryRowContext(ctx, `
-		SELECT until_at, status = 'PAUSED' FROM robotelos_standing_goals
-		 WHERE `+theirs+` AND conversation_id = $3 AND lower(btrim(request->>'text')) = lower(btrim($4))
-		   AND every_seconds IS NOT DISTINCT FROM $5 AND calendar IS NOT DISTINCT FROM $6::jsonb
-		   AND trigger_keys IS NOT DISTINCT FROM CASE WHEN $7::jsonb IS NULL THEN NULL ELSE ARRAY(SELECT jsonb_array_elements_text($7::jsonb)) END
-		 LIMIT 1`, s.AccountID, s.Origin.Subject, s.ConversationID, s.Text, every, calendar, keys).Scan(&same.Until, &same.Paused)
+	rows, err := tx.QueryContext(ctx, `
+		SELECT conversation_id, request->>'text', every_seconds, calendar, COALESCE(to_jsonb(trigger_keys), '[]'), next_slot_at, until_at
+		     , status = 'PAUSED'
+		  FROM robotelos_standing_goals
+		 WHERE account_id = $1 AND COALESCE(request->'origin'->>'Subject', '') = $2 AND ($2 <> '' OR conversation_id = $3)
+		   AND status <> 'ENDED' AND until_at > now()`, s.AccountID, s.Origin.Subject, s.ConversationID)
+	if err != nil {
+		return false, fmt.Errorf("engine: look at the schedules of %s: %w", owner, err)
+	}
+	defer func() { _ = rows.Close() }()
+	stand := 0
+	var same *StandingExistsError
+	for rows.Next() {
+		var conversation, text string
+		var paused bool
+		var calendar, keys []byte
+		var h horizon
+		if err := rows.Scan(&conversation, &text, &h.every, &calendar, &keys, &h.next, &h.until, &paused); err != nil {
+			return false, fmt.Errorf("engine: read a schedule of %s: %w", owner, err)
+		}
+		if err := h.read(calendar, keys); err != nil {
+			return false, err
+		}
+		if _, left, err := h.roundLeft(now); err != nil {
+			return false, err
+		} else if !left {
+			continue
+		}
+		stand++
+		if conversation == s.ConversationID && strings.EqualFold(strings.TrimSpace(text), strings.TrimSpace(s.Text)) && h.falls(s) {
+			same = &StandingExistsError{Until: h.until, Paused: paused}
+			if h.calendar != nil {
+				same.Zone = h.calendar.Zone
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("engine: look at the schedules of %s: %w", owner, err)
+	}
 	switch {
-	case err == nil:
+	case same != nil:
 		return false, same
-	case !errors.Is(err, sql.ErrNoRows):
-		return false, fmt.Errorf("engine: look for the same schedule: %w", err)
-	}
-	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM robotelos_standing_goals WHERE `+theirs, s.AccountID, s.Origin.Subject, s.ConversationID).Scan(&n); err != nil {
-		return false, fmt.Errorf("engine: count the schedules of %s: %w", owner, err)
-	}
-	if n >= MaxStandings {
+	case stand >= MaxStandings:
 		return false, ErrStandingFull
 	}
 	return false, nil
+}
+
+// horizon is when the rounds of a stored schedule fall due, and its end.
+type horizon struct {
+	every       sql.NullInt64
+	calendar    *Calendar
+	keys        []string
+	next, until time.Time
+}
+
+func (h *horizon) read(calendar, keys []byte) error {
+	if calendar != nil {
+		if err := json.Unmarshal(calendar, &h.calendar); err != nil {
+			return fmt.Errorf("engine: read the calendar: %w", err)
+		}
+	}
+	if err := json.Unmarshal(keys, &h.keys); err != nil {
+		return fmt.Errorf("engine: read the keys: %w", err)
+	}
+	return nil
+}
+
+// step is the step from one slot to the next.
+func (h *horizon) step() (func(time.Time) time.Time, error) {
+	if h.calendar != nil {
+		return h.calendar.after, nil
+	}
+	period := time.Duration(h.every.Int64) * time.Second
+	if period <= 0 {
+		return nil, errors.New("engine: the schedule has no period")
+	}
+	return func(t time.Time) time.Time { return t.Add(period) }, nil
+}
+
+// roundLeft says whether a round can still fall due before the end, and when the next by the clock would. The rounds that a paused schedule
+// missed are not made, so its next one is after now. An event can bring a round at any time until the end.
+func (h *horizon) roundLeft(now time.Time) (next time.Time, left bool, err error) {
+	next = h.next
+	if h.calendar == nil && !h.every.Valid { // events alone
+		return next, h.until.After(now), nil
+	}
+	step, err := h.step()
+	if err != nil {
+		return next, false, err
+	}
+	for !next.After(now) {
+		next = step(next)
+	}
+	return next, h.until.After(now) && (len(h.keys) > 0 || !next.After(h.until)), nil
+}
+
+// falls says whether the rounds fall due as those of s do. The order of the days and of the keys means nothing.
+func (h *horizon) falls(s Standing) bool {
+	if h.every.Int64 != int64(s.Every/time.Second) || !sameSet(h.keys, s.On) || (h.calendar == nil) != (s.Calendar == nil) {
+		return false
+	}
+	return h.calendar == nil || h.calendar.At == s.Calendar.At && h.calendar.Zone == s.Calendar.Zone && sameSet(h.calendar.Days, s.Calendar.Days)
+}
+
+func sameSet[T cmp.Ordered](a, b []T) bool {
+	sorted := func(v []T) []T { v = slices.Clone(v); slices.Sort(v); return slices.Compact(v) }
+	return slices.Equal(sorted(a), sorted(b))
 }
 
 // MaxStandingHorizon bounds how far ahead a standing goal may end.

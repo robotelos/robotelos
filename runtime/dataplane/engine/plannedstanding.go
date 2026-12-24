@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -57,7 +58,7 @@ func (e *Engine) standUp(ctx context.Context, st *runState, s taskplanner.Standi
 // refusedStanding is the reason the person is told for a schedule that was not set up, empty for a fault that is not theirs to know.
 func refusedStanding(err error, zone string) string {
 	if same := (*StandingExistsError)(nil); errors.As(err, &same) {
-		loc, err := time.LoadLocation(zone)
+		loc, err := time.LoadLocation(cmp.Or(same.Zone, zone)) // as standing.created gave it
 		if err != nil {
 			loc = time.UTC
 		}

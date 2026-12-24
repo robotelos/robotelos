@@ -230,7 +230,7 @@ func TestSR3_ARoundFoundTooLateIsSkippedAndToldOnce(t *testing.T) {
 			src := c.read()
 			w, conv := standingRig(t, c.plan, map[string]engine.Provider{c.capability: src})
 			for _, id := range []string{"std_late", "std_in_time"} {
-				w.stand(id, conv, 4*time.Hour, 48*time.Hour, func(s *engine.Standing) { s.CatchUpWindow = time.Hour })
+				w.stand(id, conv, 4*time.Hour, 48*time.Hour, func(s *engine.Standing) { s.CatchUpWindow, s.Text = time.Hour, s.Text+" ("+id+")" })
 			}
 			// Both engines were away: one round is two hours late, the other ten minutes.
 			w.exec(`UPDATE robotelos_standing_goals SET next_slot_at = now() - interval '2 hours' WHERE standing_id = 'std_late'`)

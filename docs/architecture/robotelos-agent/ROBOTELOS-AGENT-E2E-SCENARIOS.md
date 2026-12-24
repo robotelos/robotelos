@@ -1085,18 +1085,25 @@ Scenarios (`family_test.go`, specs `proactive/family-{school,club}-weekly.json`;
 ### 3.44 A request for a schedule sets up one that will run (robotelos/robotelos#918)
 
 `engine.Stand` refuses three schedules that `CheckStanding` cannot see, because they need the clock of the database or what is stored: one
-whose end comes before its first round, one the person has already in the conversation (the same task, case and outer spaces aside, with
-the same period, calendar and keys), and one beyond `MaxStandings` (20 for one person in an account). An advisory lock per person makes
-the look and the insert one decision. The run that asked posts `plan.unsupported` with the reason (for the same schedule, until when it
-stands and whether it is paused) and stores nothing. A resume of a paused schedule with no round left before its end is refused as ended.
-A paused schedule whose end has passed neither counts nor is the same as a new one. A run that is decided again after a crash finds its
-own schedule by its id first, so it still tells that it was set up. No migration.
+that would have no round before its end, one the person has already in the conversation (the same task, case and outer spaces aside, with
+the same period, calendar and set of keys), and one beyond `MaxStandings` (20 for one person in an account). An advisory lock per person
+makes the look and the insert one decision. The run that asked posts `plan.unsupported` with the reason (for the same schedule, until when
+it stands and whether it is paused) and stores nothing. A run that is decided again after a crash finds its own schedule by its id first,
+so it still tells that it was set up.
+
+One rule says whether a schedule has a round left (`horizon.roundLeft`): its next time after now is not after its end, or it has keys and
+its end is ahead, because an event may come at any time. A schedule with none left is not resumed (the person is told that it is over), it
+neither counts nor is the same as a new one, and its words do not make those of a live one ambiguous. No migration.
 
 Fit check (3.14): no new state, node or prompt; the rules know no capability, and they hold for a period, a calendar and events alike.
 
 Scenarios (`standing_setup_test.go`):
-- **SS1**: a weekday after the end and a period longer than the time left are not set up; the controls end just after their first round.
+- **SS1**: a weekday after the end and a period longer than the time left are not set up; the controls end after their first round, and one
+  that events start as well is set up.
 - **SS2**: the same schedule asked for twice stands once, for each of the three kinds; another time is a schedule of its own.
-- **SS3**: another person, another conversation, an ended one and one that lapsed while paused are not the same; a paused one is.
+- **SS3**: another person, another conversation, an ended one and one with no round left are not the same, and the
+  words name the live one; a paused one is.
 - **SS4**: eight equal requests that race set up one; 24 different ones stop at the limit; one that ends makes room.
-- **SS5**: a paused schedule whose end has passed, or comes before its next round, is not resumed and stays as it is.
+- **SS5**: a paused schedule whose end has passed, or comes before its next round, is not resumed and stays as it is; one that an event
+  may still start is.
+- **SS6**: the person is told the limit, and that the schedule they ask for again is paused.

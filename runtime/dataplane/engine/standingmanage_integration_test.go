@@ -342,13 +342,13 @@ func TestAResumeAfterTheBudgetAddsTheRoundsOnce(t *testing.T) {
 }
 
 func TestScheduleStepNeedsAPeriodOrACalendar(t *testing.T) {
-	if _, err := scheduleStep(sql.NullInt64{}, nil); err == nil {
+	if _, err := (&horizon{}).step(); err == nil {
 		t.Error("a schedule without a period stepped")
 	}
-	if _, err := scheduleStep(sql.NullInt64{}, []byte(`{`)); err == nil {
+	if err := (&horizon{}).read([]byte(`{`), []byte(`[]`)); err == nil {
 		t.Error("a calendar that cannot be read stepped")
 	}
-	step, err := scheduleStep(sql.NullInt64{Int64: 60, Valid: true}, nil)
+	step, err := (&horizon{every: sql.NullInt64{Int64: 60, Valid: true}}).step()
 	if err != nil || !step(time.Unix(0, 0)).Equal(time.Unix(60, 0)) {
 		t.Errorf("a period of a minute: %v", err)
 	}
