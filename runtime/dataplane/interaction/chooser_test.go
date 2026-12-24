@@ -86,7 +86,8 @@ type placed struct {
 }
 
 func (m placed) Choose(_ context.Context, r interaction.ChooseRequest) (json.RawMessage, error) {
-	if *m.calls++; m.down && *m.calls > 1 {
+	*m.calls++
+	if m.down && *m.calls > 1 {
 		return nil, errors.New("down")
 	}
 	return json.RawMessage(`{"ref":"` + r.Candidates[m.place].Ref + `"}`), nil
