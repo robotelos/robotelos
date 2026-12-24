@@ -36,6 +36,25 @@ type ScriptedModel struct {
 	answers  []json.RawMessage
 	calls    int
 	requests []engine.ModelRequest
+	rhythms  []json.RawMessage
+	asked    int // the questions for a rhythm
+}
+
+// PlainRhythm and OtherRhythm are the answers to the question whether a schedule repeats in every week.
+const (
+	PlainRhythm = `{"english":"every week","rhythm":"plain"}`
+	OtherRhythm = `{"english":"every other week","rhythm":"other"}`
+)
+
+// Rhythm sets the answers to the question for the rhythm of a schedule, in order; the last one is repeated. Without it every rhythm is
+// plain.
+func (m *ScriptedModel) Rhythm(answers ...string) *ScriptedModel {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, a := range answers {
+		m.rhythms = append(m.rhythms, json.RawMessage(a))
+	}
+	return m
 }
 
 // NewScriptedModel returns a model that gives the answers in order and repeats the
@@ -52,6 +71,17 @@ func NewScriptedModel(answers ...string) *ScriptedModel {
 func (m *ScriptedModel) Complete(_ context.Context, req engine.ModelRequest) (json.RawMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if req.Kind == "rhythm" { // a question of its own: it takes no answer of the script and counts as no planning
+		m.asked++
+		if len(m.rhythms) == 0 {
+			return json.RawMessage(PlainRhythm), nil
+		}
+		a := m.rhythms[0]
+		if len(m.rhythms) > 1 {
+			m.rhythms = m.rhythms[1:]
+		}
+		return a, nil
+	}
 	m.requests = append(m.requests, req)
 	i := m.calls
 	m.calls++
@@ -59,6 +89,13 @@ func (m *ScriptedModel) Complete(_ context.Context, req engine.ModelRequest) (js
 		i = len(m.answers) - 1
 	}
 	return m.answers[i], nil
+}
+
+// RhythmCalls is how many times the model was asked for the rhythm of a schedule.
+func (m *ScriptedModel) RhythmCalls() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.asked
 }
 
 // Calls is how many times the model was asked.

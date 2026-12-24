@@ -89,9 +89,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		// With many capabilities the model first chooses from an index of one line each, and the planning call holds the contracts of what it
 		// chose and of what their typed inputs need, and nothing else (DESIGN-HTP-METHODS.md 3.4).
 		if taskplanner.NeedsSelection(allowed) {
-			done, narrowed, err := e.selection(ctx, st, allowed)
-			if done || err != nil {
-				return done, err
+			held, again, narrowed, err := e.selection(ctx, st, allowed)
+			if held || err != nil {
+				return again, err
 			}
 			allowed = narrowed
 		}
@@ -166,6 +166,12 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	case taskplanner.DecideUnsupported:
 		return true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": d.Reason}))
 	case taskplanner.DecideStanding:
+		// A round cannot set up a schedule at all (standUp), so it is not asked about the rhythm of one.
+		if d.Standing.NeedsRhythm() && st.Request.Slot == nil {
+			if held, again, err := e.otherRhythm(ctx, st, first.Input.Request); held || err != nil {
+				return again, err
+			}
+		}
 		return true, e.standUp(ctx, st, *d.Standing)
 	case taskplanner.DecidePlan, taskplanner.DecideLegacy:
 		plan, err := e.admitReadingAgain(ctx, st, e.withRefresh(ctx, st, d.Proposal))
@@ -518,38 +524,74 @@ type selectCall struct {
 	Input         taskplanner.SelectionInput `json:"input"`
 }
 
-// selection asks the model which capabilities the request needs, once, and returns the narrowed catalog when the choice is made. done is true
-// when the engine has something else to wait for or has stopped the run.
-func (e *Engine) selection(ctx context.Context, st *runState, allowed []taskplanner.CapabilityDef) (done bool, narrowed []taskplanner.CapabilityDef, err error) {
+// selection asks the model which capabilities the request needs, once, and returns the narrowed catalog when the choice is made. held is true
+// when the engine has something else to wait for or has stopped the run; again is then what planning returns.
+func (e *Engine) selection(ctx context.Context, st *runState, allowed []taskplanner.CapabilityDef) (held, again bool, narrowed []taskplanner.CapabilityDef, err error) {
 	o, asked := st.Ops[selectionKey]
 	if !asked {
 		digest, derr := taskplanner.CatalogDigest(allowed)
 		if derr != nil {
-			return false, nil, fmt.Errorf("engine: %w", derr)
+			return false, false, nil, fmt.Errorf("engine: %w", derr)
 		}
 		in, merr := json.Marshal(selectCall{
 			Kind: "select", PromptVersion: prompts.Selector().Ref(), CatalogDigest: digest,
 			Input: taskplanner.SelectionInput{Catalog: allowed, Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)},
 		})
 		if merr != nil {
-			return false, nil, fmt.Errorf("engine: encode the selection call: %w", merr)
+			return false, false, nil, fmt.Errorf("engine: encode the selection call: %w", merr)
 		}
-		return true, nil, e.createOp(ctx, st, op{Key: selectionKey, Kind: "model", Capability: "planner", Input: in})
+		return true, true, nil, e.createOp(ctx, st, op{Key: selectionKey, Kind: "model", Capability: "planner", Input: in})
 	}
 	if o.State != steps.StateSucceeded {
-		return true, nil, nil // an Operation that is not finished is handled before planning is reached
+		return true, true, nil, nil // an Operation that is not finished is handled before planning is reached
 	}
 	// Decide on the catalog the model was shown, not on today's.
 	var call selectCall
 	if uerr := json.Unmarshal(o.Input, &call); uerr != nil {
 		stopped, serr := e.stop(ctx, st, "selection_unreadable", "the recorded selection call cannot be read: "+uerr.Error(), stopInternal)
-		return stopped, nil, serr
+		return true, stopped, nil, serr
 	}
 	seen := frozenCatalog(call.Input.Catalog)
 	ids, derr := taskplanner.DecodeSelection(o.Result, seen)
 	if derr != nil {
 		stopped, serr := e.stop(ctx, st, "selection_unusable", derr.Error(), stopInternal)
-		return stopped, nil, serr
+		return true, stopped, nil, serr
 	}
-	return false, taskplanner.NarrowCatalog(ids, call.Input.Catalog), nil
+	return false, false, taskplanner.NarrowCatalog(ids, call.Input.Catalog), nil
+}
+
+// rhythmKey is the Operation of the question for the rhythm, after the planning calls of a schedule.
+const rhythmKey = "rhythm"
+
+// rhythmCall is what the model is asked about the rhythm of a schedule, as it is frozen into the Operation.
+type rhythmCall struct {
+	Kind          string                  `json:"kind"`
+	PromptVersion string                  `json:"promptVersion"`
+	Input         taskplanner.RhythmInput `json:"input"`
+}
+
+// otherRhythm asks once, before a schedule of every day or every week is set up, whether the request names such a rhythm at all
+// (taskplanner.NeedsRhythm). held is false only when it does: else the engine has something to wait for, has told the person that the
+// rhythm cannot be had, or has stopped the run, and again is what planning returns. Nothing is set up without an answer.
+func (e *Engine) otherRhythm(ctx context.Context, st *runState, request string) (held, again bool, err error) {
+	o, asked := st.Ops[rhythmKey]
+	if !asked {
+		in, merr := json.Marshal(rhythmCall{Kind: "rhythm", PromptVersion: prompts.Rhythm().Ref(), Input: taskplanner.RhythmInput{Request: request}})
+		if merr != nil {
+			return false, false, fmt.Errorf("engine: encode the rhythm call: %w", merr)
+		}
+		return true, true, e.createOp(ctx, st, op{Key: rhythmKey, Kind: "model", Capability: "planner", Input: in})
+	}
+	if o.State != steps.StateSucceeded {
+		return true, true, nil // an Operation that is not finished is handled before planning is reached
+	}
+	rhythm, derr := taskplanner.DecodeRhythm(o.Result)
+	if derr != nil {
+		again, err = e.stop(ctx, st, "rhythm_unusable", derr.Error(), stopInternal)
+		return true, again, err
+	}
+	if rhythm == taskplanner.RhythmOther {
+		return true, true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": taskplanner.UnsupportedRhythm}))
+	}
+	return false, false, nil
 }

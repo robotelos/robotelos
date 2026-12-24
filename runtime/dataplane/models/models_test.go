@@ -350,6 +350,31 @@ func TestThePlannerRendersTheFrozenCallAndLimitsTheAnswerToTheCatalog(t *testing
 	}
 }
 
+// The question for the rhythm of a schedule holds the words of the person and offers two answers, the translation first.
+func TestThePlannerAsksForTheRhythmOfASchedule(t *testing.T) {
+	o := newOllama(t, `{"answer":{"english":"every second Friday","rhythm":"other"}}`)
+	m, err := models.Open(context.Background(), models.Config{
+		OllamaURL: o.srv.URL, Interpreter: models.Spec{Name: "m"}, Narrator: models.Spec{Name: "m"}, Planner: models.Spec{Name: "m"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := m.Planner().Complete(context.Background(), engine.ModelRequest{Kind: "rhythm", Input: json.RawMessage(`{"input":{"request":"Jeden zweiten Freitag"}}`)})
+	if err != nil || string(raw) != `{"english":"every second Friday","rhythm":"other"}` {
+		t.Fatalf("%s, %v", raw, err)
+	}
+	body := o.chat(t)
+	msgs := body["messages"].([]any)
+	if user := msgs[len(msgs)-1].(map[string]any)["content"].(string); !strings.Contains(user, "<request>Jeden zweiten Freitag</request>") {
+		t.Errorf("the user message must hold the request:\n%s", user)
+	}
+	for name, input := range map[string]string{"unreadable": `{`, "no request": `{"input":{}}`} {
+		if _, err := m.Planner().Complete(context.Background(), engine.ModelRequest{Kind: "rhythm", Input: json.RawMessage(input)}); err == nil {
+			t.Errorf("a call that is %s must be an error, not a request to the model", name)
+		}
+	}
+}
+
 func TestThePlannerRefusesACallItCannotReadAndAKindItDoesNotKnow(t *testing.T) {
 	o := newOllama(t, `{}`)
 	m, err := models.Open(context.Background(), models.Config{

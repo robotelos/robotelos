@@ -137,6 +137,23 @@ func bigCatalog(t *testing.T) *taskplanner.Registry {
 
 const selectUpdate = `{"capabilities":["thing.update"]}`
 
+// A choice that names nothing of the index stops the run: no plan is asked for with an empty catalog.
+func TestAChoiceThatIsNotInTheIndexStopsTheRunBeforeAnyPlanning(t *testing.T) {
+	w := newWorld(t, `{"capabilities":["thing.unknown"]}`, renameAnswer)
+	w.catalog = bigCatalog(t)
+	w.interp.On("Rename thing a1 to fresh", InterpretWork)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	if err := w.converse().conv.Send(w.ctx, "Rename thing a1 to fresh"); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the run to stop", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED' AND wake_at IS NULL`) == 1
+	})
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key = 'm1'`); n != 0 || w.model.Calls() != 1 {
+		t.Errorf("%d plannings after a choice that cannot be used, %d model calls, want none and 1", n, w.model.Calls())
+	}
+}
+
 func TestAPlannerThatChoosesFromTheIndexPlansWithTheContractsOfWhatItChose(t *testing.T) {
 	store := &versionStore{version: 7}
 	w := newWorld(t, selectUpdate, renameAnswer)

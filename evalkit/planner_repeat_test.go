@@ -261,7 +261,20 @@ func TestThePlannerPromptDoesNotHoldTheHeldOutCases(t *testing.T) {
 	words := func(s string) []string {
 		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	}
-	shown := " " + strings.Join(words(prompts.Planner().Text), " ") + " "
+	padded := func(prompt string) string { return " " + strings.Join(words(prompt), " ") + " " }
+	shown := padded(prompts.Planner().Text)
+	rhythms, err := evalkit.DecodeRhythmCases(readData(t, "rhythm.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range evalkit.SelectRhythms(rhythms, evalkit.SetHeld) {
+		w := words(c.Say)
+		for i := 0; i+run <= len(w); i++ {
+			if part := strings.Join(w[i:i+run], " "); strings.Contains(padded(prompts.Rhythm().Text), " "+part+" ") {
+				t.Errorf("%s: the prompt for the rhythm holds %q", c.ID, part)
+			}
+		}
+	}
 	for _, file := range []string{"planner.json", "planner-proactive.json"} {
 		cases, err := evalkit.DecodePlannerCases(readData(t, file))
 		if err != nil {

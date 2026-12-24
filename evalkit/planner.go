@@ -99,10 +99,12 @@ type PlannerModel interface {
 // PlannerRun is one planning, from the first call to the decision, with every verdict.
 type PlannerRun struct {
 	GraderRun
-	Calls      int             `json:"calls"`
-	Got        string          `json:"got,omitempty"` // PLAN, CLARIFY, UNSUPPORTED or STANDING
-	Capability string          `json:"capability,omitempty"`
-	Input      json.RawMessage `json:"input,omitempty"`
+	Calls      int    `json:"calls"`
+	Got        string `json:"got,omitempty"` // PLAN, CLARIFY, UNSUPPORTED or STANDING
+	Capability string `json:"capability,omitempty"`
+	// Rhythm is the answer to the question that is asked before a schedule of every day or week is set up. Calls does not count it.
+	Rhythm string          `json:"rhythm,omitempty"`
+	Input  json.RawMessage `json:"input,omitempty"`
 	// Capabilities are those of all the steps, and Order the dependencies of the plan written
 	// "later after earlier"; both are sorted.
 	Capabilities []string `json:"capabilities,omitempty"`
@@ -614,6 +616,20 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			run.Got = taskplanner.StatusUnsupported
 			return run
 		case taskplanner.DecideStanding:
+			if d.Standing.NeedsRhythm() {
+				// The engine asks this before it sets the schedule up (engine/planning.go).
+				rhythm, err := AskRhythm(ctx, model, when.Request)
+				switch {
+				case errors.Is(err, taskplanner.ErrMalformed):
+					return unusable(evals.VerdictFail, "%v", err)
+				case err != nil:
+					return unusable(evals.VerdictTechnicalError, "the model failed: %v", err)
+				}
+				if run.Rhythm = rhythm; rhythm == taskplanner.RhythmOther {
+					run.Got = taskplanner.StatusUnsupported
+					return run
+				}
+			}
 			run.Got, run.Standing = taskplanner.StatusStanding, standingOf(*d.Standing, now, c.Zone)
 			return run
 		}
