@@ -1162,15 +1162,17 @@ The check of 3.41 and 3.42 (does the quote write this day and this time?) used w
 items. The names of months, weekdays, halves of the day and hours now come from the Unicode CLDR: `research/cldr/names.json` is written by
 the generator beside it from one CLDR version, and no Go file holds a word of any language. A new version is a new file, not new code.
 
-A quote is read language by language: a month, its weekday and the words between them come from the same language, so a name that means
-two months in two languages shows either day, and no mix of languages makes a third. Digits of every script count, as do scripts without
-spaces, a month written as a number with its sign, and the order of day and month a language uses. The model still proposes the day; code only keeps what
-the quote shows.
+A quote is read number by number. A number may be a day in several languages, and another one in each; the day is shown only when every
+number that any language reads as a day may be the day the model proposes. So a language that knows one of two months hides no second day
+("14 April to 15 May"), and spans ("14.-15. Januar", "1月14日から15日") show neither day. A correction holds to the same rule for times. Digits of
+every script count, as do scripts without spaces and the order of day and month, and of the hour and its half, that a language uses. The
+model still proposes the day; code only keeps what the quote shows. The owner's corrections are read once for all items.
 
 **Limits.** An item whose quote cannot be read is left out, never guessed: numbers written as words, names the CLDR does not list (a
-regional name of a weekday, an inflected weekday), other calendars than the Gregorian one, and a title that shares only a short word
+regional name of a weekday, an inflected weekday), other calendars than the Gregorian one (the year of an era is not compared), an hour without minutes or a word of
+the clock before another word ("at 9 in the gym"), a month of three letters written small before another word, and a title that shares only a short word
 written small with its quote.
 
 **Tests.** Unit (`languages_test.go`): every month name of every language is read as its month, and dates and times of letters in
-languages no code names. Scenario: `TheWeeksDatesAreReadFromTheDocumentsAndClashesAreFound` runs over a Polish school letter and a
+languages no code names; two days of any language show neither; dates and times that look alike in two languages. Scenario: `TheWeeksDatesAreReadFromTheDocumentsAndClashesAreFound` runs over a Polish school letter and a
 Japanese club notice too; the clash with the calendar is found, and an item the model moved by a month is left out.

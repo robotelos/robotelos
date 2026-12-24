@@ -168,6 +168,7 @@ func ReadDates(docs []Document, corrections []Correction, req DatesRequest, zone
 	var out Dates
 	seen := map[string]int{} // the index of an item in out.Items
 	read := 0
+	corrections = usableCorrections(corrections, req.Owner)
 	for _, d := range docs[:min(len(docs), maxDocuments)] {
 		if d.Private && (req.Owner == "" || d.Owner != req.Owner) {
 			continue
@@ -189,7 +190,7 @@ func ReadDates(docs []Document, corrections []Correction, req DatesRequest, zone
 				break
 			}
 			read++
-			fixes := fixesOf(corrections, req.Owner, it)
+			fixes := fixesOf(corrections, it)
 			_, newDay := fixes["day"]
 			if day, err := time.Parse(time.DateOnly, strings.TrimSpace(it.Day)); err == nil && !newDay && (day.Before(req.From) || day.After(req.To)) {
 				continue // not asked for, whether the document shows it or not

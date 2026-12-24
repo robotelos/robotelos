@@ -24,12 +24,15 @@ type Locale struct {
 	Tags     []string     `json:"tags"`
 	Months   [12][]string `json:"months"`   // written out and short, January first
 	Weekdays [7][]string  `json:"weekdays"` // written out, Sunday first
+	// ShortWeekdays are the short names, of all days together: "Sat" is a weekday in one language and a month in another.
+	ShortWeekdays []string `json:"shortWeekdays,omitempty"`
 	// Between are the words within a date ("14 de enero de 2027").
 	Between    []string `json:"between,omitempty"`
 	MonthFirst bool     `json:"monthFirst,omitempty"`
 	DayDot     bool     `json:"dayDot,omitempty"` // a day is written with a dot: 14. Januar
 	AM         []string `json:"am,omitempty"`
 	PM         []string `json:"pm,omitempty"`
+	HalfFirst  bool     `json:"halfFirst,omitempty"` // AM and PM stand before the hour: 午後3時
 	// Clock are the words that make a number before them an hour of the clock ("15 Uhr"), Hour those that may be a duration too ("3 h"),
 	// and At those before a time ("à 8 h").
 	Clock []string `json:"clock,omitempty"`

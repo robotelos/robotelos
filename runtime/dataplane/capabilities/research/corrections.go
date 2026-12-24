@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
@@ -77,15 +78,10 @@ func (c Correction) Shown(ref time.Time) bool {
 	return false
 }
 
-// onlyTime says whether words write the time of day hhmm and no other. The languages that read the most times of the words are heard: one
-// that knows no "Uhr" sees one time in "15 Uhr statt 16:00".
+// onlyTime says whether words write the time of day hhmm and no other: every number that any language reads as a time must be this one.
 func onlyTime(words, hhmm string) bool {
-	all, most := writtenTimes(words), 0
-	for i, times := range all {
-		all[i] = slices.Compact(slices.Sorted(slices.Values(times)))
-		most = max(most, len(all[i]))
-	}
-	return most == 1 && slices.ContainsFunc(all, func(times []string) bool { return times[0] == hhmm }) && !spanOfHours(words)
+	times := writtenTimes(words)
+	return len(times) > 0 && !slices.ContainsFunc(times, func(c clockAt) bool { return !slices.Contains(c.times, hhmm) }) && !spanOfHours(words)
 }
 
 // timeRange is a number before another one with a dash or one short word between them, as in "von 15 bis 17 Uhr" and "from 3 to 5 pm".
@@ -96,7 +92,7 @@ var timeRange = regexp.MustCompile(`(?:^|[^\p{L}\d.:])\d{1,2}(?:[:.]\d{2})?\s*(?
 func spanOfHours(words string) bool {
 	for _, g := range timeRange.FindAllStringSubmatch(evenText(words), -1) {
 		word := strings.ToLower(g[1])
-		before := utf8.RuneCountInString(word) > 1 && slices.ContainsFunc(languages(), func(l language) bool { return len(l.At) == 1 && l.At[0] == word })
+		before := utf8.RuneCountInString(word) > 1 && lexiconOf().at[word]
 		if !before {
 			return true
 		}
@@ -104,23 +100,31 @@ func spanOfHours(words string) bool {
 	return false
 }
 
-// bareDay is a day of the month written alone: "the 15th", "am 15.", "15日".
-var bareDay = regexp.MustCompile(`(?:^|[^\p{L}\d.:/-])(\d{1,2})(?:\p{L}{2}|[.ºª]|\p{Lo})(?:\s|$|[,;!?)]|\p{Lo})`)
+// bareDays are the days of the month that words write alone: "the 15th", "am 15.", "15日".
+func bareDays(words string) []int {
+	t, x := textOf(words), lexiconOf()
+	var out []int
+	for _, n := range t.numbers() {
+		before, sign := t.rune(n.from-1), daySign.FindString(t.part(n.to, n.to+3))
+		switch {
+		case n.to-n.from > 2, sign == "", t.digit(n.to + 1),
+			slices.Contains([]rune(".:/-"), before) && t.digit(n.from-2), unicode.IsLetter(before) && !t.unspaced(n.from-1),
+			len(x.find(t, n.to, true, clockWord, hourWord)) > 0: // 15時
+			continue
+		}
+		// After the word before a time, a number with a dot is an hour (um 15.), in the languages that write a day with one.
+		if slices.ContainsFunc(x.find(t, t.skip(n.from, false), false, atWord), func(w found) bool { return x.languages[w.lang].DayDot }) {
+			continue
+		}
+		out = append(out, t.value(n))
+	}
+	return out
+}
 
 // bareDayShown says whether words write the day of the month of day alone, once, in the month of ref.
 func bareDayShown(words string, day, ref time.Time) bool {
-	if day.Month() != ref.Month() || day.Year() != ref.Year() {
-		return false
-	}
-	var days []int
-	t := evenText(words) + " "
-	for _, at := range bareDay.FindAllStringSubmatchIndex(t, -1) {
-		// After the word before a time, a number with a dot is an hour (um 15.), in the languages that write a day with one.
-		if !slices.ContainsFunc(languages(), func(l language) bool { return l.DayDot && endsWith(t[:at[2]], l.At) }) {
-			days = append(days, atoi(t[at[2]:at[3]]))
-		}
-	}
-	return len(days) == 1 && days[0] == day.Day()
+	days := bareDays(words)
+	return day.Month() == ref.Month() && day.Year() == ref.Year() && len(days) == 1 && days[0] == day.Day()
 }
 
 // weekdayShown says whether words name one weekday, as one language names them, and day is the day of that weekday nearest to ref.
@@ -141,25 +145,34 @@ func weekdayShown(words string, day, ref time.Time) bool {
 	})
 }
 
+// usableCorrections are the owner's own whose words write their value. They are read once, not again for every item.
+func usableCorrections(all []Correction, owner string) []Correction {
+	var out []Correction
+	for _, c := range all {
+		ref, _ := time.Parse(time.DateOnly, c.Day)
+		if owner != "" && c.Owner == owner && c.Shown(ref) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // fixesOf is the owner's corrections of the item it, by field: the latest one for each whose words write its value. A correction names
 // the item by its title and the day it was told for, in whichever document it is: a reminder that repeats a letter says the same item,
 // and the owner corrected the item, not one copy of it. The document it names is kept as where it was told. The day told for may be one
 // an earlier correction gave it: after a move to Friday, "it starts at 9" names the item on Friday. A correction of the day without the
 // day it was told for is not used: it would move every item of that title.
-func fixesOf(all []Correction, owner string, it DocumentItem) map[string]Correction {
+//
+// usable is all but those whose words do not write their value (usableCorrections).
+func fixesOf(usable []Correction, it DocumentItem) map[string]Correction {
 	var out map[string]Correction
 	title := plainText(clean(it.Title, maxItemTitle))
 	toldFor := []string{strings.TrimSpace(it.Day)}
-	for _, c := range all { // oldest first
+	for _, c := range usable { // oldest first
 		switch {
-		case owner == "" || c.Owner != owner,
-			plainText(clean(c.Title, maxItemTitle)) != title,
+		case plainText(clean(c.Title, maxItemTitle)) != title,
 			c.Day != "" && !slices.Contains(toldFor, c.Day),
 			c.Day == "" && c.Field == "day":
-			continue
-		}
-		ref, _ := time.Parse(time.DateOnly, c.Day)
-		if !c.Shown(ref) {
 			continue
 		}
 		if out == nil {

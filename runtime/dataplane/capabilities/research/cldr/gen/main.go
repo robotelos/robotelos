@@ -141,6 +141,7 @@ func namesOf(dates, units, tag string) (cldr.Locale, error) {
 		}
 		for d, key := range []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"} {
 			l.Weekdays[d] = add(l.Weekdays[d], g.Days[form]["wide"][key])
+			l.ShortWeekdays = add(l.ShortWeekdays, g.Days[form]["abbreviated"][key])
 		}
 		for _, width := range []string{"wide", "abbreviated", "narrow"} {
 			for key, name := range g.DayPeriods[form][width] {
@@ -161,6 +162,8 @@ func namesOf(dates, units, tag string) (cldr.Locale, error) {
 	}
 	available := g.DateTimes.Available
 	l.Clock = words(available["H"])
+	half, hour := strings.Index(available["hm"], "a"), strings.IndexAny(available["hm"], "hK")
+	l.HalfFirst = half >= 0 && half < hour
 	l.DotClock = strings.Contains(available["Hm"], ".")
 	month, day := strings.Index(available["MMMMd"], "M"), strings.Index(available["MMMMd"], "d")
 	l.MonthFirst = month >= 0 && month < day

@@ -153,24 +153,26 @@ func submatches(re *regexp.Regexp, t string, each func(start, end int, g []strin
 	}
 }
 
-// numericDays reads the days that text writes in numbers: 2027-01-14, 14.1.2027, 14.01., 14.01.27, 25/01 (a slash day without a year only
+// numericDays reads the days that t writes in numbers: 2027-01-14, 14.1.2027, 14.01., 14.01.27, 25/01 (a slash day without a year only
 // where one order is no day).
-func numericDays(t string) []writtenDay {
-	var out []writtenDay
-	add := func(d, m, y int) {
+func numericDays(t text) []dayNumber {
+	s := string(t.r)
+	var out []dayNumber
+	add := func(start, end, d, m, y int) {
 		if w, ok := dayOf(d, m, y); ok {
-			out = append(out, w)
+			from := utf8.RuneCountInString(s[:start])
+			out = append(out, dayNumber{digits: digits{from, from + utf8.RuneCountInString(s[start:end])}, days: []writtenDay{w}})
 		}
 	}
-	submatches(isoDay, t, func(_, _ int, g []string) { add(atoi(g[3]), atoi(g[2]), atoi(g[1])) })
-	submatches(dottedDay, t, func(_, _ int, g []string) { add(atoi(g[1]), atoi(g[2]), atoi(g[3]+g[4])) })
-	submatches(slashDay, t, func(_, _ int, g []string) {
+	submatches(isoDay, s, func(i, j int, g []string) { add(i, j, atoi(g[3]), atoi(g[2]), atoi(g[1])) })
+	submatches(dottedDay, s, func(i, j int, g []string) { add(i, j, atoi(g[1]), atoi(g[2]), atoi(g[3]+g[4])) })
+	submatches(slashDay, s, func(i, j int, g []string) {
 		a, b, y := atoi(g[1]), atoi(g[2]), atoi(g[3])
 		switch {
 		case a > 12 || y != 0 && b <= 12:
-			add(a, b, y) // day first, as most languages write it
+			add(i, j, a, b, y) // day first, as most languages write it
 		case b > 12:
-			add(b, a, y) // month first, where the other order is no day
+			add(i, j, b, a, y) // month first, where the other order is no day
 		}
 	})
 	return out
@@ -192,43 +194,32 @@ func dayOf(d, m, y int) (writtenDay, bool) {
 }
 
 // shownDay says whether the quote writes day, and no other day: a quote that writes two days is a part of a schedule, and a day or a time
-// in it may belong to the other item. A day written without a year is the first such day from a month before the document's date on (a
-// letter of December that names 14 January means the January after it); without a date of the document it cannot be told, and yearless
-// says so. The names of the months are read as one language at a time has them: a word is a month in one and something else in another.
+// in it may belong to the other item. Every number that any language reads as a day must be this one. A day written without a year is the
+// first such day from a month before the document's date on (a letter of December that names 14 January means the January after it);
+// without a date of the document it cannot be told, and yearless says so.
 func shownDay(quote string, day, documentDate time.Time) (shown, yearless bool) {
-	for _, written := range writtenDays(quote) {
-		ok, without := oneDay(written, day, documentDate)
-		if ok {
-			return true, false
+	for _, n := range writtenDays(quote) {
+		same, year, open := false, false, false
+		for _, w := range n.days {
+			if w.Day != day.Day() || w.Month != day.Month() {
+				continue
+			}
+			same = true
+			switch {
+			case w.Year != 0:
+				year = year || w.Year == day.Year()
+			case documentDate.IsZero():
+				open = true
+			default:
+				year = year || yearOf(w, documentDate) == day.Year()
+			}
 		}
-		yearless = yearless || without
-	}
-	return false, yearless
-}
-
-// oneDay is shownDay for the days that one language reads.
-func oneDay(written []writtenDay, day, documentDate time.Time) (shown, yearless bool) {
-	for _, w := range written {
-		if w.Day != day.Day() || w.Month != day.Month() {
+		if !same {
 			return false, false
 		}
+		shown, yearless = shown || year, yearless || open
 	}
-	for _, w := range written {
-		if w.Year != 0 {
-			if w.Year == day.Year() {
-				return true, false
-			}
-			continue
-		}
-		if documentDate.IsZero() {
-			yearless = true
-			continue
-		}
-		if yearOf(w, documentDate) == day.Year() {
-			return true, false
-		}
-	}
-	return false, yearless
+	return shown, yearless && !shown
 }
 
 // yearOf is the year of a day written without one, after the date of its document.
@@ -243,7 +234,7 @@ func yearOf(w writtenDay, documentDate time.Time) int {
 
 // shownTime says whether the quote writes the time of day hhmm (HH:MM), as one language reads it.
 func shownTime(quote, hhmm string) bool {
-	return slices.ContainsFunc(writtenTimes(quote), func(times []string) bool { return slices.Contains(times, hhmm) })
+	return slices.ContainsFunc(writtenTimes(quote), func(c clockAt) bool { return slices.Contains(c.times, hhmm) })
 }
 
 func atoi(s string) int {
