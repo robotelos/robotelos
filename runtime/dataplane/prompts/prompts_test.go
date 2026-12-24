@@ -98,8 +98,8 @@ func TestTheNarratorPromptTellsARefusedCancellation(t *testing.T) {
 // to say a kept day in the person's words and never in the form the contract keeps it.
 func TestTheNarratorPromptTellsAKeptValueIsNotAskedAgain(t *testing.T) {
 	p := Narrator()
-	if v, err := strconv.Atoi(p.Version); err != nil || v < 20 {
-		t.Errorf("the narrator prompt version is %q, want 20 or later", p.Version)
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 21 {
+		t.Errorf("the narrator prompt version is %q, want 21 or later", p.Version)
 	}
 	for _, words := range []string{`"kept"`, "do not ask for it again", "never as 2026-12-04"} {
 		if !strings.Contains(p.Text, words) {
@@ -330,22 +330,22 @@ func TestTheNarratorPromptKeepsPrivateItemsToACount(t *testing.T) {
 func TestThePlannerPromptShowsASchedule(t *testing.T) {
 	p := Planner()
 	_, examples, _ := strings.Cut(p.Text, "<examples>")
-	for _, words := range []string{`"calendar":{"at":"19:00"}}}`, `"capability":"schedule.end"`} {
+	for _, words := range []string{`"calendar":{"said":"Every evening at 19:00","at":"19:00","days":["every day"]}}}`, `"capability":"schedule.end"`} {
 		if !strings.Contains(examples, words) {
 			t.Errorf("the examples do not show %q", words)
 		}
 	}
-	for _, words := range []string{`"days"`, `"until"`, `"maxSlots"`} {
+	for _, words := range []string{`"until"`, `"maxSlots"`} {
 		if strings.Contains(examples, words) {
 			t.Errorf("an example holds %s, which is then copied into schedules whose request names none", words)
 		}
 	}
-	for _, words := range []string{"Decide first whether the request repeats", "that is never STANDING", `"days":["every day"]`, "Write no part that the user did not name"} {
+	for _, words := range []string{"Decide first whether the request repeats", "that is never STANDING", `"days":["every day"]`, "Write no part that the user did not name", `first "said", the words of the request that say when`} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the planner prompt does not say %q", words)
 		}
 	}
-	if v, err := strconv.Atoi(p.Version); err != nil || v < 20 {
-		t.Errorf("the planner prompt version is %q, want 20 or later", p.Version)
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 21 {
+		t.Errorf("the planner prompt version is %q, want 21 or later", p.Version)
 	}
 }

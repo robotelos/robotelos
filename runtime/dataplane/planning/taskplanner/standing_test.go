@@ -327,3 +327,29 @@ func TestARefusedScheduleSaysWhatIsAllowed(t *testing.T) {
 		t.Errorf("%v %v, want a day name in any case", d, err)
 	}
 }
+
+// The words that say when prove the time of a schedule, as they prove any other: a time nobody said is asked for, in any language.
+func TestAScheduleTimeNobodySaidIsAskedFor(t *testing.T) {
+	cat := answerRegistry(t)
+	for _, tc := range []struct {
+		request, said, at string
+		ask               bool
+	}{
+		{"Such freitags um 9 Uhr nach Reifen", "freitags um 9 Uhr", "09:00", false},
+		{"Every Friday at 9:00 look for tyres", "Every Friday", "09:00", false},
+		{"Every morning look for tyres", "Every morning", "08:00", true},
+		{"Such freitags nach Reifen", "freitags um 9 Uhr", "09:00", true},
+		{"Such freitags nach Reifen\num 9 Uhr", "freitags", "09:00", false}, // said in the answer to the question
+		{"Every morning look for tyres", "", "08:00", false},                // an answer of before quotes nothing and is taken as it was
+	} {
+		answer := standingAnswer(`{"task":"Look for tyres","calendar":{"said":"` + tc.said + `","at":"` + tc.at + `"}}`)
+		d := NextPlanningFor([]json.RawMessage{answer}, cat, When{Request: tc.request, Now: standingWhen.Now, Zone: standingWhen.Zone})
+		asked := d.Kind == DecideClarify && len(d.Asks) == 1 && d.Asks[0].Field == FieldScheduleTime
+		if asked != tc.ask || !asked && d.Kind != DecideStanding {
+			t.Errorf("%q, said %q: asked %v, want %v (%+v)", tc.request, tc.said, asked, tc.ask, d)
+		}
+		if d.Kind == DecideStanding && d.Standing.Calendar.Said != "" {
+			t.Errorf("%q: the words stay in the schedule that is stored", tc.request)
+		}
+	}
+}

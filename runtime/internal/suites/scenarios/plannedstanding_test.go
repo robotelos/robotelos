@@ -95,7 +95,8 @@ func TestSG_ARoundCannotSetUpAnotherSchedule(t *testing.T) {
 }
 
 // "Every morning" names no time. The person is asked for it, the answer is planned together with the request, and only then is there a
-// schedule. Two unrelated sources; the second answers with the time and changes the days as well.
+// schedule. Two unrelated sources; the second answers with the time and changes the days as well. In the third the model
+// makes a time up, which the words it quotes do not show.
 func TestSG_ATimeThatWasNotSaidIsAskedForBeforeThereIsASchedule(t *testing.T) {
 	for _, c := range []struct{ name, request, answer, first, second, schedule string }{
 		{
@@ -107,6 +108,12 @@ func TestSG_ATimeThatWasNotSaidIsAskedForBeforeThereIsASchedule(t *testing.T) {
 			"the permit on sundays", "On Sundays tell me the status of the permit", "18:30, and on Wednesdays too",
 			`{"task":"Tell me the status of the permit","calendar":{"days":["sunday"]}}`, `{"task":"Tell me the status of the permit","calendar":{"at":"18:30","days":["sunday","wednesday"]}}`,
 			`calendar->>'at' = '18:30' AND jsonb_array_length(calendar->'days') = 2`,
+		},
+		{
+			"a time the model made up, in German", "Sag mir jeden Morgen den Preis der Kamera", "um 7 Uhr",
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"jeden Morgen","at":"08:00","days":["every day"]}}`,
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"um 7 Uhr","at":"07:00","days":["every day"]}}`,
+			`calendar->>'at' = '07:00' AND NOT calendar ? 'said'`,
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

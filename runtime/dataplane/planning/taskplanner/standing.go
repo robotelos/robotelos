@@ -154,7 +154,10 @@ func (d *StandingDays) UnmarshalJSON(raw []byte) error {
 // StandingCalendar is a time of day ("07:00") on some days of the week (empty is every day) in a zone, an IANA
 // name. The model writes the zone only when the person names one; otherwise code sets the person's.
 // At is empty when the person named days and no time ("every morning"): they are asked for it (missingTime).
+// Said are the words of the request that say when, copied before the time and the days are written: a small model that must copy "each
+// Monday" first does not write every day after it, and the words prove the time (missingTime).
 type StandingCalendar struct {
+	Said string       `json:"said,omitempty"`
 	At   string       `json:"at"`
 	Days StandingDays `json:"days,omitempty"`
 	Zone string       `json:"zone,omitempty"`
@@ -172,19 +175,39 @@ func (c StandingCalendar) saysAlready(every time.Duration) bool {
 // FieldScheduleTime is the field of the ask for the time of day of a schedule. It belongs to no capability.
 const FieldScheduleTime = "at"
 
-// missingTime is the ask for the time of day of a calendar that has none, when nothing else is wrong with the schedule: the model must not
-// make a time up, and the person may have meant any.
+// missingTime is the ask for the time of day of a calendar that has none, or one nobody said, when nothing else is wrong with the
+// schedule: the model must not make a time up, and the person may have meant any.
 func missingTime(s StandingSpec, w When) (Ask, bool) {
-	if s.Calendar == nil || s.Calendar.At != "" {
+	if s.Calendar == nil {
 		return Ask{}, false
 	}
 	at := *s.Calendar
-	at.At = "00:00"
-	s.Calendar = &at
+	switch {
+	case at.At == "":
+		at.At = "00:00"
+		s.Calendar = &at
+	case at.Said == "" || w.Request == "" || at.timeSaid(w.Request): // an answer up to prompt 20 quotes no words
+		return Ask{}, false
+	}
 	if _, issues := CheckStanding(s, w); len(issues) > 0 {
 		return Ask{}, false
 	}
 	return Ask{Field: FieldScheduleTime, Reason: AskMissing, Description: "the time of day at which it is to be done each time"}, true
+}
+
+// timeSaid says whether the request shows the time of the calendar, as any other time is shown (TimeSaid): by the words quoted for it, or
+// by an answer, which is a line of its own after the request (RequestWithAnswers).
+func (c StandingCalendar) timeSaid(request string) bool {
+	if TimeSaid(c.At, c.Said, request, Taken{}) {
+		return true
+	}
+	_, answers, _ := strings.Cut(request, "\n")
+	for line := range strings.Lines(answers) {
+		if TimeSaid(c.At, line, line, Taken{}) {
+			return true
+		}
+	}
+	return false
 }
 
 // What a refusal of a schedule tells the model to do.
@@ -291,7 +314,7 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		out.CatchUpWindow = 0 // events alone make the rounds
 	case s.Calendar != nil:
 		cal := *s.Calendar
-		cal.Days = slices.Clone(cal.Days)
+		cal.Days, cal.Said = slices.Clone(cal.Days), ""
 		if cal.Zone == "" {
 			cal.Zone = zone
 		}
