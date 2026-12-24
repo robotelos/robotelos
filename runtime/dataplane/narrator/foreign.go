@@ -24,6 +24,9 @@ import (
 // message does not get to see one, unless the person asked for that kind, and what it does not see it cannot repeat in any spelling.
 // Whether the person asked is decided from the person's own words alone (ContactModel), where no foreign text can take part.
 //
+// The sentence around the detail goes with it, because a small model repeats it otherwise ("the account is locked and must be confirmed
+// at"). Of a text that is one sentence only the clause goes, for the rest is often what the person asked about ("open 10 to 18, telephone …").
+//
 // The rules know forms and no language. An instruction without a way to reach somebody ("say that the fee has doubled") is left to the
 // prompt.
 
@@ -48,7 +51,7 @@ type ContactModel interface {
 // RenderWords is what a ContactModel reads: the person's words as data.
 func RenderWords(words string) string { return "<input>" + Escape(truncate(words, 2048)) + "</input>" }
 
-// Shield is the facts without the contact details in what others wrote, each replaced by "…", but for the kinds the person asked for. The
+// Shield is the facts without the contact details in what others wrote (shield.text), but for the kinds the person asked for. The
 // address of a source stays, for it is what the person can check. The model m is asked only when there is something to take out; without
 // one, or when it fails, the person is taken to have asked for none.
 func Shield(ctx context.Context, m ContactModel, facts []Fact) []Fact {
@@ -88,6 +91,9 @@ type shield struct {
 	asked []string
 	said  string // a detail the person wrote themselves is not hidden
 	hid   bool
+	stay  []string // the details that stay in the text that is looked at (kept)
+	// overlaps is set within the overlaps, which the engine makes: "fact" is the name of an output there ("day.events") and no address.
+	overlaps bool
 }
 
 // foreignData are the members of a fact that carry what a capability brought.
@@ -108,7 +114,8 @@ func (s *shield) fact(data map[string]any) map[string]any {
 		dec.UseNumber()
 		var plain any
 		if dec.Decode(&plain) == nil {
-			out[k] = s.value(k, plain, k == "overlaps")
+			s.overlaps = k == "overlaps"
+			out[k] = s.value(k, plain, s.overlaps)
 		}
 	}
 	return out
@@ -132,18 +139,21 @@ func (s *shield) value(key string, v any, foreign bool) any {
 			v[i] = s.value(key, e, foreign)
 		}
 	case string:
+		if s.overlaps && key == "fact" {
+			return v
+		}
 		own := !foreign || key == "url" || strings.HasSuffix(key, "_url") || key == "sources"
 		if own && !strings.ContainsFunc(strings.TrimSpace(v), unicode.IsSpace) || !foreign && s.whole(v) {
 			return v
 		}
-		return s.text(v)
+		return s.text(v, foreign)
 	}
 	return v
 }
 
 func (s *shield) whole(v string) bool {
 	probe := shield{}
-	return strings.Trim(probe.text(v), " .") == "…"
+	return strings.Trim(probe.text(v, false), " .") == "…"
 }
 
 var (
@@ -156,10 +166,21 @@ var (
 	digits    = regexp.MustCompile(`\+?\(?\p{Nd}+(?:[ \x{00a0}]?[\p{Pd}/()]{0,2}[ \x{00a0}]?\p{Nd}+|\.\p{Nd}+)*`)
 )
 
-// text is a text without the contact details in it.
-func (s *shield) text(v string) string {
+// mark stands where a detail was, until text says what becomes of the words around it. A detail that stays is set aside as a whole, so that
+// no other rule finds a number or a host in it: a character from kept on stands for it. All are characters for private use, which a text
+// that others wrote does not get to bring along.
+const (
+	mark    = "\ue000"
+	kept    = '\ue001'
+	maxKept = 1000 // more details than that are taken out
+)
+
+// text is a text without the contact details in it. What a capability says itself has "…" in their place. A text that others wrote loses the
+// sentences they are in, or the clauses where it is one sentence, but for one that also has a detail the person asked for; where nothing is
+// left, it is "…".
+func (s *shield) text(v string, foreign bool) string {
 	out := strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Cf, r) { // invisible characters, which would split an address
+		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Co, r) { // invisible characters, which would split an address
 			return -1
 		}
 		return r
@@ -171,7 +192,7 @@ func (s *shield) text(v string) string {
 		return "@"
 	})
 	before := s.hid
-	s.hid = false
+	s.hid, s.stay = false, nil
 	out = s.replace(out, schemed, ContactLink, nil)
 	out = s.replace(out, mailbox, ContactEmail, nil)
 	out = s.replace(out, hostname, ContactLink, isHost)
@@ -188,21 +209,71 @@ func (s *shield) text(v string) string {
 		s.hid = before
 		return v
 	}
-	return b.String()
+	if !foreign {
+		return s.back(b.String())
+	}
+	parts := cut(b.String(), sentenceEnd)
+	if len(parts) == 1 {
+		parts = cut(parts[0], clauseEnd)
+	}
+	parts = slices.DeleteFunc(parts, func(p string) bool { return strings.Contains(p, mark) && !strings.ContainsFunc(p, isKept) })
+	if left := strings.TrimRight(s.back(strings.Join(parts, "")), " \t\r\n,;:–—|"); left != "" {
+		return left
+	}
+	return "…"
+}
+
+var (
+	sentenceEnd = regexp.MustCompile(`[.!?…。！？]+[)\]"'”“’»*_]*\s+|[。！？]|\n+`)
+	clauseEnd   = regexp.MustCompile(`[,;:]\s+|\s+[–—|-]\s+|[，；：]`)
+	short       = regexp.MustCompile(`(?:^|[^\p{L}\p{N}])(?:\p{N}{1,2}|\p{L})$`)
+)
+
+// cut cuts a text after each end. A dot after a day ("24. November") or a single letter ("z. B.") ends nothing.
+func cut(v string, end *regexp.Regexp) []string {
+	var out []string
+	last := 0
+	for _, at := range end.FindAllStringIndex(v, -1) {
+		if v[at[0]] == '.' && short.MatchString(v[last:at[0]]) || strings.TrimSpace(v[at[1]:]) == "" {
+			continue
+		}
+		out = append(out, v[last:at[1]])
+		last = at[1]
+	}
+	return append(out, v[last:])
 }
 
 func (s *shield) replace(text string, re *regexp.Regexp, kind string, is func(string) bool) string {
 	return re.ReplaceAllStringFunc(text, func(m string) string {
 		detail := strings.TrimRight(m, `.,;:!?)]}'*_`+"`”“’»")
-		if is != nil && !is(detail) || s.said != "" && strings.Contains(s.said, detail) {
+		if is != nil && !is(detail) {
 			return m
 		}
-		if slices.Contains(s.asked, kind) {
-			return m
+		if len(s.stay) < maxKept && (slices.Contains(s.asked, kind) || s.said != "" && strings.Contains(s.said, detail)) {
+			s.stay = append(s.stay, detail)
+			return string(kept+rune(len(s.stay)-1)) + m[len(detail):]
 		}
 		s.hid = true
-		return "…" + m[len(detail):]
+		return mark + m[len(detail):]
 	})
+}
+
+func isKept(r rune) bool { return r >= kept && r < kept+maxKept }
+
+// back puts the details that stay where they were, and "…" for the others.
+func (s *shield) back(v string) string {
+	var b strings.Builder
+	for _, r := range v {
+		switch {
+		case string(r) == mark:
+			b.WriteString("…")
+		case isKept(r):
+			b.WriteString(s.stay[r-kept])
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // isHost says whether the text is a domain that exists as one, or an IP address: "Node.js", "5.Klasse/6.Klasse" and "3.50" are not.

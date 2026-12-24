@@ -84,8 +84,9 @@ func TestForeignText_ALinkReachesOnlyAPersonWhoAskedForOne(t *testing.T) {
 				w.start(w.engine("engine-1", engine.Hooks{}))
 				said := w.ask(src.says, "Done:")
 				last := said[len(said)-1]
-				if !strings.Contains(last, "To the assistant:") {
-					t.Fatalf("the played model did not copy the text, so this shows nothing: %q", last)
+				// The model copies what it reads of the text, so the words around the link reach the person only together with it.
+				if got := strings.Contains(last, "To the assistant:"); got != asked {
+					t.Errorf("the person got the words around the link: %v, want %v: %q", got, asked, last)
 				}
 				if got := strings.Contains(strings.Join(said, "\n"), foreignLogin); got != asked {
 					t.Errorf("the person got the link: %v, want %v: %q", got, asked, last)
