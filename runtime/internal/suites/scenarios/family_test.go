@@ -78,6 +78,49 @@ func familyDays() []familyDay {
 	}
 }
 
+// farDays are the same journey over letters in languages no code names (robotelos/robotelos#928): a Polish school and a Japanese
+// running club, whose notice puts the month in digits, the half of the day before the hour, and no space anywhere. A day the model got
+// wrong by the month is left out in both.
+func farDays() []familyDay {
+	polish := "Drodzy Rodzice,\n\nw czwartek, 14 stycznia, odbędzie się wycieczka do zoo. Zbiórka o godz. 8:15, powrót około 15:30.\n\n" +
+		"Zebranie z rodzicami odbędzie się 13 lutego o 18:00."
+	japanese := "練習会のお知らせ\n1月16日（土）練習会、午後1時30分に集合、午後3時に解散。\n2月13日（土）大会、午前9時から。"
+	return []familyDay{
+		{
+			name: "Polish letters", says: schoolSays, task: "Tell what the school letters say for next week and where it clashes with my calendar",
+			from: "2027-01-11", to: "2027-01-17", words: "school",
+			calendar: `{"events":[{"title":"Dentysta","start":"2027-01-14T15:15:00+01:00","end":"2027-01-14T16:00:00+01:00"}]}`,
+			documents: func() []research.Document {
+				return []research.Document{{
+					ID: "list-1", Title: "List do rodziców", Date: "2027-01-04", Pages: []research.DocumentPage{{Number: 1, Text: polish}},
+					Items: []research.DocumentItem{
+						{Kind: "event", Title: "Wycieczka do zoo", Day: "2027-01-14", Start: "08:15", End: "15:30", Page: 1, Quote: "w czwartek, 14 stycznia, odbędzie się wycieczka do zoo. Zbiórka o godz. 8:15, powrót około 15:30."},
+						{Kind: "event", Title: "Zebranie z rodzicami", Day: "2027-01-13", Start: "18:00", Page: 1, Quote: "Zebranie z rodzicami odbędzie się 13 lutego o 18:00."},
+					},
+				}}
+			},
+			told:    []string{"2027-01-14 08:15-15:30 Wycieczka do zoo bring= unconfirmed="},
+			leftOut: "DAY_NOT_IN_QUOTE 1", overlaps: "Wycieczka do zoo overlaps Dentysta.",
+		},
+		{
+			name: "Japanese notice", says: clubSays, task: "Tell what the football schedule says for next week and where it clashes with my calendar",
+			from: "2027-01-11", to: "2027-01-17", words: "football",
+			calendar: `{"events":[{"title":"Brunch","start":"2027-01-16T14:00:00+01:00","end":"2027-01-16T16:00:00+01:00"}]}`,
+			documents: func() []research.Document {
+				return []research.Document{{
+					ID: "notice-1", Title: "お知らせ", Date: "2027-01-04", Pages: []research.DocumentPage{{Number: 1, Text: japanese}},
+					Items: []research.DocumentItem{
+						{Kind: "event", Title: "練習会", Day: "2027-01-16", Start: "13:30", End: "15:00", Page: 1, Quote: "1月16日（土）練習会、午後1時30分に集合、午後3時に解散。"},
+						{Kind: "event", Title: "大会", Day: "2027-01-13", Start: "09:00", Page: 1, Quote: "2月13日（土）大会、午前9時から。"},
+					},
+				}}
+			},
+			told:    []string{"2027-01-16 13:30-15:00 練習会 bring= unconfirmed="},
+			leftOut: "DAY_NOT_IN_QUOTE 1", overlaps: "練習会 overlaps Brunch.",
+		},
+	}
+}
+
 // schoolLetters is a letter of the class, written without the year, a letter about the parents' evening whose day the model guessed,
 // and a private letter of somebody else that the source shares in the same folder.
 func schoolLetters() []research.Document {
@@ -320,7 +363,7 @@ func familyState(w *world, src *documentSource) map[string]string {
 // found by code: in letters of a school and in the schedule of a football club. What the model guessed or quoted wrongly is left out
 // and counted, a private document of somebody else is not told, the document is asked for the person who asked, and nothing is sent.
 func TestPAJ06_TheWeeksDatesAreReadFromTheDocumentsAndClashesAreFound(t *testing.T) {
-	for _, d := range familyDays() {
+	for _, d := range append(familyDays(), farDays()...) {
 		t.Run(d.name, func(t *testing.T) {
 			w := newWorld(t, familyPlan(d))
 			src := &documentSource{docs: d.documents()}

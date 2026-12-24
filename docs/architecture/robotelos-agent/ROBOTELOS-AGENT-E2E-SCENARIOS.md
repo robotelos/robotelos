@@ -985,9 +985,8 @@ the words that narrow it; a run that no person started reads nothing. What it an
 only when its quote is on its page (as whole words), names it with a word of its title, and writes its day and no other day: a quote of two
 days is a part of a schedule, where a day or a time may belong to the other line. A day without a year is read after the document's date:
 from a month before it, so a December letter that names 14 January means the January after it. A time, an end, the person it concerns and
-each thing to bring are kept only when the quote shows them; what is not shown is named under `unconfirmed`. Days and times are read in the
-forms letters use in English, German, French, Spanish, Italian and Dutch (`written.go`), and other languages lose their items rather than
-gain wrong ones: a weekday alone is no day, a number that could be a price, a duration, a class or a fraction is no time, and "am" before a
+each thing to bring are kept only when the quote shows them; what is not shown is named under `unconfirmed`. Days and times are read
+in the forms letters use in every language the Unicode CLDR holds complete data for (3.50): a weekday alone is no day, a number that could be a price, a duration, a class or a fraction is no time, and "am" before a
 capital is the German "on". A time is on the clock of its day, also when the clocks change. An item stated twice is told once. A private
 document goes only to a run of its owner; anyone else learns nothing of it, not even a count. Titles of items left out are not told, since
 nothing checked them. Events with a time are the output `timed`, declared as `Spans` without a holder (an item names whom it concerns, not
@@ -1189,3 +1188,29 @@ chosen.
 
 Scenario (`multigoal_test.go`): **TestAYesWithTwoApprovalsOpenIsAskedAbout**, with a model that says none and with one that takes the first
 of the list: nothing is approved. Eval: `evalkit/testdata/chooser.json`.
+
+### 3.50 Dates in documents are read in every language (robotelos/robotelos#928)
+
+The check of 3.41 and 3.42 (does the quote write this day and this time?) used word lists for six languages; a Polish letter lost all its
+items. The names of months, weekdays, halves of the day and hours now come from the Unicode CLDR: `research/cldr/names.json` is written by
+the generator beside it from one CLDR version, and no Go file holds a word of any language. A new version is a new file, not new code.
+
+A quote is read number by number. A number may be a day in several languages, and another one in each; the day is shown only when every
+number that any language reads as a day may be the day the model proposes. So a language that knows one of two months hides no second day
+("14 April to 15 May"), and spans that write both days with the same sign or a dash ("14.-15. Januar", "1月14日から15日") show neither day. A correction
+holds to a stricter rule: no other day and no other number that may be an hour may stand beside the value ("nicht 15 Uhr, sondern 16"). Digits of
+every script count, as do scripts without spaces and the order of day and month, and of the hour and its half, that a language uses. The
+model still proposes the day; code only keeps what the quote shows. The owner's corrections are read once for all items.
+
+**Limits.** What cannot be read is left out, never guessed: an item loses its day and is left out, or loses its time and is told without it.
+Not read are numbers written as words; names the CLDR does not list (a regional name of a weekday, an inflected weekday); other calendars than the
+Gregorian one (the year of an era is not compared); an hour without a word of the clock ("at 9"), and with "h" after a word the CLDR does not
+list before a time ("vers 15h"); an hour in Chinese or Korean with more words at once behind it, which may be "half past"; minutes that may
+count something else ("15 Uhr 30 Kinder"); a month of three letters written small before most words ("le 14 mai au
+gymnase", but "le 14 mai à 9h" is read); and a title that shares only a
+short word written small with its quote. A first day without its month or a sign is not seen ("14 and 15 January" shows the 15th), nor is a half
+hour in words in languages with spaces ("3 giờ rưỡi").
+
+**Tests.** Unit (`languages_test.go`): every month name of every language is read as its month, and dates and times of letters in
+languages no code names; two days of any language show neither; dates and times that look alike in two languages. Scenario: `TheWeeksDatesAreReadFromTheDocumentsAndClashesAreFound` runs over a Polish school letter and a
+Japanese club notice too; the clash with the calendar is found, and an item the model moved by a month is left out.
