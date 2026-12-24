@@ -15,6 +15,7 @@
 package models
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,7 +41,7 @@ import (
 type Spec struct {
 	Name        string  // for example qwen3:8b
 	Temperature float64 // 0 for a classification
-	NumCtx      int     // the context window an Ollama server is asked for, in tokens; 0: the server's own
+	NumCtx      int     // the context window an Ollama server is asked for, in tokens; 0: that of the Config
 	// Seed is sent with the structured calls to Ollama; nil: none is sent. ReAct steps and Azure send none.
 	Seed *int
 }
@@ -49,9 +50,12 @@ type Spec struct {
 // small and fast.
 type Config struct {
 	// Provider is ProviderOllama (the default when empty) or ProviderAzure.
-	Provider    string
-	OllamaURL   string      // for example http://127.0.0.1:11434
-	Azure       AzureConfig // read when Provider is ProviderAzure
+	Provider  string
+	OllamaURL string      // for example http://127.0.0.1:11434
+	Azure     AzureConfig // read when Provider is ProviderAzure
+	// NumCtx is the context window an Ollama server is asked for by every call whose Spec names none, in tokens; 0: the server's own.
+	// One size serves every role, because Ollama loads a model again when the size changes between two calls.
+	NumCtx      int
 	Interpreter Spec
 	Narrator    Spec
 	// Planner is the model that proposes plans; it is optional, and Propose refuses to run
@@ -210,6 +214,16 @@ func (m *Models) generate(ctx context.Context, role string, spec Spec, system, u
 	return out, err
 }
 
+// ollamaOptions are the options of one call to Ollama.
+func (m *Models) ollamaOptions(spec Spec) *gollama.GenerateContentConfig {
+	temperature := spec.Temperature
+	options := &gollama.GenerateContentConfig{Think: gollama.ThinkEnabled(false), Temperature: &temperature, Seed: spec.Seed}
+	if n := cmp.Or(spec.NumCtx, m.cfg.NumCtx); n > 0 {
+		options.NumCtx = &n
+	}
+	return options
+}
+
 func (m *Models) generateRaw(ctx context.Context, spec Spec, system, user string, schema any) (json.RawMessage, *ai.GenerationUsage, error) {
 	temperature := spec.Temperature
 	if m.cfg.Provider == ProviderAzure {
@@ -220,13 +234,9 @@ func (m *Models) generateRaw(ctx context.Context, spec Spec, system, user string
 		}
 		return json.RawMessage(resp.Text()), resp.Usage, nil
 	}
-	options := &gollama.GenerateContentConfig{Think: gollama.ThinkEnabled(false), Temperature: &temperature, Seed: spec.Seed}
-	if n := spec.NumCtx; n > 0 {
-		options.NumCtx = &n
-	}
 	resp, err := genkit.Generate(withSchema(ctx, schema), m.g,
 		ai.WithModelName("ollama/"+spec.Name), ai.WithSystem(system), ai.WithPrompt(user),
-		ai.WithConfig(options),
+		ai.WithConfig(m.ollamaOptions(spec)),
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("models: generate with %s: %w", spec.Name, err)
