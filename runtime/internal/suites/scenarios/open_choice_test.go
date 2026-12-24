@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build integration
+
 package scenarios
 
 import (
