@@ -519,12 +519,29 @@ func (t text) minutesAt(at int, days []dayNumber) (said int, sure bool) {
 	switch {
 	case slices.Contains([]rune(".:"), t.rune(from+2)) && t.digit(from+3): // 10 Uhr 15.30
 		return -1, true
-	case len(lexiconOf().find(t, next, true, minuteWord)) > 0,
+	case t.moreFollow(next): // 15 Uhr 10-12 Kinder
+		return 0, false
+	case slices.ContainsFunc(lexiconOf().find(t, next, true, minuteWord), func(w found) bool {
+		return t.unspaced(next) || !t.letter(t.skip(w.to, true)) // 14 Uhr 30 Minuten Pause
+	}),
 		g[1] == "" && !t.unspaced(from-1) && !t.unspaced(from+2),
 		!t.letter(next) && !unicode.Is(unicode.Sc, t.rune(next)) && !t.digit(next) && t.rune(next) != '%':
 		return atoi(g[2]), true
 	}
 	return 0, false
+}
+
+// moreFollow says whether another number follows with a dash or a comma that is no hour: the numbers count something else.
+func (t text) moreFollow(at int) bool {
+	from := t.skip(at+1, true)
+	if r := t.rune(at); r != '-' && r != ',' || !t.digit(from) {
+		return false
+	}
+	n := digits{from: from, to: from}
+	for t.digit(n.to) {
+		n.to++
+	}
+	return !t.isHour(n) && t.rune(n.to) != ':' && t.rune(n.to) != '.'
 }
 
 // goesOnInWords says whether an hour in a script without spaces may go on in words: 3時半 and 3시 반 are half past three. What Japanese adds to

@@ -286,6 +286,10 @@ func TestATimeIsReadAsTheTextWritesIt(t *testing.T) {
 		"오후 3시간":                            "",
 		"15 Uhr 30 Kinder":                  "",
 		"à 15h 10 euros":                    "",
+		"14 Uhr 30 Minuten Pause":           "",
+		"15 h 45 minutes de sport":          "",
+		"15 Uhr 10-12 Kinder":               "",
+		"9 Uhr 30 - 11 Uhr":                 "09:30 11:00",
 		"15時30人":                            "",
 		"15時30分":                            "15:30",
 		"à 8 h 30, au gymnase":              "08:30",
@@ -308,6 +312,14 @@ func TestATimeIsReadAsTheTextWritesIt(t *testing.T) {
 	}
 }
 
+func TestAnHourIsNoDayOfTheMonth(t *testing.T) {
+	for _, words := range []string{"it starts 3pm sharp", "at 9am", "5pm instead", "15時です"} {
+		if days := bareDays(words); len(days) > 0 {
+			t.Errorf("%q names the days %v", words, days)
+		}
+	}
+}
+
 func TestACorrectionThatNamesTwoValuesGroundsNeither(t *testing.T) {
 	ref := time.Date(2027, 1, 14, 0, 0, 0, 0, time.UTC)
 	for _, c := range []Correction{
@@ -318,6 +330,8 @@ func TestACorrectionThatNamesTwoValuesGroundsNeither(t *testing.T) {
 		{Field: "start", Value: "09:00", Words: "am 9. Januar"},
 		{Field: "start", Value: "09:00", Words: "am 9."},
 		{Field: "start", Value: "15:00", Words: "14 na 15"},
+		{Field: "day", Value: "2027-01-15", Words: "3pm, not 15°"},
+		{Field: "day", Value: "2027-01-17", Words: "it starts 17h sharp"},
 		{Field: "start", Value: "03:00", Words: "at 4 instead of at 3"},
 		{Field: "start", Value: "15:00", Words: "erst um 16 und nicht um 15"},
 		{Field: "start", Value: "15:00", Words: "a las 16 en vez de las 15"},

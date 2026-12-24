@@ -135,7 +135,7 @@ func bareDays(words string) []int {
 		switch {
 		case n.to-n.from > 2, sign == "", t.digit(n.to + 1),
 			slices.Contains([]rune(".:/-"), before) && t.digit(n.from-2), unicode.IsLetter(before) && !t.unspaced(n.from-1),
-			len(x.find(t, n.to, true, clockWord, hourWord)) > 0: // 15時
+			len(x.find(t, n.to, true, clockWord, hourWord, amWord, pmWord)) > 0, t.rune(n.to) == '°': // 15時, 3pm
 			continue
 		}
 		if slices.ContainsFunc(days, func(d dayNumber) bool { return n.from >= d.from && n.to <= d.to }) {

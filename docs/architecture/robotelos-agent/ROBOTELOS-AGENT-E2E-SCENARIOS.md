@@ -1196,7 +1196,8 @@ model still proposes the day; code only keeps what the quote shows. The owner's 
 Not read are numbers written as words; names the CLDR does not list (a regional name of a weekday, an inflected weekday); other calendars than the
 Gregorian one (the year of an era is not compared); an hour without a word of the clock ("at 9"), and with "h" after a word the CLDR does not
 list before a time ("vers 15h"); an hour in Chinese or Korean with more words at once behind it, which may be "half past"; minutes that may
-count something else ("15 Uhr 30 Kinder"); a month of three letters written small before another word; and a title that shares only a
+count something else ("15 Uhr 30 Kinder"); a month of three letters written small before most words ("le 14 mai au
+gymnase", but "le 14 mai à 9h" is read); and a title that shares only a
 short word written small with its quote. A first day without its month or a sign is not seen ("14 and 15 January" shows the 15th), nor is a half
 hour in words in languages with spaces ("3 giờ rưỡi").
 
