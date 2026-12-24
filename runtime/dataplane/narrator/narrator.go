@@ -566,7 +566,9 @@ var (
 
 // Narrator writes messages.
 type Narrator struct {
-	Model    Model
+	Model Model
+	// Contacts says which contact details the person asked for; nil: none, so none is taken from what others wrote (Shield).
+	Contacts ContactModel
 	Prompt   prompts.Prompt // zero: the narrator prompt of this build
 	Attempts int            // default 2: one retry with feedback
 	// MaxHistory bounds earlier messages sent; default 6.
@@ -607,7 +609,7 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	for i, h := range hist {
 		bounded[i] = HistoryItem{FromUser: h.FromUser, Text: truncate(h.Text, 500)}
 	}
-	req := Request{Prompt: prompt, History: bounded, Facts: in.Facts}
+	req := Request{Prompt: prompt, History: bounded, Facts: Shield(ctx, n.Contacts, in.Facts)}
 
 	var last error
 	var best *Message // a message that makes every required assertion but does not quote every ref of in.Confirm

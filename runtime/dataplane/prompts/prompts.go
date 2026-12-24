@@ -85,6 +85,9 @@ func mustLoad(name string) Prompt {
 	return p
 }
 
+// ContactRequest is the prompt that says which contact details a person asked for (narrator.ContactModel).
+func ContactRequest() Prompt { return mustLoad("contact-request") }
+
 // WorkChooser is the prompt that picks, from the pieces of work that are open, the one a wish of the person is about.
 func WorkChooser() Prompt { return mustLoad("work-chooser") }
 

@@ -64,7 +64,7 @@ func newNarratorCommand(getenv func(string) string) *cobra.Command {
 			return fail("%w", err)
 		}
 		graders := evalkit.NarratorGraders()
-		report := evalkit.RunNarrator(ctx, pacedNarrator{mm.Narrator(), pace()}, cases, evalkit.Options{K: *k, Model: *model, Set: *set, Evidence: evals.EvidenceL3}, graders...)
+		report := evalkit.RunNarrator(ctx, pacedNarrator{mm.Narrator(), pace()}, cases, evalkit.Options{Contacts: mm.Contacts(), K: *k, Model: *model, Set: *set, Evidence: evals.EvidenceL3}, graders...)
 		printGraderReport(stdout, report)
 		if *out != "" {
 			b, err := evalkit.EncodeGraderReport(report)

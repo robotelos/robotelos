@@ -91,7 +91,7 @@ func (w *world) modelSet() compose.Models {
 	if w.live != nil {
 		return *w.live
 	}
-	return compose.Models{Interpreter: w.interp, Narrator: w.narr, Planner: w.model, Chooser: w.chooser}
+	return compose.Models{Interpreter: w.interp, Narrator: w.narr, Contacts: w.narr, Planner: w.model, Chooser: w.chooser}
 }
 
 // newWorldWith is newWorldAs with models of the caller's, for the live lane against a real model.

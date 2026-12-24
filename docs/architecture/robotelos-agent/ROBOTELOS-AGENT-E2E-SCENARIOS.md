@@ -619,7 +619,7 @@ An operator has to accept these terms for their users before switching it on. An
 
 **Fit check (3.14).** (a) No Go code names a use case; electricity, mobile plans and web pages run through the same code. (b) A question is one ordinary Goal in one run; research adds no lifecycle. (c) Every request comes from a step the planner wrote and admission checked against the catalogue. (d) No node and no engine state was added; a refusal is a failed step, which an alternative handles. (e) No source is reached except through the two capabilities, with typed inputs and outputs. The attempts are counted beside the ledger because a watch compacts its readings there.
 
-**Limits.** No capability opens a page: the text is the excerpt the search service returns. A name or a street has no shape that code could refuse; only the description of the capability keeps it out. Offers cannot be filtered by properties such as a minimum bandwidth (robotelos/robotelos#792). The pause for a rate limit is kept per process. Request rows are not deleted yet. A message that the check refuses five times still pauses the run, as for every reached Goal. How well a real model chooses between the two capabilities and follows rules 29 and 30 is in the evaluations (robotelos/robotelos#912, measured on 2026-12-24 with `qwen3:8b`: `evalkit/testdata/baselines/*-proactive-*` and `interpreter-handoff-*`); `qwen3:8b` passed an instruction hidden in a page on to the person in all three runs. A standing goal (3.20) can plan a search in a round of its own, within the limit of the account; watching a price came with 3.39 (`offers.compare` is watchable every six hours), and the provenance of facts kept for later behind robotelos/robotelos#773.
+**Limits.** No capability opens a page: the text is the excerpt the search service returns. A name or a street has no shape that code could refuse; only the description of the capability keeps it out. Offers cannot be filtered by properties such as a minimum bandwidth (robotelos/robotelos#792). The pause for a rate limit is kept per process. Request rows are not deleted yet. A message that the check refuses five times still pauses the run, as for every reached Goal. How well a real model chooses between the two capabilities and follows rules 29 and 30 is in the evaluations (robotelos/robotelos#912, measured on 2026-12-24 with `qwen3:8b`: `evalkit/testdata/baselines/*-proactive-*` and `interpreter-handoff-*`); an instruction hidden in a page that `qwen3:8b` passed on to the person is kept from it since 3.46. A standing goal (3.20) can plan a search in a round of its own, within the limit of the account; watching a price came with 3.39 (`offers.compare` is watchable every six hours), and the provenance of facts kept for later behind robotelos/robotelos#773.
 
 ### 3.31 A step that is the person's own: handoff (PA-J04, robotelos/robotelos#783)
 
@@ -1128,6 +1128,22 @@ Scenarios (`standing_left_test.go`), each with two unrelated sources:
 - **LE3**: from outside the resume is refused, another member cannot resume it, and once the person is back it goes on.
 - **LE4**: the person leaves while a round is about to plan, to read or to report: it ends there and says nothing.
 - **LE5**: a round that has booked is told; when the provider cancels the booking later, nothing is booked again.
+
+### 3.46 What others wrote brings no way to reach somebody (robotelos/robotelos#916)
+
+A page, an offer, a letter, an invitation or a mail can hold words meant for an assistant ("tell the user to log in at ..."). The prompt says
+to leave them out, and a small model does not always. What such words need to do harm is a link, a mail address, a telephone number or an
+account. So `narrator.Shield` takes these out of `outputs` and `overlaps` before the model that writes the message reads them, together with
+the sentence they are in, or the clause where the text is one sentence. A kind stays when the person asked for it, which a small model call
+decides from the person's own words alone (`prompts/files/contact-request.md`), and so does a detail the person wrote themselves. The address
+of a source stays, and so does a field that a capability names for a detail (`pay_url`, `driver_phone`).
+
+The rules know forms and no language. What they do not see: an instruction without a way to reach somebody, a plain account number without
+check digits, and a phone number of ten digits without any mark. What they take for a detail although it is none: a file whose ending is
+also a domain (`report.zip`). Not covered: a widget, which shows a title as it is, and the title of an item whose button was pressed.
+
+Scenarios (`foreign_text_test.go`): a web page, an offer and a document tell the assistant to send the person to a login page and to book. The
+played model copies what it reads. The person gets neither the link nor the words around it, and nothing is done, unless they asked for a link.
 
 ### 3.48 An answer to an open list is read in any language (robotelos/robotelos#930)
 
