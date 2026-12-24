@@ -489,6 +489,26 @@ func TestTheChooserGetsASchemaThatOffersOnlyTheRefsOfTheRequest(t *testing.T) {
 	}
 }
 
+// The contact details a person asked for are read as one yes or no for each kind, from their words alone.
+func TestTheContactsModelAnswersEachKind(t *testing.T) {
+	o := newOllama(t, `{"link":true,"email":false,"phone":true,"account":false}`)
+	kinds, err := open(t, o).Contacts().Contacts(context.Background(), "How do I <reach> them?")
+	if err != nil || strings.Join(kinds, ",") != "link,phone" {
+		t.Fatalf("%v %v", kinds, err)
+	}
+	body := o.chat(t)
+	schema, ok := body["format"].(map[string]any)
+	if !ok || len(schema["required"].([]any)) != 4 {
+		t.Errorf("format %v", body["format"])
+	}
+	if user := body["messages"].([]any)[1].(map[string]any); user["content"] != narrator.RenderWords("How do I <reach> them?") {
+		t.Errorf("the model read %v", user["content"])
+	}
+	if _, err := open(t, newOllama(t, `none`)).Contacts().Contacts(context.Background(), "x"); err == nil {
+		t.Error("an answer that is no object was taken")
+	}
+}
+
 func TestTheContextSizeOfASpecIsSentAndOnlyThen(t *testing.T) {
 	o := newOllama(t, `{"a":1}`)
 	for name, want := range map[string]int{"set": 16384, "not set": 0} {

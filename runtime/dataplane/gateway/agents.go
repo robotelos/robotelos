@@ -35,7 +35,7 @@ func agents(ctx context.Context, cfg Config, conversations store.Store, appDB *s
 	}
 	agent, _, err := compose.Agent(compose.AgentConfig{
 		Conversations: conversations, DB: appDB, AgentID: GoalAgentID,
-		Models:       compose.Models{Interpreter: ms.Interpreter(), Narrator: ms.Narrator(), Chooser: ms.Chooser()},
+		Models:       compose.Models{Interpreter: ms.Interpreter(), Narrator: ms.Narrator(), Chooser: ms.Chooser(), Contacts: ms.Contacts()},
 		Capabilities: capabilityIDs(cfg),
 	})
 	if err != nil {

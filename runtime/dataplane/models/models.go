@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
@@ -196,6 +198,27 @@ func (n narratorModel) Generate(ctx context.Context, req narrator.Request) (json
 		return nil, errors.New("models: the narrator's facts allow no kind of assertion")
 	}
 	return n.m.generate(ctx, "narrator", n.m.cfg.Narrator, req.Prompt.Text, narrator.Render(req), messageSchema(kinds))
+}
+
+// Contacts returns the model that says which contact details a person asked for: the narrator's, for the answer is part of its message.
+func (m *Models) Contacts() narrator.ContactModel { return contactModel{m} }
+
+type contactModel struct{ m *Models }
+
+// Contacts implements narrator.ContactModel.
+func (c contactModel) Contacts(ctx context.Context, words string) ([]string, error) {
+	if err := configured(c.m.cfg.Narrator, "narrator"); err != nil {
+		return nil, err
+	}
+	raw, err := c.m.generate(ctx, "contacts", c.m.cfg.Narrator, prompts.ContactRequest().Text, narrator.RenderWords(words), contactSchema())
+	if err != nil {
+		return nil, err
+	}
+	var asked map[string]bool
+	if err := json.Unmarshal(raw, &asked); err != nil {
+		return nil, fmt.Errorf("models: the contact details asked for: %w", err)
+	}
+	return slices.DeleteFunc(narrator.ContactKinds(), func(kind string) bool { return !asked[kind] }), nil
 }
 
 // generate asks one model once and returns its answer as raw JSON. Thinking is off: these

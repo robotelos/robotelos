@@ -378,10 +378,11 @@ type ScriptedNarrator struct {
 	mu        sync.Mutex
 	texts     map[string]string // user's words → the message to write
 	calls     int
-	fail      int             // fail this many calls first, as an overloaded model does
-	overclaim int             // answer this many calls with a claim the facts do not support
-	failKinds map[string]bool // fail every call whose facts include one of these kinds
-	copies    string          // tell a reached goal with every text of its outputs that holds this, word for word
+	fail      int                 // fail this many calls first, as an overloaded model does
+	overclaim int                 // answer this many calls with a claim the facts do not support
+	failKinds map[string]bool     // fail every call whose facts include one of these kinds
+	copies    string              // tell a reached goal with every text of its outputs that holds this, word for word
+	asks      map[string][]string // the contact details that a person asks for, by their words
 	requests  []narrator.Request
 }
 
@@ -420,6 +421,17 @@ func (s *ScriptedNarrator) Overclaim(n int) *ScriptedNarrator { s.overclaim = n;
 // Copies makes the model a poor one: it repeats every text of the outputs of a reached goal that holds part, as it stands, whatever it is
 // told about it.
 func (s *ScriptedNarrator) Copies(part string) *ScriptedNarrator { s.copies = part; return s }
+
+// Asks scripts which contact details the person asks for with these words; any other words ask for none.
+func (s *ScriptedNarrator) Asks(words string, kinds ...string) *ScriptedNarrator {
+	s.asks = map[string][]string{words: kinds}
+	return s
+}
+
+// Contacts implements narrator.ContactModel.
+func (s *ScriptedNarrator) Contacts(_ context.Context, words string) ([]string, error) {
+	return s.asks[words], nil
+}
 
 // textsWith are the texts anywhere in v that hold part.
 func textsWith(v any, part string) []string {

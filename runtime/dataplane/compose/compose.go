@@ -40,6 +40,8 @@ type Models struct {
 	Planner     engine.Model
 	// Chooser picks which piece of work a wish is about when several are open; nil asks the person instead.
 	Chooser interaction.ChooserModel
+	// Contacts says which contact details a person asked for; nil gives none that others wrote (narrator.Shield).
+	Contacts narrator.ContactModel
 }
 
 // AgentConfig assembles the protocol agent.
@@ -66,7 +68,7 @@ func Agent(c AgentConfig) (*goalagent.Agent, *narrator.Narrator, error) {
 	case c.Models.Narrator == nil:
 		return nil, nil, errors.New("compose: the agent needs a narrator model")
 	}
-	nar := &narrator.Narrator{Model: c.Models.Narrator}
+	nar := &narrator.Narrator{Model: c.Models.Narrator, Contacts: c.Models.Contacts}
 	var chooser *interaction.Chooser
 	if c.Models.Chooser != nil {
 		chooser = &interaction.Chooser{Model: c.Models.Chooser}
@@ -173,7 +175,7 @@ func Engine(c EngineConfig) (*Built, error) {
 			return nil, fmt.Errorf("compose: %s belongs to the platform and cannot be provided by the domain", reserved)
 		}
 	}
-	nar := &narrator.Narrator{Model: c.Models.Narrator}
+	nar := &narrator.Narrator{Model: c.Models.Narrator, Contacts: c.Models.Contacts}
 	providers := make(map[string]engine.Provider, len(c.Providers)+3)
 	maps.Copy(providers, c.Providers)
 	var emitter *goalagent.ProgressEmitter

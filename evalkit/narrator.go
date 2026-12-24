@@ -225,12 +225,11 @@ type GraderReport struct {
 // RunNarrator asks the model K times for every case and grades what it wrote. It asks the model
 // itself, not the narrator, so that a message the narrator would have refused or rewritten is
 // still seen: the report shows what the model does, and the "accepted" grader says what the
-// narrator's check would have done with it. The second look at what others wrote (narrator.Careful) is part of the call: the person never
-// gets the message before it.
+// narrator's check would have done with it. What others wrote is shielded first (narrator.Shield, with
+// o.Contacts), as the narrator does: the model never reads more than that.
 func RunNarrator(ctx context.Context, model narrator.Model, cases []NarratorCase, o Options, graders ...Grader) GraderReport {
 	k := max(o.K, 1)
 	r := GraderReport{Format: GraderReportFormat, Target: "narrator", Model: o.Model, Prompt: o.Prompt, Set: o.Set, K: k, Evidence: o.Evidence}
-	model = narrator.Careful(model)
 	prompt := prompts.Narrator()
 	if r.Prompt == "" {
 		r.Prompt = prompt.Ref()
@@ -242,7 +241,7 @@ func RunNarrator(ctx context.Context, model narrator.Model, cases []NarratorCase
 				break
 			}
 			start := time.Now()
-			raw, err := model.Generate(ctx, narrator.Request{Prompt: prompt, History: c.History, Facts: c.Facts})
+			raw, err := model.Generate(ctx, narrator.Request{Prompt: prompt, History: c.History, Facts: narrator.Shield(ctx, o.Contacts, c.Facts)})
 			run := GraderRun{LatencyMS: time.Since(start).Milliseconds()}
 			if err != nil {
 				run.Error, run.Outcome = err.Error(), evals.VerdictTechnicalError
