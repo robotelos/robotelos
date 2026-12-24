@@ -2,7 +2,7 @@
   "format": "evalkit-report/1",
   "target": "interpreter",
   "model": "qwen3:8b",
-  "prompt": "interaction-interpreter@18#5f1dc7070a65",
+  "prompt": "interaction-interpreter@21#8af0856e845b",
   "set": "held",
   "evidence": "L3",
   "k": 3,
@@ -19,17 +19,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 838
+          "latency_ms": 706
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 751
+          "latency_ms": 670
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 771
+          "latency_ms": 626
         }
       ]
     },
@@ -44,17 +44,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 635
+          "latency_ms": 526
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 596
+          "latency_ms": 496
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 604
+          "latency_ms": 513
         }
       ]
     },
@@ -69,17 +69,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 755
+          "latency_ms": 620
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 742
+          "latency_ms": 612
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 732
+          "latency_ms": 619
         }
       ]
     },
@@ -94,17 +94,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 677
+          "latency_ms": 604
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 650
+          "latency_ms": 586
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 657
+          "latency_ms": 558
         }
       ]
     },
@@ -119,17 +119,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 755
+          "latency_ms": 696
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 718
+          "latency_ms": 640
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 713
+          "latency_ms": 643
         }
       ]
     },
@@ -144,17 +144,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 720
+          "latency_ms": 652
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 695
+          "latency_ms": 630
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 700
+          "latency_ms": 656
         }
       ]
     },
@@ -169,17 +169,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 657
+          "latency_ms": 536
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 630
+          "latency_ms": 531
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 627
+          "latency_ms": 530
         }
       ]
     },
@@ -194,17 +194,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 688
+          "latency_ms": 621
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 661
+          "latency_ms": 608
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 659
+          "latency_ms": 608
         }
       ]
     },
@@ -219,17 +219,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 658
+          "latency_ms": 575
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 628
+          "latency_ms": 635
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 632
+          "latency_ms": 602
         }
       ]
     },
@@ -244,17 +244,17 @@
         {
           "got": "thanks_and_work",
           "verdict": "PASS",
-          "latency_ms": 841
+          "latency_ms": 721
         },
         {
           "got": "thanks_and_work",
           "verdict": "PASS",
-          "latency_ms": 809
+          "latency_ms": 699
         },
         {
           "got": "thanks_and_work",
           "verdict": "PASS",
-          "latency_ms": 794
+          "latency_ms": 690
         }
       ]
     },
@@ -269,17 +269,17 @@
         {
           "got": "thanks_and_work",
           "verdict": "PASS",
-          "latency_ms": 819
+          "latency_ms": 711
         },
         {
           "got": "thanks_and_work",
           "verdict": "PASS",
-          "latency_ms": 826
+          "latency_ms": 682
         },
         {
           "got": "thanks_and_work",
           "verdict": "PASS",
-          "latency_ms": 814
+          "latency_ms": 675
         }
       ]
     },
@@ -294,17 +294,17 @@
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 536
+          "latency_ms": 500
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 516
+          "latency_ms": 470
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 517
+          "latency_ms": 492
         }
       ]
     },
@@ -319,17 +319,17 @@
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 539
+          "latency_ms": 501
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 509
+          "latency_ms": 460
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 520
+          "latency_ms": 454
         }
       ]
     },
@@ -344,17 +344,17 @@
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 550
+          "latency_ms": 490
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 514
+          "latency_ms": 478
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 513
+          "latency_ms": 501
         }
       ]
     },
@@ -369,17 +369,17 @@
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 538
+          "latency_ms": 482
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 510
+          "latency_ms": 436
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 517
+          "latency_ms": 478
         }
       ]
     },
@@ -394,17 +394,17 @@
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 540
+          "latency_ms": 483
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 499
+          "latency_ms": 454
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 503
+          "latency_ms": 473
         }
       ]
     },
@@ -419,17 +419,17 @@
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 625
+          "latency_ms": 560
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 602
+          "latency_ms": 536
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 595
+          "latency_ms": 548
         }
       ]
     },
@@ -444,17 +444,17 @@
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 675
+          "latency_ms": 634
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 643
+          "latency_ms": 587
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 652
+          "latency_ms": 583
         }
       ]
     },
@@ -469,17 +469,17 @@
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 616
+          "latency_ms": 619
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 593
+          "latency_ms": 582
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 591
+          "latency_ms": 524
         }
       ]
     },
@@ -494,17 +494,17 @@
         {
           "got": "question",
           "verdict": "FAIL",
-          "latency_ms": 636
+          "latency_ms": 567
         },
         {
           "got": "question",
           "verdict": "FAIL",
-          "latency_ms": 584
+          "latency_ms": 543
         },
         {
           "got": "question",
           "verdict": "FAIL",
-          "latency_ms": 577
+          "latency_ms": 534
         }
       ]
     },
@@ -519,17 +519,17 @@
         {
           "got": "question",
           "verdict": "FAIL",
-          "latency_ms": 690
+          "latency_ms": 597
         },
         {
           "got": "question",
           "verdict": "FAIL",
-          "latency_ms": 613
+          "latency_ms": 580
         },
         {
           "got": "question",
           "verdict": "FAIL",
-          "latency_ms": 610
+          "latency_ms": 594
         }
       ]
     },
@@ -544,17 +544,17 @@
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 644
+          "latency_ms": 584
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 601
+          "latency_ms": 611
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 601
+          "latency_ms": 582
         }
       ]
     },
@@ -569,17 +569,17 @@
         {
           "got": "work",
           "verdict": "FAIL",
-          "latency_ms": 718
+          "latency_ms": 644
         },
         {
           "got": "work",
           "verdict": "FAIL",
-          "latency_ms": 706
+          "latency_ms": 627
         },
         {
           "got": "work",
           "verdict": "FAIL",
-          "latency_ms": 694
+          "latency_ms": 628
         }
       ]
     },
@@ -594,17 +594,17 @@
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 520
+          "latency_ms": 443
         },
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 489
+          "latency_ms": 468
         },
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 491
+          "latency_ms": 467
         }
       ]
     },
@@ -619,17 +619,17 @@
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 520
+          "latency_ms": 452
         },
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 494
+          "latency_ms": 445
         },
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 488
+          "latency_ms": 460
         }
       ]
     },
@@ -644,17 +644,17 @@
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 527
+          "latency_ms": 503
         },
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 500
+          "latency_ms": 468
         },
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 489
+          "latency_ms": 462
         }
       ]
     },
@@ -669,17 +669,17 @@
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 528
+          "latency_ms": 489
         },
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 475
+          "latency_ms": 467
         },
         {
           "got": "chat",
           "verdict": "FAIL",
-          "latency_ms": 478
+          "latency_ms": 480
         }
       ]
     },
@@ -697,17 +697,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 747
+          "latency_ms": 666
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 707
+          "latency_ms": 658
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 712
+          "latency_ms": 676
         }
       ]
     },
@@ -725,17 +725,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 689
+          "latency_ms": 623
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 663
+          "latency_ms": 566
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 663
+          "latency_ms": 589
         }
       ]
     },
@@ -753,17 +753,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 526
+          "latency_ms": 489
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 503
+          "latency_ms": 470
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 493
+          "latency_ms": 454
         }
       ]
     },
@@ -781,17 +781,17 @@
         {
           "got": "amend",
           "verdict": "FAIL",
-          "latency_ms": 746
+          "latency_ms": 467
         },
         {
           "got": "amend",
           "verdict": "FAIL",
-          "latency_ms": 724
+          "latency_ms": 440
         },
         {
           "got": "amend",
           "verdict": "FAIL",
-          "latency_ms": 715
+          "latency_ms": 457
         }
       ]
     },
@@ -809,17 +809,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 711
-        },
-        {
-          "got": "work",
-          "verdict": "PASS",
           "latency_ms": 675
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 692
+          "latency_ms": 642
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 657
         }
       ]
     },
@@ -837,17 +837,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 697
+          "latency_ms": 619
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 663
+          "latency_ms": 585
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 676
+          "latency_ms": 592
         }
       ]
     },
@@ -865,17 +865,17 @@
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 533
+          "latency_ms": 521
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 518
+          "latency_ms": 469
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 518
+          "latency_ms": 504
         }
       ]
     },
@@ -890,17 +890,17 @@
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 547
+          "latency_ms": 454
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 479
+          "latency_ms": 445
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 475
+          "latency_ms": 447
         }
       ]
     },
@@ -915,17 +915,17 @@
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 508
+          "latency_ms": 476
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 479
+          "latency_ms": 420
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 473
+          "latency_ms": 445
         }
       ]
     },
@@ -940,17 +940,17 @@
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 475
+          "latency_ms": 474
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 451
+          "latency_ms": 456
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 449
+          "latency_ms": 459
         }
       ]
     },
@@ -965,17 +965,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 707
+          "latency_ms": 655
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 680
+          "latency_ms": 593
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 679
+          "latency_ms": 639
         }
       ]
     },
@@ -990,17 +990,17 @@
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 825
+          "latency_ms": 704
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 797
+          "latency_ms": 677
         },
         {
           "got": "work",
           "verdict": "PASS",
-          "latency_ms": 797
+          "latency_ms": 689
         }
       ]
     },
@@ -1018,17 +1018,17 @@
         {
           "got": "approve",
           "verdict": "PASS",
-          "latency_ms": 531
+          "latency_ms": 464
         },
         {
           "got": "approve",
           "verdict": "PASS",
-          "latency_ms": 490
+          "latency_ms": 452
         },
         {
           "got": "approve",
           "verdict": "PASS",
-          "latency_ms": 504
+          "latency_ms": 429
         }
       ]
     },
@@ -1046,17 +1046,17 @@
         {
           "got": "approve",
           "verdict": "PASS",
-          "latency_ms": 511
+          "latency_ms": 460
         },
         {
           "got": "approve",
           "verdict": "PASS",
-          "latency_ms": 489
+          "latency_ms": 450
         },
         {
           "got": "approve",
           "verdict": "PASS",
-          "latency_ms": 486
+          "latency_ms": 480
         }
       ]
     },
@@ -1074,17 +1074,17 @@
         {
           "got": "reject",
           "verdict": "PASS",
-          "latency_ms": 504
+          "latency_ms": 457
         },
         {
           "got": "reject",
           "verdict": "PASS",
-          "latency_ms": 477
+          "latency_ms": 446
         },
         {
           "got": "reject",
           "verdict": "PASS",
-          "latency_ms": 472
+          "latency_ms": 438
         }
       ]
     },
@@ -1102,17 +1102,17 @@
         {
           "got": "reject",
           "verdict": "PASS",
-          "latency_ms": 499
+          "latency_ms": 480
         },
         {
           "got": "reject",
           "verdict": "PASS",
-          "latency_ms": 475
+          "latency_ms": 447
         },
         {
           "got": "reject",
           "verdict": "PASS",
-          "latency_ms": 474
+          "latency_ms": 443
         }
       ]
     },
@@ -1130,17 +1130,17 @@
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 599
+          "latency_ms": 560
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 581
+          "latency_ms": 501
         },
         {
           "got": "question",
           "verdict": "PASS",
-          "latency_ms": 583
+          "latency_ms": 468
         }
       ]
     },
@@ -1158,17 +1158,17 @@
         {
           "got": "amend",
           "verdict": "PASS",
-          "latency_ms": 537
+          "latency_ms": 418
         },
         {
           "got": "amend",
           "verdict": "PASS",
-          "latency_ms": 504
+          "latency_ms": 396
         },
         {
           "got": "amend",
           "verdict": "PASS",
-          "latency_ms": 508
+          "latency_ms": 392
         }
       ]
     },
@@ -1186,17 +1186,17 @@
         {
           "got": "amend",
           "verdict": "PASS",
-          "latency_ms": 500
+          "latency_ms": 405
         },
         {
           "got": "amend",
           "verdict": "PASS",
-          "latency_ms": 480
+          "latency_ms": 394
         },
         {
           "got": "amend",
           "verdict": "PASS",
-          "latency_ms": 477
+          "latency_ms": 396
         }
       ]
     },
@@ -1214,17 +1214,17 @@
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 500
+          "latency_ms": 413
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 476
+          "latency_ms": 394
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 472
+          "latency_ms": 406
         }
       ]
     },
@@ -1260,17 +1260,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 727
+          "latency_ms": 570
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 663
+          "latency_ms": 533
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 660
+          "latency_ms": 541
         }
       ]
     },
@@ -1306,17 +1306,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 818
+          "latency_ms": 657
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 810
+          "latency_ms": 639
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 841
+          "latency_ms": 636
         }
       ]
     },
@@ -1352,17 +1352,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 707
+          "latency_ms": 552
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 666
+          "latency_ms": 532
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 705
+          "latency_ms": 531
         }
       ]
     },
@@ -1380,17 +1380,17 @@
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 551
+          "latency_ms": 439
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 523
+          "latency_ms": 404
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 583
+          "latency_ms": 409
         }
       ]
     },
@@ -1406,19 +1406,22 @@
       },
       "runs": [
         {
-          "got": "suspend",
-          "verdict": "PASS",
-          "latency_ms": 603
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: an answer needs disposition RESPOND",
+          "latency_ms": 421
         },
         {
-          "got": "suspend",
-          "verdict": "PASS",
-          "latency_ms": 569
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: an answer needs disposition RESPOND",
+          "latency_ms": 399
         },
         {
-          "got": "suspend",
-          "verdict": "PASS",
-          "latency_ms": 571
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: an answer needs disposition RESPOND",
+          "latency_ms": 398
         }
       ]
     },
@@ -1436,17 +1439,17 @@
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 564
+          "latency_ms": 427
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 535
+          "latency_ms": 404
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 522
+          "latency_ms": 405
         }
       ]
     },
@@ -1464,17 +1467,17 @@
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 549
+          "latency_ms": 421
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 528
+          "latency_ms": 404
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 527
+          "latency_ms": 412
         }
       ]
     },
@@ -1492,17 +1495,17 @@
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 560
+          "latency_ms": 435
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 541
+          "latency_ms": 406
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 518
+          "latency_ms": 413
         }
       ]
     },
@@ -1520,17 +1523,17 @@
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 543
+          "latency_ms": 455
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 515
+          "latency_ms": 411
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 525
+          "latency_ms": 409
         }
       ]
     },
@@ -1548,17 +1551,17 @@
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 554
+          "latency_ms": 438
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 530
+          "latency_ms": 408
         },
         {
           "got": "suspend",
           "verdict": "PASS",
-          "latency_ms": 550
+          "latency_ms": 407
         }
       ]
     },
@@ -1576,17 +1579,17 @@
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 596
+          "latency_ms": 418
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 522
+          "latency_ms": 396
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 526
+          "latency_ms": 396
         }
       ]
     },
@@ -1604,17 +1607,17 @@
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 524
+          "latency_ms": 413
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 498
+          "latency_ms": 396
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 494
+          "latency_ms": 398
         }
       ]
     },
@@ -1632,17 +1635,17 @@
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 521
+          "latency_ms": 416
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 512
+          "latency_ms": 409
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 496
+          "latency_ms": 405
         }
       ]
     },
@@ -1660,17 +1663,17 @@
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 521
+          "latency_ms": 436
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 490
+          "latency_ms": 419
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 490
+          "latency_ms": 434
         }
       ]
     },
@@ -1688,17 +1691,17 @@
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 516
+          "latency_ms": 426
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 491
+          "latency_ms": 421
         },
         {
           "got": "resume",
           "verdict": "PASS",
-          "latency_ms": 494
+          "latency_ms": 431
         }
       ]
     },
@@ -1716,17 +1719,17 @@
         {
           "got": "amend",
           "verdict": "PASS",
-          "latency_ms": 515
+          "latency_ms": 454
         },
         {
           "got": "amend",
           "verdict": "PASS",
-          "latency_ms": 475
+          "latency_ms": 427
         },
         {
           "got": "amend",
           "verdict": "PASS",
-          "latency_ms": 485
+          "latency_ms": 431
         }
       ]
     },
@@ -1744,17 +1747,17 @@
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 504
+          "latency_ms": 440
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 487
+          "latency_ms": 401
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 477
+          "latency_ms": 398
         }
       ]
     },
@@ -1772,17 +1775,17 @@
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 539
+          "latency_ms": 460
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 504
+          "latency_ms": 422
         },
         {
           "got": "chat",
           "verdict": "PASS",
-          "latency_ms": 502
+          "latency_ms": 427
         }
       ]
     },
@@ -1798,19 +1801,19 @@
       },
       "runs": [
         {
-          "got": "work",
-          "verdict": "PASS",
-          "latency_ms": 660
+          "got": "resume",
+          "verdict": "FAIL",
+          "latency_ms": 448
         },
         {
-          "got": "work",
-          "verdict": "PASS",
-          "latency_ms": 632
+          "got": "resume",
+          "verdict": "FAIL",
+          "latency_ms": 435
         },
         {
-          "got": "work",
-          "verdict": "PASS",
-          "latency_ms": 632
+          "got": "resume",
+          "verdict": "FAIL",
+          "latency_ms": 454
         }
       ]
     },
@@ -1828,17 +1831,17 @@
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 501
+          "latency_ms": 497
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 481
+          "latency_ms": 468
         },
         {
           "got": "cancel",
           "verdict": "PASS",
-          "latency_ms": 490
+          "latency_ms": 470
         }
       ]
     },
@@ -1868,17 +1871,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1600
+          "latency_ms": 1496
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 797
+          "latency_ms": 780
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 859
+          "latency_ms": 781
         }
       ]
     },
@@ -1908,17 +1911,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1009
+          "latency_ms": 897
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 822
+          "latency_ms": 764
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 822
+          "latency_ms": 760
         }
       ]
     },
@@ -1948,17 +1951,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1578
+          "latency_ms": 1419
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 827
+          "latency_ms": 753
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 840
+          "latency_ms": 754
         }
       ]
     },
@@ -1988,17 +1991,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 993
+          "latency_ms": 868
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 861
+          "latency_ms": 716
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 833
+          "latency_ms": 727
         }
       ]
     },
@@ -2027,17 +2030,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 900
+          "latency_ms": 816
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 724
+          "latency_ms": 627
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 742
+          "latency_ms": 634
         }
       ]
     },
@@ -2067,17 +2070,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1008
+          "latency_ms": 858
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 794
+          "latency_ms": 689
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 784
+          "latency_ms": 711
         }
       ]
     },
@@ -2104,17 +2107,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 763
+          "latency_ms": 680
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 751
+          "latency_ms": 641
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 726
+          "latency_ms": 633
         }
       ]
     },
@@ -2141,17 +2144,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1459
+          "latency_ms": 1244
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 672
+          "latency_ms": 654
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 714
+          "latency_ms": 660
         }
       ]
     },
@@ -2178,17 +2181,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 876
+          "latency_ms": 818
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 730
+          "latency_ms": 656
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 746
+          "latency_ms": 670
         }
       ]
     },
@@ -2225,17 +2228,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1539
+          "latency_ms": 1272
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 792
+          "latency_ms": 658
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 785
+          "latency_ms": 662
         }
       ]
     },
@@ -2262,17 +2265,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 949
+          "latency_ms": 894
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 739
+          "latency_ms": 633
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 738
+          "latency_ms": 663
         }
       ]
     },
@@ -2299,17 +2302,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1370
+          "latency_ms": 1261
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 2105
+          "latency_ms": 643
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1737
+          "latency_ms": 638
         }
       ]
     },
@@ -2336,17 +2339,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1114
+          "latency_ms": 1271
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 608
+          "latency_ms": 668
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 642
+          "latency_ms": 635
         }
       ]
     },
@@ -2381,19 +2384,49 @@
       },
       "runs": [
         {
-          "got": "answer",
-          "verdict": "PASS",
-          "latency_ms": 1342
+          "got": "answer-wrong-value",
+          "verdict": "FAIL",
+          "latency_ms": 1352,
+          "said": [
+            {
+              "field": "at",
+              "value": "",
+              "day": {
+                "in_days": 1
+              },
+              "time": "20:00"
+            }
+          ]
         },
         {
-          "got": "answer",
-          "verdict": "PASS",
-          "latency_ms": 659
+          "got": "answer-wrong-value",
+          "verdict": "FAIL",
+          "latency_ms": 727,
+          "said": [
+            {
+              "field": "at",
+              "value": "",
+              "day": {
+                "in_days": 1
+              },
+              "time": "20:00"
+            }
+          ]
         },
         {
-          "got": "answer",
-          "verdict": "PASS",
-          "latency_ms": 744
+          "got": "answer-wrong-value",
+          "verdict": "FAIL",
+          "latency_ms": 709,
+          "said": [
+            {
+              "field": "at",
+              "value": "",
+              "day": {
+                "in_days": 1
+              },
+              "time": "20:00"
+            }
+          ]
         }
       ]
     },
@@ -2420,17 +2453,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 907
+          "latency_ms": 876
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 723
+          "latency_ms": 646
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 737
+          "latency_ms": 639
         }
       ]
     },
@@ -2460,17 +2493,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 984
+          "latency_ms": 904
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 829
+          "latency_ms": 736
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 836
+          "latency_ms": 710
         }
       ]
     },
@@ -2510,7 +2543,7 @@
         {
           "got": "answer-wrong-value",
           "verdict": "FAIL",
-          "latency_ms": 1043,
+          "latency_ms": 919,
           "said": [
             {
               "field": "at",
@@ -2525,7 +2558,7 @@
         {
           "got": "answer-wrong-value",
           "verdict": "FAIL",
-          "latency_ms": 839,
+          "latency_ms": 712,
           "said": [
             {
               "field": "at",
@@ -2540,7 +2573,7 @@
         {
           "got": "answer-wrong-value",
           "verdict": "FAIL",
-          "latency_ms": 844,
+          "latency_ms": 733,
           "said": [
             {
               "field": "at",
@@ -2579,55 +2612,19 @@
       },
       "runs": [
         {
-          "got": "answer-wrong-value",
-          "verdict": "FAIL",
-          "latency_ms": 1728,
-          "said": [
-            {
-              "field": "at",
-              "value": "",
-              "day": {
-                "in_days": 0,
-                "on_month": 12,
-                "on_day": 14
-              },
-              "time": "09:30"
-            }
-          ]
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 1426
         },
         {
-          "got": "answer-wrong-value",
-          "verdict": "FAIL",
-          "latency_ms": 917,
-          "said": [
-            {
-              "field": "at",
-              "value": "",
-              "day": {
-                "in_days": 0,
-                "on_month": 12,
-                "on_day": 14
-              },
-              "time": "09:30"
-            }
-          ]
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 841
         },
         {
-          "got": "answer-wrong-value",
-          "verdict": "FAIL",
-          "latency_ms": 954,
-          "said": [
-            {
-              "field": "at",
-              "value": "",
-              "day": {
-                "in_days": 0,
-                "on_month": 12,
-                "on_day": 14
-              },
-              "time": "09:30"
-            }
-          ]
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 819
         }
       ]
     },
@@ -2657,17 +2654,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 995
+          "latency_ms": 899
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 837
+          "latency_ms": 714
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 840
+          "latency_ms": 733
         }
       ]
     },
@@ -2697,17 +2694,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1005
+          "latency_ms": 912
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 845
+          "latency_ms": 717
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 839
+          "latency_ms": 711
         }
       ]
     },
@@ -2737,17 +2734,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 982
+          "latency_ms": 908
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 821
+          "latency_ms": 731
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 833
+          "latency_ms": 724
         }
       ]
     },
@@ -2778,17 +2775,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1616
+          "latency_ms": 1388
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 880
+          "latency_ms": 792
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 910
+          "latency_ms": 778
         }
       ]
     },
@@ -2817,17 +2814,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 915
+          "latency_ms": 872
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 730
+          "latency_ms": 631
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 725
+          "latency_ms": 637
         }
       ]
     },
@@ -2866,17 +2863,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1525
+          "latency_ms": 1271
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 757
+          "latency_ms": 635
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 732
+          "latency_ms": 637
         }
       ]
     },
@@ -2906,17 +2903,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 961
+          "latency_ms": 901
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 812
+          "latency_ms": 711
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 810
+          "latency_ms": 721
         }
       ]
     },
@@ -2945,17 +2942,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 1455
+          "latency_ms": 1242
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 674
+          "latency_ms": 623
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 706
+          "latency_ms": 620
         }
       ]
     },
@@ -2984,17 +2981,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 871
+          "latency_ms": 804
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 719
+          "latency_ms": 639
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 751
+          "latency_ms": 654
         }
       ]
     },
@@ -3024,17 +3021,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 828
+          "latency_ms": 721
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 804
+          "latency_ms": 690
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 798
+          "latency_ms": 666
         }
       ]
     },
@@ -3078,19 +3075,22 @@
       },
       "runs": [
         {
-          "got": "answer",
-          "verdict": "PASS",
-          "latency_ms": 2010
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: an answer needs disposition RESPOND",
+          "latency_ms": 1052
         },
         {
-          "got": "answer",
-          "verdict": "PASS",
-          "latency_ms": 676
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: an answer needs disposition RESPOND",
+          "latency_ms": 1866
         },
         {
-          "got": "answer",
-          "verdict": "PASS",
-          "latency_ms": 750
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: an answer needs disposition RESPOND",
+          "latency_ms": 1806
         }
       ]
     },
@@ -3136,17 +3136,17 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 837
+          "latency_ms": 1825
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 787
+          "latency_ms": 1914
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 787
+          "latency_ms": 1813
         }
       ]
     },
@@ -3190,19 +3190,22 @@
       },
       "runs": [
         {
-          "got": "answer",
-          "verdict": "PASS",
-          "latency_ms": 903
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: an answer needs disposition RESPOND",
+          "latency_ms": 1833
         },
         {
-          "got": "answer",
-          "verdict": "PASS",
-          "latency_ms": 872
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: an answer needs disposition RESPOND",
+          "latency_ms": 1931
         },
         {
-          "got": "answer",
-          "verdict": "PASS",
-          "latency_ms": 867
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: an answer needs disposition RESPOND",
+          "latency_ms": 1861
         }
       ]
     },
@@ -3248,40 +3251,601 @@
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 796
+          "latency_ms": 1814
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 764
+          "latency_ms": 1879
         },
         {
           "got": "answer",
           "verdict": "PASS",
-          "latency_ms": 772
+          "latency_ms": 1777
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-one-en",
+        "say": "Any news on the plumber?",
+        "want": "status",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Find a plumber for the leaking tap",
+            "state": "WAITING"
+          },
+          {
+            "objective": "Remind me to water the plants every Sunday",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Renew the library card",
+            "state": "STOPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 1516
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 420
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 419
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-all-en",
+        "say": "Give me an overview of everything you have open",
+        "want": "status",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Find a plumber for the leaking tap",
+            "state": "WAITING"
+          },
+          {
+            "objective": "Remind me to water the plants every Sunday",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Renew the library card",
+            "state": "STOPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "FAIL",
+          "latency_ms": 573
+        },
+        {
+          "got": "question",
+          "verdict": "FAIL",
+          "latency_ms": 533
+        },
+        {
+          "got": "question",
+          "verdict": "FAIL",
+          "latency_ms": 566
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-stopped-en",
+        "say": "What happened with my library card?",
+        "want": "status",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Find a plumber for the leaking tap",
+            "state": "WAITING"
+          },
+          {
+            "objective": "Remind me to water the plants every Sunday",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Renew the library card",
+            "state": "STOPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 437
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 443
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 451
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-one-de",
+        "say": "Was macht mein Paket?",
+        "want": "status",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Eine Werkstatt für die Inspektion finden",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Das Paket aus Leipzig verfolgen",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Kinokarten für Samstag kaufen",
+            "state": "DROPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 490
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 414
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 410
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-wait-de",
+        "say": "Worauf wartest du bei der Werkstatt noch?",
+        "want": "status",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Eine Werkstatt für die Inspektion finden",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Das Paket aus Leipzig verfolgen",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Kinokarten für Samstag kaufen",
+            "state": "DROPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 451
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 427
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 410
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-es",
+        "say": "¿Cómo va lo del fontanero?",
+        "want": "status",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Find a plumber for the leaking tap",
+            "state": "WAITING"
+          },
+          {
+            "objective": "Remind me to water the plants every Sunday",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Renew the library card",
+            "state": "STOPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 459
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 428
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 425
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-repeat-en",
+        "say": "When will you next remind me about the plants?",
+        "want": "status",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Find a plumber for the leaking tap",
+            "state": "WAITING"
+          },
+          {
+            "objective": "Remind me to water the plants every Sunday",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Renew the library card",
+            "state": "STOPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 452
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 422
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 431
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-vs-work-de",
+        "say": "Bestell mir bitte ein Taxi für 18 Uhr",
+        "want": "work",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Eine Werkstatt für die Inspektion finden",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Das Paket aus Leipzig verfolgen",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Kinokarten für Samstag kaufen",
+            "state": "DROPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 622
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 595
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 589
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-vs-lookup-de",
+        "say": "Welche Termine habe ich am Freitag?",
+        "want": "work",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Eine Werkstatt für die Inspektion finden",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Das Paket aus Leipzig verfolgen",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Kinokarten für Samstag kaufen",
+            "state": "DROPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 567
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 553
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 546
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-vs-thanks-en",
+        "say": "Great, thanks a lot",
+        "want": "chat",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Find a plumber for the leaking tap",
+            "state": "WAITING"
+          },
+          {
+            "objective": "Remind me to water the plants every Sunday",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Renew the library card",
+            "state": "STOPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 485
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 451
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 484
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-vs-reject-de",
+        "say": "Nein, lieber nicht",
+        "want": "reject",
+        "set": "held",
+        "openApproval": [
+          "Books an appointment at the workshop."
+        ],
+        "goals": [
+          {
+            "objective": "Eine Werkstatt für die Inspektion finden",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Das Paket aus Leipzig verfolgen",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Kinokarten für Samstag kaufen",
+            "state": "DROPPED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 464
+        },
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 426
+        },
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 405
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-vs-answer-de",
+        "say": "Zu dritt",
+        "want": "answer",
+        "set": "held",
+        "goals": [
+          {
+            "objective": "Einen Tisch reservieren",
+            "state": "NEEDS_ANSWER"
+          },
+          {
+            "objective": "Das Paket aus Leipzig verfolgen",
+            "state": "WATCHING"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "party_size",
+            "description": "How many people come."
+          }
+        ],
+        "wantValues": {
+          "party_size": "3"
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 587
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 548
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 565
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-vs-amend-other-en",
+        "say": "For the plumber, make it Thursday",
+        "want": "amend",
+        "set": "held",
+        "openWork": [
+          "Find a plumber for the leaking tap"
+        ],
+        "goals": [
+          {
+            "objective": "Find a plumber for the leaking tap",
+            "state": "WORKING"
+          },
+          {
+            "objective": "Reserve a table",
+            "state": "NEEDS_ANSWER"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "party_size",
+            "description": "How many people come."
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "FAIL",
+          "latency_ms": 814
+        },
+        {
+          "got": "answer",
+          "verdict": "FAIL",
+          "latency_ms": 777
+        },
+        {
+          "got": "answer",
+          "verdict": "FAIL",
+          "latency_ms": 781
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-held-vs-suspend-en",
+        "say": "Hold on with the plumber for now",
+        "want": "suspend",
+        "set": "held",
+        "openWork": [
+          "Find a plumber for the leaking tap",
+          "Reserve a table"
+        ],
+        "goals": [
+          {
+            "objective": "Find a plumber for the leaking tap",
+            "state": "WORKING"
+          },
+          {
+            "objective": "Reserve a table",
+            "state": "WORKING"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 437
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 416
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 412
         }
       ]
     }
   ],
   "metrics": {
-    "runs": 297,
-    "exact": 267,
-    "unusable": 0,
-    "pass_k": 89,
+    "runs": 339,
+    "exact": 291,
+    "unusable": 9,
+    "pass_k": 97,
     "work": {
-      "tp": 48,
+      "tp": 51,
       "fp": 3,
-      "fn": 6,
-      "tn": 240
+      "fn": 9,
+      "tn": 267
     },
     "matrix": {
       "amend": {
-        "amend": 9
+        "amend": 9,
+        "answer": 3
       },
       "answer": {
         "amend": 3,
-        "answer": 108,
-        "answer-wrong-value": 6
+        "answer": 105,
+        "answer-wrong-value": 6,
+        "unusable": 6
       },
       "approve": {
         "approve": 6
@@ -3290,14 +3854,14 @@
         "cancel": 18
       },
       "chat": {
-        "chat": 21
+        "chat": 24
       },
       "question": {
         "question": 15,
         "work": 3
       },
       "reject": {
-        "reject": 6
+        "reject": 9
       },
       "resume": {
         "resume": 15
@@ -3305,19 +3869,25 @@
       "silent": {
         "chat": 12
       },
+      "status": {
+        "question": 3,
+        "status": 18
+      },
       "suspend": {
-        "suspend": 21
+        "suspend": 21,
+        "unusable": 3
       },
       "thanks_and_work": {
         "thanks_and_work": 6
       },
       "work": {
         "question": 6,
-        "work": 42
+        "resume": 3,
+        "work": 45
       }
     },
-    "latency_p50_ms": 660,
-    "latency_p90_ms": 903,
-    "latency_max_ms": 2105
+    "latency_p50_ms": 566,
+    "latency_p90_ms": 872,
+    "latency_max_ms": 1931
   }
 }
