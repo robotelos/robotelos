@@ -75,7 +75,7 @@ func GroundReferences(w When, p *PlanAnswer, cat Catalog) {
 					out[field] = json.RawMessage(`"` + day + `"`)
 				}
 			case "local-time":
-				if text, _ := value.(string); text != "" && TimeSaid(text, label.Quote, w.Request, takenNumbers(field, inputs, s.Provenance)) {
+				if text, _ := value.(string); text != "" && TimeSaid(text, label.Quote, w.Request, takenBeside(field, inputs, s.Provenance)) {
 					out[field] = raw
 				}
 			default:
