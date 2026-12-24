@@ -79,6 +79,11 @@ func TestOC1_AnAnswerToAnOpenListIsReadInAnyLanguage(t *testing.T) {
 			if got := len(w.chooser.Asked()); got != c.asked {
 				t.Errorf("the model was asked %d times, want %d", got, c.asked)
 			}
+			for _, r := range w.chooser.Asked() {
+				if r.Question != "What would you like to drink?" || len(r.Candidates) != 3 || r.Candidates[2].Objective != "Still water" {
+					t.Errorf("the model was told %q %+v", r.Question, r.Candidates)
+				}
+			}
 		})
 	}
 }

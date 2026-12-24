@@ -129,7 +129,7 @@ Implementation gaps against the target. Architectural deficiencies and open deci
 | 18 | The retention purge does not cover the engine tables | [ADR 0026][adr26] decision 5 | Not planned now: OPEN, owner gate ([ADR 0026][adr26] task T1; [ADR 0004][adr04] is Proposed) |
 | 19 | No embedded Wasm provider, no worker role, no artifact store; no `agent.run`; the engine never suspends an actor | wazero is imported under `harness/` only | [ADR 0022][adr22] |
 | 20 | Delegation: provisioning and rotation of the engine's signing key; the `forwardUserToken` path | [ADR 0029][adr29] open points | [ADR 0025][adr25] (`forwardUserToken`) |
-| 21 | The target rule "no natural-language text in code" (owner decisions O12 and O12-fix) is not met: three built violations, not to be extended | the word list `positions` (English and German ordinals) in `runtime/dataplane/goalagent/bind.go`; the sentences of `Fallback` and `StoppedFallback` in `runtime/dataplane/narrator/narrator.go`, used by `runtime/dataplane/goalagent/reporter.go`; the labels of the approval surface in `protocol/server/approvals.go` | [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md) |
+| 21 | The target rule "no natural-language text in code" (owner decisions O12 and O12-fix) is not met: two built violations, not to be extended | the sentences of `Fallback` and `StoppedFallback` in `runtime/dataplane/narrator/narrator.go`, used by `runtime/dataplane/goalagent/reporter.go`; the labels of the approval surface in `protocol/server/approvals.go` | [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md) |
 
 ## 5. Doc-only and legacy packages
 

@@ -282,3 +282,65 @@ func TestAnAnswerBoundFromASpokenMessageIsRecordedAsVoice(t *testing.T) {
 		})
 	}
 }
+
+// listeningAgent keeps how many open choices it is told of at each message.
+type listeningAgent struct{ told chan int }
+
+func (a listeningAgent) Reply(ctx context.Context, _ []protocol.Event) (protocol.AgentTurn, error) {
+	a.told <- len(server.OpenChoices(ctx))
+	return protocol.AgentTurn{Silent: true}, nil
+}
+
+func (a listeningAgent) Resume(context.Context, []protocol.Event, protocol.ApprovalRequest, bool) (protocol.AgentTurn, error) {
+	return protocol.AgentTurn{}, nil
+}
+
+// An agent is not told of a choice that another agent raised: an answer it bound to that choice would not be applied.
+func TestAnAgentIsToldOnlyTheChoicesItRaised(t *testing.T) {
+	other := listeningAgent{told: make(chan int, 1)}
+	srv, err := server.New(server.Config{Agents: []server.AgentSpec{
+		{ID: "asker", Version: "1", Display: "Asker", Agent: mockagent.Agent{}},
+		{ID: "other", Version: "1", Display: "Other", Agent: other},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	a, b := transport.Pipe()
+	go func() { _ = srv.Serve(context.Background(), b, alice) }()
+	c := client.New(a)
+	t.Cleanup(func() { _ = c.Close() })
+	start(t, c)
+	r, err := c.CreateGroup(ctx(t), "create", "Drinks", "asker", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := c.Subscribe(ctx(t), r.ConversationID, nil)
+	mention := func(display string) []string {
+		for {
+			for k, e := range sub.View().State {
+				if k.Type == protocol.TypeParticipant && strings.Contains(string(e.Content), `"`+display+`"`) {
+					return []string{k.Key}
+				}
+			}
+			if _, err := sub.Next(ctx(t)); err != nil {
+				t.Fatalf("no participant %s: %v", display, err)
+			}
+		}
+	}
+	if _, err := c.SendMessage(ctx(t), r.ConversationID, "ask", "pick Tea,Coffee", mention("Asker")); err != nil {
+		t.Fatal(err)
+	}
+	nextMessage(t, sub, isType(protocol.TypeObligation))
+	if _, err := c.SendMessage(ctx(t), r.ConversationID, "say", "coffee", mention("Other")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case n := <-other.told:
+		if n != 0 {
+			t.Errorf("the other agent is told of %d choices, want none", n)
+		}
+	case <-ctx(t).Done():
+		t.Fatal("the other agent was not called")
+	}
+}
