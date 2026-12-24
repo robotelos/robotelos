@@ -22,7 +22,8 @@ import (
 // capabilities and the goal agent know the engine.
 var dataplaneLayers = map[string][]string{
 	"interaction":                {"planning/taskplanner", "prompts"},
-	"narrator":                   {"prompts"},
+	"foreign":                    {},
+	"narrator":                   {"foreign", "prompts"},
 	"internal/goals":             {},
 	"planning/inputschema":       {},
 	"planning/taskplanner":       {"internal/goals", "planning/inputschema", "prompts", protocolLayer}, // protocol: ValidSurfaceID, see below
@@ -30,9 +31,9 @@ var dataplaneLayers = map[string][]string{
 	"react":                      {"steps"},
 	"steps":                      {},
 	"prompts":                    {},
-	"widgets":                    {"planning/taskplanner", protocolLayer},
+	"widgets":                    {"foreign", "planning/taskplanner", protocolLayer},
 	"engine": {
-		"internal/goals", "internal/planning/behavior", "planning/inputschema", "planning/taskplanner", "prompts", "react", "steps",
+		"foreign", "internal/goals", "internal/planning/behavior", "planning/inputschema", "planning/taskplanner", "prompts", "react", "steps",
 		"widgets", // the report of a run carries the widgets made from its results (ADR 0054, decision 3)
 		protocolLayer,
 	},
