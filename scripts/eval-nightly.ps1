@@ -44,6 +44,7 @@ $evals = @(
     @{ Name = 'planner'; Target = 'planner'; Data = 'planner'; Set = ''; K = 2; Baseline = 'planner-qwen3-8b' }
     @{ Name = 'planner-proactive'; Target = 'planner'; Data = 'planner-proactive'; Set = ''; K = 3; Baseline = 'planner-proactive-qwen3-8b' }
     @{ Name = 'chooser'; Target = 'chooser'; Data = 'chooser'; Set = ''; K = 3; Baseline = '' } # this target compares with no baseline yet
+    @{ Name = 'options'; Target = 'chooser'; Data = 'options'; Set = ''; K = 3; Baseline = '' }
 ) | Where-Object { $_.Name -like "*$Only*" }
 $baselineModel = 'qwen3:8b'
 if (-not $evals) { throw "no evaluation is named like '$Only'" }

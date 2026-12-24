@@ -19,7 +19,7 @@ import (
 func newChooserCommand(getenv func(string) string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "chooser",
-		Short: "Measure the chooser, which picks the piece of work a wish is about",
+		Short: "Measure the chooser, which picks the piece of work a wish is about, or the option an answer picks",
 		Args:  clikit.NoArgs,
 	}
 	fs := cmd.Flags()
@@ -54,7 +54,11 @@ func newChooserCommand(getenv func(string) string) *cobra.Command {
 			return fail("%w", err)
 		}
 		m := mm.Chooser()
-		report := evalkit.RunChooser(ctx, m, cases, evalkit.Options{K: *k, Model: *model, Prompt: interaction.ChooserPrompt, Set: *set})
+		prompt := interaction.ChooserPrompt
+		if cases[0].Act == interaction.ActAnswerChoice {
+			prompt = interaction.OptionPrompt
+		}
+		report := evalkit.RunChooser(ctx, m, cases, evalkit.Options{K: *k, Model: *model, Prompt: prompt, Set: *set})
 		x := report.Metrics
 		_, _ = fmt.Fprintf(stdout, "chooser, model %s, prompt %s, set %q, k=%d, %d runs\n", report.Model, report.Prompt, report.Set, report.K, x.Runs)
 		_, _ = fmt.Fprintf(stdout, "exact %d/%d, pass^k %d/%d cases; wrong work %d, guessed %d, asked when clear %d, unusable %d\n", x.Exact, x.Runs, x.PassK, len(report.Cases), x.WrongWork, x.Guessed, x.Asked, x.Unusable)

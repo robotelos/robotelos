@@ -447,7 +447,7 @@ func TestResearch_AChangeInWordsReachesTheRightGoalAmongSeveral(t *testing.T) {
 	if _, sent := w.taxi.Counts(); sent != 0 {
 		t.Errorf("%d taxis were sent without a yes", sent)
 	}
-	if asked := w.chooser.Asked(); len(asked) != 2 || len(asked[0].Candidates) != 2 || len(asked[1].Candidates) != 2 {
+	if asked := w.chooser.Asked(); len(asked) != 4 || len(asked[0].Candidates) != 2 || len(asked[2].Candidates) != 2 {
 		t.Errorf("the chooser was asked for the change and for the drop, about the two open goals: %+v", asked)
 	}
 }

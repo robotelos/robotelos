@@ -43,6 +43,7 @@ type Agent struct {
 	// one the agent would have to guess whether a turn is work, so it fails closed.
 	Interpreter *interaction.Interpreter
 	// Chooser picks which piece of work a wish is about when more than one is open. Without one such a wish is asked about, never guessed.
+	// It also reads which option of an open choice an answer means; without one only the label, the id or the number of an option binds.
 	Chooser *interaction.Chooser
 	// Narrator writes every message of the agent. It is required: no reply is hard-coded.
 	Narrator *narrator.Narrator
@@ -78,7 +79,9 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 
 	// 0. A clear answer to an open choice is handled before anything is classified. The
 	// server decides whether it applies; the person gets no second question.
-	if eff, ok := bindChoice(text, server.OpenChoices(ctx)); ok {
+	if eff, ok, err := a.answeredChoice(ctx, text, server.OpenChoices(ctx)); err != nil {
+		return protocol.AgentTurn{}, err
+	} else if ok {
 		return protocol.AgentTurn{Answers: &eff}, nil
 	}
 
