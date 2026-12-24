@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,6 +21,7 @@ const (
 	EnvPlanner     = "ROBOTELOS_MODELS_PLANNER"
 	EnvReAct       = "ROBOTELOS_MODELS_REACT"
 	EnvTimeout     = "ROBOTELOS_MODELS_TIMEOUT"
+	EnvNumCtx      = "ROBOTELOS_MODELS_NUM_CTX"    // optional; Ollama only
 	EnvDigestKey   = "ROBOTELOS_MODELS_DIGEST_KEY" // optional secret; without it requests have no digest
 
 	EnvProvider        = "ROBOTELOS_MODELS_PROVIDER"
@@ -33,6 +35,13 @@ const (
 	ProviderOllama = "ollama" // the default: a model server that the operator runs
 	ProviderAzure  = "azure"  // Azure OpenAI, through its v1 API; a model name is a deployment name
 )
+
+// DefaultNumCtx is the context window an Ollama server is asked for, in tokens. It holds the planner's and the narrator's prompt with
+// room to grow. Without it the server chooses, often 4096, and cuts a longer prompt without an error.
+const DefaultNumCtx = 16384
+
+// minNumCtx is the smallest window that is accepted. A smaller one holds none of the longer prompts.
+const minNumCtx = 4096
 
 // AzureConfig addresses an Azure OpenAI resource. The key is a secret: it comes from the
 // environment only and never appears when a configuration is printed.
@@ -140,6 +149,16 @@ func LoadConfig(getenv func(string) string, needs ...Need) (Config, error) {
 			problems = append(problems, EnvTimeout+" must be a positive duration such as 45s")
 		}
 		cfg.Timeout = d
+	}
+	if cfg.Provider == ProviderOllama {
+		cfg.NumCtx = DefaultNumCtx
+		if v := strings.TrimSpace(getenv(EnvNumCtx)); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < minNumCtx {
+				problems = append(problems, fmt.Sprintf("%s must be a whole number of tokens, at least %d", EnvNumCtx, minNumCtx))
+			}
+			cfg.NumCtx = n
+		}
 	}
 	cfg.DigestKey = DigestKey(strings.TrimSpace(getenv(EnvDigestKey)))
 	if cfg.DigestKey != "" && len(cfg.DigestKey) < minDigestKey {
