@@ -225,13 +225,26 @@ func (c contactModel) Contacts(ctx context.Context, words string) ([]string, err
 	return slices.DeleteFunc(narrator.ContactKinds(), func(kind string) bool { return !asked[kind] }), nil
 }
 
+// ErrEndless means that a model did not stop writing within the limit of its role (answerLimits). It is a call that failed.
+var ErrEndless = errors.New("models: the answer did not end within its limit")
+
+// answerLimits are the most tokens an answer may have, by role. A small model sometimes does not stop, and would write until its context
+// window is full while the person waits (robotelos/robotelos#921). Each limit is several times what the longest good answer needs: a
+// message has at most narrator.MaxTextRunes characters, a plan a few steps.
+var answerLimits = map[string]int{"narrator": 2048, "interpreter": 1024, "chooser": 512, "contacts": 512, "planner": 4096}
+
+// defaultAnswerLimit is the limit of a role that has none of its own.
+const defaultAnswerLimit = 2048
+
+func answerLimit(role string) int { return cmp.Or(answerLimits[role], defaultAnswerLimit) }
+
 // generate asks one model once and returns its answer as raw JSON. Thinking is off: these
 // are short, structured answers on the path of a person who is waiting.
 func (m *Models) generate(ctx context.Context, role string, spec Spec, system, user string, schema any) (json.RawMessage, error) {
 	var out json.RawMessage
 	digest := requestDigest(m.cfg.DigestKey, spec, system, user, schema)
 	err := m.tel.observe(ctx, role, m.cfg.Provider, spec.Name, digest, func(ctx context.Context) (usage *ai.GenerationUsage, err error) {
-		out, usage, err = m.generateRaw(ctx, spec, system, user, schema)
+		out, usage, err = m.generateRaw(ctx, spec, system, user, schema, answerLimit(role))
 		return usage, err
 	})
 	return out, err
@@ -247,7 +260,7 @@ func (m *Models) ollamaOptions(spec Spec) *gollama.GenerateContentConfig {
 	return options
 }
 
-func (m *Models) generateRaw(ctx context.Context, spec Spec, system, user string, schema any) (json.RawMessage, *ai.GenerationUsage, error) {
+func (m *Models) generateRaw(ctx context.Context, spec Spec, system, user string, schema any, limit int) (json.RawMessage, *ai.GenerationUsage, error) {
 	temperature := spec.Temperature
 	if m.cfg.Provider == ProviderAzure {
 		resp, err := genkit.Generate(withTemperature(withSchema(ctx, schema), temperature), m.g,
@@ -257,12 +270,18 @@ func (m *Models) generateRaw(ctx context.Context, spec Spec, system, user string
 		}
 		return json.RawMessage(resp.Text()), resp.Usage, nil
 	}
+	options := m.ollamaOptions(spec)
+	options.NumPredict = &limit
 	resp, err := genkit.Generate(withSchema(ctx, schema), m.g,
 		ai.WithModelName("ollama/"+spec.Name), ai.WithSystem(system), ai.WithPrompt(user),
-		ai.WithConfig(m.ollamaOptions(spec)),
+		ai.WithConfig(options),
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("models: generate with %s: %w", spec.Name, err)
+	}
+	// The plugin does not say why an answer ended; one that is as long as it may be was cut off, or ended just there.
+	if resp.Usage != nil && resp.Usage.OutputTokens >= limit {
+		return nil, resp.Usage, fmt.Errorf("%w: %s wrote %d tokens", ErrEndless, spec.Name, resp.Usage.OutputTokens)
 	}
 	return json.RawMessage(resp.Text()), resp.Usage, nil
 }

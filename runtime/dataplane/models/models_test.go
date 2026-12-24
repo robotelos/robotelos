@@ -6,6 +6,7 @@ package models_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -33,6 +34,7 @@ type ollama struct {
 	mu      sync.Mutex
 	chats   []map[string]any
 	answer  string
+	tokens  int // how many the server says the answer has
 	status  int
 	srv     *httptest.Server
 	unknown []string // paths nobody expected
@@ -40,7 +42,7 @@ type ollama struct {
 
 func newOllama(t *testing.T, answer string) *ollama {
 	t.Helper()
-	o := &ollama{answer: answer, status: 200}
+	o := &ollama{answer: answer, status: 200, tokens: fakeAnswerTokens}
 	o.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":
@@ -52,12 +54,12 @@ func newOllama(t *testing.T, answer string) *ollama {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			o.mu.Lock()
 			o.chats = append(o.chats, body)
-			status, answer := o.status, o.answer
+			status, answer, tokens := o.status, o.answer, o.tokens
 			o.mu.Unlock()
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"model": "qwen3:8b", "done": true, "done_reason": "stop",
-				"prompt_eval_count": fakePromptTokens, "eval_count": fakeAnswerTokens,
+				"prompt_eval_count": fakePromptTokens, "eval_count": tokens,
 				"message": map[string]string{"role": "assistant", "content": answer},
 			})
 		default:
@@ -523,6 +525,46 @@ func TestTheContextSizeOfASpecIsSentAndOnlyThen(t *testing.T) {
 		got, sent := options["num_ctx"]
 		if sent != (want != 0) || (sent && got != float64(want)) {
 			t.Errorf("%s: num_ctx %v (sent %v) in %v", name, got, sent, options)
+		}
+	}
+}
+
+// Every structured call says how long its answer may be, and one that is cut off there has failed, however good it looks so far.
+func TestAModelThatDoesNotStopIsCutOff(t *testing.T) {
+	for role, ask := range map[string]func(*models.Models) error{
+		"interpreter": func(m *models.Models) error {
+			_, err := m.Interpreter().Infer(context.Background(), interaction.Request{SystemPrompt: "s", TurnText: "t"})
+			return err
+		},
+		"narrator": func(m *models.Models) error {
+			_, err := m.Narrator().Generate(context.Background(), narrator.Request{Prompt: prompts.Narrator(), Facts: []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": "Hi"}}}})
+			return err
+		},
+		"planner": func(m *models.Models) error {
+			_, err := m.Propose(context.Background(), models.ProposeRequest{System: "s", User: "u", Schema: json.RawMessage(`{"type":"object"}`)})
+			return err
+		},
+	} {
+		o := newOllama(t, interpretation)
+		spec := models.Spec{Name: "qwen3:8b"}
+		m, err := models.Open(context.Background(), models.Config{OllamaURL: o.srv.URL, Interpreter: spec, Narrator: spec, Planner: spec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ask(m); err != nil {
+			t.Fatalf("%s: %v", role, err)
+		}
+		limit, _ := o.chat(t)["options"].(map[string]any)["num_predict"].(float64)
+		if limit < 1000 || limit > 4096 {
+			t.Errorf("%s: the answer may have %v tokens", role, limit)
+		}
+		for tokens, want := range map[int]error{int(limit) - 1: nil, int(limit): models.ErrEndless} {
+			o.mu.Lock()
+			o.tokens = tokens
+			o.mu.Unlock()
+			if err := ask(m); !errors.Is(err, want) {
+				t.Errorf("%s: an answer of %d tokens: %v, want %v", role, tokens, err, want)
+			}
 		}
 	}
 }
