@@ -35,7 +35,7 @@ func newNarratorCommand(getenv func(string) string) *cobra.Command {
 		out      = fs.String("out", "", "write the report here")
 		baseline = fs.String("baseline", "", "compare with this report and exit 1 on a regression")
 		tolBad   = fs.Int("tol-unusable", 0, "allowed extra unusable answers")
-		tolFail  = fs.Int("tol-failed", 0, "allowed extra runs that fail any one grader")
+		tolFail  = fs.Int("tol-failed", 0, "allowed extra runs that fail any one grader, but for those of evalkit.Guards")
 	)
 	pace := addPaceFlags(fs)
 	cmd.RunE = func(c *cobra.Command, _ []string) error {
@@ -86,9 +86,9 @@ func newNarratorCommand(getenv func(string) string) *cobra.Command {
 		if err != nil {
 			return fail("%w", err)
 		}
-		tol := evalkit.GraderTolerance{Failed: map[string]int{}, Unusable: *tolBad}
+		tol := evalkit.GraderTolerance{Unusable: *tolBad}
 		for _, g := range graders {
-			tol.Failed[g.Name()] = *tolFail
+			tol.Allow(g.Name(), *tolFail)
 		}
 		return reportRegressions(stdout, evalkit.CompareGraders(base, report, tol))
 	}
