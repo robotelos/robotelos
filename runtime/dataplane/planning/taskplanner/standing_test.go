@@ -236,3 +236,28 @@ func TestAScheduleIsNamedInUnitsAndDays(t *testing.T) {
 		}
 	}
 }
+
+// "Every day at 9" may come as a day beside a time: the calendar says it already. A period that says something else is a second schedule.
+func TestAPeriodThatTheCalendarSaysAlreadyIsNoSecondSchedule(t *testing.T) {
+	now := time.Date(2030, 6, 14, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		every StandingEvery
+		days  StandingDays
+		ok    bool
+	}{
+		{StandingEvery{1, "days"}, nil, true},
+		{StandingEvery{24, "hours"}, nil, true},
+		{StandingEvery{1, "weeks"}, StandingDays{5}, true},
+		{StandingEvery{7, "days"}, StandingDays{1, 5}, true},
+		{StandingEvery{2, "days"}, nil, false},
+		{StandingEvery{1, "weeks"}, nil, false},
+		{StandingEvery{1, "days"}, StandingDays{5}, false},
+		{StandingEvery{2, "weeks"}, StandingDays{5}, false},
+		{StandingEvery{1, "month"}, nil, false},
+	} {
+		got, issues := CheckStanding(StandingSpec{Task: "x", Every: &c.every, Calendar: &StandingCalendar{At: "09:00", Days: c.days}}, When{Now: now, Zone: "UTC"})
+		if (len(issues) == 0) != c.ok || c.ok && (got.Every != 0 || got.Calendar == nil) {
+			t.Errorf("%+v beside %v: %+v %v, want taken %v", c.every, c.days, got, issues, c.ok)
+		}
+	}
+}

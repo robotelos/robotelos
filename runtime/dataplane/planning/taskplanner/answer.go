@@ -283,9 +283,9 @@ func derivePlanWithout(p PlanAnswer, cat Catalog, maxSteps int, skip map[string]
 			case seenDep[d]:
 				add(CodeDuplicateDep, path, "")
 			case d == s.Key:
-				add(CodeSelfDep, path, "")
+				add(CodeSelfDep, path, "a step does not depend on itself: leave it out")
 			case !seen[d] && !setKeys[d]:
-				add(CodeUnknownDep, path, "")
+				add(CodeUnknownDep, path, "no step has this key: plan the step, or leave it out when nothing has to be done before")
 			}
 			seenDep[d] = true
 		}

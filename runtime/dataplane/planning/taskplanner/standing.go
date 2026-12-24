@@ -154,6 +154,15 @@ type StandingCalendar struct {
 	Zone string       `json:"zone,omitempty"`
 }
 
+// saysAlready says that a period beside the calendar adds nothing to it: a day beside a time on every day, a week beside a time on named
+// days. Any other period is a second schedule.
+func (c StandingCalendar) saysAlready(every time.Duration) bool {
+	if len(c.Days) == 0 {
+		return every == 24*time.Hour
+	}
+	return every == 7*24*time.Hour
+}
+
 // Standing is a checked standing schedule, ready to be stored: the zone and the end are set and the end is a time.
 type Standing struct {
 	Task     string
@@ -226,6 +235,9 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		}
 	}
 	periodic := s.Every != nil || s.EverySeconds != 0
+	if s.Calendar != nil && s.EverySeconds == 0 && s.Calendar.saysAlready(every) {
+		periodic = false // "every day at 9": the calendar alone says it
+	}
 	switch {
 	case s.Calendar != nil && periodic:
 		bad("calendar", "TWO_SCHEDULES")
