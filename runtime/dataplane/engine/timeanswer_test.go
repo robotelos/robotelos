@@ -57,7 +57,7 @@ func TestATimeTheWordsDoNotShowIsInDoubt(t *testing.T) {
 		{"a local time, not said", "local-time", `"00:00"`, "on Friday", nil, true},
 		{"a local time, said", "local-time", `"20:00"`, "at 8 pm", nil, false},
 		{"a local time with seconds, said", "local-time", `"20:00:00"`, "20:00", nil, false},
-		// A zoned date-time is not judged (the planner's timeFields skips it too): `TimeShown` never matches a zoned value, so judging it would ask for a yes on every answer.
+		// A zoned date-time is not judged (the planner's timeFields skips it too): `TimeSaid` never matches a zoned value, so judging it would ask for a yes on every answer.
 		{"a zoned date-time, said", "date-time", `"2026-11-27T20:00:00+01:00"`, "at 8 pm", nil, false},
 		{"a zoned date-time, not said", "date-time", `"2026-11-27T00:00:00+01:00"`, "on Friday", nil, false},
 		{"a date has no time", "date", `{"day":{"weekday":"friday"}}`, "on Friday", nil, false},

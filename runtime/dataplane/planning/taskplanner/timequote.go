@@ -4,168 +4,296 @@
 package taskplanner
 
 import (
-	"encoding/json"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
-// A time of day in a language TimeShown does not read (um 19 Uhr, a las 19, 19時) is shown by its digits: the words that are quoted for it
-// are in what the person wrote, and the numbers in them are the hour and the minutes of the value and nothing else
-// (docs/architecture/design-time-nobody-said.md, section 3). No word of any language is read. A number that another value holds (the 7 of
-// seven people, the 5th of a day) belongs to that value and shows no hour. What cannot be told apart is asked back: a time in words only,
-// a span of hours, a number nothing explains.
+// Grounding of a time of day (docs/architecture/design-time-nobody-said.md, section 3). The model reads the time in whatever language the
+// person writes, and copies the words that give it; code reads no word of any language. It checks that the words are in the message and
+// that their digits are the time. A number that another value holds (the 7 of seven people, the 5th of a day) belongs to that value and
+// shows no hour. What digits do not show is asked back with the time on offer: a time in words only, a span of hours, a number that
+// nothing explains.
 
-// numberRun is a run of digits; unlike digitRun it takes 19:30 and 7.30 apart.
+// clockValue is a time of day as a value writes it: HH:MM, with or without seconds.
+var clockValue = regexp.MustCompile(`^(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$`)
+
+// colonTime is a time of day that proves itself without a quote: two numbers with a colon between them, and no part of a longer row of
+// numbers.
+var colonTime = regexp.MustCompile(`(?:^|[^\d:.,/-]|(?:^|\D)[:.,/-])(\d{1,2}):(\d{2})(?::\d{2})?(?:$|[^\d:]|:(?:\D|$))`)
+
+// Taken are the numbers in a message that belong to values other than the time in question.
+type Taken struct {
+	Numbers []int
+	Days    []TakenDay
+}
+
+// TakenDay is a day the message names. Its month and its year are taken only where they are written beside it: 12 is noon in December too.
+type TakenDay struct {
+	Day, Month, Year int
+}
+
+// writtenNumber is a number as a text writes it. joined says that nothing but a sign or one letter is between it and the number before
+// it, as in 5.12.2026, 5. 12. and 8月5日.
+type writtenNumber struct {
+	n      int
+	joined bool
+}
+
+// numbersIn reads the numbers of a text, each run of digits as one: 19:30 is two. A number too long to be part of any value is -1.
+func numbersIn(text string) []writtenNumber {
+	var out []writtenNumber
+	end := -1
+	for _, at := range numberRun.FindAllStringIndex(text, -1) {
+		n := -1
+		if at[1]-at[0] <= 9 {
+			n, _ = strconv.Atoi(text[at[0]:at[1]])
+		}
+		joined := end >= 0 && utf8.RuneCountInString(strings.TrimSpace(text[end:at[0]])) <= 1
+		out, end = append(out, writtenNumber{n, joined}), at[1]
+	}
+	return out
+}
+
 var numberRun = regexp.MustCompile(`\d+`)
 
-func numbersIn(text string) []int {
-	var out []int
-	for _, run := range numberRun.FindAllString(text, -1) {
-		n, err := strconv.Atoi(run)
-		if err != nil {
-			n = -1 // too long for any value: it stays a number nothing explains
+// plainDigits writes the digits of every script as 0 to 9, and leaves the rest of the text as it is.
+func plainDigits(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r < utf8.RuneSelf || !unicode.IsDigit(r) {
+			return r
 		}
-		out = append(out, n)
-	}
-	return out
+		// Unicode keeps the decimal digits of a script in one run that starts at its zero.
+		for _, t := range unicode.Nd.R16 {
+			if lo, hi := rune(t.Lo), rune(t.Hi); lo <= r && r <= hi {
+				return '0' + (r-lo)%10
+			}
+		}
+		for _, t := range unicode.Nd.R32 {
+			if lo, hi := rune(t.Lo), rune(t.Hi); lo <= r && r <= hi {
+				return '0' + (r-lo)%10
+			}
+		}
+		return r
+	}, text)
 }
 
-func countOf(numbers []int, n int) int {
-	count := 0
-	for _, m := range numbers {
-		if m == n {
-			count++
-		}
-	}
-	return count
-}
-
-// joinedNumbers gives every number of text (numbersIn) the group it is written in: numbers that only a dot, a slash or a dash joins are
-// one group, as the day, the month and the year of 5.12.2026 are.
-func joinedNumbers(text string) []int {
-	var out []int
-	group, end := 0, -1
-	for _, at := range numberRun.FindAllStringIndex(text, -1) {
-		if end < 0 || at[0]-end != 1 || !strings.ContainsRune("./-", rune(text[end])) {
-			group++
-		}
-		out, end = append(out, group), at[1]
-	}
-	return out
-}
-
-// without drops the first n of numbers with all that is written in one group with it: a day takes its month along.
-func without(numbers, groups []int, n int) (left, leftGroups []int) {
-	i := slices.Index(numbers, n)
-	if i < 0 {
-		return numbers, groups
-	}
-	for j, m := range numbers {
-		if groups[j] != groups[i] {
-			left, leftGroups = append(left, m), append(leftGroups, groups[j])
-		}
-	}
-	return left, leftGroups
-}
-
-// TimeSaid says whether the time of day of the value is one the person said: the words show it (TimeShown), or the digits of the quote do.
-// taken are the numbers that the other values given with it hold (NumbersOf, NumbersOfDay); a number the words hold more often than it is
-// taken still counts. A quote that writes a time TimeShown can read is judged by that reading alone: "7 am" is not 19:00. An empty
-// quote shows nothing; an answer, which has none, gives its words as the quote.
-func TimeSaid(value, quote, words string, taken []int) bool {
-	if TimeShown(value, words) {
-		return true
-	}
-	if !quoteIsIn(quote, words) || len(clockMentions(strings.ReplaceAll(strings.ToLower(quote), "’", "'"))) > 0 {
-		return false
-	}
+// TimeSaid says whether the time of day of the value (HH:MM, or a local date-time) is one the person said. A time written with a colon in
+// the words is its own proof. Any other needs the quote, the words the model says it read the time from: they are in the message, and
+// what taken leaves of their numbers is one hour, in 24-hour or 12-hour form, with the minutes when there are any, and nothing else. An
+// answer has no quote and gives its words as one. Which half of the day an hour up to 12 means, and what a word beside it does to it (half,
+// quarter, in two hours), is the model's reading, which code cannot check.
+func TimeSaid(value, quote, words string, taken Taken) bool {
 	hour, minute, ok := clockPart(value)
 	if !ok {
 		return false
 	}
-	left, all, joined := numbersIn(quote), numbersIn(words), joinedNumbers(quote)
-	outside := map[int]int{} // how often the words hold a number that is not in the quote
-	for _, n := range left {
-		outside[n] = countOf(all, n) - countOf(left, n)
-	}
-	for _, n := range taken {
-		if outside[n] > 0 {
-			outside[n]--
-			continue
+	quote, words = plainDigits(quote), plainDigits(words)
+	for rest := words; ; {
+		m := colonTime.FindStringSubmatchIndex(rest)
+		if m == nil {
+			break
 		}
-		left, joined = without(left, joined, n)
+		h, _ := strconv.Atoi(rest[m[2]:m[3]])
+		mm, _ := strconv.Atoi(rest[m[4]:m[5]])
+		if isHour(h, hour) && mm == minute {
+			return true
+		}
+		rest = rest[m[5]:]
 	}
-	if len(left) == 0 {
+	if !quoteIsIn(quote, words) || splitsANumber(quote, words) {
 		return false
 	}
-	for i := 0; i < len(left); i++ {
-		if left[i] < 0 || left[i] > 23 || !(clockMention{hour: left[i], minute: minute}).matches(hour, minute) {
-			return false
-		}
-		if i+1 < len(left) && left[i+1] == minute {
-			i++
-		} else if minute != 0 {
+	left := taken.leave(numbersIn(quote), numbersIn(words))
+	if len(left) == 0 || !isHour(left[0].n, hour) {
+		return false
+	}
+	// The time may be said twice, the same way: "at 7, yes, 7".
+	said := []int{left[0].n}
+	if minute != 0 || len(left) > 1 && left[1].n == 0 {
+		said = append(said, minute)
+	}
+	if len(left)%len(said) != 0 {
+		return false
+	}
+	for i, w := range left {
+		if w.n != said[i%len(said)] {
 			return false
 		}
 	}
 	return true
 }
 
-// NumbersOf are the numbers a value of a plan or of an answer holds, in a number or in a text.
-func NumbersOf(value json.RawMessage) []int { return numbersIn(string(value)) }
-
-// NumbersOfDay are the numbers words may name the day with: the days from today, the day of the month and the year of the spec, or the day
-// of the month of date (YYYY-MM-DD, empty when it is not known) that the name of a weekday stands for ("Friday the 8th"). The month is not
-// among them: written in digits it is joined to its day and goes with it (without), and 12 is noon in December too.
-func NumbersOfDay(day *DaySpec, date string) []int {
-	switch {
-	case day != nil && day.InDays != nil:
-		return []int{max(*day.InDays, -*day.InDays)}
-	case day != nil && day.Day != 0:
-		if day.Year != 0 {
-			return []int{day.Day, day.Year}
-		}
-		return []int{day.Day}
-	case len(date) < len(time.DateOnly):
-		return nil
-	}
-	t, err := time.Parse(time.DateOnly, date[:len(time.DateOnly)])
-	if err != nil {
-		return nil
-	}
-	return []int{t.Day(), t.Year()}
+// isHour says whether a written number is the hour, on the clock of 24 hours or of 12.
+func isHour(written, hour int) bool {
+	return written == hour || written >= 1 && written <= 12 && written%12 == hour%12
 }
 
-// takenNumbers are the numbers in the request that the values of a step other than the time of field hold: its numbers and its days, as
-// far as the words quoted for them hold the number. A number without a quote is proven by its digits alone, so it takes them.
-func takenNumbers(field string, values map[string]any, prov map[string]FieldSource) []int {
-	var out []int
-	take := func(quote string, numbers []int) {
-		in := numbersIn(quote)
-		for _, n := range numbers {
-			if strings.TrimSpace(quote) == "" || countOf(in, n) > 0 {
-				out = append(out, n)
-			}
+// splitsANumber says that the quote is in the words only as a part of a longer number: "um 1" is not in "um 19 Uhr".
+func splitsANumber(quote, words string) bool {
+	in := numbersIn(words)
+	for _, w := range numbersIn(quote) {
+		if !slices.ContainsFunc(in, func(v writtenNumber) bool { return v.n == w.n }) {
+			return true
 		}
 	}
+	return false
+}
+
+// leave gives the numbers of the quote that no other value holds. A number the message holds outside the quote too is taken from there.
+func (t Taken) leave(quote, words []writtenNumber) []writtenNumber {
+	outside := map[int]int{}
+	for _, w := range words {
+		outside[w.n]++
+	}
+	for _, w := range quote {
+		outside[w.n]--
+	}
+	left := slices.Clone(quote)
+	for _, d := range t.Days {
+		if outside[d.Day] > 0 {
+			outside[d.Day]--
+			continue
+		}
+		left = d.cut(left)
+	}
+	for _, n := range t.Numbers {
+		if outside[n] > 0 {
+			outside[n]--
+			continue
+		}
+		if i := slices.IndexFunc(left, func(w writtenNumber) bool { return w.n == n }); i >= 0 {
+			left = cut(left, i, i+1)
+		}
+	}
+	return left
+}
+
+// cut drops the day with the month and the year that are written beside it, in any order. Where the number of the day is there more than
+// once, the one with its month beside it is the day.
+func (d TakenDay) cut(numbers []writtenNumber) []writtenNumber {
+	from, to := -1, -1
+	for i, w := range numbers {
+		if w.n != d.Day {
+			continue
+		}
+		lo, hi := i, i+1
+		month, year := false, false
+		beside := func(n int) bool {
+			switch {
+			case n == d.Month && !month:
+				month = true
+			case n > 31 && (n == d.Year || n == d.Year%100) && !year:
+				year = true
+			default:
+				return false
+			}
+			return true
+		}
+		for hi < len(numbers) && numbers[hi].joined && beside(numbers[hi].n) {
+			hi++
+		}
+		for lo > 0 && numbers[lo].joined && beside(numbers[lo-1].n) {
+			lo--
+		}
+		if hi-lo > to-from || from < 0 {
+			from, to = lo, hi
+		}
+	}
+	if from < 0 {
+		return numbers
+	}
+	return cut(numbers, from, to)
+}
+
+func cut(numbers []writtenNumber, from, to int) []writtenNumber {
+	return append(slices.Clone(numbers[:from]), numbers[to:]...)
+}
+
+// AddNumbers takes the numbers a value holds, in a number or in a text.
+func (t *Taken) AddNumbers(value string) {
+	for _, w := range numbersIn(plainDigits(value)) {
+		t.Numbers = append(t.Numbers, w.n)
+	}
+}
+
+// AddDay takes the numbers that may name a day: those of the spec, or the date (YYYY-MM-DD, empty when it is not known) a weekday stands
+// for ("Friday the 8th"). Days from today that are whole weeks may be said as weeks.
+func (t *Taken) AddDay(day *DaySpec, date string, words string) {
+	resolved, err := time.Parse(time.DateOnly, date[:min(len(date), len(time.DateOnly))])
+	switch {
+	case day != nil && day.InDays != nil:
+		n := max(*day.InDays, -*day.InDays)
+		in := numbersIn(plainDigits(words))
+		holds := func(n int) bool { return slices.ContainsFunc(in, func(w writtenNumber) bool { return w.n == n }) }
+		if n%7 == 0 && n > 0 && !holds(n) {
+			n /= 7
+		}
+		t.Numbers = append(t.Numbers, n)
+	case day != nil && day.Day != 0:
+		d := TakenDay{Day: day.Day, Month: day.Month, Year: day.Year}
+		if d.Year == 0 && err == nil {
+			d.Year = resolved.Year()
+		}
+		t.Days = append(t.Days, d)
+	case err == nil:
+		t.Days = append(t.Days, TakenDay{Day: resolved.Day(), Month: int(resolved.Month()), Year: resolved.Year()})
+	}
+}
+
+// takenBeside are the numbers in the request that belong to the values of a step other than the time of field: its numbers and its days,
+// as far as the words quoted for them hold the number. A number without a quote is proven by its digits alone, so it takes them.
+func takenBeside(field string, values map[string]any, prov map[string]FieldSource) Taken {
+	var out Taken
 	for f, value := range values {
 		label := prov[f]
 		if label.Source == SourceDefault {
 			continue
 		}
+		in := numbersIn(plainDigits(label.Quote))
+		holds := func(n int) bool {
+			return len(in) == 0 && strings.TrimSpace(label.Quote) == "" || slices.ContainsFunc(in, func(w writtenNumber) bool { return w.n == n })
+		}
+		var own Taken
 		switch v := value.(type) {
 		case float64:
 			if f != field {
-				take(label.Quote, numbersIn(strconv.FormatFloat(v, 'f', -1, 64)))
+				own.AddNumbers(strconv.FormatFloat(v, 'f', -1, 64))
 			}
 		case string:
-			if label.Day != nil || (f == field && len(v) > len(time.DateOnly)) {
-				take(label.Quote, NumbersOfDay(label.Day, v))
+			if label.Day != nil || f == field && len(v) > len(time.DateOnly) {
+				own.AddDay(label.Day, v, label.Quote)
+			}
+		}
+		for _, n := range own.Numbers {
+			if holds(n) {
+				out.Numbers = append(out.Numbers, n)
+			}
+		}
+		for _, d := range own.Days {
+			if holds(d.Day) {
+				out.Days = append(out.Days, d)
 			}
 		}
 	}
 	return out
+}
+
+// clockPart reads the hour and the minute of a value that is a time of day, alone or after its date.
+func clockPart(value string) (hour, minute int, ok bool) {
+	clock := value
+	if i := strings.IndexAny(value, "T "); i >= 0 {
+		clock = value[i+1:]
+	}
+	m := clockValue.FindStringSubmatch(clock)
+	if m == nil {
+		return 0, 0, false
+	}
+	hour, _ = strconv.Atoi(m[1])
+	minute, _ = strconv.Atoi(m[2])
+	return hour, minute, hour <= 23 && minute <= 59
 }

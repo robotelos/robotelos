@@ -5,50 +5,103 @@ package taskplanner
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
 // The digits of the quote show a time in any language, and no word of one is read (issue 129).
 func TestTheDigitsOfTheQuoteShowATimeInAnyLanguage(t *testing.T) {
-	for name, tc := range map[string]struct {
+	people := func(n ...int) Taken { return Taken{Numbers: n} }
+	on := func(d, m, y int) Taken { return Taken{Days: []TakenDay{{Day: d, Month: m, Year: y}}} }
+	for _, tc := range []struct {
 		value, quote, words string
-		taken               []int
+		taken               Taken
 		want                bool
 	}{
-		"German":                                 {"19:00", "um 19 Uhr", "Tisch für zwei um 19 Uhr", nil, true},
-		"German, the hour of twelve":             {"19:00", "um 7", "Tisch um 7", nil, true},
-		"German with minutes":                    {"19:30", "19 Uhr 30", "Tisch, 19 Uhr 30", nil, true},
-		"German with a dot":                      {"19:30", "um 19.30 Uhr", "Tisch um 19.30 Uhr", nil, true},
-		"French":                                 {"20:15", "à 20h15", "une table à 20h15", nil, true},
-		"Spanish":                                {"21:00", "a las 9", "una mesa a las 9", nil, true},
-		"Japanese":                               {"19:00", "19時", "19時に予約したい", nil, true},
-		"a leading zero":                         {"09:00", "um 09 Uhr", "um 09 Uhr", nil, true},
-		"midnight":                               {"00:00", "um 0 Uhr", "um 0 Uhr", nil, true},
-		"the end of a request of many numbers":   {"19:00", "um 19 Uhr", "Tisch für 4, höchstens 60 Euro, am 5.12. um 19 Uhr", []int{4, 60, 5}, true},
-		"the same number twice":                  {"19:00", "um 7", "für 7 um 7", []int{7}, true},
-		"said twice":                             {"19:00", "19 Uhr, ja, 19 Uhr", "19 Uhr, ja, 19 Uhr", nil, true},
-		"no quote":                               {"19:00", "", "um 19 Uhr", nil, false},
-		"a quote the words do not hold":          {"19:00", "um 19 Uhr", "Tisch für zwei", nil, false},
-		"a quote of other words":                 {"19:00", "für zwei", "für zwei um 19 Uhr", nil, false},
-		"another hour":                           {"20:00", "um 19 Uhr", "um 19 Uhr", nil, false},
-		"minutes nobody said":                    {"19:54", "um 19 Uhr", "um 19 Uhr", nil, false},
-		"minutes left out":                       {"19:00", "19.30 Uhr", "19.30 Uhr", nil, false},
-		"the minutes are not the hour":           {"15:00", "7 Uhr 15", "7 Uhr 15", nil, false},
-		"people":                                 {"19:00", "für 7 Personen", "Tisch für 7 Personen", []int{7}, false},
-		"a day":                                  {"17:00", "am 5.", "Tisch am 5.", []int{5}, false},
-		"a day takes its month":                  {"12:00", "am 5.12.", "Tisch am 5.12.", []int{5}, false},
-		"a span":                                 {"17:00", "15 bis 17 Uhr", "15 bis 17 Uhr", nil, false},
-		"a year":                                 {"20:26", "2026", "im Jahr 2026", nil, false},
-		"a number of any length":                 {"19:00", "99999999999999999999 19", "99999999999999999999 19", nil, false},
-		"the morning by name is not the evening": {"19:00", "at 7 am", "Book at 7 am", nil, false},
-		"words only":                             {"19:30", "um halb acht", "um halb acht", nil, false},
-		"no time of day":                         {"2026-11-18", "am 18", "am 18", nil, false},
+		{"19:00", "um 19 Uhr", "Tisch für zwei um 19 Uhr", Taken{}, true},
+		{"19:00", "um 7", "Tisch um 7", Taken{}, true},
+		{"19:30", "19 Uhr 30", "Tisch, 19 Uhr 30", Taken{}, true},
+		{"19:30", "um 19.30 Uhr", "Tisch um 19.30 Uhr", Taken{}, true},
+		{"20:15", "à 20h15", "une table à 20h15", Taken{}, true},
+		{"21:00", "a las 9", "una mesa a las 9", Taken{}, true},
+		{"20:00", "at 8 pm", "Book at 8 pm", Taken{}, true},
+		{"19:00", "19時", "19時に予約したい", Taken{}, true},
+		{"19:00", "７時", "７時に予約したい", Taken{}, true},
+		{"19:00", "الساعة ٧", "احجز طاولة الساعة ٧", Taken{}, true},
+		{"09:00", "um 09 Uhr", "um 09 Uhr", Taken{}, true},
+		{"00:00", "um 0 Uhr", "um 0 Uhr", Taken{}, true},
+		{"00:00", "12 am", "at 12 am", Taken{}, true},
+		{"19:00", "19 Uhr 00", "um 19 Uhr 00", Taken{}, true},
+		{"19:00", "19 Uhr, ja, 19 Uhr", "19 Uhr, ja, 19 Uhr", Taken{}, true},
+		{"19:00", "um 7", "für 7 um 7", people(7), true},
+		{"19:00", "um 19 Uhr", "Tisch für 4, höchstens 60 Euro, am 5.12. um 19 Uhr", people(4, 60), true},
+		// A colon proves the time without a quote.
+		{"19:30", "", "Tisch um 19:30 für 4", people(4), true},
+		{"19:30", "für 4", "Tisch um 7:30 für 4", people(4), true},
+		{"06:00", "", "at the airport at 06:00: a taxi", Taken{}, true},
+		{"19:30", "", "Uhrzeit:19:30", Taken{}, true},
+		{"19:00", "", "Tisch um 19:30", Taken{}, false},
+		{"02:30", "", "im Verhältnis 1:2:30", Taken{}, false},
+		// What proves nothing.
+		{"19:00", "", "um 19 Uhr", Taken{}, false},
+		{"19:00", "um 19 Uhr", "Tisch für zwei", Taken{}, false},
+		{"19:00", "für zwei", "für zwei um 19 Uhr", Taken{}, false},
+		{"20:00", "um 19 Uhr", "um 19 Uhr", Taken{}, false},
+		{"19:54", "um 19 Uhr", "um 19 Uhr", Taken{}, false},
+		{"19:00", "19.30 Uhr", "19.30 Uhr", Taken{}, false},
+		{"20:00", "8 Uhr 20", "um 8 Uhr 20", Taken{}, false},
+		{"20:00", "8.20 Uhr", "um 8.20 Uhr", Taken{}, false},
+		{"15:00", "7 Uhr 15", "7 Uhr 15", Taken{}, false},
+		{"17:00", "15 bis 17 Uhr", "15 bis 17 Uhr", Taken{}, false},
+		{"20:00", "8 bis 20 Uhr", "8 bis 20 Uhr", Taken{}, false},
+		{"19:30", "um halb acht", "um halb acht", Taken{}, false},
+		{"12:00", "at noon", "at noon", Taken{}, false},
+		{"13:00", "um 1", "Tisch um 19 Uhr", Taken{}, false},
+		{"20:00", "um 8", "um 80 Euro", Taken{}, false},
+		{"20:26", "2026", "im Jahr 2026", Taken{}, false},
+		{"19:00", "99999999999999999999 19", "99999999999999999999 19", Taken{}, false},
+		{"2026-11-18", "am 18", "am 18", Taken{}, false},
+		// The numbers of other values.
+		{"19:00", "für 7 Personen", "Tisch für 7 Personen", people(7), false},
+		{"17:00", "am 5.", "am 5.", on(5, 12, 2026), false},
+		{"12:00", "am 5.12.", "am 5.12.", on(5, 12, 2026), false},
+		{"12:00", "am 5. 12.", "am 5. 12.", on(5, 12, 2026), false},
+		{"20:00", "8月5日", "8月5日", on(5, 8, 2026), false},
+		{"17:00", "12/5/2026", "12/5/2026", on(5, 12, 2026), false},
+		{"17:00", "am 5.12.26", "am 5.12.26", on(5, 12, 2026), false},
+		{"12:00", "am 5. Dezember um 12 Uhr", "am 5. Dezember um 12 Uhr", on(5, 12, 2026), true},
+		{"19:00", "am 5.12.2026 um 19 Uhr", "am 5.12.2026 um 19 Uhr", on(5, 12, 2026), true},
+		{"19:00", "8月5日19時", "8月5日19時", on(5, 8, 2026), true},
+		{"20:00", "um 8 Uhr am 8.12.", "um 8 Uhr am 8.12.", on(8, 12, 2026), true},
 	} {
-		t.Run(name, func(t *testing.T) {
-			if got := TimeSaid(tc.value, tc.quote, tc.words, tc.taken); got != tc.want {
-				t.Errorf("TimeSaid = %v, want %v", got, tc.want)
-			}
-		})
+		if got := TimeSaid(tc.value, tc.quote, tc.words, tc.taken); got != tc.want {
+			t.Errorf("TimeSaid(%q, %q, %q, %v) = %v, want %v", tc.value, tc.quote, tc.words, tc.taken, got, tc.want)
+		}
+	}
+}
+
+func TestTheNumbersOfADayAreTheDaysOwn(t *testing.T) {
+	for _, tc := range []struct {
+		day         *DaySpec
+		date, words string
+		want        Taken
+	}{
+		{&DaySpec{InDays: new(3)}, "2026-12-08", "in 3 Tagen", Taken{Numbers: []int{3}}},
+		{&DaySpec{InDays: new(-3)}, "", "vor 3 Tagen", Taken{Numbers: []int{3}}},
+		{&DaySpec{InDays: new(14)}, "", "in 2 Wochen", Taken{Numbers: []int{2}}},
+		{&DaySpec{InDays: new(14)}, "", "in 14 Tagen", Taken{Numbers: []int{14}}},
+		{&DaySpec{Month: 12, Day: 5}, "2026-12-05", "am 5.12.", Taken{Days: []TakenDay{{5, 12, 2026}}}},
+		{&DaySpec{Month: 12, Day: 5, Year: 2027}, "", "am 5.12.27", Taken{Days: []TakenDay{{5, 12, 2027}}}},
+		{&DaySpec{Weekday: "friday"}, "2026-12-04", "Freitag", Taken{Days: []TakenDay{{4, 12, 2026}}}},
+		{nil, "2026-12-04T19:00:00", "Freitag", Taken{Days: []TakenDay{{4, 12, 2026}}}},
+		{&DaySpec{Weekday: "friday"}, "", "Freitag", Taken{}},
+		{nil, "19:00", "", Taken{}},
+	} {
+		var got Taken
+		got.AddDay(tc.day, tc.date, tc.words)
+		if !slices.Equal(got.Numbers, tc.want.Numbers) || !slices.Equal(got.Days, tc.want.Days) {
+			t.Errorf("AddDay(%+v, %q, %q) = %+v, want %+v", tc.day, tc.date, tc.words, got, tc.want)
+		}
 	}
 }
 

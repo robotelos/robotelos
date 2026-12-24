@@ -100,13 +100,14 @@ func (o Obligation) timeInDoubt(ask taskplanner.Ask, format string, raw json.Raw
 	if guess := o.guessedClock(ask); guess != "" && clockOf(value) == guess {
 		return false
 	}
-	return !taskplanner.TimeSaid(value, words, words, o.takenNumbers(ask.Field, value, given, at))
+	return !taskplanner.TimeSaid(value, words, words, o.takenBeside(ask.Field, value, given, words, at))
 }
 
-// takenNumbers are the numbers of an answer that belong to a value other than the time of field: its day, and all that is given for the
+// takenBeside are the numbers of an answer that belong to a value other than the time of field: its day, and all that is given for the
 // other fields. The same time given for another field takes nothing: it is one time said once.
-func (o Obligation) takenNumbers(field, value string, given map[string]json.RawMessage, at time.Time) []int {
-	var out []int
+func (o Obligation) takenBeside(field, value string, given map[string]json.RawMessage, words string, at time.Time) taskplanner.Taken {
+	var out taskplanner.Taken
+	other := func(clock string) bool { return clockOf(clock) == "" || clockOf(clock) != clockOf(value) }
 	for f, raw := range given {
 		var spoken spokenWhen
 		if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) && json.Unmarshal(raw, &spoken) == nil {
@@ -115,27 +116,22 @@ func (o Obligation) takenNumbers(field, value string, given map[string]json.RawM
 				if loc, err := time.LoadLocation(o.Zone); err == nil {
 					date, _ = spoken.Day.Resolve(at.In(loc))
 				}
-				out = append(out, taskplanner.NumbersOfDay(spoken.Day, date)...)
+				out.AddDay(spoken.Day, date, words)
 			}
-			if f != field && spoken.Time != "" && clockOf(spoken.Time) != clockOf(value) {
-				out = append(out, taskplanner.NumbersOf(json.RawMessage(spoken.Time))...)
+			if f != field && other(spoken.Time) {
+				out.AddNumbers(spoken.Time)
 			}
 			continue
 		}
 		var text string
-		if json.Unmarshal(raw, &text) == nil {
-			if day := writtenDay(raw); day != "" {
-				out = append(out, taskplanner.NumbersOfDay(nil, day)...)
-				text = text[len(time.DateOnly):]
-			}
-			if f == field || clockOf(text) != "" && clockOf(text) == clockOf(value) {
-				continue
-			}
-			out = append(out, taskplanner.NumbersOf(json.RawMessage(text))...)
-			continue
+		if json.Unmarshal(raw, &text) != nil {
+			text = string(raw)
+		} else if day := writtenDay(raw); day != "" {
+			out.AddDay(nil, day, words)
+			text = text[len(time.DateOnly):]
 		}
-		if f != field {
-			out = append(out, taskplanner.NumbersOf(raw)...)
+		if f != field && other(text) {
+			out.AddNumbers(text)
 		}
 	}
 	return out
@@ -366,7 +362,7 @@ func (o Obligation) takesGuessUnshown(ask taskplanner.Ask, raw json.RawMessage, 
 	format := o.formatOf(ask.Field)
 	clock := o.guessedClock(ask)
 	unshownClock := func(value string) bool {
-		return clock != "" && clockOf(value) == clock && !taskplanner.TimeSaid(value, words, words, o.takenNumbers(ask.Field, value, values, at))
+		return clock != "" && clockOf(value) == clock && !taskplanner.TimeSaid(value, words, words, o.takenBeside(ask.Field, value, values, words, at))
 	}
 	switch {
 	case isDateFormat(format):

@@ -274,7 +274,7 @@ func TestAQuestionForTheDateThatLapsesSendsNothing(t *testing.T) {
 // "No, Saturday at 9" is a change of the work: the waiting step goes with its question, and the new one is sent.
 func TestAChangeInsteadOfTheYesReplacesTheStep(t *testing.T) {
 	const saturday = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Create a reminder"},"steps":[` +
-		`{"key":"remind","capability":"reminder.create","input":{"text":"call Anna","at":"2026-11-28T09:00:00"}}]}`
+		`{"key":"remind","capability":"reminder.create","input":{"text":"call Anna","at":"2026-11-28T09:00:00"},"provenance":{"at":{"source":"derived","confidence":1,"quote":"Saturday at 9"}}}]}`
 	r := planDate(t, reminderOf(t, costly), "remind me", RemindOpen, saturday)
 	r.say(`{"day":{"in_days":3},"time":"09:00"}`)
 	e := r.engine("engine-2", engine.Hooks{})
