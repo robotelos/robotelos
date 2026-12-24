@@ -100,12 +100,12 @@ func (o Obligation) timeInDoubt(ask taskplanner.Ask, format string, raw json.Raw
 	if guess := o.guessedClock(ask); guess != "" && clockOf(value) == guess {
 		return false
 	}
-	return !taskplanner.TimeSaid(value, words, words, o.takenBeside(ask.Field, value, given, words, at))
+	return !taskplanner.TimeSaid(value, words, words, o.takenBeside(ask.Field, value, given, at))
 }
 
 // takenBeside are the numbers of an answer that belong to a value other than the time of field: its day, and all that is given for the
 // other fields. The same time given for another field takes nothing: it is one time said once.
-func (o Obligation) takenBeside(field, value string, given map[string]json.RawMessage, words string, at time.Time) taskplanner.Taken {
+func (o Obligation) takenBeside(field, value string, given map[string]json.RawMessage, at time.Time) taskplanner.Taken {
 	var out taskplanner.Taken
 	other := func(clock string) bool { return clockOf(clock) == "" || clockOf(clock) != clockOf(value) }
 	for f, raw := range given {
@@ -116,10 +116,10 @@ func (o Obligation) takenBeside(field, value string, given map[string]json.RawMe
 				if loc, err := time.LoadLocation(o.Zone); err == nil {
 					date, _ = spoken.Day.Resolve(at.In(loc))
 				}
-				out.AddDay(spoken.Day, date, words)
+				out.AddDay(spoken.Day, date)
 			}
 			if f != field && other(spoken.Time) {
-				out.AddNumbers(spoken.Time)
+				out.Times = append(out.Times, spoken.Time)
 			}
 			continue
 		}
@@ -127,10 +127,14 @@ func (o Obligation) takenBeside(field, value string, given map[string]json.RawMe
 		if json.Unmarshal(raw, &text) != nil {
 			text = string(raw)
 		} else if day := writtenDay(raw); day != "" {
-			out.AddDay(nil, day, words)
+			out.AddDay(nil, day)
 			text = text[len(time.DateOnly):]
 		}
-		if f != field && other(text) {
+		switch {
+		case f == field || !other(text):
+		case clockOf(text) != "":
+			out.Times = append(out.Times, text)
+		default:
 			out.AddNumbers(text)
 		}
 	}
@@ -362,7 +366,7 @@ func (o Obligation) takesGuessUnshown(ask taskplanner.Ask, raw json.RawMessage, 
 	format := o.formatOf(ask.Field)
 	clock := o.guessedClock(ask)
 	unshownClock := func(value string) bool {
-		return clock != "" && clockOf(value) == clock && !taskplanner.TimeSaid(value, words, words, o.takenBeside(ask.Field, value, values, words, at))
+		return clock != "" && clockOf(value) == clock && !taskplanner.TimeSaid(value, words, words, o.takenBeside(ask.Field, value, values, at))
 	}
 	switch {
 	case isDateFormat(format):

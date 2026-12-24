@@ -34,6 +34,7 @@ var (
 	ErrStandingAmbiguous = errors.New("more than one schedule matches those words")
 	ErrStandingEnded     = goals.ErrStandingEnded
 	ErrStandingNeedsMore = goals.ErrStandingNeedsMore
+	ErrStandingLeft      = errors.New("the person is no longer in the conversation the schedule reports to, so it cannot go on there")
 )
 
 // StandingView is a standing goal as a person is told about it.
@@ -220,6 +221,9 @@ type StandingChange struct {
 	More int
 	// Key is the idempotency key of the call: a change with the key of the last change is not made again.
 	Key string
+	// Joined, when set, says whether a person has joined a conversation: a goal is not resumed while the person who asks is not in the
+	// conversation it reports to, where it would only pause again (robotelos/robotelos#920).
+	Joined func(ctx context.Context, account, conversation, subject string) (bool, error)
 }
 
 // ChangeStanding makes the change and returns the status the goal has after it ("PAUSED", "ACTIVE" or "ENDED").
@@ -241,7 +245,7 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	words := strings.ToLower(strings.TrimSpace(c.Words))
 	rows, err := tx.QueryContext(ctx, `
 		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, COALESCE(to_jsonb(trigger_keys), '[]'), next_slot_at, until_at, max_slots, now(),
-		       g.conversation_id = $2
+		       g.conversation_id = $2, g.conversation_id
 		  FROM robotelos_standing_goals g
 		 WHERE g.account_id = $1 AND `+changeable+` AND g.status <> 'ENDED' AND `+named+`
 		 FOR UPDATE`, c.Account, c.Conversation, words, c.Subject, c.Ref)
@@ -249,7 +253,7 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 		return "", fmt.Errorf("engine: find the schedule: %w", err)
 	}
 	type goal struct {
-		id, status, reason, last string
+		id, status, reason, last, conversation string
 		horizon
 
 		now        time.Time
@@ -261,7 +265,7 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	for rows.Next() {
 		var g goal
 		var calendar, keys []byte
-		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &calendar, &keys, &g.next, &g.until, &g.maxSlots, &g.now, &g.here); err != nil {
+		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &calendar, &keys, &g.next, &g.until, &g.maxSlots, &g.now, &g.here, &g.conversation); err != nil {
 			_ = rows.Close()
 			return "", fmt.Errorf("engine: read the schedule: %w", err)
 		}
@@ -324,6 +328,13 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	// Its end came while it was paused, or comes before its next time: resumed, it would never run again (robotelos/robotelos#918).
 	if c.Action == StandingResume && !g.left {
 		return "", ErrStandingEnded
+	}
+	if c.Action == StandingResume && c.Joined != nil && c.Subject != "" {
+		if in, err := c.Joined(ctx, c.Account, g.conversation, c.Subject); err != nil {
+			return "", fmt.Errorf("engine: is the person in %s: %w", g.conversation, err)
+		} else if !in {
+			return "", ErrStandingLeft
+		}
 	}
 	// A resumed schedule goes on at its next time after now: the rounds it missed while paused are not made now. A goal that events start
 	// has no next time; the events that came while it was paused started nothing.
