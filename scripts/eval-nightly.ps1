@@ -25,6 +25,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# A run that stops early has failed; without this PowerShell would end with 1, which means worse.
+trap { Write-Output "FAILED: $_"; exit 2 }
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
