@@ -239,7 +239,7 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	defer func() { _ = tx.Rollback() }()
 	words := strings.ToLower(strings.TrimSpace(c.Words))
 	rows, err := tx.QueryContext(ctx, `
-		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, (trigger_keys IS NOT NULL AND every_seconds IS NULL AND calendar IS NULL), next_slot_at, max_slots, now(),
+		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, (trigger_keys IS NOT NULL AND every_seconds IS NULL AND calendar IS NULL), next_slot_at, until_at, max_slots, now(),
 		       g.conversation_id = $2
 		  FROM robotelos_standing_goals g
 		 WHERE g.account_id = $1 AND `+changeable+` AND g.status <> 'ENDED' AND `+named+`
@@ -251,14 +251,14 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 		id, status, reason, last string
 		every                    sql.NullInt64
 		calRaw                   []byte
-		next, now                time.Time
+		next, until, now         time.Time
 		maxSlots                 int
 		onEvents, here           bool
 	}
 	var found []goal
 	for rows.Next() {
 		var g goal
-		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &g.calRaw, &g.onEvents, &g.next, &g.maxSlots, &g.now, &g.here); err != nil {
+		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &g.calRaw, &g.onEvents, &g.next, &g.until, &g.maxSlots, &g.now, &g.here); err != nil {
 			_ = rows.Close()
 			return "", fmt.Errorf("engine: read the schedule: %w", err)
 		}
@@ -314,6 +314,10 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 		for !next.After(g.now) {
 			next = step(next)
 		}
+	}
+	// Its end came while it was paused, or comes before its next time: resumed, it would never run again (robotelos/robotelos#918).
+	if c.Action == StandingResume && (!g.until.After(g.now) || !g.onEvents && next.After(g.until)) {
+		return "", ErrStandingEnded
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_standing_goals

@@ -98,8 +98,27 @@ const (
 	MaxStandingKeyLength = 200
 )
 
+// MaxStandings is how many schedules one person may have in an account that are not over: each of them starts whole runs for as long as it
+// stands. A goal without a person (Origin.Subject) counts with the others of its conversation that have none.
+const MaxStandings = 20
+
+// Why a standing goal is not recorded (robotelos/robotelos#918). Nothing was stored, and the person can do something about it.
+var (
+	ErrStandingNoRound = errors.New("the schedule would end before its first round")
+	ErrStandingFull    = errors.New("there are as many schedules as one person may have: end one first")
+)
+
+// StandingExistsError says that the person already has the same schedule in the conversation: the same task, falling due at the same times.
+type StandingExistsError struct {
+	Until  time.Time
+	Paused bool
+}
+
+func (e *StandingExistsError) Error() string { return "the same schedule is already set up" }
+
 // Stand records a standing goal. It connects as the application role, bound to the account by row level security, and is safe to call
-// again: created is false when the goal exists.
+// again: created is false when the goal exists. A goal that would never have a round, one the person has already, and one beyond
+// MaxStandings are refused.
 func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error) {
 	if s.ID == "" || s.AccountID == "" || s.ConversationID == "" || s.Text == "" {
 		return false, errors.New("engine: a standing goal needs an id, an account, a conversation and a text")
@@ -187,6 +206,12 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	default:
 		every = sql.NullInt64{Int64: int64(s.Every / time.Second), Valid: true}
 	}
+	if exists, err := standable(ctx, tx, s, every, calendar, keys); err != nil || exists {
+		return false, err
+	}
+	if first.After(s.Until) {
+		return false, ErrStandingNoRound
+	}
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, trigger_keys, next_slot_at, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, max_per_period, limit_period_seconds)
 		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, CASE WHEN $8::jsonb IS NULL THEN NULL ELSE ARRAY(SELECT jsonb_array_elements_text($8::jsonb)) END,
@@ -202,6 +227,47 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// standable says whether the goal is recorded already (a run that is decided again after a crash), and refuses one that the person has
+// already under another id or that is beyond MaxStandings. A lock makes the look and the insert that follows one decision for the person.
+// A paused goal whose end has passed is over, though nothing has marked it.
+func standable(ctx context.Context, tx *sql.Tx, s Standing, every sql.NullInt64, calendar, keys sql.NullString) (exists bool, err error) {
+	owner := s.Origin.Subject
+	if owner == "" {
+		owner = "conversation/" + s.ConversationID
+	}
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "standing/"+s.AccountID+"/"+owner); err != nil {
+		return false, fmt.Errorf("engine: lock the schedules of %s: %w", owner, pglock.Classify(err))
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_standing_goals WHERE standing_id = $1)`, s.ID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("engine: look for %s: %w", s.ID, err)
+	}
+	if exists {
+		return true, nil
+	}
+	const theirs = `account_id = $1 AND COALESCE(request->'origin'->>'Subject', '') = $2 AND ($2 <> '' OR conversation_id = $3) AND status <> 'ENDED' AND until_at > now()`
+	same := &StandingExistsError{}
+	err = tx.QueryRowContext(ctx, `
+		SELECT until_at, status = 'PAUSED' FROM robotelos_standing_goals
+		 WHERE `+theirs+` AND conversation_id = $3 AND lower(btrim(request->>'text')) = lower(btrim($4))
+		   AND every_seconds IS NOT DISTINCT FROM $5 AND calendar IS NOT DISTINCT FROM $6::jsonb
+		   AND trigger_keys IS NOT DISTINCT FROM CASE WHEN $7::jsonb IS NULL THEN NULL ELSE ARRAY(SELECT jsonb_array_elements_text($7::jsonb)) END
+		 LIMIT 1`, s.AccountID, s.Origin.Subject, s.ConversationID, s.Text, every, calendar, keys).Scan(&same.Until, &same.Paused)
+	switch {
+	case err == nil:
+		return false, same
+	case !errors.Is(err, sql.ErrNoRows):
+		return false, fmt.Errorf("engine: look for the same schedule: %w", err)
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM robotelos_standing_goals WHERE `+theirs, s.AccountID, s.Origin.Subject, s.ConversationID).Scan(&n); err != nil {
+		return false, fmt.Errorf("engine: count the schedules of %s: %w", owner, err)
+	}
+	if n >= MaxStandings {
+		return false, ErrStandingFull
+	}
+	return false, nil
 }
 
 // MaxStandingHorizon bounds how far ahead a standing goal may end.

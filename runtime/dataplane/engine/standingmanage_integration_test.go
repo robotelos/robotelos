@@ -87,6 +87,7 @@ func TestChangeStandingIsIdempotentByTheKeyOfTheCall(t *testing.T) {
 	r := newManageRig(t)
 	r.stand("std_permit", "Tell me the status of the permit", func(s *Standing) {
 		s.Every, s.Calendar = 0, &Calendar{At: "07:00", Days: []time.Weekday{time.Monday}, Zone: "Europe/Berlin"}
+		s.Until = time.Now().Add(9 * 24 * time.Hour) // a Monday comes before the end
 	})
 	if got, err := r.change("permit", StandingPause, 0, "p1"); err != nil || got != "PAUSED" {
 		t.Fatalf("pause: %q %v", got, err)
@@ -126,6 +127,7 @@ func TestAListedScheduleSaysItsNextAndLastRound(t *testing.T) {
 	r := newManageRig(t)
 	r.stand("std_permit", "Check the permit status", func(s *Standing) {
 		s.Every, s.Calendar = 0, &Calendar{At: "07:00", Days: []time.Weekday{time.Monday}, Zone: "Europe/Berlin"}
+		s.Until = time.Now().Add(9 * 24 * time.Hour) // a Monday comes before the end
 	})
 	list, err := ListStanding(r.ctx, r.eng, "acct_1", "conv_1")
 	if err != nil || len(list) != 1 || list[0].Last != nil || !strings.HasSuffix(list[0].Next, " 07:00") {
