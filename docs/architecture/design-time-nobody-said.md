@@ -36,11 +36,11 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 - A time with a colon in the message ("19:30") is its own proof.
 - Any other needs the quote the model gave for it. The quote is in the message, and its numbers are one hour (24-hour or 12-hour form) and the minutes, if there are any, and nothing else. "um 19 Uhr", "at 7 pm", "à 20h15", "19時" and the digits of other scripts are shown. "von 15 bis 17 Uhr" has two hours and is asked back.
 - An answer has no quote. All its words are the quote, so a number that nothing explains leads to a question.
-- A number another value holds is that value's: the people ("für 7"), the day of the month with the month and the year written beside it ("am 5.12.", "8月5日"), the days or weeks from now ("in 3 Tagen", "in 2 Wochen"), the day of a named weekday ("Freitag, den 27."). It counts for the time only when the words hold it once more ("für 7 um 7").
+- A number that another number or a day holds is that value's: the people ("für 7"), the day of the month with the month and the year written beside it ("am 5.12.", "8月5日"), the days from now ("in 3 Tagen"), the day of a named weekday ("Freitag, den 27."). It counts for the time only when the words hold it once more ("für 7 um 7").
 
-What this costs: a time in words only ("um halb acht", "at noon") is asked back once with the time on offer, in every language alike, English too. So is a day and an hour that are the same number, said once ("Freitag um 8" when that Friday is the 8th).
+What this costs: a time in words only ("um halb acht", "at noon") is asked back once with the time on offer, in every language alike, English too. So is a day and an hour that are the same number, said once ("Freitag um 8" when that Friday is the 8th; "am 5. 12 Uhr" for the 5th of December), and an answer whose people in words are as many as the hour ("seven people, at 7").
 
-What it does not catch, because only a reader of the language could: digits that are right and read wrongly. "Halb 8" taken for 20:00, "um 7 Uhr abends" for 07:00, "in 2 Stunden" for 14:00, "morgen, den 8." for 20:00. The digits are there, so these pass; the approval of a booking and the message that a reminder is set name the time.
+What it does not catch, because only a reader of the language could: digits that are right and read wrongly. "Halb 8" taken for 20:00, "um 7 Uhr abends" for 07:00, "in 2 Stunden" for 14:00, "morgen, den 8." for 20:00, "in 2 Tagen" for 14:00, the 7 of "gate 7" for 19:00 when the model quotes it for the time. The digits are there, so these pass; the approval of a booking and the message that a reminder is set name the time.
 
 ## 4. How
 
