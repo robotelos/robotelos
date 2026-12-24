@@ -270,9 +270,9 @@ func TestATextThatIsTheWholeRequestIsMissing(t *testing.T) {
 	}
 }
 
-// The marker list of the time check is English only (a known limit): "um 9" carries no marker it knows, so the time is asked back, and the
-// text the person gave ("die Miete") stays as it is.
-func TestAGermanTimeWithoutAMarkerIsAskedBackAndTheTextStays(t *testing.T) {
+// "um 9" carries no marker the check knows, and the quote with its digit shows the time (issue 129). A quote without the hour is asked back,
+// and the text the person gave ("die Miete") stays as it is.
+func TestAGermanTimeIsShownByTheDigitsOfItsQuote(t *testing.T) {
 	def := CapabilityDef{
 		ID: "n.remind", Version: "1", Description: "Reminds.", Kind: KindAction,
 		InputSchema: map[string]any{
@@ -290,8 +290,13 @@ func TestAGermanTimeWithoutAMarkerIsAskedBackAndTheTextStays(t *testing.T) {
 	}
 	raw := json.RawMessage(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"r","capability":"n.remind","input":{"at":"2026-11-18T09:00:00","text":"die Miete"},"provenance":{"at":{"source":"derived","confidence":1,"quote":"morgen um 9"},"text":{"source":"user","confidence":1,"quote":"die Miete"}}}]}`)
 	d := NextPlanningFor([]json.RawMessage{raw}, cat, When{Request: "Erinnere mich morgen um 9 an die Miete"})
+	if d.Kind != DecidePlan {
+		t.Fatalf("the quote shows the time: %+v", d)
+	}
+	raw = json.RawMessage(strings.Replace(string(raw), "morgen um 9", "morgen", 1))
+	d = NextPlanningFor([]json.RawMessage{raw}, cat, When{Request: "Erinnere mich morgen an die Miete"})
 	if d.Kind != DecideClarify || len(d.Asks) != 1 || d.Asks[0].Field != "at" || d.Asks[0].Reason != AskConfirm {
-		t.Fatalf("a time without a marker is asked back, and only the time: %+v", d)
+		t.Fatalf("a time nobody said is asked back, and only the time: %+v", d)
 	}
 }
 

@@ -23,12 +23,13 @@ import (
 //
 // The time of day is the exception (TimeShown). A time is not a number the model can quote: it is written 8 pm, 20:00, half past seven.
 // The time check therefore holds a small fixed list of English number words and phrases (one to twelve, noon, midnight, half past,
-// quarter to and past) and reads no other word. A time that the words of the request do not show is asked back with the time on offer.
+// quarter to and past) and reads no other word. A time in any other language is shown by the digits of its quote (TimeSaid). A time that
+// neither shows is asked back with the time on offer.
 
 var digitRun = regexp.MustCompile(`\d+(?:[.,]\d+)?`)
 
 // ClassifySlotsFor is ClassifySlots for a request that is known: a number labelled as the person's own or as inferred that the request
-// does not show is a guess (SlotLowConfidence). A time of day that the words of the request do not show (TimeShown) is a guess too,
+// does not show is a guess (SlotLowConfidence). A time of day that the words of the request do not show (TimeSaid) is a guess too,
 // whatever its label. Without a request nothing is compared.
 func ClassifySlotsFor(def CapabilityDef, input json.RawMessage, prov map[string]FieldSource, request string) []Slot {
 	slots := ClassifySlots(def, input, prov)
@@ -65,7 +66,7 @@ func ClassifySlotsFor(def CapabilityDef, input json.RawMessage, prov map[string]
 		}
 		// A time of day nobody said is a guess, whatever its label (a default is left to its label).
 		if times[s.Field] && label.Source != SourceDefault {
-			if text, _ := values[s.Field].(string); !TimeShown(text, request) {
+			if text, _ := values[s.Field].(string); !TimeSaid(text, label.Quote, request, takenNumbers(s.Field, values, prov)) {
 				slots[i].Status = SlotLowConfidence
 				continue
 			}
@@ -273,17 +274,8 @@ func halfOf(marker string) string {
 // need to be said. A value that is not a time of day is not shown. What makes a number a time is a marker beside it: a colon, am or pm,
 // o'clock, "at" before it, or one of the fixed phrases. Any other number (a party of 8, the 5th, 5.12) is no time.
 func TimeShown(value, words string) bool {
-	clock := value
-	if i := strings.IndexAny(value, "T "); i >= 0 {
-		clock = value[i+1:]
-	}
-	m := clockValue.FindStringSubmatch(clock)
-	if m == nil {
-		return false
-	}
-	hour, _ := strconv.Atoi(m[1])
-	minute, _ := strconv.Atoi(m[2])
-	if hour > 23 || minute > 59 {
+	hour, minute, ok := clockPart(value)
+	if !ok {
 		return false
 	}
 	for _, c := range clockMentions(strings.ReplaceAll(strings.ToLower(words), "’", "'")) {
@@ -292,6 +284,21 @@ func TimeShown(value, words string) bool {
 		}
 	}
 	return false
+}
+
+// clockPart reads the hour and the minute of a value that is a time of day, alone or after its date.
+func clockPart(value string) (hour, minute int, ok bool) {
+	clock := value
+	if i := strings.IndexAny(value, "T "); i >= 0 {
+		clock = value[i+1:]
+	}
+	m := clockValue.FindStringSubmatch(clock)
+	if m == nil {
+		return 0, 0, false
+	}
+	hour, _ = strconv.Atoi(m[1])
+	minute, _ = strconv.Atoi(m[2])
+	return hour, minute, hour <= 23 && minute <= 59
 }
 
 // clockMentions lists the times of day the text writes.

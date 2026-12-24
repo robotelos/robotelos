@@ -189,6 +189,15 @@ func searchPlan(time string) string {
 		`"diets":{"source":"user","confidence":1,"quote":"vegetarian"}}}]}`
 }
 
+// germanDinnerPlan is the search a German request asks for, four people on the Friday; the time is what the model read, and timeQuote and
+// partyQuote are the words it says they come from.
+func germanDinnerPlan(clock, timeQuote, partyQuote string) string {
+	return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Einen Tisch zum Abendessen finden"},"steps":[` +
+		`{"key":"places","capability":"` + capabilities.RestaurantSearch + `","input":{"date":"` + dinnerDay + `","time":"` + clock + `","party_size":4},` +
+		`"provenance":{"date":{"source":"user","confidence":1,"quote":"Freitag"},"time":{"source":"user","confidence":1,"quote":"` + timeQuote + `"},` +
+		`"party_size":{"source":"user","confidence":1,"quote":"` + partyQuote + `"}}}]}`
+}
+
 // options reads the places the last search found, as the result kept them.
 func (w *world) options() []research.Option {
 	w.t.Helper()
@@ -233,6 +242,55 @@ func (w *world) askFirst(conv *robotelos.Conversation, src *venueSource) string 
 		w.t.Errorf("the source was asked %d times before the time was known", n)
 	}
 	return w.askIn(conv, dinnerTime)
+}
+
+// A time said in German is taken as said, in the request and in the answer (robotelos/robotelos#129): the quote is in the message and its
+// digits are the time. Nothing is asked about it.
+func TestPAJ02_ATimeSaidInGermanIsNotAskedAgain(t *testing.T) {
+	w, src, conv := dinnerWorld(t, germanDinnerPlan("19:00", "um 19 Uhr", "für 4"))
+	const request = "Such für Freitag um 19 Uhr einen Tisch für 4"
+	w.interp.On(request, InterpretWork)
+	w.askIn(conv, request)
+	if sent := src.sent(); len(sent) != 1 || sent[0].Time != "19:00" || sent[0].PartySize != 4 {
+		t.Errorf("the source was asked %+v, want 19:00 for four, once", sent)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind IN ('INPUT', 'APPROVAL')`); n != 0 {
+		t.Errorf("%d questions about what was said", n)
+	}
+}
+
+func TestPAJ02_AGermanAnswerWithTheTimeIsNotAskedAgain(t *testing.T) {
+	w, src, conv := dinnerWorld(t, searchPlan("00:00"))
+	const answer = "um 19 Uhr"
+	w.interp.On(answer, InterpretValues("time", "19:00"))
+	if err := conv.Send(w.ctx, dinnerSays); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the step to wait for the time", func() bool { return w.openObligations() == 1 })
+	w.askIn(conv, answer)
+	if sent := src.sent(); len(sent) != 1 || sent[0].Time != "19:00" {
+		t.Errorf("the source was asked %+v, want 19:00, once", sent)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`); n != 0 {
+		t.Errorf("%d questions about what was said", n)
+	}
+}
+
+// The people are no time: a model that makes 16:00 of a table for 4, and quotes "für 4" for it, is not believed, and nothing is searched.
+func TestPAJ02_TheNumberOfPeopleIsNotTakenForTheTime(t *testing.T) {
+	w, src, conv := dinnerWorld(t, germanDinnerPlan("16:00", "für 4", "für 4"))
+	const request = "Such für Freitag einen Tisch für 4"
+	w.interp.On(request, InterpretWork)
+	if err := conv.Send(w.ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the step to wait for the time", func() bool { return w.openObligations() == 1 })
+	if asked := w.str(`SELECT string_agg(a->>'field', ',') FROM robotelos_engine_waits, json_array_elements(payload->'ask') a WHERE kind = 'INPUT'`); asked != "time" {
+		t.Errorf("asked for %q, want the time alone", asked)
+	}
+	if n := len(src.sent()); n != 0 {
+		t.Errorf("the source was asked %d times before the time was known", n)
+	}
 }
 
 // J02a: the request leaves the time open. Only the time is asked, the owner answers it, and the search runs once with all the owner said

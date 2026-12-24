@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -199,7 +200,7 @@ func KeepPart(ctx context.Context, db *sql.DB, r PartialAnswerRequest) (PartialA
 	if pending {
 		return PartialAnswerResult{All: o.Kept(), Version: o.Version, Pending: true}, nil
 	}
-	corrected, replaced, refused := o.replaceKept(r.Replace, at, r.TriggerEventID, r.Words)
+	corrected, replaced, refused := o.replaceKept(r.Replace, r.Values, at, r.TriggerEventID, r.Words)
 	o.kept = corrected.kept
 	var kept []string
 	halved := false
@@ -209,6 +210,12 @@ func KeepPart(ctx context.Context, db *sql.DB, r PartialAnswerRequest) (PartialA
 	if o.parts == nil {
 		o.parts = map[string]partValue{}
 	}
+	// The numbers of everything the message gives, new values and corrections.
+	said := maps.Clone(r.Replace)
+	if said == nil {
+		said = map[string]json.RawMessage{}
+	}
+	maps.Copy(said, r.Values)
 	for _, ask := range o.Asks {
 		raw, given := r.Values[ask.Field]
 		if !given {
@@ -216,7 +223,7 @@ func KeepPart(ctx context.Context, db *sql.DB, r PartialAnswerRequest) (PartialA
 		}
 		// Whether the words showed the time is recorded now: the message that completes the question has other words.
 		format := o.formatOf(ask.Field)
-		unshown := o.timeInDoubt(ask, format, raw, r.Words)
+		unshown := o.timeInDoubt(ask, format, raw, said, r.Words, at)
 		if o.wouldTake(ask, raw, at) {
 			o.kept[ask.Field] = keptValue{Value: raw, At: at, Trigger: r.TriggerEventID, Unshown: unshown}
 			delete(o.parts, ask.Field)
