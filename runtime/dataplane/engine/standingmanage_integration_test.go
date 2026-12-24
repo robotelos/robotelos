@@ -87,6 +87,7 @@ func TestChangeStandingIsIdempotentByTheKeyOfTheCall(t *testing.T) {
 	r := newManageRig(t)
 	r.stand("std_permit", "Tell me the status of the permit", func(s *Standing) {
 		s.Every, s.Calendar = 0, &Calendar{At: "07:00", Days: []time.Weekday{time.Monday}, Zone: "Europe/Berlin"}
+		s.Until = time.Now().Add(9 * 24 * time.Hour) // a Monday comes before the end
 	})
 	if got, err := r.change("permit", StandingPause, 0, "p1"); err != nil || got != "PAUSED" {
 		t.Fatalf("pause: %q %v", got, err)
@@ -126,6 +127,7 @@ func TestAListedScheduleSaysItsNextAndLastRound(t *testing.T) {
 	r := newManageRig(t)
 	r.stand("std_permit", "Check the permit status", func(s *Standing) {
 		s.Every, s.Calendar = 0, &Calendar{At: "07:00", Days: []time.Weekday{time.Monday}, Zone: "Europe/Berlin"}
+		s.Until = time.Now().Add(9 * 24 * time.Hour) // a Monday comes before the end
 	})
 	list, err := ListStanding(r.ctx, r.eng, "acct_1", "conv_1")
 	if err != nil || len(list) != 1 || list[0].Last != nil || !strings.HasSuffix(list[0].Next, " 07:00") {
@@ -340,13 +342,13 @@ func TestAResumeAfterTheBudgetAddsTheRoundsOnce(t *testing.T) {
 }
 
 func TestScheduleStepNeedsAPeriodOrACalendar(t *testing.T) {
-	if _, err := scheduleStep(sql.NullInt64{}, nil); err == nil {
+	if _, err := (&horizon{}).step(); err == nil {
 		t.Error("a schedule without a period stepped")
 	}
-	if _, err := scheduleStep(sql.NullInt64{}, []byte(`{`)); err == nil {
+	if err := (&horizon{}).read([]byte(`{`), []byte(`[]`)); err == nil {
 		t.Error("a calendar that cannot be read stepped")
 	}
-	step, err := scheduleStep(sql.NullInt64{Int64: 60, Valid: true}, nil)
+	step, err := (&horizon{every: sql.NullInt64{Int64: 60, Valid: true}}).step()
 	if err != nil || !step(time.Unix(0, 0)).Equal(time.Unix(60, 0)) {
 		t.Errorf("a period of a minute: %v", err)
 	}
