@@ -119,7 +119,7 @@ func (o Obligation) takenBeside(field, value string, given map[string]json.RawMe
 				out.AddDay(spoken.Day, date)
 			}
 			if f != field && other(spoken.Time) {
-				out.AddNumbers(spoken.Time)
+				out.Times = append(out.Times, spoken.Time)
 			}
 			continue
 		}
@@ -130,7 +130,11 @@ func (o Obligation) takenBeside(field, value string, given map[string]json.RawMe
 			out.AddDay(nil, day)
 			text = text[len(time.DateOnly):]
 		}
-		if f != field && other(text) {
+		switch {
+		case f == field || !other(text):
+		case clockOf(text) != "":
+			out.Times = append(out.Times, text)
+		default:
 			out.AddNumbers(text)
 		}
 	}

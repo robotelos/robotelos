@@ -34,6 +34,11 @@ type Taken struct {
 	// Counts are the days or weeks from now a day was given as. They are taken only when another number is left for the time: "in 2 days"
 	// writes its 2, and "the day after tomorrow at 2" does not.
 	Counts []int
+	// Named are the dates that the name of a weekday stands for, and are taken under the same condition: "Saturday at 20" does not write
+	// that this Saturday is the 20th, and "Saturday the 20th at 19" does.
+	Named []TakenDay
+	// Times are other times of day given together with this one (HH:MM), again under that condition: "from 10 to 11" writes both.
+	Times []string
 }
 
 // TakenDay is a day the message names. Its month and its year are taken only where they are written beside it: 12 is noon in December too.
@@ -121,12 +126,57 @@ func TimeSaid(value, quote, words string, taken Taken) bool {
 		return false
 	}
 	left := taken.leave(numbersIn(quote), numbersIn(words))
-	for _, n := range taken.Counts {
-		if i := indexOf(left, n); i >= 0 && len(left) > 1 && !isTime(left, hour, minute) {
-			left = cut(left, i, i+1)
+	for _, drop := range taken.whenMoreIsLeft() {
+		if isTime(left, hour, minute) {
+			return true
+		}
+		if rest := drop(left); len(rest) > 0 {
+			left = rest
 		}
 	}
 	return isTime(left, hour, minute)
+}
+
+// whenMoreIsLeft are the steps that drop what is taken only when another number is left for the time, in one order.
+func (t Taken) whenMoreIsLeft() []func([]writtenNumber) []writtenNumber {
+	var out []func([]writtenNumber) []writtenNumber
+	for _, d := range inOrder(t.Named) {
+		out = append(out, d.cut)
+	}
+	for _, n := range slices.Sorted(slices.Values(t.Counts)) {
+		out = append(out, func(left []writtenNumber) []writtenNumber {
+			if i := indexOf(left, n); i >= 0 {
+				return cut(left, i, i+1)
+			}
+			return left
+		})
+	}
+	for _, other := range slices.Sorted(slices.Values(t.Times)) {
+		out = append(out, func(left []writtenNumber) []writtenNumber { return cutTime(left, other) })
+	}
+	return out
+}
+
+// cutTime drops another time of day with its minutes: the hour as the value has it, or else in 12-hour form.
+func cutTime(left []writtenNumber, value string) []writtenNumber {
+	hour, minute, ok := clockPart(value)
+	if !ok {
+		return left
+	}
+	i := indexOf(left, hour)
+	if i < 0 {
+		i = slices.IndexFunc(left, func(w writtenNumber) bool { return isHour(w.n, hour) })
+	}
+	if i < 0 {
+		return left
+	}
+	to := i + 1
+	if to < len(left) && left[to].pair && left[to].n == minute {
+		to++
+	} else if minute != 0 {
+		return left
+	}
+	return cut(left, i, to)
 }
 
 // isTime says whether the numbers are the time and nothing else.
@@ -176,11 +226,7 @@ func (t Taken) leave(quote, words []writtenNumber) []writtenNumber {
 		outside[w.n]--
 	}
 	left := slices.Clone(quote)
-	// In one order, whatever order the values came in.
-	days := slices.SortedFunc(slices.Values(t.Days), func(a, b TakenDay) int {
-		return cmp.Or(a.Day-b.Day, a.Month-b.Month, a.Year-b.Year)
-	})
-	for _, d := range days {
+	for _, d := range inOrder(t.Days) {
 		if outside[d.Day] > 0 {
 			outside[d.Day]--
 			continue
@@ -197,6 +243,13 @@ func (t Taken) leave(quote, words []writtenNumber) []writtenNumber {
 		}
 	}
 	return left
+}
+
+// inOrder gives the days in one order, whatever order the values came in.
+func inOrder(days []TakenDay) []TakenDay {
+	return slices.SortedFunc(slices.Values(days), func(a, b TakenDay) int {
+		return cmp.Or(a.Day-b.Day, a.Month-b.Month, a.Year-b.Year)
+	})
 }
 
 func indexOf(numbers []writtenNumber, n int) int {
@@ -273,7 +326,7 @@ func (t *Taken) AddDay(day *DaySpec, date string) {
 		}
 		t.Days = append(t.Days, d)
 	case err == nil:
-		t.Days = append(t.Days, TakenDay{Day: resolved.Day(), Month: int(resolved.Month()), Year: resolved.Year()})
+		t.Named = append(t.Named, TakenDay{Day: resolved.Day(), Month: int(resolved.Month()), Year: resolved.Year()})
 	}
 }
 
@@ -300,6 +353,9 @@ func takenBeside(field string, values map[string]any, prov map[string]FieldSourc
 			if label.Day != nil || f == field && len(v) > len(time.DateOnly) {
 				own.AddDay(label.Day, v)
 			}
+			if _, _, clock := clockPart(v); clock && f != field {
+				out.Times = append(out.Times, v)
+			}
 		}
 		for _, n := range own.Numbers {
 			if holds(n) {
@@ -307,6 +363,7 @@ func takenBeside(field string, values map[string]any, prov map[string]FieldSourc
 			}
 		}
 		out.Counts = append(out.Counts, own.Counts...)
+		out.Named = append(out.Named, own.Named...)
 		for _, d := range own.Days {
 			if holds(d.Day) {
 				out.Days = append(out.Days, d)
