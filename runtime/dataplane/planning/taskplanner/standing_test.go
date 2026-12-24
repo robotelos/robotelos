@@ -354,21 +354,36 @@ func TestAScheduleTimeNobodySaidIsAskedFor(t *testing.T) {
 	}
 }
 
-// A schedule that a calendar cannot hold is refused, whatever time and days stand beside it: a weekly one that is only close to it would
-// run on days nobody asked for.
-func TestAScheduleThatDoesNotRepeatWeeklyIsRefused(t *testing.T) {
-	cat := answerRegistry(t)
-	for _, how := range standingRepeats {
-		answer := standingAnswer(`{"task":"Look for tyres","calendar":{"said":"jeden zweiten Freitag um 9 Uhr","repeats":"` + how + `","at":"09:00","days":["friday"]}}`)
-		d := NextPlanningFor([]json.RawMessage{answer}, cat, When{Request: "Such jeden zweiten Freitag um 9 Uhr nach Reifen", Now: standingWhen.Now, Zone: standingWhen.Zone})
-		if how == repeatsWeekly {
-			if d.Kind != DecideStanding || d.Standing.Calendar.Repeats != "" {
-				t.Errorf("%q: %+v", how, d)
-			}
-			continue
+// A number in the quoted words that the schedule does not hold is a wish that it leaves out, and the schedule is refused. Every number
+// that belongs to the schedule passes, in any language.
+func TestANumberTheScheduleLeavesOutIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		said, spec string
+		strange    string
+	}{
+		{"On the 15th of every month at 10:00", `"calendar":{"at":"10:00","days":["every day"]}`, "15"},
+		{"am 4. jedes Monats um 09:30 Uhr", `"calendar":{"at":"09:30","days":["monday"]}`, "4"},
+		{"毎月２０日 08:00", `"calendar":{"at":"08:00","days":[]}`, "20"},
+		{"alle 3 Wochen freitags um 9 Uhr", `"calendar":{"at":"09:00","days":["friday"]}`, "3"},
+		{"every Friday at 9:30 pm", `"calendar":{"at":"21:30","days":["friday"]}`, ""},
+		{"jeden Freitag um 9 Uhr bis zum 30.11.2026", `"calendar":{"at":"09:00","days":["friday"]},"until":"2026-11-30T23:59:59"`, ""},
+		{"every Monday at 7 for the next 2 weeks", `"calendar":{"at":"07:00","days":["monday"]},"until":"UNTIL"`, ""},
+		{"toda 2ª-feira às 09:00", `"calendar":{"at":"09:00","days":["monday"]}`, ""},
+		{"每周5 09:00", `"calendar":{"at":"09:00","days":["friday"]}`, ""},
+		{"5 days a week at 7, 12 times", `"calendar":{"at":"07:00","days":["weekday"]},"maxSlots":12`, ""},
+	} {
+		until := standingWhen.Now.AddDate(0, 0, 14).Format("2006-01-02T15:04:05")
+		body := strings.Replace(strings.Replace(c.spec, "UNTIL", until, 1), `{"at"`, `{"said":"`+c.said+`","at"`, 1)
+		var spec StandingSpec
+		if err := json.Unmarshal([]byte(`{"task":"t",`+body+`}`), &spec); err != nil {
+			t.Fatal(err)
 		}
-		if d.Kind != DecideUnsupported || d.Reason == "" || strings.Contains(d.Reason, "other") {
-			t.Errorf("%q is set up or refused without a reason: %+v", how, d)
+		_, issues := CheckStanding(spec, standingWhen)
+		if c.strange == "" && len(issues) > 0 {
+			t.Errorf("%q: %+v", c.said, issues)
+		}
+		if c.strange != "" && (len(issues) != 1 || issues[0].Path != "standing.calendar" || !strings.Contains(issues[0].Detail, " "+c.strange+" ")) {
+			t.Errorf("%q: %+v, want the %s refused", c.said, issues, c.strange)
 		}
 	}
 }

@@ -211,8 +211,8 @@ func standingSchema() ordered {
 					{"calendar", ordered{
 						{"type", "object"},
 						{"additionalProperties", false},
-						{"required", []string{"said", "repeats"}},
-						{"properties", ordered{{"said", bounded(200)}, {"repeats", enum(standingRepeats...)}, {"at", ordered{{"type", "string"}, {"pattern", clockTime.String()}}}, {"days", days}, {"zone", bounded(64)}}},
+						{"required", []string{"said"}},
+						{"properties", ordered{{"said", bounded(200)}, {"at", ordered{{"type", "string"}, {"pattern", clockTime.String()}}}, {"days", days}, {"zone", bounded(64)}}},
 					}},
 					{"until", ordered{{"type", "string"}, {"maxLength", 32}}},
 					{"maxSlots", ordered{{"type", "integer"}, {"minimum", 0}, {"maximum", MaxStandingSlots}}},

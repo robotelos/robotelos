@@ -157,31 +157,40 @@ func (d *StandingDays) UnmarshalJSON(raw []byte) error {
 // Said are the words of the request that say when, copied before the time and the days are written: a small model that must copy "each
 // Monday" first does not write every day after it, and the words prove the time (missingTime).
 type StandingCalendar struct {
-	Said string `json:"said,omitempty"`
-	// Repeats is how often the person wants it, one of standingRepeats: the model has a word for what a calendar cannot do, so that it
-	// does not write a weekly one that is only close to it. Empty, as answers up to prompt 20 are, is weekly.
-	Repeats string       `json:"repeats,omitempty"`
-	At      string       `json:"at"`
-	Days    StandingDays `json:"days,omitempty"`
-	Zone    string       `json:"zone,omitempty"`
+	Said string       `json:"said,omitempty"`
+	At   string       `json:"at"`
+	Days StandingDays `json:"days,omitempty"`
+	Zone string       `json:"zone,omitempty"`
 }
 
-// repeatsWeekly is the only way a calendar repeats: each of its days comes every week.
-const repeatsWeekly = "every day or week"
-
-// standingRepeats are the ways to repeat that the model is offered. All but the first are refused (cannotRepeat).
-var standingRepeats = []string{repeatsWeekly, "every second week", "every month", "every year", "other"}
-
-// cannotRepeat is the reason a calendar the person wants cannot be set up, or "". It is told to the person, so it says what can be done.
-func cannotRepeat(s StandingSpec) string {
-	if s.Calendar == nil || s.Calendar.Repeats == "" || s.Calendar.Repeats == repeatsWeekly {
-		return ""
+// strangeNumber gives a number in the words quoted for the calendar that nothing in the schedule accounts for: the 15 of "on the 15th of
+// every month at 10:00". A schedule that leaves it out is not the one that was asked for. The numbers of the time, the end, the days and
+// the rounds are accounted for. It reads digits only, so a number written as a word is not seen.
+func strangeNumber(s StandingSpec, until, now time.Time) (int, bool) {
+	known := []int{s.MaxSlots, s.MaxPerDay, len(s.Calendar.Days), 7}
+	if s.Every != nil {
+		known = append(known, s.Every.Value)
 	}
-	how := s.Calendar.Repeats
-	if how == "other" {
-		how = "in the way that was asked for"
+	for _, d := range s.Calendar.Days {
+		known = append(known, d, d+1) // some languages number the days of the week, from Sunday or from Monday
 	}
-	return "A schedule repeats on days of the week, every week. It cannot repeat " + how + "."
+	var clocks []int
+	if hour, minute, ok := clockPart(s.Calendar.At); ok {
+		clocks, known = append(clocks, hour), append(known, minute)
+	}
+	if s.Until != "" {
+		clocks = append(clocks, until.Hour())
+		known = append(known, until.Minute(), until.Day(), int(until.Month()), until.Year(), until.Year()%100)
+		// "For the next 2 weeks": the end as a number of days, weeks or months, which the end of a day may round up.
+		days := int(until.Sub(now).Hours() / 24)
+		known = append(known, days, days+1, days/7, (days+1)/7, days/30, (days+1)/30)
+	}
+	for _, w := range numbersIn(plainDigits(s.Calendar.Said)) {
+		if !slices.Contains(known, w.n) && !slices.ContainsFunc(clocks, func(h int) bool { return isHour(w.n, h) }) {
+			return w.n, true
+		}
+	}
+	return 0, false
 }
 
 // saysAlready says that a period beside the calendar adds nothing to it: a day beside a time on every day or on several ("every weekday" is
@@ -332,7 +341,7 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		out.CatchUpWindow = 0 // events alone make the rounds
 	case s.Calendar != nil:
 		cal := *s.Calendar
-		cal.Days, cal.Said, cal.Repeats = slices.Clone(cal.Days), "", ""
+		cal.Days, cal.Said = slices.Clone(cal.Days), ""
 		if cal.Zone == "" {
 			cal.Zone = zone
 		}
@@ -370,6 +379,12 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		bad("until", "RANGE")
 	} else {
 		out.Until = until
+	}
+	if out.Calendar != nil && len(issues) == 0 {
+		if n, strange := strangeNumber(s, out.Until.In(loc), now); strange {
+			bad("calendar", fmt.Sprintf("NUMBER_LEFT_OUT: the user's words hold the number %d that this schedule leaves out. ", n)+
+				"If a period, maxSlots or until says it, write that; if none does (a day of the month), answer UNSUPPORTED")
+		}
 	}
 	if s.MaxSlots < 0 || s.MaxSlots > MaxStandingSlots {
 		bad("maxSlots", "RANGE")

@@ -321,9 +321,6 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 		check = CheckUnsupported(*a.Unsupported)
 		ok = Decision{Kind: DecideUnsupported, Reason: a.Unsupported.Reason}
 	case StatusStanding:
-		if reason := cannotRepeat(a.Standing.Standing); reason != "" {
-			return nil, Decision{Kind: DecideUnsupported, Reason: reason}, nil
-		}
 		if ask, missing := missingTime(a.Standing.Standing, w); missing {
 			return nil, Decision{Kind: DecideClarify, Asks: []Ask{ask}}, nil
 		}
