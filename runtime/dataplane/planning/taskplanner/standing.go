@@ -343,8 +343,13 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 			if s.Calendar == nil {
 				at = field
 			}
-			bad(at, fmt.Sprintf("NUMBER_LEFT_OUT: the user's words hold the number %d that this schedule and its task leave out. ", n)+
-				"If a calendar, maxSlots, until or the task says it, write that; if none does (a day of the month), answer UNSUPPORTED")
+			if m := colonTime.FindStringSubmatch(plainDigits(w.Request)); s.Calendar == nil && m != nil {
+				// A small model that hears only "9" gives up ("a schedule cannot do that"), measured with qwen3:8b.
+				bad(at, "TIME_LEFT_OUT: the user names the time of day "+m[1]+":"+m[2]+` and this schedule has none. Write a "calendar" with "said", "at" and "days"`)
+			} else {
+				bad(at, fmt.Sprintf("NUMBER_LEFT_OUT: the user's words hold the number %d that this schedule and its task leave out. ", n)+
+					"If a calendar, maxSlots, until or the task says it, write that; if none does (a day of the month), answer UNSUPPORTED")
+			}
 		}
 	}
 	if s.MaxSlots < 0 || s.MaxSlots > MaxStandingSlots {

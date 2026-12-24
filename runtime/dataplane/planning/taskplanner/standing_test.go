@@ -377,8 +377,8 @@ func TestANumberTheScheduleLeavesOutIsRefused(t *testing.T) {
 		{"毎月２０日 08:00", "", `"calendar":{"at":"08:00","days":[]}`, "20"},
 		{"On the 15th at 10:00 until 15 April", "", `"calendar":{"at":"10:00","days":[]},"until":"2026-04-15"`, "15"},
 		{"am 10. jedes Monats\n10:00", "am 10. jedes Monats", `"calendar":{"at":"10:00","days":[]}`, "10"},
-		{"Every Monday at 9:00 until the end of January", "-", `"every":{"value":7,"unit":"days"}`, "9"},
-		{"montags und donnerstags um 7:15, wenn Post da ist", "-", `"on":["post"],"maxPerDay":1`, "7"},
+		{"Every Monday at 9:00 until the end of January", "-", `"every":{"value":7,"unit":"days"}`, "9:00"},
+		{"montags und donnerstags um 7:15, wenn Post da ist", "-", `"on":["post"],"maxPerDay":1`, "7:15"},
 		{"every 2 weeks", "-", `"every":{"value":1,"unit":"weeks"}`, "2"},
 		// Said.
 		{"alle 90 Minuten, 5 mal", "-", `"every":{"value":90,"unit":"minutes"},"maxSlots":5`, sets},
@@ -424,6 +424,9 @@ func TestANumberTheScheduleLeavesOutIsRefused(t *testing.T) {
 			got = asks
 		case d.Kind == DecideAsk && len(d.Feedback) == 1 && strings.Contains(d.Feedback[0].Detail, "NUMBER_LEFT_OUT"):
 			_, rest, _ := strings.Cut(d.Feedback[0].Detail, "the number ")
+			got, _, _ = strings.Cut(rest, " ")
+		case d.Kind == DecideAsk && len(d.Feedback) == 1 && strings.Contains(d.Feedback[0].Detail, "TIME_LEFT_OUT"):
+			_, rest, _ := strings.Cut(d.Feedback[0].Detail, "time of day ")
 			got, _, _ = strings.Cut(rest, " ")
 		}
 		if got != c.want {
