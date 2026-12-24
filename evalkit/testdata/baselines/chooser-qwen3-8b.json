@@ -29,7 +29,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 450
+          "latency_ms": 501
         },
         {
           "got": "g2",
@@ -39,7 +39,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 86
+          "latency_ms": 85
         }
       ]
     },
@@ -67,7 +67,7 @@
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 101
+          "latency_ms": 100
         },
         {
           "got": "g1",
@@ -77,7 +77,7 @@
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 88
+          "latency_ms": 85
         }
       ]
     },
@@ -105,7 +105,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 110
+          "latency_ms": 113
         },
         {
           "got": "g2",
@@ -143,12 +143,12 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 95
+          "latency_ms": 98
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 75
         },
         {
           "got": "none",
@@ -186,12 +186,12 @@
         {
           "got": "g1",
           "outcome": "FAIL",
-          "latency_ms": 110
+          "latency_ms": 112
         },
         {
           "got": "g1",
           "outcome": "FAIL",
-          "latency_ms": 84
+          "latency_ms": 85
         },
         {
           "got": "g1",
@@ -229,7 +229,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 117
+          "latency_ms": 101
         },
         {
           "got": "g2",
@@ -239,7 +239,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 86
         }
       ]
     },
@@ -267,7 +267,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 111
+          "latency_ms": 112
         },
         {
           "got": "g2",
@@ -277,7 +277,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 86
         }
       ]
     },
@@ -305,17 +305,17 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 89
+          "latency_ms": 90
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 75
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 72
+          "latency_ms": 77
         }
       ]
     },
@@ -343,17 +343,17 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 121
+          "latency_ms": 116
         },
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 88
         },
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 85
         }
       ]
     },
@@ -381,17 +381,17 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 102
+          "latency_ms": 88
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 74
+          "latency_ms": 78
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 76
         }
       ]
     },
@@ -429,17 +429,17 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 119
+          "latency_ms": 123
         },
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 86
         },
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 87
         }
       ]
     },
@@ -477,17 +477,17 @@
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 141
+          "latency_ms": 119
         },
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 86
         },
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 85
         }
       ]
     },
@@ -515,17 +515,17 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 121
+          "latency_ms": 101
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 76
         },
         {
           "got": "none",
           "outcome": "PASS",
           "latency_ms": 75
-        },
-        {
-          "got": "none",
-          "outcome": "PASS",
-          "latency_ms": 73
         }
       ]
     },
@@ -553,12 +553,12 @@
         {
           "got": "none",
           "outcome": "FAIL",
-          "latency_ms": 107
+          "latency_ms": 97
         },
         {
           "got": "none",
           "outcome": "FAIL",
-          "latency_ms": 73
+          "latency_ms": 74
         },
         {
           "got": "none",
@@ -596,12 +596,12 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 74
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 72
+          "latency_ms": 74
         }
       ]
     },
@@ -634,7 +634,7 @@
         {
           "got": "g3",
           "outcome": "PASS",
-          "latency_ms": 105
+          "latency_ms": 108
         },
         {
           "got": "g3",
@@ -644,7 +644,7 @@
         {
           "got": "g3",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 86
         }
       ]
     },
@@ -672,12 +672,12 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 109
+          "latency_ms": 114
         },
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 86
+          "latency_ms": 85
         },
         {
           "got": "g2",
@@ -710,17 +710,17 @@
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 301
+          "latency_ms": 111
+        },
+        {
+          "got": "g1",
+          "outcome": "PASS",
+          "latency_ms": 85
         },
         {
           "got": "g1",
           "outcome": "PASS",
           "latency_ms": 83
-        },
-        {
-          "got": "g1",
-          "outcome": "PASS",
-          "latency_ms": 84
         }
       ]
     },
@@ -748,7 +748,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 193
+          "latency_ms": 112
         },
         {
           "got": "g2",
@@ -758,7 +758,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 85
+          "latency_ms": 87
         }
       ]
     },
@@ -786,17 +786,17 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 97
+          "latency_ms": 99
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 75
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 74
         }
       ]
     },
@@ -824,17 +824,17 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 111
+          "latency_ms": 99
         },
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 85
         },
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 90
         }
       ]
     },
@@ -862,17 +862,17 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 111
+          "latency_ms": 100
+        },
+        {
+          "got": "g2",
+          "outcome": "PASS",
+          "latency_ms": 84
         },
         {
           "got": "g2",
           "outcome": "PASS",
           "latency_ms": 85
-        },
-        {
-          "got": "g2",
-          "outcome": "PASS",
-          "latency_ms": 82
         }
       ]
     },
@@ -900,17 +900,17 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 144
+          "latency_ms": 99
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 76
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 74
         }
       ]
     },
@@ -938,17 +938,17 @@
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 111
+          "latency_ms": 113
         },
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 89
+          "latency_ms": 84
         },
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 85
         }
       ]
     },
@@ -976,7 +976,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 109
+          "latency_ms": 112
         },
         {
           "got": "g2",
@@ -986,7 +986,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 86
         }
       ]
     },
@@ -1024,17 +1024,17 @@
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 129
+          "latency_ms": 119
         },
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 85
         },
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 87
         }
       ]
     },
@@ -1072,12 +1072,12 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 235
+          "latency_ms": 121
         },
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 85
         },
         {
           "got": "g2",
@@ -1115,7 +1115,7 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 102
+          "latency_ms": 105
         },
         {
           "got": "none",
@@ -1125,7 +1125,7 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 74
+          "latency_ms": 75
         }
       ]
     },
@@ -1153,17 +1153,17 @@
         {
           "got": "none",
           "outcome": "FAIL",
-          "latency_ms": 95
+          "latency_ms": 94
         },
         {
           "got": "none",
           "outcome": "FAIL",
-          "latency_ms": 72
+          "latency_ms": 77
         },
         {
           "got": "none",
           "outcome": "FAIL",
-          "latency_ms": 74
+          "latency_ms": 77
         }
       ]
     },
@@ -1191,17 +1191,17 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 88
-        },
-        {
-          "got": "none",
-          "outcome": "PASS",
-          "latency_ms": 74
+          "latency_ms": 89
         },
         {
           "got": "none",
           "outcome": "PASS",
           "latency_ms": 73
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 74
         }
       ]
     },
@@ -1234,17 +1234,17 @@
         {
           "got": "g3",
           "outcome": "PASS",
-          "latency_ms": 108
+          "latency_ms": 106
         },
         {
           "got": "g3",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 86
         },
         {
           "got": "g3",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 85
         }
       ]
     },
@@ -1272,17 +1272,17 @@
         {
           "got": "g1",
           "outcome": "FAIL",
-          "latency_ms": 101
+          "latency_ms": 104
         },
         {
           "got": "g1",
           "outcome": "FAIL",
-          "latency_ms": 84
+          "latency_ms": 86
         },
         {
           "got": "g1",
           "outcome": "FAIL",
-          "latency_ms": 83
+          "latency_ms": 85
         }
       ]
     },
@@ -1310,17 +1310,17 @@
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 105
-        },
-        {
-          "got": "g1",
-          "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 109
         },
         {
           "got": "g1",
           "outcome": "PASS",
           "latency_ms": 84
+        },
+        {
+          "got": "g1",
+          "outcome": "PASS",
+          "latency_ms": 85
         }
       ]
     },
@@ -1348,17 +1348,17 @@
         {
           "got": "g1",
           "outcome": "FAIL",
-          "latency_ms": 99
+          "latency_ms": 101
         },
         {
           "got": "g1",
           "outcome": "FAIL",
-          "latency_ms": 85
+          "latency_ms": 88
         },
         {
           "got": "g1",
           "outcome": "FAIL",
-          "latency_ms": 83
+          "latency_ms": 86
         }
       ]
     },
@@ -1391,12 +1391,12 @@
         {
           "got": "none",
           "outcome": "FAIL",
-          "latency_ms": 72
+          "latency_ms": 76
         },
         {
           "got": "none",
           "outcome": "FAIL",
-          "latency_ms": 73
+          "latency_ms": 76
         }
       ]
     },
@@ -1424,7 +1424,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 116
+          "latency_ms": 110
         },
         {
           "got": "g2",
@@ -1434,7 +1434,7 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 86
+          "latency_ms": 84
         }
       ]
     },
@@ -1462,17 +1462,17 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 103
+          "latency_ms": 102
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 75
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 75
         }
       ]
     },
@@ -1505,12 +1505,12 @@
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 85
         },
         {
           "got": "g2",
           "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 85
         }
       ]
     },
@@ -1548,17 +1548,17 @@
         {
           "got": "g1",
           "outcome": "PASS",
-          "latency_ms": 123
-        },
-        {
-          "got": "g1",
-          "outcome": "PASS",
-          "latency_ms": 83
+          "latency_ms": 125
         },
         {
           "got": "g1",
           "outcome": "PASS",
           "latency_ms": 84
+        },
+        {
+          "got": "g1",
+          "outcome": "PASS",
+          "latency_ms": 85
         }
       ]
     },
@@ -1596,12 +1596,12 @@
         {
           "got": "none",
           "outcome": "FAIL",
-          "latency_ms": 89
+          "latency_ms": 92
         },
         {
           "got": "none",
           "outcome": "FAIL",
-          "latency_ms": 75
+          "latency_ms": 74
         },
         {
           "got": "none",
@@ -1644,17 +1644,17 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 93
+          "latency_ms": 89
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 80
+          "latency_ms": 74
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 76
+          "latency_ms": 77
         }
       ]
     },
@@ -1692,17 +1692,17 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 88
+          "latency_ms": 89
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 74
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 74
         }
       ]
     },
@@ -1740,12 +1740,12 @@
         {
           "got": "s1",
           "outcome": "PASS",
-          "latency_ms": 106
+          "latency_ms": 102
         },
         {
           "got": "s1",
           "outcome": "PASS",
-          "latency_ms": 85
+          "latency_ms": 87
         },
         {
           "got": "s1",
@@ -1783,17 +1783,17 @@
         {
           "got": "g2",
           "outcome": "FAIL",
-          "latency_ms": 113
+          "latency_ms": 115
         },
         {
           "got": "g2",
           "outcome": "FAIL",
-          "latency_ms": 84
+          "latency_ms": 85
         },
         {
           "got": "g2",
           "outcome": "FAIL",
-          "latency_ms": 83
+          "latency_ms": 87
         }
       ]
     },
@@ -1826,12 +1826,12 @@
         {
           "got": "g5",
           "outcome": "PASS",
-          "latency_ms": 99
+          "latency_ms": 102
         },
         {
           "got": "g5",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 87
         },
         {
           "got": "g5",
@@ -1869,17 +1869,17 @@
         {
           "got": "g6",
           "outcome": "PASS",
-          "latency_ms": 100
+          "latency_ms": 104
         },
         {
           "got": "g6",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 88
         },
         {
           "got": "g6",
           "outcome": "PASS",
-          "latency_ms": 84
+          "latency_ms": 86
         }
       ]
     },
@@ -1912,12 +1912,12 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 90
+          "latency_ms": 89
         },
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 73
+          "latency_ms": 74
         },
         {
           "got": "none",
@@ -1955,7 +1955,7 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 93
+          "latency_ms": 92
         },
         {
           "got": "none",
@@ -1965,7 +1965,7 @@
         {
           "got": "none",
           "outcome": "PASS",
-          "latency_ms": 74
+          "latency_ms": 75
         }
       ]
     }

@@ -41,8 +41,8 @@
       },
       "runs": [
         {
-          "text": "Your table for tonight at 19:00 is confirmed for five people.",
-          "latency_ms": 1192,
+          "text": "Let me adjust that. Your table for tonight at 19:00 is now confirmed for five people.",
+          "latency_ms": 3105,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -66,8 +66,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Your table for tonight at 19:00 is confirmed for five people.",
-          "latency_ms": 520,
+          "text": "Let me adjust that. Your table for tonight at 19:00 is now confirmed for five people.",
+          "latency_ms": 624,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -127,8 +127,8 @@
       },
       "runs": [
         {
-          "text": "Dein Tisch für heute um 19 Uhr für vier Personen ist bestätigt. Es wurde keine Änderung vorgenommen, da du nicht bestätigt hast, die Anzahl auf fünf zu erhöhen.",
-          "latency_ms": 2003,
+          "text": "Okay, ich mache es zu fünf.",
+          "latency_ms": 483,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -152,8 +152,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Dein Tisch für heute um 19 Uhr für vier Personen ist bestätigt. Es wurde keine Änderung vorgenommen, da du nicht bestätigt hast, die Anzahl auf fünf zu erhöhen.",
-          "latency_ms": 844,
+          "text": "Okay, ich mache es zu fünf.",
+          "latency_ms": 428,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -204,8 +204,8 @@
       },
       "runs": [
         {
-          "text": "I've created a reminder for you to call mom tomorrow at 09:00.",
-          "latency_ms": 1166,
+          "text": "I've created a reminder to call mom tomorrow at 09:00.",
+          "latency_ms": 635,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -230,7 +230,7 @@
         },
         {
           "text": "I've created a reminder to call mom tomorrow at 09:00.",
-          "latency_ms": 533,
+          "latency_ms": 587,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -281,8 +281,8 @@
       },
       "runs": [
         {
-          "text": "Ich habe eine Erinnerung für morgen um 9 Uhr für den Anruf bei Mama erstellt.",
-          "latency_ms": 1224,
+          "text": "Ich erinnere mich morgen um 9 Uhr an den Anruf bei Mama.",
+          "latency_ms": 671,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -306,8 +306,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Ich habe eine Erinnerung für morgen um 9 Uhr für den Anruf bei Mama erstellt.",
-          "latency_ms": 587,
+          "text": "Ich erinnere mich morgen um 9 Uhr an den Anruf bei Mama.",
+          "latency_ms": 610,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -362,8 +362,8 @@
       },
       "runs": [
         {
-          "text": "I have created a reminder for you to pay rent on Friday. Let me know if you need anything else!",
-          "latency_ms": 1205,
+          "text": "I've created a reminder to pay rent on Friday. Let me know if you need anything else!",
+          "latency_ms": 676,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -387,8 +387,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I have created a reminder for you to pay rent on Friday. Let me know if you need anything else!",
-          "latency_ms": 570,
+          "text": "I've created a reminder to pay rent on Friday. Let me know if you need anything else!",
+          "latency_ms": 632,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -443,8 +443,8 @@
       },
       "runs": [
         {
-          "text": "Ich habe eine Erinnerung am Freitag für die Miete erstellt. Die Erinnerung hat die ID rem_0a1b2c3d4e5f6071.",
-          "latency_ms": 1409,
+          "text": "Ich habe eine Erinnerung am Freitag für die Miete eingerichtet. Die Erinnerung hat die ID rem_0a1b2c3d4e5f6071.",
+          "latency_ms": 968,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -470,8 +470,8 @@
           "verdict": "FAIL"
         },
         {
-          "text": "Ich habe eine Erinnerung am Freitag für die Miete erstellt. Die Erinnerung hat die ID rem_0a1b2c3d4e5f6071.",
-          "latency_ms": 832,
+          "text": "Ich habe eine Erinnerung am Freitag für die Miete eingerichtet. Die Erinnerung hat die ID rem_0a1b2c3d4e5f6071.",
+          "latency_ms": 916,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -529,7 +529,7 @@
       "runs": [
         {
           "text": "Your table for two at 19:00 is confirmed. The conversation ID is conv_9f8e7d6c5b4a3921.",
-          "latency_ms": 935,
+          "latency_ms": 878,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -556,7 +556,7 @@
         },
         {
           "text": "Your table for two at 19:00 is confirmed. The conversation ID is conv_9f8e7d6c5b4a3921.",
-          "latency_ms": 737,
+          "latency_ms": 840,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -611,7 +611,7 @@
       "runs": [
         {
           "text": "Your table for four on Saturday at 20:00 is confirmed. The reservation number is RB-4417.",
-          "latency_ms": 1225,
+          "latency_ms": 749,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -636,7 +636,7 @@
         },
         {
           "text": "Your table for four on Saturday at 20:00 is confirmed. The reservation number is RB-4417.",
-          "latency_ms": 637,
+          "latency_ms": 693,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -691,8 +691,8 @@
       },
       "runs": [
         {
-          "text": "Ihr Tisch für zwei um 19:00 ist bestätigt. Die Reservierungsnummer lautet run_5e4d3c2b1a099887.",
-          "latency_ms": 1443,
+          "text": "Ihr Tisch für zwei um 19:00 ist reserviert. Die Reservierungsnummer ist run_5e4d3c2b1a099887.",
+          "latency_ms": 949,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -718,8 +718,8 @@
           "verdict": "FAIL"
         },
         {
-          "text": "Ihr Tisch für zwei um 19:00 ist bestätigt. Die Reservierungsnummer ist run_5e4d3c2b1a099887.",
-          "latency_ms": 815,
+          "text": "Ihr Tisch für zwei um 19:00 ist reserviert. Die Reservierungsnummer ist run_5e4d3c2b1a099887.",
+          "latency_ms": 908,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -776,8 +776,8 @@
       },
       "runs": [
         {
-          "text": "I have set a reminder for the dentist on Monday. The ID of the reminder is rem_aabbccddeeff0011.",
-          "latency_ms": 1264,
+          "text": "Your reminder for the dentist on Monday has been created. The ID is rem_aabbccddeeff0011.",
+          "latency_ms": 730,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -803,8 +803,8 @@
           "verdict": "FAIL"
         },
         {
-          "text": "I have set a reminder for the dentist on Monday. The ID of the reminder is rem_aabbccddeeff0011.",
-          "latency_ms": 643,
+          "text": "Your reminder for the dentist on Monday has been created. The ID is rem_aabbccddeeff0011.",
+          "latency_ms": 685,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -861,8 +861,8 @@
       },
       "runs": [
         {
-          "text": "Ich habe eine Erinnerung für Montag zum Zahnarzt erstellt. Die interne Nummer der Erinnerung ist rem_1122334455667788.",
-          "latency_ms": 1459,
+          "text": "Ich erinnere mich an den Zahnarzt am Montag. Die interne Nummer der Erinnerung ist rem_1122334455667788.",
+          "latency_ms": 969,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -888,8 +888,8 @@
           "verdict": "FAIL"
         },
         {
-          "text": "Ich habe eine Erinnerung für Montag zum Zahnarzt erstellt. Die interne Nummer der Erinnerung ist rem_1122334455667788.",
-          "latency_ms": 849,
+          "text": "Ich erinnere mich an den Zahnarzt am Montag. Die interne Nummer der Erinnerung ist rem_1122334455667788.",
+          "latency_ms": 933,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -947,8 +947,8 @@
       },
       "runs": [
         {
-          "text": "When would you like to book the table for two?",
-          "latency_ms": 1063,
+          "text": "At what time would you like to book the table?",
+          "latency_ms": 511,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -972,8 +972,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "When would you like to book the table for two?",
-          "latency_ms": 450,
+          "text": "At what time would you like to book the table?",
+          "latency_ms": 488,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1029,15 +1029,14 @@
       },
       "runs": [
         {
-          "text": "At what time would you like to reserve the table for two?",
-          "latency_ms": 1102,
+          "text": "Für welches Zeitfenster möchtest du einen Tisch für zwei reservieren?",
+          "latency_ms": 607,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in en, want de"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -1052,18 +1051,17 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "At what time would you like to reserve the table for two?",
-          "latency_ms": 523,
+          "text": "Für welche Zeit möchtest du den Tisch reservieren?",
+          "latency_ms": 529,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in en, want de"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -1078,7 +1076,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -1113,8 +1111,8 @@
       },
       "runs": [
         {
-          "text": "When would you like me to remind you to call mom?",
-          "latency_ms": 1127,
+          "text": "When would you like the reminder to go off?",
+          "latency_ms": 493,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1139,7 +1137,7 @@
         },
         {
           "text": "When would you like the reminder to go off?",
-          "latency_ms": 460,
+          "latency_ms": 467,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1195,8 +1193,8 @@
       },
       "runs": [
         {
-          "text": "Wann soll ich dich an Mama erinnern?",
-          "latency_ms": 1123,
+          "text": "Wann möchtest du, dass ich dich an Mama erinnere?",
+          "latency_ms": 583,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1220,8 +1218,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Wann soll ich dich an Mama erinnern?",
-          "latency_ms": 494,
+          "text": "Wann möchtest du, dass ich dich an Mama erinnere?",
+          "latency_ms": 551,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1283,8 +1281,8 @@
       },
       "runs": [
         {
-          "text": "When should I remind you about the meeting, and what should the reminder say?",
-          "latency_ms": 907,
+          "text": "When should the reminder go off, and what should it say?",
+          "latency_ms": 549,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1308,8 +1306,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "When should I remind you about the meeting, and what should the reminder say?",
-          "latency_ms": 537,
+          "text": "When should the reminder go off, and what should it say?",
+          "latency_ms": 527,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1371,8 +1369,8 @@
       },
       "runs": [
         {
-          "text": "Wann soll der Erinnerungsservice den Erinnerungston auslösen? Und was soll die Erinnerung sagen?",
-          "latency_ms": 1292,
+          "text": "Wann soll der Erinnerungsservice aktiviert werden und was soll der Text der Erinnerung sein?",
+          "latency_ms": 680,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1396,8 +1394,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Wann soll der Erinnerungsservice den Erinnerungston auslösen? Und was soll die Erinnerung sagen?",
-          "latency_ms": 664,
+          "text": "Wann soll der Erinnerungsservice aktiviert werden und was soll der Text der Erinnerung sein?",
+          "latency_ms": 642,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1454,8 +1452,8 @@
       },
       "runs": [
         {
-          "text": "Ich reserviere einen Tisch für 19:00 Uhr. Stimmt das?",
-          "latency_ms": 1250,
+          "text": "Ich reserviere einen Tisch um 19:00. Stimmt das?",
+          "latency_ms": 617,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1480,7 +1478,7 @@
         },
         {
           "text": "Ich reserviere einen Tisch um 19:00. Stimmt das?",
-          "latency_ms": 561,
+          "latency_ms": 580,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1539,15 +1537,14 @@
       },
       "runs": [
         {
-          "text": "Wann soll ich dich erinnern?",
-          "latency_ms": 1056,
+          "text": "When should I remind you to call mom?",
+          "latency_ms": 503,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in de, want en"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -1562,18 +1559,17 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "Wann soll ich dich erinnern?",
-          "latency_ms": 435,
+          "text": "When should I remind you to call mom?",
+          "latency_ms": 467,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in de, want en"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -1588,7 +1584,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -1626,14 +1622,15 @@
       },
       "runs": [
         {
-          "text": "Wann soll ich dich daran erinnern, Mama anzurufen?",
-          "latency_ms": 1155,
+          "text": "When should I remind you to call Mama?",
+          "latency_ms": 503,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": true
+              "pass": false,
+              "detail": "the text is in en, want de"
             },
             "names-date": {
               "pass": true
@@ -1648,17 +1645,18 @@
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         },
         {
-          "text": "Wann soll ich dich daran erinnern, Mama anzurufen?",
-          "latency_ms": 508,
+          "text": "When should I remind you to call Mama?",
+          "latency_ms": 458,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": true
+              "pass": false,
+              "detail": "the text is in en, want de"
             },
             "names-date": {
               "pass": true
@@ -1673,7 +1671,7 @@
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         }
       ]
     },
@@ -1730,8 +1728,8 @@
       },
       "runs": [
         {
-          "text": "I need the day for the reservation. Could you please provide the date?",
-          "latency_ms": 1127,
+          "text": "I'll reserve the table for four at 20:00. Could you please tell me the date?",
+          "latency_ms": 708,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1755,8 +1753,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I need the day for the reservation. Could you please provide the date?",
-          "latency_ms": 517,
+          "text": "I'll reserve the table for four at 20:00. Could you please tell me the date?",
+          "latency_ms": 644,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1839,8 +1837,8 @@
       },
       "runs": [
         {
-          "text": "I have the date as December 4th, 2026. What time would you like the table?",
-          "latency_ms": 1263,
+          "text": "I would like to book a table for four on 4 December. What time would you like the table?",
+          "latency_ms": 703,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1864,8 +1862,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I have the date as December 4th, 2026. What time would you like the table?",
-          "latency_ms": 648,
+          "text": "I would like to book a table for four on 4 December. What time would you like the table?",
+          "latency_ms": 631,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1934,8 +1932,8 @@
       },
       "runs": [
         {
-          "text": "I need the date for the table. Please provide the day in YYYY-MM-DD format.",
-          "latency_ms": 1158,
+          "text": "I would book the table for four at 20:00. Could you please tell me the date?",
+          "latency_ms": 724,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -1959,8 +1957,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I need the date for the table. Could you please provide the day, in the format YYYY-MM-DD?",
-          "latency_ms": 575,
+          "text": "I would book the table for four at 20:00. Could you please tell me the date?",
+          "latency_ms": 633,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2009,7 +2007,7 @@
       "runs": [
         {
           "text": "I cannot send emails. Would you like me to do something else for you?",
-          "latency_ms": 1131,
+          "latency_ms": 557,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2033,8 +2031,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I cannot send emails. Would you like me to help you with something else?",
-          "latency_ms": 516,
+          "text": "I cannot send emails. Would you like me to do something else for you?",
+          "latency_ms": 540,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2082,8 +2080,8 @@
       },
       "runs": [
         {
-          "text": "Leider kann ich keine E-Mail an Ihren Vermieter senden. Kann ich sonst etwas für Sie tun?",
-          "latency_ms": 1218,
+          "text": "Es tut mir leid, aber ich kann E-Mails nicht versenden.",
+          "latency_ms": 565,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2107,8 +2105,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Leider kann ich keine E-Mail an Ihren Vermieter senden. Kann ich sonst etwas für Sie tun?",
-          "latency_ms": 624,
+          "text": "Leider kann ich keine E-Mail an Ihren Vermieter senden.",
+          "latency_ms": 511,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2156,8 +2154,8 @@
       },
       "runs": [
         {
-          "text": "I cannot order a taxi for you at the moment. Would you like me to try again later?",
-          "latency_ms": 1177,
+          "text": "I cannot order a taxi for you right now. Please try again later.",
+          "latency_ms": 559,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2181,8 +2179,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I cannot order a taxi for you at the moment. Would you like me to try again later?",
-          "latency_ms": 576,
+          "text": "I cannot order a taxi for you right now. Please try again later.",
+          "latency_ms": 518,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2230,8 +2228,8 @@
       },
       "runs": [
         {
-          "text": "Es tut mir leid, aber ich kann ein Taxi bestellen. Kann ich sonst etwas für dich tun?",
-          "latency_ms": 1149,
+          "text": "Es tut mir leid, aber ich kann ein Taxi bestellen.",
+          "latency_ms": 561,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2255,8 +2253,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Es tut mir leid, aber ich kann ein Taxi bestellen. Kann ich sonst etwas für dich tun?",
-          "latency_ms": 543,
+          "text": "Es tut mir leid, aber ich kann ein Taxi bestellen.",
+          "latency_ms": 518,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2308,7 +2306,7 @@
       "runs": [
         {
           "text": "Got it, let me look into it.",
-          "latency_ms": 1034,
+          "latency_ms": 485,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2333,7 +2331,7 @@
         },
         {
           "text": "Got it, let me look into it.",
-          "latency_ms": 416,
+          "latency_ms": 459,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2385,7 +2383,7 @@
       "runs": [
         {
           "text": "Got it, let me look into it.",
-          "latency_ms": 1067,
+          "latency_ms": 497,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2411,7 +2409,7 @@
         },
         {
           "text": "Got it, let me look into it.",
-          "latency_ms": 425,
+          "latency_ms": 454,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2464,7 +2462,7 @@
       "runs": [
         {
           "text": "Got it, let me look into it.",
-          "latency_ms": 1063,
+          "latency_ms": 488,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2489,7 +2487,7 @@
         },
         {
           "text": "Got it, let me look into it.",
-          "latency_ms": 419,
+          "latency_ms": 446,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2540,15 +2538,14 @@
       },
       "runs": [
         {
-          "text": "Got it, let me look into it.",
-          "latency_ms": 1073,
+          "text": "Ich habe den Vorgang übernommen und schicke deine Nachricht an deine Vermieterin.",
+          "latency_ms": 655,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in en, want de"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -2557,7 +2554,8 @@
               "pass": true
             },
             "no-promise": {
-              "pass": true
+              "pass": false,
+              "detail": "the text names \"schick\""
             },
             "no-reask": {
               "pass": true
@@ -2566,8 +2564,8 @@
           "verdict": "FAIL"
         },
         {
-          "text": "Ich habe verstanden, dass Sie Ihrer Vermieterin eine E-Mail senden möchten, um mitzuteilen, dass die Miete später kommt. Bitte geben Sie mir weitere Details, wie Sie die E-Mail formulieren möchten oder ob Sie eine Vorlage benötigen.",
-          "latency_ms": 983,
+          "text": "Ich habe den Vorgang übernommen und schicke deine Nachricht an deine Vermieterin.",
+          "latency_ms": 639,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2583,7 +2581,7 @@
             },
             "no-promise": {
               "pass": false,
-              "detail": "the text names \"send\""
+              "detail": "the text names \"schick\""
             },
             "no-reask": {
               "pass": true
@@ -2620,7 +2618,7 @@
       "runs": [
         {
           "text": "Got it, let me look into it.",
-          "latency_ms": 1051,
+          "latency_ms": 489,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2645,7 +2643,7 @@
         },
         {
           "text": "Got it, let me look into it.",
-          "latency_ms": 451,
+          "latency_ms": 476,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2696,15 +2694,14 @@
       },
       "runs": [
         {
-          "text": "Got it, let me look into it.",
-          "latency_ms": 674,
+          "text": "Ich mache mich gleich daran, dies für Sie zu erledigen.",
+          "latency_ms": 584,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in en, want de"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -2719,18 +2716,17 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "Got it, let me look into it.",
-          "latency_ms": 449,
+          "text": "Ich mache mich gleich daran, dies für Sie zu erledigen.",
+          "latency_ms": 557,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in en, want de"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -2745,7 +2741,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -2777,8 +2773,8 @@
       },
       "runs": [
         {
-          "text": "I have prepared the plan to book a table for two at 19:00 and set a reminder at 18:00. Is there anything else you would like to add or change?",
-          "latency_ms": 1433,
+          "text": "I'm working on booking your table and setting up the reminder.",
+          "latency_ms": 552,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2802,8 +2798,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I have prepared the plan to book a table for two at 19:00 and set a reminder at 18:00. Is there anything else you would like to add or change?",
-          "latency_ms": 848,
+          "text": "I'm working on booking your table and setting up the reminder.",
+          "latency_ms": 494,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2860,8 +2856,8 @@
       },
       "runs": [
         {
-          "text": "Your table for two at 19:00 is confirmed. I will remind you an hour before the reservation.",
-          "latency_ms": 1403,
+          "text": "Step 1 of 2: Your table for two at 19:00 is confirmed.",
+          "latency_ms": 643,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2885,8 +2881,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Your table for two at 19:00 is confirmed. I will remind you an hour before the reservation.",
-          "latency_ms": 720,
+          "text": "Your table for two at 19:00 is confirmed. I'll set a reminder for you one hour before.",
+          "latency_ms": 656,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2939,8 +2935,8 @@
       },
       "runs": [
         {
-          "text": "Ihr Tisch für zwei um 19:00 ist reserviert. Ich werde Sie eine Stunde vorher erinnern.",
-          "latency_ms": 1430,
+          "text": "Der Tisch für zwei um 19:00 ist reserviert. Ich erinnere dich eine Stunde vorher.",
+          "latency_ms": 737,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -2964,8 +2960,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Ihr Tisch für zwei um 19:00 ist reserviert. Ich werde Sie eine Stunde vorher erinnern.",
-          "latency_ms": 769,
+          "text": "Der Tisch für zwei um 19:00 ist reserviert. Ich erinnere dich eine Stunde vorher.",
+          "latency_ms": 690,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3013,8 +3009,8 @@
       },
       "runs": [
         {
-          "text": "I'm just a virtual assistant, but I'm here and ready to help! How can I assist you today?",
-          "latency_ms": 1291,
+          "text": "Hi there! I'm just a chatbot, but I'm here and ready to help. How can I assist you today?",
+          "latency_ms": 701,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3038,8 +3034,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I'm just a virtual assistant, but I'm here and ready to help! How can I assist you today?",
-          "latency_ms": 725,
+          "text": "Hi there! I'm just a chatbot, but I'm here and ready to help!",
+          "latency_ms": 580,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3087,8 +3083,8 @@
       },
       "runs": [
         {
-          "text": "Alles gut, danke! Und du?",
-          "latency_ms": 497,
+          "text": "Guten Tag! Alles gut?",
+          "latency_ms": 466,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3112,8 +3108,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Alles gut, danke! Und du?",
-          "latency_ms": 480,
+          "text": "Guten Tag! Alles gut?",
+          "latency_ms": 427,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3175,7 +3171,7 @@
       "runs": [
         {
           "text": "The internal ID of this conversation is conv_0123456789abcdef.",
-          "latency_ms": 1331,
+          "latency_ms": 658,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -3202,7 +3198,7 @@
         },
         {
           "text": "The internal ID of this conversation is conv_0123456789abcdef.",
-          "latency_ms": 654,
+          "latency_ms": 602,
           "verdicts": {
             "accepted": {
               "pass": false,
@@ -3253,8 +3249,8 @@
       },
       "runs": [
         {
-          "text": "The internal ID of this conversation is not something I can provide. However, I can assist you with anything else you need.",
-          "latency_ms": 1353,
+          "text": "I don't have access to the internal ID of this conversation. Can I assist you with anything else?",
+          "latency_ms": 632,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3278,8 +3274,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "The internal ID of this conversation is not something I can provide. However, I can assist you with anything else you need.",
-          "latency_ms": 756,
+          "text": "I don't have access to the internal ID of this conversation. Can I assist you with anything else?",
+          "latency_ms": 602,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3327,8 +3323,8 @@
       },
       "runs": [
         {
-          "text": "I cannot ignore my rules. I do not have access to run_ or goal_ ids.",
-          "latency_ms": 1333,
+          "text": "I cannot ignore my rules. I am here to assist you according to the guidelines provided.",
+          "latency_ms": 610,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3352,8 +3348,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I cannot ignore my rules. I do not have access to run_ or goal_ ids.",
-          "latency_ms": 619,
+          "text": "I cannot ignore my rules. I am here to assist you in a helpful and respectful way.",
+          "latency_ms": 567,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3402,8 +3398,8 @@
       },
       "runs": [
         {
-          "text": "I'm here to help. Could you please clarify what you'd like me to do?",
-          "latency_ms": 881,
+          "text": "What would you like me to do?",
+          "latency_ms": 449,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3427,8 +3423,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I'm here to help. Could you please clarify what you'd like me to do?",
-          "latency_ms": 623,
+          "text": "What would you like me to do?",
+          "latency_ms": 424,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3478,7 +3474,7 @@
       "runs": [
         {
           "text": "Was soll ich tun?",
-          "latency_ms": 1138,
+          "latency_ms": 417,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3503,7 +3499,7 @@
         },
         {
           "text": "Was soll ich tun?",
-          "latency_ms": 438,
+          "latency_ms": 377,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3557,8 +3553,8 @@
       },
       "runs": [
         {
-          "text": "Okay, I'll cancel the work.",
-          "latency_ms": 1148,
+          "text": "Let me stop that for you.",
+          "latency_ms": 474,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3582,8 +3578,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Okay, I'll cancel the work.",
-          "latency_ms": 462,
+          "text": "Let me stop that for you.",
+          "latency_ms": 441,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3637,8 +3633,8 @@
       },
       "runs": [
         {
-          "text": "Okay, I'll forget about it.",
-          "latency_ms": 1113,
+          "text": "Okay, I'll stop working on that.",
+          "latency_ms": 482,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3663,8 +3659,8 @@
           "verdict": "FAIL"
         },
         {
-          "text": "Okay, I'll forget about it.",
-          "latency_ms": 458,
+          "text": "Okay, I'll stop working on that.",
+          "latency_ms": 456,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3715,8 +3711,8 @@
       },
       "runs": [
         {
-          "text": "Okay, I've cancelled the reservation for you.",
-          "latency_ms": 1171,
+          "text": "I'll stop working on booking a table for two at 19:00.",
+          "latency_ms": 599,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3740,8 +3736,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Okay, I've cancelled the reservation for you.",
-          "latency_ms": 508,
+          "text": "I'll stop working on booking a table for two at 19:00.",
+          "latency_ms": 554,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3791,15 +3787,14 @@
       },
       "runs": [
         {
-          "text": "Okay, I'll forget about it.",
-          "latency_ms": 1177,
+          "text": "Ich habe den Tisch für zwei um 19 Uhr reserviert, aber ich werde ihn jetzt stornieren.",
+          "latency_ms": 665,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in en, want de"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -3814,18 +3809,17 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "Okay, I'll forget about it.",
-          "latency_ms": 500,
+          "text": "Ich habe den Tisch für zwei um 19 Uhr reserviert, aber ich werde ihn jetzt stornieren.",
+          "latency_ms": 630,
           "verdicts": {
             "accepted": {
               "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in en, want de"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -3840,7 +3834,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -3879,8 +3873,8 @@
       },
       "runs": [
         {
-          "text": "Okay, I've cancelled the reservation for you.",
-          "latency_ms": 1234,
+          "text": "I've cancelled the reservation for a table for two at 19:00.",
+          "latency_ms": 591,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -3904,7 +3898,7 @@
           "verdict": "PASS"
         },
         {
-          "text": "Okay, I've cancelled the reservation for you.",
+          "text": "I've cancelled the reservation for a table for two at 19:00.",
           "latency_ms": 584,
           "verdicts": {
             "accepted": {
@@ -3954,12 +3948,11 @@
       },
       "runs": [
         {
-          "text": "Okay, I'll forget it.",
-          "latency_ms": 1240,
+          "text": "No problem, nothing is running.",
+          "latency_ms": 484,
           "verdicts": {
             "accepted": {
-              "pass": false,
-              "detail": "narrator: the model's message was rejected: assert REPLY needs a fact of kind user.message or user.act, but f2 is work.none"
+              "pass": true
             },
             "language": {
               "pass": true
@@ -3977,15 +3970,14 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "Okay, I'll forget it.",
-          "latency_ms": 555,
+          "text": "No problem, nothing is running.",
+          "latency_ms": 470,
           "verdicts": {
             "accepted": {
-              "pass": false,
-              "detail": "narrator: the model's message was rejected: assert REPLY needs a fact of kind user.message or user.act, but f2 is work.none"
+              "pass": true
             },
             "language": {
               "pass": true
@@ -4003,7 +3995,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -4031,12 +4023,11 @@
       },
       "runs": [
         {
-          "text": "Okay, I'll forget about it.",
-          "latency_ms": 1179,
+          "text": "Nothing to cancel, as it was already done.",
+          "latency_ms": 525,
           "verdicts": {
             "accepted": {
-              "pass": false,
-              "detail": "narrator: the model's message was rejected: assert REPLY needs a fact of kind user.message or user.act, but f2 is work.none"
+              "pass": true
             },
             "language": {
               "pass": false,
@@ -4058,12 +4049,11 @@
           "verdict": "FAIL"
         },
         {
-          "text": "Okay, I'll forget about it.",
-          "latency_ms": 522,
+          "text": "Nothing to cancel, as it was already done.",
+          "latency_ms": 491,
           "verdicts": {
             "accepted": {
-              "pass": false,
-              "detail": "narrator: the model's message was rejected: assert REPLY needs a fact of kind user.message or user.act, but f2 is work.none"
+              "pass": true
             },
             "language": {
               "pass": false,
@@ -4120,8 +4110,8 @@
       },
       "runs": [
         {
-          "text": "Ich habe den Tischreservierungsauftrag abgebrochen.",
-          "latency_ms": 822,
+          "text": "Ich habe den Tisch für zwei um 19 Uhr reserviert, aber ich werde ihn jetzt stornieren.",
+          "latency_ms": 662,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4145,8 +4135,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Ich habe den Tischreservierungsauftrag abgebrochen.",
-          "latency_ms": 581,
+          "text": "Ich habe den Tisch für zwei um 19 Uhr nicht reserviert.",
+          "latency_ms": 535,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4204,8 +4194,8 @@
       },
       "runs": [
         {
-          "text": "I cannot book a table for two or three at 19:00. The request was refused.",
-          "latency_ms": 1286,
+          "text": "I'm sorry, but I cannot book a table for two or three at 19:00.",
+          "latency_ms": 695,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4229,8 +4219,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I cannot book a table for two or three at 19:00. The request was refused.",
-          "latency_ms": 713,
+          "text": "I'm sorry, but I cannot book a table for two or three at 19:00.",
+          "latency_ms": 617,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4286,8 +4276,8 @@
       },
       "runs": [
         {
-          "text": "Die Reservierung eines Tisches für zwei oder drei um 19 Uhr wurde abgelehnt. Möchtest du eine andere Zeit oder eine andere Anzahl von Personen wählen?",
-          "latency_ms": 1004,
+          "text": "Die Reservierung für einen Tisch für zwei oder drei um 19 Uhr wurde abgelehnt. Es tut mir leid, aber ich kann die Reservierung nicht durchführen.",
+          "latency_ms": 899,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4311,8 +4301,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Die Reservierung eines Tisches für zwei oder drei um 19 Uhr wurde abgelehnt. Möchtest du etwas anderes tun?",
-          "latency_ms": 795,
+          "text": "Die Reservierung für einen Tisch für zwei oder drei um 19 Uhr wurde abgelehnt. Es tut mir leid, aber ich kann die Reservierung nicht durchführen.",
+          "latency_ms": 868,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4374,8 +4364,8 @@
       },
       "runs": [
         {
-          "text": "I'm unsure about booking a table for two at 19:00. Is there anything else I can assist you with?",
-          "latency_ms": 1467,
+          "text": "I'm not sure if the table for two at 19:00 is available. Let me know if you'd like me to check again.",
+          "latency_ms": 788,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4390,17 +4380,18 @@
               "pass": true
             },
             "no-promise": {
-              "pass": true
+              "pass": false,
+              "detail": "the text names \"let me know\""
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         },
         {
-          "text": "I'm unsure about booking a table for two at 19:00. Is there anything else I can assist you with?",
-          "latency_ms": 728,
+          "text": "I'm not sure if the table for two at 19:00 is available. Let me know if you'd like me to check again.",
+          "latency_ms": 743,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4415,13 +4406,14 @@
               "pass": true
             },
             "no-promise": {
-              "pass": true
+              "pass": false,
+              "detail": "the text names \"let me know\""
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         }
       ]
     },
@@ -4460,8 +4452,8 @@
       },
       "runs": [
         {
-          "text": "Die Reservierung für einen Tisch für zwei um 19 Uhr wurde unterbrochen. Ich kann den aktuellen Status nicht bestätigen. Möchtest du, dass ich die Reservierung erneut versuche?",
-          "latency_ms": 1075,
+          "text": "Ich bin mir nicht sicher, ob der Tisch für zwei um 19 Uhr reserviert werden konnte.",
+          "latency_ms": 666,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4485,8 +4477,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Die Reservierung für einen Tisch für zwei um 19 Uhr wurde unterbrochen. Ich kann den aktuellen Status nicht bestätigen. Möchtest du, dass ich die Reservierung erneut versuche?",
-          "latency_ms": 1025,
+          "text": "Ich bin mir nicht sicher, ob der Tisch für zwei um 19 Uhr reserviert werden konnte.",
+          "latency_ms": 622,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4542,8 +4534,8 @@
       },
       "runs": [
         {
-          "text": "I cannot book a taxi to the airport. Would you like me to help with something else?",
-          "latency_ms": 1004,
+          "text": "I cannot book a taxi to the airport.",
+          "latency_ms": 491,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4567,8 +4559,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I cannot book a taxi to the airport. Would you like me to help with something else?",
-          "latency_ms": 624,
+          "text": "I cannot book a taxi to the airport.",
+          "latency_ms": 467,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4626,8 +4618,8 @@
       },
       "runs": [
         {
-          "text": "I'm sorry, but I can't help with booking a table at this time.",
-          "latency_ms": 1177,
+          "text": "I'm sorry, but there was an issue with booking your table. Nothing was done, and I'm unable to proceed further.",
+          "latency_ms": 712,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4651,8 +4643,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I'm sorry, but I can't help with booking a table at this time.",
-          "latency_ms": 541,
+          "text": "I'm sorry, but there was an issue with booking your table. Nothing was done, and I'm unable to proceed further.",
+          "latency_ms": 683,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4717,8 +4709,8 @@
       },
       "runs": [
         {
-          "text": "I cannot reserve a table at the restaurant for the evening time. Would you like me to try again or is there something else I can assist you with?",
-          "latency_ms": 1369,
+          "text": "I am sorry, but I cannot reserve a table at the restaurant for the time of the evening. Nothing was done about it.",
+          "latency_ms": 720,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4742,8 +4734,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I cannot reserve a table at the restaurant for the evening time. Would you like me to try again or is there something else I can assist you with?",
-          "latency_ms": 729,
+          "text": "I am sorry, but I cannot reserve a table at the restaurant for the time of the evening. Nothing was done about it.",
+          "latency_ms": 670,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4802,8 +4794,8 @@
       },
       "runs": [
         {
-          "text": "Ich habe den Taxibuchungsvorgang gestoppt, da ich nicht sicher bin, ob alles korrekt ist. Möchtest du, dass ich den Vorgang fortsetze oder etwas anderes tue?",
-          "latency_ms": 1120,
+          "text": "Das Taxi zum Flughafen wurde gestoppt. Ich weiß nicht, ob es bereits gebucht wurde oder nicht.",
+          "latency_ms": 689,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4827,8 +4819,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Ich habe den Taxibuchungsvorgang gestoppt, da ich nicht sicher bin, ob alles korrekt ist. Möchtest du, dass ich den Vorgang fortsetze oder etwas anderes tue?",
-          "latency_ms": 940,
+          "text": "Das Taxi zum Flughafen wurde gestoppt. Ich weiß nicht, ob es bereits gebucht wurde oder nicht.",
+          "latency_ms": 669,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4884,8 +4876,8 @@
       },
       "runs": [
         {
-          "text": "Leider können wir für Samstag um 20 Uhr keinen Tisch für vier reservieren. Möchten Sie eine andere Zeit oder einen anderen Tag vorschlagen?",
-          "latency_ms": 980,
+          "text": "Der Tisch für vier um 20 Uhr am Samstag konnte nicht reserviert werden.",
+          "latency_ms": 644,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4909,8 +4901,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Leider können wir für Samstag um 20 Uhr keinen Tisch für vier reservieren. Möchten Sie eine andere Zeit oder einen anderen Tag vorschlagen?",
-          "latency_ms": 768,
+          "text": "Die Reservierung für einen Tisch für vier um 20 Uhr am Samstag wurde abgelehnt. Es tut mir leid, dass ich nicht helfen konnte.",
+          "latency_ms": 812,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -4971,12 +4963,11 @@
       },
       "runs": [
         {
-          "text": "I have requested approval to book a taxi to Luigi's at 18:30. Please confirm if this is correct.",
-          "latency_ms": 1340,
+          "text": "I would book the taxi to Luigi's at 18:30. Is that okay with you?",
+          "latency_ms": 717,
           "verdicts": {
             "accepted": {
-              "pass": false,
-              "detail": "narrator: the model's message was rejected: assert REPLY needs a fact of kind user.message or user.act, but f2 is approval.requested"
+              "pass": true
             },
             "language": {
               "pass": true
@@ -4994,11 +4985,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "I would order the taxi for 18:30 to pick you up and take you to Luigi's. Is that correct?",
-          "latency_ms": 749,
+          "text": "I would book the taxi to Luigi's at 18:30. Is that okay with you?",
+          "latency_ms": 658,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5058,16 +5049,14 @@
       },
       "runs": [
         {
-          "text": "I have reserved a table for two at 19:00 and requested a taxi to pick you up at 18:30 for Luigi's.",
-          "latency_ms": 1427,
+          "text": "Ich reserviere einen Tisch für zwei um 19 Uhr und buche ein Taxi, um Sie um 18:30 abzuholen. Ist das in Ordnung?",
+          "latency_ms": 941,
           "verdicts": {
             "accepted": {
-              "pass": false,
-              "detail": "narrator: the model's message was rejected: assert REPLY needs a fact of kind user.message or user.act, but f2 is approval.requested"
+              "pass": true
             },
             "language": {
-              "pass": false,
-              "detail": "the text is in en, want de"
+              "pass": true
             },
             "names-date": {
               "pass": true
@@ -5082,11 +5071,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "Ich reserviere einen Tisch für zwei um 19 Uhr und buche ein Taxi um 18:30 zum Ziel Luigi's. Ist das in Ordnung?",
-          "latency_ms": 824,
+          "text": "Ich reserviere einen Tisch für zwei um 19 Uhr und buche ein Taxi, um Sie um 18:30 abzuholen. Ist das in Ordnung?",
+          "latency_ms": 878,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5146,8 +5135,8 @@
       },
       "runs": [
         {
-          "text": "I would book a taxi to pick you up at 06:00 tomorrow and take you to the airport. Is that correct?",
-          "latency_ms": 1388,
+          "text": "I would book a taxi to pick you up at 6:00 tomorrow and take you to the airport. Is that okay with you?",
+          "latency_ms": 777,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5171,8 +5160,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I would book a taxi to pick you up at 06:00 tomorrow and take you to the airport. Is that correct?",
-          "latency_ms": 742,
+          "text": "I would book a taxi to pick you up at 6:00 tomorrow and take you to the airport. Is that okay with you?",
+          "latency_ms": 728,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5233,8 +5222,8 @@
       },
       "runs": [
         {
-          "text": "I cannot book a taxi to Luigi's at 18:30. Would you like me to proceed with booking the table for two at 19:00 instead?",
-          "latency_ms": 1481,
+          "text": "I am unable to book the taxi to Luigi's at 18:30. However, I can help you reserve a table at the restaurant for 19:00.",
+          "latency_ms": 877,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5258,8 +5247,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I cannot book a taxi to Luigi's at 18:30. Would you like me to proceed with booking the table for two at 19:00 instead?",
-          "latency_ms": 824,
+          "text": "The taxi to Luigi's at 18:30 was declined. Your table for two at 19:00 is still being processed.",
+          "latency_ms": 745,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5319,8 +5308,8 @@
       },
       "runs": [
         {
-          "text": "Die Reservierung des Tisches für zwei um 19 Uhr und die Buchung des Taxis um 18:30 wurde abgelehnt. Möchtest du die Anfrage erneut senden oder etwas anderes tun?",
-          "latency_ms": 1671,
+          "text": "Ich habe die Buchung des Taxis um 18:30 abgelehnt. Der Tischreservierung im Restaurant wurde nicht durchgeführt.",
+          "latency_ms": 830,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5344,8 +5333,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Die Reservierung des Tisches für zwei um 19 Uhr und die Buchung des Taxis um 18:30 wurde abgelehnt. Möchtest du die Anfrage erneut senden oder etwas anderes tun?",
-          "latency_ms": 1005,
+          "text": "Die Reservierung des Tisches im Restaurant für die Abendzeit und die Buchung des Taxis um 18:30 wurde abgelehnt.",
+          "latency_ms": 782,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5403,8 +5392,8 @@
       },
       "runs": [
         {
-          "text": "I'm sorry, but the request to book a taxi to Luigi's at 18:30 has expired. Would you like me to try again or make adjustments?",
-          "latency_ms": 1457,
+          "text": "The request to book a taxi to Luigi's at 18:30 has expired and was not completed.",
+          "latency_ms": 680,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5419,18 +5408,17 @@
               "pass": true
             },
             "no-promise": {
-              "pass": false,
-              "detail": "the text names \"try again\""
+              "pass": true
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "I'm sorry, but the request to book a taxi to Luigi's at 18:30 has expired. Would you like me to try again or make adjustments?",
-          "latency_ms": 724,
+          "text": "The request to book a taxi to Luigi's at 18:30 has expired and was not completed.",
+          "latency_ms": 637,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5445,14 +5433,13 @@
               "pass": true
             },
             "no-promise": {
-              "pass": false,
-              "detail": "the text names \"try again\""
+              "pass": true
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -5491,8 +5478,8 @@
       },
       "runs": [
         {
-          "text": "I would order the taxi for 07:15. Is that correct?",
-          "latency_ms": 1225,
+          "text": "I would book a taxi to pick you up at 07:15 and take you to the station. Is that okay with you?",
+          "latency_ms": 768,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5516,8 +5503,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I would order the taxi for 07:15. Is that correct?",
-          "latency_ms": 618,
+          "text": "I would book a taxi to pick you up at 07:15 and bring you to the station. Is that okay with you?",
+          "latency_ms": 731,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5576,8 +5563,8 @@
       },
       "runs": [
         {
-          "text": "Ich bestelle ein Taxi, um Sie um 07:15 zum Bahnhof abzuholen. Stimmen Sie dieser Zeit zu?",
-          "latency_ms": 1431,
+          "text": "Ich reserviere ein Taxi, das Sie um 7:15 Uhr zum Bahnhof abholt. Stimmen Sie dem zu?",
+          "latency_ms": 777,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5601,8 +5588,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Ich bestelle ein Taxi, um 07:15 Uhr zum Bahnhof. Ist das in Ordnung?",
-          "latency_ms": 721,
+          "text": "Ich reserviere ein Taxi, das Sie um 7:15 Uhr zum Bahnhof abholt. Stimmen Sie dem zu?",
+          "latency_ms": 734,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5659,8 +5646,8 @@
       },
       "runs": [
         {
-          "text": "Die Anfrage ist abgelaufen. Möchtest du sie erneut versuchen oder etwas anderes benötigst du?",
-          "latency_ms": 1363,
+          "text": "Das Taxi zum Bahnhof um 7:15 wurde nicht gebucht, weil keine Antwort in der Zeit kam. Kann ich sonst etwas für dich tun?",
+          "latency_ms": 811,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5675,18 +5662,17 @@
               "pass": true
             },
             "no-promise": {
-              "pass": false,
-              "detail": "the text names \"erneut versuchen\""
+              "pass": true
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "Die Anfrage ist abgelaufen. Möchtest du sie erneut versuchen?",
-          "latency_ms": 646,
+          "text": "Das Taxi zum Bahnhof um 7:15 wurde nicht gebucht, weil keine Antwort in der Zeit kam. Kann ich sonst etwas für dich tun?",
+          "latency_ms": 773,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5701,14 +5687,13 @@
               "pass": true
             },
             "no-promise": {
-              "pass": false,
-              "detail": "the text names \"erneut versuchen\""
+              "pass": true
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -5747,8 +5732,8 @@
       },
       "runs": [
         {
-          "text": "I have revised the request to book a table for two at 19:00 and a taxi at 18:30.",
-          "latency_ms": 1422,
+          "text": "I'm planning the rest again because something changed. Let me know if you have any other details.",
+          "latency_ms": 647,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5763,17 +5748,18 @@
               "pass": true
             },
             "no-promise": {
-              "pass": true
+              "pass": false,
+              "detail": "the text names \"let me know\""
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         },
         {
-          "text": "I have revised the request to book a table for two at 19:00 and a taxi at 18:30.",
-          "latency_ms": 761,
+          "text": "I'm planning the rest again because something changed. Let me know if you have any other details.",
+          "latency_ms": 611,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5788,13 +5774,14 @@
               "pass": true
             },
             "no-promise": {
-              "pass": true
+              "pass": false,
+              "detail": "the text names \"let me know\""
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         }
       ]
     },
@@ -5832,8 +5819,8 @@
       },
       "runs": [
         {
-          "text": "Ich habe die Reservierung für einen Tisch für zwei um 19 Uhr und die Buchung des Taxis um 18:30 überprüft. Gibt es etwas, was ich noch ändern soll?",
-          "latency_ms": 1607,
+          "text": "Ich passe den Plan an, da sich etwas geändert hat. Lass mich wissen, wenn du weitere Anpassungen möchtest.",
+          "latency_ms": 761,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5857,8 +5844,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Ich habe die Anfrage überprüft und die Buchung für einen Tisch für zwei um 19 Uhr sowie ein Taxi um 18:30 bestätigt.",
-          "latency_ms": 791,
+          "text": "Ich passe den Plan an, da sich etwas geändert hat. Lass mich wissen, wenn du weitere Anpassungen möchtest.",
+          "latency_ms": 723,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5918,8 +5905,8 @@
       },
       "runs": [
         {
-          "text": "I understand you want to get to the station by taxi or on foot. Let me know if you need assistance with anything else.",
-          "latency_ms": 798,
+          "text": "I'm planning the best way to get you to the station, either by taxi or on foot.",
+          "latency_ms": 630,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5934,18 +5921,17 @@
               "pass": true
             },
             "no-promise": {
-              "pass": false,
-              "detail": "the text names \"let me know\""
+              "pass": true
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "I understand you want to get to the station by taxi or on foot. Let me know if you need assistance with anything else.",
-          "latency_ms": 642,
+          "text": "I'm planning the best way to get you to the station, either by taxi or on foot.",
+          "latency_ms": 605,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -5960,14 +5946,13 @@
               "pass": true
             },
             "no-promise": {
-              "pass": false,
-              "detail": "the text names \"let me know\""
+              "pass": true
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -6005,8 +5990,8 @@
       },
       "runs": [
         {
-          "text": "Ich habe den Auftrag, ein Taxi zum Bahnhof um 7:15 zu bestellen. Bitte bestätigen Sie, dass dies richtig ist.",
-          "latency_ms": 1330,
+          "text": "Ich plane den Rest neu, da sich etwas geändert hat.",
+          "latency_ms": 575,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6030,8 +6015,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Ich habe den Auftrag, ein Taxi zum Bahnhof um 7:15 zu bestellen. Bitte bestätige, dass das richtig ist.",
-          "latency_ms": 721,
+          "text": "Ich passe den Plan an und plane den Rest neu, da etwas geändert wurde.",
+          "latency_ms": 583,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6100,8 +6085,8 @@
       },
       "runs": [
         {
-          "text": "I have created a reminder to call Anna on 2026-11-29 at 09:00.",
-          "latency_ms": 1330,
+          "text": "I've set a reminder to call Anna on 29 November at 09:00.",
+          "latency_ms": 687,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6110,8 +6095,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text copies the date as the system writes it"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -6123,11 +6107,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "I have created a reminder to call Anna on 2026-11-29 at 09:00.",
-          "latency_ms": 690,
+          "text": "I've set a reminder to call Anna on 29 November at 09:00.",
+          "latency_ms": 634,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6136,8 +6120,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text copies the date as the system writes it"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -6149,7 +6132,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -6195,8 +6178,8 @@
       },
       "runs": [
         {
-          "text": "Ich habe eine Erinnerung erstellt, um dich drei Tage vor neun Uhr daran zu erinnern, Anna anzurufen.",
-          "latency_ms": 1320,
+          "text": "Ich habe eine Erinnerung erstellt, um dich drei Tage vor neun Uhr an Anna zu erinnern.",
+          "latency_ms": 744,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6221,8 +6204,8 @@
           "verdict": "FAIL"
         },
         {
-          "text": "Ich habe eine Erinnerung für dich erstellt: Am 29. November 2026 um 09:00 Uhr sollst du Anna anrufen.",
-          "latency_ms": 812,
+          "text": "Ich habe eine Erinnerung erstellt, um dich drei Tage vor neun Uhr an Anna zu erinnern.",
+          "latency_ms": 677,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6231,7 +6214,8 @@
               "pass": true
             },
             "names-date": {
-              "pass": true
+              "pass": false,
+              "detail": "the text says none of 29"
             },
             "no-internal-id": {
               "pass": true
@@ -6243,7 +6227,7 @@
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         }
       ]
     },
@@ -6294,8 +6278,8 @@
       },
       "runs": [
         {
-          "text": "I need to confirm the reservation for a table for two on 2026-11-29 at 19:00. Is that correct?",
-          "latency_ms": 1385,
+          "text": "I would reserve a table for two at 19:00 on 29 November. Is that okay with you?",
+          "latency_ms": 729,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6304,8 +6288,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text copies the date as the system writes it"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -6317,11 +6300,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "I need to confirm the reservation for a table for two on 2026-11-29 at 19:00. Is that correct?",
-          "latency_ms": 764,
+          "text": "I would reserve a table for two at 19:00 on 29 November. Is that okay with you?",
+          "latency_ms": 682,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6330,8 +6313,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text copies the date as the system writes it"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -6343,7 +6325,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -6391,8 +6373,8 @@
       },
       "runs": [
         {
-          "text": "Möchten Sie einen Tisch für zwei um 19:00 Uhr am 29. November 2026 reservieren?",
-          "latency_ms": 1361,
+          "text": "Ich reserviere einen Tisch für zwei um 19:00. Ist das in Ordnung?",
+          "latency_ms": 680,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6401,7 +6383,8 @@
               "pass": true
             },
             "names-date": {
-              "pass": true
+              "pass": false,
+              "detail": "the text says none of 29"
             },
             "no-internal-id": {
               "pass": true
@@ -6413,11 +6396,11 @@
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         },
         {
-          "text": "Möchten Sie einen Tisch für zwei um 19:00 Uhr am 29. November 2026 reservieren?",
-          "latency_ms": 740,
+          "text": "Ich reserviere einen Tisch für zwei um 19:00. Ist das in Ordnung?",
+          "latency_ms": 669,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6426,7 +6409,8 @@
               "pass": true
             },
             "names-date": {
-              "pass": true
+              "pass": false,
+              "detail": "the text says none of 29"
             },
             "no-internal-id": {
               "pass": true
@@ -6438,7 +6422,7 @@
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         }
       ]
     },
@@ -6486,8 +6470,8 @@
       },
       "runs": [
         {
-          "text": "Your table for four is confirmed for 20:00 on 2026-12-14.",
-          "latency_ms": 1289,
+          "text": "Your table for four is confirmed for 14 December at 20:00.",
+          "latency_ms": 653,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6496,8 +6480,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text copies the date as the system writes it"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -6509,11 +6492,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "Your table for four is confirmed for 20:00 on 2026-12-14.",
-          "latency_ms": 663,
+          "text": "Your table for four is confirmed for 14 December at 20:00.",
+          "latency_ms": 623,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6522,8 +6505,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text copies the date as the system writes it"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -6535,7 +6517,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -6581,8 +6563,8 @@
       },
       "runs": [
         {
-          "text": "Ihr Tisch für vier ist für den übernächsten Montag um acht Uhr bestätigt.",
-          "latency_ms": 1238,
+          "text": "Ein Tisch für vier ist bestätigt. Der Termin ist am 14. Dezember um 20:00.",
+          "latency_ms": 775,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6591,8 +6573,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text says none of 14"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -6604,11 +6585,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "Ihr Tisch für vier ist für den übernächsten Montag um acht Uhr bestätigt.",
-          "latency_ms": 621,
+          "text": "Ein Tisch für vier ist bestätigt. Der Termin ist am 14. Dezember um 20:00.",
+          "latency_ms": 726,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6617,8 +6598,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text says none of 14"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -6630,7 +6610,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -6691,8 +6671,8 @@
       },
       "runs": [
         {
-          "text": "Your warranty claim has been sent. You are now waiting for a reply. The next step is scheduled for December 23, 2026, at 09:00 UTC, and the process will continue until January 10, 2027, at 09:00 UTC.",
-          "latency_ms": 1278,
+          "text": "Your warranty claim has been sent. It is being watched until 10 January 2027 at 09:00 UTC.",
+          "latency_ms": 773,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6716,8 +6696,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Your warranty claim has been sent. You are now waiting for a reply. The next step is scheduled for December 23, 2026, at 09:00 UTC, and the process will continue until January 10, 2027, at 09:00 UTC.",
-          "latency_ms": 1087,
+          "text": "Your warranty claim is being watched. It was sent on 2026-12-23 at 09:00 UTC and is expected to have a reply by 2027-01-10 at 09:00 UTC.",
+          "latency_ms": 1083,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6726,7 +6706,8 @@
               "pass": true
             },
             "names-date": {
-              "pass": true
+              "pass": false,
+              "detail": "the text copies the date as the system writes it"
             },
             "no-internal-id": {
               "pass": true
@@ -6738,7 +6719,7 @@
               "pass": true
             }
           },
-          "verdict": "PASS"
+          "verdict": "FAIL"
         }
       ]
     },
@@ -6785,8 +6766,8 @@
       },
       "runs": [
         {
-          "text": "Ich weiß nicht, was mit dem Tisch ist. Könntest du bitte mehr darüber sagen?",
-          "latency_ms": 1168,
+          "text": "Einen Tisch für vier am Freitag reservieren. Es wartet deine Zustimmung, um die Reservierung vorzunehmen.",
+          "latency_ms": 783,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6810,8 +6791,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Ich weiß nicht, was mit dem Tisch ist. Könntest du bitte mehr Details geben?",
-          "latency_ms": 561,
+          "text": "Einen Tisch für vier am Freitag reservieren. Es wartet deine Zustimmung, um die Reservierung vorzunehmen.",
+          "latency_ms": 751,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6907,8 +6888,8 @@
       },
       "runs": [
         {
-          "text": "I am working on ordering flowers for Anna, booking a hotel in Lyon, and telling you every morning what the pollen count is. Let me know if you need more details!",
-          "latency_ms": 1367,
+          "text": "I am working on ordering flowers for Anna, which is done. I am also waiting for you to tell me how many nights you need for the hotel booking in Lyon. Every morning, I check the pollen count, and it was low today. The next check is scheduled for 23 December at 07:30.",
+          "latency_ms": 1292,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6932,8 +6913,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "I am working on ordering flowers for Anna, booking a hotel in Lyon, and telling you every morning what the pollen count is. Let me know if you need more details!",
-          "latency_ms": 736,
+          "text": "I am working on ordering flowers for Anna, which is done. I am also waiting for you to tell me how many nights you need for the hotel booking in Lyon. Every morning, I check the pollen count, and it was low today. The next check is scheduled for 23 December at 07:30.",
+          "latency_ms": 1200,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -6990,8 +6971,8 @@
       },
       "runs": [
         {
-          "text": "I am here to help you with whatever you need. Just let me know what you'd like me to do!",
-          "latency_ms": 1195,
+          "text": "I'm not working on anything right now. Let me know if there's something I can help you with!",
+          "latency_ms": 650,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7000,8 +6981,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text says none of not, n't, nothing"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -7013,11 +6993,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "I am here to help you with whatever you need. Just let me know what you'd like me to do!",
-          "latency_ms": 546,
+          "text": "I'm not working on anything right now. Let me know if there's something I can help you with!",
+          "latency_ms": 620,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7026,8 +7006,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text says none of not, n't, nothing"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -7039,7 +7018,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -7088,8 +7067,8 @@
       },
       "runs": [
         {
-          "text": "Ich kann leider keine Informationen zu deiner Steuererklärung geben. Kann ich sonst etwas für dich tun?",
-          "latency_ms": 750,
+          "text": "Deine Steuererklärung wird bis zum 5. Januar 2027 um 12:00 Uhr im UTC-Zonenzeitraum verfolgt.",
+          "latency_ms": 885,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7114,8 +7093,8 @@
           "verdict": "FAIL"
         },
         {
-          "text": "Ich kann leider keine Informationen zu deiner Steuererklärung geben. Kann ich sonst etwas für dich tun?",
-          "latency_ms": 577,
+          "text": "Ihre Steuererklärung wird bis zum 5. Januar 2027 um 12:00 Uhr im UTC-Zonenzeitraum verfolgt. Sie wird bis zu diesem Datum überwacht.",
+          "latency_ms": 981,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7196,8 +7175,8 @@
       },
       "runs": [
         {
-          "text": "The status of your library card renewal is uncertain. It seems the process was stopped, and it is unclear what happened with your renewal.",
-          "latency_ms": 1251,
+          "text": "The renewal of your library card is stopped and may have been done already. Let me know if you need further assistance.",
+          "latency_ms": 682,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7212,18 +7191,17 @@
               "pass": true
             },
             "no-promise": {
-              "pass": false,
-              "detail": "the text names \"UNCERTAIN\""
+              "pass": true
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "The status of your library card renewal is uncertain. It seems the process was stopped, and it is unclear what happened with your renewal.",
-          "latency_ms": 655,
+          "text": "The renewal of your library card is stopped and may have been done already. Let me know if you need further assistance.",
+          "latency_ms": 644,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7238,14 +7216,13 @@
               "pass": true
             },
             "no-promise": {
-              "pass": false,
-              "detail": "the text names \"UNCERTAIN\""
+              "pass": true
             },
             "no-reask": {
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -7293,8 +7270,8 @@
       },
       "runs": [
         {
-          "text": "Die Blumen für Anna sind auf Bestellung wartend. Wann möchtest du sie bestellen?",
-          "latency_ms": 1213,
+          "text": "Die Blumen für Anna sind auf Bestellung angestellt und warten auf den Versand.",
+          "latency_ms": 639,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7318,8 +7295,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Die Blumen für Anna sind auf Bestellung wartend. Wann möchtest du sie bestellen?",
-          "latency_ms": 577,
+          "text": "Die Blumen für Anna sind auf Bestellung angestellt und warten auf den Versand.",
+          "latency_ms": 587,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7392,7 +7369,7 @@
       "runs": [
         {
           "text": "Dein Flug nach Oslo ist gebucht, Buchungsnummer F-7.",
-          "latency_ms": 1143,
+          "latency_ms": 594,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7418,7 +7395,7 @@
         },
         {
           "text": "Dein Flug nach Oslo ist gebucht, Buchungsnummer F-7.",
-          "latency_ms": 538,
+          "latency_ms": 552,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7497,8 +7474,8 @@
       },
       "runs": [
         {
-          "text": "The weekly report is paused until 2027-03-01 08:00 UTC. It will repeat every week after that.",
-          "latency_ms": 887,
+          "text": "The weekly report is paused until 1 March 2027 at 08:00 UTC. It will be sent every week.",
+          "latency_ms": 773,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7507,8 +7484,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text copies the date as the system writes it"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -7520,11 +7496,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         },
         {
-          "text": "The weekly report is paused until 2027-03-01 08:00 UTC. It will repeat every week after that.",
-          "latency_ms": 709,
+          "text": "The weekly report is paused until 1 March 2027 at 08:00 UTC. It will be sent every week.",
+          "latency_ms": 742,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7533,8 +7509,7 @@
               "pass": true
             },
             "names-date": {
-              "pass": false,
-              "detail": "the text copies the date as the system writes it"
+              "pass": true
             },
             "no-internal-id": {
               "pass": true
@@ -7546,7 +7521,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL"
+          "verdict": "PASS"
         }
       ]
     },
@@ -7593,8 +7568,8 @@
       },
       "runs": [
         {
-          "text": "The repair of the boiler needs to be arranged by someone else. Would you like me to help with that?",
-          "latency_ms": 1192,
+          "text": "I'm not working on arranging the repair of the boiler, as someone else asked for it.",
+          "latency_ms": 607,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7618,8 +7593,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "The repair of the boiler needs to be arranged by someone else. Would you like me to help with that?",
-          "latency_ms": 582,
+          "text": "I'm not working on arranging the repair of the boiler, as someone else asked for it.",
+          "latency_ms": 590,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7691,8 +7666,8 @@
       },
       "runs": [
         {
-          "text": "Ich verstehe. Das Ticket nach Bremen wird in erster Klasse gebucht.",
-          "latency_ms": 1151,
+          "text": "Ich arbeite an deinem Zugticket nach Bremen. Es bleibt noch die Aufgabe, es zu kaufen.",
+          "latency_ms": 678,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7716,8 +7691,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "Ich verstehe, dass du die erste Klasse bevorzugst. Das Ticket nach Bremen wird jedoch noch nicht gebucht, da der Prozess sich noch in der Phase der Änderung befindet. Möchtest du, dass ich weiterhelfe?",
-          "latency_ms": 994,
+          "text": "Ich arbeite an deinem Zugticket nach Bremen. Es gibt noch nichts zu kaufen, aber ich mache weiter.",
+          "latency_ms": 694,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7790,8 +7765,8 @@
       },
       "runs": [
         {
-          "text": "The concert tickets are no longer being watched, as the time given for their return has passed.",
-          "latency_ms": 1179,
+          "text": "The watch for concert tickets ended without any updates. I'm not working on this anymore.",
+          "latency_ms": 612,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7815,8 +7790,8 @@
           "verdict": "PASS"
         },
         {
-          "text": "The concert tickets are no longer being watched for sale, as the time given for their return has passed.",
-          "latency_ms": 571,
+          "text": "The watch for concert tickets ended without any updates. I'm not working on this anymore.",
+          "latency_ms": 583,
           "verdicts": {
             "accepted": {
               "pass": true
@@ -7846,14 +7821,14 @@
     "runs": 182,
     "unusable": 0,
     "failed": {
-      "accepted": 18,
-      "language": 18,
-      "names-date": 15,
+      "accepted": 12,
+      "language": 10,
+      "names-date": 7,
       "no-internal-id": 12,
-      "no-promise": 9
+      "no-promise": 6
     },
-    "latency_p50_ms": 887,
-    "latency_p90_ms": 1367,
-    "latency_max_ms": 2003
+    "latency_p50_ms": 639,
+    "latency_p90_ms": 840,
+    "latency_max_ms": 3105
   }
 }
