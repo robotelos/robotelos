@@ -111,8 +111,8 @@ func TestSG_ATimeThatWasNotSaidIsAskedForBeforeThereIsASchedule(t *testing.T) {
 		},
 		{
 			"a time the model made up, in German", "Sag mir jeden Morgen den Preis der Kamera", "um 7 Uhr",
-			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"jeden Morgen","at":"08:00","days":["every day"]}}`,
-			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"um 7 Uhr","at":"07:00","days":["every day"]}}`,
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"jeden Morgen","repeats":"every day or week","at":"08:00","days":["every day"]}}`,
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"um 7 Uhr","repeats":"every day or week","at":"07:00","days":["every day"]}}`,
 			`calendar->>'at' = '07:00' AND NOT calendar ? 'said'`,
 		},
 	} {
@@ -139,6 +139,31 @@ func TestSG_ATimeThatWasNotSaidIsAskedForBeforeThereIsASchedule(t *testing.T) {
 			}
 			if w.waits("OPEN") != 0 {
 				t.Error("the question is still open")
+			}
+		})
+	}
+}
+
+// A calendar repeats every week. "Every second Friday" and "the 15th of every month" set nothing up, and the person is told what can be done.
+func TestSG_AScheduleThatACalendarCannotHoldIsNotSetUpAsAnotherOne(t *testing.T) {
+	for _, c := range []struct{ request, answer string }{
+		{"Sag mir jeden zweiten Freitag um 9 Uhr den Preis der Kamera", `{"task":"Sag mir den Preis der Kamera","calendar":{"said":"jeden zweiten Freitag um 9 Uhr","repeats":"every second week","at":"09:00","days":["friday"]}}`},
+		{"On the 15th of every month at 10:00 tell me the status of the permit", `{"task":"Tell me the status of the permit","calendar":{"said":"On the 15th of every month at 10:00","repeats":"every month","at":"10:00","days":["every day"]}}`},
+	} {
+		t.Run(c.request, func(t *testing.T) {
+			w := newWorld(t, standingAnswerOf(c.answer))
+			w.catalog = watchCatalog(t)
+			w.providers = map[string]engine.Provider{"shop.price.get": &Source{Answers: prices(900)}, "catalog.item.get": &Source{Answers: []string{`{"status":"granted"}`}}}
+			w.interp.On(c.request, InterpretWork)
+			w.start(w.engine("engine-1", engine.Hooks{}))
+			if err := w.converse().conv.Send(w.ctx, c.request); err != nil {
+				t.Fatal(err)
+			}
+			w.eventually("the person to be told", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key = 'r/plan/unsupported' AND input::text LIKE '%on days of the week%'`) == 1
+			})
+			if n := w.count(`SELECT count(*) FROM robotelos_standing_goals`); n != 0 {
+				t.Errorf("%d schedules, want none", n)
 			}
 		})
 	}

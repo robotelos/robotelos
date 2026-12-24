@@ -353,3 +353,30 @@ func TestAScheduleTimeNobodySaidIsAskedFor(t *testing.T) {
 		}
 	}
 }
+
+// A schedule that a calendar cannot hold is refused, whatever time and days stand beside it: a weekly one that is only close to it would
+// run on days nobody asked for.
+func TestAScheduleThatDoesNotRepeatWeeklyIsRefused(t *testing.T) {
+	cat := answerRegistry(t)
+	for _, how := range standingRepeats {
+		answer := standingAnswer(`{"task":"Look for tyres","calendar":{"said":"jeden zweiten Freitag um 9 Uhr","repeats":"` + how + `","at":"09:00","days":["friday"]}}`)
+		d := NextPlanningFor([]json.RawMessage{answer}, cat, When{Request: "Such jeden zweiten Freitag um 9 Uhr nach Reifen", Now: standingWhen.Now, Zone: standingWhen.Zone})
+		if how == repeatsWeekly {
+			if d.Kind != DecideStanding || d.Standing.Calendar.Repeats != "" {
+				t.Errorf("%q: %+v", how, d)
+			}
+			continue
+		}
+		if d.Kind != DecideUnsupported || d.Reason == "" || strings.Contains(d.Reason, "other") {
+			t.Errorf("%q is set up or refused without a reason: %+v", how, d)
+		}
+	}
+}
+
+// "Every weekday" with a day beside it says one schedule, not two (measured with qwen3:8b).
+func TestADayBesideNamedDaysIsNoSecondSchedule(t *testing.T) {
+	s, issues := CheckStanding(StandingSpec{Task: "t", Every: &StandingEvery{1, "days"}, Calendar: &StandingCalendar{At: "06:30", Days: StandingDays{1, 2, 3, 4, 5}}}, standingWhen)
+	if len(issues) > 0 || s.Every != 0 || s.Calendar == nil || len(s.Calendar.Days) != 5 {
+		t.Errorf("%+v %+v", s, issues)
+	}
+}

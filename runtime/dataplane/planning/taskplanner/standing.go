@@ -157,19 +157,37 @@ func (d *StandingDays) UnmarshalJSON(raw []byte) error {
 // Said are the words of the request that say when, copied before the time and the days are written: a small model that must copy "each
 // Monday" first does not write every day after it, and the words prove the time (missingTime).
 type StandingCalendar struct {
-	Said string       `json:"said,omitempty"`
-	At   string       `json:"at"`
-	Days StandingDays `json:"days,omitempty"`
-	Zone string       `json:"zone,omitempty"`
+	Said string `json:"said,omitempty"`
+	// Repeats is how often the person wants it, one of standingRepeats: the model has a word for what a calendar cannot do, so that it
+	// does not write a weekly one that is only close to it. Empty, as answers up to prompt 20 are, is weekly.
+	Repeats string       `json:"repeats,omitempty"`
+	At      string       `json:"at"`
+	Days    StandingDays `json:"days,omitempty"`
+	Zone    string       `json:"zone,omitempty"`
 }
 
-// saysAlready says that a period beside the calendar adds nothing to it: a day beside a time on every day, a week beside a time on named
-// days. Any other period is a second schedule.
-func (c StandingCalendar) saysAlready(every time.Duration) bool {
-	if len(c.Days) == 0 {
-		return every == 24*time.Hour
+// repeatsWeekly is the only way a calendar repeats: each of its days comes every week.
+const repeatsWeekly = "every day or week"
+
+// standingRepeats are the ways to repeat that the model is offered. All but the first are refused (cannotRepeat).
+var standingRepeats = []string{repeatsWeekly, "every second week", "every month", "every year", "other"}
+
+// cannotRepeat is the reason a calendar the person wants cannot be set up, or "". It is told to the person, so it says what can be done.
+func cannotRepeat(s StandingSpec) string {
+	if s.Calendar == nil || s.Calendar.Repeats == "" || s.Calendar.Repeats == repeatsWeekly {
+		return ""
 	}
-	return every == 7*24*time.Hour
+	how := s.Calendar.Repeats
+	if how == "other" {
+		how = "in the way that was asked for"
+	}
+	return "A schedule repeats on days of the week, every week. It cannot repeat " + how + "."
+}
+
+// saysAlready says that a period beside the calendar adds nothing to it: a day beside a time on every day or on several ("every weekday" is
+// every day of the working week), a week beside a time on named days. A day beside one named day contradicts it. Any other period is a second schedule.
+func (c StandingCalendar) saysAlready(every time.Duration) bool {
+	return every == 24*time.Hour && len(c.Days) != 1 || len(c.Days) > 0 && every == 7*24*time.Hour
 }
 
 // FieldScheduleTime is the field of the ask for the time of day of a schedule. It belongs to no capability.
@@ -314,7 +332,7 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		out.CatchUpWindow = 0 // events alone make the rounds
 	case s.Calendar != nil:
 		cal := *s.Calendar
-		cal.Days, cal.Said = slices.Clone(cal.Days), ""
+		cal.Days, cal.Said, cal.Repeats = slices.Clone(cal.Days), "", ""
 		if cal.Zone == "" {
 			cal.Zone = zone
 		}
