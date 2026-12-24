@@ -74,6 +74,7 @@ development mode without a model, as ADR 0011 describes). The goal agent is buil
 |---|---|
 | `ROBOTELOS_MODELS_OLLAMA_URL` | the model server (Ollama first, ADR 0009) |
 | `ROBOTELOS_MODELS_INTERPRETER`, `ROBOTELOS_MODELS_NARRATOR` | model names for the two fast calls |
+| `ROBOTELOS_MODELS_NUM_CTX` | the context window Ollama is asked for, in tokens (default 16384); the engine role reads it too |
 | `ROBOTELOS_GATEWAY_DATABASE_URL` | already exists (role `robotelos_app`); the agent submits runs with it |
 
 **Engine role.** It builds the engine with `compose.Engine` and runs `Engine.Run`:
