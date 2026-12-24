@@ -29,7 +29,9 @@ type ChooseCase struct {
 	History []interaction.HistoryItem `json:"history,omitempty"`
 	Works   []interaction.Candidate   `json:"works"`
 	Want    string                    `json:"want"` // a ref of Works, or "none"
-	Set     string                    `json:"set,omitempty"`
+	// Question is what the person was asked when the act is ANSWER_CHOICE: Works are then the options, with the refs o1, o2 in their order.
+	Question string `json:"question,omitempty"`
+	Set      string `json:"set,omitempty"`
 }
 
 // ChooseRun is one answer of the model to one case.
@@ -97,6 +99,14 @@ func DecodeChooseCases(raw []byte) ([]ChooseCase, error) {
 		if len(c.Works) < 2 {
 			return nil, fmt.Errorf("evalkit: case %s has fewer than two works", c.ID)
 		}
+		if (c.Act == interaction.ActAnswerChoice) != (c.Question != "") {
+			return nil, fmt.Errorf("evalkit: case %s: a question belongs to the act %s and to no other", c.ID, interaction.ActAnswerChoice)
+		}
+		for i, w := range c.Works {
+			if c.Act == interaction.ActAnswerChoice && w.Ref != fmt.Sprintf("o%d", i+1) {
+				return nil, fmt.Errorf("evalkit: case %s: option %d has the ref %q", c.ID, i+1, w.Ref)
+			}
+		}
 		if !slices.Contains(interaction.ChooseRefs(c.Works), c.Want) {
 			return nil, fmt.Errorf("evalkit: case %s wants %q, which is no ref of its works", c.ID, c.Want)
 		}
@@ -127,7 +137,7 @@ func RunChooser(ctx context.Context, model interaction.ChooserModel, cases []Cho
 				break
 			}
 			start := time.Now()
-			ref, err := one.Choose(ctx, c.Say, c.History, c.Act, c.Works)
+			ref, err := choose(ctx, one, c)
 			run := ChooseRun{LatencyMS: time.Since(start).Milliseconds()}
 			switch {
 			case err != nil:
@@ -153,6 +163,22 @@ func RunChooser(ctx context.Context, model interaction.ChooserModel, cases []Cho
 	}
 	r.Metrics = measureChoices(r.Cases)
 	return r
+}
+
+// choose asks the question of the case: which piece of work, or which option of a list.
+func choose(ctx context.Context, one interaction.Chooser, c ChooseCase) (string, error) {
+	if c.Act != interaction.ActAnswerChoice {
+		return one.Choose(ctx, c.Say, c.History, c.Act, c.Works)
+	}
+	labels := make([]string, len(c.Works))
+	for i, w := range c.Works {
+		labels[i] = w.Objective
+	}
+	i, err := one.ChooseOption(ctx, c.Say, c.Question, labels)
+	if err != nil || i < 0 {
+		return "", err
+	}
+	return c.Works[i].Ref, nil
 }
 
 // singleAttempt makes the chooser's own second try the same call: the measurement counts every answer once.
