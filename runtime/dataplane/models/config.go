@@ -40,8 +40,22 @@ const (
 // room to grow. Without it the server chooses, often 4096, and cuts a longer prompt without an error.
 const DefaultNumCtx = 16384
 
-// minNumCtx is the smallest window that is accepted. A smaller one holds none of the longer prompts.
+// minNumCtx is the smallest window that is accepted. It is a bound against a slip of the pen, not a good value: the narrator's
+// instructions alone take about 8000 tokens.
 const minNumCtx = 4096
+
+// NumCtx reads the context window to ask Ollama for: EnvNumCtx, or DefaultNumCtx without it.
+func NumCtx(getenv func(string) string) (int, error) {
+	v := strings.TrimSpace(getenv(EnvNumCtx))
+	if v == "" {
+		return DefaultNumCtx, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < minNumCtx {
+		return 0, fmt.Errorf("%s must be a whole number of tokens, at least %d", EnvNumCtx, minNumCtx)
+	}
+	return n, nil
+}
 
 // AzureConfig addresses an Azure OpenAI resource. The key is a secret: it comes from the
 // environment only and never appears when a configuration is printed.
@@ -151,14 +165,11 @@ func LoadConfig(getenv func(string) string, needs ...Need) (Config, error) {
 		cfg.Timeout = d
 	}
 	if cfg.Provider == ProviderOllama {
-		cfg.NumCtx = DefaultNumCtx
-		if v := strings.TrimSpace(getenv(EnvNumCtx)); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n < minNumCtx {
-				problems = append(problems, fmt.Sprintf("%s must be a whole number of tokens, at least %d", EnvNumCtx, minNumCtx))
-			}
-			cfg.NumCtx = n
+		n, err := NumCtx(getenv)
+		if err != nil {
+			problems = append(problems, err.Error())
 		}
+		cfg.NumCtx = n
 	}
 	cfg.DigestKey = DigestKey(strings.TrimSpace(getenv(EnvDigestKey)))
 	if cfg.DigestKey != "" && len(cfg.DigestKey) < minDigestKey {

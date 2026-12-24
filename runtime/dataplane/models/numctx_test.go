@@ -12,6 +12,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
 func ollamaEnv(url string, more map[string]string) func(string) string {
@@ -56,7 +57,18 @@ func TestEveryCallOfAConfiguredProcessAsksOllamaForTheContextWindow(t *testing.T
 				_, err := m.Complete(ctx, "", models.Spec{Name: "qwen3:8b"}, "s", []models.Message{{Role: models.RoleUser, Text: "hi"}})
 				return err
 			},
-			// The fake's answer is no interpretation; only what was sent counts here.
+			// The fake's answer is no message, no choice and no interpretation; only what was sent counts here.
+			"chooser": func() error {
+				_, _ = m.Chooser().Choose(ctx, interaction.ChooseRequest{
+					SystemPrompt: "s", TurnText: "x", Act: interaction.ActCancelWork,
+					Candidates: []interaction.Candidate{{Ref: "g1", Objective: "a taxi", Status: "ACTIVE"}},
+				})
+				return nil
+			},
+			"narrator": func() error {
+				_, _ = m.Narrator().Generate(ctx, narrator.Request{Facts: []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage}}})
+				return nil
+			},
 			"interpreter": func() error {
 				_, _ = m.Interpreter().Infer(ctx, interaction.Request{SystemPrompt: "s", TurnText: "x"})
 				return nil

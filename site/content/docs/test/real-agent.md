@@ -54,7 +54,7 @@ export ROBOTELOS_MODELS_PLANNER=qwen3:8b
 ./robotelos-dev dev up
 ```
 
-The gateway serves on `127.0.0.1:8787` and the sandbox provider on `127.0.0.1:8793`. The goal agent is addressed as `concierge`. `ROBOTELOS_MODELS_TIMEOUT` is also read, if you need to give a slow model more time. Robotelos asks Ollama for a context window of 16384 tokens, because Ollama cuts a longer prompt without an error; `ROBOTELOS_MODELS_NUM_CTX` changes it, for example when the model does not fit into the memory of your graphics card. If you set `ROBOTELOS_GATEWAY_AGENT=goal` without the models, `dev up` refuses to start and names what is missing.
+The gateway serves on `127.0.0.1:8787` and the sandbox provider on `127.0.0.1:8793`. The goal agent is addressed as `concierge`. `ROBOTELOS_MODELS_TIMEOUT` is also read, if you need to give a slow model more time. Robotelos asks Ollama for a context window of 16384 tokens, because Ollama cuts a longer prompt without an error; `ROBOTELOS_MODELS_NUM_CTX` changes it, for example to 12000 when the model does not fit into the memory of your graphics card. Below that the instructions of the agent can be cut; choose a smaller model instead. If you set `ROBOTELOS_GATEWAY_AGENT=goal` without the models, `dev up` refuses to start and names what is missing.
 
 Four shipped specs need capabilities that exist for tests only. Set this variable in the same terminal before `dev up` if you want to run them (see step 5):
 
