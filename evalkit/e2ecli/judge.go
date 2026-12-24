@@ -26,7 +26,7 @@ const (
 	envJudgeModelURL = "ROBOTELOS_E2E_JUDGE_MODEL_URL"
 )
 
-// judgeTemperature is what the judge samples with. judgeNumCtx is the context window it asks for: it holds the rubric, the largest input
+// judgeTemperature is what the judge samples with. judgeNumCtx is the smallest context window it asks for: it holds the rubric, the largest input
 // that is judged (judge.MaxInputBytes) and the answer.
 const (
 	judgeTemperature = 0.0
@@ -79,9 +79,13 @@ func (j judgeModel) open(ctx context.Context, c Config) (*e2e.Judge, error) {
 	if open == nil {
 		open = openJudgeOllama
 	}
+	numCtx, err := models.NumCtx(os.Getenv)
+	if err != nil {
+		return nil, fmt.Errorf("open the judge model: %w", err)
+	}
 	model, err := open(ctx, models.Config{
 		Provider: models.ProviderOllama, OllamaURL: j.url, Timeout: j.timeout,
-		Planner: models.Spec{Name: j.name, Temperature: judgeTemperature, NumCtx: judgeNumCtx},
+		Planner: models.Spec{Name: j.name, Temperature: judgeTemperature, NumCtx: max(numCtx, judgeNumCtx)},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("open the judge model: %w", err)
