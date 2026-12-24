@@ -468,6 +468,12 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 		}
 		return false, nil
 	}
+	// A round whose person left the conversation does nothing more, and says nothing there.
+	if left, err := e.starterLeft(ctx, st); err != nil {
+		return false, err
+	} else if left {
+		return true, e.restWithoutStarter(ctx, st)
+	}
 	// A run that killed the engines that took it does nothing more but say so and pause (R3): what it would do next is what killed them.
 	if quarantined(e.cfg.MaxCrashes, st) {
 		return e.stop(ctx, st, codeQuarantined, "the run stopped the engine that worked on it several times", stopQuarantined)
