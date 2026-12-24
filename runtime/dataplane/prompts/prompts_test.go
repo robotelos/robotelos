@@ -324,3 +324,28 @@ func TestTheNarratorPromptKeepsPrivateItemsToACount(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 44 or later", p.Version)
 	}
 }
+
+// The model copied the only example of a schedule, weekdays with an end, into every schedule (robotelos/robotelos#917): the example names a
+// time and nothing else, and another shows that what repeats already is changed and not set up again.
+func TestThePlannerPromptShowsASchedule(t *testing.T) {
+	p := Planner()
+	_, examples, _ := strings.Cut(p.Text, "<examples>")
+	for _, words := range []string{`"calendar":{"at":"19:00"}}}`, `"capability":"schedule.end"`} {
+		if !strings.Contains(examples, words) {
+			t.Errorf("the examples do not show %q", words)
+		}
+	}
+	for _, words := range []string{`"days"`, `"until"`, `"maxSlots"`} {
+		if strings.Contains(examples, words) {
+			t.Errorf("an example holds %s, which is then copied into schedules whose request names none", words)
+		}
+	}
+	for _, words := range []string{"that is never STANDING", `so leave "days" out`, "Write no part that the user did not name"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the planner prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 17 {
+		t.Errorf("the planner prompt version is %q, want 17 or later", p.Version)
+	}
+}
