@@ -59,8 +59,7 @@ func (c Correction) told() CorrectedValue {
 func (c Correction) Shown(ref time.Time) bool {
 	switch c.Field {
 	case "start", "end":
-		times := slices.Compact(slices.Sorted(slices.Values(writtenTimes(c.Words))))
-		return isClock(c.Value) && len(times) == 1 && times[0] == c.Value && !timeRange.MatchString(evenText(c.Words))
+		return isClock(c.Value) && onlyTime(c.Words, c.Value)
 	case "day":
 		day, err := time.Parse(time.DateOnly, c.Value)
 		if err != nil {
@@ -78,11 +77,35 @@ func (c Correction) Shown(ref time.Time) bool {
 	return false
 }
 
-// timeRange is a span of hours whose first hour may not be read as a time on its own: "von 15 bis 17 Uhr", "from 3 to 5 pm".
-var timeRange = regexp.MustCompile(`(?i)\b\d{1,2}(?:[:.h]\d{2})?\s*(?:-|bis|to|till|until|à|a|al|tot|alle)\s*\d{1,2}\b`)
+// onlyTime says whether words write the time of day hhmm and no other. The languages that read the most times of the words are heard: one
+// that knows no "Uhr" sees one time in "15 Uhr statt 16:00".
+func onlyTime(words, hhmm string) bool {
+	all, most := writtenTimes(words), 0
+	for i, times := range all {
+		all[i] = slices.Compact(slices.Sorted(slices.Values(times)))
+		most = max(most, len(all[i]))
+	}
+	return most == 1 && slices.ContainsFunc(all, func(times []string) bool { return times[0] == hhmm }) && !spanOfHours(words)
+}
 
-// bareDay is a day of the month written alone: "the 15th", "am 15.". After "um" or "at" a number with a dot is an hour.
-var bareDay = regexp.MustCompile(`(?i)(?:^|[\s(,;])(?:(um|at|bis|gegen|ab)\s+)?(?:the\s+|den\s+|am\s+)?(\d{1,2})(?:st|nd|rd|th|\.)(?:\s|$|[,;!?)])`)
+// timeRange is a number before another one with a dash or one short word between them, as in "von 15 bis 17 Uhr" and "from 3 to 5 pm".
+var timeRange = regexp.MustCompile(`(?:^|[^\p{L}\d.:])\d{1,2}(?:[:.]\d{2})?\s*(?:-|(\p{L}{1,5}))\s*\d{1,2}(?:$|[^\d.]|\.\D)`)
+
+// spanOfHours says whether words name a span of hours whose first hour is not read as a time on its own. The word between two numbers may
+// also be the one before a time ("Klasse 9 um 15 Uhr"); a single letter (à) is both.
+func spanOfHours(words string) bool {
+	for _, g := range timeRange.FindAllStringSubmatch(evenText(words), -1) {
+		word := strings.ToLower(g[1])
+		before := utf8.RuneCountInString(word) > 1 && slices.ContainsFunc(languages(), func(l language) bool { return len(l.At) == 1 && l.At[0] == word })
+		if !before {
+			return true
+		}
+	}
+	return false
+}
+
+// bareDay is a day of the month written alone: "the 15th", "am 15.", "15日".
+var bareDay = regexp.MustCompile(`(?:^|[^\p{L}\d.:/-])(\d{1,2})(?:\p{L}{2}|[.ºª]|\p{Lo})(?:\s|$|[,;!?)]|\p{Lo})`)
 
 // bareDayShown says whether words write the day of the month of day alone, once, in the month of ref.
 func bareDayShown(words string, day, ref time.Time) bool {
@@ -90,44 +113,32 @@ func bareDayShown(words string, day, ref time.Time) bool {
 		return false
 	}
 	var days []int
-	for _, g := range bareDay.FindAllStringSubmatch(evenText(words)+" ", -1) {
-		if g[1] == "" {
-			days = append(days, atoi(g[2]))
+	t := evenText(words) + " "
+	for _, at := range bareDay.FindAllStringSubmatchIndex(t, -1) {
+		// After the word before a time, a number with a dot is an hour (um 15.), in the languages that write a day with one.
+		if !slices.ContainsFunc(languages(), func(l language) bool { return l.DayDot && endsWith(t[:at[2]], l.At) }) {
+			days = append(days, atoi(t[at[2]:at[3]]))
 		}
 	}
 	return len(days) == 1 && days[0] == day.Day()
 }
 
-// weekdays are the names of the days of the week in the languages of the months, Sunday first.
-var weekdays = [7][]string{
-	{"sunday", "sonntag", "dimanche", "domingo", "domenica", "zondag"},
-	{"monday", "montag", "lundi", "lunes", "lunedì", "lunedi", "maandag"},
-	{"tuesday", "dienstag", "mardi", "martes", "martedì", "martedi", "dinsdag"},
-	{"wednesday", "mittwoch", "mercredi", "miércoles", "miercoles", "mercoledì", "mercoledi", "woensdag"},
-	{"thursday", "donnerstag", "jeudi", "jueves", "giovedì", "giovedi", "donderdag"},
-	{"friday", "freitag", "vendredi", "viernes", "venerdì", "venerdi", "vrijdag"},
-	{"saturday", "samstag", "sonnabend", "samedi", "sábado", "sabado", "sabato", "zaterdag"},
-}
-
-// weekdayShown says whether words name one weekday, and day is the day of that weekday nearest to ref.
+// weekdayShown says whether words name one weekday, as one language names them, and day is the day of that weekday nearest to ref.
 func weekdayShown(words string, day, ref time.Time) bool {
-	t := plainText(words)
-	named := -1
-	for wd, names := range weekdays {
-		for _, n := range names {
-			if within(n, t) {
-				if named >= 0 && named != wd {
-					return false
-				}
-				named = wd
-			}
-		}
-	}
-	if named < 0 || time.Weekday(named) != day.Weekday() {
+	off := int(day.Sub(ref).Hours() / 24)
+	if off < -3 || off > 3 {
 		return false
 	}
-	off := int(day.Sub(ref).Hours() / 24)
-	return off >= -3 && off <= 3
+	t := plainText(words)
+	return slices.ContainsFunc(languages(), func(l language) bool {
+		var named []time.Weekday
+		for wd, names := range l.weekdays {
+			if slices.ContainsFunc(names, func(n string) bool { return within(n, t) }) {
+				named = append(named, time.Weekday(wd))
+			}
+		}
+		return len(named) == 1 && named[0] == day.Weekday()
+	})
 }
 
 // fixesOf is the owner's corrections of the item it, by field: the latest one for each whose words write its value. A correction names

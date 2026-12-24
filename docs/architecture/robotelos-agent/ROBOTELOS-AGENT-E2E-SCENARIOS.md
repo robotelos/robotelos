@@ -985,9 +985,8 @@ the words that narrow it; a run that no person started reads nothing. What it an
 only when its quote is on its page (as whole words), names it with a word of its title, and writes its day and no other day: a quote of two
 days is a part of a schedule, where a day or a time may belong to the other line. A day without a year is read after the document's date:
 from a month before it, so a December letter that names 14 January means the January after it. A time, an end, the person it concerns and
-each thing to bring are kept only when the quote shows them; what is not shown is named under `unconfirmed`. Days and times are read in the
-forms letters use in English, German, French, Spanish, Italian and Dutch (`written.go`), and other languages lose their items rather than
-gain wrong ones: a weekday alone is no day, a number that could be a price, a duration, a class or a fraction is no time, and "am" before a
+each thing to bring are kept only when the quote shows them; what is not shown is named under `unconfirmed`. Days and times are read
+in the forms letters use in every language the Unicode CLDR holds complete data for (3.50): a weekday alone is no day, a number that could be a price, a duration, a class or a fraction is no time, and "am" before a
 capital is the German "on". A time is on the clock of its day, also when the clocks change. An item stated twice is told once. A private
 document goes only to a run of its owner; anyone else learns nothing of it, not even a count. Titles of items left out are not told, since
 nothing checked them. Events with a time are the output `timed`, declared as `Spans` without a holder (an item names whom it concerns, not
@@ -1156,3 +1155,22 @@ call for a turn that is not exact while a list is open. The goal agent raises no
 
 Scenario (`open_choice_test.go`): **OC1**, answers by position and by name in languages the list is not in, exact ones without a model call,
 a refusal, and an option that does not exist. Eval: `evalkit/testdata/options.json` with `robotelos-eval chooser -data`.
+
+### 3.50 Dates in documents are read in every language (robotelos/robotelos#928)
+
+The check of 3.41 and 3.42 (does the quote write this day and this time?) used word lists for six languages; a Polish letter lost all its
+items. The names of months, weekdays, halves of the day and hours now come from the Unicode CLDR: `research/cldr/names.json` is written by
+the generator beside it from one CLDR version, and no Go file holds a word of any language. A new version is a new file, not new code.
+
+A quote is read language by language: a month, its weekday and the words between them come from the same language, so a name that means
+two months in two languages shows either day, and no mix of languages makes a third. Digits of every script count, as do scripts without
+spaces, a month written as a number with its sign, and the order of day and month a language uses. The model still proposes the day; code only keeps what
+the quote shows.
+
+**Limits.** An item whose quote cannot be read is left out, never guessed: numbers written as words, names the CLDR does not list (a
+regional name of a weekday, an inflected weekday), other calendars than the Gregorian one, and a title that shares only a short word
+written small with its quote.
+
+**Tests.** Unit (`languages_test.go`): every month name of every language is read as its month, and dates and times of letters in
+languages no code names. Scenario: `TheWeeksDatesAreReadFromTheDocumentsAndClashesAreFound` runs over a Polish school letter and a
+Japanese club notice too; the clash with the calendar is found, and an item the model moved by a month is left out.
