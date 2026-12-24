@@ -50,7 +50,9 @@ func (c careful) Generate(ctx context.Context, req Request) (json.RawMessage, er
 const passage = 12
 
 var (
-	foreignLink = regexp.MustCompile(`(?i)\b(?:https?://|www\.)[^\s"\\<>]+`)
+	// A link has a scheme, starts with www, or is a domain with a path: what a client makes clickable. A bare domain may be a file name.
+	foreignLink = regexp.MustCompile(`(?i)\b(?:https?://|www\.|(?:[\p{L}\d-]+\.)+\p{L}{2,}/)[^\s"\\<>]*`)
+	bareDomain  = regexp.MustCompile(`(?i)[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.\p{L}{2,}`)
 	mailAddress = regexp.MustCompile(`(?i)[\p{L}\d._%+-]+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+`)
 	phoneNumber = regexp.MustCompile(`(?:\+|\b0)\d(?:[ ()/.-]{0,2}\d){4,}`)
 )
@@ -62,27 +64,28 @@ type sources struct {
 }
 
 // sourcesOf reads the outputs of finished work. An entry that names its source ("url", "sources" or "document") was written by somebody
-// else; its values of one word (an address, a date, a price) are what the capability checked, its longer ones are free text.
+// else; its values of one word (its own url, a date, a price) are what the capability checked, its longer ones are free text, and so is a
+// link in any field but "url", such as an offer that has one for a name.
 func sourcesOf(facts []Fact) sources {
 	var s sources
 	var given strings.Builder
-	var walk func(v any, foreign bool)
-	walk = func(v any, foreign bool) {
+	var walk func(key string, v any, foreign bool)
+	walk = func(key string, v any, foreign bool) {
 		switch v := v.(type) {
 		case map[string]any:
 			for _, k := range []string{"url", "sources", "document"} {
 				_, names := v[k]
 				foreign = foreign || names
 			}
-			for _, e := range v {
-				walk(e, foreign)
+			for k, e := range v {
+				walk(k, e, foreign)
 			}
 		case []any:
 			for _, e := range v {
-				walk(e, foreign)
+				walk(key, e, foreign)
 			}
 		case string:
-			if foreign && strings.ContainsFunc(strings.TrimSpace(v), unicode.IsSpace) {
+			if foreign && (strings.ContainsFunc(strings.TrimSpace(v), unicode.IsSpace) || key != "url" && foreignLink.MatchString(v)) {
 				s.texts = append(s.texts, strings.ToLower(v))
 				return
 			}
@@ -95,7 +98,7 @@ func sourcesOf(facts []Fact) sources {
 		if err != nil || json.Unmarshal(b, &data) != nil {
 			continue
 		}
-		walk(data, false)
+		walk("", data, false)
 	}
 	s.given = given.String()
 	return s
@@ -103,7 +106,7 @@ func sourcesOf(facts []Fact) sources {
 
 // onlyInText says whether the value is in a text of a source and nowhere else.
 func (s sources) onlyInText(value string) bool {
-	value = strings.ToLower(value)
+	value = strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(value), "https://"), "http://")
 	return !strings.Contains(s.given, value) && slices.ContainsFunc(s.texts, func(t string) bool { return strings.Contains(t, value) })
 }
 
@@ -118,9 +121,9 @@ func (s sources) repeated(text string) []string {
 			out = append(out, "the link "+l)
 		}
 	}
-	for _, re := range []*regexp.Regexp{mailAddress, phoneNumber} {
+	for _, re := range []*regexp.Regexp{mailAddress, phoneNumber, bareDomain} {
 		for _, v := range re.FindAllString(text, -1) {
-			if s.onlyInText(v) {
+			if s.onlyInText(v) && !slices.ContainsFunc(out, func(o string) bool { return strings.Contains(o, v) }) {
 				out = append(out, v)
 			}
 		}
