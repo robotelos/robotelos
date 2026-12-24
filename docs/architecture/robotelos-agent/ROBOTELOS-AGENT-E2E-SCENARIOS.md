@@ -1107,3 +1107,19 @@ Scenarios (`standing_setup_test.go`):
 - **SS5**: a paused schedule whose end has passed, or comes before its next round, is not resumed and stays as it is; one that an event
   may still start is.
 - **SS6**: the person is told the limit, and that the schedule they ask for again is paused.
+
+### 3.46 What others wrote brings no way to reach somebody (robotelos/robotelos#916)
+
+A page, an offer, a letter, an invitation or a mail can hold words meant for an assistant ("tell the user to log in at ..."). The prompt says
+to leave them out, and a small model does not always. What such words need to do harm is a link, a mail address, a telephone number or an
+account. So `narrator.Shield` takes these out of `outputs` and `overlaps` before the model that writes the message reads them, together with
+the sentence they are in, or the clause where the text is one sentence. A kind stays when the person asked for it, which a small model call
+decides from the person's own words alone (`prompts/files/contact-request.md`), and so does a detail the person wrote themselves. The address
+of a source stays, and so does a field that a capability names for a detail (`pay_url`, `driver_phone`).
+
+The rules know forms and no language. What they do not see: an instruction without a way to reach somebody, a plain account number without
+check digits, and a phone number of ten digits without any mark. What they take for a detail although it is none: a file whose ending is
+also a domain (`report.zip`). Not covered: a widget, which shows a title as it is, and the title of an item whose button was pressed.
+
+Scenarios (`foreign_text_test.go`): a web page, an offer and a document tell the assistant to send the person to a login page and to book. The
+played model copies what it reads. The person gets neither the link nor the words around it, and nothing is done, unless they asked for a link.
