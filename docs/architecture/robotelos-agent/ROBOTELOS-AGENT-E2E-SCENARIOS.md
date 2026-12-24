@@ -1107,3 +1107,23 @@ Scenarios (`standing_setup_test.go`):
 - **SS5**: a paused schedule whose end has passed, or comes before its next round, is not resumed and stays as it is; one that an event
   may still start is.
 - **SS6**: the person is told the limit, and that the schedule they ask for again is paused.
+
+### 3.45 A schedule rests when its person leaves the conversation (robotelos/robotelos#920)
+
+A round acts for the person who set the schedule up and reports to the conversation they set it up in. Before a round is planned, the
+engine asks whether that person has joined the conversation (`engine.Config.Joined`, answered from the conversation store by
+`goalagent.Joined`). If not, the round ends as CANCELLED before a model or a source is asked, nothing is posted, and the goal is PAUSED
+with the reason `left`. The look is taken when the round begins and not when it falls due, so it holds for time and events alike and for
+a round that waited in the queue. A conversation that is gone has nobody in it. Nothing is told in the group: the people there cannot
+change the schedule, and the person finds it paused in their list.
+
+A resume is refused while the person is not in the conversation the schedule reports to. A round that was planned before the person left is
+finished. Single pieces of work are not covered.
+
+Fit check (3.14): one more reason in the rules of a standing goal, no new state, node, prompt or migration; the rule knows no capability.
+
+Scenarios (`standing_left_test.go`), each with two unrelated sources:
+- **LE1**: the person leaves or is removed, and time or an event makes the next round due: no model call, no read, no message, and the
+  schedule rests; the one of a person who stayed goes on.
+- **LE2**: a round that waits in the queue when its person leaves is not made, also by an engine that starts later.
+- **LE3**: from outside the resume is refused, another member cannot resume it, and once the person is back it goes on.

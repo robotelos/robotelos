@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
@@ -197,16 +198,30 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, fmt.Errorf("capabilities: read the input: %w", err)
 	}
 	status, err := engine.ChangeStanding(ctx, s.db, engine.StandingChange{
-		Account: c.AccountID, Conversation: c.ConversationID, Subject: c.Subject, Words: in.Task, Ref: in.Ref, Action: action, More: in.More, Key: c.IdempotencyKey,
+		Account: c.AccountID, Conversation: c.ConversationID, Subject: c.Subject, Words: in.Task, Ref: in.Ref, Action: action, More: in.More, Key: c.IdempotencyKey, Joined: s.joined(),
 	})
 	switch {
 	case errors.Is(err, engine.ErrStandingNotFound), errors.Is(err, engine.ErrStandingAmbiguous),
-		errors.Is(err, engine.ErrStandingEnded), errors.Is(err, engine.ErrStandingNeedsMore):
+		errors.Is(err, engine.ErrStandingEnded), errors.Is(err, engine.ErrStandingNeedsMore), errors.Is(err, engine.ErrStandingLeft):
 		return nil, fmt.Errorf("%w: %w", engine.ErrRefused, err)
 	case err != nil:
 		return nil, err
 	}
 	return s.result(ctx, c, status)
+}
+
+// joined says whether a person is among the people of a conversation; nil when the provider cannot ask.
+func (s *Schedules) joined() func(ctx context.Context, account, conversation, subject string) (bool, error) {
+	if s.people == nil {
+		return nil
+	}
+	return func(ctx context.Context, account, conversation, subject string) (bool, error) {
+		people, err := s.people(ctx, account, conversation)
+		if errors.Is(err, store.ErrNotFound) { // the conversation is gone, and so is everybody in it
+			return false, nil
+		}
+		return slices.Contains(people, subject), err
+	}
 }
 
 // result is the status of a changed schedule. After a pause or an end it says how the round that was begun last stands ("running",

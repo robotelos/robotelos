@@ -54,6 +54,11 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	if done, err := e.finishPlanless(ctx, st); done || err != nil {
 		return done, err
 	}
+	if left, err := e.starterLeft(ctx, st); err != nil {
+		return false, err
+	} else if left {
+		return true, e.restWithoutStarter(ctx, st)
+	}
 	if n := st.Request.Notice; n != nil {
 		rep, made := st.Ops[reportNotice]
 		switch {

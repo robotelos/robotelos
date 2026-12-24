@@ -221,6 +221,9 @@ type Config struct {
 	Policy      taskplanner.Policy
 	Providers   map[string]Provider // by capability id
 	Hooks       Hooks
+	// Joined says whether a person has joined a conversation. A round of a standing goal is made only while the person who set it up is
+	// in the conversation it reports to (standingleft.go). Without it that is not looked at.
+	Joined func(ctx context.Context, account, conversation, subject string) (bool, error)
 	// Agents, when set, admits a run that names an agent to that agent's release before the model is asked, and
 	// hands the release to the model. A run whose agent cannot be admitted fails without calling the model.
 	Agents AgentAdmitter
