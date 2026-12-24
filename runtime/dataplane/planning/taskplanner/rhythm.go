@@ -25,7 +25,7 @@ const (
 )
 
 // UnsupportedRhythm is the reason that is told when the request names a rhythm that a schedule cannot have.
-const UnsupportedRhythm = "a schedule can repeat every day or on the same weekdays of every week; it cannot leave out weeks or days, and it cannot follow the date of a month"
+const UnsupportedRhythm = "a schedule with a time of day repeats every day or on the same weekdays of every week and cannot leave out days or weeks; without a time of day it can repeat every so many hours, days or weeks; it cannot follow the date of a month"
 
 // maxRhythmEnglish bounds the translation, which only leads the model to its answer and is not used.
 const maxRhythmEnglish = 300

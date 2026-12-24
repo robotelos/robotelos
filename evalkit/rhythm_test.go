@@ -75,15 +75,15 @@ func TestADatasetOfRhythmsIsReadStrictly(t *testing.T) {
 // schedule, and one of every two hours is not asked about.
 func TestThePlannerTargetAsksForTheRhythmOfASchedule(t *testing.T) {
 	const friday, hours = `"calendar":{"said":"jeden zweiten Freitag um 9 Uhr","at":"09:00","days":["friday"]}`, `"every":{"value":2,"unit":"hours"}`
-	for _, c := range []struct{ name, when, rhythm, status, asked string }{
-		{"every second Friday", friday, otherRhythm, taskplanner.StatusUnsupported, taskplanner.RhythmOther},
-		{"every Friday", friday, plainRhythm, taskplanner.StatusStanding, taskplanner.RhythmPlain},
-		{"every two hours", hours, otherRhythm, taskplanner.StatusStanding, ""},
-		{"an answer that cannot be read", friday, `{"rhythm":"weekly"}`, "", ""},
+	const second = "Such jeden zweiten Freitag um 9 Uhr nach Winterreifen"
+	for _, c := range []struct{ name, say, when, rhythm, status, asked string }{
+		{"every second Friday", second, friday, otherRhythm, taskplanner.StatusUnsupported, taskplanner.RhythmOther},
+		{"every Friday", second, friday, plainRhythm, taskplanner.StatusStanding, taskplanner.RhythmPlain},
+		{"every two hours", "Such alle 2 Stunden nach Winterreifen", hours, otherRhythm, taskplanner.StatusStanding, ""},
+		{"an answer that cannot be read", second, friday, `{"rhythm":"weekly"}`, "", ""},
 	} {
-		const say = "Such jeden zweiten Freitag um 9 Uhr nach Winterreifen"
-		m := &planner{rhythm: c.rhythm, by: map[string][]string{say: {`{"planFormat":"semantic-v2","status":"STANDING","standing":{"task":"Such nach Winterreifen",` + c.when + `}}`}}}
-		cases := []evalkit.PlannerCase{{ID: "a", Request: say, Now: "2026-12-07T09:00:00Z", Zone: "Europe/Berlin", Want: evalkit.PlannerWant{Status: taskplanner.StatusUnsupported}}}
+		m := &planner{rhythm: c.rhythm, by: map[string][]string{c.say: {`{"planFormat":"semantic-v2","status":"STANDING","standing":{"task":"Such nach Winterreifen",` + c.when + `}}`}}}
+		cases := []evalkit.PlannerCase{{ID: "a", Request: c.say, Now: "2026-12-07T09:00:00Z", Zone: "Europe/Berlin", Want: evalkit.PlannerWant{Status: taskplanner.StatusUnsupported}}}
 		run := evalkit.RunPlanner(t.Context(), m, evalkit.PlannerCatalog(), cases, evalkit.Options{K: 1}).Cases[0].Runs[0]
 		if run.Got != c.status || run.Rhythm != c.asked || run.Calls != 1 {
 			t.Errorf("%s: %+v, want %s and the rhythm %q", c.name, run, c.status, c.asked)

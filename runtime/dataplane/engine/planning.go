@@ -166,7 +166,8 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	case taskplanner.DecideUnsupported:
 		return true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": d.Reason}))
 	case taskplanner.DecideStanding:
-		if d.Standing.NeedsRhythm() {
+		// A round cannot set up a schedule at all (standUp), so it is not asked about the rhythm of one.
+		if d.Standing.NeedsRhythm() && st.Request.Slot == nil {
 			if held, again, err := e.otherRhythm(ctx, st, first.Input.Request); held || err != nil {
 				return again, err
 			}

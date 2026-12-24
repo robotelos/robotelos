@@ -39,7 +39,7 @@ type Model interface {
 // ModelRequest is what the engine asks of the model: the frozen input of the Operation, as
 // recorded when it was created. A restart asks the same question.
 type ModelRequest struct {
-	Kind  string // "plan"
+	Kind  string // "plan", "select" or "rhythm"
 	Input json.RawMessage
 	// Agent is the release of the agent the run acts for, when the engine has an AgentAdmitter and the run names an
 	// agent: its instructions and model, as the conversation's pinned release has them. It is read when the call is

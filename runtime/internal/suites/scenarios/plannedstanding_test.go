@@ -73,21 +73,26 @@ func TestSG_ThePlannerSetsUpAStandingGoalAndEachRoundIsPlannedAnew(t *testing.T)
 	}
 }
 
-// A round cannot set up another schedule, whatever the planner answers: a schedule that makes schedules has no bound.
+// A round cannot set up another schedule, whatever the planner answers: a schedule that makes schedules has no bound. The round is not asked
+// about the rhythm either: only the request was, and its next answer could not be read.
 func TestSG_ARoundCannotSetUpAnotherSchedule(t *testing.T) {
-	answer := standingAnswerOf(`{"task":"Tell me the camera price","everySeconds":3600}`)
+	answer := standingAnswerOf(`{"task":"Tell me the camera price","everySeconds":86400}`)
 	w := newWorld(t, answer) // every planning call answers with the schedule, the round's too
+	w.model.Rhythm(PlainRhythm, `{"rhythm":"weekly"}`)
 	w.catalog = watchCatalog(t)
 	w.providers = map[string]engine.Provider{"shop.price.get": &Source{Answers: prices(900)}}
-	w.interp.On("Every hour tell me the camera price", InterpretWork)
+	w.interp.On("Every day tell me the camera price", InterpretWork)
 	w.start(w.engine("engine-1", engine.Hooks{}))
-	w.ask("Every hour tell me the camera price", "Set up:")
+	w.ask("Every day tell me the camera price", "Set up:")
 	w.exec(`UPDATE robotelos_standing_goals SET next_slot_at = now() - interval '1 second'`)
 	w.eventually("the round to complete", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED' AND request->'slot' IS NOT NULL`) == 1
 	})
 	if n := w.count(`SELECT count(*) FROM robotelos_standing_goals`); n != 1 {
 		t.Errorf("%d standing goals, want 1: the round set up another", n)
+	}
+	if n := w.model.RhythmCalls(); n != 1 {
+		t.Errorf("%d questions for the rhythm, want 1: the round was asked too", n)
 	}
 	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key = 'r/plan/unsupported'`); n != 1 {
 		t.Errorf("%d rounds told the person that this cannot be done, want 1", n)
@@ -212,8 +217,8 @@ func TestSG_AScheduleThatRepeatsInAnotherRhythmIsNotSetUp(t *testing.T) {
 			if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key = 'rhythm' AND input->'input'->>'request' = $1`, c.request); n != 1 {
 				t.Errorf("the question was asked %d times with the words of the person, want 1", n)
 			}
-			if w.model.Calls() != 1 {
-				t.Errorf("%d plannings, want 1", w.model.Calls())
+			if w.model.Calls() != 1 || w.model.RhythmCalls() != 1 {
+				t.Errorf("%d plannings and %d questions for the rhythm, want 1 of each", w.model.Calls(), w.model.RhythmCalls())
 			}
 		})
 	}
