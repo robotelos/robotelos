@@ -13,10 +13,20 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 )
 
+// choosing knows the work it means by its text, whatever ref it has, and an option by its ref.
 type choosing struct{ answers map[string]string }
 
 func (c choosing) Choose(_ context.Context, r interaction.ChooseRequest) (json.RawMessage, error) {
-	return json.RawMessage(`{"ref":"` + c.answers[r.TurnText] + `"}`), nil
+	ref := "none"
+	if r.Act == interaction.ActAnswerChoice {
+		ref = c.answers[r.TurnText]
+	}
+	for _, w := range r.Candidates {
+		if w.Objective == c.answers[r.TurnText] {
+			ref = w.Ref
+		}
+	}
+	return json.RawMessage(`{"ref":"` + ref + `"}`), nil
 }
 
 var works = []interaction.Candidate{{Ref: "g1", Objective: "a taxi", Status: "ACTIVE"}, {Ref: "g2", Objective: "a hotel", Status: "ACTIVE"}}
@@ -24,7 +34,7 @@ var works = []interaction.Candidate{{Ref: "g1", Objective: "a taxi", Status: "AC
 // The chooser is measured like the interpreter: what it picked against what it should, and which mistakes are worse. Acting on the wrong
 // piece of work is the worst; asking when the person was clear is the mildest; guessing when the person was not clear sits between.
 func TestTheChooserIsMeasuredByWhatItPickedAndWhichMistakeItMade(t *testing.T) {
-	m := choosing{answers: map[string]string{"right": "g1", "wrong": "g2", "missed": "none", "guess": "g1", "clear none": "none"}}
+	m := choosing{answers: map[string]string{"right": "a taxi", "wrong": "a hotel", "missed": "none", "guess": "a taxi", "clear none": "none"}}
 	cases := []evalkit.ChooseCase{
 		{ID: "a", Say: "right", Act: interaction.ActCancelWork, Works: works, Want: "g1"},
 		{ID: "b", Say: "wrong", Act: interaction.ActCancelWork, Works: works, Want: "g1"},
