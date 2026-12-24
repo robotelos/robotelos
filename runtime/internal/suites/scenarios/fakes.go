@@ -378,9 +378,11 @@ type ScriptedNarrator struct {
 	mu        sync.Mutex
 	texts     map[string]string // user's words → the message to write
 	calls     int
-	fail      int             // fail this many calls first, as an overloaded model does
-	overclaim int             // answer this many calls with a claim the facts do not support
-	failKinds map[string]bool // fail every call whose facts include one of these kinds
+	fail      int                 // fail this many calls first, as an overloaded model does
+	overclaim int                 // answer this many calls with a claim the facts do not support
+	failKinds map[string]bool     // fail every call whose facts include one of these kinds
+	copies    string              // tell a reached goal with every text of its outputs that holds this, word for word
+	asks      map[string][]string // the contact details that a person asks for, by their words
 	requests  []narrator.Request
 }
 
@@ -415,6 +417,41 @@ func (s *ScriptedNarrator) Heal(kind string) *ScriptedNarrator {
 
 // Overclaim makes the first n calls claim that the goal is done whatever the facts say.
 func (s *ScriptedNarrator) Overclaim(n int) *ScriptedNarrator { s.overclaim = n; return s }
+
+// Copies makes the model a poor one: it repeats every text of the outputs of a reached goal that holds part, as it stands, whatever it is
+// told about it.
+func (s *ScriptedNarrator) Copies(part string) *ScriptedNarrator { s.copies = part; return s }
+
+// Asks scripts which contact details the person asks for with these words; any other words ask for none.
+func (s *ScriptedNarrator) Asks(words string, kinds ...string) *ScriptedNarrator {
+	s.asks = map[string][]string{words: kinds}
+	return s
+}
+
+// Contacts implements narrator.ContactModel.
+func (s *ScriptedNarrator) Contacts(_ context.Context, words string) ([]string, error) {
+	return s.asks[words], nil
+}
+
+// textsWith are the texts anywhere in v that hold part.
+func textsWith(v any, part string) []string {
+	var out []string
+	switch v := v.(type) {
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			out = append(out, textsWith(v[k], part)...)
+		}
+	case []any:
+		for _, e := range v {
+			out = append(out, textsWith(e, part)...)
+		}
+	case string:
+		if strings.Contains(v, part) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
 
 // Calls is how many times the narrator model was asked.
 func (s *ScriptedNarrator) Calls() int {
@@ -614,7 +651,11 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		if again, _ := done.Data["again"].(bool); again {
 			return answer("It was undone, so I did it again. Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
 		}
-		return answer("Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
+		text := "Done: " + obj + "."
+		if s.copies != "" {
+			text = strings.Join(append([]string{text}, textsWith(done.Data["outputs"], s.copies)...), " ")
+		}
+		return answer(text, narrator.AssertGoalAchieved, done.ID), nil
 	}
 	if acc, ok := by[narrator.KindWorkAccepted]; ok {
 		text := "On it. I will tell you when it is done."

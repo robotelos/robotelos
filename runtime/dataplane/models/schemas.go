@@ -5,6 +5,7 @@ package models
 
 import (
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
@@ -76,6 +77,15 @@ func messageSchema(kinds []string) map[string]any {
 			}},
 		},
 	}
+}
+
+// contactSchema limits an answer to one yes or no for each kind of contact detail.
+func contactSchema() map[string]any {
+	kinds, props := narrator.ContactKinds(), map[string]any{}
+	for _, k := range kinds {
+		props[k] = map[string]any{"type": "boolean"}
+	}
+	return map[string]any{"type": "object", "required": kinds, "properties": props, "additionalProperties": false}
 }
 
 // chooserSchema holds the chooser to the refs of the request and none: a piece of work that is not open cannot be named.

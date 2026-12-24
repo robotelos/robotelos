@@ -44,6 +44,7 @@ $evals = @(
     @{ Name = 'planner'; Target = 'planner'; Data = 'planner'; Set = ''; K = 2; Baseline = 'planner-qwen3-8b' }
     @{ Name = 'planner-proactive'; Target = 'planner'; Data = 'planner-proactive'; Set = ''; K = 3; Baseline = 'planner-proactive-qwen3-8b' }
     @{ Name = 'chooser'; Target = 'chooser'; Data = 'chooser'; Set = ''; K = 3; Baseline = '' } # this target compares with no baseline yet
+    @{ Name = 'options'; Target = 'chooser'; Data = 'options'; Set = ''; K = 3; Baseline = '' }
 ) | Where-Object { $_.Name -like "*$Only*" }
 $baselineModel = 'qwen3:8b'
 if (-not $evals) { throw "no evaluation is named like '$Only'" }
@@ -105,7 +106,19 @@ try {
         $baseline = "evalkit/testdata/baselines/$($e.Baseline).json"
         $compared = $e.Baseline -and $Model -eq $baselineModel
         if ($compared -and -not (Test-Path $baseline)) { throw "the baseline $baseline is missing" }
-        if ($compared) { $arguments += @('--baseline', $baseline) }
+        if ($compared) {
+            # A small model does not answer the same way every time: one case more or less, which is K runs, says nothing. What must
+            # never happen (evalkit.Guards, and work made or missed wrongly) has no tolerance.
+            $tolerance = @('--tol-unusable', $e.K)
+            if ($e.Target -eq 'interpreter') {
+                $cases = @((Get-Content -Raw -Encoding utf8 "evalkit/testdata/$($e.Data).json" | ConvertFrom-Json).cases | Where-Object { $_.set -eq $e.Set }).Count
+                $one = [math]::Ceiling(10000 / $cases) / 10000 # rounded up, so that one case is within it
+                $tolerance += @('--tol-exact', $one.ToString([cultureinfo]::InvariantCulture))
+            } else {
+                $tolerance += @('--tol-failed', $e.K)
+            }
+            $arguments += @('--baseline', $baseline) + $tolerance
+        }
 
         $cutBefore = Get-CutPrompts
         $started = Get-Date

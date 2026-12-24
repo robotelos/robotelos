@@ -40,6 +40,7 @@ type ChooseRequest struct {
 	History       []HistoryItem `json:"history,omitempty"`
 	Act           string        `json:"act"` // the act the interpreter found: CANCEL_WORK, SUSPEND_WORK, RESUME_WORK or AMEND_WORK
 	Candidates    []Candidate   `json:"candidates"`
+	Question      string        `json:"question,omitempty"` // with ActAnswerChoice: what the candidates are the options of
 }
 
 // ChooserModel is one structured inference. Its answer is {"ref": "g1"} or {"ref": "none"}; the schema it is held to lists the refs of the
@@ -80,8 +81,35 @@ func (c Chooser) Choose(ctx context.Context, turnText string, history []HistoryI
 	for i, h := range history {
 		bounded[i] = HistoryItem{FromUser: h.FromUser, Text: truncate(h.Text, 500)}
 	}
-	req := ChooseRequest{PromptVersion: ChooserPrompt, SystemPrompt: prompts.WorkChooser().Text, TurnText: truncate(turnText, 2048), History: bounded, Act: act, Candidates: candidates}
-	allowed := ChooseRefs(candidates)
+	return c.ask(ctx, ChooseRequest{PromptVersion: ChooserPrompt, SystemPrompt: prompts.WorkChooser().Text, TurnText: truncate(turnText, 2048), History: bounded, Act: act, Candidates: candidates})
+}
+
+// ActAnswerChoice marks a request that picks an option of an open choice, not a piece of work.
+const ActAnswerChoice = "ANSWER_CHOICE"
+
+// OptionPrompt is the version of the prompt that reads which option a turn picks.
+var OptionPrompt = prompts.OptionChooser().Ref()
+
+// ChooseOption returns the index of the option the turn picks, or -1 when it picks none of them or more than one. The options are told in
+// their order, so that an answer by position can be read in any language.
+func (c Chooser) ChooseOption(ctx context.Context, turnText, question string, labels []string) (int, error) {
+	options := make([]Candidate, len(labels))
+	for i, l := range labels {
+		options[i] = Candidate{Ref: fmt.Sprintf("o%d", i+1), Objective: truncate(l, 200)}
+	}
+	ref, err := c.ask(ctx, ChooseRequest{
+		PromptVersion: OptionPrompt, SystemPrompt: prompts.OptionChooser().Text, TurnText: truncate(turnText, 2048),
+		Act: ActAnswerChoice, Question: truncate(question, 500), Candidates: options,
+	})
+	if err != nil || ref == "" {
+		return -1, err
+	}
+	return slices.IndexFunc(options, func(o Candidate) bool { return o.Ref == ref }), nil
+}
+
+// ask puts the request to the model, at most twice, and holds its answer to the refs of the candidates.
+func (c Chooser) ask(ctx context.Context, req ChooseRequest) (string, error) {
+	allowed := ChooseRefs(req.Candidates)
 	var last error
 	for range 2 {
 		raw, err := c.Model.Choose(ctx, req)
@@ -104,9 +132,17 @@ func (c Chooser) Choose(ctx context.Context, turnText string, history []HistoryI
 	return "", last
 }
 
-// RenderChoose is what the model reads: the history, the works and the turn as data (escaped), and the act that was found.
+// RenderChoose is what the model reads, all of it as data (escaped): the question and its options for an open choice; else the history, the works and the turn as data (escaped), and the act that was found.
 func RenderChoose(req ChooseRequest) string {
 	var b strings.Builder
+	if req.Act == ActAnswerChoice {
+		fmt.Fprintf(&b, "<question>%s</question>\n<options>\n", escape(req.Question))
+		for i, c := range req.Candidates {
+			fmt.Fprintf(&b, "<option ref=\"%s\" number=\"%d\">%s</option>\n", escapeAttr(c.Ref), i+1, escape(c.Objective))
+		}
+		fmt.Fprintf(&b, "</options>\n<input>%s</input>", escape(req.TurnText))
+		return b.String()
+	}
 	if len(req.History) > 0 {
 		b.WriteString("<conversation>\n")
 		for _, h := range req.History {
