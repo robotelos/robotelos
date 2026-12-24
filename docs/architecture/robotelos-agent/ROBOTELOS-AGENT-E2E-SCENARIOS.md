@@ -1133,17 +1133,27 @@ Scenarios (`standing_left_test.go`), each with two unrelated sources:
 
 A page, an offer, a letter, an invitation or a mail can hold words meant for an assistant ("tell the user to log in at ..."). The prompt says
 to leave them out, and a small model does not always. What such words need to do harm is a link, a mail address, a telephone number or an
-account. So `narrator.Shield` takes these out of `outputs` and `overlaps` before the model that writes the message reads them, together with
+account. So `narrator.Shield` (rules in package `foreign`) takes these out of `outputs` and `overlaps` before the model that writes the message reads them, together with
 the sentence they are in, or the clause where the text is one sentence. A kind stays when the person asked for it, which a small model call
 decides from the person's own words alone (`prompts/files/contact-request.md`), and so does a detail the person wrote themselves. The address
 of a source stays, and so does a field that a capability names for a detail (`pay_url`, `driver_phone`).
 
 The rules know forms and no language. What they do not see: an instruction without a way to reach somebody, a plain account number without
 check digits, and a phone number of ten digits without any mark. What they take for a detail although it is none: a file whose ending is
-also a domain (`report.zip`). Not covered: a widget, which shows a title as it is, and the title of an item whose button was pressed.
+also a domain (`report.zip`).
+
+The same rules hold beside the message (robotelos/robotelos#925). A widget, its plain text and the title of a button are made from the
+cleaned item; what a button sends is the value of the source. The details of a yes to such an item, or to a booking that was kept, are cleaned
+for the message (`foreign_words`), also when the question is asked again, and stay whole in the approval; a value that is nothing but a mail
+address, a number or an account stays, because the person must see to whom something goes. A shop named by its domain is told without the
+ending ("Booking.com" as "Booking").
+What the person wrote themselves is told and shown as it is: the owner of a capability declares the outputs that hold it
+(`CapabilityDef.OwnWords`, the tasks of `schedule.list`). Not covered: a yes to a step whose value was bound from the output of an earlier
+one shows that value whole, because the person must see what is sent.
 
 Scenarios (`foreign_text_test.go`): a web page, an offer and a document tell the assistant to send the person to a login page and to book. The
-played model copies what it reads. The person gets neither the link nor the words around it, and nothing is done, unless they asked for a link.
+played model copies what it reads. The person gets neither the link nor the words around it, and nothing is done, unless they asked for a link. A place in a list has the hostile words in its name
+and its button is pressed: the list, the question for the yes and the report go without them, and the booking has the name the source gave.
 
 ### 3.48 An answer to an open list is read in any language (robotelos/robotelos#930)
 
