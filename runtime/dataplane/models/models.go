@@ -33,6 +33,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/robotelos/robotelos/protocol/usage"
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
@@ -222,7 +223,7 @@ func (c contactModel) Contacts(ctx context.Context, words string) ([]string, err
 	if err := json.Unmarshal(raw, &asked); err != nil {
 		return nil, fmt.Errorf("models: the contact details asked for: %w", err)
 	}
-	return slices.DeleteFunc(narrator.ContactKinds(), func(kind string) bool { return !asked[kind] }), nil
+	return slices.DeleteFunc(foreign.ContactKinds(), func(kind string) bool { return !asked[kind] }), nil
 }
 
 // ErrEndless means that a model did not stop writing within the limit of its role (answerLimits). It is a call that failed.

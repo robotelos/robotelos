@@ -246,8 +246,8 @@ func TestTheWishToStopNamesTheGoalItIsAboutAndOnlyThatOneStops(t *testing.T) {
 	if got := w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN' AND run_id = $1`, second); got != 1 {
 		t.Errorf("the question of the other goal was closed: %d open", got)
 	}
-	if asked := w.chooser.Asked(); len(asked) != 1 || len(asked[0].Candidates) != 2 || asked[0].Act != interaction.ActCancelWork {
-		t.Errorf("the chooser was asked once, about both goals: %+v", asked)
+	if asked := w.chooser.Asked(); len(asked) != 2 || len(asked[0].Candidates) != 2 || asked[0].Act != interaction.ActCancelWork {
+		t.Errorf("the chooser was not asked twice about both goals: %+v", asked)
 	}
 }
 
@@ -351,8 +351,8 @@ func TestAChangeInTheConversationIsAboutTheGoalTheChooserPicks(t *testing.T) {
 	if got := w.str(`SELECT plan_revision::text FROM robotelos_engine_runs WHERE run_id = $1`, first); got != "1" {
 		t.Errorf("the first run was revised: %s", got)
 	}
-	if asked := w.chooser.Asked(); len(asked) != 1 || asked[0].Act != interaction.ActAmendWork {
-		t.Errorf("the chooser was asked once, for the change: %+v", asked)
+	if asked := w.chooser.Asked(); len(asked) != 2 || asked[0].Act != interaction.ActAmendWork {
+		t.Errorf("the chooser was not asked twice, for the change: %+v", asked)
 	}
 }
 
@@ -399,10 +399,19 @@ func TestTheResolutionOfAWishIsCounted(t *testing.T) {
 	}
 }
 
-// A yes with two approvals open approves neither: the person is asked which, and nothing is sent.
+// A yes with two approvals open approves neither: the person is asked which, and nothing is sent. So it is when the model names none, and
+// when it takes the first of the list.
 func TestAYesWithTwoApprovalsOpenIsAskedAbout(t *testing.T) {
+	for _, picks := range []string{interaction.None, FirstInList} {
+		t.Run(picks, func(t *testing.T) { yesIsAskedAbout(t, picks) })
+	}
+}
+
+func yesIsAskedAbout(t *testing.T, picks string) {
+	t.Helper()
 	w, c, _, _ := twoRidesIn(t)
 	w.interp.On("Yes please", InterpretApprove)
+	w.chooser.On("Yes please", picks)
 	c.say("Yes please", "Which one do you mean?")
 	if got := w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`); got != 2 {
 		t.Errorf("%d approvals are open, want both", got)
@@ -430,8 +439,8 @@ func TestAYesThatNamesTheRideApprovesThatOneOnly(t *testing.T) {
 	if got := w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN' AND run_id = $1`, first); got != 1 {
 		t.Errorf("the question of the other ride was closed: %d open", got)
 	}
-	if asked := w.chooser.Asked(); len(asked) != 1 || asked[0].Act != interaction.ActApprove || len(asked[0].Candidates) != 2 {
-		t.Errorf("the chooser was asked once, about both rides: %+v", asked)
+	if asked := w.chooser.Asked(); len(asked) != 2 || asked[0].Act != interaction.ActApprove || len(asked[0].Candidates) != 2 {
+		t.Errorf("the chooser was asked in both orders, about both rides: %+v", asked)
 	}
 }
 

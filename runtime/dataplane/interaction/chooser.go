@@ -30,6 +30,7 @@ type Candidate struct {
 	Ref       string // g1, g2: what the model copies
 	Objective string // in the words of the work
 	Status    string // ACTIVE, SUSPENDED, PLANNING or PAUSED
+	Number    int    `json:",omitempty"` // its place in the list, from 1; Choose sets it
 }
 
 // ChooseRequest is what the chooser model is asked.
@@ -64,8 +65,9 @@ func ChooseRefs(candidates []Candidate) []string {
 	return append(out, None)
 }
 
-// Choose returns the ref of the piece of work the turn is about, or "" when the model names none. It asks at most twice; an answer that is
-// not one of the refs it was offered is no answer. With fewer than two candidates there is nothing to choose and it is an error to ask.
+// Choose returns the ref of the piece of work the turn is about, or "" when the model names none. A small model takes the first of the list
+// when the turn names no work ("yes, please"), so a choice counts only when the model makes it again with the list in another order and
+// the refs given anew. The number of a work stays, so that "the second one" is the same work both times. An answer that is not one of the refs it was offered is no answer, and is asked for once more. With fewer than two candidates there is nothing to choose and it is an error to ask.
 func (c Chooser) Choose(ctx context.Context, turnText string, history []HistoryItem, act string, candidates []Candidate) (string, error) {
 	if len(candidates) < 2 {
 		return "", errors.New("interaction: a choice needs at least two pieces of work")
@@ -81,7 +83,29 @@ func (c Chooser) Choose(ctx context.Context, turnText string, history []HistoryI
 	for i, h := range history {
 		bounded[i] = HistoryItem{FromUser: h.FromUser, Text: truncate(h.Text, 500)}
 	}
-	return c.ask(ctx, ChooseRequest{PromptVersion: ChooserPrompt, SystemPrompt: prompts.WorkChooser().Text, TurnText: truncate(turnText, 2048), History: bounded, Act: act, Candidates: candidates})
+	req := ChooseRequest{PromptVersion: ChooserPrompt, SystemPrompt: prompts.WorkChooser().Text, TurnText: truncate(turnText, 2048), History: bounded, Act: act, Candidates: slices.Clone(candidates)}
+	for i := range req.Candidates {
+		req.Candidates[i].Number = i + 1
+	}
+	first, err := c.ask(ctx, req)
+	if err != nil || first == "" {
+		return "", err
+	}
+	half := len(candidates) / 2 // turned by half, no work keeps its place: the middle of three would when reversed
+	req.Candidates = append(slices.Clone(req.Candidates[half:]), req.Candidates[:half]...)
+	for i := range req.Candidates {
+		req.Candidates[i].Ref = candidates[i].Ref
+	}
+	again, err := c.ask(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	for _, w := range req.Candidates {
+		if w.Ref == again && candidates[w.Number-1].Ref == first {
+			return first, nil
+		}
+	}
+	return "", nil
 }
 
 // ActAnswerChoice marks a request that picks an option of an open choice, not a piece of work.
@@ -156,7 +180,7 @@ func RenderChoose(req ChooseRequest) string {
 	}
 	b.WriteString("<works>\n")
 	for _, c := range req.Candidates {
-		fmt.Fprintf(&b, "<work ref=\"%s\" status=\"%s\">%s</work>\n", escapeAttr(c.Ref), strings.ToLower(escapeAttr(c.Status)), escape(c.Objective))
+		fmt.Fprintf(&b, "<work ref=\"%s\" number=\"%d\" status=\"%s\">%s</work>\n", escapeAttr(c.Ref), c.Number, strings.ToLower(escapeAttr(c.Status)), escape(c.Objective))
 	}
 	b.WriteString("</works>\n")
 	fmt.Fprintf(&b, "<act>%s</act>\n", escape(req.Act))

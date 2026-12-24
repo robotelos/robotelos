@@ -823,6 +823,9 @@ const (
 		`{"key":"reserve","capability":"restaurant.reserve","dependsOn":["taxi"],"input":{"date":"2030-06-15","time":"19:00","party_size":1},"provenance":{"party_size":{"source":"default","confidence":0,"quote":""},"time":{"source":"user","confidence":1,"quote":"19:00"}}}]}`
 )
 
+// FirstInList makes a ScriptedChooser name whatever is first in the list, as a small model does when the turn names nothing.
+const FirstInList = "first in the list"
+
 // ScriptedChooser answers which piece of work a turn is about, by the text of the turn: the ref it is told to give, or none. A turn it was
 // not told about is answered with none. It remembers what it was asked.
 type ScriptedChooser struct {
@@ -864,6 +867,18 @@ func (s *ScriptedChooser) Choose(_ context.Context, req interaction.ChooseReques
 	ref, ok := s.answers[req.TurnText]
 	if !ok {
 		ref = interaction.None
+	}
+	if ref == FirstInList {
+		ref = req.Candidates[0].Ref
+	} else if n := len(s.asked); n > 1 && req.Candidates[0].Number > 1 {
+		// The same question in another order, with the refs given anew: the same work is meant.
+		for _, was := range s.asked[n-2].Candidates {
+			for _, is := range req.Candidates {
+				if was.Ref == s.answers[req.TurnText] && was.Number == is.Number {
+					ref = is.Ref
+				}
+			}
+		}
 	}
 	return json.RawMessage(`{"ref":"` + ref + `"}`), nil
 }
