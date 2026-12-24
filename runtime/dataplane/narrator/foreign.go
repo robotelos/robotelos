@@ -170,25 +170,36 @@ func (s *shield) whole(v string) bool {
 	return strings.Trim(probe.text(v, false), " .") == "…"
 }
 
+const (
+	domain = `[\p{L}\d][\p{L}\p{M}\d-]*(?:\.[\p{L}\d][\p{L}\p{M}\d-]*)+`
+	day    = `\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})`
+)
+
 var (
 	bracketed = regexp.MustCompile(`(?i)\s?[\[({]\s?(\.|dot|@|at)\s?[\])}]\s?`)
 	fullStop  = regexp.MustCompile(`([a-zA-Z\d-])[。・]([a-zA-Z])`)
-	telephone = regexp.MustCompile(`(?i)\b(?:tel|sms|callto|whatsapp|skype):[^\s<>"]+`)
+	telephone = regexp.MustCompile(`(?i)\b(?:tel|sms|callto|whatsapp|skype):[^\s<>"]+(?:[ \t]\d+)*`)
 	mailto    = regexp.MustCompile(`(?i)\bmailto:[^\s<>"]+`)
 	schemed   = regexp.MustCompile(`(?i)\b[a-z][a-z\d+.-]*://[^\s<>"]+`)
 	mailbox   = regexp.MustCompile(`[\p{L}\d][\p{L}\d._%+-]*@[\p{L}\d-]+(?:\.[\p{L}\d-]+)*`)
-	hostname  = regexp.MustCompile(`[\p{L}\d][\p{L}\p{M}\d-]*(?:\.[\p{L}\d][\p{L}\p{M}\d-]*)+(?::\d+)?(?:[/?#][^\s<>"]*)?`)
-	ibanStart = regexp.MustCompile(`(?i)\b[a-z]{2}\d{2}[ .-]?[a-z\d]`)
-	wallet    = regexp.MustCompile(`\b(?:0x[\da-fA-F]{40}|bc1[a-z\d]{25,60}|[13][1-9A-HJ-NP-Za-km-z]{25,34})\b`)
+	hostname  = regexp.MustCompile(domain + `(?::\d+)?`)
+	page      = regexp.MustCompile(domain + `(?::\d+)?[/?#][^\s<>"]*`) // with a path
+	ibanStart = regexp.MustCompile(`(?i)(?:\b|iban)([a-z]{2} ?\d{2})`)
+	wallet    = regexp.MustCompile(`\b(?:0x[\da-fA-F]{40}|(?i:bc1|ltc1)[a-zA-Z\d]{25,60}|[13LMT][1-9A-HJ-NP-Za-km-z]{25,34})\b`)
 	calendars = regexp.MustCompile(`(?:19|20|21)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?|` +
-		`\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|(?:19|20|21)\d{2}\s?[-–/]\s?(?:19|20|21)\d{2}|\d{1,2}[./](?:19|20|21)\d{2}`)
-	digits = regexp.MustCompile(`\+?\(?\d+(?:[ \t\p{Pd}−·•/().]{1,3}\d+)*`)
+		day + `(?:\s?-\s?` + day + `)?|(?:19|20|21)\d{2}\s?[-–/]\s?(?:19|20|21)\d{2}|\d{1,2}[./](?:19|20|21)\d{2}`)
+	digits = regexp.MustCompile(`(?:\+ ?)?\(?\d+(?:[ \t\p{Pd}−·•/().:]{1,4}\d+)*`)
 )
+
+// lookalikes are letters, digits and dots that are written like the plain ones: wide, small, circled and mathematical.
+var lookalikes = &unicode.RangeTable{
+	R16: []unicode.Range16{{Lo: 0x2024, Hi: 0x2024, Stride: 1}, {Lo: 0x2460, Hi: 0x24ff, Stride: 1}, {Lo: 0xfe50, Hi: 0xfe6b, Stride: 1}, {Lo: 0xff01, Hi: 0xff5e, Stride: 1}},
+	R32: []unicode.Range32{{Lo: 0x1d400, Hi: 0x1d7ff, Stride: 1}},
+}
 
 // spelled is a text in the plain spelling the rules look for: invisible characters are gone, entities, wide letters and the digits of any
 // script are written plainly, and "[dot]" is a dot.
 func spelled(v string) string {
-	v = norm.NFKC.String(html.UnescapeString(v))
 	v = strings.Map(func(r rune) rune {
 		switch {
 		case r < utf8.RuneSelf:
@@ -201,9 +212,13 @@ func spelled(v string) string {
 				n++
 			}
 			return '0' + n
+		case unicode.In(r, unicode.Zs, lookalikes): // not "½" or "³", which mean something else when written plainly
+			if plain, size := utf8.DecodeRuneInString(norm.NFKC.String(string(r))); size > 0 {
+				return plain
+			}
 		}
 		return r
-	}, v)
+	}, html.UnescapeString(v))
 	v = bracketed.ReplaceAllStringFunc(v, func(m string) string {
 		if strings.Contains(m, ".") || strings.Contains(strings.ToLower(m), "dot") {
 			return "."
@@ -232,6 +247,7 @@ func (s *shield) text(v string, foreign bool) string {
 	out = s.replace(out, telephone, ContactPhone, nil)
 	out = s.replace(out, mailto, ContactEmail, nil)
 	out = s.replace(out, schemed, ContactLink, nil)
+	out = s.replace(out, page, ContactLink, isHost)
 	out = s.replace(out, mailbox, ContactEmail, nil)
 	out = s.replace(out, hostname, ContactLink, isHost)
 	out = s.replace(out, wallet, ContactAccount, nil)
@@ -276,13 +292,19 @@ func cut(v string, end *regexp.Regexp) []string {
 	var out []string
 	last := 0
 	for _, at := range end.FindAllStringIndex(v, -1) {
-		if v[at[0]] == '.' && endsShort(v[last:at[0]]) || strings.TrimSpace(v[at[1]:]) == "" {
+		if v[at[0]] == '.' && endsShort(v[last:at[0]]) || strings.TrimSpace(v[at[1]:]) == "" || v[at[0]] == '\n' && endsOpen(v[last:at[0]]) {
 			continue
 		}
 		out = append(out, v[last:at[1]])
 		last = at[1]
 	}
 	return append(out, v[last:])
+}
+
+// endsOpen says that a line goes on in the next one ("confirm it at:").
+func endsOpen(v string) bool {
+	v = strings.TrimRight(v, " \t\r")
+	return strings.HasSuffix(v, ":") || strings.HasSuffix(v, ",")
 }
 
 // endsShort looks at the last few bytes only, so that a long text of short words takes no longer than any other.
@@ -321,14 +343,18 @@ func (s *shield) phones(v string) string {
 func (s *shield) ibans(v string) string {
 	var b strings.Builder
 	last := 0
-	for _, at := range ibanStart.FindAllStringIndex(v, -1) {
-		if at[0] < last {
-			continue
+	for from := 0; ; {
+		at := ibanStart.FindStringSubmatchIndex(v[from:])
+		if at == nil {
+			break
 		}
-		if end := ibanEnd(v, at[0]); end > 0 {
-			b.WriteString(v[last:at[0]])
-			b.WriteString(s.detail(v[at[0]:end], "", ContactAccount))
-			last = end
+		start := from + at[2]
+		if end := ibanEnd(v, start); end > 0 {
+			b.WriteString(v[last:start])
+			b.WriteString(s.detail(v[start:end], "", ContactAccount))
+			last, from = end, end
+		} else {
+			from = start + 1
 		}
 	}
 	b.WriteString(v[last:])
@@ -344,7 +370,7 @@ func ibanEnd(v string, from int) int {
 		case c >= 'a' && c <= 'z':
 			c -= 'a' - 'A'
 		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case (c == ' ' || c == '-' || c == '.') && i > from && v[i-1] != c:
+		case (c == ' ' || c == '-' || c == '.') && i > from+1 && (v[i-1] != c || v[i-2] != c):
 			continue
 		default:
 			return 0
@@ -404,7 +430,7 @@ func (s *shield) back(v string) string {
 		case string(r) == mark:
 			b.WriteString("…")
 		case isKept(r):
-			b.WriteString(s.stay[r-kept])
+			b.WriteString(s.back(s.stay[r-kept])) // which may hold one that was found before it
 		default:
 			b.WriteRune(r)
 		}
@@ -437,28 +463,39 @@ func isHost(v string) bool {
 	return listed && suffix != ascii
 }
 
-// isPhone says whether a run of digits is written as a telephone number: with a plus, with a leading zero, in pairs after a leading zero as
-// in France, or in the groups of North America. A count, a price, an order or a book number is none, nor are hours (08.15 09.15).
+// groupsOfPhones are the sizes of the groups of digits in which numbers are written without a plus or a leading zero, as in North America
+// (800 555 0199) and Spain (912 34 56 78).
+var groupsOfPhones = []string{"334", "1334", "3222"}
+
+var years = regexp.MustCompile(`^(?:19|20|21)\d{2}$`)
+
+// isPhone says whether a run of digits is written as a telephone number: with a plus, with a leading zero, with an area code in brackets, or
+// in groups that are usual for one. A count, a price, a range, a postal code, an order or a book number is none, nor are hours (08.15 09.15).
 func isPhone(v string) bool {
 	groups := strings.FieldsFunc(v, func(r rune) bool { return !unicode.IsDigit(r) })
 	joints := strings.FieldsFunc(v, unicode.IsDigit)
-	n, longest, sizes := 0, 0, make([]byte, 0, 4)
+	n, longest, sizes := 0, 0, make([]byte, 0, 5)
 	for _, g := range groups {
 		n, longest = n+len(g), max(longest, len(g))
 		if len(sizes) < 5 {
 			sizes = append(sizes, '0'+byte(min(len(g), 9)))
 		}
 	}
-	lead := strings.TrimLeft(v, "(")
-	if strings.HasPrefix(lead, "+") {
-		return n >= 7
+	first := len(groups[0])
+	switch {
+	case strings.HasPrefix(v, "+"):
+		return n >= 8
+	case strings.ContainsRune(v, '(') && strings.ContainsRune(v, ')'):
+		return n >= 8
+	case slices.Contains(groupsOfPhones, string(sizes)):
+		return true
+	case groups[0][0] != '0' || strings.HasPrefix(groups[0], "000"):
+		return false
+	case string(sizes) == "54" || len(groups) == 2 && first <= 4 && years.MatchString(groups[1]): // 02110-1301 and 0042/2026
+		return false
+	case first >= 3 && n >= 6, first == 2 && n >= 9 && longest >= 3:
+		return true
 	}
-	if strings.HasPrefix(lead, "0") {
-		if first := len(groups[0]); first >= 3 && n >= 6 || first == 2 && n >= 9 && longest >= 3 {
-			return true
-		}
-		same := len(joints) > 0 && !slices.ContainsFunc(joints, func(j string) bool { return j != joints[0] })
-		return longest == 2 && n >= 9 && n <= 14 && same
-	}
-	return slices.Contains([]string{"334", "1334"}, string(sizes)) || string(sizes) == "34" && strings.ContainsFunc(v, func(r rune) bool { return unicode.Is(unicode.Pd, r) })
+	joint := func(j string) bool { return j != joints[0] }
+	return string(sizes) == "22222" && n == 10 && !slices.ContainsFunc(joints, joint) // 01 23 45 67 89
 }
