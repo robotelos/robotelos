@@ -6,6 +6,7 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -34,7 +35,7 @@ func (e *Engine) widgetsOf(st *runState, recorded map[string]json.RawMessage) []
 			if field != def.Presents.From || !ok {
 				continue
 			}
-			w, err := widgets.Render(def.ID, e.presentable(def), value, refsOf(st, s, def.Presents.Refs))
+			w, err := widgets.Render(def.ID, e.presentable(def), value, refsOf(st, s, def.Presents.Refs), slices.Contains(def.OwnWords, field))
 			if err != nil {
 				if !errors.Is(err, widgets.ErrNothing) {
 					e.log.Warn("a widget was not rendered", "run", st.ID, "capability", def.ID, "error", err)

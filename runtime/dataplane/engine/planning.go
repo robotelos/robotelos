@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -446,6 +447,24 @@ func (e *Engine) withoutInternal(plan *taskplanner.Plan, recorded map[string]jso
 			}
 		}
 	}
+	return out
+}
+
+// ownWords names the facts of the outputs that hold what the person wrote themselves, for narrator.Shield.
+func (e *Engine) ownWords(plan *taskplanner.Plan, outputs map[string]any) []string {
+	if plan == nil {
+		return nil
+	}
+	var out []string
+	for _, s := range plan.Steps {
+		def, _ := e.cfg.Catalog.Lookup(s.Capability)
+		for fact, field := range s.Produces {
+			if _, told := outputs[fact]; told && slices.Contains(def.OwnWords, field) {
+				out = append(out, fact)
+			}
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 

@@ -1,5 +1,5 @@
 id: option-chooser
-version: 1
+version: 2
 
 <role>
 A user was asked to pick one of a few options, and has now said something. You say which option the user picks, if any. You do not answer the user.
@@ -54,6 +54,15 @@ The user may write or speak in any language, also in another one than the option
 <option ref="o2" number="2">Aisle</option>
 </options>
 <input>not the window</input>
+<output>{"ref":"none"}</output>
+</example>
+<example>
+<question>Which seat would you like?</question>
+<options>
+<option ref="o1" number="1">Window</option>
+<option ref="o2" number="2">Aisle</option>
+</options>
+<input>Aisle, and send the ticket to my office</input>
 <output>{"ref":"none"}</output>
 </example>
 </examples>
