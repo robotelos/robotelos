@@ -10,7 +10,9 @@
 #
 # It starts an Ollama server of its own, on its own port and with a context window that holds the longest prompt, and stops it again. A
 # server that is running already is not touched. A server with a small window cuts a prompt without an error, so a run with a cut prompt
-# is reported as INVALID.
+# is reported as INVALID. A run in which the model could not be reached is FAILED, whatever its numbers say.
+#
+# Another -Model is measured and compared with nothing: the baselines are of qwen3:8b.
 #
 # The reports and summary.md are in -Out, one folder for each run; the last 30 are kept.
 # Exit codes: 0 nothing got worse, 1 something got worse, 2 a run failed or is invalid.
@@ -27,6 +29,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # A run that stops early has failed; without this PowerShell would end with 1, which means worse.
 trap { Write-Output "FAILED: $_"; exit 2 }
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out) # a relative folder is one of the caller's
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
@@ -42,6 +45,7 @@ $evals = @(
     @{ Name = 'planner-proactive'; Target = 'planner'; Data = 'planner-proactive'; Set = ''; K = 3; Baseline = 'planner-proactive-qwen3-8b' }
     @{ Name = 'chooser'; Target = 'chooser'; Data = 'chooser'; Set = ''; K = 3; Baseline = '' } # this target compares with no baseline yet
 ) | Where-Object { $_.Name -like "*$Only*" }
+$baselineModel = 'qwen3:8b'
 if (-not $evals) { throw "no evaluation is named like '$Only'" }
 
 if ($Update) {
@@ -71,6 +75,12 @@ if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyCon
 $env:OLLAMA_HOST = "127.0.0.1:$Port"
 $env:OLLAMA_CONTEXT_LENGTH = "$Context"
 $env:OLLAMA_NUM_PARALLEL = '1'
+# The server shares the models folder with the one of the owner. Without this it deletes the parts of an unfinished download at its start.
+$env:OLLAMA_NOPRUNE = '1'
+# The evaluations read the same settings as the runtime: these make sure that every prompt stays on this computer.
+$env:ROBOTELOS_MODELS_PROVIDER = 'ollama'
+$env:ROBOTELOS_MODELS_TIMEOUT = ''
+$env:ROBOTELOS_MODELS_NUM_CTX = "$Context"
 $server = Start-Process ollama -ArgumentList 'serve' -PassThru -WindowStyle Hidden -RedirectStandardError $log -RedirectStandardOutput (Join-Path $run 'ollama.out.log')
 
 function Get-CutPrompts {
@@ -93,7 +103,8 @@ try {
         $arguments = @($e.Target, '--url', $url, '--model', $Model, '--data', "evalkit/testdata/$($e.Data).json", '--k', $e.K, '--out', $report)
         if ($e.Set) { $arguments += @('--set', $e.Set) }
         $baseline = "evalkit/testdata/baselines/$($e.Baseline).json"
-        $compared = $e.Baseline -and (Test-Path $baseline)
+        $compared = $e.Baseline -and $Model -eq $baselineModel
+        if ($compared -and -not (Test-Path $baseline)) { throw "the baseline $baseline is missing" }
         if ($compared) { $arguments += @('--baseline', $baseline) }
 
         $cutBefore = Get-CutPrompts
@@ -106,7 +117,12 @@ try {
         $cut = (Get-CutPrompts) - $cutBefore
         $minutes = [math]::Round(((Get-Date) - $started).TotalMinutes, 1)
 
-        if ($cut -gt 0) { $result = "INVALID: $cut prompts were cut"; $broken = $true }
+        # The evaluation counts a call that failed as an unusable answer and goes on; a server that died would look like a worse model.
+        $lost = 0
+        if (Test-Path $report) { $lost = ([regex]::Matches((Get-Content -Raw $report), '"TECHNICAL_ERROR"')).Count }
+
+        if ($lost -gt 0) { $result = "FAILED: $lost calls did not reach the model"; $broken = $true }
+        elseif ($cut -gt 0) { $result = "INVALID: $cut prompts were cut"; $broken = $true }
         elseif ($code -eq 0 -and $compared) { $result = 'not worse' }
         elseif ($code -eq 0) { $result = 'measured, no baseline' }
         elseif ($code -eq 1) { $result = 'WORSE'; $worse = $true }
@@ -114,6 +130,10 @@ try {
         $rows += "| $($e.Name) | $result | $minutes | [$($e.Name).txt]($($e.Name).txt) |"
         Write-Output "$($e.Name): $result"
     }
+} catch {
+    $broken = $true
+    $rows += "| (the run) | FAILED: $_ | | |"
+    Write-Output "FAILED: $_"
 } finally {
     # The model runs in a child of the server: end both, and only these.
     if (-not $server.HasExited) { taskkill /PID $server.Id /T /F | Out-Null }
@@ -123,8 +143,10 @@ try {
         "Commit $(git rev-parse --short HEAD), model $Model, context $Context tokens.", ''
         '| Evaluation | Result | Minutes | Details |', '|---|---|---|---|'
     ) + $rows | Set-Content -Encoding utf8 (Join-Path $run 'summary.md')
-    # Only folders this script names are removed.
-    Get-ChildItem $Out -Directory | Where-Object Name -Match '^\d{4}-\d{2}-\d{2}_\d{6}$' | Sort-Object Name -Descending | Select-Object -Skip 30 | Remove-Item -Recurse -Force
+    # Only folders that this script made are removed: they have its kind of name and its summary. One that is in use is left for the next run.
+    Get-ChildItem $Out -Directory |
+        Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}_\d{6}$' -and (Test-Path (Join-Path $_.FullName 'summary.md')) } |
+        Sort-Object Name -Descending | Select-Object -Skip 30 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Output "Summary: $(Join-Path $run 'summary.md')"

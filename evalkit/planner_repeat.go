@@ -103,7 +103,11 @@ func gradeStanding(c PlannerCase, r PlannerRun) Verdict {
 	differ("until", want.Until == "" && got.Until == "" || want.Until != "" && strings.HasPrefix(got.Until, want.Until), want.Until, got.Until)
 	differ("rounds", want.Rounds == got.Rounds, want.Rounds, got.Rounds)
 	differ("on", slices.Equal(sortedCopy(want.On), got.On), want.On, got.On)
-	differ("maxPerDay", want.MaxPerDay == got.MaxPerDay, want.MaxPerDay, got.MaxPerDay)
+	perDay := want.MaxPerDay
+	if perDay == taskplanner.DefaultStandingPerDay {
+		perDay = 0 // standingOf cannot tell it from the value that code fills in
+	}
+	differ("maxPerDay", perDay == got.MaxPerDay, want.MaxPerDay, got.MaxPerDay)
 	task := strings.ToLower(got.Task)
 	for _, ways := range want.TaskSays {
 		if !slices.ContainsFunc(ways, func(w string) bool { return strings.Contains(task, strings.ToLower(w)) }) {

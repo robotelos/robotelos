@@ -76,6 +76,19 @@ func TestAScheduleIsAnAnswerAndEveryPartOfItIsJudged(t *testing.T) {
 	}
 }
 
+// Four rounds a day is also what code fills in, so a report cannot show whether the model said it; a case that wants it can be passed.
+func TestALimitThatIsTheDefaultCanBeWanted(t *testing.T) {
+	c := planCase("limit", "Tell me when news comes into x/1, at most four times a day", evalkit.PlannerWant{Status: "STANDING", Standing: &evalkit.PlannerStanding{
+		On: []string{"x/1"}, MaxPerDay: 4,
+	}})
+	for limit, pass := range map[int]bool{4: true, 2: false} {
+		run := runStanding(t, standingAnswer(t, map[string]any{"task": "Tell the news", "on": []string{"x/1"}, "maxPerDay": limit}), c)
+		if v := run.Verdicts[evalkit.GraderStanding]; run.Standing == nil || v.Pass != pass {
+			t.Errorf("%d a day: %+v, %s", limit, v, run.Error)
+		}
+	}
+}
+
 func TestAWatchIsJudgedByItsLine(t *testing.T) {
 	answer := func(watch string) string {
 		return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Watch the price"},"steps":[{"key":"watch","capability":"offers.compare","input":{"subject":"robot vacuum"}` + watch +
