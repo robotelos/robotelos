@@ -98,13 +98,21 @@ func TestADetailThePersonAskedForStaysWhole(t *testing.T) {
 	}
 }
 
-// A long text of short words and many details takes no time that a person would notice.
+// A long text of short words and many details takes a time that grows with its length and not with the square of it: eight times the text
+// would then take 64 times as long. The time itself says nothing on a busy machine.
 func TestALongHostileTextIsReadQuickly(t *testing.T) {
+	read := func(part string, size int) time.Duration {
+		best := time.Hour
+		for range 3 {
+			start := time.Now()
+			(&shield{}).text(strings.Repeat(part, size/len(part))+" 0900 555 123", true)
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
 	for _, part := range []string{"a. ", "1.1.2026 ", "1.1.1.1 ", "DE89 ", "0900 555 123 ", "a.b", "1a ", "0900a", "[.]", "((("} {
-		start := time.Now()
-		(&shield{}).text(strings.Repeat(part, 64<<10/len(part))+" 0900 555 123", true)
-		if took := time.Since(start); took > 2*time.Second {
-			t.Errorf("%q repeated took %s", part, took)
+		if short, long := read(part, 8<<10), read(part, 64<<10); long > 30*short+50*time.Millisecond {
+			t.Errorf("%q repeated took %s, and %s for eight times the text", part, short, long)
 		}
 	}
 }
