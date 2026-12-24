@@ -261,3 +261,20 @@ func TestAPeriodThatTheCalendarSaysAlreadyIsNoSecondSchedule(t *testing.T) {
 		}
 	}
 }
+
+// "Every day" has a name of its own, and means the same as naming no day.
+func TestEveryDayIsNamed(t *testing.T) {
+	var cal StandingCalendar
+	if err := json.Unmarshal([]byte(`{"at":"08:00","days":["every day"]}`), &cal); err != nil {
+		t.Fatal(err)
+	}
+	for _, every := range []*StandingEvery{nil, {1, "days"}} {
+		got, issues := CheckStanding(StandingSpec{Task: "x", Every: every, Calendar: &cal}, When{Now: time.Date(2030, 6, 14, 12, 0, 0, 0, time.UTC), Zone: "UTC"})
+		if len(issues) != 0 || got.Calendar == nil || len(got.Calendar.Days) != 0 || got.Every != 0 {
+			t.Errorf("%+v %v, want 08:00 on every day", got, issues)
+		}
+	}
+	if len(cal.Days) != 7 {
+		t.Error("the answer itself was changed")
+	}
+}

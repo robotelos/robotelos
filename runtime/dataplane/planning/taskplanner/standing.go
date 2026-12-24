@@ -97,7 +97,7 @@ func (e StandingEvery) period() time.Duration {
 }
 
 // StandingDays are days of the week, 0 Sunday to 6 Saturday. The model names them in English ("friday"), or a group of them ("weekday",
-// "weekend"); numbers, which answers up to prompt 16 gave, are still read.
+// "weekend", "every day": a small model that has no word for all of them names a Monday); numbers, which answers up to prompt 16 gave, are still read.
 type StandingDays []int
 
 // standingDayNames are the names a model may give, with the days they stand for.
@@ -114,6 +114,7 @@ var standingDayNames = []struct {
 	{"sunday", []int{0}},
 	{"weekday", []int{1, 2, 3, 4, 5}},
 	{"weekend", []int{6, 0}},
+	{"every day", []int{1, 2, 3, 4, 5, 6, 0}},
 }
 
 // UnmarshalJSON reads names and numbers. A name that is none is read as a day out of range, which CheckStanding reports by its path.
@@ -235,12 +236,17 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		}
 	}
 	periodic := s.Every != nil || s.EverySeconds != 0
+	if s.Calendar != nil && slices.Equal(slices.Sorted(slices.Values(s.Calendar.Days)), []int{0, 1, 2, 3, 4, 5, 6}) {
+		all := *s.Calendar
+		all.Days = nil // every day, as an empty list says
+		s.Calendar = &all
+	}
 	if s.Calendar != nil && s.EverySeconds == 0 && s.Calendar.saysAlready(every) {
 		periodic = false // "every day at 9": the calendar alone says it
 	}
 	switch {
 	case s.Calendar != nil && periodic:
-		bad("calendar", "TWO_SCHEDULES")
+		bad("calendar", "TWO_SCHEDULES: keep only the one the user named; how many times in all is maxSlots")
 	case len(s.On) > 0 && s.Calendar == nil && !periodic:
 		out.CatchUpWindow = 0 // events alone make the rounds
 	case s.Calendar != nil:

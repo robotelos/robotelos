@@ -207,6 +207,11 @@ func derivePlanWithout(p PlanAnswer, cat Catalog, maxSteps int, skip map[string]
 	if p.Goal.Statement == "" || utf8.RuneCountInString(p.Goal.Statement) > maxStatement {
 		add(CodeStatement, "goal.statement", "")
 	}
+	if len(p.Steps) == 1 && slices.Contains(p.Steps[0].DependsOn, p.Steps[0].Key) {
+		// The only step waits for itself: nothing is meant by it. With more steps another one may be meant, so that goes back to the model.
+		p.Steps = slices.Clone(p.Steps)
+		p.Steps[0].DependsOn = slices.DeleteFunc(slices.Clone(p.Steps[0].DependsOn), func(d string) bool { return d == p.Steps[0].Key })
+	}
 	switch n := len(p.Steps); {
 	case n == 0:
 		add(CodeNoSteps, "steps", "")

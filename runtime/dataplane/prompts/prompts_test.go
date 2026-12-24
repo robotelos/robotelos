@@ -340,7 +340,7 @@ func TestThePlannerPromptShowsASchedule(t *testing.T) {
 			t.Errorf("an example holds %s, which is then copied into schedules whose request names none", words)
 		}
 	}
-	for _, words := range []string{"Decide first whether the request repeats", "that is never STANDING", `so leave "days" out`, "Write no part that the user did not name"} {
+	for _, words := range []string{"Decide first whether the request repeats", "that is never STANDING", `"days":["every day"]`, "Write no part that the user did not name"} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the planner prompt does not say %q", words)
 		}

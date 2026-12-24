@@ -167,3 +167,19 @@ func TestTheSchemaLetsTheModelWriteDependenciesAndNothingElseThere(t *testing.T)
 		}
 	}
 }
+
+// The only step of a plan cannot wait for anything: a wait for itself means nothing. One for a step that is not there may mean one that is
+// missing, and goes back to the model.
+func TestTheOnlyStepDoesNotWaitForItself(t *testing.T) {
+	one := func(deps string) string {
+		return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"a table"},"steps":[
+		  {"key":"table","capability":"restaurant.book","input":{"party_size":2},"dependsOn":` + deps + `}]}`
+	}
+	p, err := derive(t, one(`["table"]`))
+	if err != nil || len(p.Steps) != 1 || len(p.Steps[0].DependsOn) != 0 {
+		t.Errorf("%+v %v, want the step without a dependency", p, err)
+	}
+	if got := issuesOf(t, func() error { _, err := derive(t, one(`["table","list"]`)); return err }()); len(got) != 1 || got[0].Code != CodeUnknownDep {
+		t.Errorf("%+v, want the missing step refused", got)
+	}
+}
