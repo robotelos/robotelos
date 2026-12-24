@@ -79,3 +79,29 @@ func TestTheShippedDatasetOfChoicesIsValid(t *testing.T) {
 		t.Errorf("dev %d, held %d", dev, held)
 	}
 }
+
+// The answers to an open list are cases of the same runner: the options in their order, and what the person picks.
+func TestTheShippedDatasetOfOptionsIsValidAndMeasured(t *testing.T) {
+	raw, err := os.ReadFile("testdata/options.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := evalkit.DecodeChooseCases(raw)
+	if err != nil || len(cs) < 40 || len(evalkit.SelectChoices(cs, "dev")) == 0 || len(evalkit.SelectChoices(cs, "held")) == 0 {
+		t.Fatalf("%d cases, %v", len(cs), err)
+	}
+	for _, c := range cs {
+		r := evalkit.RunChooser(context.Background(), choosing{map[string]string{c.Say: c.Want}}, []evalkit.ChooseCase{c}, evalkit.Options{K: 1})
+		if c.Act != interaction.ActAnswerChoice || r.Metrics.Exact != 1 {
+			t.Errorf("%s: %+v", c.ID, r.Metrics)
+		}
+	}
+	for name, bad := range map[string]string{
+		"options without a question": `{"version":1,"cases":[{"id":"a","say":"x","act":"ANSWER_CHOICE","works":[{"Ref":"o1","Objective":"a"},{"Ref":"o2","Objective":"b"}],"want":"o1"}]}`,
+		"refs out of order":          `{"version":1,"cases":[{"id":"a","say":"x","act":"ANSWER_CHOICE","question":"q","works":[{"Ref":"o2","Objective":"a"},{"Ref":"o1","Objective":"b"}],"want":"o1"}]}`,
+	} {
+		if _, err := evalkit.DecodeChooseCases([]byte(bad)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
