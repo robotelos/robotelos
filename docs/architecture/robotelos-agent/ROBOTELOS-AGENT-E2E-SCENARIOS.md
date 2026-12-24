@@ -1187,14 +1187,18 @@ the generator beside it from one CLDR version, and no Go file holds a word of an
 
 A quote is read number by number. A number may be a day in several languages, and another one in each; the day is shown only when every
 number that any language reads as a day may be the day the model proposes. So a language that knows one of two months hides no second day
-("14 April to 15 May"), and spans ("14.-15. Januar", "1月14日から15日") show neither day. A correction holds to the same rule for times. Digits of
+("14 April to 15 May"), and spans that write both days with the same sign or a dash ("14.-15. Januar", "1月14日から15日") show neither day. A correction
+holds to a stricter rule: no other day and no other number that may be an hour may stand beside the value ("nicht 15 Uhr, sondern 16"). Digits of
 every script count, as do scripts without spaces and the order of day and month, and of the hour and its half, that a language uses. The
 model still proposes the day; code only keeps what the quote shows. The owner's corrections are read once for all items.
 
-**Limits.** An item whose quote cannot be read is left out, never guessed: numbers written as words, names the CLDR does not list (a
-regional name of a weekday, an inflected weekday), other calendars than the Gregorian one (the year of an era is not compared), an hour without minutes or a word of
-the clock before another word ("at 9 in the gym"), a month of three letters written small before another word, and a title that shares only a short word
-written small with its quote.
+**Limits.** What cannot be read is left out, never guessed: an item loses its day and is left out, or loses its time and is told without it.
+Not read are numbers written as words; names the CLDR does not list (a regional name of a weekday, an inflected weekday); other calendars than the
+Gregorian one (the year of an era is not compared); an hour without a word of the clock ("at 9"), and with "h" after a word the CLDR does not
+list before a time ("vers 15h"); an hour in Chinese or Korean with more words at once behind it, which may be "half past"; minutes that may
+count something else ("15 Uhr 30 Kinder"); a month of three letters written small before another word; and a title that shares only a
+short word written small with its quote. A first day without its month or a sign is not seen ("14 and 15 January" shows the 15th), nor is a half
+hour in words in languages with spaces ("3 giờ rưỡi").
 
 **Tests.** Unit (`languages_test.go`): every month name of every language is read as its month, and dates and times of letters in
 languages no code names; two days of any language show neither; dates and times that look alike in two languages. Scenario: `TheWeeksDatesAreReadFromTheDocumentsAndClashesAreFound` runs over a Polish school letter and a

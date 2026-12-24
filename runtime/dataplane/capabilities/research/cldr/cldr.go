@@ -34,10 +34,11 @@ type Locale struct {
 	PM         []string `json:"pm,omitempty"`
 	HalfFirst  bool     `json:"halfFirst,omitempty"` // AM and PM stand before the hour: 午後3時
 	// Clock are the words that make a number before them an hour of the clock ("15 Uhr"), Hour those that may be a duration too ("3 h"),
-	// and At those before a time ("à 8 h").
-	Clock []string `json:"clock,omitempty"`
-	Hour  []string `json:"hour,omitempty"`
-	At    []string `json:"at,omitempty"`
+	// Minute those after its minutes (30分), and At those before a time ("à 8 h").
+	Clock  []string `json:"clock,omitempty"`
+	Hour   []string `json:"hour,omitempty"`
+	Minute []string `json:"minute,omitempty"`
+	At     []string `json:"at,omitempty"`
 	// DotClock says that the minutes of a time follow a dot.
 	DotClock bool `json:"dotClock,omitempty"`
 }

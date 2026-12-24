@@ -27,9 +27,10 @@ type language struct {
 type wordKind byte
 
 const (
-	monthName wordKind = iota
-	clockWord          // 15 Uhr
-	hourWord           // 3 h
+	monthName  wordKind = iota
+	clockWord           // 15 Uhr
+	hourWord            // 3 h
+	minuteWord          // 30分
 	amWord
 	pmWord
 	atWord // um 9
@@ -71,10 +72,11 @@ type lexicon struct {
 	starting, ending words
 	weekday          map[string]bool // the names of the weekdays in any language, also the short ones
 	at               map[string]bool // the words before a time, where the language has only one
+	dotAt            map[string]bool // whether every language with this word before a time writes its minutes after a dot
 }
 
 var lexiconOf = sync.OnceValue(func() *lexicon {
-	x := &lexicon{weekday: map[string]bool{}, at: map[string]bool{}}
+	x := &lexicon{weekday: map[string]bool{}, at: map[string]bool{}, dotAt: map[string]bool{}}
 	months := monthsByLanguage()
 	for i, l := range cldr.Locales() {
 		lang := language{Locale: l, between: map[string]bool{}}
@@ -96,11 +98,16 @@ var lexiconOf = sync.OnceValue(func() *lexicon {
 		for _, list := range []struct {
 			kind  wordKind
 			words []string
-		}{{clockWord, l.Clock}, {hourWord, l.Hour}, {amWord, forms(l.AM)}, {pmWord, forms(l.PM)}, {atWord, l.At}} {
+		}{{clockWord, l.Clock}, {hourWord, l.Hour}, {minuteWord, l.Minute}, {amWord, forms(l.AM)}, {pmWord, forms(l.PM)}, {atWord, l.At}} {
 			for _, w := range list.words {
 				w = evenText(w)
 				x.add(lowerRunes([]rune(w)), word{lang: i, kind: list.kind, as: []rune(w)})
 			}
+		}
+		for _, w := range l.At {
+			w = plainText(w)
+			all, known := x.dotAt[w]
+			x.dotAt[w] = l.DotClock && (all || !known)
 		}
 		if len(l.At) == 1 {
 			x.at[plainText(l.At[0])] = true

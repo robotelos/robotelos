@@ -99,8 +99,7 @@ func TestACorrectionCountsOnlyWhereTheOwnersWordsWriteIt(t *testing.T) {
 		{"day", "2027-01-15", "um 15 Uhr", thu, false},
 		{"day", "15.01.2027", "am 15.01.2027", thu, false},
 		{"start", "09:00", "erst um 9 Uhr", thu, true},
-		{"start", "09:00", "erst um 9", thu, true}, // the words and the digit say it (robotelos/robotelos#129)
-		{"start", "09:00", "nur 9", thu, false},
+		{"start", "09:00", "erst um 9", thu, false},
 		{"end", "17:30", "bis 17:30", thu, true},
 		{"end", "5:30", "bis 5:30", thu, false},
 		{"concerns", "Mia", "für Mia", thu, false},

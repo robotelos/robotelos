@@ -179,7 +179,7 @@ func namesOf(dates, units, tag string) (cldr.Locale, error) {
 		l.At = words(pattern)
 	}
 	var err error
-	l.Hour, err = hourWords(units, tag)
+	l.Hour, l.Minute, err = unitWords(units, tag)
 	return l, err
 }
 
@@ -203,28 +203,29 @@ func words(pattern string) []string {
 	return out
 }
 
-// hourWords are the words for hours after a number: "h", "heure", "heures".
-func hourWords(units, tag string) ([]string, error) {
+// unitWords are the words for hours and for minutes after a number: "h", "heure", "heures".
+func unitWords(units, tag string) (hours, minutes []string, err error) {
 	var file struct {
 		Main map[string]struct {
 			Units map[string]map[string]any
 		}
 	}
 	if err := load(filepath.Join(units, "main", tag, "units.json"), &file); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []string
-	for _, width := range []string{"long", "short", "narrow"} {
-		hour, _ := file.Main[tag].Units[width]["duration-hour"].(map[string]any)
-		for key, v := range hour {
-			said, _ := v.(string)
-			if _, after, ok := strings.Cut(said, "{0}"); ok && strings.HasPrefix(key, "unitPattern") && strings.ContainsFunc(after, unicode.IsLetter) {
-				out = add(out, after)
+	for unit, out := range map[string]*[]string{"duration-hour": &hours, "duration-minute": &minutes} {
+		for _, width := range []string{"long", "short", "narrow"} {
+			names, _ := file.Main[tag].Units[width][unit].(map[string]any)
+			for key, v := range names {
+				said, _ := v.(string)
+				if _, after, ok := strings.Cut(said, "{0}"); ok && strings.HasPrefix(key, "unitPattern") && strings.ContainsFunc(after, unicode.IsLetter) {
+					*out = add(*out, after)
+				}
 			}
 		}
+		slices.Sort(*out)
 	}
-	slices.Sort(out)
-	return out, nil
+	return hours, minutes, nil
 }
 
 func add(list []string, name string) []string {
