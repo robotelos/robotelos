@@ -181,6 +181,7 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 		}
 		var modelOrder []string
 		*a.Plan, modelOrder = orderBranches(*a.Plan, request)
+		*a.Plan = withoutSelfWait(*a.Plan)
 		written := a.Plan.Steps // as the model wrote them, for the paths of CHAINED_ALTERNATIVE
 		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
 		GroundReferences(w, a.Plan, cat)
@@ -265,6 +266,7 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 		// The branches of a set are tried in the order the person named them, when their words decide it (order.go).
 		var modelOrder []string
 		*a.Plan, modelOrder = orderBranches(*a.Plan, w.Request)
+		*a.Plan = withoutSelfWait(*a.Plan)
 		written := a.Plan.Steps // as the model wrote them, for the paths of CHAINED_ALTERNATIVE
 		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
 		GroundReferences(w, a.Plan, cat)
@@ -319,6 +321,9 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 		check = CheckUnsupported(*a.Unsupported)
 		ok = Decision{Kind: DecideUnsupported, Reason: a.Unsupported.Reason}
 	case StatusStanding:
+		if ask, missing := missingTime(a.Standing.Standing, w); missing {
+			return nil, Decision{Kind: DecideClarify, Asks: []Ask{ask}}, nil
+		}
 		s, issues := CheckStanding(a.Standing.Standing, w)
 		if len(issues) > 0 {
 			return issues, Decision{}, nil

@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -111,7 +112,7 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	}
 	// Decide on the catalog the model was shown, not on today's.
 	seen := frozenCatalog(first.Input.Catalog)
-	when := taskplanner.When{Request: first.Input.Request, Now: first.Input.Now, Zone: first.Input.Zone}
+	when := taskplanner.When{Request: first.Input.Request, Now: first.Input.Now, Zone: first.Input.Zone, Answers: first.Input.Answers}
 	d := taskplanner.NextPlanningFor(answers, seen, when)
 
 	switch d.Kind {
@@ -245,7 +246,7 @@ func (e *Engine) planningCallFor(_ context.Context, st *runState, allowed []task
 	}
 	return planCall{
 		Kind: "plan", PromptVersion: prompts.Planner().Ref(), CatalogDigest: digest,
-		Input: taskplanner.PlanningInput{Catalog: allowed, Now: now().UTC(), Zone: zone, Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)},
+		Input: taskplanner.PlanningInput{Catalog: allowed, Now: now().UTC(), Zone: zone, Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers), Answers: st.Request.Answers},
 	}, nil
 }
 
@@ -475,7 +476,7 @@ func (e *Engine) ownWords(plan *taskplanner.Plan, outputs map[string]any) []stri
 func needsInput(d taskplanner.Decision, cat taskplanner.Catalog) map[string]any {
 	asks := make([]map[string]any, 0, len(d.Asks))
 	for _, a := range d.Asks {
-		entry := map[string]any{"capability": a.Capability, "field": a.Field, "reason": a.Reason, "description": a.Field}
+		entry := map[string]any{"capability": a.Capability, "field": a.Field, "reason": a.Reason, "description": cmp.Or(a.Description, a.Field)}
 		if def, ok := cat.Lookup(a.Capability); ok {
 			props, _ := def.InputSchema["properties"].(map[string]any)
 			if spec, ok := props[a.Field].(map[string]any); ok {

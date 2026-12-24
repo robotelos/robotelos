@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/robotelos/robotelos/evalkit"
+	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
 
 func standingAnswer(t *testing.T, standing map[string]any) string {
@@ -250,4 +252,28 @@ func readData(t *testing.T, name string) []byte {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+// A held-out case says how the model does with words it was not shown. So no example or rule of the prompt may hold five words in a row of
+// one.
+func TestThePlannerPromptDoesNotHoldTheHeldOutCases(t *testing.T) {
+	const run = 5
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	}
+	shown := " " + strings.Join(words(prompts.Planner().Text), " ") + " "
+	for _, file := range []string{"planner.json", "planner-proactive.json"} {
+		cases, err := evalkit.DecodePlannerCases(readData(t, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range evalkit.SelectPlanner(cases, evalkit.SetHeld) {
+			w := words(c.Request)
+			for i := 0; i+run <= len(w); i++ {
+				if part := strings.Join(w[i:i+run], " "); strings.Contains(shown, " "+part+" ") {
+					t.Errorf("%s: the prompt holds %q", c.ID, part)
+				}
+			}
+		}
+	}
 }

@@ -4,9 +4,11 @@
 package taskplanner
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -56,27 +58,158 @@ type StandingAnswer struct {
 	Standing   StandingSpec `json:"standing"`
 }
 
-// StandingSpec is a standing schedule: Task is what each round asks for, EverySeconds or Calendar is when the rounds fall due, Until is
+// StandingSpec is a standing schedule: Task is what each round asks for, Every or Calendar is when the rounds fall due, Until is
 // the end and MaxSlots the number of rounds (zero sets none). Until is a local date and time without a zone, as every time the planner
 // writes, or an RFC 3339 time; empty, code sets DefaultStandingHorizon.
 type StandingSpec struct {
-	Task         string            `json:"task"`
+	Task  string         `json:"task"`
+	Every *StandingEvery `json:"every,omitempty"`
+	// EverySeconds is the period as answers up to prompt 16 gave it; an answer kept from before is still read.
 	EverySeconds int               `json:"everySeconds,omitempty"`
 	Calendar     *StandingCalendar `json:"calendar,omitempty"`
 	Until        string            `json:"until,omitempty"`
 	MaxSlots     int               `json:"maxSlots,omitempty"`
-	// On are observation keys: an event about one of them makes a round, alone or beside the rounds of EverySeconds or Calendar.
+	// On are observation keys: an event about one of them makes a round, alone or beside the rounds of Every or Calendar.
 	// MaxPerDay bounds the rounds events make in a day; zero is DefaultStandingPerDay.
 	On        []string `json:"on,omitempty"`
 	MaxPerDay int      `json:"maxPerDay,omitempty"`
 }
 
-// StandingCalendar is a time of day ("07:00") on some days of the week (0 Sunday to 6 Saturday, empty is every day) in a zone, an IANA
+// StandingEvery is a period in the unit the person named ("every two hours"): code does the arithmetic, not the model.
+type StandingEvery struct {
+	Value int    `json:"value"`
+	Unit  string `json:"unit"`
+}
+
+// standingUnits are the units of a period, in the order the model is offered them.
+var standingUnits = []struct {
+	name string
+	d    time.Duration
+}{{"minutes", time.Minute}, {"hours", time.Hour}, {"days", 24 * time.Hour}, {"weeks", 7 * 24 * time.Hour}}
+
+// period is the period, zero when it names no unit or nothing that fits the horizon.
+func (e StandingEvery) period() time.Duration {
+	for _, u := range standingUnits {
+		if u.name == e.Unit && e.Value > 0 && int64(e.Value) <= int64(MaxStandingHorizon/u.d) {
+			return time.Duration(e.Value) * u.d
+		}
+	}
+	return 0
+}
+
+// StandingDays are days of the week, 0 Sunday to 6 Saturday. The model names them in English ("friday"), or a group of them ("weekday",
+// "weekend", "every day": a small model that has no word for all of them names a Monday); numbers, which answers up to prompt 16 gave, are still read.
+type StandingDays []int
+
+// standingDayNames are the names a model may give, with the days they stand for.
+var standingDayNames = []struct {
+	name string
+	days []int
+}{
+	{"monday", []int{1}},
+	{"tuesday", []int{2}},
+	{"wednesday", []int{3}},
+	{"thursday", []int{4}},
+	{"friday", []int{5}},
+	{"saturday", []int{6}},
+	{"sunday", []int{0}},
+	{"weekday", []int{1, 2, 3, 4, 5}},
+	{"weekend", []int{6, 0}},
+	{"every day", []int{1, 2, 3, 4, 5, 6, 0}},
+}
+
+// UnmarshalJSON reads names and numbers. A name that is none is read as a day out of range, which CheckStanding reports by its path.
+func (d *StandingDays) UnmarshalJSON(raw []byte) error {
+	var items []any
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return fmt.Errorf("taskplanner: the days are no list: %w", err)
+	}
+	*d = nil
+	for _, item := range items {
+		switch v := item.(type) {
+		case float64:
+			day := int(v)
+			if float64(day) != v {
+				day = -1
+			}
+			*d = append(*d, day)
+		case string:
+			days := []int{-1}
+			for _, n := range standingDayNames {
+				if strings.EqualFold(n.name, v) {
+					days = n.days
+				}
+			}
+			for _, day := range days { // "monday" beside "weekday" is one Monday
+				if !slices.Contains(*d, day) {
+					*d = append(*d, day)
+				}
+			}
+		default:
+			return fmt.Errorf("taskplanner: a day of the week is a name, not %v", v)
+		}
+	}
+	return nil
+}
+
+// StandingCalendar is a time of day ("07:00") on some days of the week (empty is every day) in a zone, an IANA
 // name. The model writes the zone only when the person names one; otherwise code sets the person's.
+// At is empty when the person named days and no time ("every morning"): they are asked for it (missingTime).
+// Said are the words of the request that say when, copied before the time and the days are written: a small model that must copy "each
+// Monday" first does not write every day after it, and the words prove the time (missingTime).
 type StandingCalendar struct {
-	At   string `json:"at"`
-	Days []int  `json:"days,omitempty"`
-	Zone string `json:"zone,omitempty"`
+	Said string       `json:"said,omitempty"`
+	At   string       `json:"at"`
+	Days StandingDays `json:"days,omitempty"`
+	Zone string       `json:"zone,omitempty"`
+}
+
+// saysAlready says that a period beside the calendar adds nothing to it: a day beside a time on every day or on several ("every weekday" is
+// every day of the working week), a week beside a time on named days. A day beside one named day contradicts it. Any other period is a second schedule.
+func (c StandingCalendar) saysAlready(every time.Duration) bool {
+	return every == 24*time.Hour && len(c.Days) != 1 || len(c.Days) > 0 && every == 7*24*time.Hour
+}
+
+// FieldScheduleTime is the field of the ask for the time of day of a schedule. It belongs to no capability.
+const FieldScheduleTime = "at"
+
+// missingTime is the ask for the time of day of a calendar that has none, or one nobody said, when nothing else is wrong with the
+// schedule: the model must not make a time up, and the person may have meant any. An answer that gives the time in words only cannot be
+// checked and is taken: the person was asked for exactly this, and is told the time the schedule has.
+func missingTime(s StandingSpec, w When) (Ask, bool) {
+	if s.Calendar == nil {
+		return Ask{}, false
+	}
+	at := *s.Calendar
+	unproven := at.At != "" && at.Said != "" && w.Request != "" // an answer up to prompt 20 quotes no words
+	if at.At == "" {
+		at.At = "00:00"
+		s.Calendar = &at
+	} else if !unproven {
+		return Ask{}, false
+	}
+	checked, issues := CheckStanding(s, w)
+	if len(issues) > 0 || unproven && newScheduleWords(s, checked.Until, w).timeSaid() {
+		return Ask{}, false
+	}
+	return Ask{Field: FieldScheduleTime, Reason: AskMissing, Description: "the time of day at which it is to be done each time"}, true
+}
+
+// What a refusal of a schedule tells the model to do.
+const (
+	hintTwoSchedules = "TWO_SCHEDULES: a calendar repeats every week and takes no period beside it. If one of the two says all the user asked for, keep only that one; " +
+		"a number of rounds is maxSlots; if neither does, answer UNSUPPORTED"
+	hintClock  = `FORMAT: HH:MM, for example "09:00"`
+	hintPeriod = "RANGE: a whole number of minutes, hours, days or weeks, at least 15 minutes and at most 400 days"
+)
+
+// hintDays names the days a calendar may have.
+func hintDays() string {
+	names := make([]string, len(standingDayNames))
+	for i, d := range standingDayNames {
+		names[i] = d.name
+	}
+	return "RANGE: each day once, one of " + strings.Join(names, ", ")
 }
 
 // Standing is a checked standing schedule, ready to be stored: the zone and the end are set and the end is a time.
@@ -143,24 +276,40 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 			bad("maxPerDay", "RANGE")
 		}
 	}
+	every, field := time.Duration(s.EverySeconds)*time.Second, "everySeconds"
+	if s.Every != nil {
+		every, field = s.Every.period(), "every"
+		if s.EverySeconds != 0 {
+			bad("every", "TWO_SCHEDULES")
+		}
+	}
+	periodic := s.Every != nil || s.EverySeconds != 0
+	if s.Calendar != nil && slices.Equal(slices.Sorted(slices.Values(s.Calendar.Days)), []int{0, 1, 2, 3, 4, 5, 6}) {
+		all := *s.Calendar
+		all.Days = nil // every day, as an empty list says
+		s.Calendar = &all
+	}
+	if s.Calendar != nil && s.EverySeconds == 0 && s.Calendar.saysAlready(every) {
+		periodic = false // "every day at 9": the calendar alone says it
+	}
 	switch {
-	case s.Calendar != nil && s.EverySeconds != 0:
-		bad("calendar", "TWO_SCHEDULES")
-	case len(s.On) > 0 && s.Calendar == nil && s.EverySeconds == 0:
+	case s.Calendar != nil && periodic:
+		bad("calendar", hintTwoSchedules)
+	case len(s.On) > 0 && s.Calendar == nil && !periodic:
 		out.CatchUpWindow = 0 // events alone make the rounds
 	case s.Calendar != nil:
 		cal := *s.Calendar
-		cal.Days = slices.Clone(cal.Days)
+		cal.Days, cal.Said = slices.Clone(cal.Days), ""
 		if cal.Zone == "" {
 			cal.Zone = zone
 		}
 		if !clockTime.MatchString(cal.At) {
-			bad("calendar.at", "FORMAT")
+			bad("calendar.at", hintClock)
 		}
 		seen := map[int]bool{}
 		for _, d := range cal.Days {
 			if d < 0 || d > 6 || seen[d] {
-				bad("calendar.days", "RANGE")
+				bad("calendar.days", hintDays())
 				break
 			}
 			seen[d] = true
@@ -171,13 +320,13 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		slices.Sort(cal.Days)
 		out.Calendar = &cal
 		out.Jitter = DefaultStandingJitter
-	case s.EverySeconds == 0:
-		bad("everySeconds", "NO_SCHEDULE")
+	case !periodic:
+		bad("every", "NO_SCHEDULE")
 	default:
-		out.Every = time.Duration(s.EverySeconds) * time.Second
+		out.Every = every
 		out.CatchUpWindow = min(out.CatchUpWindow, out.Every)
 		if out.Every < MinStandingEvery || out.Every > MaxStandingHorizon {
-			bad("everySeconds", "RANGE")
+			bad(field, hintPeriod)
 		}
 	}
 	if s.Until == "" {
@@ -188,6 +337,31 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		bad("until", "RANGE")
 	} else {
 		out.Until = until
+	}
+	if (s.Calendar == nil || s.Calendar.Said != "") && s.EverySeconds == 0 && len(issues) == 0 { // answers of before quote no words, or give seconds
+		if n, strange := newScheduleWords(s, out.Until, w).strangeNumber(); strange {
+			at := "calendar"
+			if s.Calendar == nil {
+				at = field
+			}
+			var m []string // the time of day that the number is of
+			for _, found := range colonTime.FindAllStringSubmatch(plainDigits(w.Request), -1) {
+				if hour, err := strconv.Atoi(found[1]); err == nil && hour == n && m == nil {
+					m = found
+				}
+			}
+			held := "the number " + strconv.Itoa(n)
+			if n < 0 {
+				held = "a number"
+			}
+			if s.Calendar == nil && m != nil {
+				// A small model that hears only "9" gives up ("a schedule cannot do that"), measured with qwen3:8b.
+				bad(at, "TIME_LEFT_OUT: the user names the time of day "+m[1]+":"+m[2]+` and this schedule has none. Write a "calendar" with "said", "at" and "days"`)
+			} else {
+				bad(at, "NUMBER_LEFT_OUT: the user's words hold "+held+" that this schedule and its task leave out. "+
+					"If a calendar, maxSlots or until says it, write that. A number that says when or how often never goes into the task: if no field can say it (a day of the month, every 2 weeks), answer UNSUPPORTED")
+			}
+		}
 	}
 	if s.MaxSlots < 0 || s.MaxSlots > MaxStandingSlots {
 		bad("maxSlots", "RANGE")

@@ -93,3 +93,80 @@ func TestSG_ARoundCannotSetUpAnotherSchedule(t *testing.T) {
 		t.Errorf("%d rounds told the person that this cannot be done, want 1", n)
 	}
 }
+
+// "Every morning" names no time. The person is asked for it, the answer is planned together with the request, and only then is there a
+// schedule. Two unrelated sources; the second answers with the time and changes the days as well. In the third the model
+// makes a time up, which the words it quotes do not show.
+func TestSG_ATimeThatWasNotSaidIsAskedForBeforeThereIsASchedule(t *testing.T) {
+	for _, c := range []struct{ name, request, answer, first, second, schedule string }{
+		{
+			"the price every day", "Every morning tell me the camera price", "at 7",
+			`{"task":"Tell me the camera price","calendar":{"days":["every day"]}}`, `{"task":"Tell me the camera price","calendar":{"at":"07:00","days":["every day"]}}`,
+			`calendar->>'at' = '07:00' AND coalesce(jsonb_array_length(calendar->'days'), 0) = 0`,
+		},
+		{
+			"the permit on sundays", "On Sundays tell me the status of the permit", "18:30, and on Wednesdays too",
+			`{"task":"Tell me the status of the permit","calendar":{"days":["sunday"]}}`, `{"task":"Tell me the status of the permit","calendar":{"at":"18:30","days":["sunday","wednesday"]}}`,
+			`calendar->>'at' = '18:30' AND jsonb_array_length(calendar->'days') = 2`,
+		},
+		{
+			"a time the model made up, in German", "Sag mir jeden Morgen den Preis der Kamera", "um 7 Uhr",
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"jeden Morgen","at":"08:00","days":["every day"]}}`,
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"um 7 Uhr","at":"07:00","days":["every day"]}}`,
+			`calendar->>'at' = '07:00' AND NOT calendar ? 'said'`,
+		},
+		{
+			"a time answered in words", "Sag mir jeden Abend den Preis der Kamera", "um acht",
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"jeden Abend","at":"18:00","days":["every day"]}}`,
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"jeden Abend","at":"20:00","days":["every day"]}}`,
+			`calendar->>'at' = '20:00'`,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, standingAnswerOf(c.first), standingAnswerOf(c.second))
+			w.catalog = watchCatalog(t)
+			w.providers = map[string]engine.Provider{"shop.price.get": &Source{Answers: prices(900)}, "catalog.item.get": &Source{Answers: []string{`{"status":"granted"}`}}}
+			w.zone = "Europe/Berlin"
+			w.interp.On(c.request, InterpretWork).On(c.answer, InterpretAnswer)
+			w.start(w.engine("engine-1", engine.Hooks{}))
+			conv := w.converse()
+			conv.say(c.request, "Quick question")
+			w.eventually("the question to be open", func() bool { return w.waits("OPEN") == 1 })
+			if n := w.count(`SELECT count(*) FROM robotelos_standing_goals`); n != 0 {
+				t.Fatalf("%d schedules before the time was known, want none", n)
+			}
+			asks, _ := w.needsInput()["ask"].([]any)
+			if len(asks) != 1 || !strings.Contains(asks[0].(map[string]any)["description"].(string), "time of day") {
+				t.Errorf("asked for %v, want the time of day alone", w.needsInput())
+			}
+			conv.say(c.answer, "Set up:")
+			if n := w.count(`SELECT count(*) FROM robotelos_standing_goals WHERE status = 'ACTIVE' AND ` + c.schedule); n != 1 {
+				t.Errorf("%d schedules as the person said them, want 1", n)
+			}
+			if w.waits("OPEN") != 0 {
+				t.Error("the question is still open")
+			}
+		})
+	}
+}
+
+// A calendar repeats every week. For "the 15th of every month" the model writes a daily one that leaves the 15 out: nothing is set up, the
+// model is told which number it left out, and the person hears what is possible.
+func TestSG_AScheduleThatLeavesANumberOutIsNotSetUp(t *testing.T) {
+	const request = "On the 15th of every month at 10:00 tell me the status of the permit"
+	w := newWorld(t, standingAnswerOf(`{"task":"Tell me the status of the permit","calendar":{"said":"On the 15th of every month at 10:00","at":"10:00","days":["every day"]}}`),
+		`{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"A schedule repeats every week, not every month."}`)
+	w.catalog = watchCatalog(t)
+	w.providers = map[string]engine.Provider{"catalog.item.get": &Source{Answers: []string{`{"status":"granted"}`}}}
+	w.interp.On(request, InterpretWork)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	if err := w.converse().conv.Send(w.ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the person to be told", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key = 'r/plan/unsupported'`) == 1
+	})
+	if n := w.count(`SELECT count(*) FROM robotelos_standing_goals`); n != 0 {
+		t.Errorf("%d schedules, want none", n)
+	}
+}
