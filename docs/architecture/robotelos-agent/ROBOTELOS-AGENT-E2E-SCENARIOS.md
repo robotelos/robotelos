@@ -1107,3 +1107,13 @@ Scenarios (`standing_setup_test.go`):
 - **SS5**: a paused schedule whose end has passed, or comes before its next round, is not resumed and stays as it is; one that an event
   may still start is.
 - **SS6**: the person is told the limit, and that the schedule they ask for again is paused.
+
+### 3.47 A time said in any language is taken as said (robotelos/robotelos#129)
+
+Days, numbers and times are read by the model and proven by code, on one path that bookings, reminders and answers share. The proof of a
+time knew English markers and the colon only, so "um 19 Uhr" was understood and asked again all the same. Now the digits of the quoted words
+prove it (`taskplanner.TimeSaid`, [design-time-nobody-said.md](../design-time-nobody-said.md), section 3). Scenarios in `dinner_test.go`:
+
+- **PA-J02, German request**: "Such für Freitag um 19 Uhr einen Tisch für 4" searches once at 19:00, and nothing is asked.
+- **PA-J02, German answer**: "um 19 Uhr" answers the question for the time, and no yes is asked for.
+- **PA-J02, the people are no time**: a model that takes "für 4" for 16:00 is not believed. The time is asked and nothing is searched.

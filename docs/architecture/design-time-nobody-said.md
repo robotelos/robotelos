@@ -25,11 +25,20 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 
 **The rule: a time of day is taken without asking only when the person's words show it in digits.** Anything else is a guess, and a guess is asked back with the value on offer, exactly as a number nobody wrote is today (`grounding.go:14-18`). Code reads no word of any language; it compares digits.
 
-- A time `HH:MM` is shown when the text has a run of digits equal to the hour, in 24-hour or 12-hour form (19 or 7 for 19:00), and, when the minutes are not 00, a run equal to the minutes. "at 7", "19:30", "7 pm" are shown (this paragraph is the first draft; what is built is `taskplanner.TimeShown`, under which "um 19 Uhr" and "7.30" are not shown; see section 10, question 1). A run that is part of the day's quote (the 5 of "on the 5th") does not count.
+- A time `HH:MM` is shown when the text has a run of digits equal to the hour, in 24-hour or 12-hour form (19 or 7 for 19:00), and, when the minutes are not 00, a run equal to the minutes. "at 7", "19:30", "7 pm" are shown (what is built is `taskplanner.TimeSaid`, see "Built for every language" below). A run that is part of the day's quote (the 5 of "on the 5th") does not count.
 - A time that is not shown ("at noon", "in the evening", "in two hours", or nothing at all) becomes `LOW_CONFIDENCE`: the plan is adopted with the field open, the person is asked to confirm, and the value the model wrote is offered. One extra question for a worded time is the price; a booking at a made-up minute is not possible.
 - A date-and-time field is held to both rules: its day to the quote, its time to the digits.
 - In an answer the same test runs against the words of the answering message. A time that is not shown puts the step in doubt, and the step waits for a yes that names the composed value, as a doubtful day does.
 - A counter records every time that equals the clock of the call to the minute and is not shown: the signature of this card.
+
+**Built for every language (issue 129, 2026-12-24).** `taskplanner.TimeSaid` is the one rule for the planner, for the reference of a changed booking, and for answers. A time is shown by an English marker (`TimeShown`, as before), or by the digits of its quote, without reading a word:
+
+- The quote the model gave for the time is in the request, and its numbers are the hour (24-hour or 12-hour form) and the minutes, and nothing else. "um 19 Uhr", "à 20h15", "19時" are shown; "um halb acht" has no digits and "von 15 bis 17 Uhr" has two hours, so both are asked back.
+- An answer has no quote. All its words are the quote, so a number that nothing explains leads to a question.
+- A number another value holds is that value's: the people ("für 7"), the day of the month and its month ("am 5.12."), the days from now ("in 3 Tagen"), the day of a named weekday ("Freitag, den 27."). It counts for the time only when the words hold it once more ("für 7 um 7").
+- When the quote writes a time `TimeShown` can read, that reading decides alone: "7 am" is not 19:00.
+
+What this costs: a day and an hour that are the same number, said once ("Freitag um 8" when that Friday is the 8th, "übermorgen um 2"), is asked back in the languages `TimeShown` does not read. What it does not catch: a number said alone that no value holds, when the model takes it for the hour.
 
 ## 4. How
 
@@ -74,12 +83,12 @@ Not the cause, checked: the step is not sent with a placeholder while a value is
 ## 9. Risks
 
 - More questions: every worded time is confirmed. Measured as above.
-- Measured on the answer side (issue 42): of the existing scenarios, one needed an extra yes. It said its time in German ("morgen um 9 Uhr"), which the English-only marker rule does not read; its input is now English. On `evalkit/testdata/interpreter.json`, 8 of 26 cases with a wanted time get one more yes: 5 German ("um 9/17/20 Uhr", "um acht Uhr früh", "um Viertel nach zehn") and 3 worded English ("ten past four in the afternoon", "half two in the afternoon", "8 in the evening"). The owner accepted this cost (2026-12-11); a follow-up widens the shared rule for planner and answers together. Not covered here: a time in `Changes`/`ChangeValues` beside the answer, the format `date-time` with a zone, and the flag across a correction of a kept value (issue 44).
+- Measured on the answer side (issue 42): of the existing scenarios, one needed an extra yes. It said its time in German ("morgen um 9 Uhr"), which the English-only marker rule does not read; its input is now English. On `evalkit/testdata/interpreter.json`, 8 of 26 cases with a wanted time get one more yes: 5 German ("um 9/17/20 Uhr", "um acht Uhr früh", "um Viertel nach zehn") and 3 worded English ("ten past four in the afternoon", "half two in the afternoon", "8 in the evening"). The owner accepted this cost (2026-12-11). Issue 129 widened the shared rule for planner and answers together (section 3): of the 8, the 3 German ones with digits are no longer asked. Not covered here: a time in `Changes`/`ChangeValues` beside the answer, the format `date-time` with a zone, and the flag across a correction of a kept value (issue 44).
 - A request full of other numbers can show the hour by accident ("for 7 people" and a made-up 19:00). The check lowers the rate and does not reach zero; the counter and the live run show what is left.
 - An older gateway sends no `Words`: answers are judged as today until both sides are deployed.
 
 ## 10. Open questions for the owner
 
-1. Strict rule (digits or a question, proposed), or also accept a time whose quote is in the request and differs from the day's quote? The second asks less and lets "book a table" pass as the quote of a time.
+1. DECIDED 2026-12-24 (issue 129): the quote must be in the request and hold the digits of the time. The question was: strict rule (digits or a question, proposed), or also accept a time whose quote is in the request and differs from the day's quote? The second asks less and lets "book a table" pass as the quote of a time.
 2. Should every booking whose capability is not cheap to get wrong ask for a yes that names day and time, whatever the grounding says? It would have stopped this card too, at one question per booking.
 3. Can the run behind the card be read (database or trace), so that the first step can confirm the path?
