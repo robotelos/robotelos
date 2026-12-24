@@ -373,7 +373,7 @@ func TestWG7_AButtonChangesTheThingOfItsRow(t *testing.T) {
 	for name, other := range map[string]string{"the same task": "Tell me the status of the permit", "a longer task": "Tell me the status of the permit office"} {
 		t.Run(name, func(t *testing.T) {
 			w, conv := schedulesWorld(t, listPlan)
-			w.stand("std_other", conv.ID(), time.Hour, 48*time.Hour, func(s *engine.Standing) { s.Text, s.Origin.Subject = other, alice.ID })
+			w.stand("std_other", conv.ID(), 2*time.Hour, 48*time.Hour, func(s *engine.Standing) { s.Text, s.Origin.Subject = other, alice.ID })
 			w.exec(`UPDATE robotelos_standing_goals SET status = 'PAUSED', end_reason = 'person' WHERE standing_id = 'std_other'`)
 			id := "srf_list:" + capabilities.ScheduleList
 			first := w.widgetOf(conv, id, w.askIn(conv, whatRuns))
