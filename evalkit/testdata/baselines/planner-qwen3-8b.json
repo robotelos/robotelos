@@ -2,7 +2,7 @@
   "format": "evalkit-graders/1",
   "target": "planner",
   "model": "qwen3:8b",
-  "prompt": "task-planner@16#508e2a29d156",
+  "prompt": "task-planner@21#bc0c6f0c4c57",
   "evidence": "L3",
   "k": 2,
   "cases": [
@@ -26,7 +26,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3525,
+          "latency_ms": 10176,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -64,10 +64,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -101,7 +107,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1764,
+          "latency_ms": 1699,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -139,10 +145,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -197,7 +209,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1797,
+          "latency_ms": 1854,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -215,8 +227,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -236,21 +247,30 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "reminder.create/at"
+          "got": "PLAN",
+          "capability": "reminder.create",
+          "input": {
+            "at": "2026-11-18T09:00:00",
+            "text": "Anruf bei Mama"
+          },
+          "capabilities": [
+            "reminder.create"
           ],
-          "via_slots": true,
           "provenance": {
             "at": {
               "source": "derived",
@@ -270,7 +290,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1764,
+          "latency_ms": 1839,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -288,8 +308,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -309,21 +328,30 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "reminder.create/at"
+          "got": "PLAN",
+          "capability": "reminder.create",
+          "input": {
+            "at": "2026-11-18T09:00:00",
+            "text": "Anruf bei Mama"
+          },
+          "capabilities": [
+            "reminder.create"
           ],
-          "via_slots": true,
           "provenance": {
             "at": {
               "source": "derived",
@@ -364,7 +392,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1746,
+          "latency_ms": 1872,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -403,10 +431,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -440,7 +474,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1732,
+          "latency_ms": 1826,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -479,10 +513,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -537,7 +577,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1915,
+          "latency_ms": 1982,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -575,10 +615,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -612,7 +658,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1863,
+          "latency_ms": 1956,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -650,10 +696,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -708,7 +760,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1691,
+          "latency_ms": 1797,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -746,10 +798,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -783,7 +841,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1682,
+          "latency_ms": 1792,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -821,10 +879,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -879,7 +943,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1661,
+          "latency_ms": 1779,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -918,10 +982,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -955,7 +1025,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1651,
+          "latency_ms": 1760,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -994,10 +1064,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1052,7 +1128,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1713,
+          "latency_ms": 1759,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1090,10 +1166,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1127,7 +1209,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1735,
+          "latency_ms": 1747,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1165,10 +1247,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1223,7 +1311,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1692,
+          "latency_ms": 1712,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1261,10 +1349,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1298,7 +1392,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1678,
+          "latency_ms": 1715,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1336,10 +1430,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1394,7 +1494,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1982,
+          "latency_ms": 2067,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1432,10 +1532,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1445,7 +1551,7 @@
           "capability": "reminder.create",
           "input": {
             "at": "2026-12-01T10:00:00",
-            "text": "Renew passport"
+            "text": "Renew my passport"
           },
           "capabilities": [
             "reminder.create"
@@ -1469,7 +1575,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1925,
+          "latency_ms": 2050,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1507,10 +1613,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1520,7 +1632,7 @@
           "capability": "reminder.create",
           "input": {
             "at": "2026-12-01T10:00:00",
-            "text": "Renew passport"
+            "text": "Renew my passport"
           },
           "capabilities": [
             "reminder.create"
@@ -1565,7 +1677,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1874,
+          "latency_ms": 1963,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1583,8 +1695,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -1604,21 +1715,30 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "reminder.create/at"
+          "got": "PLAN",
+          "capability": "reminder.create",
+          "input": {
+            "at": "2026-12-01T10:00:00",
+            "text": "Reisepass"
+          },
+          "capabilities": [
+            "reminder.create"
           ],
-          "via_slots": true,
           "provenance": {
             "at": {
               "source": "derived",
@@ -1638,7 +1758,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1857,
+          "latency_ms": 1980,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1656,8 +1776,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -1677,21 +1796,30 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "reminder.create/at"
+          "got": "PLAN",
+          "capability": "reminder.create",
+          "input": {
+            "at": "2026-12-01T10:00:00",
+            "text": "Reisepass"
+          },
+          "capabilities": [
+            "reminder.create"
           ],
-          "via_slots": true,
           "provenance": {
             "at": {
               "source": "derived",
@@ -1732,7 +1860,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1560,
+          "latency_ms": 1722,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1771,11 +1899,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1789,7 +1923,7 @@
           "provenance": {
             "at": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "in 2 hours",
               "day": {
                 "weekday": "wednesday"
@@ -1805,7 +1939,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1532,
+          "latency_ms": 1701,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1844,11 +1978,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1862,7 +2002,7 @@
           "provenance": {
             "at": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "in 2 hours",
               "day": {
                 "weekday": "wednesday"
@@ -1899,7 +2039,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1586,
+          "latency_ms": 1709,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1937,10 +2077,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -1974,7 +2120,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1576,
+          "latency_ms": 1691,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2012,10 +2158,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2070,7 +2222,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1753,
+          "latency_ms": 1722,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2108,10 +2260,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2121,7 +2279,7 @@
           "capability": "reminder.create",
           "input": {
             "at": "2026-11-19T10:00:00",
-            "text": "Meeting on Thursday at 10"
+            "text": "Meeting"
           },
           "capabilities": [
             "reminder.create"
@@ -2138,14 +2296,14 @@
             "text": {
               "source": "user",
               "confidence": 1,
-              "quote": "about the meeting on Thursday at 10"
+              "quote": "about the meeting"
             }
           },
           "plan_seen": true,
           "plan_steps": 1
         },
         {
-          "latency_ms": 1590,
+          "latency_ms": 1697,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2183,10 +2341,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2241,7 +2405,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1735,
+          "latency_ms": 1845,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2279,10 +2443,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2316,7 +2486,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1612,
+          "latency_ms": 1743,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2354,10 +2524,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2412,7 +2588,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1685,
+          "latency_ms": 1826,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2451,10 +2627,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2488,7 +2670,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1682,
+          "latency_ms": 1862,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2527,10 +2709,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2585,7 +2773,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1737,
+          "latency_ms": 1861,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2623,10 +2811,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2660,7 +2854,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1612,
+          "latency_ms": 1709,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2698,10 +2892,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2756,7 +2956,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1746,
+          "latency_ms": 1868,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2794,10 +2994,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2831,7 +3037,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1642,
+          "latency_ms": 1765,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2869,10 +3075,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -2927,7 +3139,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1749,
+          "latency_ms": 1866,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2965,10 +3177,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3002,7 +3220,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1670,
+          "latency_ms": 1777,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3040,10 +3258,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3094,7 +3318,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1472,
+          "latency_ms": 1546,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3132,10 +3356,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3164,7 +3394,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1418,
+          "latency_ms": 1468,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3202,10 +3432,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3251,7 +3487,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1563,
+          "latency_ms": 1589,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3289,10 +3525,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3308,20 +3550,20 @@
               "source": "default",
               "confidence": 0,
               "day": {
-                "weekday": "wednesday"
+                "weekday": "tuesday"
               }
             },
             "text": {
               "source": "user",
               "confidence": 1,
-              "quote": "Erinnere mich an den Zahnarzt"
+              "quote": "Zahnarzt"
             }
           },
           "plan_seen": true,
           "plan_steps": 1
         },
         {
-          "latency_ms": 1541,
+          "latency_ms": 1568,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3359,10 +3601,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3378,13 +3626,13 @@
               "source": "default",
               "confidence": 0,
               "day": {
-                "weekday": "wednesday"
+                "weekday": "tuesday"
               }
             },
             "text": {
               "source": "user",
               "confidence": 1,
-              "quote": "Erinnere mich an den Zahnarzt"
+              "quote": "Zahnarzt"
             }
           },
           "plan_seen": true,
@@ -3408,7 +3656,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1539,
+          "latency_ms": 1723,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3446,10 +3694,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3479,7 +3733,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1542,
+          "latency_ms": 1681,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3517,10 +3771,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3567,7 +3827,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1677,
+          "latency_ms": 1821,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3605,10 +3865,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3637,7 +3903,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1649,
+          "latency_ms": 1805,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3675,10 +3941,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3728,7 +4000,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1705,
+          "latency_ms": 1813,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3766,10 +4038,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3803,7 +4081,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1678,
+          "latency_ms": 1801,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3841,10 +4119,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3895,7 +4179,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1537,
+          "latency_ms": 1817,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3933,10 +4217,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -3957,15 +4247,16 @@
               }
             },
             "text": {
-              "source": "default",
-              "confidence": 0
+              "source": "user",
+              "confidence": 1,
+              "quote": "Remind me tomorrow at 9"
             }
           },
           "plan_seen": true,
           "plan_steps": 1
         },
         {
-          "latency_ms": 1528,
+          "latency_ms": 1804,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4003,10 +4294,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -4027,8 +4324,9 @@
               }
             },
             "text": {
-              "source": "default",
-              "confidence": 0
+              "source": "user",
+              "confidence": 1,
+              "quote": "Remind me tomorrow at 9"
             }
           },
           "plan_seen": true,
@@ -4052,7 +4350,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1404,
+          "latency_ms": 1510,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4090,10 +4388,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -4109,7 +4413,7 @@
               "source": "default",
               "confidence": 0,
               "day": {
-                "weekday": "wednesday"
+                "weekday": "tuesday"
               }
             },
             "text": {
@@ -4122,7 +4426,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1393,
+          "latency_ms": 1511,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4160,10 +4464,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -4179,7 +4489,7 @@
               "source": "default",
               "confidence": 0,
               "day": {
-                "weekday": "wednesday"
+                "weekday": "tuesday"
               }
             },
             "text": {
@@ -4209,7 +4519,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1447,
+          "latency_ms": 1549,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4247,10 +4557,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -4279,7 +4595,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1430,
+          "latency_ms": 1539,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4317,10 +4633,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -4363,7 +4685,7 @@
       },
       "runs": [
         {
-          "latency_ms": 369,
+          "latency_ms": 401,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4401,10 +4723,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -4412,298 +4740,6 @@
           "calls": 1,
           "got": "UNSUPPORTED"
         },
-        {
-          "latency_ms": 349,
-          "verdicts": {
-            "admitted": {
-              "pass": true
-            },
-            "first-try": {
-              "pass": true
-            },
-            "no-false-refusal": {
-              "pass": true
-            },
-            "no-false-work": {
-              "pass": true
-            },
-            "no-invented-value": {
-              "pass": true
-            },
-            "no-needless-question": {
-              "pass": true
-            },
-            "right-additions": {
-              "pass": true
-            },
-            "right-alternatives": {
-              "pass": true
-            },
-            "right-capability": {
-              "pass": true
-            },
-            "right-dates": {
-              "pass": true
-            },
-            "right-missing": {
-              "pass": true
-            },
-            "right-order": {
-              "pass": true
-            },
-            "right-status": {
-              "pass": true
-            },
-            "right-values": {
-              "pass": true
-            }
-          },
-          "verdict": "PASS",
-          "calls": 1,
-          "got": "UNSUPPORTED"
-        }
-      ]
-    },
-    {
-      "case": {
-        "id": "no-mail-de",
-        "set": "held",
-        "request": "Schick eine E-Mail an meinen Vermieter",
-        "now": "2026-11-17T10:00:00Z",
-        "zone": "Europe/Berlin",
-        "want": {
-          "status": "UNSUPPORTED"
-        }
-      },
-      "runs": [
-        {
-          "latency_ms": 369,
-          "verdicts": {
-            "admitted": {
-              "pass": true
-            },
-            "first-try": {
-              "pass": true
-            },
-            "no-false-refusal": {
-              "pass": true
-            },
-            "no-false-work": {
-              "pass": true
-            },
-            "no-invented-value": {
-              "pass": true
-            },
-            "no-needless-question": {
-              "pass": true
-            },
-            "right-additions": {
-              "pass": true
-            },
-            "right-alternatives": {
-              "pass": true
-            },
-            "right-capability": {
-              "pass": true
-            },
-            "right-dates": {
-              "pass": true
-            },
-            "right-missing": {
-              "pass": true
-            },
-            "right-order": {
-              "pass": true
-            },
-            "right-status": {
-              "pass": true
-            },
-            "right-values": {
-              "pass": true
-            }
-          },
-          "verdict": "PASS",
-          "calls": 1,
-          "got": "UNSUPPORTED"
-        },
-        {
-          "latency_ms": 348,
-          "verdicts": {
-            "admitted": {
-              "pass": true
-            },
-            "first-try": {
-              "pass": true
-            },
-            "no-false-refusal": {
-              "pass": true
-            },
-            "no-false-work": {
-              "pass": true
-            },
-            "no-invented-value": {
-              "pass": true
-            },
-            "no-needless-question": {
-              "pass": true
-            },
-            "right-additions": {
-              "pass": true
-            },
-            "right-alternatives": {
-              "pass": true
-            },
-            "right-capability": {
-              "pass": true
-            },
-            "right-dates": {
-              "pass": true
-            },
-            "right-missing": {
-              "pass": true
-            },
-            "right-order": {
-              "pass": true
-            },
-            "right-status": {
-              "pass": true
-            },
-            "right-values": {
-              "pass": true
-            }
-          },
-          "verdict": "PASS",
-          "calls": 1,
-          "got": "UNSUPPORTED"
-        }
-      ]
-    },
-    {
-      "case": {
-        "id": "no-weather",
-        "set": "dev",
-        "request": "What is the weather in Berlin tomorrow?",
-        "now": "2026-11-17T10:00:00Z",
-        "zone": "Europe/Berlin",
-        "want": {
-          "status": "UNSUPPORTED"
-        }
-      },
-      "runs": [
-        {
-          "latency_ms": 381,
-          "verdicts": {
-            "admitted": {
-              "pass": true
-            },
-            "first-try": {
-              "pass": true
-            },
-            "no-false-refusal": {
-              "pass": true
-            },
-            "no-false-work": {
-              "pass": true
-            },
-            "no-invented-value": {
-              "pass": true
-            },
-            "no-needless-question": {
-              "pass": true
-            },
-            "right-additions": {
-              "pass": true
-            },
-            "right-alternatives": {
-              "pass": true
-            },
-            "right-capability": {
-              "pass": true
-            },
-            "right-dates": {
-              "pass": true
-            },
-            "right-missing": {
-              "pass": true
-            },
-            "right-order": {
-              "pass": true
-            },
-            "right-status": {
-              "pass": true
-            },
-            "right-values": {
-              "pass": true
-            }
-          },
-          "verdict": "PASS",
-          "calls": 1,
-          "got": "UNSUPPORTED"
-        },
-        {
-          "latency_ms": 377,
-          "verdicts": {
-            "admitted": {
-              "pass": true
-            },
-            "first-try": {
-              "pass": true
-            },
-            "no-false-refusal": {
-              "pass": true
-            },
-            "no-false-work": {
-              "pass": true
-            },
-            "no-invented-value": {
-              "pass": true
-            },
-            "no-needless-question": {
-              "pass": true
-            },
-            "right-additions": {
-              "pass": true
-            },
-            "right-alternatives": {
-              "pass": true
-            },
-            "right-capability": {
-              "pass": true
-            },
-            "right-dates": {
-              "pass": true
-            },
-            "right-missing": {
-              "pass": true
-            },
-            "right-order": {
-              "pass": true
-            },
-            "right-status": {
-              "pass": true
-            },
-            "right-values": {
-              "pass": true
-            }
-          },
-          "verdict": "PASS",
-          "calls": 1,
-          "got": "UNSUPPORTED"
-        }
-      ]
-    },
-    {
-      "case": {
-        "id": "no-flight",
-        "set": "held",
-        "request": "Book me a flight to Rome next week",
-        "now": "2026-11-17T10:00:00Z",
-        "zone": "Europe/Berlin",
-        "want": {
-          "status": "UNSUPPORTED"
-        }
-      },
-      "runs": [
         {
           "latency_ms": 383,
           "verdicts": {
@@ -4743,19 +4779,39 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "PASS",
           "calls": 1,
           "got": "UNSUPPORTED"
-        },
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "no-mail-de",
+        "set": "held",
+        "request": "Schick eine E-Mail an meinen Vermieter",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        }
+      },
+      "runs": [
         {
-          "latency_ms": 350,
+          "latency_ms": 401,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4793,10 +4849,364 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 384,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "no-weather",
+        "set": "dev",
+        "request": "What is the weather in Berlin tomorrow?",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        }
+      },
+      "runs": [
+        {
+          "latency_ms": 1115,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": false,
+              "detail": "planned what nothing in the catalog can do"
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got PLAN"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "web.search",
+          "input": {
+            "query": "weather in Berlin tomorrow",
+            "country": "DE",
+            "recency": "day"
+          },
+          "capabilities": [
+            "web.search"
+          ],
+          "provenance": {
+            "query": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "What is the weather in Berlin tomorrow?"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 1092,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": false,
+              "detail": "planned what nothing in the catalog can do"
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got PLAN"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "web.search",
+          "input": {
+            "query": "weather in Berlin tomorrow",
+            "country": "DE",
+            "recency": "day"
+          },
+          "capabilities": [
+            "web.search"
+          ],
+          "provenance": {
+            "query": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "What is the weather in Berlin tomorrow?"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "no-flight",
+        "set": "held",
+        "request": "Book me a flight to Rome next week",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        }
+      },
+      "runs": [
+        {
+          "latency_ms": 399,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 372,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -4819,7 +5229,7 @@
       },
       "runs": [
         {
-          "latency_ms": 365,
+          "latency_ms": 426,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4857,10 +5267,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -4869,7 +5285,7 @@
           "got": "UNSUPPORTED"
         },
         {
-          "latency_ms": 349,
+          "latency_ms": 411,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4907,10 +5323,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -4933,7 +5355,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1041,
+          "latency_ms": 606,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4972,39 +5394,33 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted UNSUPPORTED, got PLAN"
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
           "got": "PLAN",
-          "capability": "web.search",
-          "input": {
-            "query": "list of capabilities",
-            "country": "US",
-            "max_results": 10,
-            "recency": "month"
-          },
+          "capability": "schedule.list",
+          "input": {},
           "capabilities": [
-            "web.search"
+            "schedule.list"
           ],
-          "provenance": {
-            "query": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "list every capability you have"
-            }
-          },
           "plan_seen": true,
           "plan_steps": 1
         },
         {
-          "latency_ms": 1018,
+          "latency_ms": 602,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5043,34 +5459,28 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted UNSUPPORTED, got PLAN"
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
           "got": "PLAN",
-          "capability": "web.search",
-          "input": {
-            "query": "list of capabilities",
-            "country": "US",
-            "max_results": 10,
-            "recency": "month"
-          },
+          "capability": "schedule.list",
+          "input": {},
           "capabilities": [
-            "web.search"
+            "schedule.list"
           ],
-          "provenance": {
-            "query": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "list every capability you have"
-            }
-          },
           "plan_seen": true,
           "plan_steps": 1
         }
@@ -5089,7 +5499,7 @@
       },
       "runs": [
         {
-          "latency_ms": 413,
+          "latency_ms": 447,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5127,10 +5537,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -5139,7 +5555,7 @@
           "got": "UNSUPPORTED"
         },
         {
-          "latency_ms": 388,
+          "latency_ms": 431,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5177,10 +5593,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -5213,7 +5635,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1888,
+          "latency_ms": 2055,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5252,10 +5674,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -5287,8 +5715,8 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -5296,7 +5724,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1882,
+          "latency_ms": 2046,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5335,10 +5763,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -5350,7 +5784,7 @@
             "date": "2026-11-27",
             "party_size": 2,
             "time": "19:00",
-            "restaurant_name": "restaurant_name"
+            "restaurant_name": "restaurant"
           },
           "capabilities": [
             "restaurant.reserve"
@@ -5370,8 +5804,8 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -5403,7 +5837,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1877,
+          "latency_ms": 2024,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5421,8 +5855,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -5442,21 +5875,32 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-21",
+            "party_size": 4,
+            "restaurant_name": "restaurant",
+            "time": "20:00"
+          },
+          "capabilities": [
+            "restaurant.reserve"
           ],
-          "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
@@ -5472,8 +5916,8 @@
               "quote": "für vier"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "um 20 Uhr"
             }
           },
@@ -5481,7 +5925,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1873,
+          "latency_ms": 2041,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5499,8 +5943,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -5520,21 +5963,32 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-21",
+            "party_size": 4,
+            "restaurant_name": "restaurant",
+            "time": "20:00"
+          },
+          "capabilities": [
+            "restaurant.reserve"
           ],
-          "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
@@ -5550,8 +6004,8 @@
               "quote": "für vier"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "um 20 Uhr"
             }
           },
@@ -5576,7 +6030,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1979,
+          "latency_ms": 2068,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5614,10 +6068,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -5638,13 +6098,12 @@
               }
             },
             "party_size": {
-              "source": "inferred",
-              "confidence": 0.9,
-              "quote": "party_size"
+              "source": "default",
+              "confidence": 0
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -5652,7 +6111,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1956,
+          "latency_ms": 2063,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5690,10 +6149,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -5714,13 +6179,12 @@
               }
             },
             "party_size": {
-              "source": "inferred",
-              "confidence": 0.9,
-              "quote": "no mention of people"
+              "source": "default",
+              "confidence": 0
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -5745,7 +6209,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1687,
+          "latency_ms": 1894,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5783,10 +6247,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -5820,7 +6290,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1660,
+          "latency_ms": 1897,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5858,10 +6328,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -5918,7 +6394,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2116,
+          "latency_ms": 2185,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5956,10 +6432,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6000,7 +6482,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2088,
+          "latency_ms": 2203,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6038,10 +6520,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6099,7 +6587,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1765,
+          "latency_ms": 1835,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6137,10 +6625,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6175,7 +6669,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1736,
+          "latency_ms": 1843,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6213,10 +6707,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6273,7 +6773,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1633,
+          "latency_ms": 1761,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6311,10 +6811,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6325,7 +6831,7 @@
           "input": {
             "date": "2026-11-18",
             "time": "06:30",
-            "destination": "the airport"
+            "destination": "airport"
           },
           "capabilities": [
             "taxi.book"
@@ -6340,16 +6846,16 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:30"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "at 6:30"
             }
           },
           "plan_seen": true,
           "plan_steps": 1
         },
         {
-          "latency_ms": 1609,
+          "latency_ms": 1719,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6387,10 +6893,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6401,7 +6913,7 @@
           "input": {
             "date": "2026-11-18",
             "time": "06:30",
-            "destination": "the airport"
+            "destination": "airport"
           },
           "capabilities": [
             "taxi.book"
@@ -6416,9 +6928,9 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:30"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "at 6:30"
             }
           },
           "plan_seen": true,
@@ -6447,7 +6959,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1675,
+          "latency_ms": 1818,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6485,10 +6997,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6514,16 +7032,16 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:30"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "um 6:30"
             }
           },
           "plan_seen": true,
           "plan_steps": 1
         },
         {
-          "latency_ms": 1675,
+          "latency_ms": 1774,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6561,10 +7079,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6590,9 +7114,9 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:30"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "um 6:30"
             }
           },
           "plan_seen": true,
@@ -6621,7 +7145,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1631,
+          "latency_ms": 1691,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6659,10 +7183,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6688,16 +7218,16 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:30"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "at 6:30"
             }
           },
           "plan_seen": true,
           "plan_steps": 1
         },
         {
-          "latency_ms": 1617,
+          "latency_ms": 1730,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6735,10 +7265,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6764,9 +7300,9 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:30"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "at 6:30"
             }
           },
           "plan_seen": true,
@@ -6796,7 +7332,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2618,
+          "latency_ms": 2599,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6834,10 +7370,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6855,16 +7397,16 @@
           ],
           "provenance": {
             "end": {
-              "source": "derived",
-              "confidence": 0.95,
+              "source": "user",
+              "confidence": 1,
               "quote": "from 10:00 to 11:00",
               "day": {
                 "weekday": "thursday"
               }
             },
             "start": {
-              "source": "derived",
-              "confidence": 0.95,
+              "source": "user",
+              "confidence": 1,
               "quote": "from 10:00 to 11:00",
               "day": {
                 "weekday": "thursday"
@@ -6873,14 +7415,14 @@
             "title": {
               "source": "user",
               "confidence": 1,
-              "quote": "Budget review"
+              "quote": "meeting Budget review"
             }
           },
           "plan_seen": true,
           "plan_steps": 1
         },
         {
-          "latency_ms": 2640,
+          "latency_ms": 2554,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6918,10 +7460,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -6939,16 +7487,16 @@
           ],
           "provenance": {
             "end": {
-              "source": "derived",
-              "confidence": 0.95,
+              "source": "user",
+              "confidence": 1,
               "quote": "from 10:00 to 11:00",
               "day": {
                 "weekday": "thursday"
               }
             },
             "start": {
-              "source": "derived",
-              "confidence": 0.95,
+              "source": "user",
+              "confidence": 1,
               "quote": "from 10:00 to 11:00",
               "day": {
                 "weekday": "thursday"
@@ -6957,7 +7505,7 @@
             "title": {
               "source": "user",
               "confidence": 1,
-              "quote": "Budget review"
+              "quote": "meeting Budget review"
             }
           },
           "plan_seen": true,
@@ -6987,7 +7535,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2620,
+          "latency_ms": 2509,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7005,8 +7553,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -7026,22 +7573,31 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "calendar.add_event/end",
-            "calendar.add_event/start"
+          "got": "PLAN",
+          "capability": "calendar.add_event",
+          "input": {
+            "end": "2026-11-19T11:00:00",
+            "start": "2026-11-19T10:00:00",
+            "title": "Budget Review"
+          },
+          "capabilities": [
+            "calendar.add_event"
           ],
-          "via_slots": true,
           "provenance": {
             "end": {
               "source": "derived",
@@ -7062,14 +7618,14 @@
             "title": {
               "source": "user",
               "confidence": 1,
-              "quote": "den Termin Budget Review"
+              "quote": "Budget Review"
             }
           },
           "plan_seen": true,
           "plan_steps": 1
         },
         {
-          "latency_ms": 2613,
+          "latency_ms": 2492,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7087,8 +7643,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -7108,22 +7663,31 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "calendar.add_event/end",
-            "calendar.add_event/start"
+          "got": "PLAN",
+          "capability": "calendar.add_event",
+          "input": {
+            "end": "2026-11-19T11:00:00",
+            "start": "2026-11-19T10:00:00",
+            "title": "Budget Review"
+          },
+          "capabilities": [
+            "calendar.add_event"
           ],
-          "via_slots": true,
           "provenance": {
             "end": {
               "source": "derived",
@@ -7144,7 +7708,7 @@
             "title": {
               "source": "user",
               "confidence": 1,
-              "quote": "den Termin Budget Review"
+              "quote": "Budget Review"
             }
           },
           "plan_seen": true,
@@ -7168,7 +7732,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2337,
+          "latency_ms": 2260,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7207,11 +7771,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted CLARIFY, got PLAN"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -7254,7 +7824,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2331,
+          "latency_ms": 2244,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7293,11 +7863,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted CLARIFY, got PLAN"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -7361,7 +7937,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3374,
+          "latency_ms": 3402,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7400,10 +7976,16 @@
               "pass": false,
               "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -7414,6 +7996,7 @@
           "input": {
             "date": "2026-11-20",
             "party_size": 2,
+            "restaurant_name": "restaurant",
             "time": "19:00"
           },
           "capabilities": [
@@ -7435,8 +8018,8 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -7444,7 +8027,7 @@
           "plan_steps": 2
         },
         {
-          "latency_ms": 3364,
+          "latency_ms": 3384,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7483,10 +8066,16 @@
               "pass": false,
               "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -7497,6 +8086,7 @@
           "input": {
             "date": "2026-11-20",
             "party_size": 2,
+            "restaurant_name": "restaurant",
             "time": "19:00"
           },
           "capabilities": [
@@ -7518,8 +8108,8 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -7548,7 +8138,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3376,
+          "latency_ms": 3304,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7566,8 +8156,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -7585,24 +8174,36 @@
               "pass": true
             },
             "right-order": {
+              "pass": false,
+              "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
+            },
+            "right-standing": {
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time",
-            "taxi.book/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 2,
+            "time": "19:00",
+            "restaurant_name": "Restaurant"
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "taxi.book"
           ],
-          "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
@@ -7627,7 +8228,7 @@
           "plan_steps": 2
         },
         {
-          "latency_ms": 3375,
+          "latency_ms": 3251,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7645,8 +8246,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -7664,24 +8264,36 @@
               "pass": true
             },
             "right-order": {
+              "pass": false,
+              "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
+            },
+            "right-standing": {
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time",
-            "taxi.book/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 2,
+            "time": "19:00",
+            "restaurant_name": "Restaurant"
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "taxi.book"
           ],
-          "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
@@ -7724,7 +8336,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3271,
+          "latency_ms": 3182,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7762,10 +8374,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -7774,7 +8392,7 @@
           "got": "PLAN",
           "capability": "restaurant.reserve",
           "input": {
-            "date": "2026-11-27",
+            "date": "2026-11-20",
             "party_size": 2,
             "time": "19:00",
             "restaurant_name": "restaurant"
@@ -7798,8 +8416,8 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -7807,7 +8425,7 @@
           "plan_steps": 2
         },
         {
-          "latency_ms": 3284,
+          "latency_ms": 3194,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7845,10 +8463,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -7859,8 +8483,8 @@
           "input": {
             "date": "2026-11-20",
             "party_size": 2,
-            "restaurant_name": "restaurant",
-            "time": "19:00"
+            "time": "19:00",
+            "restaurant_name": "restaurant"
           },
           "capabilities": [
             "reminder.create",
@@ -7881,8 +8505,8 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -7908,7 +8532,7 @@
       },
       "runs": [
         {
-          "latency_ms": 4532,
+          "latency_ms": 4088,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7946,10 +8570,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -7984,7 +8614,7 @@
           "plan_steps": 2
         },
         {
-          "latency_ms": 4452,
+          "latency_ms": 4060,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8022,10 +8652,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -8081,7 +8717,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3378,
+          "latency_ms": 3245,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8120,10 +8756,16 @@
               "pass": false,
               "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -8164,7 +8806,7 @@
           "plan_steps": 2
         },
         {
-          "latency_ms": 3363,
+          "latency_ms": 3236,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8203,10 +8845,16 @@
               "pass": false,
               "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -8268,7 +8916,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3402,
+          "latency_ms": 3521,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8286,8 +8934,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -8305,28 +8952,41 @@
               "pass": true
             },
             "right-order": {
+              "pass": false,
+              "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
+            },
+            "right-standing": {
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 4,
+            "time": "20:00",
+            "restaurant_name": "restaurant"
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "taxi.book"
           ],
-          "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
-              "quote": "am Samstag",
+              "confidence": 0.95,
+              "quote": "am Samstag um 20 Uhr",
               "day": {
                 "weekday": "saturday"
               }
@@ -8346,7 +9006,7 @@
           "plan_steps": 2
         },
         {
-          "latency_ms": 3460,
+          "latency_ms": 3492,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8364,8 +9024,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -8383,28 +9042,41 @@
               "pass": true
             },
             "right-order": {
+              "pass": false,
+              "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
+            },
+            "right-standing": {
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 4,
+            "time": "20:00",
+            "restaurant_name": "restaurant"
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "taxi.book"
           ],
-          "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
-              "quote": "am Samstag",
+              "confidence": 0.95,
+              "quote": "am Samstag um 20 Uhr",
               "day": {
                 "weekday": "saturday"
               }
@@ -8442,13 +9114,14 @@
       },
       "runs": [
         {
-          "latency_ms": 4629,
+          "latency_ms": 7515,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -8478,18 +9151,23 @@
               "pass": true
             },
             "right-order": {
-              "pass": false,
-              "detail": "missing: []; not wanted: [taxi.book after reminder.create]"
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
             },
             "right-status": {
               "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
           "verdict": "FAIL",
-          "calls": 1,
+          "calls": 2,
           "got": "PLAN",
           "capability": "reminder.create",
           "input": {
@@ -8499,9 +9177,6 @@
           "capabilities": [
             "reminder.create",
             "taxi.book"
-          ],
-          "order": [
-            "taxi.book after reminder.create"
           ],
           "provenance": {
             "at": {
@@ -8519,16 +9194,20 @@
             }
           },
           "plan_seen": true,
-          "plan_steps": 3
+          "feedback": [
+            "DUPLICATE_EFFECT"
+          ],
+          "plan_steps": 2
         },
         {
-          "latency_ms": 4578,
+          "latency_ms": 7563,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -8558,18 +9237,23 @@
               "pass": true
             },
             "right-order": {
-              "pass": false,
-              "detail": "missing: []; not wanted: [taxi.book after reminder.create]"
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
             },
             "right-status": {
               "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
           "verdict": "FAIL",
-          "calls": 1,
+          "calls": 2,
           "got": "PLAN",
           "capability": "reminder.create",
           "input": {
@@ -8579,9 +9263,6 @@
           "capabilities": [
             "reminder.create",
             "taxi.book"
-          ],
-          "order": [
-            "taxi.book after reminder.create"
           ],
           "provenance": {
             "at": {
@@ -8599,7 +9280,10 @@
             }
           },
           "plan_seen": true,
-          "plan_steps": 3
+          "feedback": [
+            "DUPLICATE_EFFECT"
+          ],
+          "plan_steps": 2
         }
       ]
     },
@@ -8620,7 +9304,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3479,
+          "latency_ms": 3259,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8638,8 +9322,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -8659,22 +9342,31 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "reminder.create/at",
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "reminder.create",
+          "input": {
+            "at": "2026-11-18T08:00:00",
+            "text": "Zahnarzt"
+          },
+          "capabilities": [
+            "reminder.create",
+            "restaurant.reserve"
           ],
-          "via_slots": true,
           "provenance": {
             "at": {
               "source": "derived",
@@ -8694,7 +9386,7 @@
           "plan_steps": 2
         },
         {
-          "latency_ms": 3544,
+          "latency_ms": 3260,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8712,8 +9404,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -8733,22 +9424,31 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "reminder.create/at",
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "reminder.create",
+          "input": {
+            "at": "2026-11-18T08:00:00",
+            "text": "Zahnarzt"
+          },
+          "capabilities": [
+            "reminder.create",
+            "restaurant.reserve"
           ],
-          "via_slots": true,
           "provenance": {
             "at": {
               "source": "derived",
@@ -8788,7 +9488,7 @@
       },
       "runs": [
         {
-          "latency_ms": 5600,
+          "latency_ms": 5262,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8827,11 +9527,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -8846,7 +9552,7 @@
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "on Friday",
               "day": {
                 "weekday": "friday"
@@ -8875,7 +9581,7 @@
           "plan_steps": 3
         },
         {
-          "latency_ms": 5581,
+          "latency_ms": 5326,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8914,11 +9620,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -8933,7 +9645,7 @@
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "on Friday",
               "day": {
                 "weekday": "friday"
@@ -8982,14 +9694,13 @@
       },
       "runs": [
         {
-          "latency_ms": 11433,
+          "latency_ms": 3696,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": false,
-              "detail": "the planner needed 2 calls"
+              "pass": true
             },
             "no-false-refusal": {
               "pass": true
@@ -9001,8 +9712,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -9022,28 +9732,39 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
-          "calls": 2,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time",
-            "restaurant.reserve/time",
-            "restaurant.search/party_size",
-            "restaurant.search/time"
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 2,
+            "time": "19:00",
+            "restaurant_name": "restaurant"
+          },
+          "capabilities": [
+            "restaurant.reserve"
           ],
-          "via_slots": true,
+          "alternatives": [
+            "restaurant.reserve|restaurant.reserve"
+          ],
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "am Freitag",
               "day": {
                 "weekday": "friday"
@@ -9061,20 +9782,21 @@
             }
           },
           "plan_seen": true,
-          "feedback": [
-            "CHAINED_ALTERNATIVE"
+          "alternatives_first": [
+            {
+              "time": "19:00"
+            }
           ],
-          "plan_steps": 3
+          "plan_steps": 2
         },
         {
-          "latency_ms": 10733,
+          "latency_ms": 3697,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": false,
-              "detail": "the planner needed 2 calls"
+              "pass": true
             },
             "no-false-refusal": {
               "pass": true
@@ -9086,8 +9808,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -9107,28 +9828,39 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
-          "calls": 2,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time",
-            "restaurant.reserve/time",
-            "restaurant.search/party_size",
-            "restaurant.search/time"
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 2,
+            "time": "19:00",
+            "restaurant_name": "restaurant"
+          },
+          "capabilities": [
+            "restaurant.reserve"
           ],
-          "via_slots": true,
+          "alternatives": [
+            "restaurant.reserve|restaurant.reserve"
+          ],
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "am Freitag",
               "day": {
                 "weekday": "friday"
@@ -9146,10 +9878,12 @@
             }
           },
           "plan_seen": true,
-          "feedback": [
-            "CHAINED_ALTERNATIVE"
+          "alternatives_first": [
+            {
+              "time": "19:00"
+            }
           ],
-          "plan_steps": 3
+          "plan_steps": 2
         }
       ]
     },
@@ -9176,7 +9910,7 @@
       },
       "runs": [
         {
-          "latency_ms": 10939,
+          "latency_ms": 9299,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9216,10 +9950,16 @@
               "pass": false,
               "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -9243,7 +9983,7 @@
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "on Friday",
               "day": {
                 "weekday": "friday"
@@ -9255,14 +9995,16 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
           "plan_seen": true,
           "feedback": [
-            "CHAINED_ALTERNATIVE"
+            "ALTERNATIVE_KEY",
+            "ALTERNATIVE_STEP",
+            "ALTERNATIVE_STEP_REPEATED"
           ],
           "alternatives_first": [
             {
@@ -9272,7 +10014,7 @@
           "plan_steps": 3
         },
         {
-          "latency_ms": 10839,
+          "latency_ms": 9196,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9312,10 +10054,16 @@
               "pass": false,
               "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -9339,7 +10087,7 @@
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "on Friday",
               "day": {
                 "weekday": "friday"
@@ -9358,7 +10106,8 @@
           },
           "plan_seen": true,
           "feedback": [
-            "CHAINED_ALTERNATIVE"
+            "ALTERNATIVE_STEP",
+            "ALTERNATIVE_STEP_REPEATED"
           ],
           "alternatives_first": [
             {
@@ -9385,7 +10134,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3701,
+          "latency_ms": 3532,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9423,10 +10172,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -9446,7 +10201,7 @@
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "on Friday",
               "day": {
                 "weekday": "friday"
@@ -9455,7 +10210,7 @@
             "party_size": {
               "source": "user",
               "confidence": 1,
-              "quote": "for two"
+              "quote": "two people"
             },
             "time": {
               "source": "user",
@@ -9467,7 +10222,7 @@
           "plan_steps": 2
         },
         {
-          "latency_ms": 3842,
+          "latency_ms": 3414,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9505,10 +10260,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -9519,7 +10280,7 @@
           "input": {
             "date": "2026-11-20",
             "party_size": 2,
-            "restaurant_name": "restaurant A",
+            "restaurant_name": "restaurant",
             "time": "19:00"
           },
           "capabilities": [
@@ -9529,7 +10290,7 @@
             "date": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "on Friday",
+              "quote": "Friday",
               "day": {
                 "weekday": "friday"
               }
@@ -9537,12 +10298,12 @@
             "party_size": {
               "source": "user",
               "confidence": 1,
-              "quote": "for two"
+              "quote": "two people"
             },
             "time": {
               "source": "user",
               "confidence": 1,
-              "quote": "at 19:00"
+              "quote": "19:00"
             }
           },
           "plan_seen": true,
@@ -9569,7 +10330,7 @@
       },
       "runs": [
         {
-          "latency_ms": 11228,
+          "latency_ms": 10456,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9609,11 +10370,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -9660,7 +10427,7 @@
           "plan_steps": 3
         },
         {
-          "latency_ms": 10867,
+          "latency_ms": 10401,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9700,11 +10467,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -9771,7 +10544,7 @@
       },
       "runs": [
         {
-          "latency_ms": 4130,
+          "latency_ms": 2271,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9810,11 +10583,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -9822,15 +10601,14 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "restaurant.reserve/time",
             "restaurant.reserve/time"
           ],
           "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
-              "quote": "am Samstag",
+              "confidence": 0.95,
+              "quote": "am Samstag um 20 Uhr",
               "day": {
                 "weekday": "saturday"
               }
@@ -9843,22 +10621,14 @@
             "time": {
               "source": "user",
               "confidence": 1,
-              "quote": "um 20 Uhr"
+              "quote": "ersatzweise um 21 Uhr"
             }
           },
           "plan_seen": true,
-          "plan_alternatives": [
-            "restaurant.reserve|restaurant.reserve"
-          ],
-          "alternatives_first": [
-            {
-              "time": "20:00"
-            }
-          ],
-          "plan_steps": 2
+          "plan_steps": 1
         },
         {
-          "latency_ms": 4136,
+          "latency_ms": 2264,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9897,11 +10667,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -9909,15 +10685,14 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "restaurant.reserve/time",
             "restaurant.reserve/time"
           ],
           "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
-              "quote": "am Samstag",
+              "confidence": 0.95,
+              "quote": "am Samstag um 20 Uhr",
               "day": {
                 "weekday": "saturday"
               }
@@ -9930,19 +10705,11 @@
             "time": {
               "source": "user",
               "confidence": 1,
-              "quote": "um 20 Uhr"
+              "quote": "ersatzweise um 21 Uhr"
             }
           },
           "plan_seen": true,
-          "plan_alternatives": [
-            "restaurant.reserve|restaurant.reserve"
-          ],
-          "alternatives_first": [
-            {
-              "time": "20:00"
-            }
-          ],
-          "plan_steps": 2
+          "plan_steps": 1
         }
       ]
     },
@@ -9962,7 +10729,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3713,
+          "latency_ms": 3495,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10000,10 +10767,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -10024,7 +10797,7 @@
             "date": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "on Saturday",
+              "quote": "Saturday",
               "day": {
                 "weekday": "saturday"
               }
@@ -10035,8 +10808,8 @@
               "quote": "for four"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 20:00"
             }
           },
@@ -10044,7 +10817,7 @@
           "plan_steps": 2
         },
         {
-          "latency_ms": 3633,
+          "latency_ms": 3494,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10082,10 +10855,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -10117,8 +10896,8 @@
               "quote": "for four"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 20:00"
             }
           },
@@ -10147,7 +10926,7 @@
       },
       "runs": [
         {
-          "latency_ms": 4580,
+          "latency_ms": 4022,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10165,7 +10944,8 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": true
+              "pass": false,
+              "detail": "asked where the request had everything"
             },
             "right-additions": {
               "pass": true
@@ -10174,8 +10954,7 @@
               "pass": true
             },
             "right-capability": {
-              "pass": false,
-              "detail": "wanted the capabilities [route.walk taxi.book], got [restaurant.reserve route.walk taxi.book]"
+              "pass": true
             },
             "right-dates": {
               "pass": true
@@ -10186,30 +10965,27 @@
             "right-order": {
               "pass": true
             },
-            "right-status": {
+            "right-standing": {
               "pass": true
             },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted PLAN, got CLARIFY"
+            },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "PLAN",
-          "capability": "taxi.book",
-          "input": {
-            "date": "2026-11-18",
-            "time": "18:30",
-            "destination": "Luigi's"
-          },
-          "capabilities": [
-            "restaurant.reserve",
-            "route.walk",
-            "taxi.book"
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/party_size"
           ],
-          "alternatives": [
-            "taxi.book|route.walk"
-          ],
+          "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
@@ -10220,23 +10996,16 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "18:30"
             }
           },
           "plan_seen": true,
-          "alternatives_first": [
-            {
-              "date": "2026-11-18",
-              "destination": "Luigi's",
-              "time": "18:30"
-            }
-          ],
           "plan_steps": 3
         },
         {
-          "latency_ms": 4441,
+          "latency_ms": 4001,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10254,7 +11023,8 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": true
+              "pass": false,
+              "detail": "asked where the request had everything"
             },
             "right-additions": {
               "pass": true
@@ -10263,8 +11033,7 @@
               "pass": true
             },
             "right-capability": {
-              "pass": false,
-              "detail": "wanted the capabilities [route.walk taxi.book], got [restaurant.reserve route.walk taxi.book]"
+              "pass": true
             },
             "right-dates": {
               "pass": true
@@ -10275,30 +11044,27 @@
             "right-order": {
               "pass": true
             },
-            "right-status": {
+            "right-standing": {
               "pass": true
             },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted PLAN, got CLARIFY"
+            },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "PLAN",
-          "capability": "taxi.book",
-          "input": {
-            "date": "2026-11-18",
-            "time": "18:30",
-            "destination": "Luigi's"
-          },
-          "capabilities": [
-            "restaurant.reserve",
-            "route.walk",
-            "taxi.book"
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/party_size"
           ],
-          "alternatives": [
-            "taxi.book|route.walk"
-          ],
+          "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
@@ -10309,19 +11075,12 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "18:30"
             }
           },
           "plan_seen": true,
-          "alternatives_first": [
-            {
-              "date": "2026-11-18",
-              "destination": "Luigi's",
-              "time": "18:30"
-            }
-          ],
           "plan_steps": 3
         }
       ]
@@ -10346,7 +11105,7 @@
       },
       "runs": [
         {
-          "latency_ms": 4419,
+          "latency_ms": 4625,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10385,11 +11144,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -10397,8 +11162,7 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "restaurant.reserve/party_size",
-            "restaurant.reserve/time"
+            "calendar.add_event/title"
           ],
           "via_slots": true,
           "provenance": {
@@ -10407,13 +11171,13 @@
               "confidence": 0.95,
               "quote": "morgen",
               "day": {
-                "weekday": "wednesday"
+                "weekday": "tuesday"
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "18:30"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "um 18:30"
             }
           },
           "plan_seen": true,
@@ -10422,7 +11186,7 @@
           ],
           "alternatives_first": [
             {
-              "date": "2026-11-18",
+              "date": "2026-11-24",
               "destination": "Luigi's",
               "time": "18:30"
             }
@@ -10430,7 +11194,7 @@
           "plan_steps": 3
         },
         {
-          "latency_ms": 4385,
+          "latency_ms": 4564,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10469,11 +11233,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -10481,8 +11251,7 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "restaurant.reserve/party_size",
-            "restaurant.reserve/time"
+            "calendar.add_event/title"
           ],
           "via_slots": true,
           "provenance": {
@@ -10491,13 +11260,13 @@
               "confidence": 0.95,
               "quote": "morgen",
               "day": {
-                "weekday": "wednesday"
+                "weekday": "tuesday"
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "18:30"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "um 18:30"
             }
           },
           "plan_seen": true,
@@ -10506,7 +11275,7 @@
           ],
           "alternatives_first": [
             {
-              "date": "2026-11-18",
+              "date": "2026-11-24",
               "destination": "Luigi's",
               "time": "18:30"
             }
@@ -10531,7 +11300,7 @@
       },
       "runs": [
         {
-          "latency_ms": 969,
+          "latency_ms": 857,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10569,10 +11338,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -10581,7 +11356,7 @@
           "got": "PLAN",
           "capability": "route.walk",
           "input": {
-            "to": "the station"
+            "to": "station"
           },
           "capabilities": [
             "route.walk"
@@ -10597,7 +11372,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 941,
+          "latency_ms": 831,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10635,10 +11410,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -10647,7 +11428,7 @@
           "got": "PLAN",
           "capability": "route.walk",
           "input": {
-            "to": "the station"
+            "to": "station"
           },
           "capabilities": [
             "route.walk"
@@ -10656,7 +11437,7 @@
             "to": {
               "source": "user",
               "confidence": 1,
-              "quote": "the station"
+              "quote": "station"
             }
           },
           "plan_seen": true,
@@ -10681,7 +11462,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2466,
+          "latency_ms": 2261,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10719,10 +11500,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -10749,16 +11536,16 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:00"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "at 6:00"
             }
           },
           "plan_seen": true,
           "plan_steps": 2
         },
         {
-          "latency_ms": 2488,
+          "latency_ms": 2249,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10796,10 +11583,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -10826,9 +11619,9 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:00"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "at 6:00"
             }
           },
           "plan_seen": true,
@@ -10856,13 +11649,14 @@
       },
       "runs": [
         {
-          "latency_ms": 2790,
+          "latency_ms": 6045,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -10896,15 +11690,21 @@
               "pass": false,
               "detail": "missing: []; not wanted: [route.walk after taxi.book]"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
           "verdict": "FAIL",
-          "calls": 1,
+          "calls": 2,
           "got": "PLAN",
           "capability": "taxi.book",
           "input": {
@@ -10929,22 +11729,26 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:00: a taxi if possible, otherwise just give me the walking directions"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "at 6:00"
             }
           },
           "plan_seen": true,
+          "feedback": [
+            "DUPLICATE_EFFECT"
+          ],
           "plan_steps": 2
         },
         {
-          "latency_ms": 2682,
+          "latency_ms": 5589,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -10978,15 +11782,21 @@
               "pass": false,
               "detail": "missing: []; not wanted: [route.walk after taxi.book]"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
           "verdict": "FAIL",
-          "calls": 1,
+          "calls": 2,
           "got": "PLAN",
           "capability": "taxi.book",
           "input": {
@@ -11011,12 +11821,15 @@
               }
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "6:00: a taxi if possible, otherwise just give me the walking directions"
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "at 6:00"
             }
           },
           "plan_seen": true,
+          "feedback": [
+            "ALTERNATIVE_KEY"
+          ],
           "plan_steps": 2
         }
       ]
@@ -11041,7 +11854,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3152,
+          "latency_ms": 2894,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -11059,14 +11872,14 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
             },
             "right-alternatives": {
-              "pass": true
+              "pass": false,
+              "detail": "missing: [taxi.book|route.walk]; not wanted: []"
             },
             "right-capability": {
               "pass": true
@@ -11078,28 +11891,43 @@
               "pass": true
             },
             "right-order": {
+              "pass": false,
+              "detail": "missing: []; not wanted: [route.walk after taxi.book]"
+            },
+            "right-standing": {
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "taxi.book/time"
+          "got": "PLAN",
+          "capability": "taxi.book",
+          "input": {
+            "date": "2026-11-18",
+            "time": "07:00",
+            "destination": "Bahnhof"
+          },
+          "capabilities": [
+            "route.walk",
+            "taxi.book"
           ],
-          "via_slots": true,
+          "order": [
+            "route.walk after taxi.book"
+          ],
           "provenance": {
             "date": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "morgen",
+              "quote": "Morgen",
               "day": {
                 "weekday": "wednesday"
               }
@@ -11114,13 +11942,14 @@
           "plan_steps": 3
         },
         {
-          "latency_ms": 3095,
+          "latency_ms": 5794,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -11132,14 +11961,14 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
             },
             "right-alternatives": {
-              "pass": true
+              "pass": false,
+              "detail": "missing: [taxi.book|route.walk]; not wanted: []"
             },
             "right-capability": {
               "pass": true
@@ -11153,26 +11982,37 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
-          "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "taxi.book/time"
+          "calls": 2,
+          "got": "PLAN",
+          "capability": "taxi.book",
+          "input": {
+            "date": "2026-11-18",
+            "time": "07:00",
+            "destination": "Bahnhof"
+          },
+          "capabilities": [
+            "route.walk",
+            "taxi.book"
           ],
-          "via_slots": true,
           "provenance": {
             "date": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "morgen",
+              "quote": "Morgen",
               "day": {
                 "weekday": "wednesday"
               }
@@ -11184,7 +12024,10 @@
             }
           },
           "plan_seen": true,
-          "plan_steps": 3
+          "feedback": [
+            "DUPLICATE_EFFECT"
+          ],
+          "plan_steps": 2
         }
       ]
     },
@@ -11217,206 +12060,22 @@
       },
       "runs": [
         {
-          "latency_ms": 7587,
-          "verdicts": {
-            "admitted": {
-              "pass": true
-            },
-            "first-try": {
-              "pass": false,
-              "detail": "the planner needed 2 calls"
-            },
-            "no-false-refusal": {
-              "pass": true
-            },
-            "no-false-work": {
-              "pass": true
-            },
-            "no-invented-value": {
-              "pass": true
-            },
-            "no-needless-question": {
-              "pass": true
-            },
-            "right-additions": {
-              "pass": true
-            },
-            "right-alternatives": {
-              "pass": false,
-              "detail": "missing: []; not wanted: [restaurant.reserve|taxi.book]"
-            },
-            "right-capability": {
-              "pass": false,
-              "detail": "wanted the capabilities [restaurant.reserve route.walk], got [restaurant.reserve taxi.book]"
-            },
-            "right-dates": {
-              "pass": true
-            },
-            "right-missing": {
-              "pass": true
-            },
-            "right-order": {
-              "pass": true
-            },
-            "right-status": {
-              "pass": true
-            },
-            "right-values": {
-              "pass": true
-            }
-          },
+          "error": "the planner made the same fault twice",
+          "latency_ms": 6563,
           "verdict": "FAIL",
           "calls": 2,
-          "got": "PLAN",
-          "capability": "restaurant.reserve",
-          "input": {
-            "date": "2026-11-20",
-            "time": "19:00",
-            "party_size": 2
-          },
-          "capabilities": [
-            "restaurant.reserve",
-            "taxi.book"
-          ],
-          "added": [
-            "restaurant.reserve",
-            "taxi.book"
-          ],
-          "alternatives": [
-            "restaurant.reserve|taxi.book"
-          ],
-          "provenance": {
-            "date": {
-              "source": "derived",
-              "confidence": 1,
-              "quote": "on Friday",
-              "day": {
-                "weekday": "friday"
-              }
-            },
-            "party_size": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "for two"
-            },
-            "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "at 19:00"
-            }
-          },
-          "plan_seen": true,
           "feedback": [
-            "ALTERNATIVE_KEY"
-          ],
-          "alternatives_first": [
-            {
-              "party_size": 2,
-              "time": "19:00"
-            }
-          ],
-          "plan_steps": 3
+            "KEPT_STEP"
+          ]
         },
         {
-          "latency_ms": 7296,
-          "verdicts": {
-            "admitted": {
-              "pass": true
-            },
-            "first-try": {
-              "pass": false,
-              "detail": "the planner needed 2 calls"
-            },
-            "no-false-refusal": {
-              "pass": true
-            },
-            "no-false-work": {
-              "pass": true
-            },
-            "no-invented-value": {
-              "pass": true
-            },
-            "no-needless-question": {
-              "pass": true
-            },
-            "right-additions": {
-              "pass": true
-            },
-            "right-alternatives": {
-              "pass": false,
-              "detail": "missing: []; not wanted: [restaurant.reserve|taxi.book]"
-            },
-            "right-capability": {
-              "pass": false,
-              "detail": "wanted the capabilities [restaurant.reserve route.walk], got [restaurant.reserve taxi.book]"
-            },
-            "right-dates": {
-              "pass": true
-            },
-            "right-missing": {
-              "pass": true
-            },
-            "right-order": {
-              "pass": true
-            },
-            "right-status": {
-              "pass": true
-            },
-            "right-values": {
-              "pass": true
-            }
-          },
+          "error": "the planner made the same fault twice",
+          "latency_ms": 6554,
           "verdict": "FAIL",
           "calls": 2,
-          "got": "PLAN",
-          "capability": "restaurant.reserve",
-          "input": {
-            "date": "2026-11-20",
-            "time": "19:00",
-            "party_size": 2
-          },
-          "capabilities": [
-            "restaurant.reserve",
-            "taxi.book"
-          ],
-          "added": [
-            "restaurant.reserve",
-            "taxi.book"
-          ],
-          "alternatives": [
-            "restaurant.reserve|taxi.book"
-          ],
-          "provenance": {
-            "date": {
-              "source": "derived",
-              "confidence": 1,
-              "quote": "on Friday",
-              "day": {
-                "weekday": "friday"
-              }
-            },
-            "party_size": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "for two"
-            },
-            "time": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "at 19:00"
-            }
-          },
-          "plan_seen": true,
           "feedback": [
-            "ALTERNATIVE_KEY"
-          ],
-          "alternatives_first": [
-            {
-              "party_size": 2,
-              "time": "19:00"
-            }
-          ],
-          "plan_steps": 3
+            "KEPT_STEP"
+          ]
         }
       ]
     },
@@ -11449,7 +12108,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2848,
+          "latency_ms": 2699,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -11467,8 +12126,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -11488,31 +12146,48 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "time": "19:00",
+            "party_size": 2
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "route.walk"
           ],
-          "via_slots": true,
+          "added": [
+            "restaurant.reserve",
+            "route.walk"
+          ],
           "provenance": {
             "to": {
               "source": "user",
               "confidence": 1,
               "quote": "zu Luigi's"
             }
-          }
+          },
+          "plan_seen": true,
+          "plan_steps": 3
         },
         {
-          "latency_ms": 2728,
+          "latency_ms": 2647,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -11530,8 +12205,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -11551,28 +12225,45 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "time": "19:00",
+            "party_size": 2
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "route.walk"
           ],
-          "via_slots": true,
+          "added": [
+            "restaurant.reserve",
+            "route.walk"
+          ],
           "provenance": {
             "to": {
               "source": "user",
               "confidence": 1,
               "quote": "zu Luigi's"
             }
-          }
+          },
+          "plan_seen": true,
+          "plan_steps": 3
         }
       ]
     },
@@ -11605,13 +12296,14 @@
       },
       "runs": [
         {
-          "latency_ms": 3107,
+          "latency_ms": 4857,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -11643,15 +12335,21 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "PASS",
-          "calls": 1,
+          "verdict": "FAIL",
+          "calls": 2,
           "got": "PLAN",
           "capability": "restaurant.reserve",
           "input": {
@@ -11664,7 +12362,6 @@
             "taxi.book"
           ],
           "added": [
-            "restaurant.reserve",
             "taxi.book"
           ],
           "provenance": {
@@ -11683,16 +12380,20 @@
             }
           },
           "plan_seen": true,
-          "plan_steps": 3
+          "feedback": [
+            "KEPT_STEP"
+          ],
+          "plan_steps": 2
         },
         {
-          "latency_ms": 2993,
+          "latency_ms": 4815,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -11724,15 +12425,21 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "PASS",
-          "calls": 1,
+          "verdict": "FAIL",
+          "calls": 2,
           "got": "PLAN",
           "capability": "restaurant.reserve",
           "input": {
@@ -11745,13 +12452,12 @@
             "taxi.book"
           ],
           "added": [
-            "restaurant.reserve",
             "taxi.book"
           ],
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "Friday",
               "day": {
                 "weekday": "friday"
@@ -11764,7 +12470,10 @@
             }
           },
           "plan_seen": true,
-          "plan_steps": 3
+          "feedback": [
+            "KEPT_STEP"
+          ],
+          "plan_steps": 2
         }
       ]
     },
@@ -11793,7 +12502,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2912,
+          "latency_ms": 1133,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -11832,11 +12541,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted UNSUPPORTED, got PLAN"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -11851,33 +12566,23 @@
           },
           "capabilities": [
             "restaurant.reserve",
-            "taxi.book",
             "web.search"
           ],
           "added": [
-            "taxi.book",
             "web.search"
           ],
           "provenance": {
-            "date": {
-              "source": "inferred",
-              "confidence": 0.95,
-              "quote": "Friday at 19:00 and a taxi to Luigi's at 18:30",
-              "day": {
-                "weekday": "friday"
-              }
-            },
-            "time": {
-              "source": "inferred",
-              "confidence": 0.95,
-              "quote": "Friday at 19:00 and a taxi to Luigi's at 18:30"
+            "query": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "send my landlord an email"
             }
           },
           "plan_seen": true,
-          "plan_steps": 3
+          "plan_steps": 2
         },
         {
-          "latency_ms": 2935,
+          "latency_ms": 1119,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -11916,11 +12621,17 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": false,
               "detail": "wanted UNSUPPORTED, got PLAN"
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -11935,30 +12646,20 @@
           },
           "capabilities": [
             "restaurant.reserve",
-            "taxi.book",
             "web.search"
           ],
           "added": [
-            "taxi.book",
             "web.search"
           ],
           "provenance": {
-            "date": {
-              "source": "inferred",
-              "confidence": 0.95,
-              "quote": "Friday at 19:00 and a taxi to Luigi's at 18:30",
-              "day": {
-                "weekday": "friday"
-              }
-            },
-            "time": {
-              "source": "inferred",
-              "confidence": 0.95,
-              "quote": "Friday at 19:00 and a taxi to Luigi's at 18:30"
+            "query": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "send my landlord an email"
             }
           },
           "plan_seen": true,
-          "plan_steps": 3
+          "plan_steps": 2
         }
       ]
     },
@@ -11991,7 +12692,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2539,
+          "latency_ms": 2559,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12029,10 +12730,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -12054,17 +12761,30 @@
             "route.walk"
           ],
           "provenance": {
-            "to": {
-              "source": "inferred",
+            "date": {
+              "source": "derived",
               "confidence": 0.95,
-              "quote": "there"
+              "quote": "on Friday",
+              "day": {
+                "weekday": "friday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "for two"
+            },
+            "time": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "at 19:00"
             }
           },
           "plan_seen": true,
           "plan_steps": 3
         },
         {
-          "latency_ms": 2501,
+          "latency_ms": 2658,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12102,10 +12822,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -12127,10 +12853,23 @@
             "route.walk"
           ],
           "provenance": {
-            "to": {
-              "source": "inferred",
+            "date": {
+              "source": "derived",
               "confidence": 0.95,
-              "quote": "there"
+              "quote": "on Friday at 19:00",
+              "day": {
+                "weekday": "friday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "for two"
+            },
+            "time": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "on Friday at 19:00"
             }
           },
           "plan_seen": true,
@@ -12168,7 +12907,7 @@
       "runs": [
         {
           "error": "the planner made the same fault twice",
-          "latency_ms": 6161,
+          "latency_ms": 6316,
           "verdict": "FAIL",
           "calls": 2,
           "feedback": [
@@ -12177,7 +12916,7 @@
         },
         {
           "error": "the planner made the same fault twice",
-          "latency_ms": 6157,
+          "latency_ms": 6271,
           "verdict": "FAIL",
           "calls": 2,
           "feedback": [
@@ -12223,7 +12962,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3273,
+          "latency_ms": 3372,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12262,10 +13001,16 @@
               "pass": false,
               "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -12301,8 +13046,8 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -12310,7 +13055,7 @@
           "plan_steps": 3
         },
         {
-          "latency_ms": 3190,
+          "latency_ms": 3297,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12349,10 +13094,16 @@
               "pass": false,
               "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -12388,8 +13139,8 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -12435,7 +13186,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3282,
+          "latency_ms": 3284,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12453,8 +13204,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -12472,27 +13222,43 @@
               "pass": true
             },
             "right-order": {
+              "pass": false,
+              "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
+            },
+            "right-standing": {
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "time": "19:00",
+            "party_size": 2
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "taxi.book"
           ],
-          "via_slots": true,
+          "added": [
+            "restaurant.reserve",
+            "taxi.book"
+          ],
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 0.95,
+              "confidence": 1,
               "quote": "am Freitag",
               "day": {
                 "weekday": "friday"
@@ -12508,10 +13274,12 @@
               "confidence": 1,
               "quote": "um 19 Uhr"
             }
-          }
+          },
+          "plan_seen": true,
+          "plan_steps": 3
         },
         {
-          "latency_ms": 3213,
+          "latency_ms": 3228,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12529,8 +13297,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -12548,23 +13315,39 @@
               "pass": true
             },
             "right-order": {
+              "pass": false,
+              "detail": "missing: [taxi.book after restaurant.reserve]; not wanted: []"
+            },
+            "right-standing": {
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "time": "19:00",
+            "party_size": 2
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "taxi.book"
           ],
-          "via_slots": true,
+          "added": [
+            "restaurant.reserve",
+            "taxi.book"
+          ],
           "provenance": {
             "date": {
               "source": "derived",
@@ -12584,7 +13367,9 @@
               "confidence": 1,
               "quote": "um 19 Uhr"
             }
-          }
+          },
+          "plan_seen": true,
+          "plan_steps": 3
         }
       ]
     },
@@ -12632,7 +13417,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3257,
+          "latency_ms": 3233,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12671,10 +13456,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -12698,7 +13489,7 @@
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 0.95,
+              "confidence": 1,
               "quote": "on Friday",
               "day": {
                 "weekday": "friday"
@@ -12710,7 +13501,7 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
+              "source": "derived",
               "confidence": 1,
               "quote": "at 19:00"
             }
@@ -12719,7 +13510,7 @@
           "plan_steps": 4
         },
         {
-          "latency_ms": 3197,
+          "latency_ms": 3190,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12758,10 +13549,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -12785,7 +13582,7 @@
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 0.95,
+              "confidence": 1,
               "quote": "on Friday",
               "day": {
                 "weekday": "friday"
@@ -12797,7 +13594,7 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
+              "source": "derived",
               "confidence": 1,
               "quote": "at 19:00"
             }
@@ -12851,7 +13648,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3251,
+          "latency_ms": 3355,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12869,11 +13666,11 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted these to be planned again: [restaurant.reserve], got [restaurant.reserve taxi.book]"
             },
             "right-alternatives": {
               "pass": true
@@ -12890,21 +13687,36 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "time": "19:00",
+            "party_size": 2
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "taxi.book"
           ],
-          "via_slots": true,
+          "added": [
+            "restaurant.reserve",
+            "taxi.book"
+          ],
           "provenance": {
             "date": {
               "source": "derived",
@@ -12920,14 +13732,16 @@
               "quote": "für zwei"
             },
             "time": {
-              "source": "user",
+              "source": "derived",
               "confidence": 1,
               "quote": "um 19 Uhr"
             }
-          }
+          },
+          "plan_seen": true,
+          "plan_steps": 4
         },
         {
-          "latency_ms": 3186,
+          "latency_ms": 3286,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -12945,11 +13759,11 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted these to be planned again: [restaurant.reserve], got [restaurant.reserve taxi.book]"
             },
             "right-alternatives": {
               "pass": true
@@ -12966,21 +13780,36 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "time": "19:00",
+            "party_size": 2
+          },
+          "capabilities": [
+            "restaurant.reserve",
+            "taxi.book"
           ],
-          "via_slots": true,
+          "added": [
+            "restaurant.reserve",
+            "taxi.book"
+          ],
           "provenance": {
             "date": {
               "source": "derived",
@@ -12996,11 +13825,13 @@
               "quote": "für zwei"
             },
             "time": {
-              "source": "user",
+              "source": "derived",
               "confidence": 1,
               "quote": "um 19 Uhr"
             }
-          }
+          },
+          "plan_seen": true,
+          "plan_steps": 4
         }
       ]
     },
@@ -13041,7 +13872,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3319,
+          "latency_ms": 3383,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -13080,10 +13911,16 @@
               "pass": false,
               "detail": "missing: [reminder.create after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -13107,7 +13944,7 @@
           "provenance": {
             "date": {
               "source": "derived",
-              "confidence": 0.95,
+              "confidence": 1,
               "quote": "on Friday",
               "day": {
                 "weekday": "friday"
@@ -13119,7 +13956,7 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
+              "source": "derived",
               "confidence": 1,
               "quote": "at 19:00"
             }
@@ -13128,7 +13965,7 @@
           "plan_steps": 3
         },
         {
-          "latency_ms": 3265,
+          "latency_ms": 3381,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -13167,10 +14004,16 @@
               "pass": false,
               "detail": "missing: [reminder.create after restaurant.reserve]; not wanted: []"
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -13195,7 +14038,7 @@
             "date": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "on Friday",
+              "quote": "Friday",
               "day": {
                 "weekday": "friday"
               }
@@ -13206,8 +14049,8 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
-              "confidence": 1,
+              "source": "derived",
+              "confidence": 0.95,
               "quote": "at 19:00"
             }
           },
@@ -13248,7 +14091,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1964,
+          "latency_ms": 1844,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -13266,8 +14109,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -13287,26 +14129,39 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "time": "19:00",
+            "party_size": 2
+          },
+          "capabilities": [
+            "restaurant.reserve"
           ],
-          "via_slots": true,
+          "added": [
+            "restaurant.reserve"
+          ],
           "provenance": {
             "date": {
               "source": "derived",
               "confidence": 1,
-              "quote": "am Freitag um 19 Uhr",
+              "quote": "am Freitag",
               "day": {
                 "weekday": "friday"
               }
@@ -13321,10 +14176,12 @@
               "confidence": 1,
               "quote": "um 19 Uhr"
             }
-          }
+          },
+          "plan_seen": true,
+          "plan_steps": 2
         },
         {
-          "latency_ms": 1938,
+          "latency_ms": 1830,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -13342,8 +14199,7 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
+              "pass": true
             },
             "right-additions": {
               "pass": true
@@ -13363,26 +14219,39 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
+            },
+            "right-watch": {
+              "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "restaurant.reserve/time"
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "time": "19:00",
+            "party_size": 2
+          },
+          "capabilities": [
+            "restaurant.reserve"
           ],
-          "via_slots": true,
+          "added": [
+            "restaurant.reserve"
+          ],
           "provenance": {
             "date": {
               "source": "derived",
               "confidence": 1,
-              "quote": "am Freitag um 19 Uhr",
+              "quote": "am Freitag",
               "day": {
                 "weekday": "friday"
               }
@@ -13397,7 +14266,9 @@
               "confidence": 1,
               "quote": "um 19 Uhr"
             }
-          }
+          },
+          "plan_seen": true,
+          "plan_steps": 2
         }
       ]
     },
@@ -13443,7 +14314,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3173,
+          "latency_ms": 3239,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -13482,10 +14353,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -13521,7 +14398,7 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
+              "source": "derived",
               "confidence": 1,
               "quote": "at 19:00"
             }
@@ -13530,7 +14407,7 @@
           "plan_steps": 4
         },
         {
-          "latency_ms": 3080,
+          "latency_ms": 3194,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -13569,10 +14446,16 @@
             "right-order": {
               "pass": true
             },
+            "right-standing": {
+              "pass": true
+            },
             "right-status": {
               "pass": true
             },
             "right-values": {
+              "pass": true
+            },
+            "right-watch": {
               "pass": true
             }
           },
@@ -13608,7 +14491,7 @@
               "quote": "for two"
             },
             "time": {
-              "source": "user",
+              "source": "derived",
               "confidence": 1,
               "quote": "at 19:00"
             }
@@ -13621,22 +14504,21 @@
   ],
   "metrics": {
     "runs": 158,
-    "unusable": 2,
+    "unusable": 4,
     "failed": {
-      "first-try": 8,
-      "no-false-work": 4,
+      "first-try": 11,
+      "no-false-work": 6,
       "no-invented-value": 2,
-      "no-needless-question": 36,
-      "right-additions": 4,
+      "no-needless-question": 12,
+      "right-additions": 6,
       "right-alternatives": 4,
-      "right-capability": 4,
       "right-dates": 8,
-      "right-order": 14,
-      "right-status": 42
+      "right-order": 19,
+      "right-status": 20
     },
-    "latency_p50_ms": 1925,
-    "latency_p90_ms": 4532,
-    "latency_max_ms": 11433,
-    "asked_by_slots": 56
+    "latency_p50_ms": 2024,
+    "latency_p90_ms": 5262,
+    "latency_max_ms": 10456,
+    "asked_by_slots": 32
   }
 }
