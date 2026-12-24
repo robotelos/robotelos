@@ -252,8 +252,8 @@ func TestATextThatIsTheWholeRequestIsMissing(t *testing.T) {
 		"the text is the request":        {"Remind me tomorrow at 9", "Remind me tomorrow at 9", "Remind me tomorrow at 9", true},
 		"the same in other capitals":     {"Remind me tomorrow at 9", "remind me tomorrow at 9", "remind me tomorrow at 9", true},
 		"the text is what is to be done": {"Remind me tomorrow at 9 to call mom", "call mom", "call mom", false},
-		// "at 9 am" is in the request: the check asks back a time nobody said.
-		"a text of its own, in German": {"Erinnere mich morgen um 9 an die Miete (at 9 am)", "die Miete", "die Miete", false},
+		// 9:00 is in the request: the check asks back a time nobody said.
+		"a text of its own, in German": {"Erinnere mich morgen um 9:00 an die Miete", "die Miete", "die Miete", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := NextPlanningFor([]json.RawMessage{plan(tc.text, tc.quote)}, cat, When{Request: tc.request})
@@ -270,9 +270,9 @@ func TestATextThatIsTheWholeRequestIsMissing(t *testing.T) {
 	}
 }
 
-// The marker list of the time check is English only (a known limit): "um 9" carries no marker it knows, so the time is asked back, and the
-// text the person gave ("die Miete") stays as it is.
-func TestAGermanTimeWithoutAMarkerIsAskedBackAndTheTextStays(t *testing.T) {
+// "um 9" carries no marker the check knows, and the quote with its digit shows the time (issue 129). A quote without the hour is asked back,
+// and the text the person gave ("die Miete") stays as it is.
+func TestAGermanTimeIsShownByTheDigitsOfItsQuote(t *testing.T) {
 	def := CapabilityDef{
 		ID: "n.remind", Version: "1", Description: "Reminds.", Kind: KindAction,
 		InputSchema: map[string]any{
@@ -290,8 +290,13 @@ func TestAGermanTimeWithoutAMarkerIsAskedBackAndTheTextStays(t *testing.T) {
 	}
 	raw := json.RawMessage(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"r","capability":"n.remind","input":{"at":"2026-11-18T09:00:00","text":"die Miete"},"provenance":{"at":{"source":"derived","confidence":1,"quote":"morgen um 9"},"text":{"source":"user","confidence":1,"quote":"die Miete"}}}]}`)
 	d := NextPlanningFor([]json.RawMessage{raw}, cat, When{Request: "Erinnere mich morgen um 9 an die Miete"})
+	if d.Kind != DecidePlan {
+		t.Fatalf("the quote shows the time: %+v", d)
+	}
+	raw = json.RawMessage(strings.Replace(string(raw), "morgen um 9", "morgen", 1))
+	d = NextPlanningFor([]json.RawMessage{raw}, cat, When{Request: "Erinnere mich morgen an die Miete"})
 	if d.Kind != DecideClarify || len(d.Asks) != 1 || d.Asks[0].Field != "at" || d.Asks[0].Reason != AskConfirm {
-		t.Fatalf("a time without a marker is asked back, and only the time: %+v", d)
+		t.Fatalf("a time nobody said is asked back, and only the time: %+v", d)
 	}
 }
 
@@ -382,7 +387,7 @@ func TestAQuoteDiffersFromTheRequestOnlyInPunctuationAndSpacing(t *testing.T) {
 }
 
 // A time the planner wrote into a step but that the person never said is asked back, with the time on offer, and is not booked. The
-// check holds a small fixed list of English number words and phrases; it reads no model output and writes no sentence.
+// check reads digits and no word of any language (timequote.go).
 
 func timeDefs() (CapabilityDef, CapabilityDef) {
 	mk := func(id, field, format string) CapabilityDef {
@@ -414,30 +419,35 @@ func timeStatus(t *testing.T, request, value string, prov map[string]FieldSource
 }
 
 func TestATimeTheRequestShowsIsTheUsersOwn(t *testing.T) {
-	for _, tc := range []struct{ request, value string }{
-		{"Book a table at 8 pm", "20:00"},
-		{"Book a table at 20:00", "20:00"},
-		{"Book a table at eight", "20:00"},
-		{"Book a table at eight", "08:00"},
-		{"Book a table at half past seven", "19:30"},
-		{"Book a table at half past seven", "07:30"},
-		{"Book a table at quarter past seven", "19:15"},
-		{"Book a table at quarter to eight", "19:45"},
-		{"Book a table at noon", "12:00"},
-		{"Book a table at midnight", "00:00"},
-		{"Book a table tonight 19:30", "19:30"},
-		{"Book a table at 7.30 pm", "19:30"},
-		{"Book a table at 12:30 am", "00:30"},
-		{"Book a table 7 pm", "19:00"},
-		{"Book a table 8pm", "20:00"},
-		{"Book a table eight o'clock", "20:00"},
-		{"Book a table at 8 o'clock", "08:00"},
-		{"Book a table at seven thirty pm", "19:30"},
-		{"Book a table at 7 a.m.", "07:00"},
-		{"Book a table at 9", "09:00"},
+	for _, tc := range []struct{ request, value, quote string }{
+		{"Book a table at 8 pm", "20:00", "at 8 pm"},
+		{"Book a table at 20:00", "20:00", ""}, // a colon is its own proof
+		{"Book a table tonight 19:30", "19:30", "tonight"},
+		{"Book a table at 7.30 pm", "19:30", "7.30 pm"},
+		{"Book a table at 12:30 am", "00:30", "at 12:30 am"},
+		{"Book a table 8pm", "20:00", "8pm"},
+		{"Book a table at 8 o'clock", "08:00", "at 8 o'clock"},
+		{"Book a table at 9", "09:00", "at 9"},
+		{"Tisch um 19 Uhr", "19:00", "um 19 Uhr"},
 	} {
-		if got := timeStatus(t, tc.request, tc.value, nil); got != SlotFilled {
+		prov := map[string]FieldSource{"t": {Source: SourceUser, Confidence: new(1.0), Quote: tc.quote}}
+		if got := timeStatus(t, tc.request, tc.value, prov); got != SlotFilled {
 			t.Errorf("%q shows %s but it was asked: %s", tc.request, tc.value, got)
+		}
+	}
+}
+
+// A time in words only is asked back in every language alike: no list of the words of one language makes it better understood than another.
+func TestATimeInWordsOnlyIsAskedBackInEveryLanguage(t *testing.T) {
+	for _, tc := range []struct{ request, value, quote string }{
+		{"Book a table at half past seven", "19:30", "at half past seven"},
+		{"Book a table at noon", "12:00", "at noon"},
+		{"Tisch um halb acht", "19:30", "um halb acht"},
+		{"Une table à midi", "12:00", "à midi"},
+	} {
+		prov := map[string]FieldSource{"t": {Source: SourceUser, Confidence: new(1.0), Quote: tc.quote}}
+		if got := timeStatus(t, tc.request, tc.value, prov); got != SlotLowConfidence {
+			t.Errorf("%q: %s", tc.request, got)
 		}
 	}
 }
@@ -510,36 +520,16 @@ func TestADefaultTimeIsLeftToItsLabelAndANumberIsNotATime(t *testing.T) {
 }
 
 func TestADateTimeNeedsItsTimeOfDayShown(t *testing.T) {
-	if got := timeStatus(t, "Remind me on Friday at 9 am", "2026-11-18T09:00:00", nil); got != SlotFilled {
+	if got := timeStatus(t, "Remind me on Friday at 9 am", "2026-11-18T09:00:00", map[string]FieldSource{"l": {Source: SourceDerived, Confidence: new(1.0), Quote: "Friday at 9 am"}}); got != SlotFilled {
 		t.Errorf("the time of the value is shown: %s", got)
 	}
 	if got := timeStatus(t, "Remind me on Friday", "2026-11-18T09:00:00", nil); got != SlotLowConfidence {
 		t.Errorf("no time of day was said: %s", got)
 	}
-	if !TimeShown("2026-11-18T09:00:45", "Remind me at 9 am") || !TimeShown("2026-11-18 09:00", "Remind me at 9 am") {
+	if !TimeSaid("2026-11-18T09:00:45", "Remind me at 9 am", "Remind me at 9 am", Taken{}) || !TimeSaid("2026-11-18 09:00", "Remind me at 9 am", "Remind me at 9 am", Taken{}) {
 		t.Error("seconds never need to be said")
 	}
 	if got := timeStatus(t, "Remind me at 9 am", "2026-11-18", nil); got == SlotFilled {
 		t.Errorf("a value with no time of day cannot be shown: %s", got)
-	}
-}
-
-func TestTimeWordsAreOnlyTakenWhereAMarkerStandsBesideThem(t *testing.T) {
-	for _, tc := range []struct {
-		words, value string
-		want         bool
-	}{
-		{"for two", "02:00", false},
-		{"one of us at six", "06:00", true},
-		{"one of us", "01:00", false},
-		{"it is 18.11. today", "18:11", false},
-		{"20:00", "20:00", true},
-		{"at 25", "01:00", false},
-		{"at 8 pm", "20:00:00", true},
-		{"at 8 pm", "20:00:30", true},
-	} {
-		if got := TimeShown(tc.value, tc.words); got != tc.want {
-			t.Errorf("TimeShown(%q, %q) = %v, want %v", tc.value, tc.words, got, tc.want)
-		}
 	}
 }

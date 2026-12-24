@@ -331,14 +331,13 @@ func (h *Hub) Reconnect(sessionID string) error {
 }
 
 func (h *Hub) emitView(s *session, convID string, cs *convSub, status, errText string) {
-	dto := ViewDTO{
-		Conversation: client.Project(convID, s.info.Principal, cs.sub.View()),
-		SessionID:    s.info.ID, Status: status, Error: errText, UpToDate: cs.sub.UpToDate(),
-	}
 	s.mu.Lock()
-	dto.Events = append([]string{}, cs.log...)
+	info, events := s.info, append([]string{}, cs.log...) // a reconnect writes both
 	s.mu.Unlock()
-	h.emit("view:"+s.info.ID, dto)
+	h.emit("view:"+info.ID, ViewDTO{
+		Conversation: client.Project(convID, info.Principal, cs.sub.View()),
+		SessionID:    info.ID, Status: status, Error: errText, UpToDate: cs.sub.UpToDate(), Events: events,
+	})
 }
 
 // Answer answers an approval with "approve" or "reject". The digest and the
