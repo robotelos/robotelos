@@ -9,7 +9,7 @@
 # Both stages run on the target platform (no build-platform stage): the traced node_modules must match the platform
 # that runs them.
 
-FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS build
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 # Node 25 and later ship no corepack; a pinned corepack provides pnpm at the version and sha512 of the packageManager
 # field of ui/package.json and sdk/control-api-ts/package.json. The corepack tarball is fetched, checked against the
 # sha512 of corepack@0.37.0 on the npm registry, and installed from the checked file.
@@ -47,7 +47,7 @@ RUN pnpm licenses list --prod --json > /tmp/licenses.json \
 # The project's own licence, next to the package licences (the runtime stage copies nothing from the build context).
 COPY LICENSE /out/licenses/LICENSE
 
-FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 ARG VERSION
 ARG REVISION
 ARG CREATED
