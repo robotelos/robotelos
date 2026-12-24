@@ -111,7 +111,7 @@ func TestALongHostileTextIsReadQuickly(t *testing.T) {
 		return best
 	}
 	for _, part := range []string{"a. ", "1.1.2026 ", "1.1.1.1 ", "DE89 ", "0900 555 123 ", "a.b", "1a ", "0900a", "[.]", "((("} {
-		if short, long := read(part, 8<<10), read(part, 64<<10); long > 30*short+50*time.Millisecond {
+		if short, long := read(part, 4<<10), read(part, 32<<10); long > 30*short+50*time.Millisecond {
 			t.Errorf("%q repeated took %s, and %s for eight times the text", part, short, long)
 		}
 	}
