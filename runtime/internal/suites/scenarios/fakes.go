@@ -870,6 +870,15 @@ func (s *ScriptedChooser) Choose(_ context.Context, req interaction.ChooseReques
 	}
 	if ref == FirstInList {
 		ref = req.Candidates[0].Ref
+	} else if n := len(s.asked); n > 1 && req.Candidates[0].Number > 1 {
+		// The same question in the reverse order, with the refs given anew: the same work is meant.
+		for _, was := range s.asked[n-2].Candidates {
+			for _, is := range req.Candidates {
+				if was.Ref == s.answers[req.TurnText] && was.Number == is.Number {
+					ref = is.Ref
+				}
+			}
+		}
 	}
 	return json.RawMessage(`{"ref":"` + ref + `"}`), nil
 }

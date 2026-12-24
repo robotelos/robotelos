@@ -1156,3 +1156,14 @@ call for a turn that is not exact while a list is open. The goal agent raises no
 
 Scenario (`open_choice_test.go`): **OC1**, answers by position and by name in languages the list is not in, exact ones without a model call,
 a refusal, and an option that does not exist. Eval: `evalkit/testdata/options.json` with `robotelos-eval chooser -data`.
+
+### 3.49 No work is chosen for its place in the list (robotelos/robotelos#935)
+
+A turn that names none of several open works ("stop that", a bare "yes") must be asked about. A small model tends to take the first work
+of the list instead. So `Chooser.Choose` asks twice: the second time the list is in the reverse order and the refs are given anew, and only
+the same work both times counts. The number of a work stays the same in both, so "the second one" still works. Anything else is `none`, and
+the person is asked which. A model that says `none` at first is not asked again. The cost is a second short model call when something is
+chosen.
+
+Scenario (`multigoal_test.go`): **TestAYesWithTwoApprovalsOpenIsAskedAbout**, with a model that says none and with one that takes the first
+of the list: nothing is approved. Eval: `evalkit/testdata/chooser.json`.
