@@ -609,13 +609,14 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	}
 	req := Request{Prompt: prompt, History: bounded, Facts: in.Facts}
 
+	model := Careful(n.Model)
 	var last error
 	var best *Message // a message that makes every required assertion but does not quote every ref of in.Confirm
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return Message{}, err
 		}
-		raw, err := n.Model.Generate(ctx, req)
+		raw, err := model.Generate(ctx, req)
 		if err != nil {
 			last = fmt.Errorf("%w: %w", ErrUnavailable, err)
 			if attempt >= 2 {
