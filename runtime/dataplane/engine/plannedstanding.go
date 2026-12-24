@@ -4,9 +4,11 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -45,9 +47,33 @@ func (e *Engine) standUp(ctx context.Context, st *runState, s taskplanner.Standi
 		g.Calendar = &Calendar{At: c.At, Days: days, Zone: c.Zone}
 	}
 	if _, err := Stand(ctx, e.cfg.DB, g); err != nil {
+		if reason := refusedStanding(err, e.cfg.Zone); reason != "" {
+			return e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": reason}))
+		}
 		return fmt.Errorf("engine: set up the standing goal of %s: %w", st.ID, err)
 	}
 	return e.reportPlanless(ctx, st, reportStanding, narratorFact("standing.created", standingFactData(s, e.cfg.Zone)))
+}
+
+// refusedStanding is the reason the person is told for a schedule that was not set up, empty for a fault that is not theirs to know.
+func refusedStanding(err error, zone string) string {
+	if same := (*StandingExistsError)(nil); errors.As(err, &same) {
+		loc, err := time.LoadLocation(cmp.Or(same.Zone, zone)) // as standing.created gave it
+		if err != nil {
+			loc = time.UTC
+		}
+		reason := same.Error() + ", until " + same.Until.In(loc).Format("2006-01-02 15:04")
+		if same.Paused {
+			reason += "; it is paused and can be resumed"
+		}
+		return reason
+	}
+	for _, refusal := range []error{ErrStandingNoRound, ErrStandingFull} {
+		if errors.Is(err, refusal) {
+			return refusal.Error()
+		}
+	}
+	return ""
 }
 
 // standingFactData is what the person is told about a schedule that was set up: the task, when it falls due and until when, in words

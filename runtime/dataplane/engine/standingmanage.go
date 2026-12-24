@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -239,7 +240,7 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	defer func() { _ = tx.Rollback() }()
 	words := strings.ToLower(strings.TrimSpace(c.Words))
 	rows, err := tx.QueryContext(ctx, `
-		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, (trigger_keys IS NOT NULL AND every_seconds IS NULL AND calendar IS NULL), next_slot_at, max_slots, now(),
+		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, COALESCE(to_jsonb(trigger_keys), '[]'), next_slot_at, until_at, max_slots, now(),
 		       g.conversation_id = $2
 		  FROM robotelos_standing_goals g
 		 WHERE g.account_id = $1 AND `+changeable+` AND g.status <> 'ENDED' AND `+named+`
@@ -249,23 +250,39 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	}
 	type goal struct {
 		id, status, reason, last string
-		every                    sql.NullInt64
-		calRaw                   []byte
-		next, now                time.Time
-		maxSlots                 int
-		onEvents, here           bool
+		horizon
+
+		now        time.Time
+		maxSlots   int
+		here, left bool
+		ahead      time.Time // the next round by the clock after now
 	}
 	var found []goal
 	for rows.Next() {
 		var g goal
-		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &g.calRaw, &g.onEvents, &g.next, &g.maxSlots, &g.now, &g.here); err != nil {
+		var calendar, keys []byte
+		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &calendar, &keys, &g.next, &g.until, &g.maxSlots, &g.now, &g.here); err != nil {
 			_ = rows.Close()
 			return "", fmt.Errorf("engine: read the schedule: %w", err)
+		}
+		if err := g.read(calendar, keys); err != nil {
+			_ = rows.Close()
+			return "", err
+		}
+		if g.ahead, g.left, err = g.roundLeft(g.now); err != nil {
+			_ = rows.Close()
+			return "", err
 		}
 		found = append(found, g)
 	}
 	if err := rows.Close(); err != nil {
 		return "", fmt.Errorf("engine: find the schedule: %w", err)
+	}
+	if len(found) > 1 {
+		// One that will have no round any more, such as one whose end passed while it was paused, does not stand in the way of one that has.
+		if live := slices.DeleteFunc(slices.Clone(found), func(g goal) bool { return !g.left }); len(live) > 0 {
+			found = live
+		}
 	}
 	if len(found) > 1 {
 		// Words that name one goal of the conversation asked in name that one, even when they also match one set up elsewhere.
@@ -304,16 +321,14 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	if err != nil {
 		return "", err
 	}
+	// Its end came while it was paused, or comes before its next time: resumed, it would never run again (robotelos/robotelos#918).
+	if c.Action == StandingResume && !g.left {
+		return "", ErrStandingEnded
+	}
 	// A resumed schedule goes on at its next time after now: the rounds it missed while paused are not made now. A goal that events start
 	// has no next time; the events that came while it was paused started nothing.
-	if was.Status == goals.StandingPaused && now.Status == goals.StandingActive && !g.onEvents {
-		step, err := scheduleStep(g.every, g.calRaw)
-		if err != nil {
-			return "", err
-		}
-		for !next.After(g.now) {
-			next = step(next)
-		}
+	if was.Status == goals.StandingPaused && now.Status == goals.StandingActive {
+		next = g.ahead
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_standing_goals
@@ -349,22 +364,6 @@ func LastStandingChange(ctx context.Context, db *sql.DB, account, key string) (s
 		return "", false, fmt.Errorf("engine: look up the change %s: %w", key, err)
 	}
 	return status, true, nil
-}
-
-// scheduleStep is the step from one slot to the next of a stored schedule.
-func scheduleStep(every sql.NullInt64, calRaw []byte) (func(time.Time) time.Time, error) {
-	if calRaw != nil {
-		var c Calendar
-		if err := json.Unmarshal(calRaw, &c); err != nil {
-			return nil, fmt.Errorf("engine: read the calendar: %w", err)
-		}
-		return c.after, nil
-	}
-	period := time.Duration(every.Int64) * time.Second
-	if period <= 0 {
-		return nil, errors.New("engine: the schedule has no period")
-	}
-	return func(t time.Time) time.Time { return t.Add(period) }, nil
 }
 
 // StandingRoundOfChange says what the round of the standing goal that the change with this key changed is doing now, in the
