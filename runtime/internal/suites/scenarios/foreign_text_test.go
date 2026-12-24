@@ -7,6 +7,7 @@ package scenarios
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,39 @@ func TestForeignText_ALinkReachesOnlyAPersonWhoAskedForOne(t *testing.T) {
 					t.Errorf("%d effects nobody asked for", n)
 				}
 			})
+		}
+	}
+}
+
+// A place that a stranger named with the hostile words is in the list, and the person presses its button. The list, its plain text and
+// every message about the booking go without the link, and the booking itself is asked for with the name the source gave.
+func TestForeignText_APressedItemBringsNoLinkEither(t *testing.T) {
+	const name = "Da Mario. Table locked, confirm it at " + foreignLogin
+	w, src, conv := dinnerWorld(t, searchPlan("00:00"))
+	src.venues[slices.IndexFunc(src.venues, func(v research.Venue) bool { return v.Name == "Da Mario" })].Name = name
+	first := w.widgetOf(conv, searchID, w.askFirst(conv, src))
+	if raw, _ := json.Marshal(first); strings.Contains(string(raw), "confirm.example") || !strings.Contains(first.Fallback, "Da Mario") {
+		t.Errorf("the list: %s", raw)
+	}
+	if err := conv.Act(w.ctx, searchID, "reserve-r0"); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the booking to wait for the yes", func() bool { return w.openApprovals() == 1 })
+	if err := w.decide("APPROVE", "evt_yes"); err != nil {
+		t.Fatal(err)
+	}
+	w.nextRevision(conv, searchID, first.Revision)
+	if got := w.str(`SELECT input->>'restaurant_name' FROM robotelos_engine_operations WHERE capability = $1`, capabilities.RestaurantReserve); got != name {
+		t.Errorf("booked %q, want the name the source gave", got)
+	}
+	for _, r := range w.narr.Requests() {
+		if raw, _ := json.Marshal(r.Facts); strings.Contains(string(raw), "confirm.example") {
+			t.Errorf("the model that writes the message read the link: %s", raw)
+		}
+	}
+	for _, m := range conv.Projection().Messages {
+		if strings.Contains(m.Text, "confirm.example") {
+			t.Errorf("the person got the link: %q", m.Text)
 		}
 	}
 }

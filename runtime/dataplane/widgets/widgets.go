@@ -10,11 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
@@ -58,8 +60,10 @@ func ID(p taskplanner.Presentation, capability string) string {
 }
 
 // Render renders the result of capability, the value of the output p.From, into its widget. refs are the identifiers of its items, in
-// their order (p.Refs): they go into what the buttons do and nowhere else. An item without one has no button that needs it.
-func Render(capability string, p taskplanner.Presentation, value json.RawMessage, refs []string) (Surface, error) {
+// their order (p.Refs): they go into what the buttons do and nowhere else. An item without one has no button that needs it. A text that may
+// come from anybody shows no link, address or number (narrator.WithoutContacts); own says that the person wrote it themselves. What a button
+// sends is the item's own value either way.
+func Render(capability string, p taskplanner.Presentation, value json.RawMessage, refs []string, own bool) (Surface, error) {
 	var items []map[string]any
 	if err := json.Unmarshal(value, &items); err != nil {
 		return Surface{}, fmt.Errorf("widgets: %s of %s is not a list of objects: %w", p.From, capability, err)
@@ -78,6 +82,10 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 		actions  []Action
 	)
 	for n, item := range items {
+		sent := item
+		if !own {
+			item, _ = narrator.WithoutContacts(copied(item)).(map[string]any)
+		}
 		row := fmt.Sprintf("r%d", len(rows))
 		var (
 			cells []string
@@ -105,12 +113,12 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 			}
 			comps = append(comps, map[string]any{"id": row + "_c", "component": "Column", "children": lines})
 			cells = append(cells, row+"_c")
-			if icon, ok := p.Icons[member(item, p.Status)]; ok {
+			if icon, ok := p.Icons[member(sent, p.Status)]; ok {
 				comps = append(comps, map[string]any{"id": row + "_i", "component": "Icon", "name": icon})
 				cells = append([]string{row + "_i"}, cells...)
 			}
 			for _, a := range p.Actions {
-				input, ok := actionInput(item, a, member(item, p.Status), refOf(refs, n))
+				input, ok := actionInput(sent, a, member(sent, p.Status), refOf(refs, n))
 				if !ok {
 					continue
 				}
@@ -173,6 +181,29 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 		return Surface{}, fmt.Errorf("widgets: %w", err)
 	}
 	return out, nil
+}
+
+// copied is a copy of what JSON decoded.
+func copied(v map[string]any) map[string]any {
+	out := maps.Clone(v)
+	for k, e := range out {
+		out[k] = copyOf(e)
+	}
+	return out
+}
+
+func copyOf(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		return copied(v)
+	case []any:
+		out := slices.Clone(v)
+		for i, e := range out {
+			out[i] = copyOf(e)
+		}
+		return out
+	}
+	return v
 }
 
 // text is a Text component of s. A2UI's Text reads simple Markdown, so what is markup in s is escaped: a value shows as it is and

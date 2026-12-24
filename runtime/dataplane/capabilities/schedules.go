@@ -39,7 +39,7 @@ func scheduleList() taskplanner.CapabilityDef {
 		ID: ScheduleList, Version: "1",
 		Description: "Lists the things that repeat on a schedule for the person, in this conversation and in any other of theirs (marked elsewhere; only counted when others read along): what each does, when, until when, whether it is paused, when it runs next and how the last time went.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
-		Outputs:     []string{"schedules", "count", "elsewhere_count", "refs"}, OptionalOutputs: []string{"elsewhere_count"}, Internal: []string{"refs"},
+		Outputs:     []string{"schedules", "count", "elsewhere_count", "refs"}, OptionalOutputs: []string{"elsewhere_count"}, Internal: []string{"refs"}, OwnWords: []string{"schedules"},
 		RetrySafe: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 		// Each schedule as a row: what it does, when it runs next and until when, an icon for whether it runs, and buttons that pause,

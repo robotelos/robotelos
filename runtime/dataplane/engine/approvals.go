@@ -18,6 +18,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
@@ -541,7 +542,13 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			stored[pinnedBookingKey] = b.id
 			stored[pinnedRowsKey] = pinned
 		}
-		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", data)
+		told := data
+		if st.Request.Press != nil || byRef {
+			// The details are those of an item that a source listed, or of a booking as it was kept, and not the person's words.
+			told = maps.Clone(data)
+			told[narrator.ForeignWords] = []string{"details"}
+		}
+		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", told)
 		if err != nil {
 			return err
 		}

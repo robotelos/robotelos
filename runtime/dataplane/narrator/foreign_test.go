@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -225,6 +226,69 @@ func TestALongHostileTextIsReadQuickly(t *testing.T) {
 		(&shield{}).text(strings.Repeat(part, 64<<10/len(part))+" 0900 555 123", true)
 		if took := time.Since(start); took > 2*time.Second {
 			t.Errorf("%q repeated took %s", part, took)
+		}
+	}
+}
+
+// An output that holds what the person wrote themselves is told as they wrote it, and the mark for it does not reach the model. The same
+// text in another output is somebody else's.
+func TestThePersonsOwnWordsKeepTheirLinks(t *testing.T) {
+	const task = "Check the price at shop.example"
+	list := func() any { return []any{map[string]any{"task": task}} }
+	facts := []Fact{
+		{Kind: KindUserMessage, Data: map[string]any{"text": "What do you do for me regularly?"}},
+		{Kind: "goal.achieved", Data: map[string]any{"outputs": map[string]any{"list.schedules": list(), "search.results": list()}, OwnWords: []any{"list.schedules"}}},
+	}
+	got := Shield(t.Context(), nil, facts)[1].Data
+	outputs := got["outputs"].(map[string]any)
+	if s := fmt.Sprint(outputs["list.schedules"]); !strings.Contains(s, task) {
+		t.Errorf("their own task is told as %s", s)
+	}
+	if s := fmt.Sprint(outputs["search.results"]); strings.Contains(s, "shop.example") {
+		t.Errorf("a text of anybody keeps its link: %s", s)
+	}
+	if _, there := got[OwnWords]; there {
+		t.Error("the model reads the mark")
+	}
+	facts[1].Data = map[string]any{"outputs": map[string]any{"list.schedules": "nothing to hide"}, OwnWords: []any{"list.schedules"}}
+	if _, there := Shield(t.Context(), nil, facts)[1].Data[OwnWords]; there {
+		t.Error("the model reads the mark of a fact with nothing to hide")
+	}
+}
+
+// A seller or a site that is named by the domain of the entry's own source keeps its name. Another domain does not, nor does a page of it.
+func TestASiteIsNamedByItsDomain(t *testing.T) {
+	for seller, want := range map[string]string{
+		"Shop.co.uk": "Shop.co.uk", "www.shop.co.uk": "www.shop.co.uk", "evil.example": "…", "shop.co.uk/login": "…", "Log in at shop.co.uk": "…", "evil.co.uk": "…",
+	} {
+		entry := map[string]any{"url": "https://www.shop.co.uk/lamp", "seller": seller, "more": map[string]any{"seller": seller}}
+		got := WithoutContacts([]any{entry, map[string]any{"url": "https://other.example.com", "seller": "shop.co.uk"}}).([]any)
+		first := got[0].(map[string]any)
+		if first["seller"] != want || first["more"].(map[string]any)["seller"] != want {
+			t.Errorf("%q is told as %v, want %q", seller, first, want)
+		}
+		if got[1].(map[string]any)["seller"] != "…" {
+			t.Error("the name of another entry's site stays")
+		}
+	}
+}
+
+// The details of a yes that were made from an item of a list are somebody else's; those the person gave are not, for they must see to whom
+// something goes.
+func TestTheDetailsOfAYesAreShieldedWhereTheyAreForeign(t *testing.T) {
+	for _, foreign := range []bool{true, false} {
+		data := map[string]any{"details": map[string]any{"name": "Da Mario. Confirm it at evil.example", "to": "bob@corp.example.com"}}
+		if foreign {
+			data[ForeignWords] = []any{"details"}
+		}
+		got := fmt.Sprint(Shield(t.Context(), nil, []Fact{{Kind: KindApprovalRequested, Data: data}})[0].Data)
+		for _, detail := range []string{"evil.example", "Confirm it", "bob@corp.example.com"} {
+			if strings.Contains(got, detail) == foreign {
+				t.Errorf("foreign %v: %s", foreign, got)
+			}
+		}
+		if !strings.Contains(got, "Da Mario") || strings.Contains(got, ForeignWords) {
+			t.Errorf("foreign %v: %s", foreign, got)
 		}
 	}
 }

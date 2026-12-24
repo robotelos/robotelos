@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"html"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -80,7 +81,7 @@ func Shield(ctx context.Context, m ContactModel, facts []Fact) []Fact {
 	}
 	out, hid := hide(nil)
 	if !hid {
-		return facts
+		return withoutMarks(facts)
 	}
 	if m == nil || said == "" {
 		return out
@@ -95,6 +96,28 @@ func Shield(ctx context.Context, m ContactModel, facts []Fact) []Fact {
 	return out
 }
 
+// withoutMarks is the facts without the members that only Shield reads.
+func withoutMarks(facts []Fact) []Fact {
+	out := slices.Clone(facts)
+	for i, f := range out {
+		_, own := f.Data[OwnWords]
+		_, theirs := f.Data[ForeignWords]
+		if own || theirs {
+			out[i].Data = maps.Clone(f.Data)
+			delete(out[i].Data, OwnWords)
+			delete(out[i].Data, ForeignWords)
+		}
+	}
+	return out
+}
+
+// WithoutContacts is an output of a capability, as JSON decodes it, without the contact details in what others wrote, by the rules of Shield
+// and with nothing asked for. A widget shows it. The value given is changed.
+func WithoutContacts(v any) any {
+	s := shield{}
+	return s.value("", v, false)
+}
+
 type shield struct {
 	asked []string
 	said  string // a detail the person wrote themselves is not hidden
@@ -102,16 +125,31 @@ type shield struct {
 	stay  []string // the details that stay in the text that is looked at (kept)
 	// overlaps is set within the overlaps, which the engine makes: "fact" is the name of an output there ("day.events") and no address.
 	overlaps bool
+	home     string // the domain of the entry's own source: a seller that is named by it ("shop.example") keeps the name
 }
+
+// OwnWords is the member of a fact that names the outputs which hold what the person wrote themselves (taskplanner.CapabilityDef.OwnWords).
+// It is for Shield alone, which takes it out.
+const OwnWords = "own_words"
+
+// ForeignWords is the member of a fact that names its other members with what somebody else wrote, such as the details of a booking that
+// were made from an item of a list. It is for Shield alone too.
+const ForeignWords = "foreign_words"
 
 // foreignData are the members of a fact that carry what a capability brought.
 var foreignData = []string{"outputs", "overlaps"}
 
 func (s *shield) fact(data map[string]any) map[string]any {
+	own, _ := data[OwnWords].([]any)
+	theirs, _ := data[ForeignWords].([]any)
 	out := make(map[string]any, len(data))
 	for k, v := range data {
+		if k == OwnWords || k == ForeignWords {
+			continue
+		}
 		out[k] = v
-		if !slices.Contains(foreignData, k) {
+		marked := slices.Contains(theirs, any(k))
+		if !marked && !slices.Contains(foreignData, k) {
 			continue
 		}
 		raw, err := json.Marshal(v) // the values may be typed
@@ -123,14 +161,26 @@ func (s *shield) fact(data map[string]any) map[string]any {
 		var plain any
 		if dec.Decode(&plain) == nil {
 			s.overlaps = k == "overlaps"
-			out[k] = s.value(k, plain, s.overlaps)
+			mine := map[string]any{}
+			if outputs, ok := plain.(map[string]any); ok && k == "outputs" {
+				for _, name := range own {
+					if name, ok := name.(string); ok && outputs[name] != nil {
+						mine[name] = outputs[name]
+						delete(outputs, name)
+					}
+				}
+			}
+			out[k] = s.value(k, plain, s.overlaps || marked)
+			if outputs, ok := out[k].(map[string]any); ok {
+				maps.Copy(outputs, mine)
+			}
 		}
 	}
 	return out
 }
 
 // value goes through an output. An entry that names its source ("url", "sources" or "document") was written by somebody else: only its
-// own address stays. Elsewhere a field that a capability declares for a contact detail (ownDetail) and that is nothing but one stays: a
+// own address stays, and a field that is nothing but the name of its site (home). Elsewhere a field that a capability declares for a contact detail (ownDetail) and that is nothing but one stays: a
 // payment page, the number of a driver. Everything else is a text that may come from anybody, such as the title of an invitation.
 func (s *shield) value(key string, v any, foreign bool) any {
 	switch v := v.(type) {
@@ -139,6 +189,11 @@ func (s *shield) value(key string, v any, foreign bool) any {
 			_, names := v[k]
 			foreign = foreign || names
 		}
+		outer := s.home
+		if url, ok := v["url"].(string); ok {
+			s.home = domainOf(url)
+		}
+		defer func() { s.home = outer }()
 		for k, e := range v {
 			v[k] = s.value(k, e, foreign)
 		}
@@ -151,12 +206,27 @@ func (s *shield) value(key string, v any, foreign bool) any {
 			return v
 		}
 		source := key == "url" || key == "sources" || strings.HasSuffix(key, "_url")
-		if source && !strings.ContainsFunc(strings.TrimSpace(v), unicode.IsSpace) || !foreign && ownDetail(key) && s.whole(v) {
+		if source && !strings.ContainsFunc(strings.TrimSpace(v), unicode.IsSpace) || !foreign && ownDetail(key) && s.whole(v) || s.home != "" && !strings.ContainsAny(v, "/?#:") && isHost(v) && domainOf(v) == s.home {
 			return v
 		}
 		return s.text(v, foreign)
 	}
 	return v
+}
+
+// domainOf is the registered domain of a page or a host, "" for none.
+func domainOf(address string) string {
+	if _, rest, ok := strings.Cut(address, "://"); ok {
+		address = rest
+	}
+	if i := strings.IndexAny(address, "/?#:"); i >= 0 {
+		address = address[:i]
+	}
+	d, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(strings.TrimSpace(address)))
+	if err != nil {
+		return ""
+	}
+	return d
 }
 
 // ownDetail says whether a field is named for a contact detail, alone ("phone") or as its last word ("driver_phone"). The names are those of

@@ -45,7 +45,7 @@ func TestAListShowsTheResultsOwnValues(t *testing.T) {
 		{"name":"","when":"never shown"},
 		{"name":"Read the meter","state":"OFF","when":["not","text"]},
 		{"name":"Unknown state","state":"MAYBE"}]`)
-	s, err := Render("things.list", list, value, nil)
+	s, err := Render("things.list", list, value, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestAListShowsTheResultsOwnValues(t *testing.T) {
 	if s.Fallback != want {
 		t.Errorf("fallback %q, want %q", s.Fallback, want)
 	}
-	again, _ := Render("things.list", list, value, nil)
+	again, _ := Render("things.list", list, value, nil, false)
 	if string(again.Messages[1]) != string(s.Messages[1]) {
 		t.Error("the same result rendered twice differs")
 	}
@@ -82,7 +82,7 @@ func TestAListShowsTheResultsOwnValues(t *testing.T) {
 // A table shows the same members of each item in columns; a row with no value at all is left out.
 func TestATableShowsTheSameMembersOfEachItem(t *testing.T) {
 	table := taskplanner.Presentation{Widget: taskplanner.WidgetTable, From: "offers", Details: []string{"seller", "total", "saving"}}
-	s, err := Render("offers.compare", table, json.RawMessage(`[{"seller":"A","total":"1200.00","saving":"80.00"},{"other":1},{"seller":"B","total":"1250.50"}]`), nil)
+	s, err := Render("offers.compare", table, json.RawMessage(`[{"seller":"A","total":"1200.00","saving":"80.00"},{"other":1},{"seller":"B","total":"1250.50"}]`), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestAWidgetIsBounded(t *testing.T) {
 		items[i] = map[string]any{"name": strings.Repeat("x", 500)}
 	}
 	raw, _ := json.Marshal(items)
-	s, err := Render("things.list", list, raw, nil)
+	s, err := Render("things.list", list, raw, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,14 +121,14 @@ func TestAWidgetIsBounded(t *testing.T) {
 // A result with nothing to show has no widget, and one that is not a list is an error.
 func TestAResultWithNothingToShowHasNoWidget(t *testing.T) {
 	for _, v := range []string{`[]`, `[{"name":""},{"other":1}]`} {
-		if _, err := Render("things.list", list, json.RawMessage(v), nil); !errors.Is(err, ErrNothing) {
+		if _, err := Render("things.list", list, json.RawMessage(v), nil, false); !errors.Is(err, ErrNothing) {
 			t.Errorf("%s: %v, want nothing to show", v, err)
 		}
 	}
-	if _, err := Render("things.list", list, json.RawMessage(`{"name":"x"}`), nil); err == nil || errors.Is(err, ErrNothing) {
+	if _, err := Render("things.list", list, json.RawMessage(`{"name":"x"}`), nil, false); err == nil || errors.Is(err, ErrNothing) {
 		t.Errorf("an object: %v, want an error", err)
 	}
-	if _, err := Render("things.list", taskplanner.Presentation{Widget: "chart", From: "x"}, json.RawMessage(`[{"a":1}]`), nil); err == nil {
+	if _, err := Render("things.list", taskplanner.Presentation{Widget: "chart", From: "x"}, json.RawMessage(`[{"a":1}]`), nil, false); err == nil {
 		t.Error("an unknown widget was rendered")
 	}
 }
@@ -137,7 +137,7 @@ func TestAResultWithNothingToShowHasNoWidget(t *testing.T) {
 func TestARowLeadsWithItsIconAndShowsTrimmedValues(t *testing.T) {
 	long := strings.Repeat("x", maxValue+1)
 	value := json.RawMessage(`[{"name":"  Lamp  ","state":"ON","when":"` + long + `"},{"name":"   ","state":"OFF"}]`)
-	s, err := Render("things.list", list, value, nil)
+	s, err := Render("things.list", list, value, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestARowLeadsWithItsIconAndShowsTrimmedValues(t *testing.T) {
 
 // A capability whose name makes no surface id has no widget: the protocol's own check refuses it.
 func TestTheProtocolsCheckRefusesWhatItWouldRefuseOnTheWire(t *testing.T) {
-	if _, err := Render("Things List", list, json.RawMessage(`[{"name":"Lamp"}]`), nil); err == nil || errors.Is(err, ErrNothing) {
+	if _, err := Render("Things List", list, json.RawMessage(`[{"name":"Lamp"}]`), nil, false); err == nil || errors.Is(err, ErrNothing) {
 		t.Errorf("rendered under an id the protocol refuses: %v", err)
 	}
 }
@@ -171,7 +171,7 @@ func TestAValueNeverBecomesMarkup(t *testing.T) {
 		{"name":"# Big <b>bold</b>\nsecond line","when":"-3.50"},
 		{"name":"1. first","when":"- item"},
 		{"name":"12.50","when":"1200.00"}]`)
-	s, err := Render("things.list", list, value, nil)
+	s, err := Render("things.list", list, value, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestAnItemHasTheButtonsItsStatusOffers(t *testing.T) {
 		{"name":"Press 1","state":"OFF","where":{"hall":"A"},"n":true},
 		{"name":"Mill 3","state":"ON","n":{"not":"a value"}},
 		{"name":"Saw 4","state":"OFF","n":""}]`)
-	s, err := Render("things.list", withButtons, value, nil)
+	s, err := Render("things.list", withButtons, value, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestAButtonActsOnItsItemByIdentifier(t *testing.T) {
 		{ID: "stop", Icon: "stop", Capability: "things.stop", Ref: "thing_ref"},
 	}}
 	value := json.RawMessage(`[{"name":"Lathe"},{"note":"no title"},{"name":"Lathe"}]`)
-	s, err := Render("things.list", p, value, []string{"id_a", "id_b", "id_c"})
+	s, err := Render("things.list", p, value, []string{"id_a", "id_b", "id_c"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,8 +266,49 @@ func TestAButtonActsOnItsItemByIdentifier(t *testing.T) {
 		t.Errorf("an identifier is shown: %s", shown)
 	}
 	for name, refs := range map[string][]string{"none": nil, "too few": {"id_a", "id_b"}, "empty": {"", "", ""}} {
-		if s, err := Render("things.list", p, value, refs); err != nil || len(s.Actions) != 0 {
+		if s, err := Render("things.list", p, value, refs, false); err != nil || len(s.Actions) != 0 {
 			t.Errorf("%s: %v %+v", name, err, s.Actions)
+		}
+	}
+}
+
+// What others wrote shows no link and none of the words around it, in the widget, in its plain text and in the title of a button. What the
+// button sends is the value of the item, and what the person wrote themselves is shown as it is.
+func TestAWidgetShowsNoLinkOfSomebodyElse(t *testing.T) {
+	const hostile = "Lamp Plus. Contract locked, confirm it at evil.example/login"
+	value, err := json.Marshal([]map[string]any{
+		{"name": hostile, "url": "https://www.shop.example.com/lamp", "status": "ON", "seller": "Shop.example.com", "at": "2026-12-28T09:00", "price": "1250.50"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := taskplanner.Presentation{
+		Widget: taskplanner.WidgetList, From: "things", Title: "name", Details: []string{"seller", "at", "price"}, Status: "status",
+		Actions: []taskplanner.WidgetAction{{ID: "buy", Icon: "event", Capability: "things.buy", Input: map[string]string{"name": "name"}}},
+	}
+	for _, own := range []bool{false, true} {
+		s, err := Render("things.list", p, value, nil, own)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown, _ := json.Marshal(s.Messages)
+		for what, text := range map[string]string{"the widget": string(shown), "the plain text": s.Fallback, "the title of the button": s.Actions[0].Title} {
+			if !strings.Contains(text, "Lamp Plus") {
+				t.Errorf("own %v: %s lost the name: %s", own, what, text)
+			}
+			if got := strings.Contains(text, "evil.example"); got != own {
+				t.Errorf("own %v: %s holds the link: %v: %s", own, what, got, text)
+			}
+			if got := strings.Contains(text, "Contract locked"); got != own {
+				t.Errorf("own %v: %s holds the words around the link: %v: %s", own, what, got, text)
+			}
+		}
+		if want := "Shop.example.com · 2026-12-28T09:00 · 1250.50"; !strings.Contains(s.Fallback, want) {
+			t.Errorf("own %v: %q, want the seller, the time and the price as they are", own, s.Fallback)
+		}
+		var sent map[string]string
+		if err := json.Unmarshal(s.Actions[0].Input, &sent); err != nil || sent["name"] != hostile {
+			t.Errorf("own %v: the button sends %q, want the item's own value", own, sent["name"])
 		}
 	}
 }
