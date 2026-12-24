@@ -66,7 +66,7 @@ func ChooseRefs(candidates []Candidate) []string {
 }
 
 // Choose returns the ref of the piece of work the turn is about, or "" when the model names none. A small model takes the first of the list
-// when the turn names no work ("yes, please"), so a choice counts only when the model makes it again with the list in the reverse order and
+// when the turn names no work ("yes, please"), so a choice counts only when the model makes it again with the list in another order and
 // the refs given anew. The number of a work stays, so that "the second one" is the same work both times. An answer that is not one of the refs it was offered is no answer, and is asked for once more. With fewer than two candidates there is nothing to choose and it is an error to ask.
 func (c Chooser) Choose(ctx context.Context, turnText string, history []HistoryItem, act string, candidates []Candidate) (string, error) {
 	if len(candidates) < 2 {
@@ -91,8 +91,8 @@ func (c Chooser) Choose(ctx context.Context, turnText string, history []HistoryI
 	if err != nil || first == "" {
 		return "", err
 	}
-	req.Candidates = slices.Clone(req.Candidates)
-	slices.Reverse(req.Candidates)
+	half := len(candidates) / 2 // turned by half, no work keeps its place: the middle of three would when reversed
+	req.Candidates = append(slices.Clone(req.Candidates[half:]), req.Candidates[:half]...)
 	for i := range req.Candidates {
 		req.Candidates[i].Ref = candidates[i].Ref
 	}

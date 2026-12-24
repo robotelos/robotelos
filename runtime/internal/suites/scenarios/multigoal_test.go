@@ -247,7 +247,7 @@ func TestTheWishToStopNamesTheGoalItIsAboutAndOnlyThatOneStops(t *testing.T) {
 		t.Errorf("the question of the other goal was closed: %d open", got)
 	}
 	if asked := w.chooser.Asked(); len(asked) != 2 || len(asked[0].Candidates) != 2 || asked[0].Act != interaction.ActCancelWork {
-		t.Errorf("the chooser was asked once, about both goals: %+v", asked)
+		t.Errorf("the chooser was not asked twice about both goals: %+v", asked)
 	}
 }
 
@@ -352,7 +352,7 @@ func TestAChangeInTheConversationIsAboutTheGoalTheChooserPicks(t *testing.T) {
 		t.Errorf("the first run was revised: %s", got)
 	}
 	if asked := w.chooser.Asked(); len(asked) != 2 || asked[0].Act != interaction.ActAmendWork {
-		t.Errorf("the chooser was asked once, for the change: %+v", asked)
+		t.Errorf("the chooser was not asked twice, for the change: %+v", asked)
 	}
 }
 

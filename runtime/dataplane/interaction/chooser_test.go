@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -74,6 +75,38 @@ func TestAWorkIsNotChosenForItsPlaceInTheList(t *testing.T) {
 		if err != nil || got != want || twoWorks[0].Ref != "g1" {
 			t.Errorf("%+v: %q %v, %v", model, got, err, twoWorks)
 		}
+	}
+}
+
+// placed is a model that takes the work at one place of the list, and one that is down for the second question.
+type placed struct {
+	place int
+	down  bool
+	calls *int
+}
+
+func (m placed) Choose(_ context.Context, r interaction.ChooseRequest) (json.RawMessage, error) {
+	if *m.calls++; m.down && *m.calls > 1 {
+		return nil, errors.New("down")
+	}
+	return json.RawMessage(`{"ref":"` + r.Candidates[m.place].Ref + `"}`), nil
+}
+
+func TestNoPlaceOfAListIsChosenHoweverLongItIs(t *testing.T) {
+	for n := 2; n <= 7; n++ {
+		var works []interaction.Candidate
+		for i := range n {
+			works = append(works, interaction.Candidate{Ref: fmt.Sprintf("g%d", 2*i+1), Objective: "Work", Status: "ACTIVE"})
+		}
+		for place := range n {
+			if got, err := (interaction.Chooser{Model: placed{place: place, calls: new(int)}}).Choose(context.Background(), "stop that", nil, interaction.ActCancelWork, works); err != nil || got != "" {
+				t.Errorf("place %d of %d: %q %v", place, n, got, err)
+			}
+		}
+	}
+	got, err := interaction.Chooser{Model: placed{down: true, calls: new(int)}}.Choose(context.Background(), "stop the taxi", nil, interaction.ActCancelWork, twoWorks)
+	if got != "" || !errors.Is(err, interaction.ErrUnavailable) {
+		t.Errorf("the second question failed: %q %v", got, err)
 	}
 }
 
