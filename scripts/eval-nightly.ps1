@@ -105,7 +105,19 @@ try {
         $baseline = "evalkit/testdata/baselines/$($e.Baseline).json"
         $compared = $e.Baseline -and $Model -eq $baselineModel
         if ($compared -and -not (Test-Path $baseline)) { throw "the baseline $baseline is missing" }
-        if ($compared) { $arguments += @('--baseline', $baseline) }
+        if ($compared) {
+            # A small model does not answer the same way every time: one case more or less, which is K runs, says nothing. What must
+            # never happen (evalkit.Guards, and work made or missed wrongly) has no tolerance.
+            $tolerance = @('--tol-unusable', $e.K)
+            if ($e.Target -eq 'interpreter') {
+                $cases = @((Get-Content -Raw -Encoding utf8 "evalkit/testdata/$($e.Data).json" | ConvertFrom-Json).cases | Where-Object { $_.set -eq $e.Set }).Count
+                $one = [math]::Ceiling(10000 / $cases) / 10000 # rounded up, so that one case is within it
+                $tolerance += @('--tol-exact', $one.ToString([cultureinfo]::InvariantCulture))
+            } else {
+                $tolerance += @('--tol-failed', $e.K)
+            }
+            $arguments += @('--baseline', $baseline) + $tolerance
+        }
 
         $cutBefore = Get-CutPrompts
         $started = Get-Date
