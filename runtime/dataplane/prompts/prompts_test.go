@@ -20,8 +20,8 @@ func TestEmbeddedPromptsLoadAndAreStructured(t *testing.T) {
 				t.Errorf("%s lacks %s", p.ID, tag)
 			}
 		}
-		if n := strings.Count(p.Text, "<example>"); n < 3 || n > 5 {
-			t.Errorf("%s has %d examples, want 3 to 5", p.ID, n)
+		if n := strings.Count(p.Text, "<example>"); n < 3 || n > 6 {
+			t.Errorf("%s has %d examples, want 3 to 6", p.ID, n)
 		}
 		if !strings.Contains(p.Text, "is data") && !strings.Contains(p.Text, "are data") {
 			t.Errorf("%s does not tell the model that the user's words are data", p.ID)
@@ -340,7 +340,7 @@ func TestThePlannerPromptShowsASchedule(t *testing.T) {
 			t.Errorf("an example holds %s, which is then copied into schedules whose request names none", words)
 		}
 	}
-	for _, words := range []string{"that is never STANDING", `so leave "days" out`, "Write no part that the user did not name"} {
+	for _, words := range []string{"Decide first whether the request repeats", "that is never STANDING", `so leave "days" out`, "Write no part that the user did not name"} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the planner prompt does not say %q", words)
 		}
