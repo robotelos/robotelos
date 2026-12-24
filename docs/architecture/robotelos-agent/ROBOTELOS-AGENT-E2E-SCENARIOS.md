@@ -1154,3 +1154,15 @@ prove it, and the English list is gone (`taskplanner.TimeSaid`, [design-time-nob
 - **PA-J02, German request**: "Such für Freitag um 19 Uhr einen Tisch für 4" searches once at 19:00, and nothing is asked.
 - **PA-J02, German answer**: "um 19 Uhr" answers the question for the time, and no yes is asked for.
 - **PA-J02, the people are no time**: a model that takes "für 4" for 16:00 is not believed. The time is asked and nothing is searched.
+
+### 3.48 An answer to an open list is read in any language (robotelos/robotelos#930)
+
+When a list to pick from is open, code binds only what is exactly one option: its label, its id or its number. It holds no word of any
+language. Everything else ("the second one", "la deuxième", "stilles Wasser") is one small question to the chooser model
+(`Chooser.ChooseOption`, prompt `option-chooser`), which copies the ref of one open option or says `none`. A ref that was not offered is no
+answer. With several lists open the model is asked for each, and a turn that fits two binds neither. When the model fails or is slow, or the
+turn asks for something more, nothing is bound and the turn is handled as any other. An agent is told only the lists it raised itself. The cost is one short model
+call for a turn that is not exact while a list is open. The goal agent raises no such list yet.
+
+Scenario (`open_choice_test.go`): **OC1**, answers by position and by name in languages the list is not in, exact ones without a model call,
+a refusal, and an option that does not exist. Eval: `evalkit/testdata/options.json` with `robotelos-eval chooser -data`.
