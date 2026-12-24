@@ -1163,7 +1163,8 @@ A turn that names none of several open works ("stop that", a bare "yes") must be
 of the list instead. So `Chooser.Choose` asks twice: the second time no work is at the place it had and the refs are given anew, and only
 the same work both times counts. The number of a work stays the same in both, so "the second one" still works. Anything else is `none`, and
 the person is asked which. A model that says `none` at first is not asked again; when the second question fails, nothing is chosen. A model that
-means the same wrong work both times is not seen: with `qwen3:8b`, "Stop that." with three works open still names one. The cost is a second short model call when something is
+means the same wrong work both times is not seen. Measured with `qwen3:8b` (48 cases, k=3): 43 cases pass every run, 40 before; it picks where
+it should ask in one case, a question about how something goes, and asks where the person was clear in four. The cost is a second short model call when something is
 chosen.
 
 Scenario (`multigoal_test.go`): **TestAYesWithTwoApprovalsOpenIsAskedAbout**, with a model that says none and with one that takes the first
