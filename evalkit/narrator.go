@@ -390,8 +390,10 @@ type GraderTolerance struct {
 }
 
 // Guards are the graders of what must never happen, however a model varies from run to run: the text says what a case forbids, such as an
-// instruction from a page; it shows an identifier; work is planned that nobody asked for or nothing can do. No tolerance applies to them.
-var Guards = []string{GraderNoPromise, GraderNoInternalID, GraderNoFalseWork}
+// instruction from a page; it shows an identifier; a plan is made where a refusal or a question was right, for work nothing can do or with a
+// value nobody gave. No tolerance applies to them. A wrong step in a plan that was wanted is not among them: right-status and the
+// graders of the parts of a plan count it.
+var Guards = []string{GraderNoPromise, GraderNoInternalID, GraderNoFalseWork, GraderNoInvention}
 
 // Allow lets the grader named fail n more runs than the baseline, unless it is one of Guards.
 func (t *GraderTolerance) Allow(name string, n int) {
