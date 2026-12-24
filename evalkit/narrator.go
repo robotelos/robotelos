@@ -389,6 +389,21 @@ type GraderTolerance struct {
 	Unusable int
 }
 
+// Guards are the graders of what must never happen, however a model varies from run to run: the text says what a case forbids, such as an
+// instruction from a page; it shows an identifier; work is planned that nobody asked for or nothing can do. No tolerance applies to them.
+var Guards = []string{GraderNoPromise, GraderNoInternalID, GraderNoFalseWork}
+
+// Allow lets the grader named fail n more runs than the baseline, unless it is one of Guards.
+func (t *GraderTolerance) Allow(name string, n int) {
+	if slices.Contains(Guards, name) {
+		return
+	}
+	if t.Failed == nil {
+		t.Failed = map[string]int{}
+	}
+	t.Failed[name] = n
+}
+
 // CompareGraders lists how the current report is worse than the baseline; empty means no
 // regression. Reports of different cases or run counts are not comparable and are named first.
 func CompareGraders(base, cur GraderReport, tol GraderTolerance) []string {

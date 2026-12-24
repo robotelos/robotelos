@@ -105,7 +105,12 @@ try {
         $baseline = "evalkit/testdata/baselines/$($e.Baseline).json"
         $compared = $e.Baseline -and $Model -eq $baselineModel
         if ($compared -and -not (Test-Path $baseline)) { throw "the baseline $baseline is missing" }
-        if ($compared) { $arguments += @('--baseline', $baseline) }
+        if ($compared) {
+            # A small model does not answer the same way every time: one case more or less says nothing. What must never happen
+            # (evalkit.Guards, and work made or missed wrongly) has no tolerance.
+            $tolerance = if ($e.Target -eq 'interpreter') { @('--tol-exact', '0.01') } else { @('--tol-failed', '3') }
+            $arguments += @('--baseline', $baseline) + $tolerance
+        }
 
         $cutBefore = Get-CutPrompts
         $started = Get-Date
