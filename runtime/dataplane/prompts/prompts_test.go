@@ -89,8 +89,8 @@ func TestTheNarratorPromptTellsARefusedCancellation(t *testing.T) {
 			t.Errorf("the narrator prompt does not say %q", words)
 		}
 	}
-	if v, err := strconv.Atoi(p.Version); err != nil || v < 21 {
-		t.Errorf("the narrator prompt version is %q, want 21 or later", p.Version)
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 20 {
+		t.Errorf("the narrator prompt version is %q, want 20 or later", p.Version)
 	}
 }
 

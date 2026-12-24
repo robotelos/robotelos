@@ -115,6 +115,12 @@ func TestSG_ATimeThatWasNotSaidIsAskedForBeforeThereIsASchedule(t *testing.T) {
 			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"um 7 Uhr","at":"07:00","days":["every day"]}}`,
 			`calendar->>'at' = '07:00' AND NOT calendar ? 'said'`,
 		},
+		{
+			"a time answered in words", "Sag mir jeden Abend den Preis der Kamera", "um acht",
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"jeden Abend","at":"18:00","days":["every day"]}}`,
+			`{"task":"Sag mir den Preis der Kamera","calendar":{"said":"jeden Abend","at":"20:00","days":["every day"]}}`,
+			`calendar->>'at' = '20:00'`,
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t, standingAnswerOf(c.first), standingAnswerOf(c.second))

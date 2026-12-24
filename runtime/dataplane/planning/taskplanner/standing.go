@@ -163,36 +163,6 @@ type StandingCalendar struct {
 	Zone string       `json:"zone,omitempty"`
 }
 
-// strangeNumber gives a number in the words quoted for the calendar that nothing in the schedule accounts for: the 15 of "on the 15th of
-// every month at 10:00". A schedule that leaves it out is not the one that was asked for. The numbers of the time, the end, the days and
-// the rounds are accounted for. It reads digits only, so a number written as a word is not seen.
-func strangeNumber(s StandingSpec, until, now time.Time) (int, bool) {
-	known := []int{s.MaxSlots, s.MaxPerDay, len(s.Calendar.Days), 7}
-	if s.Every != nil {
-		known = append(known, s.Every.Value)
-	}
-	for _, d := range s.Calendar.Days {
-		known = append(known, d, d+1) // some languages number the days of the week, from Sunday or from Monday
-	}
-	var clocks []int
-	if hour, minute, ok := clockPart(s.Calendar.At); ok {
-		clocks, known = append(clocks, hour), append(known, minute)
-	}
-	if s.Until != "" {
-		clocks = append(clocks, until.Hour())
-		known = append(known, until.Minute(), until.Day(), int(until.Month()), until.Year(), until.Year()%100)
-		// "For the next 2 weeks": the end as a number of days, weeks or months, which the end of a day may round up.
-		days := int(until.Sub(now).Hours() / 24)
-		known = append(known, days, days+1, days/7, (days+1)/7, days/30, (days+1)/30)
-	}
-	for _, w := range numbersIn(plainDigits(s.Calendar.Said)) {
-		if !slices.Contains(known, w.n) && !slices.ContainsFunc(clocks, func(h int) bool { return isHour(w.n, h) }) {
-			return w.n, true
-		}
-	}
-	return 0, false
-}
-
 // saysAlready says that a period beside the calendar adds nothing to it: a day beside a time on every day or on several ("every weekday" is
 // every day of the working week), a week beside a time on named days. A day beside one named day contradicts it. Any other period is a second schedule.
 func (c StandingCalendar) saysAlready(every time.Duration) bool {
@@ -203,38 +173,25 @@ func (c StandingCalendar) saysAlready(every time.Duration) bool {
 const FieldScheduleTime = "at"
 
 // missingTime is the ask for the time of day of a calendar that has none, or one nobody said, when nothing else is wrong with the
-// schedule: the model must not make a time up, and the person may have meant any.
+// schedule: the model must not make a time up, and the person may have meant any. An answer that gives the time in words only cannot be
+// checked and is taken: the person was asked for exactly this, and is told the time the schedule has.
 func missingTime(s StandingSpec, w When) (Ask, bool) {
 	if s.Calendar == nil {
 		return Ask{}, false
 	}
 	at := *s.Calendar
-	switch {
-	case at.At == "":
+	unproven := at.At != "" && at.Said != "" && w.Request != "" // an answer up to prompt 20 quotes no words
+	if at.At == "" {
 		at.At = "00:00"
 		s.Calendar = &at
-	case at.Said == "" || w.Request == "" || at.timeSaid(w.Request): // an answer up to prompt 20 quotes no words
+	} else if !unproven {
 		return Ask{}, false
 	}
-	if _, issues := CheckStanding(s, w); len(issues) > 0 {
+	checked, issues := CheckStanding(s, w)
+	if len(issues) > 0 || unproven && newScheduleWords(s, checked.Until, w).timeSaid() {
 		return Ask{}, false
 	}
 	return Ask{Field: FieldScheduleTime, Reason: AskMissing, Description: "the time of day at which it is to be done each time"}, true
-}
-
-// timeSaid says whether the request shows the time of the calendar, as any other time is shown (TimeSaid): by the words quoted for it, or
-// by an answer, which is a line of its own after the request (RequestWithAnswers).
-func (c StandingCalendar) timeSaid(request string) bool {
-	if TimeSaid(c.At, c.Said, request, Taken{}) {
-		return true
-	}
-	_, answers, _ := strings.Cut(request, "\n")
-	for line := range strings.Lines(answers) {
-		if TimeSaid(c.At, line, line, Taken{}) {
-			return true
-		}
-	}
-	return false
 }
 
 // What a refusal of a schedule tells the model to do.
@@ -380,10 +337,10 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 	} else {
 		out.Until = until
 	}
-	if out.Calendar != nil && len(issues) == 0 {
-		if n, strange := strangeNumber(s, out.Until.In(loc), now); strange {
-			bad("calendar", fmt.Sprintf("NUMBER_LEFT_OUT: the user's words hold the number %d that this schedule leaves out. ", n)+
-				"If a period, maxSlots or until says it, write that; if none does (a day of the month), answer UNSUPPORTED")
+	if out.Calendar != nil && s.Calendar.Said != "" && len(issues) == 0 { // an answer up to prompt 20 quotes no words
+		if n, strange := newScheduleWords(s, out.Until, w).strangeNumber(); strange {
+			bad("calendar", fmt.Sprintf("NUMBER_LEFT_OUT: the user's words hold the number %d that this schedule and its task leave out. ", n)+
+				"If at, maxSlots, until or the task says it, write that; if none does (a day of the month), answer UNSUPPORTED")
 		}
 	}
 	if s.MaxSlots < 0 || s.MaxSlots > MaxStandingSlots {

@@ -111,7 +111,7 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	}
 	// Decide on the catalog the model was shown, not on today's.
 	seen := frozenCatalog(first.Input.Catalog)
-	when := taskplanner.When{Request: first.Input.Request, Now: first.Input.Now, Zone: first.Input.Zone}
+	when := taskplanner.When{Request: first.Input.Request, Now: first.Input.Now, Zone: first.Input.Zone, Answers: first.Input.Answers}
 	d := taskplanner.NextPlanningFor(answers, seen, when)
 
 	switch d.Kind {
@@ -245,7 +245,7 @@ func (e *Engine) planningCallFor(_ context.Context, st *runState, allowed []task
 	}
 	return planCall{
 		Kind: "plan", PromptVersion: prompts.Planner().Ref(), CatalogDigest: digest,
-		Input: taskplanner.PlanningInput{Catalog: allowed, Now: now().UTC(), Zone: zone, Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)},
+		Input: taskplanner.PlanningInput{Catalog: allowed, Now: now().UTC(), Zone: zone, Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers), Answers: st.Request.Answers},
 	}, nil
 }
 

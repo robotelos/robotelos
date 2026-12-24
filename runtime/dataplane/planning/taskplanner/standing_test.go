@@ -5,6 +5,7 @@ package taskplanner
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -339,8 +340,8 @@ func TestAScheduleTimeNobodySaidIsAskedFor(t *testing.T) {
 		{"Every Friday at 9:00 look for tyres", "Every Friday", "09:00", false},
 		{"Every morning look for tyres", "Every morning", "08:00", true},
 		{"Such freitags nach Reifen", "freitags um 9 Uhr", "09:00", true},
-		{"Such freitags nach Reifen\num 9 Uhr", "freitags", "09:00", false}, // said in the answer to the question
-		{"Every morning look for tyres", "", "08:00", false},                // an answer of before quotes nothing and is taken as it was
+		{"Such nach Reifen\nfreitags\nnicht mehr als 9", "freitags", "09:00", true}, // a line of the request is no answer
+		{"Every morning look for tyres", "", "08:00", false},                        // an answer of before quotes nothing and is taken as it was
 	} {
 		answer := standingAnswer(`{"task":"Look for tyres","calendar":{"said":"` + tc.said + `","at":"` + tc.at + `"}}`)
 		d := NextPlanningFor([]json.RawMessage{answer}, cat, When{Request: tc.request, Now: standingWhen.Now, Zone: standingWhen.Zone})
@@ -354,36 +355,94 @@ func TestAScheduleTimeNobodySaidIsAskedFor(t *testing.T) {
 	}
 }
 
-// A number in the quoted words that the schedule does not hold is a wish that it leaves out, and the schedule is refused. Every number
-// that belongs to the schedule passes, in any language.
+// A number of the request that the schedule does not hold is a wish that it leaves out: the schedule is refused, and the model hears which
+// number. Every number that belongs to the schedule or to its task passes, in any language, and proves the time beside it.
 func TestANumberTheScheduleLeavesOutIsRefused(t *testing.T) {
-	for _, c := range []struct {
-		said, spec string
-		strange    string
-	}{
-		{"On the 15th of every month at 10:00", `"calendar":{"at":"10:00","days":["every day"]}`, "15"},
-		{"am 4. jedes Monats um 09:30 Uhr", `"calendar":{"at":"09:30","days":["monday"]}`, "4"},
-		{"毎月２０日 08:00", `"calendar":{"at":"08:00","days":[]}`, "20"},
-		{"alle 3 Wochen freitags um 9 Uhr", `"calendar":{"at":"09:00","days":["friday"]}`, "3"},
-		{"every Friday at 9:30 pm", `"calendar":{"at":"21:30","days":["friday"]}`, ""},
-		{"jeden Freitag um 9 Uhr bis zum 30.11.2026", `"calendar":{"at":"09:00","days":["friday"]},"until":"2026-11-30T23:59:59"`, ""},
-		{"every Monday at 7 for the next 2 weeks", `"calendar":{"at":"07:00","days":["monday"]},"until":"UNTIL"`, ""},
-		{"toda 2ª-feira às 09:00", `"calendar":{"at":"09:00","days":["monday"]}`, ""},
-		{"每周5 09:00", `"calendar":{"at":"09:00","days":["friday"]}`, ""},
-		{"5 days a week at 7, 12 times", `"calendar":{"at":"07:00","days":["weekday"]},"maxSlots":12`, ""},
+	cat := answerRegistry(t)
+	// standingWhen is Monday, 2 March 2026, 11:15 in Berlin.
+	const (
+		sets = ""
+		asks = "asks"
+	)
+	for _, c := range []struct{ request, said, spec, want string }{
+		// Left out: the outcome is the number.
+		{"On the 15th of every month at 10:00", "", `"calendar":{"at":"10:00","days":["every day"]}`, "15"},
+		{"On the 15th of every month at 10:00", "at 10:00", `"calendar":{"at":"10:00","days":["every day"]}`, "15"},
+		{"On the 10th of every month at 10:00", "", `"calendar":{"at":"10:00","days":["every day"]}`, "10"},
+		{"On the 1st of every month at 10:00", "", `"calendar":{"at":"10:00","days":["monday"]}`, "1"},
+		{"am 7. jedes Monats um 10:00 Uhr", "", `"calendar":{"at":"10:00","days":["every day"]}`, "7"},
+		{"every 2 weeks on Tuesday at 10:00", "", `"calendar":{"at":"10:00","days":["tuesday"]}`, "2"},
+		{"every 2 weeks on Tuesday and Friday at 10:00", "", `"calendar":{"at":"10:00","days":["tuesday","friday"]}`, "2"},
+		{"alle 3 Wochen freitags um 9 Uhr", "", `"calendar":{"at":"09:00","days":["friday"]}`, "3"},
+		{"毎月２０日 08:00", "", `"calendar":{"at":"08:00","days":[]}`, "20"},
+		{"On the 15th at 10:00 until 15 April", "", `"calendar":{"at":"10:00","days":[]},"until":"2026-04-15"`, "15"},
+		{"am 10. jedes Monats\n10:00", "am 10. jedes Monats", `"calendar":{"at":"10:00","days":[]}`, "10"},
+		// Said.
+		{"every Friday at 9:30 pm", "", `"calendar":{"at":"21:30","days":["friday"]}`, sets},
+		{"every day at 0730", "", `"calendar":{"at":"07:30","days":[]}`, sets},
+		{"every day at 7, 12 times", "", `"calendar":{"at":"07:00","days":[]},"maxSlots":12`, sets},
+		{"jeden Freitag um 9 Uhr bis zum 30.11.2026", "", `"calendar":{"at":"09:00","days":["friday"]},"until":"2026-11-30T23:59:59"`, sets},
+		{"every day at 9 until 31.3.", "", `"calendar":{"at":"09:00","days":[]},"until":"2026-04-01T00:00"`, sets},
+		{"every day at 9 until March 20, 2026, 6 pm", "", `"calendar":{"at":"09:00","days":[]},"until":"2026-03-20T18:00"`, sets},
+		{"every Friday at 7 for the next 3 weeks", "", `"calendar":{"at":"07:00","days":["friday"]},"until":"2026-03-23"`, sets},
+		{"every Friday at 7 for the next 10 days", "", `"calendar":{"at":"07:00","days":["friday"]},"until":"2026-03-12"`, sets},
+		{"every Friday at 7 for 4 months", "", `"calendar":{"at":"07:00","days":["friday"]},"until":"2026-07-02"`, sets},
+		{"every Friday at 7 for 1 year", "", `"calendar":{"at":"07:00","days":["friday"]},"until":"2027-03-02"`, sets},
+		{"5 days a week at 7", "", `"calendar":{"at":"07:00","days":["weekday"]}`, sets},
+		{"toda 2ª-feira às 9", "", `"calendar":{"at":"09:00","days":["monday"]}`, sets},
+		{"every day at 9:00 UTC+2", "", `"calendar":{"at":"09:00","days":[],"zone":"Etc/GMT-2"}`, sets},
+		{"Every Friday at 9 tell me the 5 best offers", "Every Friday at 9", `"calendar":{"at":"09:00","days":["friday"]}`, sets},
+		// Worded so that code cannot read it: asked for, not refused.
+		{"jeden Morgen um halb 8", "", `"calendar":{"at":"07:30","days":[]}`, asks},
+		{"every day at quarter to 9", "", `"calendar":{"at":"08:45","days":[]}`, asks},
+		{"every day at 5 to 9", "", `"calendar":{"at":"08:55","days":[]}`, asks},
+		{"täglich um 24 Uhr", "", `"calendar":{"at":"00:00","days":[]}`, asks},
+		{"jeden Abend um acht", "", `"calendar":{"at":"20:00","days":[]}`, asks},
+		{"Every morning tell me the news\nno more than 8", "Every morning", `"calendar":{"at":"08:00","days":[]}`, asks},
 	} {
-		until := standingWhen.Now.AddDate(0, 0, 14).Format("2006-01-02T15:04:05")
-		body := strings.Replace(strings.Replace(c.spec, "UNTIL", until, 1), `{"at"`, `{"said":"`+c.said+`","at"`, 1)
-		var spec StandingSpec
-		if err := json.Unmarshal([]byte(`{"task":"t",`+body+`}`), &spec); err != nil {
-			t.Fatal(err)
+		if c.said == "" {
+			c.said = c.request
 		}
-		_, issues := CheckStanding(spec, standingWhen)
-		if c.strange == "" && len(issues) > 0 {
-			t.Errorf("%q: %+v", c.said, issues)
+		answer := standingAnswer(`{"task":"Tell me the 5 best offers",` + strings.Replace(c.spec, `{"at"`, `{"said":"`+c.said+`","at"`, 1) + `}`)
+		w := When{Request: c.request, Now: standingWhen.Now, Zone: standingWhen.Zone}
+		if strings.HasSuffix(w.Request, "\n10:00") {
+			w.Answers = []string{"10:00"}
 		}
-		if c.strange != "" && (len(issues) != 1 || issues[0].Path != "standing.calendar" || !strings.Contains(issues[0].Detail, " "+c.strange+" ")) {
-			t.Errorf("%q: %+v, want the %s refused", c.said, issues, c.strange)
+		d := NextPlanningFor([]json.RawMessage{answer}, cat, w)
+		got := fmt.Sprintf("%+v", d)
+		switch {
+		case d.Kind == DecideStanding:
+			got = sets
+		case d.Kind == DecideClarify && len(d.Asks) == 1 && d.Asks[0].Field == FieldScheduleTime:
+			got = asks
+		case d.Kind == DecideAsk && len(d.Feedback) == 1 && strings.Contains(d.Feedback[0].Detail, "NUMBER_LEFT_OUT"):
+			_, rest, _ := strings.Cut(d.Feedback[0].Detail, "the number ")
+			got, _, _ = strings.Cut(rest, " ")
+		}
+		if got != c.want {
+			t.Errorf("%q, said %q: %s, want %q", c.request, c.said, got, c.want)
+		}
+	}
+}
+
+// Once the person was asked for the time, an answer in words is taken, in any language: they are not asked the same again. One with digits
+// has to be the time.
+func TestAnAnswerInWordsSettlesTheTimeOfASchedule(t *testing.T) {
+	cat := answerRegistry(t)
+	for _, c := range []struct {
+		request, answer, at string
+		sets                bool
+	}{
+		{"Sag mir jeden Abend das Wetter", "um acht", "20:00", true},
+		{"Sag mir jeden Morgen um halb 8 das Wetter", "halb acht", "07:30", true},
+		{"毎晩天気を教えて", "八時", "20:00", true},
+		{"Tell me the weather every evening", "at 8", "20:00", true},
+		{"Tell me the weather every evening", "at 9", "20:00", false},
+	} {
+		answer := standingAnswer(`{"task":"Tell me the weather","calendar":{"said":"` + c.request + `","at":"` + c.at + `","days":[]}}`)
+		w := When{Request: c.request + "\n" + c.answer, Answers: []string{c.answer}, Now: standingWhen.Now, Zone: standingWhen.Zone}
+		if d := NextPlanningFor([]json.RawMessage{answer}, cat, w); (d.Kind == DecideStanding) != c.sets {
+			t.Errorf("%q, answered %q: %+v", c.request, c.answer, d)
 		}
 	}
 }
