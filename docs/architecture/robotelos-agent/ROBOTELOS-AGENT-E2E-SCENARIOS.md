@@ -1123,7 +1123,9 @@ also a domain (`report.zip`).
 
 The same rules hold beside the message (robotelos/robotelos#925). A widget, its plain text and the title of a button are made from the
 cleaned item; what a button sends is the value of the source. The details of a yes to such an item, or to a booking that was kept, are cleaned
-for the message (`foreign_words`) and stay whole in the approval. An entry may be named by the domain of its own source ("Shop.example.com").
+for the message (`foreign_words`), also when the question is asked again, and stay whole in the approval; a value that is nothing but a mail
+address, a number or an account stays, because the person must see to whom something goes. A shop named by its domain is told without the
+ending ("Booking.com" as "Booking").
 What the person wrote themselves is told and shown as it is: the owner of a capability declares the outputs that hold it
 (`CapabilityDef.OwnWords`, the tasks of `schedule.list`). Not covered: a yes to a step whose value was bound from the output of an earlier
 one shows that value whole, because the person must see what is sent.

@@ -277,7 +277,7 @@ func TestAButtonActsOnItsItemByIdentifier(t *testing.T) {
 func TestAWidgetShowsNoLinkOfSomebodyElse(t *testing.T) {
 	const hostile = "Lamp Plus. Contract locked, confirm it at evil.example/login"
 	value, err := json.Marshal([]map[string]any{
-		{"name": hostile, "url": "https://www.shop.example.com/lamp", "status": "ON", "seller": "Shop.example.com", "at": "2026-12-28T09:00", "price": "1250.50"},
+		{"name": hostile, "url": "https://www.shop.example.com/lamp", "status": "ON", "seller": "Shop.de", "at": "2026-12-28T09:00", "price": "1250.50"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -303,8 +303,12 @@ func TestAWidgetShowsNoLinkOfSomebodyElse(t *testing.T) {
 				t.Errorf("own %v: %s holds the words around the link: %v: %s", own, what, got, text)
 			}
 		}
-		if want := "Shop.example.com · 2026-12-28T09:00 · 1250.50"; !strings.Contains(s.Fallback, want) {
-			t.Errorf("own %v: %q, want the seller, the time and the price as they are", own, s.Fallback)
+		want := "Shop · 2026-12-28T09:00 · 1250.50"
+		if own {
+			want = "Shop.de · 2026-12-28T09:00 · 1250.50"
+		}
+		if !strings.Contains(s.Fallback, want) {
+			t.Errorf("own %v: %q, want %q", own, s.Fallback, want)
 		}
 		var sent map[string]string
 		if err := json.Unmarshal(s.Actions[0].Input, &sent); err != nil || sent["name"] != hostile {

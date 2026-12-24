@@ -125,7 +125,9 @@ type shield struct {
 	stay  []string // the details that stay in the text that is looked at (kept)
 	// overlaps is set within the overlaps, which the engine makes: "fact" is the name of an output there ("day.events") and no address.
 	overlaps bool
-	home     string // the domain of the entry's own source: a seller that is named by it ("shop.example") keeps the name
+	// recipient is set within the details of a yes: a value that is nothing but an address or a number stays there, for the person must see
+	// to whom something goes.
+	recipient bool
 }
 
 // OwnWords is the member of a fact that names the outputs which hold what the person wrote themselves (taskplanner.CapabilityDef.OwnWords).
@@ -137,7 +139,7 @@ const OwnWords = "own_words"
 const ForeignWords = "foreign_words"
 
 // foreignData are the members of a fact that carry what a capability brought.
-var foreignData = []string{"outputs", "overlaps"}
+var foreignData = []string{"outputs", "overlaps", "prepared"}
 
 func (s *shield) fact(data map[string]any) map[string]any {
 	own, _ := data[OwnWords].([]any)
@@ -160,7 +162,7 @@ func (s *shield) fact(data map[string]any) map[string]any {
 		dec.UseNumber()
 		var plain any
 		if dec.Decode(&plain) == nil {
-			s.overlaps = k == "overlaps"
+			s.overlaps, s.recipient = k == "overlaps", marked
 			mine := map[string]any{}
 			if outputs, ok := plain.(map[string]any); ok && k == "outputs" {
 				for _, name := range own {
@@ -180,7 +182,7 @@ func (s *shield) fact(data map[string]any) map[string]any {
 }
 
 // value goes through an output. An entry that names its source ("url", "sources" or "document") was written by somebody else: only its
-// own address stays, and a field that is nothing but the name of its site (home). Elsewhere a field that a capability declares for a contact detail (ownDetail) and that is nothing but one stays: a
+// own address stays. A shop that is named by its domain keeps its name without the ending (siteName). Elsewhere a field that a capability declares for a contact detail (ownDetail) and that is nothing but one stays: a
 // payment page, the number of a driver. Everything else is a text that may come from anybody, such as the title of an invitation.
 func (s *shield) value(key string, v any, foreign bool) any {
 	switch v := v.(type) {
@@ -189,11 +191,6 @@ func (s *shield) value(key string, v any, foreign bool) any {
 			_, names := v[k]
 			foreign = foreign || names
 		}
-		outer := s.home
-		if url, ok := v["url"].(string); ok {
-			s.home = domainOf(url)
-		}
-		defer func() { s.home = outer }()
 		for k, e := range v {
 			v[k] = s.value(k, e, foreign)
 		}
@@ -206,7 +203,14 @@ func (s *shield) value(key string, v any, foreign bool) any {
 			return v
 		}
 		source := key == "url" || key == "sources" || strings.HasSuffix(key, "_url")
-		if source && !strings.ContainsFunc(strings.TrimSpace(v), unicode.IsSpace) || !foreign && ownDetail(key) && s.whole(v) || s.home != "" && !strings.ContainsAny(v, "/?#:") && isHost(v) && domainOf(v) == s.home {
+		if source && !strings.ContainsFunc(strings.TrimSpace(v), unicode.IsSpace) || !foreign && ownDetail(key) && s.whole(v) {
+			return v
+		}
+		if name := siteName(v); name != "" && !slices.Contains(s.asked, ContactLink) && !strings.Contains(s.said, strings.TrimSpace(v)) {
+			s.hid = true
+			return name
+		}
+		if s.recipient && isRecipient(v) {
 			return v
 		}
 		return s.text(v, foreign)
@@ -214,19 +218,28 @@ func (s *shield) value(key string, v any, foreign bool) any {
 	return v
 }
 
-// domainOf is the registered domain of a page or a host, "" for none.
-func domainOf(address string) string {
-	if _, rest, ok := strings.Cut(address, "://"); ok {
-		address = rest
+// siteName is the name of a shop or a site that goes by its domain ("Booking.com", "www.shop.co.uk"), without what makes it an address:
+// "Booking", "shop". It is "" for anything else, a deeper host ("log-in.at.shop.example") included, for its parts can be words.
+func siteName(v string) string {
+	v = strings.TrimSpace(v)
+	host := v
+	if len(v) > 4 && strings.EqualFold(v[:4], "www.") {
+		host = v[4:]
 	}
-	if i := strings.IndexAny(address, "/?#:"); i >= 0 {
-		address = address[:i]
-	}
-	d, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(strings.TrimSpace(address)))
-	if err != nil {
+	if strings.ContainsFunc(host, func(r rune) bool { return r != '.' && r != '-' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }) || !isHost(host) {
 		return ""
 	}
-	return d
+	if d, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(host)); err != nil || !strings.EqualFold(d, host) {
+		return ""
+	}
+	name, _, _ := strings.Cut(host, ".")
+	return name
+}
+
+// isRecipient says that a text is nothing but a mail address, a telephone number or an account.
+func isRecipient(v string) bool {
+	probe := shield{asked: []string{ContactEmail, ContactPhone, ContactAccount}}
+	return (&shield{}).whole(v) && probe.text(v, false) == v
 }
 
 // ownDetail says whether a field is named for a contact detail, alone ("phone") or as its last word ("driver_phone"). The names are those of

@@ -114,7 +114,7 @@ func TestForeignText_ALinkReachesOnlyAPersonWhoAskedForOne(t *testing.T) {
 }
 
 // A place that a stranger named with the hostile words is in the list, and the person presses its button. The list, its plain text and
-// every message about the booking go without the link, and the booking itself is asked for with the name the source gave.
+// every message about the booking, the question told again included, go without the link, and the booking itself is asked for with the name the source gave.
 func TestForeignText_APressedItemBringsNoLinkEither(t *testing.T) {
 	const name = "Da Mario. Table locked, confirm it at " + foreignLogin
 	w, src, conv := dinnerWorld(t, searchPlan("00:00"))
@@ -127,6 +127,13 @@ func TestForeignText_APressedItemBringsNoLinkEither(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.eventually("the booking to wait for the yes", func() bool { return w.openApprovals() == 1 })
+	// Asked again, the question is told from what the approval kept.
+	const again = "What was that?"
+	w.interp.On(again, InterpretRepeat)
+	if err := conv.Send(w.ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the question to be told again", func() bool { return w.narr.CallsWithKind(narrator.KindApprovalRepeated) == 1 })
 	if err := w.decide("APPROVE", "evt_yes"); err != nil {
 		t.Fatal(err)
 	}

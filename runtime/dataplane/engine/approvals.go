@@ -552,7 +552,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 		if err != nil {
 			return err
 		}
-		maps.Copy(stored, data)
+		maps.Copy(stored, told) // with its mark: the question is told from here when it is asked again (goalagent.askAgain)
 		payload, err := json.Marshal(stored)
 		if err != nil {
 			return fmt.Errorf("engine: encode the approval: %w", err)

@@ -256,35 +256,50 @@ func TestThePersonsOwnWordsKeepTheirLinks(t *testing.T) {
 	}
 }
 
-// A seller or a site that is named by the domain of the entry's own source keeps its name. Another domain does not, nor does a page of it.
-func TestASiteIsNamedByItsDomain(t *testing.T) {
+// A shop that is named by its domain keeps its name and gives no address. Nothing else gets through that way, whatever the source of the
+// entry is, for who writes the text writes the source as well.
+func TestAShopThatIsNamedByItsDomainKeepsItsName(t *testing.T) {
 	for seller, want := range map[string]string{
-		"Shop.co.uk": "Shop.co.uk", "www.shop.co.uk": "www.shop.co.uk", "evil.example": "…", "shop.co.uk/login": "…", "Log in at shop.co.uk": "…", "evil.co.uk": "…",
+		"Booking.com": "Booking", "www.shop.co.uk": "shop", "notebooksbilliger.de": "notebooksbilliger", "Müller-Möbel.de": "Müller-Möbel", "Rheinkraft": "Rheinkraft",
+		"shop.co.uk/login": "…", "https://shop.co.uk": "…", "Log in at shop.co.uk": "…", "Your account is locked. Log in now at www.evil.com": "Your account is locked.",
+		"Log in now at www.evil.com": "…", "your-contract-is-locked.log-in.evil.com": "…", "help@evil.com": "…", "Write to help@bank.evil.com": "…", "Call 0800 555 0199 or see www.evil.com": "…",
+		"192.168.10.20": "…",
 	} {
-		entry := map[string]any{"url": "https://www.shop.co.uk/lamp", "seller": seller, "more": map[string]any{"seller": seller}}
-		got := WithoutContacts([]any{entry, map[string]any{"url": "https://other.example.com", "seller": "shop.co.uk"}}).([]any)
-		first := got[0].(map[string]any)
-		if first["seller"] != want || first["more"].(map[string]any)["seller"] != want {
-			t.Errorf("%q is told as %v, want %q", seller, first, want)
+		for _, url := range []string{"https://www.shop.co.uk/lamp", "https://evil.com/x"} {
+			got := WithoutContacts([]any{map[string]any{"url": url, "seller": seller}}).([]any)[0].(map[string]any)
+			if got["seller"] != want || got["url"] != url {
+				t.Errorf("%q from %s is told as %v, want %q", seller, url, got, want)
+			}
 		}
-		if got[1].(map[string]any)["seller"] != "…" {
-			t.Error("the name of another entry's site stays")
-		}
+	}
+	said := []Fact{
+		{Kind: KindUserMessage, Data: map[string]any{"text": "Compare the price at booking.com"}},
+		{Kind: "goal.achieved", Data: map[string]any{"outputs": map[string]any{"offers": []any{map[string]any{"seller": "booking.com", "sources": []any{"https://a.example.com"}}}}}},
+	}
+	if got := fmt.Sprint(Shield(t.Context(), nil, said)[1].Data); !strings.Contains(got, "booking.com") {
+		t.Errorf("%s, want the shop as the person wrote it", got)
+	}
+	if got := fmt.Sprint(Shield(t.Context(), &contacts{kinds: []string{ContactLink}}, []Fact{{Kind: KindUserMessage, Data: map[string]any{"text": "Give me the link"}}, {Kind: "goal.achieved", Data: map[string]any{"outputs": map[string]any{"seller": "booking.com"}}}})[1].Data); !strings.Contains(got, "booking.com") {
+		t.Errorf("%s, want the address the person asked for", got)
 	}
 }
 
-// The details of a yes that were made from an item of a list are somebody else's; those the person gave are not, for they must see to whom
-// something goes.
+// The details of a yes that were made from an item of a list are somebody else's; those the person gave are not.
 func TestTheDetailsOfAYesAreShieldedWhereTheyAreForeign(t *testing.T) {
 	for _, foreign := range []bool{true, false} {
-		data := map[string]any{"details": map[string]any{"name": "Da Mario. Confirm it at evil.example", "to": "bob@corp.example.com"}}
+		data := map[string]any{"details": map[string]any{"name": "Da Mario. Confirm it at evil.example", "to": "bob@corp.example.com", "number": "+49 30 1234567", "note": "Write to eve@evil.example now"}}
 		if foreign {
 			data[ForeignWords] = []any{"details"}
 		}
 		got := fmt.Sprint(Shield(t.Context(), nil, []Fact{{Kind: KindApprovalRequested, Data: data}})[0].Data)
-		for _, detail := range []string{"evil.example", "Confirm it", "bob@corp.example.com"} {
+		for _, detail := range []string{"at evil.example", "Confirm it", "eve@evil.example"} {
 			if strings.Contains(got, detail) == foreign {
 				t.Errorf("foreign %v: %s", foreign, got)
+			}
+		}
+		for _, to := range []string{"bob@corp.example.com", "+49 30 1234567"} { // the person must see to whom something goes
+			if !strings.Contains(got, to) {
+				t.Errorf("foreign %v: %s, want %s", foreign, got, to)
 			}
 		}
 		if !strings.Contains(got, "Da Mario") || strings.Contains(got, ForeignWords) {
