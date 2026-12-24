@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -343,12 +344,22 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 			if s.Calendar == nil {
 				at = field
 			}
-			if m := colonTime.FindStringSubmatch(plainDigits(w.Request)); s.Calendar == nil && m != nil {
+			var m []string // the time of day that the number is of
+			for _, found := range colonTime.FindAllStringSubmatch(plainDigits(w.Request), -1) {
+				if hour, err := strconv.Atoi(found[1]); err == nil && hour == n && m == nil {
+					m = found
+				}
+			}
+			held := "the number " + strconv.Itoa(n)
+			if n < 0 {
+				held = "a number"
+			}
+			if s.Calendar == nil && m != nil {
 				// A small model that hears only "9" gives up ("a schedule cannot do that"), measured with qwen3:8b.
 				bad(at, "TIME_LEFT_OUT: the user names the time of day "+m[1]+":"+m[2]+` and this schedule has none. Write a "calendar" with "said", "at" and "days"`)
 			} else {
-				bad(at, fmt.Sprintf("NUMBER_LEFT_OUT: the user's words hold the number %d that this schedule and its task leave out. ", n)+
-					"If a calendar, maxSlots, until or the task says it, write that; if none does (a day of the month), answer UNSUPPORTED")
+				bad(at, "NUMBER_LEFT_OUT: the user's words hold "+held+" that this schedule and its task leave out. "+
+					"If a calendar, maxSlots or until says it, write that. A number that says when or how often never goes into the task: if no field can say it (a day of the month, every 2 weeks), answer UNSUPPORTED")
 			}
 		}
 	}

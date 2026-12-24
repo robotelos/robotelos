@@ -380,7 +380,18 @@ func TestANumberTheScheduleLeavesOutIsRefused(t *testing.T) {
 		{"Every Monday at 9:00 until the end of January", "-", `"every":{"value":7,"unit":"days"}`, "9:00"},
 		{"montags und donnerstags um 7:15, wenn Post da ist", "-", `"on":["post"],"maxPerDay":1`, "7:15"},
 		{"every 2 weeks", "-", `"every":{"value":1,"unit":"weeks"}`, "2"},
+		{"Every 2 weeks on Friday at 9:00", "", `"calendar":{"at":"09:00","days":["friday"],"zone":"Africa/Cairo"}`, "2"}, // two hours east
+		{"every day at 9:00 UTC-2", "", `"calendar":{"at":"09:00","days":[],"zone":"Etc/GMT-2"}`, "2"},
+		{"On the 15th of every month", "", `"calendar":{"at":"09:15","days":[]}`, "15"},
+		{"every 3 hours until 20 March 18:00", "-", `"every":{"value":2,"unit":"hours"},"until":"2026-03-20T18:00"`, "3"},
+		{"every day until the end of 2027 at 9", "", `"calendar":{"at":"09:00","days":[]},"until":"2026-12-31"`, "2027"},
 		// Said.
+		{"alle 1,5 Stunden", "-", `"every":{"value":90,"unit":"minutes"}`, sets},
+		{"every Friday at 9:00 until the end of 2026", "", `"calendar":{"at":"09:00","days":["friday"]},"until":"2026-12-31T23:59:59"`, sets},
+		{"every Friday at 9:00 until 31.12.2026 23:59", "", `"calendar":{"at":"09:00","days":["friday"]},"until":"2026-12-31T23:59"`, sets},
+		{"every day at 09:00:00", "", `"calendar":{"at":"09:00","days":[]}`, sets},
+		{"every day at 9:00 UTC+5:30", "", `"calendar":{"at":"09:00","days":[],"zone":"Asia/Kolkata"}`, sets},
+		{"every day at 9:00 UTC+02:00", "", `"calendar":{"at":"09:00","days":[],"zone":"Etc/GMT-2"}`, sets},
 		{"alle 90 Minuten, 5 mal", "-", `"every":{"value":90,"unit":"minutes"},"maxSlots":5`, sets},
 		{"every 24 hours until 20 March", "-", `"every":{"value":1,"unit":"days"},"until":"2026-03-20"`, sets},
 		{"whenever permit/42 changes", "-", `"on":["permit/42"]`, sets},

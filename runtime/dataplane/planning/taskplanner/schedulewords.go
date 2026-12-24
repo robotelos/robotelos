@@ -105,22 +105,67 @@ func (w scheduleWords) withoutClock(left []writtenNumber, hour, minute int) []wr
 		}
 		return left
 	}
-	left = drop(left, func(n int) bool { return exact(n) || isHour(n, (hour+1)%24) })
-	return drop(left, func(n int) bool { return n == minute || n == 60-minute })
+	at := drop(left, func(n int) bool { return exact(n) || isHour(n, (hour+1)%24) })
+	if len(at) == len(left) {
+		return left // "on the 15th" is no quarter past nine
+	}
+	return drop(at, func(n int) bool { return n == minute || n == 60-minute })
 }
 
 // weekdayOrdinal is the number of a weekday where the days are counted from Sunday and written with the ordinal sign: 2ª is Monday.
 var weekdayOrdinal = regexp.MustCompile(`(?:^|\D)([2-7])\x{AA}`)
 
+var (
+	seconds = regexp.MustCompile(`(\b\d{1,2}:\d{2}):00\b`)
+	offset  = regexp.MustCompile(`[+\-−](\d{1,2})(?::?(\d{2}))?\b`)
+	decimal = regexp.MustCompile(`\b(\d{1,3})[.,](\d{1,2})\b`)
+)
+
+// plain is the text without the numbers that are told by the signs around them: the seconds of a time, the offset of the zone ("+5:30") and
+// a period in parts of a unit ("1.5").
+func (w scheduleWords) plain(text string) string {
+	text = seconds.ReplaceAllString(text, "$1")
+	if c := w.spec.Calendar; c != nil && c.Zone != "" {
+		if loc, err := time.LoadLocation(c.Zone); err == nil {
+			_, east := w.now.In(loc).Zone()
+			text = offset.ReplaceAllStringFunc(text, func(m string) string {
+				at := offset.FindStringSubmatch(m)
+				hours, _ := strconv.Atoi(at[1])
+				minutes, _ := strconv.Atoi(at[2])
+				said := (hours*60 + minutes) * 60
+				if !strings.HasPrefix(m, "+") {
+					said = -said
+				}
+				if said != east {
+					return m
+				}
+				return " "
+			})
+		}
+	}
+	if w.spec.Every != nil {
+		every := w.spec.Every.period()
+		text = decimal.ReplaceAllStringFunc(text, func(m string) string {
+			n, err := strconv.ParseFloat(strings.Replace(m, ",", ".", 1), 64)
+			for _, u := range standingUnits {
+				if err == nil && every > 0 && time.Duration(n*float64(u.d)) == every {
+					return " "
+				}
+			}
+			return m
+		})
+	}
+	return text
+}
+
 // withoutOthers gives the numbers of the text that the schedule explains by something other than its time: the end, the rounds, the period,
 // the events, the days and the zone. Each explains one number.
 func (w scheduleWords) withoutOthers(text string) []writtenNumber {
-	left := numbersIn(text)
 	s := w.spec
+	left := numbersIn(w.plain(text))
 	var days StandingDays
-	zone := ""
 	if s.Calendar != nil {
-		days, zone = s.Calendar.Days, s.Calendar.Zone
+		days = s.Calendar.Days
 	}
 	for _, m := range weekdayOrdinal.FindAllStringSubmatch(text, -1) {
 		if n, _ := strconv.Atoi(m[1]); slices.Contains(days, n-1) {
@@ -150,12 +195,6 @@ func (w scheduleWords) withoutOthers(text string) []writtenNumber {
 	if len(days) > 2 {
 		counts = append(counts, len(days)) // "5 days a week"; one or two may be the weeks of "every 2 weeks"
 	}
-	if zone != "" {
-		if loc, err := time.LoadLocation(zone); err == nil {
-			_, offset := w.now.In(loc).Zone()
-			counts = append(counts, max(offset, -offset)/3600)
-		}
-	}
 	for _, c := range counts {
 		if c != 0 {
 			left = drop(left, func(n int) bool { return n == c })
@@ -177,12 +216,12 @@ func (w scheduleWords) withoutEnd(left []writtenNumber) []writtenNumber {
 			continue
 		}
 		rest = drop(rest, func(n int) bool { return n == d.Year() })
-		if clock := last.Format("15:04"); clock != "00:00" && clock != "23:59" {
+		if clock := last.Format("15:04"); clock != "00:00" {
 			rest = cutTime(rest, clock)
 		}
 		return rest
 	}
-	return drop(left, func(n int) bool {
+	rest := drop(left, func(n int) bool {
 		if n < 1 || n > 400 {
 			return false
 		}
@@ -193,6 +232,10 @@ func (w scheduleWords) withoutEnd(left []writtenNumber) []writtenNumber {
 		}
 		return false
 	})
+	if len(rest) < len(left) {
+		return rest
+	}
+	return drop(left, func(n int) bool { return n == days[len(days)-1].Year() }) // "until the end of 2026"
 }
 
 // drop takes the first number that fits out of the row.
