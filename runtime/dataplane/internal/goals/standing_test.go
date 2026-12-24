@@ -20,6 +20,7 @@ func TestEveryChangeOfAStandingGoalInEveryState(t *testing.T) {
 		return s
 	}
 	pause, end, expire := Standing.Pause, Standing.End, Standing.Expire
+	leave := func(s Standing) (Standing, error) { return s.Leave(), nil }
 	resume := func(more int) func(Standing) (Standing, error) {
 		return func(s Standing) (Standing, error) { return s.Resume(more) }
 	}
@@ -43,6 +44,10 @@ func TestEveryChangeOfAStandingGoalInEveryState(t *testing.T) {
 		"by budget, resume":        {paused(ByBudget), resume(0), paused(ByBudget), ErrStandingNeedsMore},
 		"by budget, resume with 2": {paused(ByBudget), resume(2), with(active, StandingActive, "", 5), nil},
 		"paused, end":              {paused(ByFailure), end, with(active, StandingEnded, ByPerson, 3), nil},
+		"active, person left":      {active, leave, with(active, StandingPaused, ByLeaving, 3), nil},
+		"paused, person left":      {paused(ByBudget), leave, paused(ByBudget), nil},
+		"ended, person left":       {ended, leave, ended, nil},
+		"left, resume":             {paused(ByLeaving), resume(0), with(active, StandingActive, "", 3), nil},
 		"paused, time over":        {paused(ByPerson), expire, paused(ByPerson), ErrStandingNotActive},
 		"paused, slot":             {paused(ByPerson), slot, paused(ByPerson), ErrStandingNotActive},
 		"ended, pause":             {ended, pause, ended, ErrStandingEnded},
