@@ -48,6 +48,9 @@ func Planner() Prompt { return mustLoad("planner") }
 // Selector is the prompt that chooses, from an index of one line for each capability, the few that a request needs.
 func Selector() Prompt { return mustLoad("selector") }
 
+// Rhythm is the prompt that says whether a schedule repeats in a rhythm that a calendar of weekdays can hold.
+func Rhythm() Prompt { return mustLoad("rhythm") }
+
 // Load reads a prompt by file name (without extension).
 func Load(name string) (Prompt, error) {
 	raw, err := files.ReadFile("files/" + name + ".md")

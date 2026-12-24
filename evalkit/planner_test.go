@@ -4,6 +4,7 @@
 package evalkit_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 
 	"github.com/robotelos/robotelos/evalkit"
+	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
 
 // planner is a scripted model: it answers by the words of the request, and by the call number
@@ -26,6 +28,7 @@ type planner struct {
 	calls   map[string]int
 	systems []string
 	users   []string
+	rhythm  string // the answer to the question for the rhythm when the request has none of its own; empty says plain
 }
 
 func (p *planner) Generate(_ context.Context, system, user string, schema json.RawMessage) (json.RawMessage, error) {
@@ -41,6 +44,9 @@ func (p *planner) Generate(_ context.Context, system, user string, schema json.R
 	for req, answers := range p.by {
 		if !strings.Contains(user, "<request>"+req+"</request>") {
 			continue
+		}
+		if system == prompts.Rhythm().Text && !strings.Contains(strings.Join(answers, ""), `"rhythm"`) && answers[0] != "ERROR" {
+			return json.RawMessage(cmp.Or(p.rhythm, plainRhythm)), nil
 		}
 		n := min(p.calls[req], len(answers)-1)
 		p.calls[req]++

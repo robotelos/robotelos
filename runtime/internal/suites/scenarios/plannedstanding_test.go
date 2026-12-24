@@ -170,3 +170,51 @@ func TestSG_AScheduleThatLeavesANumberOutIsNotSetUp(t *testing.T) {
 		t.Errorf("%d schedules, want none", n)
 	}
 }
+
+// A calendar repeats in every week, and a rhythm in words ("every second Friday") cannot be seen by code. So the engine asks one small
+// question before it sets the schedule up. When the rhythm is another one, nothing is set up and the person hears what is possible; when it
+// is plain, the schedule stands; when the answer cannot be read, nothing is set up either. The question is asked once, on the words of the
+// person and not on those the plan quotes. Two unrelated sources.
+func TestSG_AScheduleThatRepeatsInAnotherRhythmIsNotSetUp(t *testing.T) {
+	const friday = `{"task":"Sag mir den Preis der Kamera","calendar":{"said":"Freitag um 9 Uhr","at":"09:00","days":["friday"]}}`
+	for _, c := range []struct {
+		name, request, spec, rhythm string
+		schedules                   int
+		report                      string
+	}{
+		{"every second Friday", "Sag mir jeden zweiten Freitag um 9 Uhr den Preis der Kamera", friday, OtherRhythm, 0, "r/plan/unsupported"},
+		{"every Friday", "Sag mir jeden Freitag um 9 Uhr den Preis der Kamera", friday, PlainRhythm, 1, "r/plan/standing"},
+		{
+			"every other day, as a period", "Every other day tell me the status of the permit",
+			`{"task":"Tell me the status of the permit","every":{"value":1,"unit":"days"}}`, OtherRhythm, 0, "r/plan/unsupported",
+		},
+		{"an answer that cannot be read", "Sag mir jeden Freitag um 9 Uhr den Preis der Kamera", friday, `{"rhythm":"weekly"}`, 0, "r/stop/internal"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, standingAnswerOf(c.spec))
+			w.model.Rhythm(c.rhythm)
+			w.catalog = watchCatalog(t)
+			w.providers = map[string]engine.Provider{"shop.price.get": &Source{Answers: prices(900)}, "catalog.item.get": &Source{Answers: []string{`{"status":"granted"}`}}}
+			w.interp.On(c.request, InterpretWork)
+			w.start(w.engine("engine-1", engine.Hooks{}))
+			if err := w.converse().conv.Send(w.ctx, c.request); err != nil {
+				t.Fatal(err)
+			}
+			w.eventually("the run to end", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status IN ('COMPLETED', 'PAUSED')`) == 1
+			})
+			if n := w.count(`SELECT count(*) FROM robotelos_standing_goals`); n != c.schedules {
+				t.Errorf("%d schedules, want %d", n, c.schedules)
+			}
+			if w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key = '`+c.report+`' AND state = 'SUCCEEDED'`) != 1 {
+				t.Errorf("the person was not told %s", c.report)
+			}
+			if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key = 'rhythm' AND input->'input'->>'request' = $1`, c.request); n != 1 {
+				t.Errorf("the question was asked %d times with the words of the person, want 1", n)
+			}
+			if w.model.Calls() != 1 {
+				t.Errorf("%d plannings, want 1", w.model.Calls())
+			}
+		})
+	}
+}

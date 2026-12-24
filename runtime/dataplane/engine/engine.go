@@ -1265,8 +1265,11 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 	}
 	if o.Kind == "model" {
 		kind := "plan"
-		if o.Key == selectionKey {
+		switch o.Key {
+		case selectionKey:
 			kind = "select"
+		case rhythmKey:
+			kind = "rhythm"
 		}
 		return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 			mr := ModelRequest{Kind: kind, Input: o.Input}
