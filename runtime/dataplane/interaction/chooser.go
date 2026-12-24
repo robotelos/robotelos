@@ -64,8 +64,9 @@ func ChooseRefs(candidates []Candidate) []string {
 	return append(out, None)
 }
 
-// Choose returns the ref of the piece of work the turn is about, or "" when the model names none. It asks at most twice; an answer that is
-// not one of the refs it was offered is no answer. With fewer than two candidates there is nothing to choose and it is an error to ask.
+// Choose returns the ref of the piece of work the turn is about, or "" when the model names none. A small model takes the first of the list
+// when the turn names no work ("yes, please"), so a ref counts only when the model names it again with the list in the reverse order. An
+// answer that is not one of the refs it was offered is no answer, and is asked for once more. With fewer than two candidates there is nothing to choose and it is an error to ask.
 func (c Chooser) Choose(ctx context.Context, turnText string, history []HistoryItem, act string, candidates []Candidate) (string, error) {
 	if len(candidates) < 2 {
 		return "", errors.New("interaction: a choice needs at least two pieces of work")
@@ -81,7 +82,18 @@ func (c Chooser) Choose(ctx context.Context, turnText string, history []HistoryI
 	for i, h := range history {
 		bounded[i] = HistoryItem{FromUser: h.FromUser, Text: truncate(h.Text, 500)}
 	}
-	return c.ask(ctx, ChooseRequest{PromptVersion: ChooserPrompt, SystemPrompt: prompts.WorkChooser().Text, TurnText: truncate(turnText, 2048), History: bounded, Act: act, Candidates: candidates})
+	req := ChooseRequest{PromptVersion: ChooserPrompt, SystemPrompt: prompts.WorkChooser().Text, TurnText: truncate(turnText, 2048), History: bounded, Act: act, Candidates: candidates}
+	first, err := c.ask(ctx, req)
+	if err != nil || first == "" {
+		return "", err
+	}
+	req.Candidates = slices.Clone(candidates)
+	slices.Reverse(req.Candidates)
+	again, err := c.ask(ctx, req)
+	if err != nil || again != first {
+		return "", err
+	}
+	return first, nil
 }
 
 // ActAnswerChoice marks a request that picks an option of an open choice, not a piece of work.

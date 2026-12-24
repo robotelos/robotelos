@@ -51,6 +51,28 @@ func TestTheChooserNamesOneOfTheWorksOrNone(t *testing.T) {
 	}
 }
 
+// firstOfList is a model that takes the first work of the list unless the turn names one.
+type firstOfList struct{ named string }
+
+func (m firstOfList) Choose(_ context.Context, r interaction.ChooseRequest) (json.RawMessage, error) {
+	ref := r.Candidates[0].Ref
+	if m.named != "" {
+		ref = m.named
+	}
+	return json.RawMessage(`{"ref":"` + ref + `"}`), nil
+}
+
+// A wish that names no work falls on none of them, whichever the model takes for want of a better one. One that names it is about it at
+// any place of the list, and the list of the caller stays in its order.
+func TestAWorkIsNotChosenForItsPlaceInTheList(t *testing.T) {
+	for named, want := range map[string]string{"": "", "g1": "g1", "g2": "g2"} {
+		got, err := interaction.Chooser{Model: firstOfList{named}}.Choose(context.Background(), "yes, please", nil, interaction.ActApprove, twoWorks)
+		if err != nil || got != want || twoWorks[0].Ref != "g1" {
+			t.Errorf("named %q: %q %v, %v", named, got, err, twoWorks)
+		}
+	}
+}
+
 // The model reads the question and the options in their order, with their numbers, and none of it can look like an option of its own.
 func TestTheOptionsOfAListAreToldInOrderAndAsData(t *testing.T) {
 	m := &chooserModel{replies: []string{`{"ref":"o2"}`}}
@@ -69,7 +91,7 @@ func TestTheOptionsOfAListAreToldInOrderAndAsData(t *testing.T) {
 func TestAChooserAnswerThatWasNotOfferedIsAskedAgainAndThenRefused(t *testing.T) {
 	m := &chooserModel{replies: []string{`{"ref":"g7"}`, `{"ref":"g1"}`}}
 	got, err := interaction.Chooser{Model: m}.Choose(context.Background(), "x", nil, interaction.ActCancelWork, twoWorks)
-	if err != nil || got != "g1" || len(m.seen) != 2 {
+	if err != nil || got != "g1" || len(m.seen) != 3 {
 		t.Errorf("the second try is used: %q %v after %d calls", got, err, len(m.seen))
 	}
 	m = &chooserModel{replies: []string{`{"ref":"g7"}`, `{"ref":"also not"}`}}
