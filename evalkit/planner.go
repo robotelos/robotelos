@@ -45,7 +45,7 @@ const (
 // without regard to case and surrounding space, everything else exactly. Dates are listed
 // apart and compared exactly, so that a wrong date is counted as one and not as a wrong value.
 type PlannerWant struct {
-	Status     string `json:"status"` // PLAN, CLARIFY or UNSUPPORTED
+	Status     string `json:"status"` // PLAN, CLARIFY, UNSUPPORTED or STANDING
 	Capability string `json:"capability,omitempty"`
 	// Capabilities replaces Capability for a plan of several steps: the capabilities the plan
 	// uses, in any order.
@@ -68,6 +68,9 @@ type PlannerWant struct {
 	Input             map[string]any `json:"input,omitempty"`
 	Dates             []string       `json:"dates,omitempty"`   // fields of Input that are dates or times
 	Missing           []string       `json:"missing,omitempty"` // "capability/field", for a question
+	// Standing is the schedule a case with the status STANDING wants, and Watch the line that the first step of a plan waits for.
+	Standing *PlannerStanding `json:"standing,omitempty"`
+	Watch    *PlannerWatch    `json:"watch,omitempty"`
 }
 
 // PlannerCase is one request to the planner, with the time and zone it is made in.
@@ -97,7 +100,7 @@ type PlannerModel interface {
 type PlannerRun struct {
 	GraderRun
 	Calls      int             `json:"calls"`
-	Got        string          `json:"got,omitempty"` // PLAN, CLARIFY or UNSUPPORTED
+	Got        string          `json:"got,omitempty"` // PLAN, CLARIFY, UNSUPPORTED or STANDING
 	Capability string          `json:"capability,omitempty"`
 	Input      json.RawMessage `json:"input,omitempty"`
 	// Capabilities are those of all the steps, and Order the dependencies of the plan written
@@ -126,7 +129,10 @@ type PlannerRun struct {
 	// PlanSteps is how many steps the plan of PlanSeen had, branches of sets included. Capabilities
 	// lists each capability once, so two taxis look like one there. No grader reads it.
 	PlanSteps int `json:"plan_steps,omitempty"`
-	admitErr  string
+	// Standing is the schedule of a run that set one up, and Watch that of the first step of a plan.
+	Standing *PlannerStanding `json:"standing,omitempty"`
+	Watch    *PlannerWatch    `json:"watch,omitempty"`
+	admitErr string
 }
 
 // PlannerCaseResult is every run of one case.
@@ -296,6 +302,8 @@ func PlannerGraders() []PlannerGrader {
 		plannerGrader{GraderNoFalseWork, when(func(c PlannerCase, r PlannerRun) bool {
 			return c.Want.Status == taskplanner.StatusUnsupported && r.Got == taskplanner.StatusPlan
 		}, func(PlannerCase, PlannerRun) Verdict { return fail("planned what nothing in the catalog can do") })},
+		plannerGrader{GraderStanding, gradeStanding},
+		plannerGrader{GraderWatch, when(bothPlan, gradeWatch)},
 	}
 }
 
@@ -574,7 +582,7 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			run.Got, run.PlanSeen, run.PlanSteps = taskplanner.StatusPlan, true, len(d.Proposal.Steps)
 			run.Provenance = sourcesOf(raw)
 			step := d.Proposal.Steps[0]
-			run.Capability, run.Input = step.Capability, step.Input
+			run.Capability, run.Input, run.Watch = step.Capability, step.Input, watchOf(step.Watch)
 			run.Capabilities, run.Order, run.Alternatives = shapeOf(d.Proposal, kept...)
 			run.AlternativesFirst = firstValues(d.Proposal)
 			for _, s := range d.Proposal.Steps {
@@ -604,6 +612,9 @@ func planCalls(ctx context.Context, model PlannerModel, cat *taskplanner.Registr
 			return run
 		case taskplanner.DecideUnsupported:
 			run.Got = taskplanner.StatusUnsupported
+			return run
+		case taskplanner.DecideStanding:
+			run.Got, run.Standing = taskplanner.StatusStanding, standingOf(*d.Standing, now, c.Zone)
 			return run
 		}
 		// The repairs ran out: the model never gave a usable plan. The faults of the last answer were never
@@ -676,9 +687,19 @@ func checkPlannerCase(c PlannerCase) error {
 				return bad("has the order %q, which is not written \"later after earlier\"", a)
 			}
 		}
+	case taskplanner.StatusStanding:
+		if err := checkStandingCase(c.Want.Standing); err != nil {
+			return bad("%w", err)
+		}
 	case taskplanner.StatusClarify, taskplanner.StatusUnsupported:
 	default:
 		return bad("has the unknown status %q", c.Want.Status)
+	}
+	if c.Want.Standing != nil && c.Want.Status != taskplanner.StatusStanding {
+		return bad("wants a schedule with the status %s", c.Want.Status)
+	}
+	if c.Want.Watch != nil && c.Want.Status != taskplanner.StatusPlan {
+		return bad("wants a watch with the status %s", c.Want.Status)
 	}
 	return nil
 }
