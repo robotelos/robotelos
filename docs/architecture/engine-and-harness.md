@@ -77,6 +77,9 @@ development mode without a model, as ADR 0011 describes). The goal agent is buil
 | `ROBOTELOS_MODELS_NUM_CTX` | the context window Ollama is asked for, in tokens (default 16384); the engine role reads it too |
 | `ROBOTELOS_GATEWAY_DATABASE_URL` | already exists (role `robotelos_app`); the agent submits runs with it |
 
+A structured call to Ollama has a limit for the length of its answer, by role (`answerLimits` in `runtime/dataplane/models`). A model that
+does not stop writing is cut off there; the call has failed (`models.ErrEndless`) and is tried again like any other.
+
 **Engine role.** It builds the engine with `compose.Engine` and runs `Engine.Run`:
 
 | Variable | Meaning |
