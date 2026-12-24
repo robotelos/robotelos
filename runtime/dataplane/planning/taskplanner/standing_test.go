@@ -5,6 +5,7 @@ package taskplanner
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,7 +76,7 @@ func TestAStandingScheduleIsBounded(t *testing.T) {
 	}{
 		"no task":                 {StandingSpec{EverySeconds: 3600}, "standing.task"},
 		"long task":               {StandingSpec{Task: strings.Repeat("a", maxStandingTask+1), EverySeconds: 3600}, "standing.task"},
-		"no schedule":             {StandingSpec{Task: "x"}, "standing.everySeconds"},
+		"no schedule":             {StandingSpec{Task: "x"}, "standing.every"},
 		"two schedules":           {StandingSpec{Task: "x", EverySeconds: 3600, Calendar: &StandingCalendar{At: "07:00"}}, "standing.calendar"},
 		"too often":               {StandingSpec{Task: "x", EverySeconds: 899}, "standing.everySeconds"},
 		"too rare":                {StandingSpec{Task: "x", EverySeconds: int(MaxStandingHorizon/time.Second) + 1}, "standing.everySeconds"},
@@ -130,10 +131,13 @@ func TestAStandingAnswerIsStrictAndInTheSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"enum":["STANDING"]`, `"everySeconds"`, `"calendar"`, `"maxSlots"`, `"on"`, `"maxPerDay"`} {
+	for _, want := range []string{`"enum":["STANDING"]`, `"every"`, `"unit"`, `"friday"`, `"weekday"`, `"calendar"`, `"maxSlots"`, `"on"`, `"maxPerDay"`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("the schema has no %s", want)
 		}
+	}
+	if strings.Contains(string(raw), "everySeconds") {
+		t.Error("the schema offers a period in seconds, which the model would have to compute")
 	}
 }
 
@@ -177,5 +181,58 @@ func TestAScheduleThatEventsStartGetsTheDefaultLimit(t *testing.T) {
 	hourly, issues := CheckStanding(StandingSpec{Task: "x", EverySeconds: 3600, On: []string{"folder/school"}, MaxPerDay: 2}, standingWhen)
 	if len(issues) > 0 || hourly.Every != time.Hour || len(hourly.On) != 1 || hourly.MaxPerDay != 2 || hourly.CatchUpWindow == 0 {
 		t.Errorf("a period with keys %+v %v", hourly, issues)
+	}
+}
+
+// The model names the period and the days as the person does; code computes the seconds and the numbers. The numbers of answers that were
+// kept from before are still read.
+func TestAScheduleIsNamedInUnitsAndDays(t *testing.T) {
+	w := When{Now: time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC), Zone: "Europe/Berlin"}
+	for name, c := range map[string]struct {
+		standing string
+		every    time.Duration
+		days     []int
+		path     string // of the one issue
+	}{
+		"hours":               {`{"task":"t","every":{"value":2,"unit":"hours"}}`, 2 * time.Hour, nil, ""},
+		"weeks":               {`{"task":"t","every":{"value":2,"unit":"weeks"}}`, 14 * 24 * time.Hour, nil, ""},
+		"seconds of before":   {`{"task":"t","everySeconds":7200}`, 2 * time.Hour, nil, ""},
+		"too short":           {`{"task":"t","every":{"value":5,"unit":"minutes"}}`, 0, nil, "standing.every"},
+		"too long":            {`{"task":"t","every":{"value":1000,"unit":"weeks"}}`, 0, nil, "standing.every"},
+		"past any number":     {`{"task":"t","every":{"value":9223372036854775807,"unit":"weeks"}}`, 0, nil, "standing.every"},
+		"no such unit":        {`{"task":"t","every":{"value":5,"unit":"moons"}}`, 0, nil, "standing.every"},
+		"two periods":         {`{"task":"t","every":{"value":2,"unit":"hours"},"everySeconds":7200}`, 0, nil, "standing.every"},
+		"a period and a time": {`{"task":"t","every":{"value":2,"unit":"hours"},"calendar":{"at":"07:00"}}`, 0, nil, "standing.calendar"},
+		"nothing":             {`{"task":"t"}`, 0, nil, "standing.every"},
+		"a day":               {`{"task":"t","calendar":{"at":"07:00","days":["friday"]}}`, 0, []int{5}, ""},
+		"weekdays and one":    {`{"task":"t","calendar":{"at":"07:00","days":["weekday","monday","sunday"]}}`, 0, []int{0, 1, 2, 3, 4, 5}, ""},
+		"the weekend":         {`{"task":"t","calendar":{"at":"07:00","days":["weekend"]}}`, 0, []int{0, 6}, ""},
+		"numbers of before":   {`{"task":"t","calendar":{"at":"07:00","days":[5,1]}}`, 0, []int{1, 5}, ""},
+		"no such day":         {`{"task":"t","calendar":{"at":"07:00","days":["someday"]}}`, 0, nil, "standing.calendar.days"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, err := DecodeAnswer([]byte(`{"planFormat":"semantic-v2","status":"STANDING","standing":` + c.standing + `}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, issues := CheckStanding(a.Standing.Standing, w)
+			if c.path != "" {
+				if len(issues) != 1 || issues[0].Path != c.path {
+					t.Errorf("issues %+v, want one at %s", issues, c.path)
+				}
+				return
+			}
+			if len(issues) != 0 || got.Every != c.every {
+				t.Fatalf("every %v, issues %+v", got.Every, issues)
+			}
+			if c.days != nil && !slices.Equal([]int(got.Calendar.Days), c.days) {
+				t.Errorf("days %v, want %v", got.Calendar.Days, c.days)
+			}
+		})
+	}
+	for _, days := range []string{`"friday"`, `[true]`} {
+		if _, err := DecodeAnswer([]byte(`{"planFormat":"semantic-v2","status":"STANDING","standing":{"task":"t","calendar":{"at":"07:00","days":` + days + `}}}`)); err == nil {
+			t.Errorf("days %s were read", days)
+		}
 	}
 }

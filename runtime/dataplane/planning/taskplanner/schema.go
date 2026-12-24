@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 )
 
 // AnswerKey is the member of the root object that holds the answer. Providers that
@@ -182,7 +181,14 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 // standingSchema is the shape of an answer that sets up a standing schedule (standing.go). It names no capability, so it is the same
 // for every catalog. The bounds that depend on the time of the request are checked by CheckStanding.
 func standingSchema() ordered {
-	days := ordered{{"type", "array"}, {"maxItems", 7}, {"items", ordered{{"type", "integer"}, {"minimum", 0}, {"maximum", 6}}}}
+	units, names := make([]string, len(standingUnits)), make([]string, len(standingDayNames))
+	for i, u := range standingUnits {
+		units[i] = u.name
+	}
+	for i, d := range standingDayNames {
+		names[i] = d.name
+	}
+	days := ordered{{"type", "array"}, {"minItems", 1}, {"maxItems", 7}, {"items", enum(names...)}}
 	return ordered{
 		{"type", "object"},
 		{"required", []string{"planFormat", "status", "standing"}},
@@ -196,7 +202,12 @@ func standingSchema() ordered {
 				{"additionalProperties", false},
 				{"properties", ordered{
 					{"task", bounded(maxStandingTask)},
-					{"everySeconds", ordered{{"type", "integer"}, {"minimum", int(MinStandingEvery / time.Second)}, {"maximum", int(MaxStandingHorizon / time.Second)}}},
+					{"every", ordered{
+						{"type", "object"},
+						{"required", []string{"value", "unit"}},
+						{"additionalProperties", false},
+						{"properties", ordered{{"value", ordered{{"type", "integer"}, {"minimum", 1}, {"maximum", 1000}}}, {"unit", enum(units...)}}},
+					}},
 					{"calendar", ordered{
 						{"type", "object"},
 						{"required", []string{"at"}},

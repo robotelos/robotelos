@@ -4,6 +4,7 @@
 package taskplanner
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -56,11 +57,13 @@ type StandingAnswer struct {
 	Standing   StandingSpec `json:"standing"`
 }
 
-// StandingSpec is a standing schedule: Task is what each round asks for, EverySeconds or Calendar is when the rounds fall due, Until is
+// StandingSpec is a standing schedule: Task is what each round asks for, Every or Calendar is when the rounds fall due, Until is
 // the end and MaxSlots the number of rounds (zero sets none). Until is a local date and time without a zone, as every time the planner
 // writes, or an RFC 3339 time; empty, code sets DefaultStandingHorizon.
 type StandingSpec struct {
-	Task         string            `json:"task"`
+	Task  string         `json:"task"`
+	Every *StandingEvery `json:"every,omitempty"`
+	// EverySeconds is the period as answers up to prompt 16 gave it; an answer kept from before is still read.
 	EverySeconds int               `json:"everySeconds,omitempty"`
 	Calendar     *StandingCalendar `json:"calendar,omitempty"`
 	Until        string            `json:"until,omitempty"`
@@ -71,12 +74,84 @@ type StandingSpec struct {
 	MaxPerDay int      `json:"maxPerDay,omitempty"`
 }
 
-// StandingCalendar is a time of day ("07:00") on some days of the week (0 Sunday to 6 Saturday, empty is every day) in a zone, an IANA
+// StandingEvery is a period in the unit the person named ("every two hours"): code does the arithmetic, not the model.
+type StandingEvery struct {
+	Value int    `json:"value"`
+	Unit  string `json:"unit"`
+}
+
+// standingUnits are the units of a period, in the order the model is offered them.
+var standingUnits = []struct {
+	name string
+	d    time.Duration
+}{{"minutes", time.Minute}, {"hours", time.Hour}, {"days", 24 * time.Hour}, {"weeks", 7 * 24 * time.Hour}}
+
+// period is the period, zero when it names no unit or nothing that fits the horizon.
+func (e StandingEvery) period() time.Duration {
+	for _, u := range standingUnits {
+		if u.name == e.Unit && e.Value > 0 && int64(e.Value) <= int64(MaxStandingHorizon/u.d) {
+			return time.Duration(e.Value) * u.d
+		}
+	}
+	return 0
+}
+
+// StandingDays are days of the week, 0 Sunday to 6 Saturday. The model names them in English ("friday"), or a group of them ("weekday",
+// "weekend"); numbers, which answers up to prompt 16 gave, are still read.
+type StandingDays []int
+
+// standingDayNames are the names a model may give, with the days they stand for.
+var standingDayNames = []struct {
+	name string
+	days []int
+}{
+	{"monday", []int{1}},
+	{"tuesday", []int{2}},
+	{"wednesday", []int{3}},
+	{"thursday", []int{4}},
+	{"friday", []int{5}},
+	{"saturday", []int{6}},
+	{"sunday", []int{0}},
+	{"weekday", []int{1, 2, 3, 4, 5}},
+	{"weekend", []int{6, 0}},
+}
+
+// UnmarshalJSON reads names and numbers. A name that is none is read as a day out of range, which CheckStanding reports by its path.
+func (d *StandingDays) UnmarshalJSON(raw []byte) error {
+	var items []any
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return fmt.Errorf("taskplanner: the days are no list: %w", err)
+	}
+	*d = nil
+	for _, item := range items {
+		switch v := item.(type) {
+		case float64:
+			*d = append(*d, int(v))
+		case string:
+			days := []int{-1}
+			for _, n := range standingDayNames {
+				if n.name == v {
+					days = n.days
+				}
+			}
+			for _, day := range days { // "monday" beside "weekday" is one Monday
+				if !slices.Contains(*d, day) {
+					*d = append(*d, day)
+				}
+			}
+		default:
+			return fmt.Errorf("taskplanner: a day of the week is a name, not %v", v)
+		}
+	}
+	return nil
+}
+
+// StandingCalendar is a time of day ("07:00") on some days of the week (empty is every day) in a zone, an IANA
 // name. The model writes the zone only when the person names one; otherwise code sets the person's.
 type StandingCalendar struct {
-	At   string `json:"at"`
-	Days []int  `json:"days,omitempty"`
-	Zone string `json:"zone,omitempty"`
+	At   string       `json:"at"`
+	Days StandingDays `json:"days,omitempty"`
+	Zone string       `json:"zone,omitempty"`
 }
 
 // Standing is a checked standing schedule, ready to be stored: the zone and the end are set and the end is a time.
@@ -143,10 +218,18 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 			bad("maxPerDay", "RANGE")
 		}
 	}
+	every, field := time.Duration(s.EverySeconds)*time.Second, "everySeconds"
+	if s.Every != nil {
+		every, field = s.Every.period(), "every"
+		if s.EverySeconds != 0 {
+			bad("every", "TWO_SCHEDULES")
+		}
+	}
+	periodic := s.Every != nil || s.EverySeconds != 0
 	switch {
-	case s.Calendar != nil && s.EverySeconds != 0:
+	case s.Calendar != nil && periodic:
 		bad("calendar", "TWO_SCHEDULES")
-	case len(s.On) > 0 && s.Calendar == nil && s.EverySeconds == 0:
+	case len(s.On) > 0 && s.Calendar == nil && !periodic:
 		out.CatchUpWindow = 0 // events alone make the rounds
 	case s.Calendar != nil:
 		cal := *s.Calendar
@@ -171,13 +254,13 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		slices.Sort(cal.Days)
 		out.Calendar = &cal
 		out.Jitter = DefaultStandingJitter
-	case s.EverySeconds == 0:
-		bad("everySeconds", "NO_SCHEDULE")
+	case !periodic:
+		bad("every", "NO_SCHEDULE")
 	default:
-		out.Every = time.Duration(s.EverySeconds) * time.Second
+		out.Every = every
 		out.CatchUpWindow = min(out.CatchUpWindow, out.Every)
 		if out.Every < MinStandingEvery || out.Every > MaxStandingHorizon {
-			bad("everySeconds", "RANGE")
+			bad(field, "RANGE")
 		}
 	}
 	if s.Until == "" {

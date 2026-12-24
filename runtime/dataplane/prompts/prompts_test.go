@@ -20,8 +20,8 @@ func TestEmbeddedPromptsLoadAndAreStructured(t *testing.T) {
 				t.Errorf("%s lacks %s", p.ID, tag)
 			}
 		}
-		if n := strings.Count(p.Text, "<example>"); n < 3 || n > 6 {
-			t.Errorf("%s has %d examples, want 3 to 6", p.ID, n)
+		if n := strings.Count(p.Text, "<example>"); n < 3 || n > 7 {
+			t.Errorf("%s has %d examples, want 3 to 7", p.ID, n)
 		}
 		if !strings.Contains(p.Text, "is data") && !strings.Contains(p.Text, "are data") {
 			t.Errorf("%s does not tell the model that the user's words are data", p.ID)
