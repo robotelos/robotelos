@@ -6,6 +6,8 @@
 package scenarios
 
 import (
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -187,6 +189,83 @@ func TestLE3_TheScheduleGoesOnOnceThePersonIsBack(t *testing.T) {
 			w.roundsDone(1)
 			if source.Reads() != 1 {
 				t.Errorf("%d reads, want the one of the round after he came back", source.Reads())
+			}
+		})
+	}
+}
+
+// LE4: the person leaves while a round works: when the model is about to be asked, when it is about to read, and when it is about to report.
+// It ends there, says nothing, and the schedule rests.
+func TestLE4_ARoundEndsWhereItIsWhenItsPersonLeaves(t *testing.T) {
+	for _, src := range leftSources {
+		for at, reads := range map[string]int{"m1": 0, "c/": 0, "r/": 1} {
+			t.Run(src.name+"/"+strings.Trim(at, "/"), func(t *testing.T) {
+				source := src.source()
+				w, _ := standingRig(t, src.plan, map[string]engine.Provider{src.capability: source})
+				group, theirs := w.groupWithBob()
+				w.stand("std_bob", group.ID(), 6*time.Hour, 9*24*time.Hour, func(s *engine.Standing) { by(bob.ID)(s); s.Text = src.task })
+				var once sync.Once
+				w.start(w.engine("engine-1", engine.Hooks{AfterIntent: func(op string) error {
+					if strings.HasPrefix(op, at) {
+						once.Do(func() {
+							if err := theirs.Leave(w.ctx); err != nil {
+								t.Error(err)
+							}
+						})
+					}
+					return nil
+				}}))
+				w.roundNow("std_bob")
+				w.eventually("the schedule to rest", func() bool { return w.standingState("std_bob") == "PAUSED/left" })
+				w.eventually("the round to end", func() bool {
+					return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'CANCELLED'`) == 1
+				})
+				if n := w.saidTimes(nil, ""); n != 0 || source.Reads() != reads {
+					t.Errorf("%d messages and %d reads, want none and %d", n, source.Reads(), reads)
+				}
+				if n := w.count(`SELECT count(*) FROM robotelos_goals WHERE status NOT IN ('ACHIEVED', 'ABANDONED')`); n != 0 {
+					t.Errorf("%d goals are left open", n)
+				}
+			})
+		}
+	}
+}
+
+// LE5: a round that has already booked when its person leaves goes on to its end, so that the booking is told and not lost. When the
+// provider cancels the booking later, it is not booked again for a person who is gone, and no further round is made.
+func TestLE5_WhatWasDoneIsToldAndNotDoneAgainForAPersonWhoLeft(t *testing.T) {
+	for _, c := range successorCases() {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, c.answer)
+			group, theirs := w.groupWithBob()
+			w.stand("std_bob", group.ID(), 6*time.Hour, 9*24*time.Hour, func(s *engine.Standing) { by(bob.ID)(s); s.Text = c.ask })
+			w.start(w.engine("engine-1", engine.Hooks{AfterDispatch: func(op string) error {
+				if n, _ := c.provider(w).Counts(); strings.HasPrefix(op, "c/") && n == 1 {
+					if err := theirs.Leave(w.ctx); err != nil {
+						t.Error(err)
+					}
+				}
+				return nil
+			}}))
+			w.roundNow("std_bob")
+			w.eventually("the round to ask", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1
+			})
+			if err := w.decide("APPROVE", "evt_le5_yes"); err != nil {
+				t.Fatal(err)
+			}
+			w.eventually("the booking to be told", func() bool { return w.saidTimes(nil, "Done:") == 1 })
+			posts, calls := w.saidTimes(nil, ""), w.model.Calls()
+			if got := w.observe(cancelled(c.key, 1)); !got.Applied || got.Followed != 1 {
+				t.Fatalf("the cancel: %+v, want it kept and followed", got)
+			}
+			w.eventually("the work done again to end", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE request::jsonb ->> 'follows' <> '' AND status = 'CANCELLED'`) == 1
+			})
+			w.roundNow("std_bob")
+			w.eventually("the schedule to rest", func() bool { return w.standingState("std_bob") == "PAUSED/left" })
+			if n, _ := c.provider(w).Counts(); n != 1 || w.saidTimes(nil, "") != posts || w.model.Calls() != calls {
+				t.Errorf("%d bookings, %d messages and %d model calls more, want the one booking and nothing else", n, w.saidTimes(nil, "")-posts, w.model.Calls()-calls)
 			}
 		})
 	}

@@ -1110,15 +1110,14 @@ Scenarios (`standing_setup_test.go`):
 
 ### 3.45 A schedule rests when its person leaves the conversation (robotelos/robotelos#920)
 
-A round acts for the person who set the schedule up and reports to the conversation they set it up in. Before a round is planned, the
+A round acts for the person who set the schedule up and reports to the conversation they set it up in. Before each step of a round the
 engine asks whether that person has joined the conversation (`engine.Config.Joined`, answered from the conversation store by
-`goalagent.Joined`). If not, the round ends as CANCELLED before a model or a source is asked, nothing is posted, and the goal is PAUSED
-with the reason `left`. The look is taken when the round begins and not when it falls due, so it holds for time and events alike and for
-a round that waited in the queue. A conversation that is gone has nobody in it. Nothing is told in the group: the people there cannot
-change the schedule, and the person finds it paused in their list.
-
-A resume is refused while the person is not in the conversation the schedule reports to. A round that was planned before the person left is
-finished. Single pieces of work are not covered.
+`goalagent.Joined`). If not, the round ends as CANCELLED where it is, nothing is posted, and the schedule is PAUSED with the reason `left`.
+This holds for time and events alike, for a round that waited in the queue, for a notice about a schedule, and for work done again because
+its effect was undone (3.26). A round that sent a step which changes something goes on to its end, so that what it did is settled and told.
+A conversation that is gone has nobody in it. Nothing is told in the group: the people there cannot change the schedule, and the person
+finds it paused in their list. A resume is refused until they are back. A single piece of work, which the person asked for themselves, is
+not covered.
 
 Fit check (3.14): one more reason in the rules of a standing goal, no new state, node, prompt or migration; the rule knows no capability.
 
@@ -1127,3 +1126,5 @@ Scenarios (`standing_left_test.go`), each with two unrelated sources:
   schedule rests; the one of a person who stayed goes on.
 - **LE2**: a round that waits in the queue when its person leaves is not made, also by an engine that starts later.
 - **LE3**: from outside the resume is refused, another member cannot resume it, and once the person is back it goes on.
+- **LE4**: the person leaves while a round is about to plan, to read or to report: it ends there and says nothing.
+- **LE5**: a round that has booked is told; when the provider cancels the booking later, nothing is booked again.

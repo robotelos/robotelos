@@ -89,7 +89,7 @@ func schedulePause() taskplanner.CapabilityDef {
 }
 
 func scheduleResume() taskplanner.CapabilityDef {
-	return scheduleChange(ScheduleResume, "Resumes something that repeats on a schedule and was paused: by the person, after a round that did not work, or because its rounds were used up. It goes on at its next time; missed rounds are not made.", "active", true)
+	return scheduleChange(ScheduleResume, "Resumes something that repeats on a schedule and was paused: by the person, after a round that did not work, because its rounds were used up, or because the person had left its conversation. It goes on at its next time; missed rounds are not made.", "active", true)
 }
 
 func scheduleEnd() taskplanner.CapabilityDef {
