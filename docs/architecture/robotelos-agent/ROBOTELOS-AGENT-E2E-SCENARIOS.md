@@ -1128,3 +1128,14 @@ Scenarios (`standing_left_test.go`), each with two unrelated sources:
 - **LE3**: from outside the resume is refused, another member cannot resume it, and once the person is back it goes on.
 - **LE4**: the person leaves while a round is about to plan, to read or to report: it ends there and says nothing.
 - **LE5**: a round that has booked is told; when the provider cancels the booking later, nothing is booked again.
+
+### 3.48 An answer to an open list is read in any language (robotelos/robotelos#930)
+
+When a list to pick from is open, code binds only what is exactly one option: its label, its id or its number. It holds no word of any
+language. Everything else ("the second one", "la deuxième", "stilles Wasser") is one small question to the chooser model
+(`Chooser.ChooseOption`, prompt `option-chooser`), which copies the ref of one open option or says `none`. A ref that was not offered is no
+answer. With two lists open, or when the model fails, nothing is bound and the turn is handled as any other. The cost is one short model
+call for a turn that is not exact while a list is open. The goal agent raises no such list itself today; other agents of a conversation do.
+
+Scenario (`open_choice_test.go`): **OC1**, answers by position and by name in languages the list is not in, exact ones without a model call,
+a refusal, and an option that does not exist. Eval: `evalkit/testdata/options.json` with `robotelos-eval chooser -data`.

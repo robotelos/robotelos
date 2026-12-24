@@ -88,6 +88,9 @@ func mustLoad(name string) Prompt {
 // WorkChooser is the prompt that picks, from the pieces of work that are open, the one a wish of the person is about.
 func WorkChooser() Prompt { return mustLoad("work-chooser") }
 
+// OptionChooser is the prompt that reads which option of an open choice an answer picks.
+func OptionChooser() Prompt { return mustLoad("option-chooser") }
+
 // InstructionsPlaceholder and PersonalityPlaceholder mark where the instructions and the personality of the
 // agent are put into the ReAct prompt. They are filled in one pass, with the text escaped.
 const (
