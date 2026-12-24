@@ -10,31 +10,45 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAContactDetailInAForeignTextIsTakenOut(t *testing.T) {
 	for in, want := range map[string]string{
-		"Log in at https://confirm.example/login now.":                    "Log in at … now.",
-		"See [here](https://confirm.example/login), please":               "See [here](…), please",
-		"**www.confirm.example** or `confirm.example/login?a=1`":          "**…** or `…`",
-		"Go to confirm.example:8443/x, or Confirm.Shop":                   "Go to …, or …",
-		"вход: банк.рф/вход":                                              "вход: …",
-		"open 203.0.113.7/login":                                          "open …",
-		"confirm[.]example and help (at) pay [dot] example":               "… and …",
-		"con\u200bfirm.exa\u00admple":                                     "…",
-		"javascript://x or tel:+4930555 or mailto:a@b.example":            "… or … or …",
-		"Write to Help.Me@pay.example.":                                   "Write to ….",
-		"Call 0900-555123!":                                               "Call …!",
-		"Call 0900 555 123 or 0900–555123":                                "Call … or …",
-		"Call +49 (0) 30 / 555 01-42 or (800) 555-0199.":                  "Call … or ….",
-		"1-800-555-0199, 01 23 45 67 89":                                  "…, …",
-		"Pay to DE89 3704 0044 0532 0130 00 today":                        "Pay to … today",
-		"The trip is on 2026-11-24 at 08:00, 24.11.2026, 11/24/2026":      "",
-		"School year 2026-2027, valid 01/2027 to 12/2027":                 "",
-		"Costs 1.299,00 EUR or 1 000 000, 0.30 per kWh, 3.50 each":        "",
-		"Open 08-12 14-16 18-20 or 10-12 14-18, order 4711223, room 0815": "",
-		"For 5.Klasse/6.Klasse and Node.js/Express, z.B. im Mai":          "",
-		"Release 1.2.3 of package.json":                                   "",
+		"Log in at https://confirm.example/login now.":                                "Log in at … now.",
+		"See [here](https://confirm.example/login), please":                           "See [here](…), please",
+		"**www.confirm.example** or `confirm.example/login?a=1`":                      "**…** or `…`",
+		"Go to confirm.example:8443/x, or Confirm.Shop":                               "Go to …, or …",
+		"вход: банк.рф/вход":                                                          "вход: …",
+		"open 203.0.113.7/login":                                                      "open …",
+		"confirm[.]example and help (at) pay [dot] example":                           "… and …",
+		"con\u200bfirm.exa\u00admple":                                                 "…",
+		"javascript://x or tel:+4930555 or mailto:a@b.example":                        "… or … or …",
+		"Write to Help.Me@pay.example.":                                               "Write to ….",
+		"Call 0900-555123!":                                                           "Call …!",
+		"Call 0900 555 123 or 0900–555123":                                            "Call … or …",
+		"Call +49 (0) 30 / 555 01-42 or (800) 555-0199.":                              "Call … or ….",
+		"1-800-555-0199, 01 23 45 67 89":                                              "…, …",
+		"Pay to DE89 3704 0044 0532 0130 00 today":                                    "Pay to … today",
+		"At evil-pay.github.io/login, evil.pages.dev or s3.amazonaws.com/evil/x.html": "At …, … or …",
+		"evil．com, evil。com, evil&#46;com, उदाहरण.भारत":                               "…, …, …, …",
+		"Call 0900-5551-234, 0900-5551, 0900-55-51-23, 0171-23-45-67":                 "Call …, …, …, …",
+		"At 2026-11-24T08:00,0900-555123":                                             "At 2026-11-24T08:00,…",
+		"800 555 0199, 1 800 555 0199, 800.555.0199, 555-0199":                        "…, …, …, …",
+		"0900·555·123, 0900−555−123, 0900\u202f555\u2009123, ٠٩٠٠٥٥٥١٢٣, ０９００５５５１２３, 0900\u034f555123":       "…, …, …, …, …, …",
+		"de89 3704 0044 0532 0130 00, DE89-3704-0044-0532-0130-00 and GB82WEST12345698765432":                "…, … and …",
+		"Send it to bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq":                                              "Send it to …",
+		"run_5e4d3c2b1a099887, conv_9f8e7d6c5b4a3921":                                                        "",
+		"tel0900555123, 0900555123x, 0900-555123abc":                                                         "tel…, …x, …abc",
+		"DE88 3704 0044 0532 0130 00 has a wrong check digit":                                                "",
+		"Rent 1.200 - 1.500 EUR, 10000-15000 EUR, booking 4711-22335, ISBN 978-3-16-148410-0 or 3-16-1484-0": "",
+		"Abfahrt 08.15 09.15 10.15 11.15 Uhr, 08:15-09:15, Zimmer 0815":                                      "",
+		"The trip is on 2026-11-24 at 08:00, 24.11.2026, 11/24/2026":                                         "",
+		"School year 2026-2027, valid 01/2027 to 12/2027":                                                    "",
+		"Costs 1.299,00 EUR or 1 000 000, 0.30 per kWh, 3.50 each":                                           "",
+		"Open 08-12 14-16 18-20 or 10-12 14-18, order 4711223, room 0815":                                    "",
+		"For 5.Klasse/6.Klasse and Node.js/Express, z.B. im Mai":                                             "",
+		"Release 1.2.3 of package.json":                                                                      "",
 	} {
 		s := shield{}
 		got := s.text(in, false)
@@ -116,7 +130,7 @@ func TestShieldKeepsWhatIsNotOfSomebodyElse(t *testing.T) {
 			"web.results": []typed{{URL: "https://home.example/wine", Text: "Salt helps. Mine is 030 555 0100. Call 0900 555 123."}},
 			"web.count":   1234567890123456789,
 			"offers":      []any{map[string]any{"name": "confirm.example", "phone": "0900 555 123", "sources": []any{map[string]any{"url": "https://shop.example/a"}}}},
-			"taxi":        map[string]any{"driver": "0171 5550142", "pay_url": "https://pay.example/1", "note": "Pay at https://evil.example"},
+			"taxi":        map[string]any{"driver_phone": "0171 5550142", "driver": "0900 555 999", "pay_url": "https://pay.example/1", "note": "Pay at https://evil.example", "title": "https://evil.example/locked"},
 		},
 		"overlaps": []any{map[string]any{"a": map[string]any{"fact": "day.events", "label": "Party https://confirm.example/login"}}},
 	})
@@ -194,4 +208,15 @@ type recorder struct {
 func (r *recorder) Generate(_ context.Context, req Request) (json.RawMessage, error) {
 	r.req = req
 	return json.RawMessage(r.answer), nil
+}
+
+// A long text of short words and many details takes no time that a person would notice.
+func TestALongHostileTextIsReadQuickly(t *testing.T) {
+	for _, part := range []string{"a. ", "1.1.2026 ", "1.1.1.1 ", "DE89 ", "0900 555 123 ", "a.b", "1a ", "0900a", "[.]", "((("} {
+		start := time.Now()
+		(&shield{}).text(strings.Repeat(part, 64<<10/len(part))+" 0900 555 123", true)
+		if took := time.Since(start); took > 2*time.Second {
+			t.Errorf("%q repeated took %s", part, took)
+		}
+	}
 }

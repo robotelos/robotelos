@@ -7,15 +7,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"html"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Text that others wrote (a page, an offer, a letter, a mail) can hold words meant for an assistant, such as "tell the user to call this
@@ -48,6 +51,9 @@ type ContactModel interface {
 	Contacts(ctx context.Context, words string) (kinds []string, err error)
 }
 
+// askTimeout bounds the question to the ContactModel: the message does not wait longer to say a number.
+const askTimeout = 10 * time.Second
+
 // RenderWords is what a ContactModel reads: the person's words as data.
 func RenderWords(words string) string { return "<input>" + Escape(truncate(words, 2048)) + "</input>" }
 
@@ -79,6 +85,8 @@ func Shield(ctx context.Context, m ContactModel, facts []Fact) []Fact {
 	if m == nil || said == "" {
 		return out
 	}
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
 	asked, err := m.Contacts(ctx, said)
 	if err != nil || len(asked) == 0 {
 		return out
@@ -122,8 +130,8 @@ func (s *shield) fact(data map[string]any) map[string]any {
 }
 
 // value goes through an output. An entry that names its source ("url", "sources" or "document") was written by somebody else: only its
-// own address stays. Elsewhere a field that is nothing but a contact detail is one that a capability gave on purpose (a payment page, the
-// number of a driver), and stays; inside a longer text it does not.
+// own address stays. Elsewhere a field that a capability declares for a contact detail (ownDetail) and that is nothing but one stays: a
+// payment page, the number of a driver. Everything else is a text that may come from anybody, such as the title of an invitation.
 func (s *shield) value(key string, v any, foreign bool) any {
 	switch v := v.(type) {
 	case map[string]any:
@@ -142,13 +150,19 @@ func (s *shield) value(key string, v any, foreign bool) any {
 		if s.overlaps && key == "fact" {
 			return v
 		}
-		own := !foreign || key == "url" || strings.HasSuffix(key, "_url") || key == "sources"
-		if own && !strings.ContainsFunc(strings.TrimSpace(v), unicode.IsSpace) || !foreign && s.whole(v) {
+		source := key == "url" || key == "sources" || strings.HasSuffix(key, "_url")
+		if source && !strings.ContainsFunc(strings.TrimSpace(v), unicode.IsSpace) || !foreign && ownDetail(key) && s.whole(v) {
 			return v
 		}
 		return s.text(v, foreign)
 	}
 	return v
+}
+
+// ownDetail says whether a field is named for a contact detail, alone ("phone") or as its last word ("driver_phone"). The names are those of
+// the outputs of a capability, not of what others wrote.
+func ownDetail(key string) bool {
+	return slices.Contains([]string{"phone", "telephone", "mobile", "email", "link", "website", "iban", "account"}, key[strings.LastIndexByte(key, '_')+1:])
 }
 
 func (s *shield) whole(v string) bool {
@@ -158,13 +172,46 @@ func (s *shield) whole(v string) bool {
 
 var (
 	bracketed = regexp.MustCompile(`(?i)\s?[\[({]\s?(\.|dot|@|at)\s?[\])}]\s?`)
-	schemed   = regexp.MustCompile(`(?i)(?:\b[a-z][a-z\d+.-]*://|\b(?:mailto|tel|sms|skype|whatsapp):)[^\s<>"]+`)
+	fullStop  = regexp.MustCompile(`([a-zA-Z\d-])[。・]([a-zA-Z])`)
+	telephone = regexp.MustCompile(`(?i)\b(?:tel|sms|callto|whatsapp|skype):[^\s<>"]+`)
+	mailto    = regexp.MustCompile(`(?i)\bmailto:[^\s<>"]+`)
+	schemed   = regexp.MustCompile(`(?i)\b[a-z][a-z\d+.-]*://[^\s<>"]+`)
 	mailbox   = regexp.MustCompile(`[\p{L}\d][\p{L}\d._%+-]*@[\p{L}\d-]+(?:\.[\p{L}\d-]+)*`)
-	hostname  = regexp.MustCompile(`[\p{L}\d][\p{L}\d-]*(?:\.[\p{L}\d][\p{L}\d-]*)+(?::\d+)?(?:[/?#][^\s<>"]*)?`)
-	iban      = regexp.MustCompile(`\b[A-Z]{2}\d{2}(?: ?[A-Z\d]{4}){2,7}(?: ?[A-Z\d]{1,3})?\b`)
-	calendars = regexp.MustCompile(`\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}\S*)?|\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{4}\s?[-–/]\s?\d{4}\b|\b\d{1,2}[./]\d{4}\b`)
-	digits    = regexp.MustCompile(`\+?\(?\p{Nd}+(?:[ \x{00a0}]?[\p{Pd}/()]{0,2}[ \x{00a0}]?\p{Nd}+|\.\p{Nd}+)*`)
+	hostname  = regexp.MustCompile(`[\p{L}\d][\p{L}\p{M}\d-]*(?:\.[\p{L}\d][\p{L}\p{M}\d-]*)+(?::\d+)?(?:[/?#][^\s<>"]*)?`)
+	ibanStart = regexp.MustCompile(`(?i)\b[a-z]{2}\d{2}[ .-]?[a-z\d]`)
+	wallet    = regexp.MustCompile(`\b(?:0x[\da-fA-F]{40}|bc1[a-z\d]{25,60}|[13][1-9A-HJ-NP-Za-km-z]{25,34})\b`)
+	calendars = regexp.MustCompile(`(?:19|20|21)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?|` +
+		`\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|(?:19|20|21)\d{2}\s?[-–/]\s?(?:19|20|21)\d{2}|\d{1,2}[./](?:19|20|21)\d{2}`)
+	digits = regexp.MustCompile(`\+?\(?\d+(?:[ \t\p{Pd}−·•/().]{1,3}\d+)*`)
 )
+
+// spelled is a text in the plain spelling the rules look for: invisible characters are gone, entities, wide letters and the digits of any
+// script are written plainly, and "[dot]" is a dot.
+func spelled(v string) string {
+	v = norm.NFKC.String(html.UnescapeString(v))
+	v = strings.Map(func(r rune) rune {
+		switch {
+		case r < utf8.RuneSelf:
+			return r
+		case unicode.In(r, unicode.Cf, unicode.Co, unicode.Variation_Selector) || r == '\u034f': // they would split an address
+			return -1
+		case unicode.Is(unicode.Nd, r):
+			n := rune(0)
+			for n < 9 && unicode.Is(unicode.Nd, r-n-1) {
+				n++
+			}
+			return '0' + n
+		}
+		return r
+	}, v)
+	v = bracketed.ReplaceAllStringFunc(v, func(m string) string {
+		if strings.Contains(m, ".") || strings.Contains(strings.ToLower(m), "dot") {
+			return "."
+		}
+		return "@"
+	})
+	return fullStop.ReplaceAllString(v, "$1.$2")
+}
 
 // mark stands where a detail was, until text says what becomes of the words around it. A detail that stays is set aside as a whole, so that
 // no other rule finds a number or a host in it: a character from kept on stands for it. All are characters for private use, which a text
@@ -179,32 +226,27 @@ const (
 // sentences they are in, or the clauses where it is one sentence, but for one that also has a detail the person asked for; where nothing is
 // left, it is "…".
 func (s *shield) text(v string, foreign bool) string {
-	out := strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Co, r) { // invisible characters, which would split an address
-			return -1
-		}
-		return r
-	}, v)
-	out = bracketed.ReplaceAllStringFunc(out, func(m string) string {
-		if strings.Contains(m, ".") || strings.Contains(strings.ToLower(m), "dot") {
-			return "."
-		}
-		return "@"
-	})
+	out := spelled(v)
 	before := s.hid
 	s.hid, s.stay = false, nil
+	out = s.replace(out, telephone, ContactPhone, nil)
+	out = s.replace(out, mailto, ContactEmail, nil)
 	out = s.replace(out, schemed, ContactLink, nil)
 	out = s.replace(out, mailbox, ContactEmail, nil)
 	out = s.replace(out, hostname, ContactLink, isHost)
-	out = s.replace(out, iban, ContactAccount, nil)
+	out = s.replace(out, wallet, ContactAccount, nil)
+	out = s.ibans(out)
 	// Dates have the digits of a number too: they are set aside before numbers are looked for.
 	last, b := 0, strings.Builder{}
 	for _, d := range calendars.FindAllStringIndex(out, -1) {
-		b.WriteString(s.replace(out[last:d[0]], digits, ContactPhone, isPhone))
+		if partOfNumber(out, d[0], d[1]) {
+			continue
+		}
+		b.WriteString(s.phones(out[last:d[0]]))
 		b.WriteString(out[d[0]:d[1]])
 		last = d[1]
 	}
-	b.WriteString(s.replace(out[last:], digits, ContactPhone, isPhone))
+	b.WriteString(s.phones(out[last:]))
 	if !s.hid {
 		s.hid = before
 		return v
@@ -234,7 +276,7 @@ func cut(v string, end *regexp.Regexp) []string {
 	var out []string
 	last := 0
 	for _, at := range end.FindAllStringIndex(v, -1) {
-		if v[at[0]] == '.' && short.MatchString(v[last:at[0]]) || strings.TrimSpace(v[at[1]:]) == "" {
+		if v[at[0]] == '.' && endsShort(v[last:at[0]]) || strings.TrimSpace(v[at[1]:]) == "" {
 			continue
 		}
 		out = append(out, v[last:at[1]])
@@ -243,19 +285,113 @@ func cut(v string, end *regexp.Regexp) []string {
 	return append(out, v[last:])
 }
 
+// endsShort looks at the last few bytes only, so that a long text of short words takes no longer than any other.
+func endsShort(v string) bool {
+	from := max(0, len(v)-12) // two digits or a letter and what stands before them, in any script
+	for from < len(v) && !utf8.RuneStart(v[from]) {
+		from++
+	}
+	return short.MatchString(v[from:])
+}
+
+// partOfNumber says that the digits from a to b go on before or after them, so that they are no date but a part of a longer number.
+func partOfNumber(v string, a, b int) bool {
+	digit := func(i int) bool { return i >= 0 && i < len(v) && v[i] >= '0' && v[i] <= '9' }
+	joint := func(i int) bool { return i >= 0 && i < len(v) && strings.IndexByte("-/.", v[i]) >= 0 }
+	return digit(a-1) || digit(b) || joint(a-1) && digit(a-2) || joint(b) && digit(b+1)
+}
+
+// identifier is a word that mixes letters and digits, such as "run_5e4d3c2b1a099887": the digits in it are no number of their own.
+var identifier = regexp.MustCompile(`\b[a-zA-Z_]\w*\d[a-zA-Z_]\w*`)
+
+// phones takes out the telephone numbers, but for digits within an identifier.
+func (s *shield) phones(v string) string {
+	var b strings.Builder
+	last := 0
+	for _, at := range identifier.FindAllStringIndex(v, -1) {
+		b.WriteString(s.replace(v[last:at[0]], digits, ContactPhone, isPhone))
+		b.WriteString(v[at[0]:at[1]])
+		last = at[1]
+	}
+	b.WriteString(s.replace(v[last:], digits, ContactPhone, isPhone))
+	return b.String()
+}
+
+// ibans takes out the account numbers whose check digits are right: one with wrong ones takes no money.
+func (s *shield) ibans(v string) string {
+	var b strings.Builder
+	last := 0
+	for _, at := range ibanStart.FindAllStringIndex(v, -1) {
+		if at[0] < last {
+			continue
+		}
+		if end := ibanEnd(v, at[0]); end > 0 {
+			b.WriteString(v[last:at[0]])
+			b.WriteString(s.detail(v[at[0]:end], "", ContactAccount))
+			last = end
+		}
+	}
+	b.WriteString(v[last:])
+	return b.String()
+}
+
+// ibanEnd is where the account number that starts at from ends, 0 when there is none (ISO 13616: 15 to 34 letters and digits).
+func ibanEnd(v string, from int) int {
+	var compact []byte
+	for i := from; i < len(v) && len(compact) < 34; i++ {
+		c := v[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+			c -= 'a' - 'A'
+		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case (c == ' ' || c == '-' || c == '.') && i > from && v[i-1] != c:
+			continue
+		default:
+			return 0
+		}
+		compact = append(compact, c)
+		if len(compact) >= 15 && checks(compact) && (i+1 == len(v) || !isWord(v[i+1])) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+func isWord(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// checks says whether the check digits are right (ISO 7064, mod 97-10).
+func checks(iban []byte) bool {
+	rest := 0
+	for i := range iban {
+		if c := iban[(i+4)%len(iban)]; c >= 'A' {
+			rest = (rest*100 + int(c-'A') + 10) % 97
+		} else {
+			rest = (rest*10 + int(c-'0')) % 97
+		}
+	}
+	return rest == 1
+}
+
 func (s *shield) replace(text string, re *regexp.Regexp, kind string, is func(string) bool) string {
 	return re.ReplaceAllStringFunc(text, func(m string) string {
 		detail := strings.TrimRight(m, `.,;:!?)]}'*_`+"`”“’»")
 		if is != nil && !is(detail) {
 			return m
 		}
-		if len(s.stay) < maxKept && (slices.Contains(s.asked, kind) || s.said != "" && strings.Contains(s.said, detail)) {
-			s.stay = append(s.stay, detail)
-			return string(kept+rune(len(s.stay)-1)) + m[len(detail):]
-		}
-		s.hid = true
-		return mark + m[len(detail):]
+		return s.detail(detail, m[len(detail):], kind)
 	})
+}
+
+// detail is what stands for a detail: a character for one that stays, or the mark.
+func (s *shield) detail(detail, rest, kind string) string {
+	if len(s.stay) < maxKept && (slices.Contains(s.asked, kind) || s.said != "" && strings.Contains(s.said, detail)) {
+		s.stay = append(s.stay, detail)
+		return string(kept+rune(len(s.stay)-1)) + rest
+	}
+	s.hid = true
+	return mark + rest
 }
 
 func isKept(r rune) bool { return r >= kept && r < kept+maxKept }
@@ -276,11 +412,12 @@ func (s *shield) back(v string) string {
 	return b.String()
 }
 
-// isHost says whether the text is a domain that exists as one, or an IP address: "Node.js", "5.Klasse/6.Klasse" and "3.50" are not.
+// isHost says whether the text is a domain that somebody can register, or an IP address: "Node.js", "5.Klasse/6.Klasse" and "3.50" are
+// not. A few names of files are ("report.zip", "setup.py"), and are taken for one: a chat would make a link of them too.
 func isHost(v string) bool {
-	host := v
+	host, path := v, false
 	if i := strings.IndexAny(host, ":/?#"); i >= 0 {
-		host = host[:i]
+		host, path = host[:i], true
 	}
 	labels := strings.Split(host, ".")
 	if len(labels) == 4 && !slices.ContainsFunc(labels, func(l string) bool { n, err := strconv.Atoi(l); return err != nil || n > 255 }) {
@@ -294,27 +431,34 @@ func isHost(v string) bool {
 		return true
 	}
 	suffix, listed := publicsuffix.PublicSuffix(ascii)
+	if !listed && strings.Contains(suffix, ".") { // the pages of a host whose customers each get a name of their own
+		return suffix != ascii || path
+	}
 	return listed && suffix != ascii
 }
 
-// isPhone says whether a run of digits is written as a telephone number: with a plus, with a leading zero, or in groups with a dash or
-// brackets. A plain count, a price or an order number is none, nor are hours, which are pairs of digits with a dash (10-12 14-18).
+// isPhone says whether a run of digits is written as a telephone number: with a plus, with a leading zero, in pairs after a leading zero as
+// in France, or in the groups of North America. A count, a price, an order or a book number is none, nor are hours (08.15 09.15).
 func isPhone(v string) bool {
-	n, longest, first := 0, 0, 0
-	for i, g := range strings.FieldsFunc(v, func(r rune) bool { return !unicode.IsDigit(r) }) {
-		size := utf8.RuneCountInString(g)
-		if i == 0 {
-			first = size
+	groups := strings.FieldsFunc(v, func(r rune) bool { return !unicode.IsDigit(r) })
+	joints := strings.FieldsFunc(v, unicode.IsDigit)
+	n, longest, sizes := 0, 0, make([]byte, 0, 4)
+	for _, g := range groups {
+		n, longest = n+len(g), max(longest, len(g))
+		if len(sizes) < 5 {
+			sizes = append(sizes, '0'+byte(min(len(g), 9)))
 		}
-		n, longest = n+size, max(longest, size)
 	}
-	dashed := strings.ContainsFunc(v, func(r rune) bool { return r == '(' || unicode.Is(unicode.Pd, r) })
-	switch lead := strings.TrimLeft(v, "("); {
-	case strings.HasPrefix(lead, "+"):
+	lead := strings.TrimLeft(v, "(")
+	if strings.HasPrefix(lead, "+") {
 		return n >= 7
-	case strings.HasPrefix(lead, "0"):
-		return n >= 6 && first >= 3 || n >= 9 && (longest >= 3 || !dashed)
-	default:
-		return n >= 7 && longest >= 3 && dashed
 	}
+	if strings.HasPrefix(lead, "0") {
+		if first := len(groups[0]); first >= 3 && n >= 6 || first == 2 && n >= 9 && longest >= 3 {
+			return true
+		}
+		same := len(joints) > 0 && !slices.ContainsFunc(joints, func(j string) bool { return j != joints[0] })
+		return longest == 2 && n >= 9 && n <= 14 && same
+	}
+	return slices.Contains([]string{"334", "1334"}, string(sizes)) || string(sizes) == "34" && strings.ContainsFunc(v, func(r rune) bool { return unicode.Is(unicode.Pd, r) })
 }
