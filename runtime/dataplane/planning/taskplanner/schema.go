@@ -210,7 +210,6 @@ func standingSchema() ordered {
 					}},
 					{"calendar", ordered{
 						{"type", "object"},
-						{"required", []string{"at"}},
 						{"additionalProperties", false},
 						{"properties", ordered{{"at", ordered{{"type", "string"}, {"pattern", clockTime.String()}}}, {"days", days}, {"zone", bounded(64)}}},
 					}},

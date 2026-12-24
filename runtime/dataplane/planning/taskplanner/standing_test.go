@@ -278,3 +278,52 @@ func TestEveryDayIsNamed(t *testing.T) {
 		t.Error("the answer itself was changed")
 	}
 }
+
+// A schedule on days whose time the person did not say is asked for, not made up; with another fault it goes back to the model.
+func TestATimeOfDayThatWasNotSaidIsAskedFor(t *testing.T) {
+	cat := answerRegistry(t)
+	for name, cal := range map[string]string{"no time": `{"days":["every day"]}`, "an empty time": `{"at":"","days":["sunday"]}`, "nothing at all": `{}`} {
+		d := NextPlanningFor([]json.RawMessage{standingAnswer(`{"task":"Take the pills","calendar":` + cal + `}`)}, cat, standingWhen)
+		if d.Kind != DecideClarify || len(d.Asks) != 1 || d.Asks[0].Field != FieldScheduleTime || d.Asks[0].Reason != AskMissing || d.Asks[0].Description == "" {
+			t.Errorf("%s: %+v, want one question for the time", name, d)
+		}
+	}
+	d := NextPlanningFor([]json.RawMessage{standingAnswer(`{"task":"","calendar":{"days":["sunday"]}}`)}, cat, standingWhen)
+	if d.Kind != DecideAsk {
+		t.Errorf("%+v, want the model asked again: there is no task", d)
+	}
+}
+
+// "Every second Friday at 9" is neither a period nor a calendar: it goes back to the model, which is told not to keep half of it.
+func TestAScheduleThatCannotBeSaidIsNotCutToHalf(t *testing.T) {
+	for _, every := range []StandingEvery{{2, "weeks"}, {2, "days"}, {1, "hours"}} {
+		_, issues := CheckStanding(StandingSpec{Task: "x", Every: &every, Calendar: &StandingCalendar{At: "09:00", Days: StandingDays{5}}}, standingWhen)
+		if len(issues) != 1 || !strings.Contains(issues[0].Detail, "TWO_SCHEDULES") || !strings.Contains(issues[0].Detail, StatusUnsupported) {
+			t.Errorf("%+v: %+v, want it refused with what to do", every, issues)
+		}
+	}
+}
+
+// What a refusal says is enough to put it right.
+func TestARefusedScheduleSaysWhatIsAllowed(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"task":"x","calendar":{"at":"9:00"}}`:                     "HH:MM",
+		`{"task":"x","calendar":{"at":"09:00","days":["someday"]}}`: "monday",
+		`{"task":"x","calendar":{"at":"09:00","days":[5.9]}}`:       "monday",
+		`{"task":"x","calendar":{"at":"09:00","days":[-0.5]}}`:      "monday",
+		`{"task":"x","every":{"value":5,"unit":"minutes"}}`:         "15 minutes",
+		`{"task":"x","every":{"value":1,"unit":"months"}}`:          "weeks",
+	} {
+		var s StandingSpec
+		if err := json.Unmarshal([]byte(raw), &s); err != nil {
+			t.Fatal(err)
+		}
+		if _, issues := CheckStanding(s, standingWhen); len(issues) != 1 || !strings.Contains(issues[0].Detail, want) {
+			t.Errorf("%s: %+v, want one refusal that says %q", raw, issues, want)
+		}
+	}
+	var d StandingDays
+	if err := json.Unmarshal([]byte(`["Friday"]`), &d); err != nil || !slices.Equal(d, StandingDays{5}) {
+		t.Errorf("%v %v, want a day name in any case", d, err)
+	}
+}

@@ -68,7 +68,7 @@ type StandingSpec struct {
 	Calendar     *StandingCalendar `json:"calendar,omitempty"`
 	Until        string            `json:"until,omitempty"`
 	MaxSlots     int               `json:"maxSlots,omitempty"`
-	// On are observation keys: an event about one of them makes a round, alone or beside the rounds of EverySeconds or Calendar.
+	// On are observation keys: an event about one of them makes a round, alone or beside the rounds of Every or Calendar.
 	// MaxPerDay bounds the rounds events make in a day; zero is DefaultStandingPerDay.
 	On        []string `json:"on,omitempty"`
 	MaxPerDay int      `json:"maxPerDay,omitempty"`
@@ -127,11 +127,15 @@ func (d *StandingDays) UnmarshalJSON(raw []byte) error {
 	for _, item := range items {
 		switch v := item.(type) {
 		case float64:
-			*d = append(*d, int(v))
+			day := int(v)
+			if float64(day) != v {
+				day = -1
+			}
+			*d = append(*d, day)
 		case string:
 			days := []int{-1}
 			for _, n := range standingDayNames {
-				if n.name == v {
+				if strings.EqualFold(n.name, v) {
 					days = n.days
 				}
 			}
@@ -149,6 +153,7 @@ func (d *StandingDays) UnmarshalJSON(raw []byte) error {
 
 // StandingCalendar is a time of day ("07:00") on some days of the week (empty is every day) in a zone, an IANA
 // name. The model writes the zone only when the person names one; otherwise code sets the person's.
+// At is empty when the person named days and no time ("every morning"): they are asked for it (missingTime).
 type StandingCalendar struct {
 	At   string       `json:"at"`
 	Days StandingDays `json:"days,omitempty"`
@@ -162,6 +167,41 @@ func (c StandingCalendar) saysAlready(every time.Duration) bool {
 		return every == 24*time.Hour
 	}
 	return every == 7*24*time.Hour
+}
+
+// FieldScheduleTime is the field of the ask for the time of day of a schedule. It belongs to no capability.
+const FieldScheduleTime = "at"
+
+// missingTime is the ask for the time of day of a calendar that has none, when nothing else is wrong with the schedule: the model must not
+// make a time up, and the person may have meant any.
+func missingTime(s StandingSpec, w When) (Ask, bool) {
+	if s.Calendar == nil || s.Calendar.At != "" {
+		return Ask{}, false
+	}
+	at := *s.Calendar
+	at.At = "00:00"
+	s.Calendar = &at
+	if _, issues := CheckStanding(s, w); len(issues) > 0 {
+		return Ask{}, false
+	}
+	return Ask{Field: FieldScheduleTime, Reason: AskMissing, Description: "the time of day at which it is to be done each time"}, true
+}
+
+// What a refusal of a schedule tells the model to do.
+const (
+	hintTwoSchedules = "TWO_SCHEDULES: a calendar repeats every week and takes no period beside it. If one of the two says all the user asked for, keep only that one; " +
+		"a number of rounds is maxSlots; if neither does, answer UNSUPPORTED"
+	hintClock  = `FORMAT: HH:MM, for example "09:00"`
+	hintPeriod = "RANGE: a whole number of minutes, hours, days or weeks, at least 15 minutes and at most 400 days"
+)
+
+// hintDays names the days a calendar may have.
+func hintDays() string {
+	names := make([]string, len(standingDayNames))
+	for i, d := range standingDayNames {
+		names[i] = d.name
+	}
+	return "RANGE: each day once, one of " + strings.Join(names, ", ")
 }
 
 // Standing is a checked standing schedule, ready to be stored: the zone and the end are set and the end is a time.
@@ -246,7 +286,7 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 	}
 	switch {
 	case s.Calendar != nil && periodic:
-		bad("calendar", "TWO_SCHEDULES: keep only the one the user named; how many times in all is maxSlots")
+		bad("calendar", hintTwoSchedules)
 	case len(s.On) > 0 && s.Calendar == nil && !periodic:
 		out.CatchUpWindow = 0 // events alone make the rounds
 	case s.Calendar != nil:
@@ -256,12 +296,12 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 			cal.Zone = zone
 		}
 		if !clockTime.MatchString(cal.At) {
-			bad("calendar.at", "FORMAT")
+			bad("calendar.at", hintClock)
 		}
 		seen := map[int]bool{}
 		for _, d := range cal.Days {
 			if d < 0 || d > 6 || seen[d] {
-				bad("calendar.days", "RANGE")
+				bad("calendar.days", hintDays())
 				break
 			}
 			seen[d] = true
@@ -278,7 +318,7 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 		out.Every = every
 		out.CatchUpWindow = min(out.CatchUpWindow, out.Every)
 		if out.Every < MinStandingEvery || out.Every > MaxStandingHorizon {
-			bad(field, "RANGE")
+			bad(field, hintPeriod)
 		}
 	}
 	if s.Until == "" {

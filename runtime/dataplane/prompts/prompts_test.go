@@ -345,7 +345,7 @@ func TestThePlannerPromptShowsASchedule(t *testing.T) {
 			t.Errorf("the planner prompt does not say %q", words)
 		}
 	}
-	if v, err := strconv.Atoi(p.Version); err != nil || v < 17 {
-		t.Errorf("the planner prompt version is %q, want 17 or later", p.Version)
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 20 {
+		t.Errorf("the planner prompt version is %q, want 20 or later", p.Version)
 	}
 }

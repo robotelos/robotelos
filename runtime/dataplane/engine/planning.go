@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -456,7 +457,7 @@ func (e *Engine) withoutInternal(plan *taskplanner.Plan, recorded map[string]jso
 func needsInput(d taskplanner.Decision, cat taskplanner.Catalog) map[string]any {
 	asks := make([]map[string]any, 0, len(d.Asks))
 	for _, a := range d.Asks {
-		entry := map[string]any{"capability": a.Capability, "field": a.Field, "reason": a.Reason, "description": a.Field}
+		entry := map[string]any{"capability": a.Capability, "field": a.Field, "reason": a.Reason, "description": cmp.Or(a.Description, a.Field)}
 		if def, ok := cat.Lookup(a.Capability); ok {
 			props, _ := def.InputSchema["properties"].(map[string]any)
 			if spec, ok := props[a.Field].(map[string]any); ok {

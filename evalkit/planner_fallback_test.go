@@ -210,7 +210,7 @@ func TestTheRunRecordsTheFeedbackCodesAndThoseOfTheLastAnswer(t *testing.T) {
 		return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"A table"},"steps":[
 	 {"key":"early","capability":"restaurant.reserve","input":{"date":"2026-11-20","time":"19:00","party_size":2},"dependsOn":["` + dep + `"]}]}`
 	}
-	p = &planner{by: map[string][]string{c.Request: {dependsOn("nope"), dependsOn("early"), oneBranch}}}
+	p = &planner{by: map[string][]string{c.Request: {dependsOn("nope"), dependsOn("neither"), oneBranch}}}
 	r = evalkit.RunPlanner(context.Background(), p, evalkit.PlannerCatalog(), []evalkit.PlannerCase{c}, evalkit.Options{K: 1}, evalkit.PlannerGraders()...)
 	run = r.Cases[0].Runs[0]
 	if run.Error == "" || run.Calls != 3 || !slices.Contains(run.Feedback, "ALTERNATIVE_BRANCHES") {
