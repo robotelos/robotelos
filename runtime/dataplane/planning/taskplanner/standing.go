@@ -337,10 +337,14 @@ func CheckStanding(s StandingSpec, w When) (Standing, []Issue) {
 	} else {
 		out.Until = until
 	}
-	if out.Calendar != nil && s.Calendar.Said != "" && len(issues) == 0 { // an answer up to prompt 20 quotes no words
+	if (s.Calendar == nil || s.Calendar.Said != "") && s.EverySeconds == 0 && len(issues) == 0 { // answers of before quote no words, or give seconds
 		if n, strange := newScheduleWords(s, out.Until, w).strangeNumber(); strange {
-			bad("calendar", fmt.Sprintf("NUMBER_LEFT_OUT: the user's words hold the number %d that this schedule and its task leave out. ", n)+
-				"If at, maxSlots, until or the task says it, write that; if none does (a day of the month), answer UNSUPPORTED")
+			at := "calendar"
+			if s.Calendar == nil {
+				at = field
+			}
+			bad(at, fmt.Sprintf("NUMBER_LEFT_OUT: the user's words hold the number %d that this schedule and its task leave out. ", n)+
+				"If a calendar, maxSlots, until or the task says it, write that; if none does (a day of the month), answer UNSUPPORTED")
 		}
 	}
 	if s.MaxSlots < 0 || s.MaxSlots > MaxStandingSlots {

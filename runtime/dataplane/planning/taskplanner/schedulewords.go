@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// scheduleWords holds the numbers of a request against the calendar the model made of it. Code reads no word of any language: it sees that
+// scheduleWords holds the numbers of a request against the schedule the model made of it. Code reads no word of any language: it sees that
 // a number was left out ("on the 15th of every month"), and never one that is written as a word ("every second Friday").
 type scheduleWords struct {
 	spec    StandingSpec
@@ -26,7 +26,7 @@ func newScheduleWords(s StandingSpec, until time.Time, w When) scheduleWords {
 	if tail := RequestWithAnswers("", w.Answers); tail != "" {
 		out.request = strings.TrimSuffix(out.request, plainDigits(tail))
 	}
-	if out.request == "" {
+	if out.request == "" && s.Calendar != nil {
 		out.request = plainDigits(s.Calendar.Said)
 	}
 	if out.now.IsZero() {
@@ -62,24 +62,27 @@ func (w scheduleWords) timeSaid() bool {
 // strangeNumber gives a number of the request that neither the schedule nor its task holds. A schedule that leaves it out is only close to
 // the one that was asked for.
 func (w scheduleWords) strangeNumber() (int, bool) {
-	hour, minute, ok := clockPart(w.spec.Calendar.At)
-	if !ok {
-		return 0, false
+	var said, at string
+	if w.spec.Calendar != nil {
+		said, at = w.spec.Calendar.Said, w.spec.Calendar.At
 	}
 	left := w.withoutOthers(w.request)
 	// The task explains a number that the words for the time do not hold: "the 5 best offers", and not the 15 it copied from them.
 	count := func(numbers []writtenNumber, n int) int {
 		return len(slices.DeleteFunc(slices.Clone(numbers), func(x writtenNumber) bool { return x.n != n }))
 	}
-	when := numbersIn(plainDigits(w.spec.Calendar.Said))
+	when := numbersIn(plainDigits(said))
 	for _, n := range numbersIn(plainDigits(w.spec.Task)) {
 		if count(left, n.n) > count(when, n.n) {
 			left = drop(left, func(x int) bool { return x == n.n })
 		}
 	}
-	if TimeSaid(w.spec.Calendar.At, "", w.request, Taken{}) {
-		left = cutTime(left, w.spec.Calendar.At)
-	} else {
+	hour, minute, timed := clockPart(at)
+	switch {
+	case !timed: // a period or an event has no time of day, so one that was said is left over
+	case TimeSaid(at, "", w.request, Taken{}):
+		left = cutTime(left, at)
+	default:
 		left = w.withoutClock(left, hour, minute)
 	}
 	if len(left) == 0 {
@@ -109,28 +112,46 @@ func (w scheduleWords) withoutClock(left []writtenNumber, hour, minute int) []wr
 // weekdayOrdinal is the number of a weekday where the days are counted from Sunday and written with the ordinal sign: 2ª is Monday.
 var weekdayOrdinal = regexp.MustCompile(`(?:^|\D)([2-7])\x{AA}`)
 
-// withoutOthers gives the numbers of the text that the schedule explains by something other than its time: the end, the rounds, the period
-// beside the calendar, the days and the zone. Each explains one number.
+// withoutOthers gives the numbers of the text that the schedule explains by something other than its time: the end, the rounds, the period,
+// the events, the days and the zone. Each explains one number.
 func (w scheduleWords) withoutOthers(text string) []writtenNumber {
 	left := numbersIn(text)
 	s := w.spec
+	var days StandingDays
+	zone := ""
+	if s.Calendar != nil {
+		days, zone = s.Calendar.Days, s.Calendar.Zone
+	}
 	for _, m := range weekdayOrdinal.FindAllStringSubmatch(text, -1) {
-		if n, _ := strconv.Atoi(m[1]); slices.Contains(s.Calendar.Days, n-1) {
+		if n, _ := strconv.Atoi(m[1]); slices.Contains(days, n-1) {
 			left = drop(left, func(x int) bool { return x == n })
 		}
 	}
 	if !w.until.IsZero() {
 		left = w.withoutEnd(left)
 	}
-	counts := []int{s.MaxSlots, s.MaxPerDay}
 	if s.Every != nil {
-		counts = append(counts, s.Every.Value)
+		every := s.Every.period()
+		left = drop(left, func(n int) bool { // "every 24 hours" may be written as a day
+			for _, u := range standingUnits {
+				if every > 0 && time.Duration(n)*u.d == every {
+					return true
+				}
+			}
+			return false
+		})
 	}
-	if len(s.Calendar.Days) > 2 {
-		counts = append(counts, len(s.Calendar.Days)) // "5 days a week"; one or two may be the weeks of "every 2 weeks"
+	for _, key := range s.On {
+		for _, k := range numbersIn(key) { // permit/42
+			left = drop(left, func(n int) bool { return n == k.n })
+		}
 	}
-	if s.Calendar.Zone != "" {
-		if loc, err := time.LoadLocation(s.Calendar.Zone); err == nil {
+	counts := []int{s.MaxSlots, s.MaxPerDay}
+	if len(days) > 2 {
+		counts = append(counts, len(days)) // "5 days a week"; one or two may be the weeks of "every 2 weeks"
+	}
+	if zone != "" {
+		if loc, err := time.LoadLocation(zone); err == nil {
 			_, offset := w.now.In(loc).Zone()
 			counts = append(counts, max(offset, -offset)/3600)
 		}
