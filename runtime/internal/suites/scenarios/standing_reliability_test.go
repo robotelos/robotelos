@@ -180,6 +180,11 @@ func TestSR2_EnginesThatComeAndGoNeitherRepeatNorLoseASlot(t *testing.T) {
 			w.eventually("every made slot's run to be done", func() bool {
 				return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`) == budget
 			})
+			// The word that the budget is used up is a run of its own: an engine that was stopped with it leaves it to the last one, when
+			// its lease ends.
+			w.eventually("the person to be told of the budget", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_conversation_events WHERE event_type = 'robotelos.message' AND event::text LIKE '%used up%'`) > 0
+			})
 			time.Sleep(time.Second) // a slot past the budget would show now
 			if decisions < 3 {
 				t.Errorf("only %d decisions were made, so no engine died inside one", decisions)
