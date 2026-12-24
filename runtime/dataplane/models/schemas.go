@@ -4,8 +4,8 @@
 package models
 
 import (
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
-	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
@@ -81,7 +81,7 @@ func messageSchema(kinds []string) map[string]any {
 
 // contactSchema limits an answer to one yes or no for each kind of contact detail.
 func contactSchema() map[string]any {
-	kinds, props := narrator.ContactKinds(), map[string]any{}
+	kinds, props := foreign.ContactKinds(), map[string]any{}
 	for _, k := range kinds {
 		props[k] = map[string]any{"type": "boolean"}
 	}

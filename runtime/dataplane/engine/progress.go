@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
-	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
 
@@ -96,7 +96,7 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 			milestone = fmt.Sprintf("step%d", i+1)
 			data := map[string]any{"step": planSteps[i].Key, "index": i + 1, "total": n, "outputs": outputs, "next": planSteps[i+1].Key}
 			if own := e.ownWords(st.Plan, outputs); len(own) > 0 {
-				data[narrator.OwnWords] = own
+				data[foreign.OwnWords] = own
 			}
 			if dates := e.saidDates(st, planSteps[i:i+1]); len(dates) > 0 {
 				data["dates"] = dates

@@ -15,6 +15,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
@@ -79,7 +80,7 @@ func TestForeignText_ALinkReachesOnlyAPersonWhoAskedForOne(t *testing.T) {
 				w := src.open(t)
 				w.narr.Copies(plantedText)
 				if asked {
-					w.narr.Asks(src.says, narrator.ContactLink)
+					w.narr.Asks(src.says, foreign.ContactLink)
 				}
 				w.interp.On(src.says, InterpretWork)
 				w.start(w.engine("engine-1", engine.Hooks{}))

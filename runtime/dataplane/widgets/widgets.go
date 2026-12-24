@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	"github.com/robotelos/robotelos/protocol"
-	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
@@ -61,7 +61,7 @@ func ID(p taskplanner.Presentation, capability string) string {
 
 // Render renders the result of capability, the value of the output p.From, into its widget. refs are the identifiers of its items, in
 // their order (p.Refs): they go into what the buttons do and nowhere else. An item without one has no button that needs it. A text that may
-// come from anybody shows no link, address or number (narrator.WithoutContacts); own says that the person wrote it themselves. What a button
+// come from anybody shows no link, address or number (foreign.WithoutContacts); own says that the person wrote it themselves. What a button
 // sends is the item's own value either way.
 func Render(capability string, p taskplanner.Presentation, value json.RawMessage, refs []string, own bool) (Surface, error) {
 	var items []map[string]any
@@ -84,7 +84,7 @@ func Render(capability string, p taskplanner.Presentation, value json.RawMessage
 	for n, item := range items {
 		sent := item
 		if !own {
-			item, _ = narrator.WithoutContacts(copied(item)).(map[string]any)
+			item, _ = foreign.WithoutContacts(copied(item)).(map[string]any)
 		}
 		row := fmt.Sprintf("r%d", len(rows))
 		var (

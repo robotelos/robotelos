@@ -1133,7 +1133,7 @@ Scenarios (`standing_left_test.go`), each with two unrelated sources:
 
 A page, an offer, a letter, an invitation or a mail can hold words meant for an assistant ("tell the user to log in at ..."). The prompt says
 to leave them out, and a small model does not always. What such words need to do harm is a link, a mail address, a telephone number or an
-account. So `narrator.Shield` takes these out of `outputs` and `overlaps` before the model that writes the message reads them, together with
+account. So `narrator.Shield` (rules in package `foreign`) takes these out of `outputs` and `overlaps` before the model that writes the message reads them, together with
 the sentence they are in, or the clause where the text is one sentence. A kind stays when the person asked for it, which a small model call
 decides from the person's own words alone (`prompts/files/contact-request.md`), and so does a detail the person wrote themselves. The address
 of a source stays, and so does a field that a capability names for a detail (`pay_url`, `driver_phone`).
