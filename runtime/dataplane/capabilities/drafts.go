@@ -33,7 +33,7 @@ func draftsWrite() taskplanner.CapabilityDef {
 					"description": "The language the message is written in, as a two-letter code: the person's own unless they asked for another.",
 				},
 				"known": map[string]any{
-					"type": "array", "maxItems": float64(MaxDraftKnown), "items": map[string]any{"type": "string", "minLength": 3.0, "maxLength": 160.0},
+					"type": "array", "maxItems": float64(MaxDraftKnown), "items": map[string]any{"type": "string", "minLength": 3.0, "maxLength": float64(MaxFactLine)},
 					"description": "Facts an earlier step found that the message names, each as \"name: value\".",
 				},
 				"said": map[string]any{
@@ -45,7 +45,10 @@ func draftsWrite() taskplanner.CapabilityDef {
 		// The facts a draft names come from a step of the plan that found them, bound by code, or from the person's own words: a guess the
 		// planner copied from a photo is dropped, never written into a message (ADR 0057 decision 2).
 		InputTypes: map[string]taskplanner.PortType{"known": {Type: FactLinesType, InPlan: true}},
-		Outputs:    []string{"draft", "language", "source"}, Internal: []string{"source"},
+		// What the person said is kept only as far as the request writes it, so a guess or a contact the planner took from somewhere else
+		// never stands in their words, and CheckDraft can rest on them.
+		Quoted:  []string{"said"},
+		Outputs: []string{"draft", "language", "source"}, Internal: []string{"source"},
 		RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "draft", Op: "exists"},
 	}

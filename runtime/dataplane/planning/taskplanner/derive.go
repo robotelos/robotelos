@@ -71,7 +71,7 @@ func expandStep(step *AnswerStep, index int, all []AnswerStep, cat Catalog, take
 	step.Provenance = maps.Clone(step.Provenance) // the answer of the caller is not changed
 	changed := false
 	for _, field := range sortedKeys(def.InputTypes) {
-		if _, given := input[field]; given && !def.InputTypes[field].FromPerson && !groundedByThePerson(step.Provenance[field]) {
+		if _, given := input[field]; given && (def.InputTypes[field].InPlan || !def.InputTypes[field].FromPerson && !groundedByThePerson(step.Provenance[field])) {
 			// A fact of the system that no one can make up, written by the model with no words of the person behind it: it was made up. It is
 			// dropped and derived, as if the model had left it out.
 			delete(input, field)

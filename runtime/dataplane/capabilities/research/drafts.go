@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -43,11 +44,12 @@ var (
 )
 
 // CheckDraft says whether a draft keeps to what it was written from: every word or number with a digit in it (a model, a price, a time, a
-// date) is written in what it was given, and a way to reach somebody (a link, a mail address, a telephone number, an account) is one that
+// date) is written in the facts or the person's words it was given (not in the purpose or the recipient, which the planner writes freely),
+// and a way to reach somebody (a link, a mail address, a telephone number, an account) is one that
 // the person gave in their own words. A writer that took a number from anywhere else made it up, and one that adds a contact discloses
-// something nobody asked it to.
+// something nobody asked it to. A number written in words is not seen: code reads no language.
 func CheckDraft(draft string, q DraftQuery) error {
-	given := strings.Join(append(append([]string{q.Purpose, q.To}, q.Known...), q.Said...), "\n")
+	given := strings.Join(append(slices.Clone(q.Known), q.Said...), "\n")
 	for _, word := range strings.FieldsFunc(draft, func(r rune) bool { return !isAlnum(r) }) {
 		if strings.ContainsFunc(word, unicode.IsDigit) && !writtenIn(word, given) {
 			return errUngrounded

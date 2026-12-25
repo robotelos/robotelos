@@ -50,6 +50,12 @@ func TestADraftNamesOnlyNumbersItWasGivenAndContactsThePersonGave(t *testing.T) 
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
+	// The purpose and the recipient are written by the planner, not found or said: a number only they hold is not grounded.
+	planned := inquiry
+	planned.Purpose = "ask for a repair of model SMV4HTX26E"
+	if err := CheckDraft("Unser Modell SMV4HTX26E läuft aus.", planned); !errors.Is(err, errUngrounded) {
+		t.Errorf("a number only the purpose holds: %v", err)
+	}
 	// A telephone number among the facts is not the person's word: only what they said themselves may be named.
 	fact := inquiry
 	fact.Known, fact.Said = append(fact.Known, "phone of the seller: 0800 555 0199"), []string{"postal code 60311"}

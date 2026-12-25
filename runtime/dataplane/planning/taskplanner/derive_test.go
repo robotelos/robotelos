@@ -337,8 +337,12 @@ func TestAnInputBoundOnlyInThePlanAddsNoProducer(t *testing.T) {
 		t.Fatalf("without a read in the plan: %+v, %v", alone.Steps, err)
 	}
 	said, err := ExpandAnswer(deriveAnswer(t, `{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["at home after 5"]},"provenance":{"known":{"source":"user","confidence":1,"quote":"at home after 5"}}}`), cat)
-	if err != nil || len(said.Steps) != 1 || !strings.Contains(string(said.Steps[0].Input), "at home after 5") {
-		t.Fatalf("what the person said: %+v, %v", said.Steps, err)
+	if err != nil || len(said.Steps) != 1 || string(said.Steps[0].Input) != `{"purpose":"ask"}` {
+		t.Fatalf("labelled as the person's: %+v, %v, want it dropped: their words belong in an input of their own", said.Steps, err)
+	}
+	both, err := ExpandAnswer(deriveAnswer(t, `{"key":"r","capability":"y.read","input":{"what":"model"}},{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["at home after 5"]},"provenance":{"known":{"source":"user","confidence":1,"quote":"at home after 5"}}}`), cat)
+	if err != nil || both.Steps[1].Bindings["known"] != (Binding{Step: "r", Output: "lines"}) || string(both.Steps[1].Input) != `{"purpose":"ask"}` {
+		t.Fatalf("a read in the plan and a value labelled as the person's: %+v, %v, want the read's lines bound", both.Steps, err)
 	}
 	planned, err := ExpandAnswer(deriveAnswer(t, `{"key":"r","capability":"y.read","input":{"what":"model"}},{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["model: X1"]}}`), cat)
 	if err != nil || len(planned.Steps) != 2 {

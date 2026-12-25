@@ -311,17 +311,20 @@ func priced(o Offer, req Request) (candidate, string) {
 		return candidate{}, TaxUnknown
 	}
 	c := candidate{offer: o, conditional: new(big.Rat)}
+	once := new(big.Rat).Set(oneTime)
 	switch stated := decimal(o.StatedUsage); {
 	case perUnit.Sign() > 0 && req.YearlyUsage == nil && stated != nil && stated.Sign() > 0 && strings.TrimSpace(o.Unit) != "":
-		// The seller's own amount is what the offer comes to, not an amount a year: a repair takes its hours once.
-		c.later = new(big.Rat).Add(new(big.Rat).Mul(monthly, big.NewRat(int64(req.Months), 1)), new(big.Rat).Mul(perUnit, stated))
+		// The seller's own amount is what the offer comes to once, not an amount a year: a repair takes its hours once. It is paid with
+		// the one-time part, so nothing of it counts as later payments, and no guarantee is asked of it.
+		c.later = new(big.Rat).Mul(monthly, big.NewRat(int64(req.Months), 1))
+		once.Add(once, new(big.Rat).Mul(perUnit, stated))
 		c.stated = stated.FloatString(2) + " " + clean(o.Unit, maxName)
 	case perUnit.Sign() > 0 && (req.YearlyUsage == nil || !sameUnit(o.Unit, req.UsageUnit)):
 		return candidate{}, UsageUnknown
 	default:
 		c.later = cost(monthly, perUnit, req)
 	}
-	c.total = new(big.Rat).Add(c.later, oneTime)
+	c.total = new(big.Rat).Add(c.later, once)
 	if o.PromoMonths != 0 || o.PromoMonthly != nil {
 		promo := decimal(o.PromoMonthly)
 		if promo == nil || o.PromoMonths < 0 {

@@ -1323,22 +1323,29 @@ Slice 2 of ADR 0057 (decisions 4 to 6).
 
 **Services are compared with `offers.compare`.** A repair is a call-out paid once (`one_time`) and an hourly rate (`per_unit`, unit
 `hour`). A source may state the hours the work takes for an offer (`stated_usage`); when the request names no hours, the offer is priced
-at them, once and not per month, and says so (`usage_stated`, narrator rule 30). An offer with an hourly rate and neither is left out
+at them, once and not per month, with the one-time part (so `later_total` is `0.00` and no guarantee is asked of it), and says so
+(`usage_stated`, narrator rule 30). An offer with an hourly rate and neither is left out
 (`USAGE_UNKNOWN`), and two sources that state other hours for one offer contradict each other. Whether a service serves the brand is a
 need written as `has <property>`.
 
 **`drafts.write` writes the message the person sends.** A QUERY with the purpose, the recipient in general words, the language, the facts
 an earlier step found (`known`, as `name: value`) and what the person said (`said`). `known` is typed `fact_lines` with the new port flag
 `InPlan`: code binds it to a step of the plan that produces such lines (`photos.read`'s `lines`, the facts read as text, never a guess)
-and adds no producer when there is none; a value the planner wrote there without the person's words is dropped, as for any typed input.
+and adds no producer when there is none; whatever the planner wrote there is dropped, also when labelled as the person's (their words go
+in `said`). The registry refuses an `InPlan` input that is required or given by the person. `said` is declared with the new
+`CapabilityDef.Quoted`: before a plan is admitted, code keeps only the entries the request writes in whole words (`taskplanner.keepQuoted`),
+so a guess or a contact taken from elsewhere never stands in the person's words. The bounds of `known` follow the bounds of a fact line
+(`MaxFactLine`).
 A writer the operator wires (contract `drafthttp`, `POST /v1/drafts/write`, settings `ROBOTELOS_ENGINE_DRAFTS_URL` and
 `ROBOTELOS_ENGINE_DRAFTS_KEY_FILE`, 30 s) writes it; code refuses a draft (`research.CheckDraft`) that names a word or number with a digit
-that nothing it was given writes (a guessed model, a price, a size), or a way to reach somebody (link, mail, telephone, account) that the
+that neither the facts nor the person's words write (a guessed model, a price, a size; the purpose and the recipient, which the planner
+writes freely, do not count), or a way to reach somebody (link, mail, telephone, account) that the
 person did not say themselves, and one longer than 700 characters, so that it fits word for word into one message.
 
 **`quotes.record` keeps the answer.** An ACTION with a handoff (3.31): who answered, the time offered (`local-date-time`), the price and
 its currency, all required and filled only from the person's words; reminders after three days, twice, within fourteen days. The draft is
-handed over with the question (narrator rule 31). A day read from a weekday is confirmed before it is kept. The quote is a thing
+handed over with the question (narrator rule 31); a handoff is handed only what the steps it depends on directly produced
+(`engine.preparedFor`), not what those were made from, so the guesses of a photo and the search behind a comparison stay out. A day read from a weekday is confirmed before it is kept. The quote is a thing
 (`quote`, ADR 0059) with the offered time; the result in the ledger is the record, so a lookup after a crash gives the same result. It is
 always offered: it needs no source.
 
@@ -1349,9 +1356,10 @@ port; a guess has no type.
 
 Scenarios (`repair_test.go`, specs `proactive/repair-{dishwasher,boiler}.json`; two unrelated sources, a leaking dishwasher whose type
 label is read from a photo, and a boiler that shows an error code, whose services are compared) and unit tests (`drafts_test.go`,
-`drafthttp`, `quotes_test.go`, `evaluate_test.go`, `derive_test.go`):
+`drafthttp`, `quotes_test.go`, `evaluate_test.go`, `derive_test.go`, `quoted_test.go`):
 - **TheInquiryIsHandedOverAndTheAnswerIsKeptInThePersonsWords**: the draft is written from the label's facts (the planner's guess is
-  dropped) or from the person's words, handed over word for word, the goal stays active; services are ranked at their stated hours and
+  dropped) or from the person's words (a type the planner added to them is dropped), handed over word for word, also when it is long,
+  without the guess behind it, the goal stays active; services are ranked at their stated hours and
   one without the brand is left out; after a restart the person's answer is confirmed and kept once; nothing is sent to anyone.
 - **ADraftWithANumberNothingGaveIsNeverHandedOver**: a writer that adds a size it was not given has its draft refused once; nothing is
   handed over and the number never reaches the person.

@@ -60,9 +60,14 @@ func TestAQuoteKeepsWhatThePersonBroughtBack(t *testing.T) {
 		"a currency, no price":  `{"provider":"Spuelfix","offered_at":"2027-01-12T10:00:00","currency":"EUR"}`,
 		"a currency of letters": `{"provider":"Spuelfix","offered_at":"2027-01-12T10:00:00","price":40,"currency":"Euro"}`,
 		"not an object":         `[]`,
+		"a currency sign":       `{"provider":"Spuelfix","offered_at":"2027-01-12T10:00:00","price":40,"currency":"€"}`,
 	} {
 		if _, err := q.Invoke(context.Background(), quoteCall(input)); !errors.Is(err, engine.ErrRefused) {
 			t.Errorf("%s: %v", name, err)
+		}
+		// A refused input was never recorded: the lookup finds nothing and does not fail, so the step runs and fails on the refusal.
+		if out, found, err := q.Lookup(context.Background(), quoteCall(input)); out != nil || found || err != nil {
+			t.Errorf("%s: lookup = %s, %v, %v", name, out, found, err)
 		}
 	}
 	// Two quotes alike, kept by two calls, are two quotes.

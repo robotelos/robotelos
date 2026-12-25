@@ -61,6 +61,7 @@ type repairCase struct {
 	known                      []string // what the draft is written from, of the facts found
 	answer, answered           string   // the person's words and the interpreter's answer
 	quote                      string   // provider|offered_at|price|currency
+	adds                       string   // what the writer adds of its own, without a number: a long draft is handed over whole
 }
 
 func repairCases() []repairCase {
@@ -87,7 +88,11 @@ func repairCases() []repairCase {
 			`"language":{"source":"inferred","confidence":0.9,"quote":""},"known":{"source":"inferred","confidence":0.6,"quote":""},"said":{"source":"user","confidence":1,"quote":"werktags ab 16:00 zu Hause"}}},` +
 			`{"key":"answer","capability":"quotes.record","dependsOn":["write"],"input":{"provider":"unknown","offered_at":"2030-06-15T00:00:00"},` +
 			`"provenance":{"provider":{"source":"default","confidence":0,"quote":""},"offered_at":{"source":"default","confidence":0,"quote":""}}}]}`,
-		known:  []string{"maker: Bosch", "model: SMV 4HTX 24E"},
+		known: []string{"maker: Bosch", "model: SMV 4HTX 24E"},
+		adds: "Das Wasser tritt unten an der Tür aus, sobald das Programm abpumpt, und der Boden davor ist danach jedes Mal nass. " +
+			"Wir haben das Gerät seitdem nicht mehr benutzt und den Wasserhahn zugedreht. Bitte teilen Sie uns mit, wann Sie kommen könnten, " +
+			"was die Anfahrt und die Arbeitszeit ungefähr kosten und ob Sie die Ersatzteile für dieses Gerät vorrätig haben oder bestellen müssen. " +
+			"Falls Sie vorab noch ein Foto der Tür oder des Bodens brauchen, schicken wir es gern. Vielen Dank und freundliche Grüße.",
 		answer: "Kaltwasser kann am Dienstag um 10:00 kommen, 89 EUR.", answered: fill("Kaltwasser", "89"),
 		quote: "Kaltwasser|2026-12-01T10:00:00+01:00|89|EUR",
 	}, {
@@ -101,7 +106,7 @@ func repairCases() []repairCase {
 			`{"key":"compare","capability":"offers.compare","input":{"subject":"repair of a Vaillant boiler","postal_code":"60311","needs":["has Vaillant service"]},` +
 			`"provenance":{"subject":{"source":"inferred","confidence":0.9,"quote":""},"postal_code":{"source":"user","confidence":1,"quote":"60311"}}},` +
 			`{"key":"write","capability":"drafts.write","dependsOn":["compare"],"input":{"purpose":"ask for a repair of a Vaillant boiler and when they can come","to":"a heating service","language":"de",` +
-			`"said":["Fehlercode F.28","60311"]},"provenance":{"purpose":{"source":"inferred","confidence":0.9,"quote":""},"to":{"source":"inferred","confidence":0.9,"quote":""},` +
+			`"said":["Fehlercode F.28","60311","Kessel VCW 194"]},"provenance":{"purpose":{"source":"inferred","confidence":0.9,"quote":""},"to":{"source":"inferred","confidence":0.9,"quote":""},` +
 			`"language":{"source":"inferred","confidence":0.9,"quote":""},"said":{"source":"user","confidence":1,"quote":"Fehlercode F.28"}}},` +
 			`{"key":"answer","capability":"quotes.record","dependsOn":["write"],"input":{"provider":"unknown","offered_at":"2030-06-15T00:00:00"},` +
 			`"provenance":{"provider":{"source":"default","confidence":0,"quote":""},"offered_at":{"source":"default","confidence":0,"quote":""}}}]}`,
@@ -181,7 +186,7 @@ func (w *world) keptQuote() string {
 func TestPAJ08_TheInquiryIsHandedOverAndTheAnswerIsKeptInThePersonsWords(t *testing.T) {
 	for _, rc := range repairCases() {
 		t.Run(rc.name, func(t *testing.T) {
-			writer := &draftWriter{}
+			writer := &draftWriter{adds: rc.adds}
 			w, reader := repairWorld(t, rc, writer)
 			stop := w.stoppable(w.engine("engine-1", engine.Hooks{}))
 			c := w.converse()
@@ -198,12 +203,25 @@ func TestPAJ08_TheInquiryIsHandedOverAndTheAnswerIsKeptInThePersonsWords(t *test
 			if len(asked) != 1 || !slices.Equal(asked[0].Known, rc.known) || asked[0].Language != "de" {
 				t.Fatalf("the writer was asked %+v, want the facts %q", asked, rc.known)
 			}
+			// Of what the person said, only the words the request writes reach the writer: the boiler's plan adds a type they never named.
+			for _, words := range asked[0].Said {
+				if !strings.Contains(rc.ask, words) {
+					t.Errorf("the writer was given %q as the person's words", words)
+				}
+			}
 			draft := w.str(`SELECT result::jsonb->>'draft' FROM robotelos_engine_operations WHERE capability = $1`, capabilities.DraftsWrite)
 			if last := said[len(said)-1]; draft == "" || !strings.Contains(last, draft) {
 				t.Errorf("the draft %q is not handed over word for word: %q", draft, last)
 			}
 			if strings.Contains(draft, "26") {
 				t.Errorf("the draft names a guess: %q", draft)
+			}
+			// What the draft was made from is not handed over with it: the person is handed the draft, never the guess behind it.
+			if n := w.saidTimes(nil, "26 cm"); n != 0 {
+				t.Errorf("the guess reached the person %d times", n)
+			}
+			if rc.adds != "" && len([]rune(draft)) < 600 {
+				t.Errorf("a draft of %d characters, want a long one handed over whole", len([]rune(draft)))
 			}
 			if rc.photo != nil && len(reader.asked()) != 1 {
 				t.Errorf("the photo was read %d times", len(reader.asked()))

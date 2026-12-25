@@ -117,9 +117,13 @@ func TestAServiceIsPricedAtTheHoursTheRequestOrTheSellerNames(t *testing.T) {
 	if len(got.Offers) != 2 || len(got.LeftOut) != 1 || got.LeftOut[0].Reason != UsageUnknown {
 		t.Fatalf("comparison = %+v", got)
 	}
-	for i, want := range []struct{ seller, total, later, stated string }{{"Spuelfix", "132.50", "73.50", "1.50 hour"}, {"Kaltwasser", "169.00", "130.00", "2.00 hour"}} {
+	for i, want := range []struct{ seller, total, later, stated string }{{"Spuelfix", "132.50", "0.00", "1.50 hour"}, {"Kaltwasser", "169.00", "0.00", "2.00 hour"}} {
 		if o := got.Offers[i]; o.Seller != want.seller || o.Total != want.total || o.LaterTotal != want.later || o.UsageStated != want.stated {
 			t.Errorf("offer %d = %+v, want %+v", i, o, want)
+		}
+		// Paid once: nothing is paid later, so no price can change afterwards.
+		if o := got.Offers[i]; o.PriceMayChange != any(false) {
+			t.Errorf("offer %d: price may change = %v", i, o.PriceMayChange)
 		}
 	}
 	// The hours the request names count for every offer, the stated ones for none.

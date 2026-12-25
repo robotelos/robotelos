@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -72,6 +73,9 @@ func NewQuotes(zone string) (*Quotes, error) {
 	return &Quotes{loc: loc}, nil
 }
 
+// currencyCode is a currency as ISO 4217 writes it: three letters.
+var currencyCode = regexp.MustCompile(`^[A-Za-z]{3}$`)
+
 // Source implements engine.Sourced: a quote is the person's own record.
 func (q *Quotes) Source() string { return "robotelos" }
 
@@ -80,9 +84,14 @@ func (q *Quotes) Invoke(_ context.Context, c engine.Call) (json.RawMessage, erro
 	return q.record(c)
 }
 
-// Lookup implements engine.Provider: the quote is the result itself, so a call that was made has the result its input gives.
+// Lookup implements engine.Provider: the quote is the result itself, so a call that was made has the result its input gives. An input the
+// call refuses was never recorded: it reports nothing found, so the step runs again and fails on the refusal, instead of the lookup failing
+// on every pass.
 func (q *Quotes) Lookup(_ context.Context, c engine.Call) (json.RawMessage, bool, error) {
 	out, err := q.record(c)
+	if errors.Is(err, engine.ErrRefused) {
+		return nil, false, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -112,7 +121,7 @@ func (q *Quotes) record(c engine.Call) (json.RawMessage, error) {
 		return nil, fmt.Errorf("%w: %w", engine.ErrRefused, errors.New("capabilities: a quote names who answered"))
 	case err != nil:
 		return nil, fmt.Errorf("%w: capabilities: the time a quote offers: %w", engine.ErrRefused, err)
-	case in.Price == nil || len(strings.TrimSpace(in.Currency)) != 3:
+	case in.Price == nil || !currencyCode.MatchString(strings.TrimSpace(in.Currency)):
 		return nil, fmt.Errorf("%w: %w", engine.ErrRefused, errors.New("capabilities: a quote names its price and the currency of it"))
 	}
 	sum := sha256.Sum256([]byte(c.IdempotencyKey))

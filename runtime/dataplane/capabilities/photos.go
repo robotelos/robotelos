@@ -22,6 +22,14 @@ const PhotosRead = "photos.read"
 // names. Whatever finds such facts may produce it, so the name says nothing of a photo.
 const FactLinesType = "fact_lines"
 
+// The bounds of one fact line: a name of at most MaxFactName characters, ": " and a value of at most MaxFactValue. MaxFactLine is what an
+// input that takes such lines must hold, so that every line a step found can be bound.
+const (
+	MaxFactName  = 40
+	MaxFactValue = 120
+	MaxFactLine  = MaxFactName + 2 + MaxFactValue
+)
+
 // MaxPhotoFacts is how many facts one read asks for; MaxPhotosBack is how far back a read may reach (0 is the latest photo).
 const (
 	MaxPhotoFacts = 8
@@ -37,7 +45,7 @@ func photosRead() taskplanner.CapabilityDef {
 			"type": "object", "additionalProperties": false, "required": []any{"facts"},
 			"properties": map[string]any{
 				"facts": map[string]any{
-					"type": "array", "minItems": 1.0, "maxItems": float64(MaxPhotoFacts), "items": map[string]any{"type": "string", "minLength": 2.0, "maxLength": 40.0},
+					"type": "array", "minItems": 1.0, "maxItems": float64(MaxPhotoFacts), "items": map[string]any{"type": "string", "minLength": 2.0, "maxLength": float64(MaxFactName)},
 					"description": "What to read, in one to four general words each, such as maker, model, error code or visible damage.",
 				},
 				"earlier": map[string]any{

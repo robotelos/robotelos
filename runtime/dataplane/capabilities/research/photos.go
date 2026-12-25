@@ -46,7 +46,7 @@ type PhotoFact struct {
 
 // The bounds of what is told of a fact.
 const (
-	maxFactValue = 120
+	maxFactValue = capabilities.MaxFactValue
 	maxFactText  = 300
 )
 
