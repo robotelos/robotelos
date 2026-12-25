@@ -1,6 +1,6 @@
 # ADR 0059: A graph of the things that capabilities return
 
-- **Status:** Proposed, 2026-12-25. Nothing in it is agreed. Each decision names the option recommended.
+- **Status:** Accepted, 2026-12-25. The owner took every recommendation of decisions 1 to 13 and answered the four open questions (see "The owner's answers").
 - **Implemented:** no.
 - **Date:** 2026-12-25
 - **Scope:** How the `goal_task` strategy keeps what capabilities return as things with an identity, how those things relate, and how a change to one is traced to the others, across goals.
@@ -31,7 +31,7 @@ A person books a table on Monday. On Tuesday they ask for a taxi to it, and on W
 2. Nothing records that the taxi was ordered for the table. `taxi.book` takes a date and a time. The relation is only in what the person said.
 3. So after the cancellation the person is asked about the table and still has a taxi and a reminder for it.
 
-Section 14 of the [target architecture](../architecture/robotelos-agent/ROBOTELOS-AGENT-ARCHITECTURE.md) leaves "goal relations and shared facts across goals" out of the target. Accepting this ADR changes that sentence for the things described here, and for nothing else.
+Section 14 of the [target architecture](../architecture/robotelos-agent/ROBOTELOS-AGENT-ARCHITECTURE.md) left "goal relations and shared facts across goals" out of the target. This ADR changes that for the things described here, and for nothing else.
 
 ## Decisions
 
@@ -158,9 +158,11 @@ Each slice is tested on the real composition with PostgreSQL and scripted models
 - With an 8B model, a graph extracted from conversations changed the accuracy of answers from 0.614 to 0.620. With a stronger model it rose from 0.760 to 0.892. With another way of storing the values the graph was worse in both cases ([Does Memory Need Graphs?](https://arxiv.org/html/2601.01280)).
 - No source was found that measures tracing a change through declared relations in an assistant. The benefit claimed here is reasoned from the code and the scenarios, not measured.
 
-## Open questions for the owner
+## The owner's answers
 
-1. Is the thing graph wanted in the target, against section 14 of the target architecture?
-2. May a relation that the model chose from a list be stored without asking the person, if it can only lead to a question (decision 5)?
-3. Should all agents of a person see the same things later, or only the agent that made them (decision 8)?
-4. Which retention applies to a thing: that of its conversation, or its own?
+On 2026-12-25 the owner accepted decisions 1 to 13 as recommended and answered the four questions that were open:
+
+1. The thing graph is part of the target. Section 14 of the target architecture is changed for it, and section 8.5 describes it.
+2. A relation that the model chose from the list may be stored without asking the person, because it can only lead to a question or a notice (decision 5).
+3. At first only the agent that made a thing sees it (decision 8). Sharing between the agents of a person needs a new decision.
+4. A thing has a retention period of its own, not that of its conversation. How long it is, and how things are erased, is not decided. Until then only simulated data is stored (decision 11).
