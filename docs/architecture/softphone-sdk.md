@@ -40,7 +40,7 @@ err = call.Hangup(ctx)
 | Part | What it does |
 |---|---|
 | `New(Config)` | Validates the configuration. An identity or route that holds characters that could add SIP headers is refused. |
-| `Phone.Dial(ctx, target)` | Refuses a target with such characters. Returns the `*Call` after the answer. A phone holds one call at a time (`ErrBusy`). |
+| `Phone.Dial(ctx, target, opts...)` | Refuses a target with such characters. Returns the `*Call` after the answer. A phone holds one call at a time (`ErrBusy`). `WithMediaSections` offers further media sections, see below. |
 | `Call.Write(pcm)` | One frame of 20 ms. Never waits; `ErrBufferFull` when the frames before have not gone out. |
 | `Call.Play(ctx, pcm)` | A whole utterance. Returns when the last frame was sent. |
 | `Call.SendDTMF(ctx, digits)` | Key presses. `ErrNoTelephoneEvent` when the answer of the far end has no telephone-event. |
@@ -48,12 +48,34 @@ err = call.Hangup(ctx)
 | `Call.Hangup(ctx)` | Like `End`, then waits until the call is torn down. Returns nil when the call ended by a hang-up of either side and a BYE that was owed was answered; otherwise it returns `Err`. When ctx ends first, it returns the error of ctx joined with the reason so far, and the teardown finishes in the background. |
 | `Call.Done()` / `Call.Err()` | `Done` closes when the call is torn down (sockets and goroutines); `Err` says why. |
 | `Call.ID()` | The SIP Call-ID. |
+| `Call.MediaSections()` | The answer to the offered media sections, a copy. Empty without `WithMediaSections`. |
 
 ## What the far end sends
 
 A `Listener` receives it: `Ringing`, `Answered`, `Audio` (one frame of 20 ms), `Sent` (what went out, silence included), `Digit` (once per key press, never also as audio) and `Ended(err)`. Embed `NopListener` to implement only some of them. `Audio` and `Digit` run on goroutines of the call, so hand the frame on quickly. A Listener may call `End` and `Write`; it must not call `Hangup`, `Play` or `SendDTMF`, which wait for the call. `Sent` does not get key presses.
 
 Received audio comes out of a jitter buffer of 3 packets (`voice/rtp/jitter`). Packets that arrive out of order play in order, and a talk spurt starts about 60 ms later than the packets arrived. `at` of `Audio` is the time the frame was released, not the time the packet arrived. Late and duplicate packets are dropped, and they do not keep the media watchdog alive. Key presses do not go through the buffer and are not delayed. `Audio` and `Digit` never run at the same time.
+
+## Further media sections
+
+A caller that runs a stream of its own next to the audio, for example a data channel, negotiates it in the same call:
+
+```go
+call, err := phone.Dial(ctx, "sip:room@ims.example", softphone.WithMediaSections(softphone.MediaSection{
+    Media: "application", Port: 40000, Protocol: "UDP/DTLS/SCTP",
+    Formats:    []string{"webrtc-datachannel"},
+    Attributes: []string{"setup:actpass", "sctp-port:5000"},          // without "a="
+}))
+answered := call.MediaSections() // one per offered section, in order
+```
+
+The phone only writes and reads the SDP. The caller binds its own socket for `Port` on the IP of `Config.Bind` and runs the protocol, its security included. The sections follow the audio in the offer and have no `c=` line of their own; the INVITE limit of 1300 bytes applies to the whole offer.
+
+- Refused before anything is sent: `audio` as the media, port 0, no format, a media or format that is not an SDP token, a protocol that is not tokens and `/`, an empty attribute, and any control character.
+- Each `AnsweredSection` has the media, protocol, formats, address, `Rejected`, the attributes of the section and, apart from them, those of the session (`SessionAttributes`, for example `fingerprint` and `setup`). A section answered with port 0 or left out is `Rejected`.
+- The call fails like an answer without audio (before `Answered`, then ACK and BYE) when the audio is not the first section, there are more sections than offered, a section differs in media or protocol, its `m=` line is malformed, or an accepted section has no usable IPv4 address. A section with `c=` lines of its own never falls back to the address of the session.
+
+Without `WithMediaSections` the offer is byte-identical to before and only the audio of the answer is read. One difference in that reading: a section answered with port 0 no longer passes its `c=` line and telephone-event on to a later audio section.
 
 ## How a call ends
 

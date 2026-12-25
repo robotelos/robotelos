@@ -49,6 +49,12 @@
 // The phone trusts little. It takes SIP only from the IP of the proxy and audio only from the address in the answer of the far end.
 // Targets, the identity and the routes are refused when they hold characters that could add SIP headers.
 //
+// A call may offer further media sections after its audio (WithMediaSections); the phone negotiates them and carries none of their
+// data. A section is refused at once when it names audio, has no port or no format, holds a media, protocol or format that is not
+// an SDP token (a protocol may hold "/"), or an attribute that is empty or holds a control character. An answer to such an offer
+// ends the call before it is answered when its audio is not first, it has more sections than offered, a section differs in media
+// or protocol or is malformed, or an accepted section has no usable IPv4 address.
+//
 // The SIP transport and transactions are those of the package sip of sipgo (ADR 0051): it reads and writes the SIP socket of
 // the call, repeats requests, acknowledges refusals and keeps the timers. The phone writes INVITE, ACK, CANCEL and BYE itself and
 // owns its dialog: a repeated 2xx gets the same ACK again, a 2xx of another fork gets an ACK and a BYE of its own, and a 2xx that
@@ -319,13 +325,16 @@ func checkSubscriber(sub Subscriber) (string, error) {
 
 // Dial calls target, a SIP URI such as "sip:room@ims.example", and returns the call once the far end has answered and audio flows.
 //
+// With WithMediaSections it offers more than audio. The phone only negotiates those streams: the caller binds a socket of its own
+// on the IP of Config.Bind for each Port, before Dial, and reads what the far end answered from Call.MediaSections.
+//
 // When it fails, Dial has cleaned up before it returns: a call that the far end answered while ctx ended is acknowledged and hung
 // up, within a limit of its own. It then returns a nil Call and a *DialError with the Call-ID, which wraps why: *RefusedError when
 // the far end refused, the error of ctx, ErrRemoteHangup when the far end hung up before it answered (the call is cancelled), or
-// what else went wrong. ErrBusy and an invalid target fail at once, start nothing and are not wrapped, and so do, for a phone with a
-// Subscriber, ErrNotRegistered (no registration, or one past its Expires) and ErrRegistering (an Unregister runs); every other
-// Dial ends with Listener.Ended.
-func (p *Phone) Dial(ctx context.Context, target string) (*Call, error) {
+// what else went wrong. ErrBusy, an invalid target and an invalid MediaSection fail at once, start nothing and are not wrapped, and
+// so do, for a phone with a Subscriber, ErrNotRegistered (no registration, or one past its Expires) and ErrRegistering (an
+// Unregister runs); every other Dial ends with Listener.Ended.
+func (p *Phone) Dial(ctx context.Context, target string, opts ...DialOption) (*Call, error) {
 	if err := checkURI("target", target); err != nil {
 		return nil, err
 	}
@@ -333,12 +342,19 @@ func (p *Phone) Dial(ctx context.Context, target string) (*Call, error) {
 	if err := sip.ParseUri(target, &uri); err != nil {
 		return nil, fmt.Errorf("softphone: target %q is not a SIP URI: %w", target, err)
 	}
+	var o dialOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if err := checkSections(o.sections); err != nil {
+		return nil, err
+	}
 	route, err := p.claim()
 	if err != nil {
 		return nil, err
 	}
 	c := newCall(p, target)
-	c.cfg.Route = route
+	c.cfg.Route, c.offered = route, o.sections
 	if err := c.dial(ctx); err != nil {
 		c.finish(err)
 		c.teardown()

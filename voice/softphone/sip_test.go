@@ -59,6 +59,7 @@ type behavior struct {
 	lateAnswer   bool   // answers the INVITE only after a CANCEL
 	byeLost      int    // so many BYE get no answer
 	events       string // the payload type of telephone-event in the answer; empty: none
+	sections     string // further lines of the SDP of the answer, after its audio section
 	fork         bool   // a second endpoint answers the INVITE too, right after the first, with its own tag and Contact
 }
 
@@ -191,14 +192,14 @@ func (p *sipPeer) answerAs(m message, status, tag, contact string) {
 	if m.method == "INVITE" && strings.HasPrefix(status, "200") {
 		port := p.media.LocalAddr().(*net.UDPAddr).Port
 		p.mu.Lock()
-		events := p.behavior.events
+		events, sections := p.behavior.events, p.behavior.sections
 		p.mu.Unlock()
 		formats, eventLines := "0", ""
 		if events != "" {
 			formats += " " + events
 			eventLines = fmt.Sprintf("a=rtpmap:%s telephone-event/8000\r\na=fmtp:%s 0-16\r\n", events, events)
 		}
-		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\na=rtpmap:0 PCMU/8000\r\n%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, eventLines)
+		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\na=rtpmap:0 PCMU/8000\r\n%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, eventLines) + sections
 		for _, route := range recorded {
 			fmt.Fprintf(&b, "Record-Route: %s\r\n", route)
 		}
