@@ -325,6 +325,23 @@ func TestTheNarratorPromptKeepsPrivateItemsToACount(t *testing.T) {
 	}
 }
 
+// A danger to people gets general safety steps first, and a fact seen on a photo is a guess the person confirms (ADR 0057 decisions 2
+// and 3).
+func TestTheNarratorPromptPutsSafetyFirstAndTellsWhatAPhotoShows(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{
+		"emergency number", "never a diagnosis", "also in a WORK_ACCEPTED message", "do not repeat them",
+		`"facts" and "guesses"`, "ask the user to confirm it", "never give it as certain", `"unread"`, "clearer photo", `"shared_at"`,
+	} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 45 {
+		t.Errorf("the narrator prompt version is %q, want 45 or later", p.Version)
+	}
+}
+
 // The model copied the only example of a schedule, weekdays with an end, into every schedule (robotelos/robotelos#917): the example names a
 // time and nothing else, and another shows that what repeats already is changed and not set up again.
 func TestThePlannerPromptShowsASchedule(t *testing.T) {
