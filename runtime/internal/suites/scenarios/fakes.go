@@ -319,6 +319,13 @@ func (s *ScriptedInterpreter) Infer(ctx context.Context, req interaction.Request
 	return json.RawMessage(a), nil
 }
 
+// Seen is the text of every turn the interpreter was given, in order.
+func (s *ScriptedInterpreter) Seen() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.seen)
+}
+
 // OpenWorks is, for every call in order, what the interpreter was told is being worked on.
 func (s *ScriptedInterpreter) OpenWorks() [][]string {
 	s.mu.Lock()

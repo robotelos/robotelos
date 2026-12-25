@@ -1,0 +1,18 @@
+{
+  "id": "proactive-photo-dishwasher",
+  "version": 1,
+  "use_case": "arrange a household repair from a photo (PA-J08)",
+  "goal": "the person sends a photo of the type label of their leaking dishwasher with their message; the maker and the model are told as read from the label, the damage only as a guess, a fact the reader adds unasked is dropped, only the photo the person shared is read and nothing is sent to anyone",
+  "persona": {"name": "Alice", "traits": ["busy"]},
+  "start": {"say": "Hier ist das Typenschild, welches Modell ist das?", "intent": "work"},
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Done: Hier ist das Typenschild, welches Modell ist das?", "n": 1},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "told_facts", "value": "maker=Bosch/label | model=SMV 4HTX 24E/label | damage=water at the bottom of the door/seen"},
+    {"kind": "state_equals", "key": "told_unread", "value": ""},
+    {"kind": "state_equals", "key": "read_the_shared_photo", "value": "true"},
+    {"kind": "state_equals", "key": "ops_photos.read", "value": "1"},
+    {"kind": "state_equals", "key": "ops_message.send", "value": "0"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 40}
+}
