@@ -18,12 +18,13 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/documenthttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/offerhttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/perplexity"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/photohttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/venuehttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
 // The settings of web.search and offers.compare (robotelos/robotelos#779), of restaurant.search (robotelos/robotelos#781) and of
-// documents.dates and documents.correct (robotelos/robotelos#785). A key is read from a file at start, stays in the process and
+// documents.dates and documents.correct (robotelos/robotelos#785), and of photos.read (robotelos/robotelos#787). A key is read from a file at start, stays in the process and
 // goes to its source only: no model, no client and no record sees it.
 const (
 	// envEngineWebSearch names the search service ("perplexity"); empty offers no web.search.
@@ -39,6 +40,9 @@ const (
 	// envEngineDocumentsURL is a service that speaks the contract of package documenthttp; empty offers neither documents.dates nor documents.correct.
 	envEngineDocumentsURL     = "ROBOTELOS_ENGINE_DOCUMENTS_URL"
 	envEngineDocumentsKeyFile = "ROBOTELOS_ENGINE_DOCUMENTS_KEY_FILE"
+	// envEnginePhotosURL is a service that speaks the contract of package photohttp; empty offers no photos.read (ADR 0057).
+	envEnginePhotosURL     = "ROBOTELOS_ENGINE_PHOTOS_URL"
+	envEnginePhotosKeyFile = "ROBOTELOS_ENGINE_PHOTOS_KEY_FILE"
 	// The most requests of one task, and of one account within 24 hours, attempts included; empty selects the defaults.
 	envEngineResearchPerRun     = "ROBOTELOS_ENGINE_RESEARCH_MAX_PER_RUN"
 	envEngineResearchPerAccount = "ROBOTELOS_ENGINE_RESEARCH_MAX_PER_ACCOUNT_DAY"
@@ -56,6 +60,8 @@ type ResearchConfig struct {
 	VenuesKey               research.Secret
 	DocumentsURL            string
 	DocumentsKey            research.Secret
+	PhotosURL               string
+	PhotosKey               research.Secret
 	PerRun, PerAccountDay   int
 }
 
@@ -90,6 +96,7 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 	r.OffersURL, r.OffersKey = get(envEngineOffersURL), secret(envEngineOffersKeyFile)
 	r.VenuesURL, r.VenuesKey = get(envEngineVenuesURL), secret(envEngineVenuesKeyFile)
 	r.DocumentsURL, r.DocumentsKey = get(envEngineDocumentsURL), secret(envEngineDocumentsKeyFile)
+	r.PhotosURL, r.PhotosKey = get(envEnginePhotosURL), secret(envEnginePhotosKeyFile)
 	r.PerRun, r.PerAccountDay = count(envEngineResearchPerRun), count(envEngineResearchPerAccount)
 	switch r.WebSearch {
 	case "":
@@ -127,6 +134,13 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 	} else if _, err := documenthttp.New(r.DocumentsURL, "", nil); err != nil {
 		problems = append(problems, envEngineDocumentsURL+": "+err.Error())
 	}
+	if r.PhotosURL == "" {
+		if get(envEnginePhotosKeyFile) != "" {
+			problems = append(problems, envEnginePhotosKeyFile+" needs "+envEnginePhotosURL)
+		}
+	} else if _, err := photohttp.New(r.PhotosURL, "", nil); err != nil {
+		problems = append(problems, envEnginePhotosURL+": "+err.Error())
+	}
 	return problems
 }
 
@@ -134,7 +148,7 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[string]engine.Provider, error) {
 	r := cfg.Research
 	out := map[string]engine.Provider{}
-	if r.WebSearch == "" && r.OffersURL == "" && r.VenuesURL == "" && r.DocumentsURL == "" {
+	if r.WebSearch == "" && r.OffersURL == "" && r.VenuesURL == "" && r.DocumentsURL == "" && r.PhotosURL == "" {
 		return out, nil
 	}
 	budget, err := research.NewLedgerBudget(db, r.PerRun, r.PerAccountDay)
@@ -204,6 +218,18 @@ func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[s
 			return nil, fmt.Errorf("documents: %w", err)
 		}
 		out[capabilities.DocumentsCorrect] = corrections
+	}
+	if r.PhotosURL != "" {
+		reader, err := photohttp.New(r.PhotosURL, r.PhotosKey, nil)
+		if err != nil {
+			return nil, fmt.Errorf("photos: %w", err)
+		}
+		// Where a conversation's photos are found is set by the engine role, which builds the conversation store.
+		photos, err := research.NewPhotos(reader, research.Config{Source: "photos", Budget: budget, Telemetry: cfg.Models.Telemetry, Logger: logger})
+		if err != nil {
+			return nil, fmt.Errorf("photos: %w", err)
+		}
+		out[capabilities.PhotosRead] = photos
 	}
 	return out, nil
 }

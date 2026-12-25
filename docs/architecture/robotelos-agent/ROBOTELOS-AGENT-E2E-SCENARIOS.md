@@ -1081,3 +1081,44 @@ Scenarios (`family_test.go`, specs `proactive/family-{school,club}-weekly.json`;
   it; Sunday's round tells nothing new.
 - **TheOwnersPrivateItemsAreCountedWhereOthersReadAlong**: alone, the person's own private appointment is told; in a group with another
   person it is counted, and neither its title nor its time reaches the result or the narrator.
+
+### 3.44 A photo the person shares, read by a capability (PA-J08, robotelos/robotelos#787, slice 1 of ADR 0057)
+
+> Here is the type label of my dishwasher, which model is it?
+
+Slice 1 of ADR 0057 (decisions 1 to 3).
+
+**A photo is a part of the person's message.** A client sends a JPEG, PNG or WebP picture as a raw part beside the text, within the
+message limit of 1 MiB (SDK option `robotelos.Photo`, low-level `client.SendParts`). The protocol server refuses a part that claims an
+image type it does not accept, or whose bytes are not what it claims, and an image sent by link (`protocol.CheckPhoto`). The interpreter
+and the planner read only that the person shared one: the text of the turn ends with `[shared a photo]` (`goalagent.PhotoNote`); a value
+taken from the person's words is read without it. No model is given the bytes.
+
+**`photos.read` reads it.** A QUERY with the facts to read (one to eight, in general words) and how many of the person's photos back
+(0 the latest, at most 4). Code finds the photo in the journal of the run's conversation, among the messages the run's person sent, never
+an agent's or another participant's, and never by a link (`capabilities.ConversationPhotos`); a run that no person started reads none. A
+photo reader the operator wires (contract `photohttp`, `POST /v1/photos/read`, settings `ROBOTELOS_ENGINE_PHOTOS_URL` and
+`ROBOTELOS_ENGINE_PHOTOS_KEY_FILE`) answers each fact with how it was obtained: `label`, with the text it was read from, or `seen`. Code
+keeps a label fact only where the text writes its value, compared without case, spaces and dashes, and otherwise as seen; facts not asked
+for are dropped, one per name, a label before a seen one; what was not read is listed under `unread`. Narrator rule 38 gives a seen fact
+as a guess the person confirms and never uses it for a draft before.
+
+**Safety first.** Narrator rule 37: when the person's words name a danger to people (water near electricity, gas, smoke, fire, sparks, a
+burn), the first message begins with general safety steps and the emergency number, also when it only says that work started; never a
+diagnosis.
+
+Fit check (3.14): (a) Nothing names an appliance: a label, a display or a meter reading go through the same code. (b) A read is one Goal
+with one step; no new status. (c) Code decides which photo is read and what counts as read from a label; the model only names the facts.
+(d) No new node. (e) The photo reaches the reader only through the capability, typed, within the research budget.
+
+Scenarios (`photos_test.go`, specs `proactive/photo-{dishwasher,boiler}.json`; two unrelated sources, the type label of a dishwasher
+and the display of a heating boiler):
+- **APhotoFromASecondClientIsReadAndOnlyWhatItsLabelWritesIsTakenAsRead**: the person speaks in a voice call, hangs up and sends the
+  photo from a text client into the same conversation; maker and model are told as read, a maker the label does not write and the damage
+  only as seen, an unasked fact is dropped, the pressure is unread; the reader got exactly the shared photo, no model did, nothing was sent.
+- **OnlyThePersonsOwnPhotoIsReadInAGroup**: with another person's later photo in the group the person's own is read; with only the
+  other person's photo the read is refused and no photo is read; a part that claims to be a JPEG and is none is refused by the server.
+
+**Limits.** The photo stays in the journal under its retention; one photo cannot be deleted alone. Whether a real model follows rules 37
+and 38 is not measured here (robotelos/robotelos#974). The voice call and the photo are not yet one activity: the goal starts with the
+photo's message; slice 3 joins them.

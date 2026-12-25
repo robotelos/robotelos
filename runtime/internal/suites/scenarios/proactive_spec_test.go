@@ -20,7 +20,10 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/evalkit/evals"
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
@@ -69,6 +72,8 @@ type profile struct {
 	dueWhenAway bool
 	// zone is the person's time zone, for a schedule on a calendar.
 	zone string
+	// photo is a JPEG the person sends with their first message, as a part of it (ADR 0057 decision 1).
+	photo []byte
 	// means are the goals that the person's words are about, by the words: the ref the scripted chooser gives (robotelos/robotelos#855).
 	means map[string]string
 	// replies are what a correct interpreter finds in what the person says in a branch, for words that carry values.
@@ -693,8 +698,13 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 			t.Fatal(err)
 		}
 	} else {
-		w.interp.On(spec.Start.Say, interpretationFor(spec.Start))
-		if err := conv.Send(ctx, spec.Start.Say); err != nil {
+		var opts []robotelos.SendOption
+		turn := spec.Start.Say
+		if p.photo != nil {
+			opts, turn = append(opts, robotelos.Photo(protocol.MediaJPEG, p.photo)), turn+" "+goalagent.PhotoNote
+		}
+		w.interp.On(turn, interpretationFor(spec.Start))
+		if err := conv.Send(ctx, spec.Start.Say, opts...); err != nil {
 			t.Fatal(err)
 		}
 	}

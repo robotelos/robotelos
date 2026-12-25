@@ -754,6 +754,7 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 	for name, tc := range map[string]struct {
 		set                    map[string]string
 		web, comp, venue, docs bool
+		photos                 bool
 		problem                string
 	}{
 		"nothing":                 {},
@@ -766,6 +767,9 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		"documents":               {set: map[string]string{envEngineDocumentsURL: "https://documents.example.com", envEngineDocumentsKeyFile: key}, docs: true},
 		"a documents key alone":   {set: map[string]string{envEngineDocumentsKeyFile: key}, problem: envEngineDocumentsURL},
 		"an open documents store": {set: map[string]string{envEngineDocumentsURL: "http://documents.example.com"}, problem: envEngineDocumentsURL},
+		"photos":                  {set: map[string]string{envEnginePhotosURL: "https://photos.example.com", envEnginePhotosKeyFile: key}, photos: true},
+		"a photos key alone":      {set: map[string]string{envEnginePhotosKeyFile: key}, problem: envEnginePhotosURL},
+		"an open photo reader":    {set: map[string]string{envEnginePhotosURL: "http://photos.example.com"}, problem: envEnginePhotosURL},
 		"a service nobody made":   {set: map[string]string{envEngineWebSearch: "oracle"}, problem: envEngineWebSearch},
 		"no key":                  {set: map[string]string{envEngineWebSearch: "perplexity"}, problem: envEngineWebSearchKeyFile},
 		"no such file":            {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: dir + "/none"}, problem: envEngineWebSearchKeyFile},
@@ -806,6 +810,9 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		_, docs := reg.Lookup(capabilities.DocumentsDates)
 		if _, corrects := reg.Lookup(capabilities.DocumentsCorrect); corrects != docs {
 			t.Errorf("%s: documents.correct %v, documents.dates %v: both come with the same source", name, corrects, docs)
+		}
+		if _, photos := reg.Lookup(capabilities.PhotosRead); photos != tc.photos {
+			t.Errorf("%s: photos.read %v, want %v", name, photos, tc.photos)
 		}
 		if web != tc.web || comp != tc.comp || venue != tc.venue || docs != tc.docs {
 			t.Errorf("%s: web.search %v, offers.compare %v, restaurant.search %v, documents.dates %v, want %v, %v, %v and %v", name, web, comp, venue, docs, tc.web, tc.comp, tc.venue, tc.docs)

@@ -324,3 +324,20 @@ func TestTheNarratorPromptKeepsPrivateItemsToACount(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 44 or later", p.Version)
 	}
 }
+
+// A danger to people gets general safety steps first, and a fact seen on a photo is a guess the person confirms (ADR 0057 decisions 2
+// and 3).
+func TestTheNarratorPromptPutsSafetyFirstAndTellsWhatAPhotoShows(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{
+		"emergency number", "never a diagnosis", "also in a WORK_ACCEPTED message", "do not repeat them",
+		`"how": "label"`, `"how": "seen"`, "ask the user to confirm it", "never use it for a draft", `"unread"`, "clearer photo",
+	} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 45 {
+		t.Errorf("the narrator prompt version is %q, want 45 or later", p.Version)
+	}
+}

@@ -73,7 +73,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		return protocol.AgentTurn{}, errors.New("goalagent: an interpreter and a narrator are required")
 	}
 	last := history[len(history)-1]
-	text := firstText(last)
+	text := turnText(last)
 	prior := history[:len(history)-1]
 
 	// 0. A clear answer to an open choice is handled before anything is classified. The
@@ -633,7 +633,7 @@ func interpreterHistory(events []protocol.Event) []interaction.HistoryItem {
 		if json.Unmarshal(e.Content, &c) != nil {
 			continue
 		}
-		out = append(out, interaction.HistoryItem{FromUser: c.Agent == nil, Text: firstText(e)})
+		out = append(out, interaction.HistoryItem{FromUser: c.Agent == nil, Text: turnText(e)})
 	}
 	return out
 }
@@ -668,6 +668,24 @@ func typed(e protocol.Event) bool {
 		return false
 	}
 	return c.Modality == ""
+}
+
+// PhotoNote is what the interpreter and the planner read for a photo the person shared with a message (ADR 0057 decision 1): that
+// there is one, never its bytes. photos.read reads it.
+const PhotoNote = "[shared a photo]"
+
+// turnText is the text of a message as the interpreter and the planner read it: its first text, and PhotoNote when it carries a photo.
+// A value taken from the person's words is read from firstText, which never holds the note.
+func turnText(e protocol.Event) string {
+	text := firstText(e)
+	var c protocol.MessageContent
+	if json.Unmarshal(e.Content, &c) != nil || !protocol.HasPhoto(c.Parts) {
+		return text
+	}
+	if text == "" {
+		return PhotoNote
+	}
+	return text + " " + PhotoNote
 }
 
 func firstText(e protocol.Event) string {
