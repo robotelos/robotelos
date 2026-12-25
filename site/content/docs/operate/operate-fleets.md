@@ -50,7 +50,7 @@ The agent prefers gRPC. Where a proxy breaks it, the agent falls back to WebSock
 
 ## Try it on your laptop
 
-You can run two clusters, one for non-production and one for production, and even break the network between them on purpose. See [Run it locally on Kubernetes](/docs/concepts/fleets/local-kubernetes/).
+You can run two clusters, one for non-production and one for production, and even break the network between them on purpose. See [Run it locally on Kubernetes](/docs/concepts/fleets/local-kubernetes/). To build the same two-fleet layout step by step on one machine, with mutual TLS, follow [Run two fleets by hand](/docs/operate/two-fleets-by-hand/).
 
 ## Upgrade: conversation tokens name their gateway
 
