@@ -6,7 +6,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,7 +37,7 @@ func dataset(t *testing.T, name string) string {
 	return repo.Path(t, "evalkit", "testdata", name)
 }
 
-// Every target keeps its flags and their defaults; the three that call a model often also take
+// Every target keeps its flags and their defaults; the four that call a model often also take
 // the pace flags.
 func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 	common := map[string]string{"url": "", "model": "", "set": "", "k": "1", "out": ""}
@@ -49,6 +52,10 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 		"planner":  {"data": "evalkit/testdata/planner.json", "report": ""},
 		"chooser":  {"data": "evalkit/testdata/chooser.json"},
 		"rhythm":   {"data": "evalkit/testdata/rhythm.json"},
+		"selector": {
+			"data": "evalkit/testdata/selector.json", "catalog": "evalkit/testdata/selector-catalog.json",
+			"sizes": "[0,100,200]", "approaches": "[index,contracts]", "baseline": "", "tol-incomplete": "0",
+		},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {
 		for _, s := range srcs {
@@ -60,6 +67,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 	merge(want["planner"], common, pace, graded)
 	merge(want["chooser"], common)
 	merge(want["rhythm"], common)
+	merge(want["selector"], common, pace)
 
 	root := newCommand(envOf(nil))
 	for target, flags := range want {
@@ -213,5 +221,50 @@ func TestTheRhythmTargetCountsItsAnswersAndWritesTheReport(t *testing.T) {
 	}
 	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
 		t.Errorf("the report was not written: %v %s", err, b)
+	}
+}
+
+// The selector target measures every size and way to pick, tells of the tokens the server counted, and ends with 1 when fewer runs than in
+// the baseline have the complete set.
+func TestTheSelectorTargetComparesTheSizesAndFindsARegression(t *testing.T) {
+	answer, tokens := `{"answer":{"capabilities":["taxi.book"]}}`, 1200
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": answer}, "prompt_eval_count": tokens, "eval_count": 9})
+	}))
+	t.Cleanup(s.Close)
+	dir := t.TempDir()
+	data, base, out := filepath.Join(dir, "cases.json"), filepath.Join(dir, "base.json"), filepath.Join(dir, "out.json")
+	if err := os.WriteFile(data, []byte(`{"version":1,"cases":[{"id":"a","set":"dev","lang":"en","say":"A cab at ten","want":["taxi.book"]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{
+		"selector", "--url", s.URL, "--model", "fake", "--data", data, "--catalog", dataset(t, "selector-catalog.json"),
+		"--approaches", "index", "--sizes", "0,200", "--k", "2",
+	}
+	code, stdout, stderr := execEnv(t, nil, append(args, "--out", base)...)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"selector, model fake", "index, 41 capabilities", "index, 200 capabilities", "right in every run: 1 of 1 cases", "input tokens p50 1200", "language en: 2 of 2"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+
+	if code, stdout, _ = execEnv(t, nil, append(args, "--baseline", base)...); code != 0 {
+		t.Errorf("the same answers end with %d:\n%s", code, stdout)
+	}
+	answer = `{"answer":{"capabilities":["web.search"]}}`
+	code, stdout, _ = execEnv(t, nil, append(args, "--baseline", base, "--tol-incomplete", "1", "--out", out)...)
+	if code != 1 || !strings.Contains(stdout, "REGRESSION: index of 200: 2 runs without the complete set") || !strings.Contains(stdout, "missing [taxi.book]") {
+		t.Errorf("worse answers end with %d:\n%s", code, stdout)
+	}
+	tokens = 16384 // what a server counts that cut the prompt
+	code, stdout, _ = execEnv(t, nil, append(args, "--baseline", base)...)
+	if code != 1 || !strings.Contains(stdout, "INVALID: the prompt did not fit the window in 2 runs") || !strings.Contains(stdout, "only 0 runs could be judged") {
+		t.Errorf("cut prompts end with %d:\n%s", code, stdout)
+	}
+	if code, _, stderr = execEnv(t, nil, append(args, "--approaches", "graph")...); code != 2 || !strings.Contains(stderr, "graph") {
+		t.Errorf("an unknown approach ends with %d: %s", code, stderr)
 	}
 }
