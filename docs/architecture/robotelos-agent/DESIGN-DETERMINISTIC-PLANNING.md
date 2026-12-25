@@ -308,7 +308,7 @@ The threshold, the two-call form and the recall of the choice as the catalog gro
 
 | State | Lives in | Written by | Read by | Limit |
 |---|---|---|---|---|
-| Goal | `robotelos_goals`, `robotelos_goal_events` | Engine: adopt, achieve, revise, suspend, abandon | Engine each step; inspection; open work items | One Goal per run; no relations between goals; no shared facts |
+| Goal | `robotelos_goals`, `robotelos_goal_events` | Engine: adopt, achieve, revise, suspend, abandon | Engine each step; inspection; open work items | One Goal per run; no relations between goals; no shared facts (target for things that capabilities return: [ADR 0059](../../adr/0059-a-graph-of-the-things-capabilities-return.md)) |
 | Plan | JSON on `robotelos_engine_runs.plan`; older revisions in `robotelos_engine_plan_revisions` | adopt, replan, answers, changes | Engine; the digest is verified on load | The digest covers the model's goal statement (`tp/plan.go:189`, `:287-295`): two plans with the same steps and different wording differ. A determinism metric needs a digest of the structure only |
 | Task state | Not stored: derived from plan and Operations | | | Decided in [ADR 0026](../../adr/0026-persistence-of-task-and-effect.md) (owner decision O6): Task and Effect get no tables of their own; a Task is a step of an admitted plan, an Effect is a capability Operation; reads are projections over the ledger. Four gaps on the existing tables are its tasks T1 to T7 |
 | Behavior Tree | Not stored: `Lower(plan)` each step | | `Next(tree, outcomes)` | Reads outcomes, never facts |
