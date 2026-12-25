@@ -39,6 +39,8 @@ type Call struct {
 	writing                   sync.Mutex         // one ACK at a time: sipgo notes the address on the request it sends
 	forks                     sync.WaitGroup     // the BYEs to other forks; teardown waits for them
 	arrived                   chan *sip.Response // the 1xx and the first 2xx to the INVITE, in the order of arrival
+	offered                   []MediaSection     // fixed by Dial
+	sections                  []AnsweredSection  // the answer to offered; fixed before Dial returns
 
 	mu       sync.Mutex
 	dialog   *dialog         // nil until the far end answered
@@ -144,6 +146,11 @@ func (c *Call) dial(ctx context.Context) error {
 	c.mu.Lock()
 	c.events = events
 	c.mu.Unlock()
+	if len(c.offered) > 0 { // without sections, nothing more of the answer is read
+		if c.sections, err = answeredSections(string(answer.Body()), c.offered); err != nil {
+			return err
+		}
+	}
 	c.cfg.Listener.Answered()
 	c.running.Go(func() { c.receiveAudio(peer, events) })
 	c.running.Go(func() { c.sendAudio(peer, events) })
@@ -222,7 +229,7 @@ func (c *Call) teardown() {
 // hangs up first it cancels the call and still waits for the final answer; an answer that crosses the CANCEL still opens the
 // dialog, so that teardown ends it.
 func (c *Call) invite(ctx context.Context) (*sip.Response, error) {
-	invite, err := c.request(sip.INVITE, 1, c.inviteBranch, nil, sdpOffer(localAddress(c.media)))
+	invite, err := c.request(sip.INVITE, 1, c.inviteBranch, nil, sdpOffer(localAddress(c.media), c.offered...))
 	if err != nil {
 		return nil, err
 	}
