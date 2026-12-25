@@ -21,9 +21,9 @@ func TestThePlannerTargetPrintsARecordedReportWithTheFallbackSplit(t *testing.T)
 		t.Fatalf("exit %d:\n%s\n%s", code, out, errOut)
 	}
 	for _, want := range []string{
-		"fallback: 18 runs of cases with a set, 18 failed: set refused 0, no usable plan 0, wrong order 0, no set 6, other 12",
-		"  no set: alt-table-time-de (2 calls, codes CHAINED_ALTERNATIVE)",
-		"  other, from the labels, 6 runs: a question from the labels of a plan with the wanted sets that failed [no-needless-question right-status]",
+		"fallback: 18 runs of cases with a set, 16 failed: set refused 3, no usable plan 0, wrong order 0, no set 7, other 6",
+		"  no set: alt-table-held-de (1 calls, codes none)",
+		"  other, from the labels, 4 runs: a question from the labels of a plan with the wanted sets that failed [no-needless-question right-status]",
 		"alt-table-held-en (2 calls, codes DUPLICATE_EFFECT)",
 		"wrong order cannot be seen",
 		"grader right-alternatives",
