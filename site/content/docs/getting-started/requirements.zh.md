@@ -10,7 +10,7 @@ weight: 1
 
 | 想要做的事 | 你需要 |
 |---|---|
-| 用 `robotelos dev` 运行本地实例 | Go 1.27 和正在运行的 Docker 引擎。`robotelos dev doctor` 会检查机器 |
+| 用 `robotelos dev` 运行本地实例 | 正在运行的 Docker 引擎；从源码构建时还需要 Go 1.27。`robotelos dev doctor` 会检查机器。使用已发布的二进制文件，请参阅 [Install from published artifacts](/docs/getting-started/install/)（英文） |
 | 从源码构建 | `go.mod` 中固定的 Go 工具链，当前为 `go1.27.5`。`GOTOOLCHAIN` 保持默认值时，Go 1.21 或更新版本会自动下载固定的工具链 |
 | 自行运行网关 | PostgreSQL、两个数据库角色（应用角色和工作进程角色）以及一个令牌文件。参见[运行网关](/docs/deploy/run-the-gateway/) |
 | 安装到 Kubernetes | 引导式双集群试用需要 Docker、`kind`、`kubectl` 和 `helm`；自行安装则需要 Kubernetes 集群、OIDC 提供方和 PostgreSQL。参见 [Fleet（运行时集群）](/docs/concepts/fleets/) |
