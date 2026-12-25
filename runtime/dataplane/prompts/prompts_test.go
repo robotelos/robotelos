@@ -353,6 +353,20 @@ func TestTheNarratorPromptTellsTheHoursAServiceIsPricedAt(t *testing.T) {
 	}
 }
 
+// An approval question says every overlap of the times found so far before it asks, so the person knows of a collision before they answer
+// (ADR 0057 decision 7).
+func TestTheNarratorPromptSaysOverlapsBeforeAnApproval(t *testing.T) {
+	p := Narrator()
+	_, rule, _ := strings.Cut(p.Text, "13. An approval.requested fact")
+	rule, _, _ = strings.Cut(rule, "\n")
+	if !strings.Contains(rule, `"overlaps"`) || !strings.Contains(rule, "before the question") {
+		t.Error("rule 13 does not say the overlaps before the question")
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 50 {
+		t.Errorf("the narrator prompt version is %q, want 50 or later", p.Version)
+	}
+}
+
 // The model copied the only example of a schedule, weekdays with an end, into every schedule (robotelos/robotelos#917): the example names a
 // time and nothing else, and another shows that what repeats already is changed and not set up again.
 func TestThePlannerPromptShowsASchedule(t *testing.T) {

@@ -352,3 +352,39 @@ func TestAnInputBoundOnlyInThePlanAddsNoProducer(t *testing.T) {
 		t.Errorf("the write = %+v: bound to the read's lines, with the guess dropped", w)
 	}
 }
+
+// An input filled only by a producer takes no value from the model, also one labelled as the person's: it is bound to the producer in the
+// plan, and a plan without one it can add is refused.
+func TestAnInputFilledOnlyByAProducerIsNeverTakenFromTheModel(t *testing.T) {
+	offer := CapabilityDef{
+		ID: "y.offer", Version: "1", Description: "Keeps an offer.", Kind: KindQuery, RetrySafe: true,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"who"},
+			"properties": map[string]any{"who": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}},
+		},
+		Outputs: []string{"at"}, OutputTypes: map[string]PortType{"at": {Type: "offer.time"}}, Outcome: &Outcome{Field: "at", Op: "exists"},
+	}
+	keep := CapabilityDef{
+		ID: "y.keep", Version: "1", Description: "Keeps a time.", Kind: KindQuery, RetrySafe: true,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"at"},
+			"properties": map[string]any{"at": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}},
+		},
+		InputTypes: map[string]PortType{"at": {Type: "offer.time", Bound: true}},
+		Outputs:    []string{"kept"}, Outcome: &Outcome{Field: "kept", Op: "exists"},
+	}
+	cat := registry(t, offer, keep)
+	planned, err := ExpandAnswer(deriveAnswer(t, `{"key":"o","capability":"y.offer","input":{"who":"a"}},{"key":"k","capability":"y.keep","input":{"at":"10:00"},"provenance":{"at":{"source":"user","confidence":1,"quote":"10:00"}}}`), cat)
+	if err != nil || len(planned.Steps) != 2 || planned.Steps[1].Bindings["at"] != (Binding{Step: "o", Output: "at"}) || string(planned.Steps[1].Input) != `{}` {
+		t.Fatalf("with the producer in the plan: %+v, %v", planned.Steps, err)
+	}
+	alone, err := ExpandAnswer(deriveAnswer(t, `{"key":"k","capability":"y.keep","input":{"at":"10:00"},"provenance":{"at":{"source":"user","confidence":1,"quote":"10:00"}}}`), cat)
+	if err == nil || !strings.Contains(err.Error(), string(CodePrecondition)) {
+		t.Fatalf("without a producer it can add: %+v, %v, want the plan refused", alone.Steps, err)
+	}
+	bad := keep
+	bad.InputTypes = map[string]PortType{"at": {Type: "offer.time", Bound: true, FromPerson: true}}
+	if _, err := NewRegistry(offer, bad); err == nil {
+		t.Error("an input filled only by a producer that the person gives: registered")
+	}
+}

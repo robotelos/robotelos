@@ -1,7 +1,7 @@
 # ADR 0057: A repair arranged from voice, text and a photo
 
 - **Status:** Accepted, 2026-12-25. The owner accepted the recommendation of each of the nine decisions, one by one.
-- **Implemented:** slice 1 (robotelos/robotelos#985); slices 2 and 3 not yet.
+- **Implemented:** slice 1 (robotelos/robotelos#985), slice 2 (robotelos/robotelos#988), slice 3 (plan section 3.55). An appointment is entered from a quote of the same goal; one kept by an earlier goal waits for references to things (robotelos/robotelos#981).
 - **Date:** 2026-12-23
 - **Scope:** How the assistant helps the owner arrange a household repair: it gives safety advice, reads the photo the owner shares, compares service providers from public information, drafts an inquiry that the owner sends, keeps the answers the owner brings back, checks offered times against the owner's calendar and records the appointment the owner confirms. The work is one activity, whether it started in a voice call, continues in text or gets a photo from another client.
   - Out of scope: any call, message or e-mail to a service provider, booking through a provider's API (a later slice, if an operator offers one), a general file store, and how a client finds the owner's primary conversation (robotelos/robotelos#593).

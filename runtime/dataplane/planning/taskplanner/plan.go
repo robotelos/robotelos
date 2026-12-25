@@ -197,6 +197,11 @@ type PortType struct {
 	// cannot stand in for the fact; the person's words belong in an input of their own. A revision that does not plan the producer again
 	// binds nothing, and once bound, the step runs only after its producer succeeded. An InPlan input is optional and not FromPerson.
 	InPlan bool `json:"inPlan,omitempty"`
+	// Bound says that only a producer fills the input, never the model and never the person's words: whatever the model wrote is dropped,
+	// and the input is bound to a producer of the plan, or to one code adds (a handoff that asks the person, when that is the producer). It is
+	// for a value that must be one a step made, such as the time a quote offered that an appointment is kept at. A Bound input is not
+	// FromPerson and not InPlan.
+	Bound bool `json:"bound,omitempty"`
 }
 
 // Outcome is a condition on the result of a capability, in the form of a Goal criterion

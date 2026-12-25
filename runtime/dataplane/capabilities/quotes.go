@@ -26,6 +26,14 @@ const QuotesRecord = "quotes.record"
 // ThingQuote is the type of the thing a recorded quote is (ADR 0059).
 const ThingQuote = "quote"
 
+// The types of what a recorded quote gives later steps: which quote, who offered it and the time it offers, in the person's local time.
+// Whatever records offers may produce them, so the names say nothing of a repair.
+const (
+	QuoteIDType       = "quote_id"
+	OfferProviderType = "offer_provider"
+	OfferedTimeType   = "offered_time"
+)
+
 // How long the person has to bring an answer back, and how often they are reminded.
 const (
 	quoteWithin    = 14 * 24 * time.Hour
@@ -47,8 +55,12 @@ func quotesRecord() taskplanner.CapabilityDef {
 				"currency":   map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of that price, as a three-letter code."},
 			},
 		},
-		Outputs: []string{"status", "quote_id", "provider", "offered_at", "price", "currency"}, Internal: []string{"quote_id"},
-		RetrySafe: true, Kind: taskplanner.KindAction,
+		Outputs: []string{"status", "quote_id", "provider", "offered_at", "offered_local", "slot", "price", "currency"}, Internal: []string{"quote_id"},
+		// A later step takes the quote, its provider and its time only from here (an appointment is kept at an offered time, ADR 0057
+		// decision 8), and the time offered is compared with the other times of the goal, such as the person's busy times (decision 7).
+		OutputTypes: map[string]taskplanner.PortType{"quote_id": {Type: QuoteIDType}, "provider": {Type: OfferProviderType}, "offered_local": {Type: OfferedTimeType}},
+		Spans:       map[string]taskplanner.Span{"slot": {Start: "start", Label: "label"}},
+		RetrySafe:   true, Kind: taskplanner.KindAction,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"recorded"`)},
 		Handoff: &taskplanner.Handoff{WithinSeconds: int64(quoteWithin / time.Second), RemindSeconds: int64(quoteRemind / time.Second), MaxReminders: quoteReminders},
 		Makes:   &taskplanner.Thing{Type: ThingQuote, ID: "quote_id", Starts: []string{"offered_at"}, Keeps: []string{"provider", "price", "currency"}},
@@ -127,6 +139,7 @@ func (q *Quotes) record(c engine.Call) (json.RawMessage, error) {
 	sum := sha256.Sum256([]byte(c.IdempotencyKey))
 	out, err := json.Marshal(map[string]any{
 		"status": "recorded", "quote_id": "quo_" + hex.EncodeToString(sum[:8]), "provider": provider, "offered_at": at.Format(time.RFC3339),
+		"offered_local": at.Format("2006-01-02T15:04:05"), "slot": map[string]any{"start": at.Format(time.RFC3339), "label": provider},
 		"price": *in.Price, "currency": strings.ToUpper(strings.TrimSpace(in.Currency)),
 	})
 	if err != nil {

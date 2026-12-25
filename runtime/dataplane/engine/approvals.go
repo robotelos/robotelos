@@ -501,15 +501,39 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	if def, ok := e.capDef(step.Capability); ok && def.Description != "" {
 		what = def.Description
 	}
+	input := step.Input
+	if len(step.Bindings) > 0 {
+		// The person says yes to the values the step will run with: those that earlier steps made and code binds, such as the time a
+		// recorded offer names, are shown too. A binding that cannot be read yet leaves the step's own input.
+		if bound, err := e.resolveBindings(st, step.Key, step.Input); err == nil {
+			input = bound
+		}
+	}
 	var details any = map[string]any{}
-	_ = json.Unmarshal(e.shownInput(step.Capability, step.Input), &details)
+	_ = json.Unmarshal(e.shownInput(step.Capability, input), &details)
 	objective := e.objectiveOf(ctx, st)
+	// Where two times the goal found so far take up the same holder at once, the person is told before they say yes, not only once the goal
+	// is reached (ADR 0057 decision 7): an offered time that collides with a busy one is said with the question.
+	var found overlapReport
+	if e.hasSpans(st.Plan) {
+		recorded, err := e.goalFacts(ctx, st.Account, st.GoalID)
+		if err != nil {
+			return err
+		}
+		found = e.overlaps(st.Plan, e.withoutInternal(st.Plan, recorded))
+	}
 	n := st.Approvals[aw.NodeKey].Asked // 0 for the first question
 	key := approvalReportKey(step.Key, n)
 	id := approvalWaitID(st.ID, aw.NodeKey, n)
 	refDef, byRef := e.byReference(step.Capability)
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
+		if len(found.list) > 0 {
+			data["overlaps"] = found.list
+		}
+		if found.more > 0 {
+			data["overlaps_more"] = found.more
+		}
 		if st.Request.Follows != "" {
 			// A source reported that the effect of an achieved goal was undone, and nobody read whether that is so (effects.go): the
 			// person who decides is told where the question comes from.

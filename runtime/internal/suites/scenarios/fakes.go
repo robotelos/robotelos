@@ -610,7 +610,12 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		if reported, _ := ap.Data["reported_undone"].(bool); reported {
 			return answer("I was told that it no longer stands, unchecked. Shall I do it again? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 		}
-		return answer("Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
+		// Overlaps are said before the question, as the real one does (narrator rule 13).
+		before := ""
+		if o := overlapWords(ap.Data["overlaps"]); o != "" {
+			before = o + " "
+		}
+		return answer(before+"Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 	}
 	if rv, ok := by[narrator.KindWorkRevised]; ok {
 		return answer("Because something changed, I am planning the rest again.", narrator.AssertWorkRevised, rv.ID), nil
