@@ -233,6 +233,7 @@ func TestTheCancelProviderAppliesACancelOfAKnownReservationAndRefusesAnUnknownOn
 func TestTheSourceIsTheAddressWithoutItsLogin(t *testing.T) {
 	for endpoint, want := range map[string]string{
 		"https://Bistro.example/api/":          "bistro.example/api",
+		"http://bistro.example/%ff":            "bistro.example/%ff",
 		"http://user:secret@bistro.example:81": "bistro.example:81",
 	} {
 		for _, capability := range []string{capabilities.RestaurantReserve, capabilities.RestaurantCancel} {

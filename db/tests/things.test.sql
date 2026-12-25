@@ -6,7 +6,7 @@ SELECT plan(24);
 
 SELECT has_table('robotelos_things');
 SELECT has_table('robotelos_thing_links');
-SELECT has_column('robotelos_goal_effects', 'op_key', 'an effect names the operation that made it, as its thing does');
+SELECT has_column('robotelos_goal_effects', 'thing_id', 'an effect names the thing that its operation made');
 SELECT is_empty(
   $$ SELECT c.relname FROM pg_class c
       WHERE c.relnamespace = current_schema()::regnamespace AND c.relname IN ('robotelos_things', 'robotelos_thing_links')

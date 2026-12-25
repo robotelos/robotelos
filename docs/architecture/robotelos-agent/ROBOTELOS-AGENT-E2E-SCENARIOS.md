@@ -1247,11 +1247,14 @@ the scope `resource`. No model takes part and the engine knows no kind of thing.
 - **Kept only** when the result shows what the capability promises and has a usable identifier, and when a person started the run. The late
   result of a run that was given up is kept: the table is booked all the same.
 - **Read** through `engine.Things`, by account, person and agent. Nothing in the product reads it yet.
-- An effect (`robotelos_goal_effects`) names its Operation too, which joins it to its thing.
+- An effect (`robotelos_goal_effects`) names the thing that its Operation made, also when another goal recorded that thing first.
 - **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
   (ADR 0059 decision 11).
 
-**Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
+**Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them. The identifier is an output, not a member inside one. The time comes from inputs that give a
+day and a time of day: a thing that takes whole days, or whose time the provider assigns, is kept without one, which has to change before
+such a thing is judged by its time (robotelos/robotelos#981, robotelos/robotelos#982). A provider has one source: one that serves several
+connections (ADR 0058) must first be able to name the connection of a call.
 `robotelos_thing_links` exists and nothing writes it (robotelos/robotelos#981). A cancelled thing is not marked as ended yet
 (robotelos/robotelos#982). A provider that moves to another address is another source. If two agents of a person get the same booking from
 one provider, it is the thing of the agent that recorded it first.
@@ -1259,4 +1262,5 @@ one provider, it is the thing of the agent that recorded it first.
 Scenarios (`things_test.go`): **TH1**, three goals make three things, joined to their effects, and no other account, person or agent reads
 them; **TH2**, a result found again after a crash, and one given to two goals, is one thing; **TH3**, the same identifier of two providers is two
 things, and of one provider one; **TH4**, an unknown, unreadable, declined or unidentified result, and a run without a principal, leave none;
-**TH5**, a machine slot needs its declaration and no change to the engine. The late result is in `abandon_test.go`. pgTAP: `db/tests/things.test.sql`.
+**TH5**, a machine slot needs its declaration and no change to the engine; **TH6**, an effect finds its thing when a goal that was not achieved
+recorded it. The late result is in `abandon_test.go`. pgTAP: `db/tests/things.test.sql`.

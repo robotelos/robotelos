@@ -9,7 +9,8 @@
 --     its run (ADR 0059, the owner's fourth answer).
 --   * robotelos_thing_links: from_thing_id rests on to_thing_id. Nothing writes it yet (robotelos/robotelos#981). A link is ended and never
 --     overwritten or deleted. Both ends belong to the same account and the same person, which the foreign keys enforce.
---   * robotelos_goal_effects.op_key: the Operation that made the effect, which joins it to its thing. NULL for effects kept before.
+--   * robotelos_goal_effects.thing_id: the thing that the Operation of the effect made, also when another goal recorded that thing first.
+--     NULL when no thing was kept. No foreign key, for the same reason.
 --
 -- Both tables hold personal data. Until retention and erasure are decided, the engine writes them for simulated data only
 -- (engine.Config.KeepThings).
@@ -58,7 +59,7 @@ CREATE TABLE IF NOT EXISTS robotelos_thing_links (
 CREATE UNIQUE INDEX IF NOT EXISTS robotelos_thing_links_live ON robotelos_thing_links (from_thing_id, relation, to_thing_id) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS robotelos_thing_links_rests_on ON robotelos_thing_links (to_thing_id) WHERE ended_at IS NULL;
 
-ALTER TABLE robotelos_goal_effects ADD COLUMN IF NOT EXISTS op_key text;
+ALTER TABLE robotelos_goal_effects ADD COLUMN IF NOT EXISTS thing_id text;
 
 GRANT SELECT, INSERT ON robotelos_things TO robotelos_engine;
 GRANT SELECT ON robotelos_things TO robotelos_app;

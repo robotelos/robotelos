@@ -34,6 +34,11 @@ const (
 	  "steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Pack the present","at":"2030-06-15T17:00:00"}}]}`
 )
 
+// tableThenTaxi is one goal that needs both.
+const tableThenTaxi = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Reserve a table and a taxi"},"steps":[
+  {"key":"reserve","capability":"restaurant.reserve","input":{"date":"2030-06-15","time":"19:00","party_size":2}},
+  {"key":"taxi","capability":"taxi.book","dependsOn":["reserve"],"input":{"date":"2030-06-15","time":"18:00"}}]}`
+
 // maker is a provider that answers every new request with the same result, under a source of its own.
 type maker struct {
 	*Restaurant
@@ -114,8 +119,8 @@ func TestTH1_ATableARideAndAReminderOfThreeGoalsAreThreeThings(t *testing.T) {
 			t.Errorf("the %s names an operation of %q, want %s", g.Type, c, x.capability)
 		}
 	}
-	// The table and the ride can be undone by the world: each effect and its thing are joined by the operation that made both.
-	if s := w.str(`SELECT string_agg(e.key || ' ' || t.type, ', ' ORDER BY e.key) FROM robotelos_goal_effects e JOIN robotelos_things t USING (account_id, run_id, op_key)`); s != "booking/R-1 reservation, taxi/R-1 ride" {
+	// The table and the ride can be undone by the world: each effect names the thing that its operation made.
+	if s := w.str(`SELECT string_agg(e.key || ' ' || t.type, ', ' ORDER BY e.key) FROM robotelos_goal_effects e JOIN robotelos_things t USING (account_id, thing_id, run_id)`); s != "booking/R-1 reservation, taxi/R-1 ride" {
 		t.Errorf("effects and things joined by their operation: %q", s)
 	}
 
@@ -166,7 +171,39 @@ func TestTH2_AResultThatComesTwiceIsOneThing(t *testing.T) {
 		if got := w.things(aliceHere); len(first) != 1 || len(got) != 1 || got[0].OpKey != first[0].OpKey || got[0].RunID != first[0].RunID {
 			t.Errorf("first %+v, then %+v: want one thing that names the operation that made it first", first, got)
 		}
+		w.eventually("both effects to be kept with the thing", func() bool {
+			return w.count(`SELECT count(*) FROM robotelos_goal_effects e JOIN robotelos_things t USING (account_id, thing_id)`) == 2
+		})
 	})
+}
+
+// The first goal books the table and does not end well, so it keeps no effect. The effect of the second one still leads to the thing that
+// the first one recorded.
+func TestTH6_AnEffectFindsItsThingWhenAnotherGoalRecordedItFirst(t *testing.T) {
+	w := newWorld(t, tableThenTaxi, ReserveAnswer)
+	const both = "Book a table for two at 19:00 and a taxi for 18:00"
+	w.interp.On(both, InterpretWork)
+	w.providers = map[string]engine.Provider{
+		capabilities.RestaurantReserve: making("bistro.example", confirmed("R-1")),
+		capabilities.TaxiBook:          making("taxi.example", `{"status":"declined","reservation_id":"T-1"}`),
+	}
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	if err := w.converse().conv.Send(w.ctx, both); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the first run to stop", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED'`) == 1
+	})
+	if things, effects := w.keptThings(), w.count(`SELECT count(*) FROM robotelos_goal_effects`); things != 1 || effects != 0 {
+		t.Fatalf("%d things and %d effects of the goal that was not achieved, want the table and none", things, effects)
+	}
+	w.ask(askTableAt, "Done:")
+	w.eventually("the effect of the second goal to name the thing of the first", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_goal_effects e JOIN robotelos_things t USING (account_id, thing_id) WHERE e.run_id <> t.run_id`) == 1
+	})
+	if n := w.keptThings(); n != 1 {
+		t.Errorf("%d things, want one table", n)
+	}
 }
 
 // Two providers number their bookings alike. The source tells them apart, and it alone: two capabilities of one source that name the same

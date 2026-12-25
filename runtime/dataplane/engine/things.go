@@ -13,7 +13,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
 
@@ -50,9 +52,10 @@ func (e *Engine) checkSources() error {
 	return nil
 }
 
-// thingText says whether a text can be stored as part of the identity of a thing. PostgreSQL stores no zero byte.
+// thingText says whether a text can be stored as part of the identity of a thing. PostgreSQL stores no zero byte
+// and nothing that is not UTF-8, and a failed insert would keep the result of a booking from being recorded.
 func thingText(s string) bool {
-	return s != "" && len(s) <= maxThingText && !strings.ContainsRune(s, 0)
+	return s != "" && len(s) <= maxThingText && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
 
 // thingID derives the id of a thing from its identity, so that the same thing has the same id whoever records it. Each part is encoded as
@@ -63,36 +66,52 @@ func thingID(account, owner, source, kind, externalID string) string {
 	return "thing_" + hex.EncodeToString(sum[:16])
 }
 
-// keepThing keeps the thing that a succeeded Operation made, in the transaction of its result. A thing that is known already stays as it
-// was first recorded, and so do its values. Nothing is kept for a run that no person started, for a result that does not show what the
-// capability promises, or for one without a usable identifier; that never stops the result from being recorded.
-//
-// The result of a run that the person stopped is kept too. It changes no fact of the goal, but the table is booked all the same.
-func (e *Engine) keepThing(ctx context.Context, tx *sql.Tx, st *runState, o op, result json.RawMessage) error {
+// madeThing is the thing that a succeeded Operation made, by its identity.
+type madeThing struct {
+	id, owner, source, externalID string
+	def                           taskplanner.Thing
+}
+
+// thingOf reads the thing that a succeeded Operation made from its result; false when there is none to keep: for a run that no person
+// started, for a result that does not show what the capability promises, or for one without a usable identifier. It reads nothing else, so
+// every Operation that got the same thing gives the same id.
+func (e *Engine) thingOf(st *runState, o op, result json.RawMessage) (madeThing, bool) {
 	owner := st.Request.Origin.Subject
 	if !e.cfg.KeepThings || st.Plan == nil || o.Kind != "capability" || owner == "" {
-		return nil
+		return madeThing{}, false
 	}
 	def, ok := e.cfg.Catalog.Lookup(o.Capability)
 	if !ok || def.Makes == nil {
-		return nil
+		return madeThing{}, false
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(result, &fields) != nil || !promiseHolds(*def.Outcome, fields) {
-		return nil
+		return madeThing{}, false
 	}
 	external, ok := def.Makes.Identifier(result)
 	if !ok || !thingText(external) {
 		e.log.Warn("a result has no usable identifier, so its thing is not kept", "run", st.ID, "operation", o.Key, "capability", o.Capability)
+		return madeThing{}, false
+	}
+	source := e.sourceOf(o.Capability)
+	return madeThing{id: thingID(st.Account, owner, source, def.Makes.Type, external), owner: owner, source: source, externalID: external, def: *def.Makes}, true
+}
+
+// keepThing keeps the thing that a succeeded Operation made (thingOf), in the transaction of its result. A thing that is known already
+// stays as it was first recorded, and so do its values. That there is none to keep never stops the result from being recorded.
+//
+// The result of a run that the person stopped is kept too. It changes no fact of the goal, but the table is booked all the same.
+func (e *Engine) keepThing(ctx context.Context, tx *sql.Tx, st *runState, o op, result json.RawMessage) error {
+	made, ok := e.thingOf(st, o, result)
+	if !ok {
 		return nil
 	}
 	zone := e.cfg.Zone
 	if zone == "" {
 		zone = "UTC"
 	}
-	source := e.sourceOf(o.Capability)
-	starts, ends := def.Makes.When(o.Input, zone)
-	kept := def.Makes.Kept(o.Input, result)
+	starts, ends := made.def.When(o.Input, zone)
+	kept := made.def.Kept(o.Input, result)
 	keys, values := make([]string, 0, len(kept)), make([]string, 0, len(kept))
 	for k := range kept {
 		keys = append(keys, k)
@@ -111,7 +130,7 @@ func (e *Engine) keepThing(ctx context.Context, tx *sql.Tx, st *runState, o op, 
 		INSERT INTO robotelos_facts (account_id, scope_kind, scope_id, key, value, source)
 		SELECT made.account_id, 'resource', made.thing_id, kept.key, kept.value::json, $12
 		  FROM made, unnest($13::text[], $14::text[]) AS kept (key, value)`,
-		thingID(st.Account, owner, source, def.Makes.Type, external), st.Account, owner, st.Request.AgentID, source, def.Makes.Type, external,
+		made.id, st.Account, made.owner, st.Request.AgentID, made.source, made.def.Type, made.externalID,
 		starts, ends, st.ID, o.Key, st.ID+"/"+o.Key, keys, values); err != nil {
 		return fmt.Errorf("engine: keep the thing of %s: %w", o.Key, err)
 	}

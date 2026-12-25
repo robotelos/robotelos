@@ -68,7 +68,7 @@ func NewFor(capability, endpoint string, client *http.Client) (*Provider, error)
 	}
 	return &Provider{
 		capability: capability, baseURL: strings.TrimRight(endpoint, "/"), client: client,
-		source: strings.ToLower(parsed.Host) + parsed.Path,
+		source: strings.ToLower(parsed.Host) + parsed.EscapedPath(),
 	}, nil
 }
 

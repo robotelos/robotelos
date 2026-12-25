@@ -69,7 +69,7 @@ func TestAProviderThatMakesThingsMustNameAUsableSource(t *testing.T) {
 		return err
 	}
 	thing := &taskplanner.Thing{Type: "reservation", ID: "id"}
-	for _, bad := range []sourced{"", "a\x00b", sourced(strings.Repeat("x", maxThingText+1))} {
+	for _, bad := range []sourced{"", "a\x00b", "a\xffb", sourced(strings.Repeat("x", maxThingText+1))} {
 		if build(bad, thing, true) == nil {
 			t.Errorf("the source %q was accepted", string(bad))
 		}
