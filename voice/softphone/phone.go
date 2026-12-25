@@ -46,7 +46,14 @@
 // While a call lasts, the phone sends one RTP packet every 20 ms. Each time it takes the first of: the next packet of a key press
 // (SendDTMF), the next frame of Play, the next frame given to Write, or silence.
 //
+// Every 5 seconds the phone sends an RTCP report with the loss and jitter of what it receives, and a last one with a BYE when the call
+// ends, before the SIP BYE. [Call.MediaStats] returns them over the whole stream. It offers rtcp-mux (RFC 5761); without it in the answer the
+// reports go to the a=rtcp port of the audio section, or to the port above the audio, still from the audio socket, and reports that
+// the far end sends to the port above that socket are not received. An answer without either line and with audio port 65535 gets no
+// RTCP.
+//
 // The phone trusts little. It takes SIP only from the IP of the proxy and audio only from the address in the answer of the far end.
+// RTCP may also come from the RTCP address of the answer.
 // Targets, the identity and the routes are refused when they hold characters that could add SIP headers.
 //
 // A call may offer further media sections after its audio (WithMediaSections); the phone negotiates them and carries none of their
@@ -124,7 +131,8 @@ func (e *DialError) Error() string { return e.Err.Error() }
 func (e *DialError) Unwrap() error { return e.Err }
 
 // Listener gets what happens in a call and to the registration. The phone calls it from its own goroutines: Ringing and Answered
-// from the one of Dial, Audio and Digit from the one that receives, Sent from the one that sends. Ended comes last, once per Dial
+// from the one of Dial, Audio from the one that plays out the jitter buffer, Digit from the one that receives, Sent from the one that
+// sends. Audio and Digit never run at the same time, a lock keeps them apart; Sent may run beside them. Ended comes last, once per Dial
 // that started, after every other callback of that call has returned; a Dial that failed ends without Answered.
 //
 // Each call method must return quickly, since it holds up the audio of the call. It may call End and Write of a Call that Dial has
@@ -220,6 +228,7 @@ type Phone struct {
 	note notifier // tells the Listener of each registration
 
 	inviteLimit, byeLimit time.Duration                                    // how long a call rings and a BYE is repeated; tests shorten them
+	reportInterval        time.Duration                                    // how often a call sends RTCP; tests shorten it
 	closeLimit            time.Duration                                    // how long Close waits for the de-REGISTER
 	now                   func() time.Time                                 // the wall clock, without a monotonic reading; tests replace it
 	mono                  func() time.Duration                             // the monotonic clock: the time since New; tests replace it
@@ -256,7 +265,7 @@ func New(cfg Config) (*Phone, error) {
 	}
 	start := time.Now()
 	p := &Phone{
-		inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second, closeLimit: 5 * time.Second, contactUser: "lab",
+		inviteLimit: 32 * time.Second, byeLimit: 10 * time.Second, closeLimit: 5 * time.Second, reportInterval: 5 * time.Second, contactUser: "lab",
 		now:  func() time.Time { return time.Now().Round(0) }, // Round(0) drops the monotonic reading: Sub then counts the wall clock
 		mono: func() time.Duration { return time.Since(start) },
 		wait: sleep, subWait: sleep, keepWait: sleep, random: mrand.Float64, keepRandom: mrand.Float64, //nolint:gosec // spreads, not secrets

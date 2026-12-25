@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"net"
 	"net/netip"
 	"slices"
@@ -16,6 +17,8 @@ import (
 	"time"
 
 	"github.com/emiago/sipgo/sip"
+
+	"github.com/robotelos/robotelos/voice/rtp/rtcp"
 )
 
 // writeBuffer is how many frames Write holds before ErrBufferFull: 200 ms.
@@ -41,6 +44,10 @@ type Call struct {
 	arrived                   chan *sip.Response // the 1xx and the first 2xx to the INVITE, in the order of arrival
 	offered                   []MediaSection     // fixed by Dial
 	sections                  []AnsweredSection  // the answer to offered; fixed before Dial returns
+	stats                     *rtcp.Stats        // what was received and sent; set by dial before anything is
+	ssrc                      uint32             // of our stream, in RTP and RTCP
+	cname                     string             // the random CNAME of the call; it does not tell who calls
+	reported                  chan struct{}      // closed when the last RTCP was sent; nil when the call sends none
 
 	mu       sync.Mutex
 	dialog   *dialog         // nil until the far end answered
@@ -75,6 +82,7 @@ func newCall(p *Phone, target string) *Call {
 		arrived: make(chan *sip.Response, 32), over: make(chan struct{}), done: make(chan struct{}), alive: make(chan struct{}, 1),
 		live: make(chan []byte, writeBuffer), playing: make(chan struct{}, 1), keying: make(chan struct{}, 1),
 		inviteLimit: p.inviteLimit, byeLimit: p.byeLimit, events: -1, codec: pcmu, hungUp: map[string]bool{},
+		ssrc: mrand.Uint32(), cname: rand.Text(), //nolint:gosec // an SSRC is no secret
 	}
 }
 
@@ -129,6 +137,9 @@ func (c *Call) Hangup(ctx context.Context) error {
 // dial binds the sockets, calls and starts the audio. After an error the caller tears the call down.
 func (c *Call) dial(ctx context.Context) error {
 	var err error
+	if c.stats, err = newMediaStats(); err != nil {
+		return err
+	}
 	if c.link, err = c.phone.hold(); err != nil {
 		return err
 	}
@@ -140,12 +151,12 @@ func (c *Call) dial(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	peer, events, chosen, err := sdpPeer(string(answer.Body()))
+	audio, err := sdpPeer(string(answer.Body()))
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.events, c.codec = events, chosen
+	c.events, c.codec = audio.events, audio.codec
 	c.mu.Unlock()
 	if len(c.offered) > 0 { // without sections, nothing more of the answer is read
 		if c.sections, err = answeredSections(string(answer.Body()), c.offered); err != nil {
@@ -153,8 +164,13 @@ func (c *Call) dial(ctx context.Context) error {
 		}
 	}
 	c.cfg.Listener.Answered()
-	c.running.Go(func() { c.receiveAudio(peer, events, chosen) })
-	c.running.Go(func() { c.sendAudio(peer, events, chosen) })
+	c.running.Go(func() { c.receiveAudio(audio.peer, audio.rtcp, audio.events, audio.codec) })
+	c.running.Go(func() { c.sendAudio(audio.peer, audio.events, audio.codec) })
+	if audio.rtcp.IsValid() {
+		sent := make(chan struct{})
+		c.reported = sent
+		c.running.Go(func() { c.sendReports(audio.rtcp, sent) })
+	}
 	if limit := c.cfg.MediaTimeout; limit > 0 {
 		c.running.Go(func() { c.watch(limit) })
 	}
@@ -179,13 +195,17 @@ func (c *Call) supervise() {
 	c.teardown()
 }
 
-// teardown sends the BYE that is owed, waits for the BYEs to other forks, stops taking SIP of the link, terminates its own
-// transactions, closes the audio socket, waits for the goroutines, releases the link (the last release closes it), tells the
-// Listener and frees the phone. The BYE has a limit of its own and no context: whoever ended the call may have given up already.
+// teardown waits for the last RTCP, sends the BYE that is owed, waits for the BYEs to other forks, stops taking SIP of the link,
+// terminates its own transactions, closes the audio socket, waits for the goroutines, releases the link (the last release closes it),
+// tells the Listener and frees the phone. The BYE has a limit of its own and no context: whoever ended the call may have given up
+// already.
 func (c *Call) teardown() {
 	c.mu.Lock()
 	d, reason, owed := c.dialog, c.reason, c.byeOwed
 	c.mu.Unlock()
+	if c.reported != nil {
+		<-c.reported // the RTCP BYE goes out before the SIP BYE, and before the socket closes
+	}
 	var byeErr error
 	if d != nil && (owed || !errors.Is(reason, ErrRemoteHangup)) {
 		byeErr = c.bye(d)

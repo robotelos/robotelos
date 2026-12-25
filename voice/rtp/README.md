@@ -6,11 +6,11 @@ This profile is for isolated labs. The call controller handles participant autho
 
 ## Parts beside the Transport
 
-Three parts sit beside the Transport as separate packages with their own unit tests. The Transport uses none of them and keeps its own late-packet drop. `jitter` and A-law (PCMA) are wired into `voice/softphone`, where received audio comes out of a buffer of 3 packets; the Transport stays unwired.
+Three parts sit beside the Transport as separate packages with their own unit tests. The Transport uses none of them and keeps its own late-packet drop. All three are wired into `voice/softphone`: received audio comes out of a buffer of 3 packets, and the phone sends RTCP reports and keeps receive statistics. The Transport stays unwired.
 
 - `alaw.go`: `EncodePCMA` and `DecodePCMA`, G.711 A-law for payload type 8. The tests compare all 256 codes with the G.711 table and bound the round-trip error of every 16-bit sample by half a quantization step. `voice/softphone` uses it when the SIP answer chooses PCMA.
 - `jitter`: a buffer for the packets of one SSRC that releases them in sequence order. It counts packets, not time: it holds Depth packets before the first release and never more than Capacity. `Push` reports whether the packet was inserted. It drops late and duplicate packets, and restarts after two packets far outside the window whose sequence numbers follow each other directly (RFC 3550 A.1 windows).
-- `rtcp`: building and parsing SR, RR, SDES (CNAME), BYE, PLI and FIR, including compound packets; other types are kept raw. `Stats` keeps the receiver statistics of RFC 3550 A.1, A.3 and A.8 (loss, fraction lost, jitter) and the sender counts of an SR. Every time is passed in.
+- `rtcp`: building and parsing SR, RR, SDES (CNAME), BYE, PLI and FIR, including compound packets; other types are kept raw. `Stats` keeps the receiver statistics of RFC 3550 A.1, A.3 and A.8 (loss, fraction lost, jitter) and the sender counts of an SR; `Snapshot` reads them without starting a new report interval, and `SkipProbation` counts a source from its first packet. Every time is passed in. `voice/softphone` uses it for its reports and for `Call.MediaStats`.
 
 The three are adapted from xphone-go (MIT); see `THIRD_PARTY_NOTICES.md`.
 

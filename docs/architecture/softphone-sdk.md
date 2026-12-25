@@ -17,7 +17,7 @@ It is test tooling. It does not run in the production runtime. The evaluation th
 - `voice/cmd/phone-caller` runs the lab.
 - A person writing a new scenario uses the package directly; `Example` in `voice/softphone/example_test.go` is the shortest path.
 
-The package imports only the standard library, `pion/rtp`, `voice/rtp`, `voice/rtp/jitter`, the message package of sipgo and `wmnsk/milenage`. `internal/architecture` enforces that.
+The package imports only the standard library, `pion/rtp`, `voice/rtp`, `voice/rtp/jitter`, `voice/rtp/rtcp`, the message package of sipgo and `wmnsk/milenage`. `internal/architecture` enforces that.
 
 ## A call
 
@@ -49,12 +49,39 @@ err = call.Hangup(ctx)
 | `Call.Done()` / `Call.Err()` | `Done` closes when the call is torn down (sockets and goroutines); `Err` says why. |
 | `Call.ID()` | The SIP Call-ID. |
 | `Call.MediaSections()` | The answer to the offered media sections, a copy. Empty without `WithMediaSections`. |
+| `Call.MediaStats()` | Loss, jitter and packet counts so far, see below. Also after `Done`. |
 
 ## What the far end sends
 
 A `Listener` receives it: `Ringing`, `Answered`, `Audio` (one frame of 20 ms), `Sent` (what went out, silence included), `Digit` (once per key press, never also as audio) and `Ended(err)`. Embed `NopListener` to implement only some of them. `Audio` and `Digit` run on goroutines of the call, so hand the frame on quickly. A Listener may call `End` and `Write`; it must not call `Hangup`, `Play` or `SendDTMF`, which wait for the call. `Sent` does not get key presses.
 
 Received audio comes out of a jitter buffer of 3 packets (`voice/rtp/jitter`). Packets that arrive out of order play in order, and a talk spurt starts about 60 ms later than the packets arrived. `at` of `Audio` is the time the frame was released, not the time the packet arrived. Late and duplicate packets are dropped, and they do not keep the media watchdog alive. Key presses do not go through the buffer and are not delayed. `Audio` and `Digit` never run at the same time.
+
+## Reports and statistics
+
+`Call.MediaStats()` returns what the phone has measured so far. It may be called at any time, also after `Done`.
+
+| Field | Meaning |
+|---|---|
+| `PacketsReceived` | RTP packets of the far end, key presses and duplicates included. |
+| `PacketsLost` | Expected less received; negative when duplicates exceed the loss. |
+| `FractionLost` | 0 to 1 over the whole stream. |
+| `Jitter` | The interarrival jitter of RFC 3550 A.8. The packets of a held key share one timestamp, so a key press of the far end raises it for a while. |
+| `PacketsSent` | RTP packets of the phone, key presses included. |
+
+Loss is counted at the socket, before the jitter buffer: a packet that comes too late to be played is not lost here. Every RTP packet from the audio address counts, whatever its payload type, so a key press is not loss. The receive figures belong to the current SSRC of the far end. A new SSRC starts them again, and so does a jump of the sequence number of 3000 or more (or 100 or more back) that the next packet confirms.
+
+The phone sends an RTCP report about every 5 seconds: a sender report with the loss and jitter of the far end's stream (a receiver report as long as it has sent nothing) and a random CNAME. When the call ends it sends one last report with a BYE, before the SIP BYE, and no RTCP after it. Audio that was already due may still follow. RTCP of the far end is read only for the time of its sender reports; it does not feed the media watchdog, and its BYE does not end the call.
+
+The offer has `a=rtcp-mux` (RFC 5761). Where the reports go depends on the audio section of the answer:
+
+| Answer | Reports go to |
+|---|---|
+| `a=rtcp-mux` | the audio address |
+| `a=rtcp:<port>`, with or without `IN IP4 <address>` | that port, at the address of the line or else of the audio |
+| neither, or an `a=rtcp` that is malformed, names port 0, IPv6 or an unusable address | the port above the audio port |
+
+Limits: the phone always sends RTCP from its audio socket and has no second one. Without rtcp-mux, reports that the far end sends to the port above the phone's audio port are not received. When the answer has neither line and its audio port is 65535, there is no port above it, and the phone sends no RTCP.
 
 ## Further media sections
 
@@ -75,7 +102,7 @@ The phone only writes and reads the SDP. The caller binds its own socket for `Po
 - Each `AnsweredSection` has the media, protocol, formats, address, `Rejected`, the attributes of the section and, apart from them, those of the session (`SessionAttributes`, for example `fingerprint` and `setup`). A section answered with port 0 or left out is `Rejected`.
 - The call fails like an answer without audio (before `Answered`, then ACK and BYE) when the audio is not the first section, there are more sections than offered, a section differs in media or protocol, its `m=` line is malformed, or an accepted section has no usable IPv4 address. A section with `c=` lines of its own never falls back to the address of the session.
 
-Without `WithMediaSections` the offer is the audio part alone (PCMU, PCMA, telephone-event) and only the audio of the answer is read. One difference in that reading: a section answered with port 0 no longer passes its `c=` line and telephone-event on to a later audio section.
+Without `WithMediaSections` the offer is the audio part alone (PCMU, PCMA, telephone-event, rtcp-mux) and only the audio of the answer is read. One difference in that reading: a section answered with port 0 no longer passes its `c=` line and telephone-event on to a later audio section.
 
 ## How a call ends
 
@@ -92,7 +119,7 @@ Whatever the reason, the call tears itself down, closes `Done`, and `Err` is one
 
 ## Security
 
-The phone takes SIP only from the IP of the proxy and audio only from the address in the answer of the far end. It has no registration, no TLS and no SRTP; the IMS lab runs on a private network.
+The phone takes SIP only from the IP of the proxy and audio only from the address in the answer of the far end. RTCP is taken from that address and from the RTCP address of the answer. It has no registration, no TLS and no SRTP; the IMS lab runs on a private network.
 
 ## Limits
 
