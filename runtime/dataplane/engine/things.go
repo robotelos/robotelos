@@ -110,7 +110,7 @@ func (e *Engine) keepThing(ctx context.Context, tx *sql.Tx, st *runState, o op, 
 	if zone == "" {
 		zone = "UTC"
 	}
-	starts, ends := made.def.When(o.Input, zone)
+	starts, ends := made.def.When(o.Input, result, zone)
 	kept := made.def.Kept(o.Input, result)
 	keys, values := make([]string, 0, len(kept)), make([]string, 0, len(kept))
 	for k := range kept {

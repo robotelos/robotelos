@@ -21,8 +21,13 @@ type Thing struct {
 	Type string `json:"type"`
 	// ID is the output with the provider's identifier of the thing, a string or a number.
 	ID string `json:"id"`
-	// Starts and Ends name the inputs that say when the thing takes place, in the local time of the account, in the form of Lasting.Until.
-	// Without Ends the thing is at a point in time; without both it has no time.
+	// Starts and Ends say when the thing takes place. Each names the inputs in the form of Lasting.Until, or one input of the format date,
+	// or one output, for a time that the provider assigns: an RFC 3339 time, a local date and time, or a date. A name that is an input and
+	// an output is taken from the result when that has a time. What names no zone is in the local time of the account.
+	//
+	// A date is a whole day. As in a Span, an end that is a date is the midnight that day begins with, so a stay from the 15th to the 17th
+	// takes the 15th and the 16th, and an end on the day of the start takes that day. Without Ends, a start that is a date takes its day and
+	// any other start is a point in time. Without both the thing has no time.
 	Starts []string `json:"starts,omitempty"`
 	Ends   []string `json:"ends,omitempty"`
 	// Keeps names the few inputs and outputs that a person needs to recognise the thing, such as the name of the restaurant. Nothing else
@@ -46,8 +51,8 @@ func checkMakes(d CapabilityDef) error {
 		return fmt.Errorf("the thing is identified by %q, which is not an output", m.ID)
 	case slices.Contains(d.OptionalOutputs, m.ID):
 		return fmt.Errorf("the thing is identified by %q, which a result may leave out", m.ID)
-	case len(m.Starts) > 0 && !timeInputs(d.InputSchema, m.Starts), len(m.Ends) > 0 && !timeInputs(d.InputSchema, m.Ends):
-		return errors.New("the thing needs each of its times from one local-date-time input, or from a date input and a local-time input, in that order")
+	case len(m.Starts) > 0 && !thingTimes(d, m.Starts), len(m.Ends) > 0 && !thingTimes(d, m.Ends):
+		return errors.New("the thing needs each of its times from one output, from one local-date-time or date input, or from a date input and a local-time input, in that order")
 	case len(m.Ends) > 0 && len(m.Starts) == 0:
 		return errors.New("a thing with an end needs a start")
 	case len(m.Keeps) > maxKeeps:
@@ -66,6 +71,14 @@ func checkMakes(d CapabilityDef) error {
 	return nil
 }
 
+// thingTimes says whether the names give one time of a thing.
+func thingTimes(d CapabilityDef, names []string) bool {
+	if len(names) == 1 && (slices.Contains(d.Outputs, names[0]) || inputFormat(d.InputSchema, names[0]) == "date") {
+		return true
+	}
+	return timeInputs(d.InputSchema, names)
+}
+
 // Identifier is the provider's identifier of the thing, from the result of the step; false when the result has none.
 func (t Thing) Identifier(result json.RawMessage) (string, bool) {
 	var fields map[string]json.RawMessage
@@ -75,16 +88,59 @@ func (t Thing) Identifier(result json.RawMessage) (string, bool) {
 	return plainValue(fields[t.ID])
 }
 
-// When is the time of the thing, from the input of the step in the zone of the account. A time that the input does not give is nil, and so
-// is an end before the start.
-func (t Thing) When(input json.RawMessage, zone string) (starts, ends *time.Time) {
-	if at, ok := inputTime(input, t.Starts, zone); ok {
-		starts = &at
+// When is the time of the thing, from the input and the result of the step in the zone of the account. A time that neither gives is nil, and
+// so is an end before the start.
+func (t Thing) When(input, result json.RawMessage, zone string) (starts, ends *time.Time) {
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return nil, nil
 	}
-	if at, ok := inputTime(input, t.Ends, zone); ok && starts != nil && !at.Before(*starts) {
-		ends = &at
+	from, wholeDay, ok := thingTime(input, result, t.Starts, zone, loc)
+	if !ok {
+		return nil, nil
 	}
-	return starts, ends
+	if len(t.Ends) == 0 {
+		if wholeDay {
+			to := from.AddDate(0, 0, 1)
+			return &from, &to
+		}
+		return &from, nil
+	}
+	to, wholeDay, ok := thingTime(input, result, t.Ends, zone, loc)
+	if ok && wholeDay && !to.After(from) {
+		to = to.AddDate(0, 0, 1) // it ends on the day it starts
+	}
+	if !ok || to.Before(from) {
+		return &from, nil
+	}
+	return &from, &to
+}
+
+// thingTime is the time that the names (thingTimes) give, and whether it is a date: a whole day, by the midnight that it begins with.
+func thingTime(input, result json.RawMessage, names []string, zone string, loc *time.Location) (at time.Time, wholeDay, ok bool) {
+	if len(names) != 1 {
+		at, ok = inputTime(input, names, zone)
+		return at, false, ok
+	}
+	for _, from := range []json.RawMessage{result, input} {
+		var fields map[string]json.RawMessage
+		var text string
+		if json.Unmarshal(from, &fields) != nil || json.Unmarshal(fields[names[0]], &text) != nil {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, text); err == nil {
+			return at, false, true
+		}
+		for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04"} {
+			if at, err := time.ParseInLocation(layout, text, loc); err == nil {
+				return at, false, true
+			}
+		}
+		if at, err := time.ParseInLocation(time.DateOnly, text, loc); err == nil {
+			return at, true, true
+		}
+	}
+	return time.Time{}, false, false
 }
 
 // Kept is what the thing keeps of the step, by name. A value that neither the result nor the input has is left out.

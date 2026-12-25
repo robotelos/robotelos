@@ -297,37 +297,73 @@ func TestTH4_WhatDoesNotSayThatSomethingWasMadeLeavesNoThing(t *testing.T) {
 }
 
 // A kind of thing that the engine has never heard of needs its declaration and nothing else: a machine that is reserved for a while, whose
-// provider numbers its reservations.
+// provider numbers its reservations; a room for whole days; a visit whose time the provider assigns.
 func TestTH5_AnUnrelatedKindOfThingNeedsOnlyItsDeclaration(t *testing.T) {
 	when := map[string]any{"type": "string", "format": "local-date-time"}
-	def := taskplanner.CapabilityDef{
-		ID: "machine.reserve", Version: "1", Description: "Reserves a machine of the plant.", Kind: taskplanner.KindAction, RetrySafe: true,
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []any{"machine", "from", "until"},
-			"properties": map[string]any{"machine": map[string]any{"type": "string"}, "from": when, "until": when},
+	day := map[string]any{"type": "string", "format": "date"}
+	name := map[string]any{"type": "string"}
+	for _, c := range []struct {
+		capability, statement, input, result string
+		inputs                               map[string]any
+		outputs                              []string
+		makes                                taskplanner.Thing
+		id, starts, ends, values             string
+	}{
+		{
+			capability: "machine.reserve", statement: "Reserve press-2 from 06:00 to 08:00",
+			inputs: map[string]any{"machine": name, "from": when, "until": when},
+			input:  `{"machine":"press-2","from":"2030-06-15T06:00:00","until":"2030-06-15T08:00:00"}`,
+			result: `{"state":"held","slot":4711,"hall":"B"}`, outputs: []string{"state", "slot", "hall"},
+			makes: taskplanner.Thing{Type: "machine_slot", ID: "slot", Starts: []string{"from"}, Ends: []string{"until"}, Keeps: []string{"machine", "hall"}},
+			id:    "4711", starts: "2030-06-15T04:00:00Z", ends: "2030-06-15T06:00:00Z", values: `{"hall":"B","machine":"press-2"}`,
 		},
-		Outputs: []string{"state", "slot", "hall"}, Outcome: &taskplanner.Outcome{Field: "state", Op: "equals", Value: json.RawMessage(`"held"`)},
-		Makes: &taskplanner.Thing{Type: "machine_slot", ID: "slot", Starts: []string{"from"}, Ends: []string{"until"}, Keeps: []string{"machine", "hall"}},
-	}
-	catalog, err := taskplanner.NewRegistry(def)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const ask = "Reserve press-2 from 06:00 to 08:00"
-	w := newWorld(t, `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Reserve press-2"},"steps":[{"key":"slot","capability":"machine.reserve",
-	  "input":{"machine":"press-2","from":"2030-06-15T06:00:00","until":"2030-06-15T08:00:00"}}]}`)
-	w.interp.On(ask, InterpretWork)
-	w.catalog = catalog
-	w.providers = map[string]engine.Provider{def.ID: making("plant.example", `{"state":"held","slot":4711,"hall":"B"}`)}
-	w.start(w.engine("engine-1", engine.Hooks{}))
-	w.ask(ask, "Done:")
-	got := w.things(aliceHere)
-	if len(got) != 1 {
-		t.Fatalf("%d things, want 1: %+v", len(got), got)
-	}
-	g := got[0]
-	if g.Type != "machine_slot" || g.ExternalID != "4711" || g.Source != "plant.example" || g.Ends.Sub(g.Starts) != 2*time.Hour ||
-		string(g.Values["machine"]) != `"press-2"` || string(g.Values["hall"]) != `"B"` || len(g.Values) != 2 {
-		t.Errorf("the thing is %+v", g)
+		{
+			capability: "room.reserve", statement: "Reserve the room Seeblick from 2030-06-15 to 2030-06-17",
+			inputs: map[string]any{"room": name, "arrival": day, "departure": day},
+			input:  `{"room":"Seeblick","arrival":"2030-06-15","departure":"2030-06-17"}`,
+			result: `{"state":"held","stay":"S-9"}`, outputs: []string{"state", "stay"},
+			makes: taskplanner.Thing{Type: "stay", ID: "stay", Starts: []string{"arrival"}, Ends: []string{"departure"}, Keeps: []string{"room"}},
+			id:    "S-9", starts: "2030-06-14T22:00:00Z", ends: "2030-06-16T22:00:00Z", values: `{"room":"Seeblick"}`,
+		},
+		{
+			capability: "visit.request", statement: "Request a visit for the boiler",
+			inputs: map[string]any{"device": name},
+			input:  `{"device":"boiler"}`,
+			result: `{"state":"held","visit":"V-3","from":"2030-06-18T08:00:00+02:00","to":"2030-06-18T12:00:00+02:00"}`, outputs: []string{"state", "visit", "from", "to"},
+			makes: taskplanner.Thing{Type: "visit", ID: "visit", Starts: []string{"from"}, Ends: []string{"to"}, Keeps: []string{"device"}},
+			id:    "V-3", starts: "2030-06-18T06:00:00Z", ends: "2030-06-18T10:00:00Z", values: `{"device":"boiler"}`,
+		},
+	} {
+		t.Run(c.makes.Type, func(t *testing.T) {
+			required := make([]any, 0, len(c.inputs))
+			for in := range c.inputs {
+				required = append(required, in)
+			}
+			catalog, err := taskplanner.NewRegistry(taskplanner.CapabilityDef{
+				ID: c.capability, Version: "1", Description: "Does what its name says.", Kind: taskplanner.KindAction, RetrySafe: true,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": c.inputs},
+				Outputs:     c.outputs, Outcome: &taskplanner.Outcome{Field: "state", Op: "equals", Value: json.RawMessage(`"held"`)}, Makes: &c.makes,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := newWorld(t, `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"`+c.statement+`"},"steps":[{"key":"it","capability":"`+c.capability+`","input":`+c.input+`}]}`)
+			w.zone = "Europe/Berlin"
+			w.interp.On(c.statement, InterpretWork)
+			w.catalog = catalog
+			w.providers = map[string]engine.Provider{c.capability: making("plant.example", c.result)}
+			w.start(w.engine("engine-1", engine.Hooks{}))
+			w.ask(c.statement, "Done:")
+			got := w.things(aliceHere)
+			if len(got) != 1 {
+				t.Fatalf("%d things, want 1: %+v", len(got), got)
+			}
+			g := got[0]
+			values, _ := json.Marshal(g.Values)
+			if g.Type != c.makes.Type || g.ExternalID != c.id || g.Source != "plant.example" || string(values) != c.values ||
+				g.Starts.UTC().Format(time.RFC3339) != c.starts || g.Ends.UTC().Format(time.RFC3339) != c.ends {
+				t.Errorf("the thing is %+v with %s", g, values)
+			}
+		})
 	}
 }
