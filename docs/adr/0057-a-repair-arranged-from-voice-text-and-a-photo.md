@@ -1,7 +1,7 @@
 # ADR 0057: A repair arranged from voice, text and a photo
 
-- **Status:** Proposed, 2026-12-23. Each decision names a recommendation; the owner accepts or changes them one by one.
-- **Implemented:** no.
+- **Status:** Accepted, 2026-12-25. The owner accepted the recommendation of each of the nine decisions, one by one.
+- **Implemented:** slice 1 (robotelos/robotelos#985); slices 2 and 3 not yet.
 - **Date:** 2026-12-23
 - **Scope:** How the assistant helps the owner arrange a household repair: it gives safety advice, reads the photo the owner shares, compares service providers from public information, drafts an inquiry that the owner sends, keeps the answers the owner brings back, checks offered times against the owner's calendar and records the appointment the owner confirms. The work is one activity, whether it started in a voice call, continues in text or gets a photo from another client.
   - Out of scope: any call, message or e-mail to a service provider, booking through a provider's API (a later slice, if an operator offers one), a general file store, and how a client finds the owner's primary conversation (robotelos/robotelos#593).
@@ -61,7 +61,7 @@
 8. **The appointment is recorded only as the owner confirms it.** `appointment.record` (ACTION, retry-safe, idempotent by its call key, `Lasting`) writes the appointment into the owner's calendar. Its time must be one of the offered times of a recorded quote, and the owner must have confirmed it in words; otherwise code refuses. Booking through a provider's API is a later slice.
    - *Recommended*, because it prevents a made-up appointment and a double entry.
 
-9. **Tests play everything.** A scripted voice client and text client of the owner in one conversation, synthetic photos with a scripted photo reader, a simulated offer source, the scenario calendar. Mandatory: a photo from the second client read during the call's goal; the call ends and the goal goes on; a guessed model number not used in a draft; no outbound message; an invented time refused; a busy time detected; a confirmed appointment recorded once after a crash; a photo of another person refused. Two unrelated sources: a leaking dishwasher and a heating boiler that shows an error code.
+9. **Tests play everything.** A scripted voice client and text client of the owner in one conversation, synthetic photos with a scripted photo reader, a simulated offer source, the scenario calendar. Mandatory: a photo from the second client read during the call's goal; the call ends and the goal goes on; a guessed model number not used in a draft; no outbound message; an invented time refused; a busy time detected; a confirmed appointment recorded once after a crash; a photo of another person refused. Two unrelated sources: a leaking dishwasher and a heating boiler that shows an error code. Slice 1 reads a dishwasher's type label and a till receipt, because a receipt shares no layout with a type label.
    - *Recommended*.
 
 ## Slices, in order
