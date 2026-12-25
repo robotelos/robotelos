@@ -1,4 +1,4 @@
-# ADR 0057: Personal connections and the credential broker
+# ADR 0060: Personal connections and the credential broker
 
 - **Status:** Proposed, 2026-12-25. Decision 1 is the owner's choice of 2026-12-25 (in the project chat, on the recommendation of the plan named under Evidence). The allow-list of decision 3 follows what the owner asked for the same day (only the MCP servers a release configures can be connected). Everything else is proposed and not yet decided.
 - **Implemented:** no. Nothing of it is built. What exists and what is missing is listed under "Context".
