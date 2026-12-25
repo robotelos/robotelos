@@ -210,6 +210,7 @@ Question numbers refer to the design, section 9.
 ## Phase 4: prototypes (each behind a switch that is off)
 
 - [ ] **19. Selection at scale: the measurement (PI-10)**: the selection suite of `measurement-design.md` (dataset with needed, either-of and must-not sets; distractors at 50, 100 and 200 entries). Needs: 9, MT-5 (builds the suite). Needs a model host. No product change.
+  - [x] the suite and the command (robotelos/robotelos#962): `robotelos-eval selector --url … --model qwen3:8b --set held --k 3 --out …` measures 41, 100 and 200 entries, by the index and by all contracts. Another way to choose, such as a graph of capabilities, is one more `evalkit.SelectorApproach` and is compared on the same cases
   - [ ] run it for qwen3:8b with and without the index; record recall, precision, tokens and latency by catalog size and by position of the right entry; one ledger row per run
   - [ ] write the three decisions of gate G-10 (threshold, history, ranker) with their numbers into the roadmap
 - [ ] **20. History for the selector (PI-10)**: `tp/select.go` (`SelectionInput.History []HistoryItem`, `RenderSelection`), `ri/engine/types.go` (`Request` gains the last messages, frozen when the run is submitted: at most 4 items of at most 500 characters, the bounds are counts, not words), `ri/engine/planning.go` (`selection`), `ri/prompts/files/selector.md` (agree with the session that tunes prompts first), switch `engine.Config.SelectorHistory`. Needs: 19.

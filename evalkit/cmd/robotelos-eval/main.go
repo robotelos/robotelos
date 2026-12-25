@@ -15,7 +15,7 @@
 //
 // Tune on the dev set; judge on the held set, which the prompt must never be tuned on.
 //
-// The targets interpreter, narrator, planner and chooser are subcommands. Every flag is a long
+// The targets interpreter, narrator, planner, chooser, rhythm and selector are subcommands. Every flag is a long
 // flag with two dashes (--url, not -url), and a target takes no positional arguments.
 // -h or --help prints the help of the command or of a target and exits 0.
 //
@@ -41,7 +41,7 @@ import (
 )
 
 // usageLine names the targets and the main flags; a run without a target prints it.
-const usageLine = "robotelos-eval interpreter|narrator|planner|chooser --url URL --model NAME [--data FILE] [--set dev|held] [--k N] [--out FILE] [--baseline FILE]"
+const usageLine = "robotelos-eval interpreter|narrator|planner|chooser|rhythm|selector --url URL --model NAME [--data FILE] [--set dev|held] [--k N] [--out FILE] [--baseline FILE]"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -58,7 +58,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // environment with. Build a new tree for every run: clikit.Run wraps its RunE functions.
 func newCommand(getenv func(string) string) *cobra.Command {
 	cmd := clikit.New("robotelos-eval", "Measure a language-model step against labelled cases and a baseline")
-	cmd.Long = `Measure one language-model step of the engine (interpreter, narrator, planner or chooser)
+	cmd.Long = `Measure one language-model step of the engine (interpreter, narrator, planner, chooser, rhythm or selector)
 against labelled cases on a live model, and compare the result with a baseline.
 
 The model is a flag (--model). The provider, its address and its key come from the same
@@ -77,6 +77,7 @@ Exit codes: 0 no regression, 1 regression against the baseline, 2 wrong usage or
 		newPlannerCommand(getenv),
 		newChooserCommand(getenv),
 		newRhythmCommand(getenv),
+		newSelectorCommand(getenv),
 	)
 	return cmd
 }
