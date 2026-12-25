@@ -4,12 +4,12 @@ Use this adapter with a bound UDP socket and a configured external media peer. I
 
 This profile is for isolated labs. The call controller handles participant authorization and owns the transport lifetime. The profile uses plain RTP with a single peer and fixed G.711 parameters. SDP negotiation, SRTP, RTCP and a jitter buffer are not there: the adapter neither sends nor reads RTCP, and it drops a late packet instead of putting it in order. Asterisk or IMS conformance requires separate evidence.
 
-## Parts not wired yet
+## Parts beside the Transport
 
-Three parts sit beside the Transport as separate packages with their own unit tests. Neither the Transport nor `voice/softphone` uses them yet, and no test sends them over a network.
+Three parts sit beside the Transport as separate packages with their own unit tests. The Transport uses none of them and keeps its own late-packet drop. Only `jitter` is wired, into `voice/softphone`, where received audio comes out of a buffer of 3 packets.
 
 - `alaw.go`: `EncodePCMA` and `DecodePCMA`, G.711 A-law for payload type 8. The tests compare all 256 codes with the G.711 table and bound the round-trip error of every 16-bit sample by half a quantization step.
-- `jitter`: a buffer for the packets of one SSRC that releases them in sequence order. It counts packets, not time: it holds Depth packets before the first release and never more than Capacity. It drops late and duplicate packets, and restarts after two packets far outside the window whose sequence numbers follow each other directly (RFC 3550 A.1 windows).
+- `jitter`: a buffer for the packets of one SSRC that releases them in sequence order. It counts packets, not time: it holds Depth packets before the first release and never more than Capacity. `Push` reports whether the packet was inserted. It drops late and duplicate packets, and restarts after two packets far outside the window whose sequence numbers follow each other directly (RFC 3550 A.1 windows).
 - `rtcp`: building and parsing SR, RR, SDES (CNAME), BYE, PLI and FIR, including compound packets; other types are kept raw. `Stats` keeps the receiver statistics of RFC 3550 A.1, A.3 and A.8 (loss, fraction lost, jitter) and the sender counts of an SR. Every time is passed in.
 
 The three are adapted from xphone-go (MIT); see `THIRD_PARTY_NOTICES.md`.
