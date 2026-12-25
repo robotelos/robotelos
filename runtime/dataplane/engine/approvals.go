@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -541,11 +542,17 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			stored[pinnedBookingKey] = b.id
 			stored[pinnedRowsKey] = pinned
 		}
-		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", data)
+		told := data
+		if st.Request.Press != nil || byRef {
+			// The details are those of an item that a source listed, or of a booking as it was kept, and not the person's words.
+			told = maps.Clone(data)
+			told[foreign.ForeignWords] = []string{"details"}
+		}
+		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", told)
 		if err != nil {
 			return err
 		}
-		maps.Copy(stored, data)
+		maps.Copy(stored, told) // with its mark: the question is told from here when it is asked again (goalagent.askAgain)
 		payload, err := json.Marshal(stored)
 		if err != nil {
 			return fmt.Errorf("engine: encode the approval: %w", err)

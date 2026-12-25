@@ -442,7 +442,7 @@ func sortedOps(ops map[string]steps.OpState) []string {
 }
 
 // standingReasons are the codes of why a schedule is paused or ended, as the person is told them.
-var standingReasons = map[string]string{"budget": "STANDING_BUDGET", "failure": "STANDING_FAILED", "until": "STANDING_UNTIL", "person": "STANDING_PERSON"}
+var standingReasons = map[string]string{"budget": "STANDING_BUDGET", "failure": "STANDING_FAILED", "until": "STANDING_UNTIL", "person": "STANDING_PERSON", "left": "STANDING_LEFT"}
 
 // standingViews are the standing goals, each with its latest round.
 func standingViews(schedules []StandingView, rounds map[string]*GoalView, by string) []GoalView {

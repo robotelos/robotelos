@@ -53,6 +53,8 @@ type PlanningInput struct {
 	// Refused lists, for a revision, the steps a provider refused with evidence that nothing was done. It is frozen into the first call
 	// of the revision for the check of code (RepeatsRefusal) and is not rendered: the prompt does not explain it yet (issue #293).
 	Refused []RefusedStep `json:"refused,omitempty"`
+	// Answers are the lines at the end of Request that the person answered with. They are for the checks of code and are not rendered.
+	Answers []string `json:"answers,omitempty"`
 }
 
 // RenderPlanning builds the two messages of a planning call. The system message holds the

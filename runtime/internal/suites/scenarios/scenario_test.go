@@ -73,6 +73,8 @@ type world struct {
 	outside func() map[string]string
 	// maxCrashes is the quarantine bound of the engines (engine.Config.MaxCrashes); zero is the default.
 	maxCrashes int
+	// noThings leaves out what the engines keep of the things that capabilities make (engine.Config.KeepThings).
+	noThings bool
 }
 
 func newWorld(t *testing.T, modelAnswers ...string) *world {
@@ -91,7 +93,7 @@ func (w *world) modelSet() compose.Models {
 	if w.live != nil {
 		return *w.live
 	}
-	return compose.Models{Interpreter: w.interp, Narrator: w.narr, Planner: w.model, Chooser: w.chooser}
+	return compose.Models{Interpreter: w.interp, Narrator: w.narr, Contacts: w.narr, Planner: w.model, Chooser: w.chooser}
 }
 
 // newWorldWith is newWorldAs with models of the caller's, for the live lane against a real model.
@@ -136,7 +138,7 @@ func newWorldWith(t *testing.T, principal server.Principal, live *compose.Models
 	w.engBus = engBus
 	srv, err := server.New(server.Config{
 		Store: w.conv, Workers: 2, TurnPoll: 20 * time.Millisecond, Presence: postgres.NewPresence(pgtest.OpenDB(t, sch.App, 6)), Bus: appBus, PresenceLease: 4 * time.Second,
-		Agents: []server.AgentSpec{{ID: "concierge", Version: "1", Display: "Concierge", Agent: agent}},
+		Agents: []server.AgentSpec{{ID: "concierge", Version: "1", Display: "Concierge", Agent: agent}, {ID: "waiter", Version: "1", Display: "Waiter", Agent: waiter{agent}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +169,7 @@ func (w *world) engine(owner string, hooks engine.Hooks) *engine.Engine {
 		Catalog: w.catalog, Policy: w.policy, Hooks: hooks, Agents: w.agents,
 		Providers: providers,
 		Presence:  w.engPres, Bus: w.engBus, Origin: "engine", ProgressTimeout: 10 * time.Second, Telemetry: w.telemetry, ApprovalTTL: w.approvalTTL, InputTTL: w.inputTTL,
-		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes,
+		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes, KeepThings: !w.noThings,
 	})
 	if err != nil {
 		w.t.Fatal(err)

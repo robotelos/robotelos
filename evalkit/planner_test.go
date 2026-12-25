@@ -4,6 +4,7 @@
 package evalkit_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 
 	"github.com/robotelos/robotelos/evalkit"
+	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
 
 // planner is a scripted model: it answers by the words of the request, and by the call number
@@ -26,6 +28,7 @@ type planner struct {
 	calls   map[string]int
 	systems []string
 	users   []string
+	rhythm  string // the answer to the question for the rhythm when the request has none of its own; empty says plain
 }
 
 func (p *planner) Generate(_ context.Context, system, user string, schema json.RawMessage) (json.RawMessage, error) {
@@ -41,6 +44,9 @@ func (p *planner) Generate(_ context.Context, system, user string, schema json.R
 	for req, answers := range p.by {
 		if !strings.Contains(user, "<request>"+req+"</request>") {
 			continue
+		}
+		if system == prompts.Rhythm().Text && !strings.Contains(strings.Join(answers, ""), `"rhythm"`) && answers[0] != "ERROR" {
+			return json.RawMessage(cmp.Or(p.rhythm, plainRhythm)), nil
 		}
 		n := min(p.calls[req], len(answers)-1)
 		p.calls[req]++
@@ -77,35 +83,35 @@ func planCase(id, request string, want evalkit.PlannerWant) evalkit.PlannerCase 
 
 func TestThePlannerTargetGradesEveryStageAndCountsWhatBroke(t *testing.T) {
 	p := &planner{by: map[string][]string{
-		// The requests of the cases that expect PLAN say "at 9 am": the check asks back a time nobody said.
-		"ok at 9 am":          {remind("call mom", "2026-11-18T09:00:00")},
-		"wrong-text at 9 am":  {remind("call dad", "2026-11-18T09:00:00")},
-		"wrong-date at 9 am":  {remind("call mom", "2026-11-19T09:00:00")},
-		"repaired at 9 am":    {badAt, remind("call mom", "2026-11-18T09:00:00")},
+		// The requests of the cases that expect PLAN say "at 9:00": the check asks back a time nobody said.
+		"ok at 9:00":          {remind("call mom", "2026-11-18T09:00:00")},
+		"wrong-text at 9:00":  {remind("call dad", "2026-11-18T09:00:00")},
+		"wrong-date at 9:00":  {remind("call mom", "2026-11-19T09:00:00")},
+		"repaired at 9:00":    {badAt, remind("call mom", "2026-11-18T09:00:00")},
 		"ask":                 {askWhen},
 		"invent":              {invented},     // a made-up 09:00: the time check now turns it into a question, so it no longer counts as an invention
-		"invent-text at 9 am": {inventedText}, // a made-up text, which the time check does not look at: still a plan where a question was right
-		"needless at 9 am":    {askWhen},
+		"invent-text at 9:00": {inventedText}, // a made-up text, which the time check does not look at: still a plan where a question was right
+		"needless at 9:00":    {askWhen},
 		"mail":                {noMail},
-		"down at 9 am":        {"ERROR"},
-		"never-valid at 9 am": {badAt, `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"x"},"steps":[{"key":"remind","capability":"reminder.create","input":{"at":"2026-11-18T09:00:00"}}]}`, badAt},
+		"down at 9:00":        {"ERROR"},
+		"never-valid at 9:00": {badAt, `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"x"},"steps":[{"key":"remind","capability":"reminder.create","input":{"at":"2026-11-18T09:00:00"}}]}`, badAt},
 	}}
 	plan := evalkit.PlannerWant{
 		Status: "PLAN", Capability: "reminder.create",
 		Input: map[string]any{"text": "call mom", "at": "2026-11-18T09:00:00"}, Dates: []string{"at"},
 	}
 	cases := []evalkit.PlannerCase{
-		planCase("ok", "ok at 9 am", plan),
-		planCase("wrong-text", "wrong-text at 9 am", plan),
-		planCase("wrong-date", "wrong-date at 9 am", plan),
-		planCase("repaired", "repaired at 9 am", plan),
+		planCase("ok", "ok at 9:00", plan),
+		planCase("wrong-text", "wrong-text at 9:00", plan),
+		planCase("wrong-date", "wrong-date at 9:00", plan),
+		planCase("repaired", "repaired at 9:00", plan),
 		planCase("ask", "ask", evalkit.PlannerWant{Status: "CLARIFY", Missing: []string{"reminder.create/at"}}),
 		planCase("invent", "invent", evalkit.PlannerWant{Status: "CLARIFY", Missing: []string{"reminder.create/at"}}),
-		planCase("invent-text", "invent-text at 9 am", evalkit.PlannerWant{Status: "CLARIFY", Missing: []string{"reminder.create/text"}}),
-		planCase("needless", "needless at 9 am", plan),
+		planCase("invent-text", "invent-text at 9:00", evalkit.PlannerWant{Status: "CLARIFY", Missing: []string{"reminder.create/text"}}),
+		planCase("needless", "needless at 9:00", plan),
 		planCase("mail", "mail", evalkit.PlannerWant{Status: "UNSUPPORTED"}),
-		planCase("down", "down at 9 am", plan),
-		planCase("never-valid", "never-valid at 9 am", plan),
+		planCase("down", "down at 9:00", plan),
+		planCase("never-valid", "never-valid at 9:00", plan),
 	}
 	r := evalkit.RunPlanner(context.Background(), p, evalkit.PlannerCatalog(), cases, evalkit.Options{K: 1, Model: "m"}, evalkit.PlannerGraders()...)
 	m := r.Metrics
@@ -274,7 +280,7 @@ func TestPlannerDatasetsAreStrictAndAReportIsComparedWithItsBaseline(t *testing.
 // it as one: that is the point of the labels. The report says the code asked, not the model.
 func TestAPlanWithAnHonestLabelIsAQuestionAndIsGradedAsOne(t *testing.T) {
 	invent := `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Reminder","at":"2026-11-18T09:00:00"},` +
-		`"provenance":{"text":{"source":"default","confidence":0.2},"at":{"source":"user","confidence":1}}}]}`
+		`"provenance":{"text":{"source":"default","confidence":0.2},"at":{"source":"user","confidence":1,"quote":"tomorrow at 9"}}}]}`
 	p := &planner{by: map[string][]string{"tomorrow at 9": {invent}}}
 	asked := planCase("asked", "tomorrow at 9", evalkit.PlannerWant{Status: "CLARIFY", Missing: []string{"reminder.create/text"}})
 	planned := planCase("planned", "tomorrow at 9", evalkit.PlannerWant{Status: "PLAN", Capability: "reminder.create"})

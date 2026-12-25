@@ -19,6 +19,8 @@ tooling:
     reason: Mock MCP server for tests.
   - path: runtime/cmd/retention
     reason: Retention job tool.
+  - path: runtime/dataplane/capabilities/research/cldr/gen
+    reason: Generator of the calendar names from the Unicode CLDR; it sits beside the file it writes.
   - path: evalkit/cmd/robotelos-e2e
     reason: End-to-end scenario runner.
   - path: evalkit/cmd/robotelos-eval

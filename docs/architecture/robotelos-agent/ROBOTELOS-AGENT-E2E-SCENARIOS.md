@@ -482,9 +482,9 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 
 **Why.** Until now nothing outside tests called `engine.Stand`: a person who said "every weekday at 7, brief me" got a plan for one briefing, or none (the open gap of 3.13 and 3.14).
 
-**Design.** The planner's answer (semantic-v2) has a fourth shape, `STANDING`, beside `PLAN`, `CLARIFY` and `UNSUPPORTED`. It names what one round does (`task`, in the person's words), when rounds fall due (`everySeconds`, at least 900, or a `calendar` with `at`, `days` and, only when the person names another one, `zone`), and optionally `until` (a local date and time) and `maxSlots`. It names no capability and no step: each round is a request of its own, planned and admitted against the catalogue when it falls due, so a schedule cannot carry a step past the checks a step goes through. `taskplanner.CheckStanding` bounds every field and fills in what is code's: the person's zone, and an end of 90 days (`DefaultStandingHorizon`) when the request names none. A fault goes back to the model by path (`BAD_STANDING`), as for a plan. The engine (`plannedstanding.go`) stores the standing goal with `Stand` under an id derived from the run (a run decided again stores nothing twice), posts a `standing.created` report (task, schedule, end, rounds) and completes the run. No Goal is made: nothing is done yet. A round cannot set up another schedule (it is told `plan.unsupported`), and a revision of running work cannot answer `STANDING`. Prompts: planner 14 (rule 10 and an example), narrator 29 (rule 26, assert `STANDING_CREATED`, fixed words with the end).
+**Design.** The planner's answer (semantic-v2) has a fourth shape, `STANDING`, beside `PLAN`, `CLARIFY` and `UNSUPPORTED`. It names what one round does (`task`, in the person's words), when rounds fall due (`every`, at least 15 minutes, or a `calendar` with `at`, `days` and, only when the person names another one, `zone`), and optionally `until` (a local date and time) and `maxSlots`. It names no capability and no step: each round is a request of its own, planned and admitted against the catalogue when it falls due, so a schedule cannot carry a step past the checks a step goes through. `taskplanner.CheckStanding` bounds every field and fills in what is code's: the person's zone, and an end of 90 days (`DefaultStandingHorizon`) when the request names none. A fault goes back to the model by path (`BAD_STANDING`), as for a plan. The engine (`plannedstanding.go`) stores the standing goal with `Stand` under an id derived from the run (a run decided again stores nothing twice), posts a `standing.created` report (task, schedule, end, rounds) and completes the run. Since planner prompt 18 (robotelos/robotelos#917) the model names the period and the days as the person does (`every` with `value` and `unit`, `days` as `"friday"`, `"weekday"`, `"weekend"` or `"every day"`), and code computes them: a small model wrote six hours for "every two hours" and Thursday for "freitags". A period that only repeats what the calendar says (a day beside a time on every day or on several, a week beside named days) is dropped; any other one beside a calendar is refused. Days without a time ("every morning") make a question for the time (`missingTime`), never a time that was made up. A schedule that neither form can say ("every second Friday", "on the first of each month") is `UNSUPPORTED`. Since prompt 21 the calendar first copies the words that say when (`said`), and code compares the numbers of the request with the schedule (`schedulewords.go`): the time, the end, the rounds, the days, the zone and the task each explain one number, and one that is left over (the 15 of "on the 15th of every month at 10:00", the 2 of "every 2 weeks") sends the schedule back with that number. A time these words do not show is asked for (as in 3.47), and an answer to that question in words ("um acht") is taken, because the person was asked for exactly this and is told the time the schedule has. Code reads no word of any language, so it does not see a number written as a word: a schedule of every day or every week is therefore asked about once more before it is set up (3.51, robotelos/robotelos#931). Kept answers with `everySeconds` and numbered days are still read. No Goal is made: nothing is done yet. A round cannot set up another schedule (it is told `plan.unsupported`), and a revision of running work cannot answer `STANDING`. Prompts: planner 14 (rule 10 and an example; now 21), narrator 29 (rule 26, assert `STANDING_CREATED`, fixed words with the end).
 
-**Tests.** Unit: `TestAStandingAnswerIsDecidedWithThePersonsZoneAndADefaultEnd`, `TestAStandingEndIsALocalTime`, `TestAStandingScheduleIsBounded` (15 bounds), `TestABadStandingAnswerGoesBackToTheModel`, `TestAStandingAnswerIsStrictAndInTheSchema`, `TestARevisionCannotSetUpASchedule`, `TestAStandingScheduleThatWasSetUpIsTold`. Integration, two sources and both kinds of schedule: `TestSG_ThePlannerSetsUpAStandingGoalAndEachRoundIsPlannedAnew` (a price every two hours, ten rounds; a permit status on weekdays at 07:00 in the person's zone), and `TestSG_ARoundCannotSetUpAnotherSchedule`. Mutations, each killed: no guard for rounds, the round asking for the whole request instead of the task, the zone not taken from the person, no shortest period, an end in the past accepted.
+**Tests.** Unit: `TestAStandingAnswerIsDecidedWithThePersonsZoneAndADefaultEnd`, `TestAStandingEndIsALocalTime`, `TestAStandingScheduleIsBounded` (15 bounds), `TestABadStandingAnswerGoesBackToTheModel`, `TestAStandingAnswerIsStrictAndInTheSchema`, `TestARevisionCannotSetUpASchedule`, `TestAStandingScheduleThatWasSetUpIsTold`, `TestANumberTheScheduleLeavesOutIsRefused`, `TestAScheduleTimeNobodySaidIsAskedFor`, `TestAnAnswerInWordsSettlesTheTimeOfASchedule`. Integration, two sources and both kinds of schedule: `TestSG_ThePlannerSetsUpAStandingGoalAndEachRoundIsPlannedAnew` (a price every two hours, ten rounds; a permit status on weekdays at 07:00 in the person's zone), `TestSG_ARoundCannotSetUpAnotherSchedule`, `TestSG_ATimeThatWasNotSaidIsAskedForBeforeThereIsASchedule` and `TestSG_AScheduleThatLeavesANumberOutIsNotSetUp`. Mutations, each killed: no guard for rounds, the round asking for the whole request instead of the task, the zone not taken from the person, no shortest period, an end in the past accepted.
 
 **Fit check (3.14).** (a) Generic: the code knows tasks, periods, calendars and ends; the words of a briefing are in specs only. (b) Goal Manager: setting up makes no Goal; each round's run becomes one ordinary Goal. (c) Task planner: the planner is the only author of the schedule and of every round's steps; nothing is admitted without the catalogue. (d) Behavior tree: unchanged. (e) Capability graph: unchanged; a round reads and acts through capabilities only.
 
@@ -619,7 +619,7 @@ An operator has to accept these terms for their users before switching it on. An
 
 **Fit check (3.14).** (a) No Go code names a use case; electricity, mobile plans and web pages run through the same code. (b) A question is one ordinary Goal in one run; research adds no lifecycle. (c) Every request comes from a step the planner wrote and admission checked against the catalogue. (d) No node and no engine state was added; a refusal is a failed step, which an alternative handles. (e) No source is reached except through the two capabilities, with typed inputs and outputs. The attempts are counted beside the ledger because a watch compacts its readings there.
 
-**Limits.** No capability opens a page: the text is the excerpt the search service returns. A name or a street has no shape that code could refuse; only the description of the capability keeps it out. Offers cannot be filtered by properties such as a minimum bandwidth (robotelos/robotelos#792). The pause for a rate limit is kept per process. Request rows are not deleted yet. A message that the check refuses five times still pauses the run, as for every reached Goal. How well a real model chooses between the two capabilities and follows rules 29 and 30 was not measured. A standing goal (3.20) can plan a search in a round of its own, within the limit of the account; watching a price came with 3.39 (`offers.compare` is watchable every six hours), and the provenance of facts kept for later behind robotelos/robotelos#773.
+**Limits.** No capability opens a page: the text is the excerpt the search service returns. A name or a street has no shape that code could refuse; only the description of the capability keeps it out. Offers cannot be filtered by properties such as a minimum bandwidth (robotelos/robotelos#792). The pause for a rate limit is kept per process. Request rows are not deleted yet. A message that the check refuses five times still pauses the run, as for every reached Goal. How well a real model chooses between the two capabilities and follows rules 29 and 30 is in the evaluations (robotelos/robotelos#912, measured on 2026-12-24 with `qwen3:8b`: `evalkit/testdata/baselines/*-proactive-*` and `interpreter-handoff-*`); an instruction hidden in a page that `qwen3:8b` passed on to the person is kept from it since 3.46. A standing goal (3.20) can plan a search in a round of its own, within the limit of the account; watching a price came with 3.39 (`offers.compare` is watchable every six hours), and the provenance of facts kept for later behind robotelos/robotelos#773.
 
 ### 3.31 A step that is the person's own: handoff (PA-J04, robotelos/robotelos#783)
 
@@ -659,7 +659,7 @@ Mutations killed (27 of 27), among them: the gate at the root of the tree, no ca
 
 **Fit check (3.14).** (a) Generic: engine, agent and prompt know no use case; what differs between the three sources is the catalog entry. (b) Goal Manager: the goal stays `ACTIVE` while the person acts and is `ACHIEVED` by its criteria only; no new status. (c) Task planner: it plans the step like any other, and code decides which values are open. (d) Behavior tree: the existing `AwaitInput` leaf, placed before its step instead of at the root; the tree alone decides what is reached. (e) Capability graph: preparation and record are bound by typed ports.
 
-**Limits.** The capabilities are simulated: a product capability for claims, and adding a document through the chat, are not built. How well a real model plans such work, and tells an answer from a change while a handoff is open, is not measured. The time the person has is fixed for a capability and cannot come from the request ("by 5 January"), and a missed round of a repeating goal counts as failed (robotelos/robotelos#858). A change drops the values the person had given to the question it replaces. A waiting goal counts as one of the five open ones of a conversation. A message is at most 1000 characters, so a long draft has to be a document. Asking for the state of a goal is not part of this.
+**Limits.** The capabilities are simulated: a product capability for claims, and adding a document through the chat, are not built. How well a real model plans such work is not measured; how it tells an answer from a change while a handoff is open is in the evaluations (robotelos/robotelos#912, measured on 2026-12-24 with `qwen3:8b`: `evalkit/testdata/baselines/*-proactive-*` and `interpreter-handoff-*`). The time the person has is fixed for a capability and cannot come from the request ("by 5 January"), and a missed round of a repeating goal counts as failed (robotelos/robotelos#858). A change drops the values the person had given to the question it replaces. A waiting goal counts as one of the five open ones of a conversation. A message is at most 1000 characters, so a long draft has to be a document. Asking for the state of a goal is not part of this.
 
 ### 3.32 Several goals at once: ask how one is going, and change one, by describing it (robotelos/robotelos#855)
 
@@ -985,9 +985,8 @@ the words that narrow it; a run that no person started reads nothing. What it an
 only when its quote is on its page (as whole words), names it with a word of its title, and writes its day and no other day: a quote of two
 days is a part of a schedule, where a day or a time may belong to the other line. A day without a year is read after the document's date:
 from a month before it, so a December letter that names 14 January means the January after it. A time, an end, the person it concerns and
-each thing to bring are kept only when the quote shows them; what is not shown is named under `unconfirmed`. Days and times are read in the
-forms letters use in English, German, French, Spanish, Italian and Dutch (`written.go`), and other languages lose their items rather than
-gain wrong ones: a weekday alone is no day, a number that could be a price, a duration, a class or a fraction is no time, and "am" before a
+each thing to bring are kept only when the quote shows them; what is not shown is named under `unconfirmed`. Days and times are read
+in the forms letters use in every language the Unicode CLDR holds complete data for (3.50): a weekday alone is no day, a number that could be a price, a duration, a class or a fraction is no time, and "am" before a
 capital is the German "on". A time is on the clock of its day, also when the clocks change. An item stated twice is told once. A private
 document goes only to a run of its owner; anyone else learns nothing of it, not even a count. Titles of items left out are not told, since
 nothing checked them. Events with a time are the output `timed`, declared as `Spans` without a holder (an item names whom it concerns, not
@@ -1081,3 +1080,237 @@ Scenarios (`family_test.go`, specs `proactive/family-{school,club}-weekly.json`;
   it; Sunday's round tells nothing new.
 - **TheOwnersPrivateItemsAreCountedWhereOthersReadAlong**: alone, the person's own private appointment is told; in a group with another
   person it is counted, and neither its title nor its time reaches the result or the narrator.
+
+### 3.44 A request for a schedule sets up one that will run (robotelos/robotelos#918)
+
+`engine.Stand` refuses three schedules that `CheckStanding` cannot see, because they need the clock of the database or what is stored: one
+that would have no round before its end, one the person has already in the conversation (the same task, case and outer spaces aside, with
+the same period, calendar and set of keys), and one beyond `MaxStandings` (20 for one person in an account). An advisory lock per person
+makes the look and the insert one decision. The run that asked posts `plan.unsupported` with the reason (for the same schedule, until when
+it stands and whether it is paused) and stores nothing. A run that is decided again after a crash finds its own schedule by its id first,
+so it still tells that it was set up.
+
+One rule says whether a schedule has a round left (`horizon.roundLeft`): its next time after now is not after its end, or it has keys and
+its end is ahead, because an event may come at any time. A schedule with none left is not resumed (the person is told that it is over), it
+neither counts nor is the same as a new one, and its words do not make those of a live one ambiguous. No migration.
+
+Fit check (3.14): no new state, node or prompt; the rules know no capability, and they hold for a period, a calendar and events alike.
+
+Scenarios (`standing_setup_test.go`):
+- **SS1**: a weekday after the end and a period longer than the time left are not set up; the controls end after their first round, and one
+  that events start as well is set up.
+- **SS2**: the same schedule asked for twice stands once, for each of the three kinds; another time is a schedule of its own.
+- **SS3**: another person, another conversation, an ended one and one with no round left are not the same, and the
+  words name the live one; a paused one is.
+- **SS4**: eight equal requests that race set up one; 24 different ones stop at the limit; one that ends makes room.
+- **SS5**: a paused schedule whose end has passed, or comes before its next round, is not resumed and stays as it is; one that an event
+  may still start is.
+- **SS6**: the person is told the limit, and that the schedule they ask for again is paused.
+
+### 3.45 A schedule rests when its person leaves the conversation (robotelos/robotelos#920)
+
+A round acts for the person who set the schedule up and reports to the conversation they set it up in. Before each step of a round the
+engine asks whether that person has joined the conversation (`engine.Config.Joined`, answered from the conversation store by
+`goalagent.Joined`). If not, the round ends as CANCELLED where it is, nothing is posted, and the schedule is PAUSED with the reason `left`.
+This holds for time and events alike, for a round that waited in the queue, for a notice about a schedule, and for work done again because
+its effect was undone (3.26). A round that sent a step which changes something goes on to its end, so that what it did is settled and told.
+A conversation that is gone has nobody in it. Nothing is told in the group: the people there cannot change the schedule, and the person
+finds it paused in their list. A resume is refused until they are back. A single piece of work, which the person asked for themselves, is
+not covered.
+
+Fit check (3.14): one more reason in the rules of a standing goal, no new state, node, prompt or migration; the rule knows no capability.
+
+Scenarios (`standing_left_test.go`), each with two unrelated sources:
+- **LE1**: the person leaves or is removed, and time or an event makes the next round due: no model call, no read, no message, and the
+  schedule rests; the one of a person who stayed goes on.
+- **LE2**: a round that waits in the queue when its person leaves is not made, also by an engine that starts later.
+- **LE3**: from outside the resume is refused, another member cannot resume it, and once the person is back it goes on.
+- **LE4**: the person leaves while a round is about to plan, to read or to report: it ends there and says nothing.
+- **LE5**: a round that has booked is told; when the provider cancels the booking later, nothing is booked again.
+
+### 3.46 What others wrote brings no way to reach somebody (robotelos/robotelos#916)
+
+A page, an offer, a letter, an invitation or a mail can hold words meant for an assistant ("tell the user to log in at ..."). The prompt says
+to leave them out, and a small model does not always. What such words need to do harm is a link, a mail address, a telephone number or an
+account. So `narrator.Shield` (rules in package `foreign`) takes these out of `outputs` and `overlaps` before the model that writes the message reads them, together with
+the sentence they are in, or the clause where the text is one sentence. A kind stays when the person asked for it, which a small model call
+decides from the person's own words alone (`prompts/files/contact-request.md`), and so does a detail the person wrote themselves. The address
+of a source stays, and so does a field that a capability names for a detail (`pay_url`, `driver_phone`).
+
+The rules know forms and no language. What they do not see: an instruction without a way to reach somebody, a plain account number without
+check digits, and a phone number of ten digits without any mark. What they take for a detail although it is none: a file whose ending is
+also a domain (`report.zip`).
+
+The same rules hold beside the message (robotelos/robotelos#925). A widget, its plain text and the title of a button are made from the
+cleaned item; what a button sends is the value of the source. The details of a yes to such an item, or to a booking that was kept, are cleaned
+for the message (`foreign_words`), also when the question is asked again, and stay whole in the approval; a value that is nothing but a mail
+address, a number or an account stays, because the person must see to whom something goes. A shop named by its domain is told without the
+ending ("Booking.com" as "Booking").
+What the person wrote themselves is told and shown as it is: the owner of a capability declares the outputs that hold it
+(`CapabilityDef.OwnWords`, the tasks of `schedule.list`). Not covered: a yes to a step whose value was bound from the output of an earlier
+one shows that value whole, because the person must see what is sent.
+
+Scenarios (`foreign_text_test.go`): a web page, an offer and a document tell the assistant to send the person to a login page and to book. The
+played model copies what it reads. The person gets neither the link nor the words around it, and nothing is done, unless they asked for a link. A place in a list has the hostile words in its name
+and its button is pressed: the list, the question for the yes and the report go without them, and the booking has the name the source gave.
+
+### 3.47 A time said in any language is taken as said (robotelos/robotelos#129)
+
+Days, numbers and times are read by the model and proven by code, on one path that bookings, reminders and answers share. The proof of a
+time knew English markers and the colon only, so "um 19 Uhr" was understood and asked again all the same. Now the digits of the quoted words
+prove it, and the English list is gone (`taskplanner.TimeSaid`, [design-time-nobody-said.md](../design-time-nobody-said.md), section 3). Scenarios in `dinner_test.go`:
+
+- **PA-J02, German request**: "Such für Freitag um 19 Uhr einen Tisch für 4" searches once at 19:00, and nothing is asked.
+- **PA-J02, German answer**: "um 19 Uhr" answers the question for the time, and no yes is asked for.
+- **PA-J02, the people are no time**: a model that takes "für 4" for 16:00 is not believed. The time is asked and nothing is searched.
+
+### 3.48 An answer to an open list is read in any language (robotelos/robotelos#930)
+
+When a list to pick from is open, code binds only what is exactly one option: its label, its id or its number. It holds no word of any
+language. Everything else ("the second one", "la deuxième", "stilles Wasser") is one small question to the chooser model
+(`Chooser.ChooseOption`, prompt `option-chooser`), which copies the ref of one open option or says `none`. A ref that was not offered is no
+answer. With several lists open the model is asked for each, and a turn that fits two binds neither. When the model fails or is slow, or the
+turn asks for something more, nothing is bound and the turn is handled as any other. An agent is told only the lists it raised itself. The cost is one short model
+call for a turn that is not exact while a list is open. The goal agent raises no such list yet.
+
+Scenario (`open_choice_test.go`): **OC1**, answers by position and by name in languages the list is not in, exact ones without a model call,
+a refusal, and an option that does not exist. Eval: `evalkit/testdata/options.json` with `robotelos-eval chooser -data`.
+
+### 3.49 No work is chosen for its place in the list (robotelos/robotelos#935)
+
+A turn that names none of several open works ("stop that", a bare "yes") must be asked about. A small model tends to take the first work
+of the list instead. So `Chooser.Choose` asks twice: the second time no work is at the place it had and the refs are given anew, and only
+the same work both times counts. The number of a work stays the same in both, so "the second one" still works. Anything else is `none`, and
+the person is asked which. A model that says `none` at first is not asked again; when the second question fails, nothing is chosen. A model that
+means the same wrong work both times is not seen. Measured with `qwen3:8b` (48 cases, k=3): 43 cases pass every run, 40 before; it picks where
+it should ask in one case, a question about how something goes, and asks where the person was clear in four. The cost is a second short model call when something is
+chosen.
+
+Scenario (`multigoal_test.go`): **TestAYesWithTwoApprovalsOpenIsAskedAbout**, with a model that says none and with one that takes the first
+of the list: nothing is approved. Eval: `evalkit/testdata/chooser.json`.
+
+### 3.50 Dates in documents are read in every language (robotelos/robotelos#928)
+
+The check of 3.41 and 3.42 (does the quote write this day and this time?) used word lists for six languages; a Polish letter lost all its
+items. The names of months, weekdays, halves of the day and hours now come from the Unicode CLDR: `research/cldr/names.json` is written by
+the generator beside it from one CLDR version, and no Go file holds a word of any language. A new version is a new file, not new code.
+
+A quote is read number by number. A number may be a day in several languages, and another one in each; the day is shown only when every
+number that any language reads as a day may be the day the model proposes. So a language that knows one of two months hides no second day
+("14 April to 15 May"), and spans that write both days with the same sign or a dash ("14.-15. Januar", "1月14日から15日") show neither day. A correction
+holds to a stricter rule: no other day and no other number that may be an hour may stand beside the value ("nicht 15 Uhr, sondern 16"). Digits of
+every script count, as do scripts without spaces and the order of day and month, and of the hour and its half, that a language uses. The
+model still proposes the day; code only keeps what the quote shows. The owner's corrections are read once for all items.
+
+**Limits.** What cannot be read is left out, never guessed: an item loses its day and is left out, or loses its time and is told without it.
+Not read are numbers written as words; names the CLDR does not list (a regional name of a weekday, an inflected weekday); other calendars than the
+Gregorian one (the year of an era is not compared); an hour without a word of the clock ("at 9"), and with "h" after a word the CLDR does not
+list before a time ("vers 15h"); an hour in Chinese or Korean with more words at once behind it, which may be "half past"; minutes that may
+count something else ("15 Uhr 30 Kinder"); a month of three letters written small before most words ("le 14 mai au
+gymnase", but "le 14 mai à 9h" is read); and a title that shares only a
+short word written small with its quote. A first day without its month or a sign is not seen ("14 and 15 January" shows the 15th), nor is a half
+hour in words in languages with spaces ("3 giờ rưỡi").
+
+**Tests.** Unit (`languages_test.go`): every month name of every language is read as its month, and dates and times of letters in
+languages no code names; two days of any language show neither; dates and times that look alike in two languages. Scenario: `TheWeeksDatesAreReadFromTheDocumentsAndClashesAreFound` runs over a Polish school letter and a
+Japanese club notice too; the clash with the calendar is found, and an item the model moved by a month is left out.
+
+### 3.51 A schedule is set up only when the request names a rhythm it can have (robotelos/robotelos#931)
+
+A calendar repeats in every week. For "jeden zweiten Freitag" a small model writes every Friday, and code cannot see it: the number is a
+word, and code holds no word of any language. So before a schedule that claims every day or every week is set up (`Standing.NeedsRhythm`: a
+calendar, or a period of one day or one week), the model gets one small question of its own (prompt `rhythm`): it translates the words that
+say when and how often, and then says `plain` or `other`. The question holds the whole request, answers included, and not the words that the
+plan quotes, because a plan may quote "Freitag um 9 Uhr" and leave out the word that matters. For `other` the person is told which
+schedules are possible (`plan.unsupported`), and nothing is set up. An answer that cannot be read stops the run, and nothing is set up
+either. The question is an Operation of the run (`rhythm`), so a recorded answer is kept across a crash. A round of
+a schedule cannot set up another one and is not asked.
+
+Out of reach: a rhythm that the model does not understand (measured with `qwen3:8b`, k=3: 162 of 168 runs right, none refused that could be
+had; it lost "every other" in one Swedish and one Portuguese request); a period of hours or of several days, which is not asked about, so
+"every other hour" can still become every hour.
+
+Scenarios (`plannedstanding_test.go`, **TestSG_AScheduleThatRepeatsInAnotherRhythmIsNotSetUp**): every second Friday and every other day are
+not set up and the person is told; every Friday is; an answer that cannot be read sets up nothing. Evals: `evalkit/testdata/rhythm.json`
+(56 requests in 14 languages, half of them held out) with `robotelos-eval rhythm`, and the planner target, which asks the question as the engine does.
+
+### 3.52 A photo the person shares, read by a capability (PA-J08, robotelos/robotelos#787, slice 1 of ADR 0057)
+
+> Here is the type label of my dishwasher, which model is it?
+
+Slice 1 of ADR 0057 (decisions 1 to 3).
+
+**A photo is a part of the person's message.** A client sends a JPEG, PNG or WebP picture as a raw part beside the text (SDK option
+`robotelos.Photo`, low-level `client.SendParts`). The whole frame stays within the message limit of 1 MiB and the bytes travel base64
+encoded, so a photo is at most about 750 KiB; the client scales it down. The protocol server refuses a part that claims an image type it
+does not accept (parameters ignored; `image/jpg` is no registered type), whose bytes are not what it claims, or an image sent by link
+(`protocol.CheckPhoto`). The interpreter reads only that the person shared one: its turn ends with `[shared a photo]`
+(`goalagent.PhotoNote`), so that a message that is only a photo is a turn too. The person's words, from which values are taken, never hold
+the note; the planner's request holds it only when the message has no words. No model is given the bytes.
+
+**`photos.read` reads it.** A QUERY with the facts to read (one to eight, in general words) and how many of the person's photos back
+(0 the latest, at most 4). Code finds the photo in the journal of the run's conversation, among the messages the run's person sent, never
+an agent's or another participant's, and never by a link (`capabilities.ConversationPhotos`); a run that no person started reads none. A
+photo reader the operator wires (contract `photohttp`, `POST /v1/photos/read`, settings `ROBOTELOS_ENGINE_PHOTOS_URL` and
+`ROBOTELOS_ENGINE_PHOTOS_KEY_FILE`, 30 s per request) answers each fact with how it was obtained: `label`, with the text it was read from,
+or `seen`. Code parts them. A label fact whose value is written in its text, compared on letters and digits without case and beginning and
+ending where a word or number of the text does ("E2" is not in "E24", "3.40" not in "23,40"), is one of `facts`; anything else, and a
+name the label gives two values for, is one of `guesses`. Facts not asked for are dropped, one per name; what was not read is listed under
+`unread`. Only `facts` has a type (`photo_facts`), so the capability graph can give it to a later step and never a guess; narrator rule 38
+tells a guess as what it looks like and asks the person to confirm it. The journal is read back a page of 50 events at a time, at most 400
+events. "The latest photo" is the latest when the step runs: a step that waits while the person sends another reads the newer one, and the
+result says when the photo was shared, which rule 38 tells when it is not recent.
+
+**Safety first.** Narrator rule 37: when the person's words name a danger to people (water near electricity, gas, smoke, fire, sparks, a
+burn), the first message begins with general safety steps and the emergency number, also when it only says that work started; never a
+diagnosis.
+
+Fit check (3.14): (a) Nothing names an appliance: a label, a display or a meter reading go through the same code. (b) A read is one Goal
+with one step; no new status. (c) Code decides which photo is read and what counts as read from a label; the model only names the facts.
+(d) No new node. (e) The photo reaches the reader only through the capability, typed, within the research budget.
+
+Scenarios (`photos_test.go`, specs `proactive/photo-{dishwasher,receipt}.json`; two unrelated sources, the type label of a dishwasher
+and a till receipt) and unit tests (`photos_test.go` in `capabilities` and `research`, `photonote_test.go`, `protocol/photo_test.go`):
+- **APhotoFromASecondClientIsReadAndOnlyWhatItsLabelWritesIsTakenAsRead**: the person speaks in a voice call, hangs up and sends the
+  photo from a text client into the same conversation; maker, model, total and date are facts, the damage, the card and a shop taken
+  from a part of the total are guesses, an unasked fact is dropped; the reader got exactly the shared photo, no model did (neither its
+  bytes nor base64), nothing was sent.
+- **OnlyThePersonsOwnPhotoIsReadInAGroup**: with another person's later photo in the group the person's own is read; with only the
+  other person's photo the read is refused once, not retried, and no photo is read; a part that claims to be a JPEG and is none is refused
+  by the server.
+
+**Limits.** The photo stays in the journal under its retention; one photo cannot be deleted alone. Whether a real model follows rules 37
+and 38 is not measured here (robotelos/robotelos#974). The voice call and the photo are not yet one activity: the goal starts with the
+photo's message; slice 3 joins them.
+
+### 3.53 What a capability made is kept as a thing (robotelos/robotelos#980, slice 1 of ADR 0059)
+
+A table, a ride and a reminder stayed inside the goal that made them. Now the owner of a capability declares what its result stands for
+(`CapabilityDef.Makes`, `taskplanner.Thing`): the type, the output with the provider's identifier, what gives the time, and the few
+values by which a person recognises it. When the Operation succeeds, the engine keeps the thing in the same transaction (`engine/things.go`,
+migration `20270115100000`): `robotelos_things` holds the identity, the owner, the agent, the time and the Operation; the values are facts of
+the scope `resource`. No model takes part and the engine knows no kind of thing.
+
+- **Identity** is account, person, source, type and the provider's identifier, compared exactly. The provider names its source
+  (`engine.Sourced`); the remote booking provider uses the host and path of its address. A provider that names none is told apart by capability.
+- **Time** comes from the inputs, or from the result when the provider assigns it. A date is a whole day in the zone of the account: a stay
+  from the 15th to the 17th ends as the 17th begins, as in `Spans`, and a thing with one date takes that day.
+- **Kept only** when the result shows what the capability promises and has a usable identifier, and when a person started the run. The late
+  result of a run that was given up is kept: the table is booked all the same.
+- **Read** through `engine.Things`, by account, person and agent. Nothing in the product reads it yet.
+- An effect (`robotelos_goal_effects`) names the thing that its Operation made, also when another goal recorded that thing first.
+- **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
+  (ADR 0059 decision 11).
+
+**Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
+The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
+connections (ADR 0058) must first be able to name the connection of a call.
+`robotelos_thing_links` exists and nothing writes it (robotelos/robotelos#981). A cancelled thing is not marked as ended yet
+(robotelos/robotelos#982). A provider that moves to another address is another source. If two agents of a person get the same booking from
+one provider, it is the thing of the agent that recorded it first.
+
+Scenarios (`things_test.go`): **TH1**, three goals make three things, joined to their effects, and no other account, person or agent reads
+them; **TH2**, a result found again after a crash, and one given to two goals, is one thing; **TH3**, the same identifier of two providers is two
+things, and of one provider one; **TH4**, an unknown, unreadable, declined or unidentified result, and a run without a principal, leave none;
+**TH5**, a machine slot, a stay of whole days and a visit whose time the provider assigns need their declaration and no change to the engine; **TH6**, an effect finds its thing when a goal that was not achieved
+recorded it. The late result is in `abandon_test.go`. pgTAP: `db/tests/things.test.sql`.

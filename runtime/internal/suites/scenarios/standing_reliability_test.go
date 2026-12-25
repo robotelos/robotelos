@@ -180,6 +180,11 @@ func TestSR2_EnginesThatComeAndGoNeitherRepeatNorLoseASlot(t *testing.T) {
 			w.eventually("every made slot's run to be done", func() bool {
 				return w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`) == budget
 			})
+			// The word that the budget is used up is a run of its own: an engine that was stopped with it leaves it to the last one, when
+			// its lease ends.
+			w.eventually("the person to be told of the budget", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_conversation_events WHERE event_type = 'robotelos.message' AND event::text LIKE '%used up%'`) > 0
+			})
 			time.Sleep(time.Second) // a slot past the budget would show now
 			if decisions < 3 {
 				t.Errorf("only %d decisions were made, so no engine died inside one", decisions)
@@ -230,7 +235,7 @@ func TestSR3_ARoundFoundTooLateIsSkippedAndToldOnce(t *testing.T) {
 			src := c.read()
 			w, conv := standingRig(t, c.plan, map[string]engine.Provider{c.capability: src})
 			for _, id := range []string{"std_late", "std_in_time"} {
-				w.stand(id, conv, 4*time.Hour, 48*time.Hour, func(s *engine.Standing) { s.CatchUpWindow = time.Hour })
+				w.stand(id, conv, 4*time.Hour, 48*time.Hour, func(s *engine.Standing) { s.CatchUpWindow, s.Text = time.Hour, s.Text+" ("+id+")" })
 			}
 			// Both engines were away: one round is two hours late, the other ten minutes.
 			w.exec(`UPDATE robotelos_standing_goals SET next_slot_at = now() - interval '2 hours' WHERE standing_id = 'std_late'`)

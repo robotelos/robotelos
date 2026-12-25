@@ -56,6 +56,8 @@ func GroundReferences(w When, p *PlanAnswer, cat Catalog) {
 		if json.Unmarshal(s.Input, &in) != nil || in == nil {
 			in = map[string]json.RawMessage{}
 		}
+		var inputs map[string]any
+		_ = json.Unmarshal(s.Input, &inputs)
 		out := map[string]json.RawMessage{}
 		props, _ := def.InputSchema["properties"].(map[string]any)
 		for _, field := range sup.Reference {
@@ -73,7 +75,7 @@ func GroundReferences(w When, p *PlanAnswer, cat Catalog) {
 					out[field] = json.RawMessage(`"` + day + `"`)
 				}
 			case "local-time":
-				if text, _ := value.(string); text != "" && TimeShown(text, w.Request) {
+				if text, _ := value.(string); text != "" && TimeSaid(text, label.Quote, w.Request, takenBeside(field, inputs, s.Provenance)) {
 					out[field] = raw
 				}
 			default:

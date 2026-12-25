@@ -915,7 +915,7 @@ func (s *Server) readHistory(ctx context.Context, t *store.Turn) ([]protocol.Eve
 			choices, unheard, heard = nil, nil, nil
 			if t.Kind == store.TurnReply && len(history) > 0 {
 				trigger := history[len(history)-1]
-				choices = s.openChoicesFor(r, trigger.Sender)
+				choices = s.openChoicesFor(r, t.ParticipantID, trigger.Sender)
 				if spoken(trigger) {
 					unheard = s.unheardChoicesFor(r, t.ParticipantID, trigger)
 				}

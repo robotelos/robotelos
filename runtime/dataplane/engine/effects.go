@@ -56,9 +56,12 @@ func (e *Engine) recordEffects(ctx context.Context, tx *sql.Tx, st *runState, go
 		if err != nil {
 			return fmt.Errorf("engine: encode the undone condition of %s: %w", o.Capability, err)
 		}
+		// The thing that the same Operation made, if it was kept: another goal may have recorded it first.
+		made, _ := e.thingOf(st, o, o.Result)
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO robotelos_goal_effects (account_id, key, goal_id, run_id, capability, valid_until, undone_when)
-			VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`, st.Account, key, goalID, st.ID, o.Capability, until, string(when)); err != nil {
+			INSERT INTO robotelos_goal_effects (account_id, key, goal_id, run_id, capability, valid_until, undone_when, thing_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT thing_id FROM robotelos_things WHERE thing_id = $8)) ON CONFLICT DO NOTHING`,
+			st.Account, key, goalID, st.ID, o.Capability, until, string(when), made.id); err != nil {
 			return fmt.Errorf("engine: keep the effect %s of %s: %w", key, goalID, pglock.Classify(err))
 		}
 	}

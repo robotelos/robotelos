@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/robotelos/robotelos/protocol/usage"
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -97,7 +98,11 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &Engine{cfg: cfg, log: cfg.Logger, tel: newTelemetry(cfg.Telemetry)}, nil
+	e := &Engine{cfg: cfg, log: cfg.Logger, tel: newTelemetry(cfg.Telemetry)}
+	if err := e.checkSources(); err != nil {
+		return nil, err
+	}
+	return e, nil
 }
 
 // Run claims and processes runs until ctx ends or a hook simulates a crash.
@@ -466,6 +471,12 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			return true, e.resumeForChange(ctx, st)
 		}
 		return false, nil
+	}
+	// A round whose person left the conversation does nothing more, and says nothing there.
+	if left, err := e.starterLeft(ctx, st); err != nil {
+		return false, err
+	} else if left {
+		return true, e.restWithoutStarter(ctx, st)
 	}
 	// A run that killed the engines that took it does nothing more but say so and pause (R3): what it would do next is what killed them.
 	if quarantined(e.cfg.MaxCrashes, st) {
@@ -896,6 +907,9 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 			}
 		}
 		data := map[string]any{"objective": goal.Objective, "outputs": outputs}
+		if own := e.ownWords(st.Plan, outputs); len(own) > 0 {
+			data[foreign.OwnWords] = own
+		}
 		if toldBefore > 0 {
 			data["told_before"] = toldBefore
 		}
@@ -1255,8 +1269,11 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 	}
 	if o.Kind == "model" {
 		kind := "plan"
-		if o.Key == selectionKey {
+		switch o.Key {
+		case selectionKey:
 			kind = "select"
+		case rhythmKey:
+			kind = "rhythm"
 		}
 		return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 			mr := ModelRequest{Kind: kind, Input: o.Input}
@@ -1451,6 +1468,11 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 			DO UPDATE SET value = EXCLUDED.value, source = EXCLUDED.source, recorded_at = now()`,
 			st.Account, st.GoalID, name, string(v), st.ID+"/"+o.Key); err != nil {
 			return fmt.Errorf("engine: record fact %s: %w", name, err)
+		}
+	}
+	if state == steps.StateSucceeded {
+		if err := e.keepThing(ctx, tx, st, o, result); err != nil {
+			return err
 		}
 	}
 	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).

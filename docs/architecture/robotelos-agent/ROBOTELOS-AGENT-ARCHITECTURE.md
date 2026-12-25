@@ -46,7 +46,7 @@ Product rules that every section depends on, copied because the code depends on 
 
 1. The model proposes; trusted code validates, admits, authorizes and executes. The model never writes behavior tree nodes and never grants a capability ([`docs/PRD.md`](../../PRD.md) invariant 5). VERIFIED for `goal_task`: the planner's answer is decoded strictly and admitted by code (`runtime/dataplane/planning/taskplanner`).
 2. An intent is committed before anything is sent, an ambiguous outcome is `UNKNOWN`, and nothing claims exactly-once ([ADR 0002][adr02]). VERIFIED (`runtime/dataplane/engine/types.go`, package comment and `ErrRefused`).
-3. No natural-language text is hard-coded in code, in any language. Confirmations, progress lines and narration are written by a model from prompts; where no model can write, the server delivers a fact code that the client localises (owner decisions O12 and O12-fix of 2026-11-25; rule P26 of the ledger). TARGET for both strategies. It is not met: three built violations exist and must not be extended (VERIFIED): the ordinal word list `positions` in `runtime/dataplane/goalagent/bind.go` (English and German words matched against what a person wrote); the fixed sentences of `narrator.Fallback` and `narrator.StoppedFallback` in `runtime/dataplane/narrator/narrator.go`, used in production by `runtime/dataplane/goalagent/reporter.go` and inherited by `react` stop reports; and the labels of the approval surface in `protocol/server/approvals.go`. Their replacements are decided: an index chosen by the model from the offered options, a fact code such as `refused` or `uncertain`, and label codes with client-side localisation. Tasks: [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md).
+3. No natural-language text is hard-coded in code, in any language. Confirmations, progress lines and narration are written by a model from prompts; where no model can write, the server delivers a fact code that the client localises (owner decisions O12 and O12-fix of 2026-11-25; rule P26 of the ledger). TARGET for both strategies. It is not met: two built violations exist and must not be extended (VERIFIED; a third, the ordinal word list in `runtime/dataplane/goalagent/bind.go`, was removed in robotelos/robotelos#930): the fixed sentences of `narrator.Fallback` and `narrator.StoppedFallback` in `runtime/dataplane/narrator/narrator.go`, used in production by `runtime/dataplane/goalagent/reporter.go` and inherited by `react` stop reports; and the labels of the approval surface in `protocol/server/approvals.go`. Their replacements are decided: an index chosen by the model from the offered options, a fact code such as `refused` or `uncertain`, and label codes with client-side localisation. Tasks: [PLANNING-IMPROVEMENTS-TASKS.md](PLANNING-IMPROVEMENTS-TASKS.md).
 4. A rollout never needs a redeployment of the gateway or the engine (requirement R-DYN, section 4.3). TARGET.
 
 ## 2. The layered picture
@@ -125,7 +125,7 @@ How the layers map to the repository:
 | Execution providers | `engine.Provider`; `runtime/dataplane/capabilities/{reminders.go,reservation,platform,agentauthoring}` | VERIFIED: native Go and remote HTTP. MCP, Wasm and sandbox providers are TARGET (section 7). |
 | Sandbox host | `runtime/dataplane/internal/execution/hosts` and its `substrate` adapter | VERIFIED as a contract and an adapter; its only production caller is the legacy `dispatch` role. |
 | Security and credentials | `runtime/internal/domain/delegation`, `runtime/controlplane/internal/{secretstore,signingkeys}`, `runtime/internal/mcpclient` (egress policy), row-level security in the three migration chains | VERIFIED in parts (section 9). |
-| Durable state | `db/migrations` (`robotelos_engine_runs`, `robotelos_engine_operations`, `robotelos_engine_waits`, `robotelos_engine_commands`, `robotelos_engine_plan_revisions`, `robotelos_goals`, `robotelos_goal_events`, `robotelos_facts`) | VERIFIED. |
+| Durable state | `db/migrations` (`robotelos_engine_runs`, `robotelos_engine_operations`, `robotelos_engine_waits`, `robotelos_engine_commands`, `robotelos_engine_plan_revisions`, `robotelos_goals`, `robotelos_goal_events`, `robotelos_facts`, `robotelos_things`) | VERIFIED. |
 
 The picture has four execution columns, not five. "Remote Wasm" (runwasi, SpinKube) is declared out: from the engine's side such a workload is a remote service reached over MCP or HTTP, and runwasi is not a Substrate backend. TARGET, decided ([ADR 0022][adr22]; evidence in [EXECUTION-INFRASTRUCTURE-STUDY.md](EXECUTION-INFRASTRUCTURE-STUDY.md) section 3.3).
 
@@ -147,7 +147,7 @@ The two strategies are separate and must stay comparable (owner decision O2, [AD
 | What the model decides | Which capabilities the request means; the values, with source and quote; whether to ask; the choice among several producers | Which tool to call next and with what arguments; which skill to fetch; when to answer |
 | What code decides | Prerequisite steps, order and bindings (derivation over typed ports); approvals from the owner's flag; the Goal's criteria; validation and admission; scheduling by the tree; what is asked of the person | Whether a tool call is allowed (linked in the release, inside the active skills' permits, schema-valid); whether it needs approval (the tool's own flag); the step limit; when to stop |
 | Unit of progress | A plan of steps, admitted once and revised by revision | One model step and the tool calls it requested |
-| Durable mapping | Run with a Goal and a plan (`robotelos_engine_runs.plan`, `robotelos_goals`). Operations: `s1` selection and `m<n>` planning (kind `model`, capability `planner`), `mr<rev>/<commandID>/<n>` revision, `c/<plan>/<step>` capability, `r/...` reports | Run without a Goal or plan. Operations: `m<k>` (kind `model`, capability `model.step`), `m<k>/t<i>` tool call, `r/approval/m<k>/t<i>`, `r/say/m<k>` |
+| Durable mapping | Run with a Goal and a plan (`robotelos_engine_runs.plan`, `robotelos_goals`). Operations: `s1` selection, `m<n>` planning and `rhythm`, the question before a schedule of every day or week (kind `model`, capability `planner`), `mr<rev>/<commandID>/<n>` revision, `c/<plan>/<step>` capability, `r/...` reports | Run without a Goal or plan. Operations: `m<k>` (kind `model`, capability `model.step`), `m<k>/t<i>` tool call, `r/approval/m<k>/t<i>`, `r/say/m<k>` |
 | Waiting for a person | Wait rows for approval and for missing values; the answer is read by the interpreter model today; structured answers are TARGET | Wait row for approval; answered by obligation digest, no interpreter |
 | Text to the person | Narrated by a model from recorded facts and checked against them | The model's answer verbatim; stop messages narrated |
 | Retry of an `UNKNOWN` outcome | By provider evidence (`Lookup`); re-dispatch only if the capability is retry-safe; attempts bounded (TARGET, card D9) | Read-only tool: up to three attempts under the same key; writing tool: the run pauses and the person is told |
@@ -336,7 +336,7 @@ The Operation ledger is the only authority for progress ([ADR 0002][adr02]). No 
 | Wait | `robotelos_engine_waits` | Approval and input waits, per run and node key, with an expiry |
 | Command | `robotelos_engine_commands` | Durable commands from the application role (answer, approve, reject, replan, suspend, abandon) that the engine decides on |
 | Plan revision | `robotelos_engine_plan_revisions` | Older plans of a run |
-| Goal, goal event, fact | `robotelos_goals`, `robotelos_goal_events`, `robotelos_facts` | Goal lifecycle; facts written from declared outputs, scope `goal` only today |
+| Goal, goal event, fact | `robotelos_goals`, `robotelos_goal_events`, `robotelos_facts` | Goal lifecycle; facts written from declared outputs, scope `goal`; the values of a kept thing have the scope `resource` (section 8.5) |
 
 All VERIFIED in `db/migrations`. The rules the code keeps:
 
@@ -424,6 +424,25 @@ Decided in that ADR: an agent version pins capability version ids in step two, a
 - Every deterministic mechanism is keyed on declared contract data (`Outcome`, `InputTypes`, `OutputTypes`, `RequiresApproval`, `RetrySafe`, `Serves`), never on words of a language (rule P26, O12). VERIFIED for the planner, the derivation, the tree and the engine. TARGET for the platform as a whole: three places outside them hold words of a language today (section 1, rule 3).
 - There is no fallback to the full catalog: a request no offered capability covers is unsupported or a question. VERIFIED.
 - A capability description is prompt text. It is trusted today because the owner of the code writes it (`plan.go`); with customer-published capabilities it becomes tenant-authored and must stay scoped to that tenant's releases and never enter a shared catalog. TARGET.
+
+### 8.5 Target: the thing graph
+
+TARGET, slice 1 built ([ADR 0059][adr59], accepted 2026-12-25): things and their identity (`engine/things.go`), without relations, off by default. What a capability returns is kept as a thing with an identity, so that a later goal can refer to it and a change to it reaches what rests on it. It exists for `goal_task` only.
+
+| | Capability graph | Thing graph |
+|---|---|---|
+| Holds | which kinds of capability fit together | concrete things: this booking, this ride |
+| Comes from | the contracts of the catalog | results of capabilities, by the declaration of their owner; never extracted by a model |
+| Lives in | memory, derived for each plan (section 8.3) | PostgreSQL: things and their relations; kept values in `robotelos_facts`, scope `resource` |
+
+- The type joins the two: which capabilities accept a thing is derived from its type, and code fills its identifier.
+- There are three relations, `for`, `part_of` and `read_from`. For a relation between goals the model picks from a short list that code offers, and never writes an identifier.
+- A change leads to a question, never to an action without a yes.
+- Little is copied. The source stays the authority, and a value that may have changed is read again before use, where a capability can read it.
+- At first a thing is visible only to its owner and the agent that made it.
+- Limits: nothing read from mail, documents or the web before robotelos/robotelos#773 is decided, and only simulated data before retention and erasure are decided. The Operation ledger stays the authority for what happened (section 6).
+
+The slices, their tests and the rule for when to stop are in the ADR.
 
 ## 9. Security and credentials
 
@@ -519,7 +538,7 @@ The target is sound and the code lags. The list with evidence and the plan for e
 
 ## 14. Not in the target now
 
-Goal relations and shared facts across goals; hierarchical planning; guards and the repair ladder; parallel dispatch of independent steps; a judge model or self-critique of plans; a difficulty router or model cascade; sub-agent calls; guardrail processors; argument edits in approvals; token streaming; an MCP session cache (benchmark B3 decides); OAuth for MCP; workspace agents with checkpoints (an ADR before that phase); the Component Model; runwasi. Each is either deferred with a named trigger or rejected, in [DESIGN-DETERMINISTIC-PLANNING.md](DESIGN-DETERMINISTIC-PLANNING.md), [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) section 10 or [ADR 0022][adr22].
+Goal relations and shared facts across goals, beyond the thing graph of section 8.5 ([ADR 0059][adr59]); hierarchical planning; guards and the repair ladder; parallel dispatch of independent steps; a judge model or self-critique of plans; a difficulty router or model cascade; sub-agent calls; guardrail processors; argument edits in approvals; token streaming; an MCP session cache (benchmark B3 decides); OAuth for MCP; workspace agents with checkpoints (an ADR before that phase); the Component Model; runwasi. Each is either deferred with a named trigger or rejected, in [DESIGN-DETERMINISTIC-PLANNING.md](DESIGN-DETERMINISTIC-PLANNING.md), [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) section 10 or [ADR 0022][adr22].
 
 [adr02]: ../../adr/0002-engine-owned-progression-and-operation-ledger.md
 [adr04]: ../../adr/0004-retention-erasure-and-gdpr.md
@@ -547,3 +566,4 @@ Goal relations and shared facts across goals; hierarchical planning; guards and 
 [adr52]: ../../adr/0052-unattended-work-observations-standing-goals-and-successors.md
 [adr53]: ../../adr/0053-read-state-and-stale-notifications.md
 [adr54]: ../../adr/0054-widgets-generated-from-capability-results.md
+[adr59]: ../../adr/0059-a-graph-of-the-things-capabilities-return.md

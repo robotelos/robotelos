@@ -701,10 +701,25 @@ func (s *Store) Wait(ctx context.Context, id string, after uint64) error {
 	defer release()
 	for {
 		ready, err := s.waitForJournal(ctx, id, after)
-		if ready || err != nil {
-			return err
+		if err != nil {
+			return endOfContext(ctx, err)
+		}
+		if ready {
+			return nil
 		}
 	}
+}
+
+// endOfContext is the end of the context when a read failed because of it, and err otherwise. The driver does not always say so: between two
+// statements it reports a broken connection, and the deadline that it sets on the socket can pass a moment before the context notices its own.
+func endOfContext(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return err
 }
 
 // waitForJournal holds a reference from before the head read through the

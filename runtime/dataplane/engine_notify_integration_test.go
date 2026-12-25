@@ -97,7 +97,7 @@ func TestAPersonWhoLeftIsNotifiedOfTheResultOnce(t *testing.T) {
 			if m == nil {
 				return `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"no calendar in the context"}`
 			}
-			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to water the plants tomorrow at 08:00"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Water the plants","at":"%sT08:00:00"}}]}`, m[1])
+			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to water the plants tomorrow at 08:00"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Water the plants","at":"%sT08:00:00"},"provenance":{"at":{"source":"user","confidence":1,"quote":"tomorrow at 8"}}}]}`, m[1])
 		},
 	})
 	st := newStackWith(t, map[string]string{
