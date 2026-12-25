@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 > Status: IMPLEMENTED | 2026-12-18 | robotelos/robotelos#716. Verified against `voice/softphone` on `main`: the package, its tests and its `Example`.
 
-`voice/softphone` is a SIP phone in pure Go for tests and tools. It places outgoing calls over UDP, one at a time, speaks G.711 at 8 kHz (PCMU or PCMA, whichever the answer names first) and can send and receive DTMF (RFC 4733). It does not register: the address it binds and the Service-Route it uses come from a registration made elsewhere, for example by SIPp in the IMS lab.
+`voice/softphone` is a SIP phone in pure Go for tests and tools. It places outgoing calls over UDP, one at a time, speaks G.711 at 8 kHz (PCMU or PCMA, whichever the answer names first) and can send and receive DTMF (RFC 4733). With `Config.Subscriber` it registers itself with IMS AKA (`Register`, `Unregister`) and keeps that registration up; without one, the address it binds and the Service-Route it uses come from a registration made elsewhere, for example by SIPp in the IMS lab.
 
 It is test tooling. It does not run in the production runtime. The evaluation that led to it is [evaluation-xphone-go.md](evaluation-xphone-go.md).
 
@@ -56,6 +56,10 @@ A `Listener` receives it: `Ringing`, `Answered`, `Audio` (one frame of 20 ms), `
 
 Received audio comes out of a jitter buffer of 3 packets (`voice/rtp/jitter`). Packets that arrive out of order play in order, and a talk spurt starts about 60 ms later than the packets arrived. `at` of `Audio` is the time the frame was released, not the time the packet arrived. Late and duplicate packets are dropped, and they do not keep the media watchdog alive. Key presses do not go through the buffer and are not delayed. `Audio` and `Digit` never run at the same time.
 
+## A feature tag in the registration
+
+`Config.FeatureTag` adds one feature tag (RFC 3840) to the Contact of every REGISTER of a phone with a `Subscriber`, the refresh and the de-REGISTER included: `;name="value"`, or `;name` when `Value` is empty. No other request carries it. The phone writes the quotes. `New` refuses a `Value` without a `Name`, a tag without a `Subscriber`, a `Name` that is not `+`, a letter and then letters, digits and `! ' . % -`, and a `Value` with characters other than letters, digits and ``- . % * _ + ` ' ~``. So comma lists, `<...>` strings, `!` and `:` are refused in a value; give `:` percent-encoded. The tag counts towards the 1300-byte limit of a REGISTER: a long one can make the authenticated REGISTER too large only after the challenge.
+
 ## Further media sections
 
 A caller that runs a stream of its own next to the audio, for example a data channel, negotiates it in the same call:
@@ -92,8 +96,8 @@ Whatever the reason, the call tears itself down, closes `Done`, and `Err` is one
 
 ## Security
 
-The phone takes SIP only from the IP of the proxy and audio only from the address in the answer of the far end. It has no registration, no TLS and no SRTP; the IMS lab runs on a private network.
+The phone takes SIP only from the IP of the proxy and audio only from the address in the answer of the far end. It has no TLS, no SRTP and no IPsec security association, so a P-CSCF that requires one refuses it; the IMS lab runs on a private network.
 
 ## Limits
 
-G.711 at 8 kHz only: PCMU and PCMA. The offer lists both, and the first of them in the format list of the answer is used for sending and receiving; an answer with neither fails the call. Packets of the other one are dropped and do not feed the media watchdog. UDP only, IPv4 only, one call at a time. No registration (AKA registration is robotelos/robotelos#731). Wider audio and a mobile facade are not built.
+G.711 at 8 kHz only: PCMU and PCMA. The offer lists both, and the first of them in the format list of the answer is used for sending and receiving; an answer with neither fails the call. Packets of the other one are dropped and do not feed the media watchdog. UDP only, IPv4 only, one call at a time. Registration is IMS AKA only, over UDP. Wider audio and a mobile facade are not built.
