@@ -171,7 +171,7 @@ You need `kind`, `helm`, `kubectl` and Docker. The test used `kindest/node:v1.37
 
 ### Create the cluster
 
-Save this as `kind.yaml`. It publishes four node ports on the loopback address only:
+Save this as `kind.yaml` in `C:\robotelos`, and run the commands of this part from that folder, because the file name is relative. It publishes four node ports on the loopback address only:
 
 ```yaml
 kind: Cluster
@@ -188,6 +188,7 @@ nodes:
 Use a separate kubeconfig file so that your own `current-context` stays as it is, and set it in every new terminal:
 
 ```powershell
+Set-Location C:\robotelos
 $env:KUBECONFIG = 'C:\robotelos\kubeconfig'
 kind create cluster --name robotelos-trial --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --kubeconfig $env:KUBECONFIG --config kind.yaml
 ```
