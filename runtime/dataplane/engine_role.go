@@ -596,6 +596,12 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	} else if researchers[capabilities.DocumentsDates] != nil {
 		logger.Warn("documents.dates cannot tell who reads along: the owner's private items are only counted")
 	}
+	// A photo is read only from the conversation it was shared in, by the person who shared it (ADR 0057 decision 2).
+	if photos, ok := researchers[capabilities.PhotosRead].(*research.Photos); ok {
+		photos.WithPhotos(capabilities.ConversationPhotos(store))
+	} else if researchers[capabilities.PhotosRead] != nil {
+		logger.Warn("photos.read cannot find the photos of a conversation: every read fails")
+	}
 	presence := postgres.NewPresence(engineDB)
 	notifier := engineNotifier(cfg, engineDB, store, presence, logger)
 	var afterReport func(ctx context.Context, account, conversation, eventID string, people []string) error

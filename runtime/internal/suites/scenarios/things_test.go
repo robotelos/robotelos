@@ -20,7 +20,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
-// The things that capabilities make (ADR 0059 slice 1, robotelos/robotelos#980, plan 3.52): each result of an action whose capability
+// The things that capabilities make (ADR 0059 slice 1, robotelos/robotelos#980, plan 3.53): each result of an action whose capability
 // declares a thing is kept once, with its type, its owner, its time and the Operation that made it. A result that does not say that
 // something was made leaves none, and nobody but the person sees it, through the agent that made it.
 
