@@ -67,7 +67,7 @@ Section 14 of the [target architecture](../architecture/robotelos-agent/ROBOTELO
    - *Alternative:* derive the relation from `dependsOn`, or from times that lie close together. Rejected: an order is no meaning, and two things on one evening need not belong together.
 
 6. **PostgreSQL, two tables, no graph extension.** The engine chain gets `robotelos_things` (identity, type, owner, times, the operation that produced it) and `robotelos_thing_links` (from, relation, to, how it came about, the operation, when it began and ended).
-   - Values of a thing are facts in `robotelos_facts` with the scope `resource` and the thing's id. No second store of values is made.
+   - The values that are kept (decision 13) are facts in `robotelos_facts` with the scope `resource` and the thing's id. No second store of values is made.
    - Things and links are written in the transaction that records the operation's result. A repeated result changes nothing. A result that is `UNKNOWN` or unreadable writes nothing.
    - The ledger stays the record of what happened. If a table disagrees with the ledger, the ledger wins.
    - A link is ended, not overwritten, so that "what did this rest on when it was decided" can be answered.
@@ -92,14 +92,39 @@ Section 14 of the [target architecture](../architecture/robotelos-agent/ROBOTELO
 
 11. **No real personal data before erasure is decided.** Things last longer than the conversation in which they were made. ADR 0004 is Proposed, and `db/AGENTS.md` permits no deletion of engine data. The slices run on simulated data until the owner has accepted a rule for retention and erasure that covers both tables and the facts of scope `resource`.
 
+12. **What can be done with a thing follows from its type.** This is where the two graphs meet. A capability that acts on a thing declares the input that names it, with the type it accepts, as in decision 5. A capability that cancels a table would declare that its `reservation_id` names a `reservation`.
+    - A first form exists: with `Supersede.Reference` the test capability `restaurant.cancel` names a booking by day, time and restaurant, and the engine binds the identifier from the ledger. That pairs two capabilities by id. The type replaces the pair, so that a table booked by any capability can be cancelled by any capability of the same source that accepts a reservation. There must not be two mechanisms afterwards: slice 2 moves the existing one over, and its tests stay.
+    - From these declarations code derives, in memory, which capabilities of the agent's release accept a thing of a type. Nothing is stored, and no list is written by hand.
+    - When the person means a thing, the planner gets the contracts of those capabilities. It needs no description that explains what a reservation is or what can be done with it.
+    - Code fills the identifier from the thing, as a binding does (ADR 0027 decision 3). The model never writes it.
+    - The identifier goes only to the source that the thing came from. A reservation of one provider is never cancelled at another.
+    - If nothing accepts the type, the person is told that it cannot be done here. A plan does not replace a missing "move" by a cancellation and a new booking without saying so.
+    - What a type allows is no permission. The policy, the approval and the ownership of decision 8 apply as before.
+    - *Alternative:* list the possible actions on each stored thing. Rejected: the list would be out of date with the next release.
+
+13. **Little is copied; the source stays the authority.**
+
+    | What | Kept in Robotelos | Read from the source |
+    |---|---|---|
+    | Identity, type, owner, times, relations | yes, to find and trace things without a call | a change is taken over with the next reading |
+    | Result of an action of our own | yes, it is in the ledger already | the current state, if the source can be read |
+    | Content of the person's own items, such as a mail or a letter | no; only the members the capability declares as needed to recognise the item, such as its title | yes, each time it is used |
+
+    - Before a step relies on a value that may have changed, the plan reads it again if the catalog has a capability that reads such a thing. The derivation of ADR 0027 adds that step, as it does for versions today.
+    - If nothing can read it, the stored value is used, and the person is told from when it is.
+    - A source that cannot be reached is not the same as a thing that is gone. The thing stays, and nothing is concluded from the failure.
+    - A thing that the source reports as gone is ended, not deleted.
+    - *Alternative:* copy everything, so that answers are fast and work offline. Rejected: it goes stale, and it multiplies the personal data that decision 11 has to erase.
+    - *Alternative:* copy nothing but the identifier. Rejected: "the dinner on Friday" could be found only by asking every source.
+
 ## Slices, in order
 
 Each slice is tested on the real composition with PostgreSQL and scripted models, and with two unrelated sources.
 
-1. **Things and their identity** (decisions 2, 3, 6, 8). Reservation, ride and reminder become things. Tests: a repeated result makes one thing; two providers with the same identifier make two; another account and another person of the account see nothing; an `UNKNOWN` result makes none.
-2. **References between goals** (decisions 4, 5, 9). A taxi "to the dinner" refers to the table of an earlier goal. Tests: one fitting thing, several, none; an invented number is refused.
+1. **Things and their identity** (decisions 2, 3, 6, 8, 13). Reservation, ride and reminder become things. Tests: a repeated result makes one thing; two providers with the same identifier make two; another account and another person of the account see nothing; an `UNKNOWN` result makes none.
+2. **References between goals** (decisions 4, 5, 9, 12). A taxi "to the dinner" refers to the table of an earlier goal. Tests: one fitting thing, several, none; an invented number is refused. "Cancel the dinner" finds the capability by the type of the thing and gets the identifier from code; a thing of another source is refused; a type that nothing accepts is told as not possible.
 3. **Tracing a change** (decision 7). The table is cancelled, and the ride and the reminder are named in the one message. Tests: an unrelated ride on the same evening is not named; a ride that is over is not named; the same report twice tells once; nothing is cancelled without a yes. The second source is a machine reservation with a technician's visit.
-4. **Things from documents** (decision 10, after robotelos/robotelos#773). A letter moves a date, and what was read from it is brought up again.
+4. **Things from documents** (decisions 10 and 13, after robotelos/robotelos#773). A letter moves a date, and what was read from it is brought up again. Tests: the content is not stored; a source that cannot be reached ends nothing; a value that changed since it was stored is read again before a step uses it.
 
 ## How the benefit is measured
 
@@ -113,6 +138,8 @@ Each slice is tested on the real composition with PostgreSQL and scripted models
 - "How do you know that?" can be answered from the operation behind a thing.
 - Capabilities gain one more declaration that can be wrong. A wrong identifier member splits or joins things, which only tests with two things of a kind catch.
 - The graph is only as complete as the references. A taxi ordered without saying what for stays unrelated.
+- An agent learns what it can do with a thing from the type, not from longer descriptions. That this makes the product's small model better is an expectation, to be measured with the references.
+- Reading again costs a call to the source, and an answer can fail because the source does.
 - Some requests need one more model question or one more question to the person.
 - Two more tables hold personal data and must follow every rule for retention, export and erasure.
 - Relations of connectors (ADR 0058) use the same types and relation names. Their declaration must be one mechanism, not two.
@@ -126,6 +153,7 @@ Each slice is tested on the real composition with PostgreSQL and scripted models
 
 ## Evidence limits
 
+- Products use the same pattern: Palantir's [Ontology](https://www.palantir.com/docs/foundry/ontology/why-ontology) ties actions to typed objects, and Microsoft's [Fabric IQ ontology](https://learn.microsoft.com/en-us/fabric/iq/ontology/overview) (preview) binds types to data that stays in its source. The pages read give no measured benefit.
 - Reviewed ontologies raised the accuracy of agents by 8.2 to 13.2 points; ontologies that agents built themselves gave no significant gain ([OntologyBench](https://arxiv.org/pdf/2612.10226)). It tests questions over enterprise data, not a personal assistant.
 - With an 8B model, a graph extracted from conversations changed the accuracy of answers from 0.614 to 0.620. With a stronger model it rose from 0.760 to 0.892. With another way of storing the values the graph was worse in both cases ([Does Memory Need Graphs?](https://arxiv.org/html/2601.01280)).
 - No source was found that measures tracing a change through declared relations in an assistant. The benefit claimed here is reasoned from the code and the scenarios, not measured.
