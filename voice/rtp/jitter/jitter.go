@@ -31,7 +31,8 @@
 // A Buffer serves one SSRC. The caller demultiplexes the streams; a new SSRC is the
 // caller's reason to call Reset. The buffer counts packets, not time: it releases
 // nothing until Depth packets are held, and it never holds more than Capacity.
-// It is not wired into a transport yet.
+// The softphone of voice/softphone plays its received audio through a Buffer; the Transport of
+// voice/rtp does not use it.
 package jitter
 
 import (
@@ -142,9 +143,14 @@ func seqLess(a, b uint16) bool {
 }
 
 // Push classifies a packet and holds it if it is accepted. A nil packet is ignored.
-func (b *Buffer) Push(p *rtp.Packet) {
+//
+// It returns true when the packet was inserted: also when the oldest held packet had to be dropped
+// for capacity, and for the second consecutive outlier, which restarts the epoch. It returns false
+// for a late or duplicate packet, for the first stray outlier, and when the new packet itself is
+// the oldest and is dropped by a capacity overflow.
+func (b *Buffer) Push(p *rtp.Packet) (accepted bool) {
 	if p == nil {
-		return
+		return false
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -155,25 +161,26 @@ func (b *Buffer) Push(p *rtp.Packet) {
 	seq := p.SequenceNumber
 	if !b.started {
 		b.startEpoch(p)
-		return
+		return true
 	}
 	fwd, back := int(seq-b.ref), int(b.ref-seq)
 	switch {
 	case fwd >= 1 && fwd <= b.maxDropout:
-		b.insert(p)
+		return b.insert(p)
 	case fwd == 0 || back >= 1 && back <= b.maxMisorder:
 		b.stats.LateOrDuplicate++
+		return false
 	default:
 		b.stats.Outliers++
 		if candidate == nil || seq != candidate.SequenceNumber+1 {
 			b.outlier = p
-			return
+			return false
 		}
 		b.stats.Restarts++
 		b.stats.DiscardedOnRestart += uint64(len(b.held))
 		b.resetEpoch()
 		b.startEpoch(candidate)
-		b.insert(p)
+		return b.insert(p)
 	}
 }
 
@@ -186,7 +193,8 @@ func (b *Buffer) startEpoch(p *rtp.Packet) {
 
 // insert puts an accepted packet in serial order, walking from the tail where in-order and
 // slightly late packets land, and drops the oldest held packet when the buffer is over capacity.
-func (b *Buffer) insert(p *rtp.Packet) {
+// It reports whether p is held afterwards.
+func (b *Buffer) insert(p *rtp.Packet) bool {
 	seq := p.SequenceNumber
 	at := len(b.held)
 	for at > 0 && seqLess(seq, b.held[at-1].SequenceNumber) {
@@ -194,14 +202,17 @@ func (b *Buffer) insert(p *rtp.Packet) {
 	}
 	if at > 0 && b.held[at-1].SequenceNumber == seq {
 		b.stats.LateOrDuplicate++
-		return
+		return false
 	}
 	b.held = slices.Insert(b.held, at, p)
 	if len(b.held) > b.capacity {
 		b.stats.Overflowed++
 		b.ref = b.held[0].SequenceNumber
+		victim := b.held[0]
 		b.held = slices.Delete(b.held, 0, 1)
+		return victim != p
 	}
+	return true
 }
 
 // Pop returns the oldest held packet once the buffer is primed or draining. It returns false

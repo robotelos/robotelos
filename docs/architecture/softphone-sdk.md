@@ -17,7 +17,7 @@ It is test tooling. It does not run in the production runtime. The evaluation th
 - `voice/cmd/phone-caller` runs the lab.
 - A person writing a new scenario uses the package directly; `Example` in `voice/softphone/example_test.go` is the shortest path.
 
-The package imports only the standard library, `pion/rtp` and `voice/rtp`. `internal/architecture` enforces that.
+The package imports only the standard library, `pion/rtp`, `voice/rtp`, `voice/rtp/jitter`, the message package of sipgo and `wmnsk/milenage`. `internal/architecture` enforces that.
 
 ## A call
 
@@ -51,7 +51,9 @@ err = call.Hangup(ctx)
 
 ## What the far end sends
 
-A `Listener` receives it: `Ringing`, `Answered`, `Audio` (one frame of 20 ms), `Sent` (what went out, silence included), `Digit` (once per key press, never also as audio) and `Ended(err)`. Embed `NopListener` to implement only some of them. `Audio` runs on the media loop, so hand the frame on quickly. A Listener may call `End` and `Write`; it must not call `Hangup`, `Play` or `SendDTMF`, which wait for the call. `Sent` does not get key presses.
+A `Listener` receives it: `Ringing`, `Answered`, `Audio` (one frame of 20 ms), `Sent` (what went out, silence included), `Digit` (once per key press, never also as audio) and `Ended(err)`. Embed `NopListener` to implement only some of them. `Audio` and `Digit` run on goroutines of the call, so hand the frame on quickly. A Listener may call `End` and `Write`; it must not call `Hangup`, `Play` or `SendDTMF`, which wait for the call. `Sent` does not get key presses.
+
+Received audio comes out of a jitter buffer of 3 packets (`voice/rtp/jitter`). Packets that arrive out of order play in order, and a talk spurt starts about 60 ms later than the packets arrived. `at` of `Audio` is the time the frame was released, not the time the packet arrived. Late and duplicate packets are dropped, and they do not keep the media watchdog alive. Key presses do not go through the buffer and are not delayed. `Audio` and `Digit` never run at the same time.
 
 ## How a call ends
 

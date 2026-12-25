@@ -219,13 +219,20 @@ func (c *Call) write(peer netip.AddrPort, pkt *packet.Packet) {
 	}
 }
 
-// receiveAudio hands on the frames and key presses of the peer until the socket is closed. It takes packets only from the peer, and
-// drops late and repeated ones. Each accepted packet tells the media watchdog that the far end is alive.
+// receiveAudio reads the socket until it is closed and is its only reader. It takes packets only from the peer. Key presses go to
+// the Listener at once. Audio goes through a jitter buffer and is played by a goroutine of the call, one frame per 20 ms, in
+// sequence order; late and repeated packets are dropped. Each accepted packet tells the media watchdog that the far end is alive.
 func (c *Call) receiveAudio(peer netip.AddrPort, events int) {
+	play, err := newPlayout(c)
+	if err != nil {
+		c.finish(err)
+		return
+	}
+	c.running.Go(play.run)
 	buf := make([]byte, 64<<10)
-	var last packet.Header
-	var press packet.Header // the first packet of the last key press
-	seen, pressed := false, false
+	var lastKey packet.Header // the last accepted key packet
+	var press packet.Header   // the first packet of the last key press
+	seenKey, pressed := false, false
 	for {
 		n, from, err := c.media.ReadFromUDPAddrPort(buf)
 		if errors.Is(err, net.ErrClosed) {
@@ -249,29 +256,37 @@ func (c *Call) receiveAudio(peer netip.AddrPort, events int) {
 		if !ok {
 			continue
 		}
-		if seen && pkt.SSRC == last.SSRC && int16(pkt.SequenceNumber-last.SequenceNumber) <= 0 {
-			continue
-		}
-		last, seen = pkt.Header, true
-		select {
-		case c.alive <- struct{}{}:
-		default:
-		}
 		select {
 		case <-c.over:
 			continue // nothing is handed on after the end
 		default:
 		}
-		switch {
-		case isKey:
-			if pressed && pkt.SSRC == press.SSRC && pkt.Timestamp == press.Timestamp {
-				continue // the same press: an update or a repeated end
+		if !isKey {
+			// pion keeps the payload (and the header lists) in buf, which the next read overwrites: the buffer gets a copy.
+			if play.push(pkt.Clone()) {
+				c.signalAlive()
 			}
-			press, pressed = pkt.Header, true
-			c.cfg.Listener.Digit(time.Now(), digit)
-		default:
-			c.cfg.Listener.Audio(time.Now(), decodeFrame(pkt.Payload))
+			continue
 		}
+		// Keys bypass the buffer. A late or repeated key packet neither counts as a sign of life nor is it handed on.
+		if seenKey && pkt.SSRC == lastKey.SSRC && int16(pkt.SequenceNumber-lastKey.SequenceNumber) <= 0 {
+			continue
+		}
+		lastKey, seenKey = pkt.Header, true
+		c.signalAlive()
+		if pressed && pkt.SSRC == press.SSRC && pkt.Timestamp == press.Timestamp {
+			continue // the same press: an update or a repeated end
+		}
+		press, pressed = pkt.Header, true
+		play.digit(time.Now(), digit)
+	}
+}
+
+// signalAlive tells the media watchdog that the far end sent a packet that counts.
+func (c *Call) signalAlive() {
+	select {
+	case c.alive <- struct{}{}:
+	default:
 	}
 }
 
