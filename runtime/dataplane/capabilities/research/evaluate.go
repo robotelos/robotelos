@@ -72,8 +72,11 @@ type Ranked struct {
 	WishesMissed  []string `json:"wishes_missed,omitempty"`
 	WishesUnknown []string `json:"wishes_unknown,omitempty"`
 	// AddressCheck says that it is not confirmed for the exact place: the seller checks that only for an address.
-	AddressCheck bool         `json:"address_check,omitempty"`
-	Sources      []SourceLink `json:"sources"`
+	AddressCheck bool `json:"address_check,omitempty"`
+	// UsageStated is the amount of units, with the unit, that the seller states and the offer is priced at, because the request named
+	// none: the hours a repair takes. Two sellers may state different amounts for the same work.
+	UsageStated string       `json:"usage_stated,omitempty"`
+	Sources     []SourceLink `json:"sources"`
 }
 
 // Condition is a bonus that is paid only when a condition is met.
@@ -134,6 +137,7 @@ type candidate struct {
 	conditions  []Condition
 	missed      []string // wishes it does not meet
 	unsure      []string // wishes it does not state
+	stated      string   // the usage the seller stated, at which it is priced; empty when priced at the request's
 }
 
 // Evaluate compares offers for a request. It is a pure function of its arguments: every offer is either ranked by its cost, or left out
@@ -306,11 +310,17 @@ func priced(o Offer, req Request) (candidate, string) {
 	if o.TaxIncluded == nil || !*o.TaxIncluded {
 		return candidate{}, TaxUnknown
 	}
-	if perUnit.Sign() > 0 && (req.YearlyUsage == nil || !sameUnit(o.Unit, req.UsageUnit)) {
-		return candidate{}, UsageUnknown
-	}
 	c := candidate{offer: o, conditional: new(big.Rat)}
-	c.later = cost(monthly, perUnit, req)
+	switch stated := decimal(o.StatedUsage); {
+	case perUnit.Sign() > 0 && req.YearlyUsage == nil && stated != nil && stated.Sign() > 0 && strings.TrimSpace(o.Unit) != "":
+		// The seller's own amount is what the offer comes to, not an amount a year: a repair takes its hours once.
+		c.later = new(big.Rat).Add(new(big.Rat).Mul(monthly, big.NewRat(int64(req.Months), 1)), new(big.Rat).Mul(perUnit, stated))
+		c.stated = stated.FloatString(2) + " " + clean(o.Unit, maxName)
+	case perUnit.Sign() > 0 && (req.YearlyUsage == nil || !sameUnit(o.Unit, req.UsageUnit)):
+		return candidate{}, UsageUnknown
+	default:
+		c.later = cost(monthly, perUnit, req)
+	}
 	c.total = new(big.Rat).Add(c.later, oneTime)
 	if o.PromoMonths != 0 || o.PromoMonthly != nil {
 		promo := decimal(o.PromoMonthly)
@@ -366,7 +376,7 @@ func (c candidate) ranked(rank, months int, current *big.Rat) Ranked {
 		Total: money(c.total), LaterTotal: money(c.later), Conditions: c.conditions,
 		ContractMonths: stated(c.offer.ContractMonths), PriceGuaranteeMonths: stated(c.offer.PriceGuaranteeMonths), NoticeDays: stated(c.offer.NoticeDays),
 		ValidUntil: cmp.Or(c.offer.ValidUntil, Unknown), Sources: c.evidence,
-		WishesMissed: c.missed, WishesUnknown: c.unsure, AddressCheck: c.offer.AddressCheck,
+		WishesMissed: c.missed, WishesUnknown: c.unsure, AddressCheck: c.offer.AddressCheck, UsageStated: c.stated,
 	}
 	r.PriceMayChange = Unknown
 	if g := c.offer.PriceGuaranteeMonths; stated(g) != any(Unknown) {
@@ -442,7 +452,7 @@ func price(o Offer) string {
 	}
 	slices.Sort(bonuses)
 	return strings.Join(append([]string{
-		strings.ToUpper(o.Currency), num(o.OneTime), num(o.Monthly), num(o.PerUnit), strconv.Itoa(o.PromoMonths), num(o.PromoMonthly),
+		strings.ToUpper(o.Currency), num(o.OneTime), num(o.Monthly), num(o.PerUnit), num(o.StatedUsage), strconv.Itoa(o.PromoMonths), num(o.PromoMonthly),
 	}, bonuses...), "|")
 }
 

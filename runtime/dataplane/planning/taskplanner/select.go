@@ -78,7 +78,7 @@ func NarrowCatalog(chosen []string, defs []CapabilityDef) []CapabilityDef {
 		var next []string
 		for _, id := range frontier {
 			for _, port := range byID[id].InputTypes {
-				if port.FromPerson {
+				if port.FromPerson || port.InPlan {
 					continue
 				}
 				for _, d := range defs {

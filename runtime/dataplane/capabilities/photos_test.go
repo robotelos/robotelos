@@ -121,8 +121,11 @@ func TestOnlyFactsReadAsTextHaveAType(t *testing.T) {
 	if !ok {
 		t.Fatal("photos.read is not in the catalog")
 	}
-	if def.OutputTypes["facts"].Type != capabilities.PhotoFactsType {
-		t.Errorf("facts are typed %q", def.OutputTypes["facts"].Type)
+	if def.OutputTypes["lines"].Type != capabilities.FactLinesType {
+		t.Errorf("the lines of the facts are typed %q", def.OutputTypes["lines"].Type)
+	}
+	if len(def.OutputTypes) != 1 {
+		t.Errorf("typed outputs %v, want only lines", def.OutputTypes)
 	}
 	if _, typed := def.OutputTypes["guesses"]; typed || !slices.Contains(def.Outputs, "guesses") {
 		t.Errorf("guesses: typed %v, outputs %v", typed, def.Outputs)

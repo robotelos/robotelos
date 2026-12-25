@@ -87,6 +87,9 @@ func expandStep(step *AnswerStep, index int, all []AnswerStep, cat Catalog, take
 			bind(step, field, prod.Key, output)
 			continue
 		}
+		if port.InPlan {
+			continue // no producer in the plan: the input stays empty
+		}
 		candidates := catalogProducers(port, input, cat)
 		switch {
 		case len(candidates) == 0 && port.FromPerson:

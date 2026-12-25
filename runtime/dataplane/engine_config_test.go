@@ -754,7 +754,7 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 	for name, tc := range map[string]struct {
 		set                    map[string]string
 		web, comp, venue, docs bool
-		photos                 bool
+		photos, drafts         bool
 		problem                string
 	}{
 		"nothing":                 {},
@@ -770,6 +770,9 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		"photos":                  {set: map[string]string{envEnginePhotosURL: "https://photos.example.com", envEnginePhotosKeyFile: key}, photos: true},
 		"a photos key alone":      {set: map[string]string{envEnginePhotosKeyFile: key}, problem: envEnginePhotosURL},
 		"an open photo reader":    {set: map[string]string{envEnginePhotosURL: "http://photos.example.com"}, problem: envEnginePhotosURL},
+		"drafts":                  {set: map[string]string{envEngineDraftsURL: "https://drafts.example.com", envEngineDraftsKeyFile: key}, drafts: true},
+		"a drafts key alone":      {set: map[string]string{envEngineDraftsKeyFile: key}, problem: envEngineDraftsURL},
+		"an open draft writer":    {set: map[string]string{envEngineDraftsURL: "http://drafts.example.com"}, problem: envEngineDraftsURL},
 		"a service nobody made":   {set: map[string]string{envEngineWebSearch: "oracle"}, problem: envEngineWebSearch},
 		"no key":                  {set: map[string]string{envEngineWebSearch: "perplexity"}, problem: envEngineWebSearchKeyFile},
 		"no such file":            {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: dir + "/none"}, problem: envEngineWebSearchKeyFile},
@@ -813,6 +816,12 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		}
 		if _, photos := reg.Lookup(capabilities.PhotosRead); photos != tc.photos {
 			t.Errorf("%s: photos.read %v, want %v", name, photos, tc.photos)
+		}
+		if _, drafts := reg.Lookup(capabilities.DraftsWrite); drafts != tc.drafts {
+			t.Errorf("%s: drafts.write %v, want %v", name, drafts, tc.drafts)
+		}
+		if _, quotes := reg.Lookup(capabilities.QuotesRecord); !quotes {
+			t.Errorf("%s: quotes.record needs no source and is always offered", name)
 		}
 		if web != tc.web || comp != tc.comp || venue != tc.venue || docs != tc.docs {
 			t.Errorf("%s: web.search %v, offers.compare %v, restaurant.search %v, documents.dates %v, want %v, %v, %v and %v", name, web, comp, venue, docs, tc.web, tc.comp, tc.venue, tc.docs)

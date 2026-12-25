@@ -187,6 +187,11 @@ type PortType struct {
 	// FromPerson says that the person can give the value when nothing produces it (a quantity, a choice): the input then stays open and is asked
 	// for. Without it a typed input that nothing produces is a fact of the system that the catalog cannot give, a capability gap.
 	FromPerson bool `json:"fromPerson,omitempty"`
+	// InPlan says that the input is bound only to a producer that the plan has, and no producer is added for it: without one it stays empty,
+	// or holds what the person said themselves. It is for an optional input that a step can use when an earlier step found it (the facts read
+	// from a photo that a draft names) and does without otherwise. As with any typed input, a value the model wrote with no words of the
+	// person behind it is dropped, so that a guess the model copied from somewhere cannot stand in for the fact.
+	InPlan bool `json:"inPlan,omitempty"`
 }
 
 // Outcome is a condition on the result of a capability, in the form of a Goal criterion

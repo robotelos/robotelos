@@ -589,7 +589,8 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 			prepared, _ := ni.Data["prepared"].(map[string]any)
 			parts := []string{"Over to you. "}
 			for _, name := range slices.Sorted(maps.Keys(prepared)) {
-				parts = append(parts, fmt.Sprintf("[%v] ", prepared[name]))
+				v := []rune(fmt.Sprint(prepared[name]))
+				parts = append(parts, "["+string(v[:min(len(v), 300)])+"] ") // a long list is summed up, as the real one does
 			}
 			opening = strings.Join(parts, "")
 		}
