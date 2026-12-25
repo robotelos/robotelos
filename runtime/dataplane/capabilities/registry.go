@@ -120,6 +120,7 @@ func taxiBook() taskplanner.CapabilityDef {
 		// The taxi company can drop the ride until its time, and reports it under the ride's key.
 		Lasting: cancelledBefore("taxi/{reservation_id}"),
 		Makes:   &taskplanner.Thing{Type: ThingRide, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"destination"}},
+		Refers:  &taskplanner.Reference{Relation: taskplanner.RelationFor, Types: []string{ThingReservation}},
 	}
 }
 
@@ -159,6 +160,7 @@ func reminderCreate() taskplanner.CapabilityDef {
 		WrongDateIsCheap: true,
 		Outcome:          &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
 		Makes:            &taskplanner.Thing{Type: ThingReminder, ID: "reminder_id", Starts: []string{"at"}, Keeps: []string{"text"}},
+		Refers:           &taskplanner.Reference{Relation: taskplanner.RelationFor, Types: []string{ThingReservation, ThingRide}},
 	}
 }
 

@@ -51,6 +51,8 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			  -- so no question of the run is still marked untold
 			  AND NOT (o.state = 'FAILED' AND o.op_key LIKE 'r/ask/%' AND o.capability = 'conversation.post' AND NOT EXISTS (
 			    SELECT 1 FROM robotelos_engine_waits w WHERE w.run_id = o.run_id AND w.untold_since IS NOT NULL))
+			  -- except the question what a step is for: when it fails, the step goes on without a relation (refer.go)
+			  AND NOT (o.state = 'FAILED' AND o.op_key LIKE 'refer/%' AND o.kind = 'model')
 			  -- except a read of a watch that failed and was tolerated: a later cycle of the same step succeeded (observe.go)
 			  AND NOT (o.state = 'FAILED' AND o.op_key ~ '#[0-9]+$' AND EXISTS (
 			    SELECT 1 FROM robotelos_engine_operations s WHERE s.run_id = o.run_id AND s.state = 'SUCCEEDED'

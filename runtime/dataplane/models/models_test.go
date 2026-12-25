@@ -375,6 +375,33 @@ func TestThePlannerAsksForTheRhythmOfASchedule(t *testing.T) {
 	}
 }
 
+// The question which earlier thing is meant offers the numbers of the list and shows the model nothing of the call but its input.
+func TestThePlannerAsksWhichThingIsMeant(t *testing.T) {
+	o := newOllama(t, `{"answer":{"english":"to the dinner","thing":"1"}}`)
+	m, err := models.Open(context.Background(), models.Config{
+		OllamaURL: o.srv.URL, Interpreter: models.Spec{Name: "m"}, Narrator: models.Spec{Name: "m"}, Planner: models.Spec{Name: "m"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const call = `{"thingIds":["thing_a"],"input":{"request":"Taxi zum Essen","zone":"UTC","capability":"taxi.book","things":[{"type":"reservation","starts":"2031-03-04T19:30"}]}}`
+	raw, err := m.Planner().Complete(context.Background(), engine.ModelRequest{Kind: "refer", Input: json.RawMessage(call)})
+	if err != nil || string(raw) != `{"english":"to the dinner","thing":"1"}` {
+		t.Fatalf("%s, %v", raw, err)
+	}
+	body := o.chat(t)
+	msgs := body["messages"].([]any)
+	user := msgs[len(msgs)-1].(map[string]any)["content"].(string)
+	if !strings.Contains(user, "<request>Taxi zum Essen</request>") || !strings.Contains(user, `<thing number="1">`) || strings.Contains(user, "thing_a") {
+		t.Errorf("the user message must hold the request and the list, without identifiers:\n%s", user)
+	}
+	for name, input := range map[string]string{"unreadable": `{`, "without a list": `{"input":{"request":"x"}}`} {
+		if _, err := m.Planner().Complete(context.Background(), engine.ModelRequest{Kind: "refer", Input: json.RawMessage(input)}); err == nil {
+			t.Errorf("a call that is %s must be an error, not a request to the model", name)
+		}
+	}
+}
+
 func TestThePlannerRefusesACallItCannotReadAndAKindItDoesNotKnow(t *testing.T) {
 	o := newOllama(t, `{}`)
 	m, err := models.Open(context.Background(), models.Config{

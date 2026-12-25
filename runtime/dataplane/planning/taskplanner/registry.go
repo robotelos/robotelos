@@ -142,6 +142,11 @@ func checkDef(d CapabilityDef) error {
 			return err
 		}
 	}
+	if d.Refers != nil {
+		if err := checkRefers(d); err != nil {
+			return err
+		}
+	}
 	if d.Handoff != nil {
 		if err := checkHandoff(d); err != nil {
 			return err

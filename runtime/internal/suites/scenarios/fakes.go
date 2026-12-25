@@ -13,6 +13,7 @@
 package scenarios
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,6 +39,8 @@ type ScriptedModel struct {
 	requests []engine.ModelRequest
 	rhythms  []json.RawMessage
 	asked    int // the questions for a rhythm
+	refers   []json.RawMessage
+	referred []engine.ModelRequest // the questions for an earlier thing
 }
 
 // PlainRhythm and OtherRhythm are the answers to the question whether a schedule repeats in every week.
@@ -55,6 +58,28 @@ func (m *ScriptedModel) Rhythm(answers ...string) *ScriptedModel {
 		m.rhythms = append(m.rhythms, json.RawMessage(a))
 	}
 	return m
+}
+
+// ReferFails is an answer for Refer: the question for a thing fails.
+const ReferFails = "FAILS"
+
+// Refer sets the answers to the question which earlier thing a new one is for, in order; the last one is repeated. Without it a new thing
+// is for none.
+func (m *ScriptedModel) Refer(things ...string) *ScriptedModel {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range things {
+		a, _ := json.Marshal(map[string]string{"english": "for it", "thing": t})
+		m.refers = append(m.refers, a)
+	}
+	return m
+}
+
+// ReferRequests are the questions for an earlier thing that the model was asked.
+func (m *ScriptedModel) ReferRequests() []engine.ModelRequest {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.referred)
 }
 
 // NewScriptedModel returns a model that gives the answers in order and repeats the
@@ -79,6 +104,20 @@ func (m *ScriptedModel) Complete(_ context.Context, req engine.ModelRequest) (js
 		a := m.rhythms[0]
 		if len(m.rhythms) > 1 {
 			m.rhythms = m.rhythms[1:]
+		}
+		return a, nil
+	}
+	if req.Kind == "refer" { // as for the rhythm
+		m.referred = append(m.referred, req)
+		if len(m.refers) == 0 {
+			return json.RawMessage(`{"english":"","thing":"none"}`), nil
+		}
+		a := m.refers[0]
+		if len(m.refers) > 1 {
+			m.refers = m.refers[1:]
+		}
+		if bytes.Contains(a, []byte(ReferFails)) {
+			return nil, errors.New("the model does not answer")
 		}
 		return a, nil
 	}

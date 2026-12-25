@@ -39,7 +39,7 @@ type Model interface {
 // ModelRequest is what the engine asks of the model: the frozen input of the Operation, as
 // recorded when it was created. A restart asks the same question.
 type ModelRequest struct {
-	Kind  string // "plan", "select" or "rhythm"
+	Kind  string // "plan", "select", "rhythm" or "refer"
 	Input json.RawMessage
 	// Agent is the release of the agent the run acts for, when the engine has an AgentAdmitter and the run names an
 	// agent: its instructions and model, as the conversation's pinned release has them. It is read when the call is
@@ -266,4 +266,7 @@ type Config struct {
 	// KeepThings keeps what a capability made as a thing with an identity (things.go, ADR 0059). It is off by default: how long a thing is
 	// kept and how it is erased is not decided, so only an engine that works on simulated data may set it (decision 11).
 	KeepThings bool
+	// TrustReferences stores the thing that the model picks for a new one without asking the person (refer.go). It is off by default: a wrong
+	// reference is worse than a question, so it waits until the model has met the bar of the measurement (robotelos/robotelos#981).
+	TrustReferences bool
 }

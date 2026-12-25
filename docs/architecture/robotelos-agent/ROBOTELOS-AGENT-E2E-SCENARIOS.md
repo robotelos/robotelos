@@ -1297,7 +1297,7 @@ the scope `resource`. No model takes part and the engine knows no kind of thing.
   from the 15th to the 17th ends as the 17th begins, as in `Spans`, and a thing with one date takes that day.
 - **Kept only** when the result shows what the capability promises and has a usable identifier, and when a person started the run. The late
   result of a run that was given up is kept: the table is booked all the same.
-- **Read** through `engine.Things`, by account, person and agent. Nothing in the product reads it yet.
+- **Read** through `engine.Things`, by account, person and agent; section 3.54 uses it.
 - An effect (`robotelos_goal_effects`) names the thing that its Operation made, also when another goal recorded that thing first.
 - **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
   (ADR 0059 decision 11).
@@ -1305,7 +1305,7 @@ the scope `resource`. No model takes part and the engine knows no kind of thing.
 **Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
 The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
 connections (ADR 0058) must first be able to name the connection of a call.
-`robotelos_thing_links` exists and nothing writes it (robotelos/robotelos#981). A cancelled thing is not marked as ended yet
+A cancelled thing is not marked as ended yet
 (robotelos/robotelos#982). A provider that moves to another address is another source. If two agents of a person get the same booking from
 one provider, it is the thing of the agent that recorded it first.
 
@@ -1314,3 +1314,47 @@ them; **TH2**, a result found again after a crash, and one given to two goals, i
 things, and of one provider one; **TH4**, an unknown, unreadable, declined or unidentified result, and a run without a principal, leave none;
 **TH5**, a machine slot, a stay of whole days and a visit whose time the provider assigns need their declaration and no change to the engine; **TH6**, an effect finds its thing when a goal that was not achieved
 recorded it. The late result is in `abandon_test.go`. pgTAP: `db/tests/things.test.sql`.
+
+### 3.54 A new thing can be for an earlier one (robotelos/robotelos#981, first part of slice 2 of ADR 0059)
+
+"A taxi to the dinner" is for the table that an earlier goal reserved. The owner of a capability declares that what it makes can be for things
+of some types (`CapabilityDef.Refers`): a ride for a reservation, a reminder for a reservation or a ride. After the plan is made and before it
+is taken, the engine (`engine/refer.go`) lists the person's things that fit and asks the model in a small question of its own (prompt `refer`)
+which one is meant. The planner's prompt and schema do not change, and its measured results with them.
+
+- **The list** is made by code: things of the same person and agent, of an accepted type, not over, not undone by the world, at most
+  ten. When more fit, the newest are taken and the list says so. They are numbered as they take place, so that "the first" means the same to
+  the person and to the model. Without a fitting thing the model is not asked.
+- **The answer** is a number, `none` or `unclear`. The model is shown no identifier. A number that is not on the list is refused and counts as
+  unclear.
+- **The person is asked** when the answer is unclear, and for every pick while the model is not trusted
+  (`ROBOTELOS_ENGINE_TRUST_REFERENCES`, off). The question names the things on offer. The first values that are missing are asked in the same message; a
+  guessed value is asked afterwards, because a yes would answer both. The answer is planned together with the request and read against the
+  list that was shown. The person is asked once for a request: what is still open then goes on without a relation, and so does another
+  step of the request that the question was not about. The question takes nothing from how often values may be asked.
+- **The relation** `for` is stored in the transaction that keeps the new thing, with its basis: `chosen` by the model or `confirmed` by the
+  person. It is left out when the earlier thing no longer stands, and when the step was changed after the question. A relation that is
+  missing is better than one that is wrong.
+- **The question is an Operation** (`refer/<step>`), so the list and the answer survive a crash. When it fails, or the run has no model call left,
+  the step goes on without a relation. A round of a schedule and a run that nobody
+  started are not asked.
+
+**Measured** with `robotelos-eval refer` (`evalkit/testdata/refer.json`: 74 requests, 40 of them held out, mostly German and English, the
+others in six more; near misses and requests that mean nothing earlier included). The bar for trusting a model was set before the
+first run (`evalkit/refer.go`): with the held-out cases and k=3, at most 1 % wrong things, at most 5 % missed ones, and at least 85 % exact.
+No model has been measured yet, so every pick is confirmed.
+
+**Limits.** A step that a change of a running goal adds is not asked about. A thing ordered in the same request is no earlier thing: the
+order of the steps joins them within the goal, and no relation is stored. A relation is not shown to the person yet; a change that is traced
+along it is robotelos/robotelos#982. That the type also says what can be done with a thing ("cancel the dinner"), and with it the end of
+`Supersede.Reference`, is the second part of robotelos/robotelos#981.
+
+Scenarios (`references_test.go`): **TR1**, a taxi to the restaurant is for the one table; **TR2**, a pick is confirmed while the model is not
+trusted, and a no leaves no relation; **TR3**, of two tables the person says which; **TR4**, a table that is over, cancelled, of another
+person or agent, or a thing of another type is not offered; **TR5**, a number that is not on the list stores nothing, and the person is asked
+once; **TR6**, a missing time and the thing are one question, also when the new plan names its step anew; **TR7**, a cleaning after a
+machine's slot needs its declaration and no change to the engine; **TR8**, a guessed time is asked after the thing; **TR9**, of two taxis a yes is
+about the one that was asked about; **TR10**, a question that fails does not stop the taxi; **TR11**, after a value and the thing the next value
+is still asked; **TR12**, the pick survives a crash; **TR13**, a table that is cancelled, or a step that is changed, before the booking leaves no
+relation. Unit tests:
+`refer_test.go` in `taskplanner`, `engine` and `evalkit`.

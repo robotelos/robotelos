@@ -134,7 +134,7 @@ func (e *Engine) keepThing(ctx context.Context, tx *sql.Tx, st *runState, o op, 
 		starts, ends, st.ID, o.Key, st.ID+"/"+o.Key, keys, values); err != nil {
 		return fmt.Errorf("engine: keep the thing of %s: %w", o.Key, err)
 	}
-	return nil
+	return e.linkThing(ctx, tx, st, o, made)
 }
 
 // KeptThing is a thing as its owner's agent may see it.
@@ -152,10 +152,23 @@ type KeptThing struct {
 // what runs without an agent made.
 type ThingReader struct{ Account, Owner, Agent string }
 
+// notUndone says of the thing t that nothing observed since says that it was undone, such as a table that the restaurant cancelled.
+const notUndone = `NOT EXISTS (SELECT 1 FROM robotelos_goal_effects u WHERE u.account_id = t.account_id AND u.thing_id = t.thing_id AND u.undone_at IS NOT NULL)`
+
 // Things lists the things of the reader, the newest first, at most limit of them. Another account, another person of the account and
 // another agent of the same person get none of them, and a reader without an account or an owner gets nothing. db connects as the engine's
 // role, which row level security does not bind to one account, so the query names the account, the owner and the agent.
 func Things(ctx context.Context, db *sql.DB, by ThingReader, limit int) ([]KeptThing, error) {
+	return readThings(ctx, db, by, limit, `true`)
+}
+
+// currentThings is Things for those of the types that are not over at now and were not undone; with ids that are not nil, for those only.
+func currentThings(ctx context.Context, db *sql.DB, by ThingReader, types, ids []string, now time.Time, limit int) ([]KeptThing, error) {
+	return readThings(ctx, db, by, limit, `t.type = ANY($5::text[]) AND ($6::text[] IS NULL OR t.thing_id = ANY($6::text[]))
+		   AND COALESCE(t.ends_at, t.starts_at, 'infinity') > $7 AND `+notUndone, types, ids, now)
+}
+
+func readThings(ctx context.Context, db *sql.DB, by ThingReader, limit int, where string, args ...any) ([]KeptThing, error) {
 	if by.Account == "" || by.Owner == "" {
 		return nil, nil
 	}
@@ -164,8 +177,8 @@ func Things(ctx context.Context, db *sql.DB, by ThingReader, limit int) ([]KeptT
 		       (SELECT json_object_agg(f.key, f.value) FROM robotelos_facts f
 		         WHERE f.account_id = t.account_id AND f.scope_kind = 'resource' AND f.scope_id = t.thing_id)
 		  FROM robotelos_things t
-		 WHERE t.account_id = $1 AND t.owner_id = $2 AND t.agent_id = $3
-		 ORDER BY t.created_at DESC, t.thing_id LIMIT $4`, by.Account, by.Owner, by.Agent, limit)
+		 WHERE t.account_id = $1 AND t.owner_id = $2 AND t.agent_id = $3 AND `+where+`
+		 ORDER BY t.created_at DESC, t.thing_id LIMIT $4`, append([]any{by.Account, by.Owner, by.Agent, limit}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the things: %w", pglock.Classify(err))
 	}
@@ -188,6 +201,37 @@ func Things(ctx context.Context, db *sql.DB, by ThingReader, limit int) ([]KeptT
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("engine: read the things: %w", err)
+	}
+	return out, nil
+}
+
+// ThingLink says that the thing From is for the thing To, or is related to it in another declared way.
+type ThingLink struct{ From, Relation, To, Basis string }
+
+// ThingLinks lists the relations of the reader's things that hold now, the oldest first.
+func ThingLinks(ctx context.Context, db *sql.DB, by ThingReader) ([]ThingLink, error) {
+	if by.Account == "" || by.Owner == "" {
+		return nil, nil
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT l.from_thing_id, l.relation, l.to_thing_id, l.basis
+		  FROM robotelos_thing_links l JOIN robotelos_things t ON t.thing_id = l.from_thing_id
+		 WHERE l.account_id = $1 AND l.owner_id = $2 AND t.agent_id = $3 AND l.ended_at IS NULL
+		 ORDER BY l.began_at, l.from_thing_id, l.to_thing_id`, by.Account, by.Owner, by.Agent)
+	if err != nil {
+		return nil, fmt.Errorf("engine: read the relations of the things: %w", pglock.Classify(err))
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ThingLink
+	for rows.Next() {
+		var l ThingLink
+		if err := rows.Scan(&l.From, &l.Relation, &l.To, &l.Basis); err != nil {
+			return nil, fmt.Errorf("engine: read a relation of a thing: %w", err)
+		}
+		out = append(out, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("engine: read the relations of the things: %w", err)
 	}
 	return out, nil
 }

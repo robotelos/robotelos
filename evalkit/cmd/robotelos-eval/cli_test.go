@@ -49,6 +49,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 		"planner":  {"data": "evalkit/testdata/planner.json", "report": ""},
 		"chooser":  {"data": "evalkit/testdata/chooser.json"},
 		"rhythm":   {"data": "evalkit/testdata/rhythm.json"},
+		"refer":    {"data": "evalkit/testdata/refer.json"},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {
 		for _, s := range srcs {
@@ -60,6 +61,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 	merge(want["planner"], common, pace, graded)
 	merge(want["chooser"], common)
 	merge(want["rhythm"], common)
+	merge(want["refer"], common)
 
 	root := newCommand(envOf(nil))
 	for target, flags := range want {
@@ -213,5 +215,28 @@ func TestTheRhythmTargetCountsItsAnswersAndWritesTheReport(t *testing.T) {
 	}
 	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
 		t.Errorf("the report was not written: %v %s", err, b)
+	}
+}
+
+// The refer target says what each kind of mistake cost and whether the bar is met.
+func TestTheReferTargetSaysWhetherTheBarIsMet(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"answer":{"english":"to the dinner","thing":"1"}}`) // right for some cases, wrong for the others
+	url := server(t, &ans)
+	out := filepath.Join(t.TempDir(), "refer.json")
+	code, stdout, stderr := execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "refer.json"), "--set", "held", "--k", "3", "--out", out)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"refer, model fake", `set "held", k=3`, "missed 0, asked 0, unusable 0", "k=3): missed", "differs: want none"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
+		t.Errorf("the report was not written: %v %s", err, b)
+	}
+	if _, stdout, _ := execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "refer.json"), "--set", "dev"); !strings.Contains(stdout, "not judged") {
+		t.Errorf("a run of the other set with k=1 is judged:\n%s", stdout)
 	}
 }
