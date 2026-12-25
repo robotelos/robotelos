@@ -77,6 +77,7 @@ Unpack the CLI and the server archive into the same folder, and the tools into a
 
 ```powershell
 $bin = 'C:\robotelos\bin'
+$sec = 'C:\robotelos\secrets'
 Get-ChildItem robotelos_*.zip, robotelos-server_*.zip | ForEach-Object { Expand-Archive $_ -DestinationPath $bin -Force }
 Get-ChildItem robotelos-tools_*.zip | ForEach-Object { Expand-Archive $_ -DestinationPath C:\robotelos\tools -Force }
 & "$bin\robotelos.exe" version
@@ -100,6 +101,7 @@ function New-Db($name, $port, $db, $urlfile) {
 }
 New-Db robotelos-db-data 15433 robotelos "$sec\db-data.url"
 New-Db robotelos-db-control 15435 robotelos_control "$sec\db-control.url"
+Start-Sleep 8   # let PostgreSQL finish starting before dev up
 ```
 
 These files hold passwords. Keep them private.
@@ -124,16 +126,18 @@ The command stays in the foreground, so open a second terminal for the next step
 
 ### Sign in
 
-In the second terminal, set the variable again and add a context for the signed-in user:
+In the second terminal, set the variables again, add a context for the signed-in user, and sign in:
 
 ```powershell
 $env:ROBOTELOS_CONFIG = 'C:\robotelos\config.yaml'
 $bin = 'C:\robotelos\bin'
+$sec = 'C:\robotelos\secrets'
 & "$bin\robotelos.exe" context set inst-admin --api 127.0.0.1:18444 `
   --issuer http://127.0.0.1:18081/realms/robotelos --web http://127.0.0.1:18090 --login --use
+& "$bin\robotelos.exe" --context inst-admin login
 ```
 
-The command prints a URL and a code. Open the URL in a browser and sign in as user `dev`. The password is in `C:\robotelos\dev\credentials\dev-user-password`. In the test, a script did this browser step, and a person did not. The sign-in finished with `Logged in to context inst-admin.` and `robotelos whoami` showed `dev@robotelos.localhost`.
+`context set` only saves the context. `login` prints a URL and a code and waits. Open the URL in a browser and sign in as user `dev`. The password is in `C:\robotelos\dev\credentials\dev-user-password`. In the test, a script did this browser step, and a person did not. The sign-in finished with `Logged in to context inst-admin.` and `robotelos whoami` showed `dev@robotelos.localhost`.
 
 ### Chat with the mock agent
 
@@ -149,6 +153,9 @@ Type a line such as `hello from the install test` and wait a few seconds. The bu
 ### Stop
 
 ```powershell
+$env:ROBOTELOS_CONFIG = 'C:\robotelos\config.yaml'
+$bin = 'C:\robotelos\bin'
+$sec = 'C:\robotelos\secrets'
 & "$bin\robotelos.exe" --context inst-admin logout
 & "$bin\robotelos.exe" dev down --database-url-file "$sec\db-data.url" --control-database-url-file "$sec\db-control.url"
 docker stop robotelos-db-data robotelos-db-control
@@ -182,7 +189,7 @@ Use a separate kubeconfig file so that your own `current-context` stays as it is
 
 ```powershell
 $env:KUBECONFIG = 'C:\robotelos\kubeconfig'
-kind create cluster --name robotelos-trial --kubeconfig $env:KUBECONFIG --config kind.yaml
+kind create cluster --name robotelos-trial --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --kubeconfig $env:KUBECONFIG --config kind.yaml
 ```
 
 ### Install the charts
