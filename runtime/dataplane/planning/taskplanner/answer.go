@@ -191,6 +191,18 @@ func DerivePlan(p PlanAnswer, cat Catalog) (Proposal, error) {
 	return derivePlan(p, cat, MaxPlanSteps)
 }
 
+// withoutSelfWait drops the dependency of the only step of a plan on itself: nothing is meant by it. With more steps another one may be
+// meant, so that goes back to the model. It runs before code adds the steps the contracts require.
+func withoutSelfWait(p PlanAnswer) PlanAnswer {
+	if len(p.Steps) != 1 || !slices.Contains(p.Steps[0].DependsOn, p.Steps[0].Key) {
+		return p
+	}
+	key := p.Steps[0].Key
+	p.Steps = slices.Clone(p.Steps)
+	p.Steps[0].DependsOn = slices.DeleteFunc(slices.Clone(p.Steps[0].DependsOn), func(d string) bool { return d == key })
+	return p
+}
+
 // derivePlan is DerivePlan with a limit on the number of steps of its own: a revision holds the
 // steps that took effect and the new ones.
 func derivePlan(p PlanAnswer, cat Catalog, maxSteps int) (Proposal, error) {
@@ -283,9 +295,9 @@ func derivePlanWithout(p PlanAnswer, cat Catalog, maxSteps int, skip map[string]
 			case seenDep[d]:
 				add(CodeDuplicateDep, path, "")
 			case d == s.Key:
-				add(CodeSelfDep, path, "")
+				add(CodeSelfDep, path, "a step does not depend on itself: leave it out")
 			case !seen[d] && !setKeys[d]:
-				add(CodeUnknownDep, path, "")
+				add(CodeUnknownDep, path, "no step has this key: plan the step, or leave it out when nothing has to be done before")
 			}
 			seenDep[d] = true
 		}

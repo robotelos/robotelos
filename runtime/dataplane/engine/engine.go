@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/robotelos/robotelos/protocol/usage"
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -467,6 +468,12 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 		}
 		return false, nil
 	}
+	// A round whose person left the conversation does nothing more, and says nothing there.
+	if left, err := e.starterLeft(ctx, st); err != nil {
+		return false, err
+	} else if left {
+		return true, e.restWithoutStarter(ctx, st)
+	}
 	// A run that killed the engines that took it does nothing more but say so and pause (R3): what it would do next is what killed them.
 	if quarantined(e.cfg.MaxCrashes, st) {
 		return e.stop(ctx, st, codeQuarantined, "the run stopped the engine that worked on it several times", stopQuarantined)
@@ -896,6 +903,9 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 			}
 		}
 		data := map[string]any{"objective": goal.Objective, "outputs": outputs}
+		if own := e.ownWords(st.Plan, outputs); len(own) > 0 {
+			data[foreign.OwnWords] = own
+		}
 		if toldBefore > 0 {
 			data["told_before"] = toldBefore
 		}
@@ -1255,8 +1265,11 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 	}
 	if o.Kind == "model" {
 		kind := "plan"
-		if o.Key == selectionKey {
+		switch o.Key {
+		case selectionKey:
 			kind = "select"
+		case rhythmKey:
+			kind = "rhythm"
 		}
 		return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 			mr := ModelRequest{Kind: kind, Input: o.Input}

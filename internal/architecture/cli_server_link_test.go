@@ -16,6 +16,7 @@ import (
 // until the entry is deleted here, so the list cannot go stale.
 var cliServerPackages = []string{
 	"dataplane/engine",
+	"dataplane/foreign", // the engine and the narrator take the ways to reach somebody out of what others wrote with it
 	"dataplane/interaction",
 	"dataplane/internal/goals",
 	"dataplane/internal/planning/behavior",

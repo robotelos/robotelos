@@ -1,0 +1,380 @@
+{
+  "format": "evalkit-report/1",
+  "target": "interpreter",
+  "model": "qwen3:8b",
+  "prompt": "interaction-interpreter@21#8af0856e845b",
+  "set": "held",
+  "evidence": "L3",
+  "k": 3,
+  "attempts": 1,
+  "cases": [
+    {
+      "case": {
+        "id": "handoff-held-answer-de",
+        "say": "Das Dokument heißt G-31",
+        "want": "answer",
+        "set": "held",
+        "openWork": [
+          "Die Baugenehmigung für die Garage bekommen",
+          "Das Paket aus Leipzig verfolgen"
+        ],
+        "goals": [
+          {
+            "objective": "Die Baugenehmigung für die Garage bekommen",
+            "state": "NEEDS_ANSWER"
+          },
+          {
+            "objective": "Das Paket aus Leipzig verfolgen",
+            "state": "WATCHING"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "notice",
+            "description": "Which document is the notice?"
+          }
+        ],
+        "wantValues": {
+          "notice": "G-31"
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 770
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 615
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 609
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "handoff-held-not-yet-de",
+        "say": "Alles klar, danke dir!",
+        "want": "chat",
+        "set": "held",
+        "openWork": [
+          "Die Baugenehmigung für die Garage bekommen",
+          "Das Paket aus Leipzig verfolgen"
+        ],
+        "goals": [
+          {
+            "objective": "Die Baugenehmigung für die Garage bekommen",
+            "state": "NEEDS_ANSWER"
+          },
+          {
+            "objective": "Das Paket aus Leipzig verfolgen",
+            "state": "WATCHING"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "notice",
+            "description": "Which document is the notice?"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 452
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 447
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 449
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "handoff-held-status-de",
+        "say": "Wie steht es um die Baugenehmigung?",
+        "want": "status",
+        "set": "held",
+        "openWork": [
+          "Die Baugenehmigung für die Garage bekommen",
+          "Das Paket aus Leipzig verfolgen"
+        ],
+        "goals": [
+          {
+            "objective": "Die Baugenehmigung für die Garage bekommen",
+            "state": "NEEDS_ANSWER"
+          },
+          {
+            "objective": "Das Paket aus Leipzig verfolgen",
+            "state": "WATCHING"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "notice",
+            "description": "Which document is the notice?"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 445
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 451
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 418
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "handoff-held-change-en",
+        "say": "Change the coffee machine claim, please mention that it also leaks",
+        "want": "amend",
+        "set": "held",
+        "openWork": [
+          "Settle the warranty claim for the coffee machine"
+        ],
+        "goals": [
+          {
+            "objective": "Settle the warranty claim for the coffee machine",
+            "state": "NEEDS_ANSWER"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "ACHIEVED"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "remedy",
+            "description": "What remedy did you get?"
+          },
+          {
+            "field": "evidence",
+            "description": "Which document shows it?"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 462
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 449
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 420
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "handoff-held-other-work-en",
+        "say": "Remind me tomorrow at 9 to call my sister",
+        "want": "work",
+        "set": "held",
+        "openWork": [
+          "Settle the warranty claim for the coffee machine"
+        ],
+        "goals": [
+          {
+            "objective": "Settle the warranty claim for the coffee machine",
+            "state": "NEEDS_ANSWER"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "ACHIEVED"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "remedy",
+            "description": "What remedy did you get?"
+          },
+          {
+            "field": "evidence",
+            "description": "Which document shows it?"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 591
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 592
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 646
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "handoff-held-cancel-en",
+        "say": "Forget the warranty claim, I bought a new machine",
+        "want": "cancel",
+        "set": "held",
+        "openWork": [
+          "Settle the warranty claim for the coffee machine"
+        ],
+        "goals": [
+          {
+            "objective": "Settle the warranty claim for the coffee machine",
+            "state": "NEEDS_ANSWER"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "ACHIEVED"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "remedy",
+            "description": "What remedy did you get?"
+          },
+          {
+            "field": "evidence",
+            "description": "Which document shows it?"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 440
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 406
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 413
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "handoff-held-evidence-en",
+        "say": "It is in the document mail-88",
+        "want": "answer",
+        "set": "held",
+        "openWork": [
+          "Settle the warranty claim for the coffee machine"
+        ],
+        "goals": [
+          {
+            "objective": "Settle the warranty claim for the coffee machine",
+            "state": "NEEDS_ANSWER"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "ACHIEVED"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "remedy",
+            "description": "What remedy did you get?"
+          },
+          {
+            "field": "evidence",
+            "description": "Which document shows it?"
+          }
+        ],
+        "wantValues": {
+          "evidence": "mail-88"
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 614
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 612
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 621
+        }
+      ]
+    }
+  ],
+  "metrics": {
+    "runs": 21,
+    "exact": 21,
+    "unusable": 0,
+    "pass_k": 7,
+    "work": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "tn": 18
+    },
+    "matrix": {
+      "amend": {
+        "amend": 3
+      },
+      "answer": {
+        "answer": 6
+      },
+      "cancel": {
+        "cancel": 3
+      },
+      "chat": {
+        "chat": 3
+      },
+      "status": {
+        "status": 3
+      },
+      "work": {
+        "work": 3
+      }
+    },
+    "latency_p50_ms": 452,
+    "latency_p90_ms": 621,
+    "latency_max_ms": 770
+  }
+}

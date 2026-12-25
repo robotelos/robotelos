@@ -48,6 +48,9 @@ func Planner() Prompt { return mustLoad("planner") }
 // Selector is the prompt that chooses, from an index of one line for each capability, the few that a request needs.
 func Selector() Prompt { return mustLoad("selector") }
 
+// Rhythm is the prompt that says whether a schedule repeats in a rhythm that a calendar of weekdays can hold.
+func Rhythm() Prompt { return mustLoad("rhythm") }
+
 // Load reads a prompt by file name (without extension).
 func Load(name string) (Prompt, error) {
 	raw, err := files.ReadFile("files/" + name + ".md")
@@ -85,8 +88,14 @@ func mustLoad(name string) Prompt {
 	return p
 }
 
+// ContactRequest is the prompt that says which contact details a person asked for (narrator.ContactModel).
+func ContactRequest() Prompt { return mustLoad("contact-request") }
+
 // WorkChooser is the prompt that picks, from the pieces of work that are open, the one a wish of the person is about.
 func WorkChooser() Prompt { return mustLoad("work-chooser") }
+
+// OptionChooser is the prompt that reads which option of an open choice an answer picks.
+func OptionChooser() Prompt { return mustLoad("option-chooser") }
 
 // InstructionsPlaceholder and PersonalityPlaceholder mark where the instructions and the personality of the
 // agent are put into the ReAct prompt. They are filled in one pass, with the text escaped.

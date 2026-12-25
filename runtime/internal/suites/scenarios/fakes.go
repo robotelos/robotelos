@@ -36,6 +36,25 @@ type ScriptedModel struct {
 	answers  []json.RawMessage
 	calls    int
 	requests []engine.ModelRequest
+	rhythms  []json.RawMessage
+	asked    int // the questions for a rhythm
+}
+
+// PlainRhythm and OtherRhythm are the answers to the question whether a schedule repeats in every week.
+const (
+	PlainRhythm = `{"english":"every week","rhythm":"plain"}`
+	OtherRhythm = `{"english":"every other week","rhythm":"other"}`
+)
+
+// Rhythm sets the answers to the question for the rhythm of a schedule, in order; the last one is repeated. Without it every rhythm is
+// plain.
+func (m *ScriptedModel) Rhythm(answers ...string) *ScriptedModel {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, a := range answers {
+		m.rhythms = append(m.rhythms, json.RawMessage(a))
+	}
+	return m
 }
 
 // NewScriptedModel returns a model that gives the answers in order and repeats the
@@ -52,6 +71,17 @@ func NewScriptedModel(answers ...string) *ScriptedModel {
 func (m *ScriptedModel) Complete(_ context.Context, req engine.ModelRequest) (json.RawMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if req.Kind == "rhythm" { // a question of its own: it takes no answer of the script and counts as no planning
+		m.asked++
+		if len(m.rhythms) == 0 {
+			return json.RawMessage(PlainRhythm), nil
+		}
+		a := m.rhythms[0]
+		if len(m.rhythms) > 1 {
+			m.rhythms = m.rhythms[1:]
+		}
+		return a, nil
+	}
 	m.requests = append(m.requests, req)
 	i := m.calls
 	m.calls++
@@ -59,6 +89,13 @@ func (m *ScriptedModel) Complete(_ context.Context, req engine.ModelRequest) (js
 		i = len(m.answers) - 1
 	}
 	return m.answers[i], nil
+}
+
+// RhythmCalls is how many times the model was asked for the rhythm of a schedule.
+func (m *ScriptedModel) RhythmCalls() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.asked
 }
 
 // Calls is how many times the model was asked.
@@ -385,9 +422,11 @@ type ScriptedNarrator struct {
 	mu        sync.Mutex
 	texts     map[string]string // user's words → the message to write
 	calls     int
-	fail      int             // fail this many calls first, as an overloaded model does
-	overclaim int             // answer this many calls with a claim the facts do not support
-	failKinds map[string]bool // fail every call whose facts include one of these kinds
+	fail      int                 // fail this many calls first, as an overloaded model does
+	overclaim int                 // answer this many calls with a claim the facts do not support
+	failKinds map[string]bool     // fail every call whose facts include one of these kinds
+	copies    string              // tell a reached goal with every text of its outputs that holds this, word for word
+	asks      map[string][]string // the contact details that a person asks for, by their words
 	requests  []narrator.Request
 }
 
@@ -422,6 +461,41 @@ func (s *ScriptedNarrator) Heal(kind string) *ScriptedNarrator {
 
 // Overclaim makes the first n calls claim that the goal is done whatever the facts say.
 func (s *ScriptedNarrator) Overclaim(n int) *ScriptedNarrator { s.overclaim = n; return s }
+
+// Copies makes the model a poor one: it repeats every text of the outputs of a reached goal that holds part, as it stands, whatever it is
+// told about it.
+func (s *ScriptedNarrator) Copies(part string) *ScriptedNarrator { s.copies = part; return s }
+
+// Asks scripts which contact details the person asks for with these words; any other words ask for none.
+func (s *ScriptedNarrator) Asks(words string, kinds ...string) *ScriptedNarrator {
+	s.asks = map[string][]string{words: kinds}
+	return s
+}
+
+// Contacts implements narrator.ContactModel.
+func (s *ScriptedNarrator) Contacts(_ context.Context, words string) ([]string, error) {
+	return s.asks[words], nil
+}
+
+// textsWith are the texts anywhere in v that hold part.
+func textsWith(v any, part string) []string {
+	var out []string
+	switch v := v.(type) {
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			out = append(out, textsWith(v[k], part)...)
+		}
+	case []any:
+		for _, e := range v {
+			out = append(out, textsWith(e, part)...)
+		}
+	case string:
+		if strings.Contains(v, part) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
 
 // Calls is how many times the narrator model was asked.
 func (s *ScriptedNarrator) Calls() int {
@@ -621,7 +695,11 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		if again, _ := done.Data["again"].(bool); again {
 			return answer("It was undone, so I did it again. Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
 		}
-		return answer("Done: "+obj+".", narrator.AssertGoalAchieved, done.ID), nil
+		text := "Done: " + obj + "."
+		if s.copies != "" {
+			text = strings.Join(append([]string{text}, textsWith(done.Data["outputs"], s.copies)...), " ")
+		}
+		return answer(text, narrator.AssertGoalAchieved, done.ID), nil
 	}
 	if acc, ok := by[narrator.KindWorkAccepted]; ok {
 		text := "On it. I will tell you when it is done."
@@ -789,6 +867,9 @@ const (
 		`{"key":"reserve","capability":"restaurant.reserve","dependsOn":["taxi"],"input":{"date":"2030-06-15","time":"19:00","party_size":1},"provenance":{"party_size":{"source":"default","confidence":0,"quote":""},"time":{"source":"user","confidence":1,"quote":"19:00"}}}]}`
 )
 
+// FirstInList makes a ScriptedChooser name whatever is first in the list, as a small model does when the turn names nothing.
+const FirstInList = "first in the list"
+
 // ScriptedChooser answers which piece of work a turn is about, by the text of the turn: the ref it is told to give, or none. A turn it was
 // not told about is answered with none. It remembers what it was asked.
 type ScriptedChooser struct {
@@ -830,6 +911,18 @@ func (s *ScriptedChooser) Choose(_ context.Context, req interaction.ChooseReques
 	ref, ok := s.answers[req.TurnText]
 	if !ok {
 		ref = interaction.None
+	}
+	if ref == FirstInList {
+		ref = req.Candidates[0].Ref
+	} else if n := len(s.asked); n > 1 && req.Candidates[0].Number > 1 {
+		// The same question in another order, with the refs given anew: the same work is meant.
+		for _, was := range s.asked[n-2].Candidates {
+			for _, is := range req.Candidates {
+				if was.Ref == s.answers[req.TurnText] && was.Number == is.Number {
+					ref = is.Ref
+				}
+			}
+		}
 	}
 	return json.RawMessage(`{"ref":"` + ref + `"}`), nil
 }

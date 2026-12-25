@@ -29,7 +29,7 @@ At the end of each phase: `make check` (needs `$env:DOCKER_HOST='npipe:////./pip
 
 ### Hard rules
 
-- **No natural-language word of any language in Go code** (owner decision O12): no word list, no fixed sentence, no template. A reason is a code (`contract_changed`), never a text. Words live in prompt files (`ri/prompts/files/*.md`) and in what the model writes. If a task seems to need a word in code, stop and ask. This is a TARGET rule with three known deviations in the code (`ri/goalagent/bind.go`, `ri/narrator/narrator.go`, `protocol/server/approvals.go`); tasks 27 to 29 remove them. Do not extend them.
+- **No natural-language word of any language in Go code** (owner decision O12): no word list, no fixed sentence, no template. A reason is a code (`contract_changed`), never a text. Words live in prompt files (`ri/prompts/files/*.md`) and in what the model writes. If a task seems to need a word in code, stop and ask. This is a TARGET rule with two known deviations in the code (`ri/narrator/narrator.go`, `protocol/server/approvals.go`); tasks 28 and 29 remove them. Do not extend them.
 - Never send a capability call before its Operation is committed. Never re-dispatch an Operation in state `DISPATCHING` or `UNKNOWN` whose capability has an effect and no provider evidence.
 - No tool, server, model or account name on a metric; no prompt, input, result or credential in a log or a trace. A metric attribute key must be in `obs.Allowed` (`ri/obs/obs.go:88-91`).
 - Every new row has `account_id`; every migration follows `db/AGENTS.md` (new file, DDL that can run twice, row-level security, pgTAP test).
@@ -251,7 +251,7 @@ Question numbers refer to the design, section 9.
 
 Owner decision of the fix round. None of these replaces a word list or a sentence by another one in any language. Needs no measurement; independent of phases 0 to 4.
 
-- [ ] **27. A choice is answered by an index the model picks, not by a word list**: `ri/goalagent/bind.go` (delete `positions` and `fillers`), `ri/goalagent/bind_test.go`, `ri/goalagent/agent.go` (check `git status` for foreign edits first), `ri/interaction/chooser.go`, `ri/prompts/files/work-chooser.md` or a new prompt file (agree with the session that tunes prompts), `ri/goalagent` tests. Needs: none.
+- [x] (robotelos/robotelos#930) **27. A choice is answered by an index the model picks, not by a word list**: `ri/goalagent/bind.go` (delete `positions` and `fillers`), `ri/goalagent/bind_test.go`, `ri/goalagent/agent.go` (check `git status` for foreign edits first), `ri/interaction/chooser.go`, `ri/prompts/files/work-chooser.md` or a new prompt file (agree with the session that tunes prompts), `ri/goalagent` tests. Needs: none.
   - Rule: code still binds without a model when the message equals exactly one option's label or id (case and punctuation ignored; no word is removed) or is a bare digit that is an option's position. Otherwise, while a choice is open, one structured inference gets the message and the numbered options and answers with an index or `none` (schema-enforced, the pattern of `interaction.Chooser`). `none`, an index out of range, an unavailable model, or matches in two choices bind nothing.
   - [ ] red (first failing test) `TestAnOrdinalAnswerIsBoundByTheModelsIndexNotByAWordList` (a scripted model returns index 2 for a message in a language the code knows nothing about); then `TestNoIndexBindsNothing`, `TestAnExactLabelBindsWithoutAModelCall`
   - [ ] red telemetry `robotelos.model.calls` counts the call under its role; no message text in a span

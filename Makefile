@@ -317,7 +317,9 @@ FUZZ_TARGETS = \
 	.:fleet:FuzzDirRuntimeKeysStayInsideTheDirectory \
 	.:fleet:FuzzIDFromCertificateNeverNamesAFleetItCannotRebuild \
 	.:platform:FuzzCompareAnswersConsistently \
-	.:operator/projector:FuzzSpecFromPool
+	.:operator/projector:FuzzSpecFromPool \
+	.:voice/rtp/jitter:FuzzBuffer \
+	.:voice/rtp/rtcp:FuzzParse
 # $(call fuzz-run,entries,fuzztime): one `go test -fuzz` per entry; stops at the first failure.
 define fuzz-run
 @set -e; for t in $(1); do \

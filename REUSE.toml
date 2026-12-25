@@ -119,3 +119,10 @@ SPDX-License-Identifier = "Apache-2.0"
 path = ["deploy/ims-lab/Dockerfile", "deploy/ims-lab/kamailio-lab.patch"]
 SPDX-FileCopyrightText = ["2020-2025 Supreeth Herle", "2026 Robotelos contributors"]
 SPDX-License-Identifier = "BSD-2-Clause"
+
+# Calendar names taken from the Unicode CLDR by runtime/dataplane/capabilities/research/cldr/gen. This section comes after the blanket
+# rule for JSON files, so it wins.
+[[annotations]]
+path = ["runtime/dataplane/capabilities/research/cldr/names.json"]
+SPDX-FileCopyrightText = "2001-2026 Unicode, Inc."
+SPDX-License-Identifier = "Unicode-3.0"

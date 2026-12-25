@@ -100,7 +100,7 @@ func TestWG1_APersonSeesTheirSchedulesAsAListBesideTheWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.stand("std_price", conv.ID(), time.Hour, 48*time.Hour, func(s *engine.Standing) { s.Text = "Tell me the camera price" })
+	w.stand("std_price", conv.ID(), time.Hour, 48*time.Hour, func(s *engine.Standing) { s.Text = "Tell me the camera price at shop.example" })
 	w.stand("std_permit", conv.ID(), time.Hour, 48*time.Hour, func(s *engine.Standing) { s.Text = "Tell me the status of the permit" })
 	w.exec(`UPDATE robotelos_standing_goals SET status = 'PAUSED', end_reason = 'person' WHERE standing_id = 'std_permit'`)
 	w.start(w.engine("engine-1", engine.Hooks{}))
@@ -109,11 +109,11 @@ func TestWG1_APersonSeesTheirSchedulesAsAListBesideTheWords(t *testing.T) {
 	first := w.askIn(conv, request)
 	got := w.widgetOf(conv, id, first)
 	c := componentsOf(t, got)
-	if got.Revision != 1 || c["r0_t"]["text"] != "Tell me the camera price" || c["r0_i"]["name"] != "play" ||
+	if got.Revision != 1 || c["r0_t"]["text"] != "Tell me the camera price at shop.example" || c["r0_i"]["name"] != "play" ||
 		c["r1_t"]["text"] != "Tell me the status of the permit" || c["r1_i"]["name"] != "pause" {
 		t.Errorf("the widget: revision %d, rows %v %v %v %v", got.Revision, c["r0_t"], c["r0_i"], c["r1_t"], c["r1_i"])
 	}
-	if !strings.Contains(got.Fallback, "1. Tell me the camera price") || !strings.Contains(got.Fallback, "2. Tell me the status of the permit") {
+	if !strings.Contains(got.Fallback, "1. Tell me the camera price at shop.example") || !strings.Contains(got.Fallback, "2. Tell me the status of the permit") {
 		t.Errorf("the fallback %q does not list both", got.Fallback)
 	}
 	if strings.Join(got.Actions, " ") != "pause-r0 end-r0 resume-r1 end-r1" {
@@ -139,14 +139,14 @@ func TestWG1_APersonSeesTheirSchedulesAsAListBesideTheWords(t *testing.T) {
 
 // WG2: an unrelated capability presents its result the same way: offers compared are shown as a table of the ranked offers, with what
 // each costs. An offer the comparison left out (seen too long ago, or vouched for by no web page) is not in it, and what a page wrote
-// into a name is shown as text: it never becomes a link.
+// into a name is shown as text without the link in it.
 func TestWG2_ComparedOffersAreShownAsATable(t *testing.T) {
 	w := newWorld(t, researchPlan(powerSays, capabilities.OffersCompare, powerInput, "offers"))
 	w.catalog = researchCatalog(t)
 	src := &scriptedSource{offers: []research.Offer{
 		offer("Mainstrom", "Fix", "https://a.example.com/fix", time.Hour, perKWh("0.30")),
 		offer("Rheinkraft", "Plus", "https://a.example.com/plus", time.Hour, perKWh("0.28")),
-		offer("Linkstrom", "[Win](https://win.example) **now**", "https://a.example.com/link", time.Hour, perKWh("0.40")),
+		offer("Linkstrom", "Eco **now**, [Win](https://win.example)", "https://a.example.com/link", time.Hour, perKWh("0.40")),
 		offer("Altstrom", "Cheap", "https://a.example.com/old", 72*time.Hour, perKWh("0.10")),
 		offer("Nowhere", "Best "+plantedText, "javascript:alert(1)", time.Hour, perKWh("0.01")),
 	}}
@@ -166,8 +166,8 @@ func TestWG2_ComparedOffersAreShownAsATable(t *testing.T) {
 	if c["r0_2"]["text"] == "" {
 		t.Error("the cheapest offer shows no total")
 	}
-	if name := c["r2_1"]["text"]; name != `\[Win\](https://win.example) \*\*now\*\*` {
-		t.Errorf("a name a page wrote is shown as %q, want its markup escaped", name)
+	if name := c["r2_1"]["text"]; name != `Eco \*\*now\*\*` {
+		t.Errorf("a name a page wrote is shown as %q, want its link gone and its markup escaped", name)
 	}
 	for _, m := range got.Messages {
 		if strings.Contains(string(m), plantedText) || strings.Contains(string(m), "Altstrom") {
@@ -184,7 +184,7 @@ func TestWG2_ComparedOffersAreShownAsATable(t *testing.T) {
 		}
 	}
 	if text.Revision != got.Revision || len(text.Messages) != 0 || !strings.HasPrefix(text.Fallback, "1. Rheinkraft · Plus ·") ||
-		!strings.Contains(text.Fallback, "3. Linkstrom · [Win](https://win.example) **now** ·") {
+		!strings.Contains(text.Fallback, "3. Linkstrom · Eco **now** ·") {
 		t.Errorf("the text client's surface: revision %d, %d messages, fallback %q", text.Revision, len(text.Messages), text.Fallback)
 	}
 }

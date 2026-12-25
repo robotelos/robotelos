@@ -39,7 +39,7 @@ type Model interface {
 // ModelRequest is what the engine asks of the model: the frozen input of the Operation, as
 // recorded when it was created. A restart asks the same question.
 type ModelRequest struct {
-	Kind  string // "plan"
+	Kind  string // "plan", "select" or "rhythm"
 	Input json.RawMessage
 	// Agent is the release of the agent the run acts for, when the engine has an AgentAdmitter and the run names an
 	// agent: its instructions and model, as the conversation's pinned release has them. It is read when the call is
@@ -221,6 +221,9 @@ type Config struct {
 	Policy      taskplanner.Policy
 	Providers   map[string]Provider // by capability id
 	Hooks       Hooks
+	// Joined says whether a person has joined a conversation. A round of a standing goal is made only while the person who set it up is
+	// in the conversation it reports to (standingleft.go). Without it that is not looked at.
+	Joined func(ctx context.Context, account, conversation, subject string) (bool, error)
 	// Agents, when set, admits a run that names an agent to that agent's release before the model is asked, and
 	// hands the release to the model. A run whose agent cannot be admitted fails without calling the model.
 	Agents AgentAdmitter

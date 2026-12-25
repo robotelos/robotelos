@@ -220,8 +220,12 @@ func modelUsers(ctx context.Context, c Config, u trials.UserModel, rules string)
 	if open == nil {
 		open = openOllama
 	}
+	numCtx, err := models.NumCtx(os.Getenv)
+	if err != nil {
+		return nil, fmt.Errorf("open the user model: %w", err)
+	}
 	model, err := open(ctx, models.Config{
-		Provider: models.ProviderOllama, OllamaURL: u.URL, Planner: models.Spec{Name: u.Model, Temperature: *u.Temperature},
+		Provider: models.ProviderOllama, OllamaURL: u.URL, NumCtx: numCtx, Planner: models.Spec{Name: u.Model, Temperature: *u.Temperature},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("open the user model: %w", err)

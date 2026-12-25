@@ -139,9 +139,10 @@ func sdpPeer(sdp string) (peer netip.AddrPort, events int, err error) {
 			}
 		case strings.HasPrefix(fields[0], "m="):
 			inSession, inAudio = false, false
-			if port == 0 && len(fields) >= 4 && fields[0] == "m=audio" && fields[2] == "RTP/AVP" && slices.Contains(fields[3:], "0") {
-				port, _ = strconv.ParseUint(fields[1], 10, 16)
-				formats, inAudio = fields[3:], true
+			if port == 0 {
+				if port = pcmuPort(fields); port != 0 {
+					formats, inAudio = fields[3:], true
+				}
 			}
 		case inAudio && events < 0 && len(fields) == 2 && strings.HasPrefix(fields[0], "a=rtpmap:"):
 			format := strings.TrimPrefix(fields[0], "a=rtpmap:")
@@ -152,15 +153,32 @@ func sdpPeer(sdp string) (peer netip.AddrPort, events int, err error) {
 			}
 		}
 	}
-	if port == 0 || (!ip.IsGlobalUnicast() && !ip.IsLoopback()) {
+	if port == 0 || !usable(ip) {
 		return netip.AddrPort{}, -1, errors.New("softphone: the SIP answer has no PCMU audio address")
 	}
 	return netip.AddrPortFrom(ip, uint16(port)), events, nil
 }
 
-// sdpOffer offers PCMU and telephone-event (RFC 4733) for the keys 0-9, *, # and A-D.
-func sdpOffer(media netip.AddrPort) string {
-	return fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 %s\r\ns=Robotelos softphone\r\nc=IN IP4 %s\r\nt=0 0\r\nm=audio %d RTP/AVP 0 %d\r\n"+
+// pcmuPort returns the port of an m= line of PCMU audio, given as its fields, and 0 for any other line.
+func pcmuPort(m []string) uint64 {
+	if len(m) < 4 || m[0] != "m=audio" || m[2] != "RTP/AVP" || !slices.Contains(m[3:], "0") {
+		return 0
+	}
+	port, _ := strconv.ParseUint(m[1], 10, 16)
+	return port
+}
+
+// usable reports whether the phone takes ip as the address of a stream of the far end.
+func usable(ip netip.Addr) bool { return ip.IsGlobalUnicast() || ip.IsLoopback() }
+
+// sdpOffer offers PCMU and telephone-event (RFC 4733) for the keys 0-9, *, # and A-D, then the further sections.
+func sdpOffer(media netip.AddrPort, sections ...MediaSection) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "v=0\r\no=- 1 1 IN IP4 %s\r\ns=Robotelos softphone\r\nc=IN IP4 %s\r\nt=0 0\r\nm=audio %d RTP/AVP 0 %d\r\n"+
 		"a=rtpmap:0 PCMU/8000\r\na=rtpmap:%d telephone-event/8000\r\na=fmtp:%d 0-16\r\na=ptime:20\r\na=sendrecv\r\n",
 		media.Addr(), media.Addr(), media.Port(), offeredEvents, offeredEvents, offeredEvents)
+	for _, s := range sections {
+		s.offerLines(&b)
+	}
+	return b.String()
 }

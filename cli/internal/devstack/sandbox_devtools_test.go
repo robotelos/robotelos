@@ -66,7 +66,7 @@ func TestUpWithTheGoalAgentRunsTheSandboxAndTellsTheDataPlane(t *testing.T) {
 	o.SandboxAddr = "127.0.0.1:0"
 	t.Cleanup(func() { lookupEnv = os.Getenv })
 	lookupEnv = func(k string) string {
-		return map[string]string{"ROBOTELOS_GATEWAY_AGENT": "goal", "ROBOTELOS_MODELS_OLLAMA_URL": "http://127.0.0.1:11434"}[k]
+		return map[string]string{"ROBOTELOS_GATEWAY_AGENT": "goal", "ROBOTELOS_MODELS_OLLAMA_URL": "http://127.0.0.1:11434", "ROBOTELOS_MODELS_NUM_CTX": "8192"}[k]
 	}
 	r := startUp(t, o)
 	waitStack(t, record)
@@ -76,6 +76,9 @@ func TestUpWithTheGoalAgentRunsTheSandboxAndTellsTheDataPlane(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := string(conf)
+	if !strings.Contains(env, "ROBOTELOS_MODELS_NUM_CTX=8192\n") {
+		t.Errorf("the data plane does not get the context window of the operator:\n%s", env)
+	}
 	var sandboxURL string
 	for l := range strings.SplitSeq(env, "\n") {
 		if v, ok := strings.CutPrefix(l, "ROBOTELOS_ENGINE_RESTAURANT_URL="); ok {

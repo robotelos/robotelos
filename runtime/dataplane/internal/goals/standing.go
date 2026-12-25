@@ -11,7 +11,7 @@ import (
 // StandingStatus is the lifecycle state of a standing goal, one that is kept by a round of work each time it falls due, and not achieved
 // once. It is no Goal: each round is a Goal of its own.
 //
-//	ACTIVE  -> PAUSED  a person, a round that failed, or a used-up budget
+//	ACTIVE  -> PAUSED  a person, a round that failed, a used-up budget, or the person who set it up left the conversation
 //	PAUSED  -> ACTIVE  a person
 //	ACTIVE  -> ENDED   a person, or its time is over
 //	PAUSED  -> ENDED   a person
@@ -35,6 +35,7 @@ const (
 	ByFailure StandingReason = "failure" // the round before failed and waits for someone to look at it
 	ByBudget  StandingReason = "budget"  // all its rounds are made
 	ByHorizon StandingReason = "until"   // its time is over
+	ByLeaving StandingReason = "left"    // the person who set it up is no longer in its conversation
 )
 
 // Errors a change of a standing goal can return. The words of the first two are for the person.
@@ -126,6 +127,15 @@ func (s Standing) Pause() (Standing, error) {
 		s.Status, s.Reason = StandingPaused, ByPerson
 	}
 	return s, nil
+}
+
+// Leave pauses an active standing goal because the person who set it up is no longer in its conversation. One that is not active stays as it
+// is, with its reason: it makes no rounds anyway.
+func (s Standing) Leave() Standing {
+	if s.Status == StandingActive {
+		s.Status, s.Reason = StandingPaused, ByLeaving
+	}
+	return s
 }
 
 // Resume is the person's resume. One that used up its rounds needs more of them; for any other pause more changes nothing, and an active
