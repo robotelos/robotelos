@@ -1088,20 +1088,26 @@ Scenarios (`family_test.go`, specs `proactive/family-{school,club}-weekly.json`;
 
 Slice 1 of ADR 0057 (decisions 1 to 3).
 
-**A photo is a part of the person's message.** A client sends a JPEG, PNG or WebP picture as a raw part beside the text, within the
-message limit of 1 MiB (SDK option `robotelos.Photo`, low-level `client.SendParts`). The protocol server refuses a part that claims an
-image type it does not accept, or whose bytes are not what it claims, and an image sent by link (`protocol.CheckPhoto`). The interpreter
-and the planner read only that the person shared one: the text of the turn ends with `[shared a photo]` (`goalagent.PhotoNote`); a value
-taken from the person's words is read without it. No model is given the bytes.
+**A photo is a part of the person's message.** A client sends a JPEG, PNG or WebP picture as a raw part beside the text (SDK option
+`robotelos.Photo`, low-level `client.SendParts`). The whole frame stays within the message limit of 1 MiB and the bytes travel base64
+encoded, so a photo is at most about 750 KiB; the client scales it down. The protocol server refuses a part that claims an image type it
+does not accept (parameters ignored; `image/jpg` is no registered type), whose bytes are not what it claims, or an image sent by link
+(`protocol.CheckPhoto`). The interpreter reads only that the person shared one: its turn ends with `[shared a photo]`
+(`goalagent.PhotoNote`), so that a message that is only a photo is a turn too. The person's words, from which values are taken, never hold
+the note; the planner's request holds it only when the message has no words. No model is given the bytes.
 
 **`photos.read` reads it.** A QUERY with the facts to read (one to eight, in general words) and how many of the person's photos back
 (0 the latest, at most 4). Code finds the photo in the journal of the run's conversation, among the messages the run's person sent, never
 an agent's or another participant's, and never by a link (`capabilities.ConversationPhotos`); a run that no person started reads none. A
 photo reader the operator wires (contract `photohttp`, `POST /v1/photos/read`, settings `ROBOTELOS_ENGINE_PHOTOS_URL` and
-`ROBOTELOS_ENGINE_PHOTOS_KEY_FILE`) answers each fact with how it was obtained: `label`, with the text it was read from, or `seen`. Code
-keeps a label fact only where the text writes its value, compared without case, spaces and dashes, and otherwise as seen; facts not asked
-for are dropped, one per name, a label before a seen one; what was not read is listed under `unread`. Narrator rule 38 gives a seen fact
-as a guess the person confirms and never uses it for a draft before.
+`ROBOTELOS_ENGINE_PHOTOS_KEY_FILE`, 30 s per request) answers each fact with how it was obtained: `label`, with the text it was read from,
+or `seen`. Code parts them. A label fact whose value is written in its text, compared on letters and digits without case and beginning and
+ending where a word or number of the text does ("E2" is not in "E24", "3.40" not in "23,40"), is one of `facts`; anything else, and a
+name the label gives two values for, is one of `guesses`. Facts not asked for are dropped, one per name; what was not read is listed under
+`unread`. Only `facts` has a type (`photo_facts`), so the capability graph can give it to a later step and never a guess; narrator rule 38
+tells a guess as what it looks like and asks the person to confirm it. The journal is read back a page of 50 events at a time, at most 400
+events. "The latest photo" is the latest when the step runs: a step that waits while the person sends another reads the newer one, and the
+result says when the photo was shared, which rule 38 tells when it is not recent.
 
 **Safety first.** Narrator rule 37: when the person's words name a danger to people (water near electricity, gas, smoke, fire, sparks, a
 burn), the first message begins with general safety steps and the emergency number, also when it only says that work started; never a
@@ -1111,13 +1117,15 @@ Fit check (3.14): (a) Nothing names an appliance: a label, a display or a meter 
 with one step; no new status. (c) Code decides which photo is read and what counts as read from a label; the model only names the facts.
 (d) No new node. (e) The photo reaches the reader only through the capability, typed, within the research budget.
 
-Scenarios (`photos_test.go`, specs `proactive/photo-{dishwasher,boiler}.json`; two unrelated sources, the type label of a dishwasher
-and the display of a heating boiler):
+Scenarios (`photos_test.go`, specs `proactive/photo-{dishwasher,receipt}.json`; two unrelated sources, the type label of a dishwasher
+and a till receipt) and unit tests (`photos_test.go` in `capabilities` and `research`, `photonote_test.go`, `protocol/photo_test.go`):
 - **APhotoFromASecondClientIsReadAndOnlyWhatItsLabelWritesIsTakenAsRead**: the person speaks in a voice call, hangs up and sends the
-  photo from a text client into the same conversation; maker and model are told as read, a maker the label does not write and the damage
-  only as seen, an unasked fact is dropped, the pressure is unread; the reader got exactly the shared photo, no model did, nothing was sent.
+  photo from a text client into the same conversation; maker, model, total and date are facts, the damage, the card and a shop taken
+  from a part of the total are guesses, an unasked fact is dropped; the reader got exactly the shared photo, no model did (neither its
+  bytes nor base64), nothing was sent.
 - **OnlyThePersonsOwnPhotoIsReadInAGroup**: with another person's later photo in the group the person's own is read; with only the
-  other person's photo the read is refused and no photo is read; a part that claims to be a JPEG and is none is refused by the server.
+  other person's photo the read is refused once, not retried, and no photo is read; a part that claims to be a JPEG and is none is refused
+  by the server.
 
 **Limits.** The photo stays in the journal under its retention; one photo cannot be deleted alone. Whether a real model follows rules 37
 and 38 is not measured here (robotelos/robotelos#974). The voice call and the photo are not yet one activity: the goal starts with the

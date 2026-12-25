@@ -331,7 +331,7 @@ func TestTheNarratorPromptPutsSafetyFirstAndTellsWhatAPhotoShows(t *testing.T) {
 	p := Narrator()
 	for _, words := range []string{
 		"emergency number", "never a diagnosis", "also in a WORK_ACCEPTED message", "do not repeat them",
-		`"how": "label"`, `"how": "seen"`, "ask the user to confirm it", "never use it for a draft", `"unread"`, "clearer photo",
+		`"facts" and "guesses"`, "ask the user to confirm it", "never give it as certain", `"unread"`, "clearer photo", `"shared_at"`,
 	} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the narrator prompt does not say %q", words)

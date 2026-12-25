@@ -50,6 +50,10 @@ const (
 
 const webSearchPerplexity = "perplexity"
 
+// photoTimeout bounds one request to the photo reader: a vision model reading a photo of up to the message limit takes longer than a
+// search.
+const photoTimeout = 30 * time.Second
+
 // ResearchConfig is the sources of research and their limits.
 type ResearchConfig struct {
 	WebSearch, WebSearchURL string
@@ -225,7 +229,7 @@ func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[s
 			return nil, fmt.Errorf("photos: %w", err)
 		}
 		// Where a conversation's photos are found is set by the engine role, which builds the conversation store.
-		photos, err := research.NewPhotos(reader, research.Config{Source: "photos", Budget: budget, Telemetry: cfg.Models.Telemetry, Logger: logger})
+		photos, err := research.NewPhotos(reader, research.Config{Source: "photos", Budget: budget, Timeout: photoTimeout, Telemetry: cfg.Models.Telemetry, Logger: logger})
 		if err != nil {
 			return nil, fmt.Errorf("photos: %w", err)
 		}

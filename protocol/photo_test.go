@@ -24,6 +24,8 @@ func TestOnlyAPhotoWhoseBytesSayWhatItClaimsIsAccepted(t *testing.T) {
 	}{
 		{"jpeg", protocol.Part{Raw: jpeg, MediaType: "image/jpeg"}, true},
 		{"png, upper case type", protocol.Part{Raw: png, MediaType: "IMAGE/PNG"}, true},
+		{"jpeg with a parameter", protocol.Part{Raw: jpeg, MediaType: "image/jpeg; q=0.9"}, true},
+		{"image/jpg is no type", protocol.Part{Raw: jpeg, MediaType: "image/jpg"}, false},
 		{"webp", protocol.Part{Raw: webp, MediaType: "image/webp"}, true},
 		{"png bytes claimed as jpeg", protocol.Part{Raw: png, MediaType: "image/jpeg"}, false},
 		{"text claimed as jpeg", protocol.Part{Raw: []byte("hello, not a picture"), MediaType: "image/jpeg"}, false},

@@ -334,8 +334,8 @@ type sendOptions struct {
 	photos   []protocol.Part
 }
 
-// Photo adds a photo to the message: a JPEG, PNG or WebP picture of at most the message limit, which the client scales down before
-// (ADR 0057 decision 1). The text of the message may then be empty.
+// Photo adds a photo to the message: a JPEG, PNG or WebP picture (ADR 0057 decision 1). The whole message, with the photo base64
+// encoded, stays within the message limit of 1 MiB, so a photo is at most about 750 KiB: scale it down before. The text may then be empty.
 func Photo(mediaType string, image []byte) SendOption {
 	return func(o *sendOptions) { o.photos = append(o.photos, protocol.Part{Raw: image, MediaType: mediaType}) }
 }

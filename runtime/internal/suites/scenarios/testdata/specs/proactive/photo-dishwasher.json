@@ -2,7 +2,7 @@
   "id": "proactive-photo-dishwasher",
   "version": 1,
   "use_case": "arrange a household repair from a photo (PA-J08)",
-  "goal": "the person sends a photo of the type label of their leaking dishwasher with their message; the maker and the model are told as read from the label, the damage only as seen, a fact the reader adds unasked is dropped, only the photo the person shared is read and nothing is sent to anyone",
+  "goal": "the person sends a photo of the type label of their leaking dishwasher with their message; the maker and the model are told as read from the label, the damage only as a guess, a fact the reader adds unasked is dropped, only the photo the person shared is read and nothing is sent to anyone",
   "persona": {"name": "Alice", "traits": ["busy"]},
   "start": {"say": "Hier ist das Typenschild, welches Modell ist das?", "intent": "work"},
   "success_criteria": [

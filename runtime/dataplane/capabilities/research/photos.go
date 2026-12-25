@@ -50,11 +50,13 @@ const (
 	maxFactText  = 300
 )
 
-// CheckFacts keeps of what a reader answered only the facts asked for, at most one per name: a label fact only when its value is written
-// in its text, and otherwise as seen, without the text. A label fact wins over a seen one of the same name. It returns the kept facts in
-// the order asked and the names that were not read.
-func CheckFacts(asked []string, got []PhotoFact) (kept []PhotoFact, unread []string) {
+// CheckFacts keeps of what a reader answered only the facts asked for, at most one per name, and parts them: facts read as text on the
+// item, whose value is written in their text, and guesses, which were only seen or whose text does not write them. Two different
+// values read for one name are a guess. It returns both in the order asked and the names that were not read. Only facts may be bound
+// into later steps: a guess is told, and is used only once the person said it in their own words.
+func CheckFacts(asked []string, got []PhotoFact) (facts, guesses []PhotoFact, unread []string) {
 	byName := map[string]PhotoFact{}
+	labels := map[string]map[string]bool{} // the different values read as labels, by name
 	for _, f := range got {
 		name := factName(f.Name, asked)
 		value := strings.TrimSpace(f.Value)
@@ -64,20 +66,27 @@ func CheckFacts(asked []string, got []PhotoFact) (kept []PhotoFact, unread []str
 		fact := PhotoFact{Name: name, Value: value, How: HowSeen}
 		if text := strings.TrimSpace(f.Text); f.How == HowLabel && len([]rune(text)) <= maxFactText && writtenIn(value, text) {
 			fact.How, fact.Text = HowLabel, text
+			if labels[name] == nil {
+				labels[name] = map[string]bool{}
+			}
+			labels[name][squeeze(value)] = true
 		}
-		if old, ok := byName[name]; ok && (old.How == HowLabel || fact.How == HowSeen) {
-			continue
+		if old, ok := byName[name]; !ok || (old.How == HowSeen && fact.How == HowLabel) {
+			byName[name] = fact
 		}
-		byName[name] = fact
 	}
 	for _, name := range asked {
-		if f, ok := byName[name]; ok {
-			kept = append(kept, f)
-		} else {
+		f, ok := byName[name]
+		switch {
+		case !ok:
 			unread = append(unread, name)
+		case f.How == HowLabel && len(labels[name]) == 1:
+			facts = append(facts, f)
+		default: // seen, or the label says two things: neither is read
+			guesses = append(guesses, PhotoFact{Name: f.Name, Value: f.Value, How: HowSeen})
 		}
 	}
-	return kept, unread
+	return facts, guesses, unread
 }
 
 // factName is the asked name a reader's name stands for, compared without case and spaces; empty when none was asked.
@@ -90,12 +99,35 @@ func factName(name string, asked []string) string {
 	return ""
 }
 
-// writtenIn says whether value is written in text, compared without case, spaces, dashes and dots: a type label writes "SMV 4HTX 24E" as
-// well as "SMV4HTX24E".
+// writtenIn says whether value is written in text, compared on letters and digits only, without case: a type label writes "SMV 4HTX
+// 24E" as well as "SMV4HTX24E". The value must begin and end where a word or number of the text begins and ends, so that "E2" is not
+// written in "E24" nor "3.40" in "23,40".
 func writtenIn(value, text string) bool {
-	v := squeeze(value)
-	return v != "" && strings.Contains(squeeze(text), v)
+	v := []rune(squeeze(value))
+	if len(v) == 0 {
+		return false
+	}
+	tr := []rune(text)
+	var alnum []rune
+	var at []int // the index in tr of each rune of alnum
+	for i, r := range tr {
+		if isAlnum(r) {
+			alnum, at = append(alnum, unicode.ToLower(r)), append(at, i)
+		}
+	}
+	for s := 0; s+len(v) <= len(alnum); s++ {
+		if string(alnum[s:s+len(v)]) != string(v) {
+			continue
+		}
+		first, last := at[s], at[s+len(v)-1]
+		if (first == 0 || !isAlnum(tr[first-1])) && (last == len(tr)-1 || !isAlnum(tr[last+1])) {
+			return true
+		}
+	}
+	return false
 }
+
+func isAlnum(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 func squeeze(s string) string {
 	return strings.Map(func(r rune) rune {
@@ -145,7 +177,7 @@ func (p *Photos) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, er
 	}
 	var asked []string
 	for _, f := range in.Facts {
-		if f = strings.TrimSpace(f); f != "" && factName(f, asked) == "" {
+		if f = strings.TrimSpace(f); squeeze(f) != "" && factName(f, asked) == "" {
 			asked = append(asked, f)
 		}
 	}
@@ -157,7 +189,7 @@ func (p *Photos) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, er
 	case c.Subject == "" || c.ConversationID == "":
 		return nil, refuse(errors.New("research: a photo is read only for the person who shared it, in the conversation they shared it in"))
 	case p.photos == nil:
-		return nil, errors.New("research: photos.read cannot find the photos of a conversation")
+		return nil, refuse(errors.New("research: photos.read cannot find the photos of a conversation"))
 	}
 	found, err := p.photos(ctx, c.AccountID, c.ConversationID, c.Subject, in.Earlier)
 	if err != nil {
@@ -174,9 +206,10 @@ func (p *Photos) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, er
 	}); err != nil {
 		return nil, err
 	}
-	kept, unread := CheckFacts(asked, got)
+	facts, guesses, unread := CheckFacts(asked, got)
 	return encode(map[string]any{
-		"facts": append([]PhotoFact{}, kept...), "count": len(kept), "unread": append([]string{}, unread...),
+		"facts": append([]PhotoFact{}, facts...), "guesses": append([]PhotoFact{}, guesses...), "count": len(facts) + len(guesses),
+		"unread":       append([]string{}, unread...),
 		"photo":        map[string]any{"shared_at": photo.SharedAt, "media_type": photo.MediaType, "earlier": in.Earlier},
 		"retrieved_at": p.calls.cfg.Now().UTC().Format(time.RFC3339), "source": p.calls.cfg.Source,
 	})

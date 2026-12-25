@@ -8,6 +8,7 @@ package scenarios
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -28,7 +29,7 @@ import (
 // PA-J08 (robotelos/robotelos#787, ADR 0057), slice 1: a photo the person shares in a message is read by photos.read. The person tells
 // the assistant about the fault in a voice call, hangs up, and sends the photo from another client into the same conversation. The real
 // provider finds the photo in the conversation's journal, a played photo reader answers, and code keeps a fact as read from the label
-// only where its text writes it. Two unrelated sources: the type label of a dishwasher and the display of a heating boiler.
+// only where its text writes it, as a word or number of its own. Two unrelated sources: the type label of a dishwasher and a till receipt.
 
 // interpretSocial is a turn that asks for nothing.
 const interpretSocial = `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"SOCIAL"}]}`
@@ -60,15 +61,15 @@ func photoCases() []photoCase {
 		},
 		told: "maker=Bosch/label | model=SMV 4HTX 24E/label | damage=water at the bottom of the door/seen",
 	}, {
-		name: "boiler display", call: "Die Heizung ist aus und zeigt einen Fehler.", says: "Das zeigt das Display der Therme.",
-		photo: jpegOf("display of a heating boiler"), facts: []string{"model", "error code", "maker", "pressure"},
+		name: "receipt", call: "Ich hab den Kassenbon vom Baumarkt fotografiert.", says: "Was hat das Dichtungsset gekostet und wann war das?",
+		photo: jpegOf("receipt of a hardware store"), facts: []string{"total", "date", "shop", "card"},
 		read: []research.PhotoFact{
-			{Name: "model", Value: "ecoTEC plus VC 206", How: research.HowLabel, Text: "ecoTEC plus VC 206/5-5"},
-			{Name: "Error Code", Value: "F.28", How: research.HowLabel, Text: "F.28"},
-			{Name: "maker", Value: "Vaillant", How: research.HowLabel, Text: "ecoTEC plus"}, // the text does not write it: only seen
+			{Name: "Total", Value: "23,40", How: research.HowLabel, Text: "SUMME EUR 23,40"},
+			{Name: "date", Value: "19.12.2026", How: research.HowLabel, Text: "19.12.2026 14:32"},
+			{Name: "shop", Value: "3,40", How: research.HowLabel, Text: "SUMME EUR 23,40"}, // a part of a number: a guess
+			{Name: "card", Value: "Visa", How: research.HowSeen},
 		},
-		told:   "model=ecoTEC plus VC 206/label | error code=F.28/label | maker=Vaillant/seen",
-		unread: "pressure",
+		told: "total=23,40/label | date=19.12.2026/label | shop=3,40/seen | card=Visa/seen",
 	}}
 }
 
@@ -82,7 +83,7 @@ func photoPlan(statement string, facts []string, earlier int) string {
 	return `{"planFormat":"semantic-v1","intent":"GOAL","goal":{"statement":"` + statement + `",
 	  "successCriteria":[{"key":"read","fact":"photo.count","op":"exists"}]},
 	  "steps":[{"key":"read","capability":"` + capabilities.PhotosRead + `","input":` + in + `,"dependsOn":[],
-	  "produces":{"photo.facts":"facts","photo.count":"count","photo.unread":"unread","photo.photo":"photo","photo.retrieved_at":"retrieved_at"}}]}`
+	  "produces":{"photo.facts":"facts","photo.guesses":"guesses","photo.count":"count","photo.unread":"unread","photo.photo":"photo","photo.retrieved_at":"retrieved_at"}}]}`
 }
 
 // photoReader is a played reader: it answers by the photo it is given and keeps every query.
@@ -125,7 +126,8 @@ func photoProviders(w *world, reader *photoReader) map[string]engine.Provider {
 func toldFacts(w *world) (told, unread string) {
 	out := w.toldOutputs()
 	var lines []string
-	if facts, ok := out["photo.facts"].([]any); ok {
+	for _, key := range []string{"photo.facts", "photo.guesses"} {
+		facts, _ := out[key].([]any)
 		for _, f := range facts {
 			m, _ := f.(map[string]any)
 			lines = append(lines, m["name"].(string)+"="+m["value"].(string)+"/"+m["how"].(string))
@@ -187,9 +189,26 @@ func TestPAJ08_APhotoFromASecondClientIsReadAndOnlyWhatItsLabelWritesIsTakenAsRe
 			if !slices.Contains(w.interp.Seen(), turn) {
 				t.Errorf("the interpreter was not told of the photo: %q", w.interp.Seen())
 			}
+			// The planner plans the person's words: the note is no part of them, so it can ground no value.
 			for _, r := range w.model.Requests() {
-				if bytes.Contains(r.Input, pc.photo[11:]) {
-					t.Error("a model was given the photo")
+				if strings.Contains(string(r.Input), goalagent.PhotoNote) {
+					t.Errorf("the planner's request holds the note: %.300s", r.Input)
+				}
+			}
+			// No model is given the photo: not the planner, not the narrator, not the interpreter, neither its bytes nor as JSON writes them.
+			encoded, payload := base64.StdEncoding.EncodeToString(pc.photo), string(pc.photo[11:])
+			var given []string
+			for _, r := range w.model.Requests() {
+				given = append(given, string(r.Input))
+			}
+			for _, r := range w.narr.Requests() {
+				raw, _ := json.Marshal(r)
+				given = append(given, string(raw))
+			}
+			given = append(given, w.interp.Seen()...)
+			for _, in := range given {
+				if strings.Contains(in, encoded) || strings.Contains(in, payload) || strings.Contains(in, encoded[:12]) {
+					t.Fatalf("a model was given the photo: %.200s", in)
 				}
 			}
 			if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'message.send'`); n != 0 {
@@ -265,6 +284,13 @@ func TestPAJ08_OnlyThePersonsOwnPhotoIsReadInAGroup(t *testing.T) {
 				if n := w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`); n != 0 {
 					t.Errorf("%d goals achieved without the person's photo", n)
 				}
+				// Refused once, never tried again, and the reader was never asked.
+				if n := w.count(`SELECT max(attempt) FROM robotelos_engine_operations WHERE capability = $1`, capabilities.PhotosRead); n != 1 {
+					t.Errorf("the read was tried %d times, want 1: a refusal is not retried", n)
+				}
+				if n := len(reader.asked()); n != 0 {
+					t.Errorf("the reader was asked %d times", n)
+				}
 			}
 			for _, q := range reader.asked() {
 				if !bytes.Equal(q.Image, own) {
@@ -278,7 +304,7 @@ func TestPAJ08_OnlyThePersonsOwnPhotoIsReadInAGroup(t *testing.T) {
 // The specs send the photo with the person's first message; the state says what was told and what the reader was given.
 func init() {
 	for _, pc := range photoCases() {
-		id := map[string]string{"dishwasher label": "proactive-photo-dishwasher", "boiler display": "proactive-photo-boiler"}[pc.name]
+		id := map[string]string{"dishwasher label": "proactive-photo-dishwasher", "receipt": "proactive-photo-receipt"}[pc.name]
 		proactiveProfiles[id] = profile{
 			plan: func() string { return photoPlan(pc.says, pc.facts, 0) }, catalog: familyCatalog, photo: pc.photo,
 			providers: func(w *world, _ *Source) map[string]engine.Provider {

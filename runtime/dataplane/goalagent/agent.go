@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,7 +74,9 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		return protocol.AgentTurn{}, errors.New("goalagent: an interpreter and a narrator are required")
 	}
 	last := history[len(history)-1]
-	text := turnText(last)
+	// text is the person's words, from which values are taken; said is what the interpreter reads, with PhotoNote when the message
+	// carries a photo, so that a message that is only a photo is a turn too.
+	text, said := firstText(last), turnText(last)
 	prior := history[:len(history)-1]
 
 	// 0. A clear answer to an open choice is handled before anything is classified. The
@@ -140,7 +143,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// 1. Cheap and certain: no classification model, no work. The narrator still writes
 	// the reply.
 	var in interaction.Interpretation
-	if r := interaction.Route(interaction.Turn{Text: text}); open == nil && approval == nil && !amendable && paused == nil && len(stopped) == 0 && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
+	if r := interaction.Route(interaction.Turn{Text: said}); open == nil && approval == nil && !amendable && paused == nil && len(stopped) == 0 && len(obligations) == 0 && r.Kind == interaction.NoDomainAction {
 		if r.Disposition == interaction.Silent {
 			return protocol.AgentTurn{Silent: true}, nil
 		}
@@ -172,7 +175,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		wait.Goals = knownGoals(goals)
 		wait.Fields = openFields(obligations)
 		wait.Known = knownFields(changeable)
-		if in, err = a.Interpreter.InterpretWith(ctx, text, interpreterHistory(prior), a.offered(ctx), wait); err != nil {
+		if in, err = a.Interpreter.InterpretWith(ctx, said, interpreterHistory(prior), a.offered(ctx), wait); err != nil {
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: interpret the turn: %w", err)
 		}
 	}
@@ -184,7 +187,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	spokenOutcome := ""
 
 	// 3. The facts the narrator may speak from.
-	facts := []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": text}}}
+	facts := []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": said}}}
 	var require []string
 	for i, act := range out.Acts {
 		if act.Kind == interaction.ActRequestWork || act.Kind == interaction.ActAnswerInput || act.Kind == interaction.ActAmendWork || act.Kind == interaction.ActSuspendWork || act.Kind == interaction.ActResumeWork {
@@ -215,7 +218,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// 4. Only a request for work creates anything durable. The planner is given the
 	// user's own words, never the interpreter's restatement.
 	req := engine.Request{
-		AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, AgentID: a.AgentID, Text: text, Origin: origin,
+		AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, AgentID: a.AgentID, Text: requestText(text, said), Origin: origin,
 	}
 	// A wish that is about one piece of work (stop, wait, go on) while several are open: which one is decided before anything is recorded.
 	runID := ""
@@ -674,8 +677,8 @@ func typed(e protocol.Event) bool {
 // there is one, never its bytes. photos.read reads it.
 const PhotoNote = "[shared a photo]"
 
-// turnText is the text of a message as the interpreter and the planner read it: its first text, and PhotoNote when it carries a photo.
-// A value taken from the person's words is read from firstText, which never holds the note.
+// turnText is the text of a message as the interpreter reads it: its first text, and PhotoNote when it carries a photo. A value taken
+// from the person's words is read from firstText, which never holds the note.
 func turnText(e protocol.Event) string {
 	text := firstText(e)
 	var c protocol.MessageContent
@@ -686,6 +689,15 @@ func turnText(e protocol.Event) string {
 		return PhotoNote
 	}
 	return text + " " + PhotoNote
+}
+
+// requestText is the request the planner plans and grounds values in: the person's words, or the turn when the message is only a photo,
+// so that the planner knows there is one. The note then grounds nothing: no capability takes it as a value.
+func requestText(text, turn string) string {
+	if strings.TrimSpace(text) == "" {
+		return turn
+	}
+	return text
 }
 
 func firstText(e protocol.Event) string {
