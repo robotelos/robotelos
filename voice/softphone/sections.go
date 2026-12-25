@@ -127,8 +127,8 @@ func sdpParts(sdp string) (session sdpPart, media []sdpPart) {
 // answeredSections reads what the answer says to the offered sections: its media section i+1 answers offered[i], after the audio.
 func answeredSections(sdp string, offered []MediaSection) ([]AnsweredSection, error) {
 	session, media := sdpParts(sdp)
-	if len(media) == 0 || pcmuPort(media[0].media) == 0 {
-		return nil, errors.New("softphone: the first media section of the SIP answer is not the PCMU audio")
+	if len(media) == 0 || !isAudioLine(media[0].media) {
+		return nil, errors.New("softphone: the first media section of the SIP answer is not PCMU or PCMA audio")
 	}
 	if n := len(media) - 1; n > len(offered) {
 		return nil, fmt.Errorf("softphone: the SIP answer has %d media sections after the audio, %d were offered", n, len(offered))

@@ -33,7 +33,7 @@ type Call struct {
 	over                      chan struct{}  // closed when the call has ended: nothing is sent or handed on from then on
 	done                      chan struct{}  // closed when the call has been torn down
 	alive                     chan struct{}  // gets a signal for each accepted packet of the far end
-	live                      chan []byte    // the frames of Write, PCMU
+	live                      chan []byte    // the frames of Write, in the codec of the answer
 	playing, keying           chan struct{}  // one Play and one SendDTMF at a time
 	inviteLimit, byeLimit     time.Duration
 	writing                   sync.Mutex         // one ACK at a time: sipgo notes the address on the request it sends
@@ -51,6 +51,7 @@ type Call struct {
 	clients  []*sip.ClientTx // the INVITE and CANCEL transactions, which teardown terminates
 	torn     bool            // teardown has begun: no BYE to another fork starts any more
 	events   int             // the payload type of telephone-event in the answer; -1: none
+	codec    codec           // the audio format of the answer; set before Answered is told
 	reason   error           // why the call ended; set once, when over is closed
 	err      error           // what Err reports: reason, joined with a failed BYE; set before done is closed
 	clean    bool            // the call ended by a hang-up of either side, and a BYE that was owed was answered
@@ -73,7 +74,7 @@ func newCall(p *Phone, target string) *Call {
 		id: rand.Text() + "@robotelos-softphone", fromTag: rand.Text(), inviteBranch: newBranch(),
 		arrived: make(chan *sip.Response, 32), over: make(chan struct{}), done: make(chan struct{}), alive: make(chan struct{}, 1),
 		live: make(chan []byte, writeBuffer), playing: make(chan struct{}, 1), keying: make(chan struct{}, 1),
-		inviteLimit: p.inviteLimit, byeLimit: p.byeLimit, events: -1, hungUp: map[string]bool{},
+		inviteLimit: p.inviteLimit, byeLimit: p.byeLimit, events: -1, codec: pcmu, hungUp: map[string]bool{},
 	}
 }
 
@@ -139,12 +140,12 @@ func (c *Call) dial(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	peer, events, err := sdpPeer(string(answer.Body()))
+	peer, events, chosen, err := sdpPeer(string(answer.Body()))
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.events = events
+	c.events, c.codec = events, chosen
 	c.mu.Unlock()
 	if len(c.offered) > 0 { // without sections, nothing more of the answer is read
 		if c.sections, err = answeredSections(string(answer.Body()), c.offered); err != nil {
@@ -152,8 +153,8 @@ func (c *Call) dial(ctx context.Context) error {
 		}
 	}
 	c.cfg.Listener.Answered()
-	c.running.Go(func() { c.receiveAudio(peer, events) })
-	c.running.Go(func() { c.sendAudio(peer, events) })
+	c.running.Go(func() { c.receiveAudio(peer, events, chosen) })
+	c.running.Go(func() { c.sendAudio(peer, events, chosen) })
 	if limit := c.cfg.MediaTimeout; limit > 0 {
 		c.running.Go(func() { c.watch(limit) })
 	}

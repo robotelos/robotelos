@@ -40,6 +40,7 @@ var playoutTicks = func(*playout) (<-chan time.Time, func()) {
 // they never run at the same time, and nothing is called after the call has ended.
 type playout struct {
 	call    *Call
+	codec   codec // the audio format of the stream
 	buf     *jitter.Buffer
 	deliver sync.Mutex // held around every Listener.Audio and Listener.Digit, with the check of over inside
 	ticks   atomic.Int64
@@ -55,12 +56,12 @@ type playout struct {
 	idle    int       // ticks with held packets, no release and no push
 }
 
-func newPlayout(c *Call) (*playout, error) {
+func newPlayout(c *Call, audio codec) (*playout, error) {
 	buf, err := jitter.New(jitter.Config{Depth: playoutDepth, Capacity: playoutCapacity})
 	if err != nil {
 		return nil, fmt.Errorf("softphone: the jitter buffer: %w", err)
 	}
-	return &playout{call: c, buf: buf}, nil
+	return &playout{call: c, codec: audio, buf: buf}, nil
 }
 
 // push gives the buffer a packet of the audio stream and reports whether it was inserted. pkt must not alias the read buffer.
@@ -146,7 +147,7 @@ func (p *playout) run() {
 			return
 		case now := <-ticks:
 			for _, pkt := range p.tick(now) {
-				p.audio(now, decodeFrame(pkt.Payload))
+				p.audio(now, p.codec.decodeFrame(pkt.Payload))
 			}
 			p.ticks.Add(1)
 		}

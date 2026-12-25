@@ -193,7 +193,7 @@ func TestAnAnswerWithoutAudioFailsADialWithSections(t *testing.T) {
 	p.behave(behavior{inviteStatus: "200 OK", sections: "c=IN IP4 0.0.0.0\r\n"})
 	phone, _ := testPhone(t, p)
 	_, err := phone.Dial(t.Context(), room, WithMediaSections(channel()))
-	if err == nil || !strings.Contains(err.Error(), "no PCMU audio address") {
+	if err == nil || !strings.Contains(err.Error(), "no audio address") {
 		t.Errorf("dial: %v, want the error of a missing audio", err)
 	}
 }
