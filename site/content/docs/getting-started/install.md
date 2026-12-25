@@ -12,17 +12,17 @@ This page installs Robotelos from the files the project publishes, so you do not
 ## What was tested
 
 - **Version:** snapshot `0.0.0-dev.504+e955622`, which was still the current snapshot when the download and verify commands below were run again without a login.
-- **Machine:** Windows 11 with PowerShell and Docker.
+- **Machine:** Windows 11 with Docker. Windows PowerShell 5.1 ran every step except the chat, which ran in PowerShell 7.
 - **Part A:** download, signature and checksum check, `dev up` with two PostgreSQL containers of your own, sign in, chat with the built-in mock agent, stop.
 - **Part B:** both charts on a new kind cluster, and a check that the fleet opened a session.
 
-Not tested: Linux, macOS, the console in a browser, a manual browser sign-in (the browser step was automated by a script), and sign-in or chat on the Helm install. The charts and the container images were not signature-checked. Only `checksums.txt` was.
+Not tested: Linux, macOS, typing a line at the chat prompt, restarting the kind cluster, the console in a browser, a manual browser sign-in (the browser step was automated by a script), and sign-in or chat on the Helm install. The charts and the container images were not signature-checked. Only `checksums.txt` was.
 
 The scripts `install.ps1` and `install.sh` accept only signatures of the release workflow and refuse snapshots, so use the manual steps below.
 
 ## Part A: run the binaries on Windows
 
-You need Docker running, because `dev up` starts Keycloak in a container. You also need `cosign`: a single `cosign-windows-amd64.exe` from the [sigstore/cosign releases](https://github.com/sigstore/cosign/releases), which you check against that release's checksum file. Put it in the download folder.
+You need Docker running, because `dev up` starts Keycloak in a container. You also need `cosign`: a single `cosign-windows-amd64.exe` from the [sigstore/cosign releases](https://github.com/sigstore/cosign/releases). The test used v3.1.7. Download `cosign_checksums.txt` from the same release, and compare the SHA-256 of the `.exe` (`Get-FileHash`) with its line there. Put the `.exe` in the download folder.
 
 ### Download without a login
 
@@ -145,10 +145,12 @@ The chat program reads `ROBOTELOS_TOKEN` and `--url`. If you set neither, it rea
 
 ```powershell
 $env:ROBOTELOS_TOKEN = (Get-Content C:\robotelos\dev\token -Raw).Trim()
-& C:\robotelos\tools\robotelos-chat.exe --transport sse --url http://127.0.0.1:18787
+& { "hello from the install test"; Start-Sleep 8 } | & C:\robotelos\tools\robotelos-chat.exe --transport sse --url http://127.0.0.1:18787
 ```
 
-Type a line such as `hello from the install test` and wait a few seconds. The built-in mock agent answers with `You said: ...`. When you pipe a line into the program, keep its input open until the answer arrives. If the input closes at once, the program ends before the reply.
+In PowerShell 7 this printed `[par_dev] hello from the install test` and then `You said: hello from the install test`: the built-in mock agent answers within a few seconds. The `Start-Sleep` keeps the input open until the answer arrives, because the program ends when its input ends. In Windows PowerShell 5.1 the same line printed only the header and no reply, so use PowerShell 7 for this step.
+
+Typing a line yourself at the prompt was not tested. From the source, the program reads lines until end of input and prints `Ctrl-D to quit`. On Windows, end the input with Ctrl+Z and Enter, or stop the program with Ctrl+C. That is read from the code, not run.
 
 ### Stop
 
@@ -229,7 +231,7 @@ The test printed `dev|1`. This shows that the fleet opened a session. It does no
 docker stop robotelos-trial-control-plane
 ```
 
-This keeps the cluster. `docker start robotelos-trial-control-plane` brings it back. `kind delete cluster --name robotelos-trial --kubeconfig $env:KUBECONFIG` removes it.
+This keeps the cluster. `docker start robotelos-trial-control-plane` should bring it back, but that was not tested. `kind delete cluster --name robotelos-trial --kubeconfig $env:KUBECONFIG` removes it.
 
 ### What a production install must change
 
@@ -244,7 +246,7 @@ Read from the chart values, not tested. A production install turns the developme
 - `devFleet.enabled=false` and `fleets[]` with a `credentialHash` per fleet. In the data chart, your own `robotelos-fleet-ca` and `robotelos-fleet-credential` secrets, `fleet=<name>` and `controlPlane.address`.
 - `platformAdmins`.
 
-For the supported production path see the [production notes](/docs/getting-started/production-notes/).
+The [production notes](/docs/getting-started/production-notes/) cover what changes before a real deployment.
 
 ## Next steps
 

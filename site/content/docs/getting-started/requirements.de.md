@@ -10,7 +10,7 @@ Lesen Sie diese Seite vor dem [Quickstart](/docs/getting-started/quickstart/). S
 
 | Wenn Sie das tun wollen | Sie brauchen |
 |---|---|
-| Die lokale Instanz mit `robotelos dev` betreiben | Eine laufende Docker-Engine, und Go 1.27 beim Bauen aus dem Quellcode. `robotelos dev doctor` prüft den Rechner. Veröffentlichte Binärdateien: [Install from published artifacts](/docs/getting-started/install/) (Englisch) |
+| Die lokale Instanz mit `robotelos dev` betreiben | Eine laufende Docker-Engine, und Go 1.27 beim Bauen aus dem Quellcode. `robotelos dev doctor` prüft den Rechner. Veröffentlichte Binärdateien: [Aus veröffentlichten Artefakten installieren](/docs/getting-started/install/) (Seite auf Englisch) |
 | Aus dem Quellcode bauen | Die in `go.mod` festgelegte Go-Toolchain, derzeit `go1.27.5`. Go 1.21 oder neuer lädt die festgelegte Toolchain selbst herunter, solange `GOTOOLCHAIN` auf dem Standardwert steht |
 | Den Gateway selbst betreiben | PostgreSQL, zwei Datenbankrollen (eine Anwendungsrolle und eine Worker-Rolle) und eine Token-Datei. Siehe [Den Gateway betreiben](/docs/deploy/run-the-gateway/) |
 | Auf Kubernetes installieren | Docker, `kind`, `kubectl` und `helm` für den geführten Test mit zwei Clustern; einen Kubernetes-Cluster, einen OIDC-Provider und PostgreSQL für Ihre eigene Installation. Siehe [Fleets](/docs/concepts/fleets/) |
