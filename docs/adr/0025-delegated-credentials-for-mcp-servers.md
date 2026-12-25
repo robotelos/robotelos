@@ -2,6 +2,7 @@
 
 - **Status:** Proposed, 2026-11-25. Open. Two parts are already decided and are stated as such: the constraint (no stored user credential, ADR-MA-009, approved 2026-11-22) and the behaviour of round one (fail closed, the project owner's answer Q7 of 2026-11-25). The broker itself is not designed and nothing here is agreed beyond those two.
 - **Implemented:** no. Checked against the code on 2026-11-25 (read, not run).
+- **See also:** [ADR 0057](0057-personal-connections-and-the-credential-broker.md) (Proposed, 2026-12-25) designs the broker for personal connections. On acceptance it changes decision 1 for that case and answers open points 1, 2 and 4. Until then this ADR stands as written.
 - **Date:** 2026-11-25
 - **Scope:** How a tool call of a durable run reaches an MCP server that expects the **user's** identity (`forwardUserToken`), when the user's session may be over. Not servers with their own credential (ADR 0024), not the engine's calls to the Robotelos Control API (ADR 0029).
 - **Depends on:** ADR 0002 (the engine is the Broker), ADR 0007 (Robotelos stores no credentials), ADR 0024, ADR 0029.
