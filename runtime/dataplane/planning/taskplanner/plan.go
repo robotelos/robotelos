@@ -85,6 +85,9 @@ type CapabilityDef struct {
 	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
 	// owner of the capability declares it; it is no part of what the model is shown.
 	Lasting *Lasting `json:"lasting,omitempty"`
+	// Makes says what thing the capability's result stands for (thing.go): a reservation, a ride. The owner of the capability declares it;
+	// it is no part of what the model is shown.
+	Makes *Thing `json:"makes,omitempty"`
 	// Handoff says that the required inputs are what the person comes back with after doing something themselves (handoff.go). The owner
 	// of the capability declares it.
 	Handoff *Handoff `json:"handoff,omitempty"`

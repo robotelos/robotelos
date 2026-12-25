@@ -77,6 +77,9 @@ const (
 	envEngineDelegationKeyID = "ROBOTELOS_ENGINE_DELEGATION_KEY_ID"
 	// envEngineTestCapabilities adds the capabilities that exist for tests to the catalog (test.hold).
 	envEngineTestCapabilities = "ROBOTELOS_ENGINE_TEST_CAPABILITIES"
+	// envEngineKeepThings keeps what a capability made as a thing with an identity (ADR 0059). How long things are kept and how they are
+	// erased is not decided, so it is for simulated data, in local and dev only.
+	envEngineKeepThings = "ROBOTELOS_ENGINE_KEEP_THINGS"
 	// envEngineDiagAddr is a loopback address for the Go profiler (pprof); empty switches it off.
 	envEngineDiagAddr = "ROBOTELOS_ENGINE_DIAG_ADDR"
 	// envEngineHTTPAddr is the address of the probes /healthz and /readyz; empty switches them off.
@@ -136,6 +139,8 @@ type EngineConfig struct {
 	// TestCapabilities adds the capabilities for tests to the catalog and gives the engine their
 	// providers. It is off in the product: a person's request can then never plan them.
 	TestCapabilities bool
+	// KeepThings keeps what a capability made as a thing with an identity (engine.Config.KeepThings); local and dev only.
+	KeepThings bool
 	// NotifyChannels maps each channel the notifier serves to the kind of its adapter; none leaves notifications off.
 	NotifyChannels map[string]string
 	// NotifyInterval is how often the notifier takes the notifications that are due.
@@ -217,6 +222,16 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 			problems = append(problems, envEngineTestCapabilities+" must be true or false")
 		}
 		cfg.TestCapabilities = b
+	}
+	if v := strings.TrimSpace(getenv(envEngineKeepThings)); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			problems = append(problems, envEngineKeepThings+" must be true or false")
+		}
+		if b && cfg.Environment != "local" && cfg.Environment != "dev" {
+			problems = append(problems, envEngineKeepThings+" is for simulated data until retention and erasure of things are decided (ADR 0059): it needs "+envEngineEnvironment+" local or dev")
+		}
+		cfg.KeepThings = b
 	}
 	cfg.ControlAPIAddr = strings.TrimSpace(getenv(envEngineControlAPIAddr))
 	keyFile := strings.TrimSpace(getenv(envEngineDelegationKeyFile))
@@ -596,6 +611,7 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
 		Releases: releases, Environment: cfg.Environment,
+		KeepThings:  cfg.KeepThings,
 		WatchJitter: engine.DefaultWatchJitter, // watches that began together must not read together (epic #592, R1)
 	})
 	if err != nil {

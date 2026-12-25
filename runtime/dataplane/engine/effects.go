@@ -57,8 +57,8 @@ func (e *Engine) recordEffects(ctx context.Context, tx *sql.Tx, st *runState, go
 			return fmt.Errorf("engine: encode the undone condition of %s: %w", o.Capability, err)
 		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO robotelos_goal_effects (account_id, key, goal_id, run_id, capability, valid_until, undone_when)
-			VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`, st.Account, key, goalID, st.ID, o.Capability, until, string(when)); err != nil {
+			INSERT INTO robotelos_goal_effects (account_id, key, goal_id, run_id, op_key, capability, valid_until, undone_when)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`, st.Account, key, goalID, st.ID, o.Key, o.Capability, until, string(when)); err != nil {
 			return fmt.Errorf("engine: keep the effect %s of %s: %w", key, goalID, pglock.Classify(err))
 		}
 	}

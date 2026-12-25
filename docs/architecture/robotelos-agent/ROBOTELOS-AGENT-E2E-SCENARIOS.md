@@ -1233,3 +1233,30 @@ had; it lost "every other" in one Swedish and one Portuguese request); a period 
 Scenarios (`plannedstanding_test.go`, **TestSG_AScheduleThatRepeatsInAnotherRhythmIsNotSetUp**): every second Friday and every other day are
 not set up and the person is told; every Friday is; an answer that cannot be read sets up nothing. Evals: `evalkit/testdata/rhythm.json`
 (56 requests in 14 languages, half of them held out) with `robotelos-eval rhythm`, and the planner target, which asks the question as the engine does.
+
+### 3.52 What a capability made is kept as a thing (robotelos/robotelos#980, slice 1 of ADR 0059)
+
+A table, a ride and a reminder stayed inside the goal that made them. Now the owner of a capability declares what its result stands for
+(`CapabilityDef.Makes`, `taskplanner.Thing`): the type, the output with the provider's identifier, the inputs that give the time, and the few
+values by which a person recognises it. When the Operation succeeds, the engine keeps the thing in the same transaction (`engine/things.go`,
+migration `20270115100000`): `robotelos_things` holds the identity, the owner, the agent, the time and the Operation; the values are facts of
+the scope `resource`. No model takes part and the engine knows no kind of thing.
+
+- **Identity** is account, person, source, type and the provider's identifier, compared exactly. The provider names its source
+  (`engine.Sourced`); the remote booking provider uses the host and path of its address. A provider that names none is told apart by capability.
+- **Kept only** when the result shows what the capability promises and has a usable identifier, and when a person started the run. The late
+  result of a run that was given up is kept: the table is booked all the same.
+- **Read** through `engine.Things`, by account, person and agent. Nothing in the product reads it yet.
+- An effect (`robotelos_goal_effects`) names its Operation too, which joins it to its thing.
+- **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
+  (ADR 0059 decision 11).
+
+**Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
+`robotelos_thing_links` exists and nothing writes it (robotelos/robotelos#981). A cancelled thing is not marked as ended yet
+(robotelos/robotelos#982). A provider that moves to another address is another source. If two agents of a person get the same booking from
+one provider, it is the thing of the agent that recorded it first.
+
+Scenarios (`things_test.go`): **TH1**, three goals make three things, joined to their effects, and no other account, person or agent reads
+them; **TH2**, a result found again after a crash, and one given to two goals, is one thing; **TH3**, the same identifier of two providers is two
+things, and of one provider one; **TH4**, an unknown, unreadable, declined or unidentified result, and a run without a principal, leave none;
+**TH5**, a machine slot needs its declaration and no change to the engine. The late result is in `abandon_test.go`. pgTAP: `db/tests/things.test.sql`.

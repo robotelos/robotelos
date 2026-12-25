@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
+)
+
+// The things that capabilities make (ADR 0059, robotelos/robotelos#980). When an Operation whose capability declares a thing
+// (taskplanner.Thing) succeeds, the thing is kept in the transaction that records the result: its type, the person it belongs to, the
+// agent that made it, its source and the identifier there, its time, and the Operation. The few values it copies are facts of the scope
+// "resource" under its id. All of it is read by code from the typed input and the result; no model takes part, and the engine knows no
+// kind of thing. The ledger stays the record of what happened.
+
+// maxThingText bounds the source and the identifier of a thing, in bytes.
+const maxThingText = 200
+
+// sourceOf names the system whose identifiers the provider of the capability returns.
+func (e *Engine) sourceOf(capability string) string {
+	if s, ok := e.cfg.Providers[capability].(Sourced); ok {
+		return s.Source()
+	}
+	return "capability/" + capability
+}
+
+// checkSources refuses a provider that makes things and names no usable source: found at start, and not at the first booking.
+func (e *Engine) checkSources() error {
+	if !e.cfg.KeepThings {
+		return nil
+	}
+	for _, d := range e.cfg.Catalog.List() {
+		if _, served := e.cfg.Providers[d.ID]; !served || d.Makes == nil {
+			continue
+		}
+		if !thingText(e.sourceOf(d.ID)) {
+			return fmt.Errorf("engine: the provider of %s must name its source in 1 to %d bytes", d.ID, maxThingText)
+		}
+	}
+	return nil
+}
+
+// thingText says whether a text can be stored as part of the identity of a thing. PostgreSQL stores no zero byte.
+func thingText(s string) bool {
+	return s != "" && len(s) <= maxThingText && !strings.ContainsRune(s, 0)
+}
+
+// thingID derives the id of a thing from its identity, so that the same thing has the same id whoever records it. Each part is encoded as
+// a JSON string, so no two identities give the same text.
+func thingID(account, owner, source, kind, externalID string) string {
+	identity, _ := json.Marshal([]string{account, owner, source, kind, externalID})
+	sum := sha256.Sum256(identity)
+	return "thing_" + hex.EncodeToString(sum[:16])
+}
+
+// keepThing keeps the thing that a succeeded Operation made, in the transaction of its result. A thing that is known already stays as it
+// was first recorded, and so do its values. Nothing is kept for a run that no person started, for a result that does not show what the
+// capability promises, or for one without a usable identifier; that never stops the result from being recorded.
+//
+// The result of a run that the person stopped is kept too. It changes no fact of the goal, but the table is booked all the same.
+func (e *Engine) keepThing(ctx context.Context, tx *sql.Tx, st *runState, o op, result json.RawMessage) error {
+	owner := st.Request.Origin.Subject
+	if !e.cfg.KeepThings || st.Plan == nil || o.Kind != "capability" || owner == "" {
+		return nil
+	}
+	def, ok := e.cfg.Catalog.Lookup(o.Capability)
+	if !ok || def.Makes == nil {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(result, &fields) != nil || !promiseHolds(*def.Outcome, fields) {
+		return nil
+	}
+	external, ok := def.Makes.Identifier(result)
+	if !ok || !thingText(external) {
+		e.log.Warn("a result has no usable identifier, so its thing is not kept", "run", st.ID, "operation", o.Key, "capability", o.Capability)
+		return nil
+	}
+	zone := e.cfg.Zone
+	if zone == "" {
+		zone = "UTC"
+	}
+	source := e.sourceOf(o.Capability)
+	starts, ends := def.Makes.When(o.Input, zone)
+	kept := def.Makes.Kept(o.Input, result)
+	keys, values := make([]string, 0, len(kept)), make([]string, 0, len(kept))
+	for k := range kept {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		values = append(values, string(kept[k]))
+	}
+	// One statement: the values are written only with a new thing.
+	if _, err := tx.ExecContext(ctx, `
+		WITH made AS (
+			INSERT INTO robotelos_things (thing_id, account_id, owner_id, agent_id, source, type, external_id, starts_at, ends_at, run_id, op_key)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			ON CONFLICT DO NOTHING RETURNING account_id, thing_id
+		)
+		INSERT INTO robotelos_facts (account_id, scope_kind, scope_id, key, value, source)
+		SELECT made.account_id, 'resource', made.thing_id, kept.key, kept.value::json, $12
+		  FROM made, unnest($13::text[], $14::text[]) AS kept (key, value)`,
+		thingID(st.Account, owner, source, def.Makes.Type, external), st.Account, owner, st.Request.AgentID, source, def.Makes.Type, external,
+		starts, ends, st.ID, o.Key, st.ID+"/"+o.Key, keys, values); err != nil {
+		return fmt.Errorf("engine: keep the thing of %s: %w", o.Key, err)
+	}
+	return nil
+}
+
+// KeptThing is a thing as its owner's agent may see it.
+type KeptThing struct {
+	ID           string
+	Type         string
+	Source       string // the system that issued ExternalID
+	ExternalID   string
+	Starts, Ends time.Time // zero when the thing has no such time
+	RunID, OpKey string    // the Operation that made it
+	Values       map[string]json.RawMessage
+}
+
+// ThingReader names who reads things: the person they belong to and the agent that made them (ADR 0059 decision 8). An empty agent reads
+// what runs without an agent made.
+type ThingReader struct{ Account, Owner, Agent string }
+
+// Things lists the things of the reader, the newest first, at most limit of them. Another account, another person of the account and
+// another agent of the same person get none of them, and a reader without an account or an owner gets nothing. db connects as the engine's
+// role, which row level security does not bind to one account, so the query names the account, the owner and the agent.
+func Things(ctx context.Context, db *sql.DB, by ThingReader, limit int) ([]KeptThing, error) {
+	if by.Account == "" || by.Owner == "" {
+		return nil, nil
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT t.thing_id, t.type, t.source, t.external_id, t.starts_at, t.ends_at, t.run_id, t.op_key,
+		       (SELECT json_object_agg(f.key, f.value) FROM robotelos_facts f
+		         WHERE f.account_id = t.account_id AND f.scope_kind = 'resource' AND f.scope_id = t.thing_id)
+		  FROM robotelos_things t
+		 WHERE t.account_id = $1 AND t.owner_id = $2 AND t.agent_id = $3
+		 ORDER BY t.created_at DESC, t.thing_id LIMIT $4`, by.Account, by.Owner, by.Agent, limit)
+	if err != nil {
+		return nil, fmt.Errorf("engine: read the things: %w", pglock.Classify(err))
+	}
+	defer func() { _ = rows.Close() }()
+	var out []KeptThing
+	for rows.Next() {
+		var t KeptThing
+		var starts, ends sql.NullTime
+		var values []byte
+		if err := rows.Scan(&t.ID, &t.Type, &t.Source, &t.ExternalID, &starts, &ends, &t.RunID, &t.OpKey, &values); err != nil {
+			return nil, fmt.Errorf("engine: read a thing: %w", err)
+		}
+		if len(values) > 0 {
+			if err := json.Unmarshal(values, &t.Values); err != nil {
+				return nil, fmt.Errorf("engine: read the values of %s: %w", t.ID, err)
+			}
+		}
+		t.Starts, t.Ends = starts.Time, ends.Time
+		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("engine: read the things: %w", err)
+	}
+	return out, nil
+}
