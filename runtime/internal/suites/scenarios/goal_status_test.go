@@ -92,6 +92,11 @@ func goalsCatalog(t *testing.T) *taskplanner.Registry {
 			defs = append(defs, d)
 		}
 	}
+	// The repair's capabilities play no part here; without them the catalog stays under taskplanner.SelectionThreshold, so that the
+	// scripted planner answers in one call and is not first asked to choose from an index.
+	defs = slices.DeleteFunc(defs, func(d taskplanner.CapabilityDef) bool {
+		return slices.Contains([]string{capabilities.PhotosRead, capabilities.DraftsWrite, capabilities.QuotesRecord}, d.ID)
+	})
 	reg, err := taskplanner.NewRegistry(defs...)
 	if err != nil {
 		t.Fatal(err)

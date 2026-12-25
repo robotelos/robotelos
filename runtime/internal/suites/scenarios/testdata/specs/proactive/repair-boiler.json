@@ -1,0 +1,26 @@
+{
+  "id": "proactive-repair-boiler",
+  "version": 1,
+  "use_case": "arrange a household repair from what the person says (PA-J08)",
+  "goal": "the person names the error code of their boiler and asks for a heating service and an inquiry they send themselves; services are compared at the hours each states and one that does not serve the brand is left out; the draft carries the person's words and is handed over, the answer is kept once after they confirm the day, and nothing is sent to anyone",
+  "persona": {"name": "Alice", "traits": ["busy"]},
+  "start": {"say": "Die Heizung zeigt Fehlercode F.28, Vaillant. Such einen Heizungsdienst für 60311 und schreib mir eine Anfrage, die ich selbst schicke. Dann sag ich dir, was sie antworten.", "intent": "work"},
+  "branches": [
+    {"id": "answered", "when": {"agent_said_contains": "Over to you"}, "then": {"say": "Heizfix hat Dienstag um 10:00 frei, Anfahrt 35 EUR.", "intent": "answer"}},
+    {"id": "confirmed", "when": {"agent_said_contains": "Shall I go ahead"}, "then": {"say": "Ja", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Over to you", "n": 1},
+    {"kind": "agent_said_times", "value": "Fehlercode F.28. 60311.", "n": 1},
+    {"kind": "agent_said_times", "value": "Done: Arrange a repair of the boiler", "n": 1},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "run_status", "value": "COMPLETED"},
+    {"kind": "state_equals", "key": "draft_known", "value": ""},
+    {"kind": "state_equals", "key": "quote_kept", "value": "Heizfix|Tuesday 10:00|35|EUR"},
+    {"kind": "state_equals", "key": "ops_offers.compare", "value": "1"},
+    {"kind": "state_equals", "key": "ops_drafts.write", "value": "1"},
+    {"kind": "state_equals", "key": "ops_quotes.record", "value": "1"},
+    {"kind": "state_equals", "key": "ops_message.send", "value": "0"}
+  ],
+  "stop_conditions": {"max_turns": 3, "max_seconds": 40}
+}

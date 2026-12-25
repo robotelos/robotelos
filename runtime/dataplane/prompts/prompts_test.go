@@ -342,6 +342,17 @@ func TestTheNarratorPromptPutsSafetyFirstAndTellsWhatAPhotoShows(t *testing.T) {
 	}
 }
 
+// A service priced at the hours its seller states says so, since another seller may state other hours (ADR 0057 decision 4).
+func TestTheNarratorPromptTellsTheHoursAServiceIsPricedAt(t *testing.T) {
+	p := Narrator()
+	if !strings.Contains(p.Text, `"usage_stated"`) || !strings.Contains(p.Text, "another seller may state another") {
+		t.Error("the narrator prompt does not tell the hours a seller states")
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 49 {
+		t.Errorf("the narrator prompt version is %q, want 49 or later", p.Version)
+	}
+}
+
 // The model copied the only example of a schedule, weekdays with an end, into every schedule (robotelos/robotelos#917): the example names a
 // time and nothing else, and another shows that what repeats already is changed and not set up again.
 func TestThePlannerPromptShowsASchedule(t *testing.T) {

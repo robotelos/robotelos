@@ -716,6 +716,12 @@ func startNotifier(n *notify.Notifications, interval time.Duration, logger *slog
 // ones that exist for tests when the operator asked for them. more holds further providers, by capability.
 func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider, more ...map[string]engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
 	providers := map[string]engine.Provider{capabilities.ReminderCreate: reminders}
+	// What a service answered the person is theirs to bring back, and needs no source (ADR 0057 decision 6).
+	quotes, err := capabilities.NewQuotes(cfg.Zone)
+	if err != nil {
+		return nil, nil, func() {}, fmt.Errorf("quotes: %w", err)
+	}
+	providers[capabilities.QuotesRecord] = quotes
 	if schedules != nil {
 		for _, id := range []string{capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.ScheduleEnd} {
 			providers[id] = schedules

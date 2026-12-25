@@ -46,7 +46,7 @@ type PhotoFact struct {
 
 // The bounds of what is told of a fact.
 const (
-	maxFactValue = 120
+	maxFactValue = capabilities.MaxFactValue
 	maxFactText  = 300
 )
 
@@ -209,10 +209,21 @@ func (p *Photos) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, er
 	facts, guesses, unread := CheckFacts(asked, got)
 	return encode(map[string]any{
 		"facts": append([]PhotoFact{}, facts...), "guesses": append([]PhotoFact{}, guesses...), "count": len(facts) + len(guesses),
+		"lines":        Lines(facts),
 		"unread":       append([]string{}, unread...),
 		"photo":        map[string]any{"shared_at": photo.SharedAt, "media_type": photo.MediaType, "earlier": in.Earlier},
 		"retrieved_at": p.calls.cfg.Now().UTC().Format(time.RFC3339), "source": p.calls.cfg.Source,
 	})
+}
+
+// Lines writes facts as "name: value", one line each, in their order: the form in which a later step takes them as an input
+// (drafts.write), since an input holds no objects.
+func Lines(facts []PhotoFact) []string {
+	lines := make([]string, 0, len(facts))
+	for _, f := range facts {
+		lines = append(lines, f.Name+": "+f.Value)
+	}
+	return lines
 }
 
 // Lookup implements engine.Provider: a read has no effect.

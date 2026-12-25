@@ -307,3 +307,48 @@ func TestAVersionTheModelMadeUpIsDroppedAndDerived(t *testing.T) {
 		}
 	}
 }
+
+// An input that is bound only within the plan takes the facts a step of the plan found, and else stays empty: no producer is added for it,
+// and what the model wrote there without the person's words is dropped all the same, so that a guess cannot stand in for a fact.
+func TestAnInputBoundOnlyInThePlanAddsNoProducer(t *testing.T) {
+	read := CapabilityDef{
+		ID: "y.read", Version: "1", Description: "Reads facts.", Kind: KindQuery, RetrySafe: true,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"what"},
+			"properties": map[string]any{"what": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}},
+		},
+		Outputs: []string{"lines", "guesses"}, OutputTypes: map[string]PortType{"lines": {Type: "fact.lines"}}, Outcome: &Outcome{Field: "lines", Op: "exists"},
+	}
+	write := CapabilityDef{
+		ID: "y.write", Version: "1", Description: "Writes a text.", Kind: KindQuery, RetrySafe: true,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"purpose"},
+			"properties": map[string]any{
+				"purpose": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0},
+				"known":   map[string]any{"type": "array", "maxItems": 4.0, "items": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}},
+			},
+		},
+		InputTypes: map[string]PortType{"known": {Type: "fact.lines", InPlan: true}},
+		Outputs:    []string{"text"}, Outcome: &Outcome{Field: "text", Op: "exists"},
+	}
+	cat := registry(t, read, write)
+	alone, err := ExpandAnswer(deriveAnswer(t, `{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["model: X1"]},"provenance":{"known":{"source":"inferred","confidence":0.6,"quote":""}}}`), cat)
+	if err != nil || len(alone.Steps) != 1 || len(alone.Steps[0].Bindings) != 0 || string(alone.Steps[0].Input) != `{"purpose":"ask"}` {
+		t.Fatalf("without a read in the plan: %+v, %v", alone.Steps, err)
+	}
+	said, err := ExpandAnswer(deriveAnswer(t, `{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["at home after 5"]},"provenance":{"known":{"source":"user","confidence":1,"quote":"at home after 5"}}}`), cat)
+	if err != nil || len(said.Steps) != 1 || string(said.Steps[0].Input) != `{"purpose":"ask"}` {
+		t.Fatalf("labelled as the person's: %+v, %v, want it dropped: their words belong in an input of their own", said.Steps, err)
+	}
+	both, err := ExpandAnswer(deriveAnswer(t, `{"key":"r","capability":"y.read","input":{"what":"model"}},{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["at home after 5"]},"provenance":{"known":{"source":"user","confidence":1,"quote":"at home after 5"}}}`), cat)
+	if err != nil || both.Steps[1].Bindings["known"] != (Binding{Step: "r", Output: "lines"}) || string(both.Steps[1].Input) != `{"purpose":"ask"}` {
+		t.Fatalf("a read in the plan and a value labelled as the person's: %+v, %v, want the read's lines bound", both.Steps, err)
+	}
+	planned, err := ExpandAnswer(deriveAnswer(t, `{"key":"r","capability":"y.read","input":{"what":"model"}},{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["model: X1"]}}`), cat)
+	if err != nil || len(planned.Steps) != 2 {
+		t.Fatalf("with a read in the plan: %+v, %v", planned.Steps, err)
+	}
+	if w := planned.Steps[1]; w.Bindings["known"] != (Binding{Step: "r", Output: "lines"}) || !slices.Contains(w.DependsOn, "r") || string(w.Input) != `{"purpose":"ask"}` {
+		t.Errorf("the write = %+v: bound to the read's lines, with the guess dropped", w)
+	}
+}

@@ -170,6 +170,7 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 			return judge(raw, cat, w, retried)
 		}
 		leaveOpen(a.Plan, cat, strings.TrimSpace(old.Goal.Statement+" "+w.Request))
+		keepQuoted(a.Plan, cat, w.Request)
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
 		// The branches of a set are tried in the order the person named them, when their words decide it (order.go). A fact change's
@@ -261,6 +262,7 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 	switch a.Status {
 	case StatusPlan:
 		leaveOpen(a.Plan, cat, w.Request)
+		keepQuoted(a.Plan, cat, w.Request)
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
 		// The branches of a set are tried in the order the person named them, when their words decide it (order.go).

@@ -15,6 +15,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/server/memstore"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 )
 
 func photoOf(words string) protocol.Part {
@@ -121,10 +122,25 @@ func TestOnlyFactsReadAsTextHaveAType(t *testing.T) {
 	if !ok {
 		t.Fatal("photos.read is not in the catalog")
 	}
-	if def.OutputTypes["facts"].Type != capabilities.PhotoFactsType {
-		t.Errorf("facts are typed %q", def.OutputTypes["facts"].Type)
+	if def.OutputTypes["lines"].Type != capabilities.FactLinesType {
+		t.Errorf("the lines of the facts are typed %q", def.OutputTypes["lines"].Type)
+	}
+	if len(def.OutputTypes) != 1 {
+		t.Errorf("typed outputs %v, want only lines", def.OutputTypes)
 	}
 	if _, typed := def.OutputTypes["guesses"]; typed || !slices.Contains(def.Outputs, "guesses") {
 		t.Errorf("guesses: typed %v, outputs %v", typed, def.Outputs)
+	}
+}
+
+// Every line a read can find fits the input of drafts.write that takes it: the longest name with the longest value.
+func TestTheLongestFactLineFitsWhereItIsBound(t *testing.T) {
+	photos, _ := capabilities.Registry().Lookup(capabilities.PhotosRead)
+	drafts, _ := capabilities.Registry().Lookup(capabilities.DraftsWrite)
+	name := photos.InputSchema["properties"].(map[string]any)["facts"].(map[string]any)["items"].(map[string]any)["maxLength"].(float64)
+	known := drafts.InputSchema["properties"].(map[string]any)["known"].(map[string]any)["items"].(map[string]any)["maxLength"].(float64)
+	line := research.Lines([]research.PhotoFact{{Name: strings.Repeat("n", int(name)), Value: strings.Repeat("v", capabilities.MaxFactValue)}})[0]
+	if float64(len([]rune(line))) > known {
+		t.Errorf("a line of %d characters, and drafts.write takes at most %v", len([]rune(line)), known)
 	}
 }
