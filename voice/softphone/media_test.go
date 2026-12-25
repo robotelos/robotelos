@@ -165,7 +165,7 @@ func TestTheAnswerNamesItsTelephoneEvents(t *testing.T) {
 		"its own number":  {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 8 0 96\r\na=rtpmap:96 TELEPHONE-EVENT/8000\r\n", 96},
 		"not in the list": {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 0\r\na=rtpmap:101 telephone-event/8000\r\n", -1},
 	} {
-		peer, events, err := sdpPeer(tc.sdp)
+		peer, events, _, err := sdpPeer(tc.sdp)
 		if err != nil || peer != netip.MustParseAddrPort("127.0.0.1:4000") || events != tc.events {
 			t.Errorf("%s: %v %d %v, want events %d", name, peer, events, err, tc.events)
 		}
@@ -422,13 +422,14 @@ func TestTheAnswerIsReadOnlyWhereItCounts(t *testing.T) {
 		events int
 	}{
 		"events only in video": {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 0\r\nm=video 5000 RTP/AVP 101\r\na=rtpmap:101 telephone-event/8000\r\n", "127.0.0.1:4000", -1},
+		"events on 8":          {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 0 8\r\na=rtpmap:8 telephone-event/8000\r\n", "127.0.0.1:4000", -1},
 		"events on 0":          {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 0\r\na=rtpmap:0 telephone-event/8000\r\n", "127.0.0.1:4000", -1},
 		"events above 127":     {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 0 128\r\na=rtpmap:128 telephone-event/8000\r\n", "127.0.0.1:4000", -1},
 		"one channel named":    {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 0 101\r\na=rtpmap:101 telephone-event/8000/1\r\n", "127.0.0.1:4000", 101},
 		"c= of the audio":      {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 0\r\nc=IN IP4 127.0.0.2\r\n", "127.0.0.2:4000", -1},
 		"c= of a later video":  {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 0\r\nm=video 5000 RTP/AVP 31\r\nc=IN IP4 127.0.0.3\r\n", "127.0.0.1:4000", -1},
 	} {
-		peer, events, err := sdpPeer(tc.sdp)
+		peer, events, _, err := sdpPeer(tc.sdp)
 		if err != nil || peer != netip.MustParseAddrPort(tc.peer) || events != tc.events {
 			t.Errorf("%s: %v %d %v, want %s and events %d", name, peer, events, err, tc.peer, tc.events)
 		}

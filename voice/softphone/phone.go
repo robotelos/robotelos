@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package softphone is a SIP phone in pure Go. It places outgoing calls over UDP, one at a time, and talks PCMU at 8 kHz.
+// Package softphone is a SIP phone in pure Go. It places outgoing calls over UDP, one at a time, and talks G.711 (PCMU or PCMA) at 8 kHz.
 //
 // A phone either registers itself or is handed a registration made elsewhere. With Config.Subscriber it registers with IMS AKA
 // over UDP (Register, Unregister; TS 24.229 5.1.1.2, RFC 3310), calls over the Service-Route of its registration and keeps the SIP
@@ -78,7 +78,7 @@ import (
 	"github.com/emiago/sipgo/sip"
 )
 
-// The audio of a call: PCMU at 8 kHz, in frames of 20 ms.
+// The audio of a call: G.711 (PCMU or PCMA, as the answer chose) at 8 kHz, in frames of 20 ms.
 const (
 	SampleRate    = 8000 // samples per second
 	FrameSamples  = SampleRate / 50

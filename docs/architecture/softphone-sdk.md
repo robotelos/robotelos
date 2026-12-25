@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 > Status: IMPLEMENTED | 2026-12-18 | robotelos/robotelos#716. Verified against `voice/softphone` on `main`: the package, its tests and its `Example`.
 
-`voice/softphone` is a SIP phone in pure Go for tests and tools. It places outgoing calls over UDP, one at a time, speaks PCMU at 8 kHz and can send and receive DTMF (RFC 4733). It does not register: the address it binds and the Service-Route it uses come from a registration made elsewhere, for example by SIPp in the IMS lab.
+`voice/softphone` is a SIP phone in pure Go for tests and tools. It places outgoing calls over UDP, one at a time, speaks G.711 at 8 kHz (PCMU or PCMA, whichever the answer names first) and can send and receive DTMF (RFC 4733). It does not register: the address it binds and the Service-Route it uses come from a registration made elsewhere, for example by SIPp in the IMS lab.
 
 It is test tooling. It does not run in the production runtime. The evaluation that led to it is [evaluation-xphone-go.md](evaluation-xphone-go.md).
 
@@ -75,7 +75,7 @@ The phone only writes and reads the SDP. The caller binds its own socket for `Po
 - Each `AnsweredSection` has the media, protocol, formats, address, `Rejected`, the attributes of the section and, apart from them, those of the session (`SessionAttributes`, for example `fingerprint` and `setup`). A section answered with port 0 or left out is `Rejected`.
 - The call fails like an answer without audio (before `Answered`, then ACK and BYE) when the audio is not the first section, there are more sections than offered, a section differs in media or protocol, its `m=` line is malformed, or an accepted section has no usable IPv4 address. A section with `c=` lines of its own never falls back to the address of the session.
 
-Without `WithMediaSections` the offer is byte-identical to before and only the audio of the answer is read. One difference in that reading: a section answered with port 0 no longer passes its `c=` line and telephone-event on to a later audio section.
+Without `WithMediaSections` the offer is the audio part alone (PCMU, PCMA, telephone-event) and only the audio of the answer is read. One difference in that reading: a section answered with port 0 no longer passes its `c=` line and telephone-event on to a later audio section.
 
 ## How a call ends
 
@@ -96,4 +96,4 @@ The phone takes SIP only from the IP of the proxy and audio only from the addres
 
 ## Limits
 
-PCMU at 8 kHz only. UDP only, IPv4 only, one call at a time. No registration (AKA registration is robotelos/robotelos#731). Wider audio and a mobile facade are not built.
+G.711 at 8 kHz only: PCMU and PCMA. The offer lists both, and the first of them in the format list of the answer is used for sending and receiving; an answer with neither fails the call. Packets of the other one are dropped and do not feed the media watchdog. UDP only, IPv4 only, one call at a time. No registration (AKA registration is robotelos/robotelos#731). Wider audio and a mobile facade are not built.

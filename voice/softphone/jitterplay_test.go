@@ -131,7 +131,7 @@ func (r *jitterRig) heard() []uint16 {
 		}
 		found := false
 		for _, seq := range knownSeqs {
-			if slices.Equal(f, decodeFrame(payload(seq))) {
+			if slices.Equal(f, pcmu.decodeFrame(payload(seq))) {
 				out, found = append(out, seq), true
 				break
 			}

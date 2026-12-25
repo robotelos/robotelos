@@ -58,6 +58,7 @@ type behavior struct {
 	inviteStatus string // the final answer to the INVITE; empty: none
 	lateAnswer   bool   // answers the INVITE only after a CANCEL
 	byeLost      int    // so many BYE get no answer
+	audio        string // the audio formats of the answer, in its order ("8", "8 0"); empty: "0"
 	events       string // the payload type of telephone-event in the answer; empty: none
 	sections     string // further lines of the SDP of the answer, after its audio section
 	fork         bool   // a second endpoint answers the INVITE too, right after the first, with its own tag and Contact
@@ -192,14 +193,26 @@ func (p *sipPeer) answerAs(m message, status, tag, contact string) {
 	if m.method == "INVITE" && strings.HasPrefix(status, "200") {
 		port := p.media.LocalAddr().(*net.UDPAddr).Port
 		p.mu.Lock()
-		events, sections := p.behavior.events, p.behavior.sections
+		events, sections, audio := p.behavior.events, p.behavior.sections, p.behavior.audio
 		p.mu.Unlock()
-		formats, eventLines := "0", ""
+		if audio == "" {
+			audio = "0"
+		}
+		formats, eventLines := audio, ""
+		var maps strings.Builder
+		for f := range strings.FieldsSeq(audio) {
+			switch f {
+			case "0":
+				maps.WriteString("a=rtpmap:0 PCMU/8000\r\n")
+			case "8":
+				maps.WriteString("a=rtpmap:8 PCMA/8000\r\n")
+			}
+		}
 		if events != "" {
 			formats += " " + events
 			eventLines = fmt.Sprintf("a=rtpmap:%s telephone-event/8000\r\na=fmtp:%s 0-16\r\n", events, events)
 		}
-		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\na=rtpmap:0 PCMU/8000\r\n%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, eventLines) + sections
+		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\n%s%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, maps.String(), eventLines) + sections
 		for _, route := range recorded {
 			fmt.Fprintf(&b, "Record-Route: %s\r\n", route)
 		}
@@ -358,7 +371,7 @@ func TestAPhoneCallsThroughTheProxyAndKeepsTheRouteOfTheAnswer(t *testing.T) {
 		invite.get("P-Preferred-Identity") != "<sip:alice@ims.example>" || !strings.HasPrefix(invite.get("Contact"), "<sip:lab@127.0.0.1:") {
 		t.Errorf("INVITE %s %v", invite.uri, invite.headers)
 	}
-	if !strings.Contains(invite.body, "RTP/AVP 0 101\r\n") || !strings.Contains(invite.body, "a=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\n") || invite.get("Content-Length") != strconv.Itoa(len(invite.body)) {
+	if !strings.Contains(invite.body, "RTP/AVP 0 8 101\r\n") || !strings.Contains(invite.body, "a=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\n") || invite.get("Content-Length") != strconv.Itoa(len(invite.body)) {
 		t.Errorf("offer %q, Content-Length %s", invite.body, invite.get("Content-Length"))
 	}
 	checkDialog := func(m message, cseq string) {
@@ -697,10 +710,10 @@ func TestAnAnswerWithoutAnAudioAddressIsRefused(t *testing.T) {
 		"no address":    "m=audio 4000 RTP/AVP 0\r\n",
 		"no audio":      "c=IN IP4 127.0.0.1\r\n",
 		"a closed line": "c=IN IP4 127.0.0.1\r\nm=audio 0 RTP/AVP 0\r\n",
-		"another codec": "c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 8\r\n",
+		"another codec": "c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 18\r\n",
 		"any address":   "c=IN IP4 0.0.0.0\r\nm=audio 4000 RTP/AVP 0\r\n",
 	} {
-		if peer, _, err := sdpPeer(sdp); err == nil {
+		if peer, _, _, err := sdpPeer(sdp); err == nil {
 			t.Errorf("%s: audio goes to %v", name, peer)
 		}
 	}
