@@ -19,7 +19,6 @@ import (
 	"github.com/robotelos/robotelos/evalkit"
 	"github.com/robotelos/robotelos/evalkit/evals"
 	"github.com/robotelos/robotelos/internal/clikit"
-	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
@@ -39,8 +38,7 @@ type selectorModel struct {
 
 func (s selectorModel) Answer(ctx context.Context, call evalkit.SelectorCall) (evalkit.SelectorAnswer, error) {
 	*s.meter = tokenMeter{}
-	// The usage of a call is recorded only for an origin.
-	raw, err := s.m.Generate(usage.WithOrigin(ctx, &usage.Origin{TurnID: "selector"}), call.System, call.User, call.Schema)
+	raw, err := s.m.Generate(ctx, call.System, call.User, call.Schema)
 	if errors.Is(err, models.ErrEndless) {
 		err = nil // the model did answer, only not in a form that can be used: that counts against it, unlike a server that is down
 	}

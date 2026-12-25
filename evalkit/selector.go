@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/robotelos/robotelos/evalkit/evals"
+	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/platform"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -405,6 +406,8 @@ func RunSelector(ctx context.Context, model SelectorModel, cases []SelectorCase,
 	if len(cases) == 0 || p.Window <= 0 {
 		return r, errors.New("evalkit: a measurement of the selector needs cases and the size of the context window")
 	}
+	// The model package tells of the tokens of a call only when the call has an origin.
+	ctx = usage.WithOrigin(ctx, &usage.Origin{TurnID: "selector"})
 	for _, size := range p.Sizes {
 		catalog, err := SelectorCatalog(p.Product, p.LookAlikes, size)
 		if err != nil {
