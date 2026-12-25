@@ -62,7 +62,8 @@ func TestTheAnswerChoosesTheCodecAndItsOrderWins(t *testing.T) {
 		"PCMA first":       {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 8 0\r\n", pcma},
 		"another is first": {"c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 18 8 0 101\r\n", pcma},
 	} {
-		_, _, got, err := sdpPeer(tc.sdp)
+		answer, err := sdpPeer(tc.sdp)
+		got := answer.codec
 		if err != nil || got.payloadType != tc.codec.payloadType {
 			t.Errorf("%s: codec %d, %v, want %d", name, got.payloadType, err, tc.codec.payloadType)
 		}
@@ -70,11 +71,11 @@ func TestTheAnswerChoosesTheCodecAndItsOrderWins(t *testing.T) {
 }
 
 func TestAnAnswerWithNeitherCodecNamesBoth(t *testing.T) {
-	_, _, _, err := sdpPeer("c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 18 101\r\n")
+	_, err := sdpPeer("c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 18 101\r\n")
 	if err == nil || !strings.Contains(err.Error(), "neither PCMU nor PCMA") {
 		t.Errorf("error %v, want one that names both codecs", err)
 	}
-	_, _, _, err = sdpPeer("m=audio 4000 RTP/AVP 8\r\n")
+	_, err = sdpPeer("m=audio 4000 RTP/AVP 8\r\n")
 	if err == nil || !strings.Contains(err.Error(), "no audio address") {
 		t.Errorf("error %v, want the missing address", err)
 	}

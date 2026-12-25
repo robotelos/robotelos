@@ -62,6 +62,9 @@ type behavior struct {
 	events       string // the payload type of telephone-event in the answer; empty: none
 	sections     string // further lines of the SDP of the answer, after its audio section
 	fork         bool   // a second endpoint answers the INVITE too, right after the first, with its own tag and Contact
+	rtcp         string // the RTCP lines of the audio section of the answer; empty: a=rtcp-mux, so that no RTCP goes to a port of another test
+	noRTCP       bool   // the answer has no RTCP line at all
+	port         int    // the audio port of the answer when it is not the one of media
 }
 
 // forkEnd is the Contact of the second endpoint, which answers with the tag "fork".
@@ -85,7 +88,13 @@ var testRoute = []string{"<sip:orig@172.22.0.20:6060;lr>", "<sip:second@x;lr>"}
 
 func newSIPPeer(t *testing.T) *sipPeer {
 	t.Helper()
-	p := &sipPeer{t: t, sip: loopback(t), media: loopback(t), behavior: behavior{inviteStatus: "200 OK"}}
+	return newSIPPeerOn(t, loopback(t))
+}
+
+// newSIPPeerOn is a far end whose audio is on media.
+func newSIPPeerOn(t *testing.T, media *net.UDPConn) *sipPeer {
+	t.Helper()
+	p := &sipPeer{t: t, sip: loopback(t), media: media, behavior: behavior{inviteStatus: "200 OK"}}
 	go p.serve()
 	return p
 }
@@ -191,12 +200,18 @@ func (p *sipPeer) answerAs(m message, status, tag, contact string) {
 	fmt.Fprintf(&b, "To: %s\r\n", to)
 	body := ""
 	if m.method == "INVITE" && strings.HasPrefix(status, "200") {
-		port := p.media.LocalAddr().(*net.UDPAddr).Port
 		p.mu.Lock()
-		events, sections, audio := p.behavior.events, p.behavior.sections, p.behavior.audio
+		now := p.behavior
 		p.mu.Unlock()
+		port, audio, events, control := now.port, now.audio, now.events, now.rtcp
+		if port == 0 {
+			port = p.media.LocalAddr().(*net.UDPAddr).Port
+		}
 		if audio == "" {
 			audio = "0"
+		}
+		if control == "" && !now.noRTCP {
+			control = "a=rtcp-mux\r\n"
 		}
 		formats, eventLines := audio, ""
 		var maps strings.Builder
@@ -212,7 +227,7 @@ func (p *sipPeer) answerAs(m message, status, tag, contact string) {
 			formats += " " + events
 			eventLines = fmt.Sprintf("a=rtpmap:%s telephone-event/8000\r\na=fmtp:%s 0-16\r\n", events, events)
 		}
-		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\n%s%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, maps.String(), eventLines) + sections
+		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\n%s%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, maps.String(), eventLines) + control + now.sections
 		for _, route := range recorded {
 			fmt.Fprintf(&b, "Record-Route: %s\r\n", route)
 		}
@@ -713,8 +728,8 @@ func TestAnAnswerWithoutAnAudioAddressIsRefused(t *testing.T) {
 		"another codec": "c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 18\r\n",
 		"any address":   "c=IN IP4 0.0.0.0\r\nm=audio 4000 RTP/AVP 0\r\n",
 	} {
-		if peer, _, _, err := sdpPeer(sdp); err == nil {
-			t.Errorf("%s: audio goes to %v", name, peer)
+		if answer, err := sdpPeer(sdp); err == nil {
+			t.Errorf("%s: audio goes to %v", name, answer.peer)
 		}
 	}
 }
