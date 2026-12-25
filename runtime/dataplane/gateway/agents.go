@@ -35,7 +35,7 @@ func agents(ctx context.Context, cfg Config, conversations store.Store, appDB *s
 	}
 	agent, _, err := compose.Agent(compose.AgentConfig{
 		Conversations: conversations, DB: appDB, AgentID: GoalAgentID,
-		Models:       compose.Models{Interpreter: ms.Interpreter(), Narrator: ms.Narrator(), Chooser: ms.Chooser()},
+		Models:       compose.Models{Interpreter: ms.Interpreter(), Narrator: ms.Narrator(), Chooser: ms.Chooser(), Contacts: ms.Contacts()},
 		Capabilities: capabilityIDs(cfg),
 	})
 	if err != nil {
@@ -57,8 +57,8 @@ func guard(agent server.Agent, logger *slog.Logger) server.Agent {
 	})
 }
 
-// capabilityIDs are the ids the interpreter is shown for orientation: the product's, and agent.create_draft where the
-// deployment offers it.
+// capabilityIDs are the ids the interpreter is shown for orientation until an engine has said what it offers (engine.PublishOffer): the
+// product's, and agent.create_draft where the deployment offers it.
 func capabilityIDs(cfg Config) []string {
 	ids := capabilities.IDs()
 	if cfg.AuthoringCapability {

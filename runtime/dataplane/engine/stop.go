@@ -25,6 +25,13 @@ const (
 	stopInternal   = "INTERNAL"
 	stopDeclined   = "DECLINED"
 	stopExpired    = "EXPIRED"
+	// stopWatchEnded: a watch reached its horizon without its condition. stopUnobservable: a watch could not read its source (observe.go).
+	stopWatchEnded = "WATCH_ENDED"
+	// stopMissed: a wait that says "skip" was woken late (observe.go).
+	stopMissed       = "MISSED"
+	stopUnobservable = "UNOBSERVABLE"
+	// stopFrozen: the value of a watch did not change in as many readings as the step allowed, so the source is not live.
+	stopFrozen = "FROZEN"
 	// A step that names a booking by reference was refused before anything was written (resolve.go): no booking matches, or several do.
 	// The run ends CANCELLED, so that nothing holds back a booking after it.
 	stopBookingUnknown   = "BOOKING_UNKNOWN"
@@ -36,8 +43,13 @@ const (
 	stopHeldByOther = "HELD_BY_OTHER"
 	// stopChanged: a fact the work rested on changed and the rest could not be planned again without leaving out part of the goal.
 	stopChanged = "CHANGED"
+	// stopCapabilityChanged: a capability was no longer what the plan was made for when its step was to be sent (fire.go).
+	stopCapabilityChanged = "CAPABILITY_CHANGED"
+	// stopApprovalWithdrawn: the allowance that approved a step was revoked, is over, or does not cover what is to be sent (allowance.go).
+	stopApprovalWithdrawn = "APPROVAL_WITHDRAWN"
 	// stopUnmet: the steps of the plan were carried out and the goal's criteria were not met (robotelos/robotelos#293).
 	stopUnmet = "UNMET"
+	// stopBudgetSpent (budget.go): the run used up its model calls.
 )
 
 // stopReportRoot is the key prefix of the report of a stopped run. There is one per reason and plan
@@ -68,7 +80,8 @@ func stopReportKey(st *runState, why string) string {
 //   - no capability step is UNKNOWN or DISPATCHING, or AUTHORIZED after an attempt: no effect is in doubt;
 //   - no question (INPUT) or approval of the run is open: the questions of a plan are opened when the plan is adopted, the person cannot
 //     answer a paused run (OpenObligations reads RUNNING runs only), and a resumed run would end at once when the question lapsed
-//     (input_expired). The limit: a plan with a later INPUT step is not revisable after an earlier refusal.
+//     (input_expired). The limit: a plan with a later INPUT step is not revisable after an earlier refusal, unless that step is a
+//     handoff, whose question is opened only when it is reached.
 func revisableStop(st *runState, why string) bool {
 	if st == nil || st.Plan == nil || st.Request.Strategy == steps.StrategyReact || st.Abandon != nil {
 		return false
@@ -81,7 +94,7 @@ func revisableStop(st *runState, why string) bool {
 			return false
 		}
 	}
-	if why != stopRefused && why != stopUnmet {
+	if why != stopRefused && why != stopUnmet && why != stopUnobservable && why != stopFrozen {
 		return false
 	}
 	if rep, ok := st.Ops[stopReportKey(st, why)]; !ok || rep.State != steps.StateSucceeded {
@@ -140,6 +153,14 @@ func (e *Engine) stopData(ctx context.Context, st *runState, why string, extra m
 
 // stopWith is stop with more data for the report (the facts of the bookings a reference matched).
 func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why string, extra map[string]any) (bool, error) {
+	// The code is part of the report, so that what ended the run can be read from the run's own record and not only from telemetry.
+	extra = maps.Clone(extra)
+	if extra == nil {
+		extra = map[string]any{}
+	}
+	if _, set := extra["code"]; !set {
+		extra["code"] = code
+	}
 	key := stopReportKey(st, why)
 	rep, made := st.Ops[key]
 	switch {
@@ -153,9 +174,9 @@ func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why s
 	case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
 		return true, e.advanceOp(ctx, st, rep)
 	}
-	if why == stopDeclined || why == stopExpired || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
-		why == stopHeldByOther {
-		// The person decided, or did not answer: the run ends, it is not paused for someone to look at.
+	if why == stopDeclined || why == stopExpired || why == stopWatchEnded || why == stopMissed || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
+		why == stopHeldByOther || why == stopBudgetSpent {
+		// The person decided, or did not answer, or the run used up its budget: the run ends, it is not paused for someone to look at.
 		return true, e.cancelAfterStop(ctx, st, strings.ToLower(why))
 	}
 	// The mark is decided here, after the report: a report that failed is not SUCCEEDED, so the run is not revisable (and the step

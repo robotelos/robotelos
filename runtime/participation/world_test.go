@@ -49,16 +49,151 @@ func noSecret(t *testing.T, what, text string) {
 type provider struct {
 	mu                 sync.Mutex
 	present            map[string]bool
+	bridges            map[string]string // the bridge that a resource is in
 	touched            []string
 	onRemove, onExists func(ctx context.Context) error
+	// plan decides what becomes of a command. Without one, each takes effect and is answered at once.
+	plan func(ctx context.Context, op, id string) fate
+	// onCreate sees what is present, under the lock, each time a create takes effect.
+	onCreate func(present map[string]bool)
+	journal  []command
 }
 
-func newProvider() *provider { return &provider{present: map[string]bool{}} }
+// command is one request, at its arrival.
+type command struct {
+	at     time.Time
+	op, id string
+}
+
+// fate is what becomes of one command at the media server. The caller has no part in it: its context ends only its wait.
+type fate struct {
+	lost   bool          // it never takes effect, and nobody answers
+	late   time.Duration // it takes effect so long after its arrival
+	again  time.Duration // when more than zero, it takes effect a second time so long after the first
+	silent bool          // it takes effect, and the answer is lost
+}
+
+// request is one command, whose effect runs under the lock.
+func (p *provider) request(ctx context.Context, op, id string, effect func()) error {
+	p.mu.Lock()
+	p.journal = append(p.journal, command{time.Now(), op, id})
+	plan := p.plan
+	p.mu.Unlock()
+	var f fate
+	if plan != nil {
+		f = plan(ctx, op, id)
+	}
+	run := func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		effect()
+	}
+	answered := make(chan struct{})
+	switch {
+	case f.lost:
+	case f.late > 0:
+		time.AfterFunc(f.late, func() { run(); close(answered) })
+	default:
+		run()
+		close(answered)
+	}
+	if f.again > 0 {
+		time.AfterFunc(f.late+f.again, run)
+	}
+	var answer <-chan struct{} = answered
+	if f.silent {
+		answer = nil
+	}
+	select {
+	case <-answer:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *provider) create(ctx context.Context, id string) error {
+	return p.request(ctx, "create", id, func() {
+		p.present[id] = true
+		if p.onCreate != nil {
+			p.onCreate(p.present)
+		}
+	})
+}
+
+func (p *provider) Attach(ctx context.Context, bridge, id string) error {
+	return p.request(ctx, "attach", id, func() {
+		if p.present[id] {
+			p.bridges[id] = bridge
+		}
+	})
+}
+
+// Members is a look at a bridge. It touches no resource, so the journal names none.
+func (p *provider) Members(ctx context.Context, bridge string) ([]string, error) {
+	found := make(chan []string, 2) // a command can take effect twice
+	if err := p.request(ctx, "look", "", func() {
+		var names []string
+		for id, in := range p.bridges {
+			if in == bridge {
+				names = append(names, id)
+			}
+		}
+		found <- names
+	}); err != nil {
+		return nil, err
+	}
+	return <-found, nil
+}
+
+// List is a look at every resource. It touches none, so the journal names none.
+func (p *provider) List(ctx context.Context, prefix string) ([]string, error) {
+	found := make(chan []string, 2) // a command can take effect twice
+	if err := p.request(ctx, "list", "", func() {
+		names := []string{}
+		for id, is := range p.present {
+			if is && strings.HasPrefix(id, prefix) {
+				names = append(names, id)
+			}
+		}
+		slices.Sort(names)
+		found <- names
+	}); err != nil {
+		return nil, err
+	}
+	return <-found, nil
+}
+
+// join puts somebody into a bridge whom no tested process knows.
+func (p *provider) join(bridge, id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.present[id], p.bridges[id] = true, bridge
+}
+
+// asked returns the commands with this name, or all of them.
+func (p *provider) asked(op string) (found []command) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.journal {
+		if op == "" || c.op == op {
+			found = append(found, c)
+		}
+	}
+	return found
+}
+
+func newProvider() *provider {
+	return &provider{present: map[string]bool{}, bridges: map[string]string{}}
+}
 
 func (p *provider) set(id string, present bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.present[id] = present
+	if !present {
+		delete(p.bridges, id)
+	}
 }
 
 func (p *provider) has(id string) bool {
@@ -82,8 +217,10 @@ func (p *provider) Remove(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	p.set(id, false)
-	return nil
+	return p.request(ctx, "remove", id, func() {
+		p.present[id] = false
+		delete(p.bridges, id)
+	})
 }
 
 func (p *provider) Exists(ctx context.Context, id string) (bool, error) {
@@ -92,7 +229,24 @@ func (p *provider) Exists(ctx context.Context, id string) (bool, error) {
 			return false, err
 		}
 	}
-	return p.has(id), nil
+	present := make(chan bool, 2) // a command can take effect twice
+	if err := p.request(ctx, "exists", id, func() { present <- p.present[id] }); err != nil {
+		return false, err
+	}
+	return <-present, nil
+}
+
+// consent of both people.
+func consent(t *testing.T, session *participation.Session, scope participation.Scope) uint64 {
+	t.Helper()
+	var revision uint64
+	for _, person := range []participation.Subject{scope.Owner, scope.Other} {
+		var err error
+		if revision, err = session.Consent(person, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return revision
 }
 
 // told keeps what Dismissed was told.
@@ -151,6 +305,7 @@ type world struct {
 	provider *provider
 	told     *told
 	logs     *logs
+	metrics  *metricsRecorder
 	started  time.Time
 	call     *Call
 }
@@ -159,7 +314,7 @@ type world struct {
 func virtual(t *testing.T, test func(w *world)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		w := &world{t: t, store: newFakeStore(), provider: newProvider(), told: &told{}, logs: &logs{}}
+		w := &world{t: t, store: newFakeStore(), provider: newProvider(), told: &told{}, logs: &logs{}, metrics: &metricsRecorder{}}
 		test(w)
 		noSecret(t, "the log", w.logs.String())
 	})

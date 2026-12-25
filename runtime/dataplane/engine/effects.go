@@ -1,0 +1,211 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/internal/pglock"
+)
+
+// The horizon and the successor of an achieved goal (ADR 0052 decisions 4 and 5, robotelos/robotelos#835). When a goal is achieved,
+// each effect of its run whose capability declares that it lasts (taskplanner.Lasting) is kept with the goal: the observation key under
+// which its provider reports a change, and the time it matters until, derived by code from the step's typed input. An observation of
+// that key before that time whose value shows the effect undone marks it undone, records goal.undone on the goal, which stays
+// ACHIEVED, and starts one successor run that asks for the same work again and whose goal follows the old one. After that time, or for
+// an effect without a time, nothing starts and no model is called. Everything is decided by code in the transaction of the
+// observation; the successor plans from the world as it is then.
+
+// recordEffects keeps the lasting effects of the run's achieved goal. A step whose input gives no time, or whose result no key, has
+// no horizon and is not kept: it never gets a successor.
+func (e *Engine) recordEffects(ctx context.Context, tx *sql.Tx, st *runState, goalID string) error {
+	zone := e.cfg.Zone
+	if zone == "" {
+		zone = "UTC"
+	}
+	keys := make([]string, 0, len(st.Ops))
+	for k := range st.Ops {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		o := st.Ops[k]
+		if o.Kind != "capability" || o.State != steps.StateSucceeded {
+			continue
+		}
+		def, ok := e.cfg.Catalog.Lookup(o.Capability)
+		if !ok || def.Lasting == nil {
+			continue
+		}
+		key, okKey := def.Lasting.EffectKey(o.Result)
+		until, okUntil := def.Lasting.EffectUntil(o.Input, zone)
+		if !okKey || !okUntil {
+			continue
+		}
+		when, err := json.Marshal(def.Lasting.Undone)
+		if err != nil {
+			return fmt.Errorf("engine: encode the undone condition of %s: %w", o.Capability, err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO robotelos_goal_effects (account_id, key, goal_id, run_id, capability, valid_until, undone_when)
+			VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`, st.Account, key, goalID, st.ID, o.Capability, until, string(when)); err != nil {
+			return fmt.Errorf("engine: keep the effect %s of %s: %w", key, goalID, pglock.Classify(err))
+		}
+	}
+	return nil
+}
+
+// liveEffect is a kept effect that has not been undone.
+type liveEffect struct {
+	goalID, runID, capability string
+	undoneWhen                taskplanner.Outcome
+	validUntil, now           time.Time
+}
+
+// undoEffects is the part of an observation that concerns kept effects, in its transaction. It returns how many successors started.
+// The condition that says an effect is undone is the one the capability declared when the goal was achieved, kept with the effect.
+func undoEffects(ctx context.Context, tx *sql.Tx, o Observation, value json.RawMessage) (int, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT goal_id, run_id, capability, undone_when, valid_until, now() FROM robotelos_goal_effects
+		 WHERE account_id = $1 AND key = $2 AND undone_at IS NULL ORDER BY goal_id FOR UPDATE`, o.AccountID, o.Key)
+	if err != nil {
+		return 0, fmt.Errorf("engine: read the effects of %s: %w", o.Key, pglock.Classify(err))
+	}
+	var live []liveEffect
+	for rows.Next() {
+		var l liveEffect
+		var when []byte
+		if err := rows.Scan(&l.goalID, &l.runID, &l.capability, &when, &l.validUntil, &l.now); err != nil {
+			_ = rows.Close()
+			return 0, fmt.Errorf("engine: read an effect of %s: %w", o.Key, err)
+		}
+		if err := json.Unmarshal(when, &l.undoneWhen); err != nil {
+			_ = rows.Close()
+			return 0, fmt.Errorf("engine: read the undone condition of an effect of %s: %w", o.Key, err)
+		}
+		live = append(live, l)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, fmt.Errorf("engine: read the effects of %s: %w", o.Key, err)
+	}
+	started := 0
+	for _, l := range live {
+		if !l.now.Before(l.validUntil) { // past the horizon: it no longer matters (S34b)
+			continue
+		}
+		if !(taskplanner.Lasting{Undone: l.undoneWhen}).UndoneBy(value) {
+			continue
+		}
+		successor, err := follow(ctx, tx, o, l)
+		if err != nil {
+			return started, err
+		}
+		if successor != "" {
+			started++
+		}
+	}
+	return started, nil
+}
+
+// follow marks one effect undone, records it on its goal and starts the successor run, once: the successor's run id is derived from
+// the goal and the key.
+func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (string, error) {
+	goal, err := goals.Load(ctx, tx, l.goalID)
+	if err != nil {
+		return "", fmt.Errorf("engine: load the goal of %s: %w", o.Key, err)
+	}
+	undone, evs, err := goal.Undo(o.Key, l.now)
+	if errors.Is(err, goals.ErrWrongStatus) {
+		return "", nil // not achieved: nothing was reached that could be undone
+	}
+	if err != nil {
+		return "", fmt.Errorf("engine: undo %s of %s: %w", o.Key, l.goalID, err)
+	}
+	if err := goals.Save(ctx, tx, undone, goal.Revision, evs); err != nil {
+		return "", fmt.Errorf("engine: record the undo of %s: %w", l.goalID, err)
+	}
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, `SELECT request FROM robotelos_engine_runs WHERE run_id = $1`, l.runID).Scan(&raw); err != nil {
+		return "", fmt.Errorf("engine: read the request of %s: %w", l.runID, err)
+	}
+	var first Request
+	if err := json.Unmarshal(raw, &first); err != nil {
+		return "", fmt.Errorf("engine: decode the request of %s: %w", l.runID, err)
+	}
+	// The same work, asked again by the system: what the person said and answered, or the button they pressed (planned again from the
+	// same report, without a model), and nothing of the waits of the first run.
+	r := Request{
+		AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Text: first.Text,
+		Origin: first.Origin, Answers: first.Answers, Strategy: first.Strategy, History: first.History, Press: first.Press,
+		TriggerEventID: "undone/" + l.goalID + "/" + o.Key,
+		Class:          ClassBackground,
+		Follows:        l.goalID,
+	}
+	runID, err := insertRunAfter(ctx, tx, r, 0)
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE robotelos_goal_effects SET undone_at = $4, successor_run_id = $5
+		 WHERE account_id = $1 AND key = $2 AND goal_id = $3`, o.AccountID, o.Key, l.goalID, l.now, runID); err != nil {
+		return "", fmt.Errorf("engine: mark %s of %s undone: %w", o.Key, l.goalID, pglock.Classify(err))
+	}
+	return runID, nil
+}
+
+// undoneKey is what is added to the key of a capability step (idemKeyFor) when an earlier step of the conversation's lineage with the
+// same name and input made an effect that the world undid since (a kept effect marked undone): "" for none, otherwise "/undone-<n>"
+// with n the number of distinct undone effects. A successor asks for the same work again, and the provider must see a new request, not
+// the old one it would answer with the cancelled booking. It is the counterpart of releasedKey for a resource that the world, not a
+// step of the run, ended.
+func (e *Engine) undoneKey(ctx context.Context, tx *sql.Tx, st *runState, o op) (string, error) {
+	def, ok := e.cfg.Catalog.Lookup(o.Capability)
+	if !ok || def.Lasting == nil {
+		return "", nil
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT o.result::text
+		FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
+		WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2
+		  AND o.op_key = $3 AND o.requested_digest = $4 AND o.capability = $5 AND o.state = 'SUCCEEDED' AND o.run_id <> $6`,
+		st.lineage(), st.Account, o.Key, o.Digest, o.Capability, st.ID)
+	if err != nil {
+		return "", fmt.Errorf("engine: read the earlier steps of %s: %w", o.Key, pglock.Classify(err))
+	}
+	var keys []string
+	for rows.Next() {
+		var result sql.NullString
+		if err := rows.Scan(&result); err != nil {
+			_ = rows.Close()
+			return "", fmt.Errorf("engine: read an earlier step of %s: %w", o.Key, err)
+		}
+		if k, ok := def.Lasting.EffectKey(json.RawMessage(result.String)); ok && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return "", fmt.Errorf("engine: read the earlier steps of %s: %w", o.Key, err)
+	}
+	if len(keys) == 0 {
+		return "", nil
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT key) FROM robotelos_goal_effects WHERE account_id = $1 AND key = ANY($2) AND undone_at IS NOT NULL`,
+		st.Account, keys).Scan(&n); err != nil {
+		return "", fmt.Errorf("engine: count the undone effects of %s: %w", o.Key, pglock.Classify(err))
+	}
+	if n == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("/undone-%d", n), nil
+}

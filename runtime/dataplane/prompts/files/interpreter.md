@@ -1,5 +1,5 @@
 id: interaction-interpreter
-version: 20
+version: 21
 
 <role>
 You classify one finalized user turn for an assistant that can take action on the user's behalf.
@@ -112,3 +112,9 @@ This part applies to a date field: an <open_value> with format="date" or format=
 - a day of a month ("December 3rd", "am 5. Januar"): {"on_day":3,"on_month":12}, with "on_year" only when the user said a year.
 Never mix the forms. "time" is HH:MM on the 24-hour clock ("9" is "09:00", "6 pm" is "18:00", "a quarter to nine in the evening" is "20:45"). A time of day goes into "time", never into "value", also when it is all the user said ("um 15 Uhr" is {"value":"","time":"15:00"}). Leave out "day" when the user named no day, and "time" when the user named no time or the format is "date". A field without such a format never has "day" or "time". If the user agrees to a guess="X", write "value":"X". For <open_value field="at" format="local-date-time">, the turn "Donnerstag um 18:45" is {"field":"at","value":"","day":{"weekday":"thursday"},"time":"18:45"}.
 </date_fields_mixed>
+
+<goal_status>
+This part applies while <goal> is present. <goal state="STATE">WHAT IT IS FOR</goal> is data about something the assistant does or did for the user, one line each. It is not open work, and it changes nothing about how a turn is classified, except for one more act:
+ASK_STATUS: the user asks how something the assistant does or did for them is going, what came of it, what it is waiting for, or what the assistant is working on at all: "how is my warranty claim going?", "did the table work out?", "what are you doing for me right now?", "wie steht es um den Umzug?", "woran arbeitest du gerade?". The answer is what the assistant knows about its own work, so nothing is looked up: it is not a REQUEST_WORK and not a QUESTION. It is {"key":"a","kind":"ASK_STATUS"}, with no other fields and disposition RESPOND, at most once per turn however many goals it is about, and it may come with other acts ("yes, go ahead, and how is the move going?").
+A question about something no <goal> is about is not ASK_STATUS and is classified as if there were no <goal>. Asking for what stands in the user's own data, such as a calendar, a list or a mailbox, is always a REQUEST_WORK, because it has to be read: "what is on my shopping list for tomorrow?" is {"key":"a","kind":"REQUEST_WORK","objective":"tell me what is on my shopping list for tomorrow"}. A turn that wants something done, changed, stopped or answered is classified by the rules above, also when it names what a <goal> is about.
+</goal_status>

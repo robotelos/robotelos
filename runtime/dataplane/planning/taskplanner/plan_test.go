@@ -26,8 +26,11 @@ func (c catalog) List() []CapabilityDef {
 }
 
 var testCatalog = catalog{
-	"restaurant.reserve": {ID: "restaurant.reserve", Version: "1", Outputs: []string{"status", "reservation_id"}, RetrySafe: true},
-	"calendar.add":       {ID: "calendar.add", Version: "2", Outputs: []string{"event_id"}, RetrySafe: true},
+	"restaurant.reserve": {
+		ID: "restaurant.reserve", Version: "1", Outputs: []string{"status", "reservation_id"}, RetrySafe: true,
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{"time": map[string]any{"type": "string"}, "party_size": map[string]any{"type": "integer"}}},
+	},
+	"calendar.add": {ID: "calendar.add", Version: "2", Outputs: []string{"event_id"}, RetrySafe: true},
 }
 
 const good = `{

@@ -20,7 +20,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice"}

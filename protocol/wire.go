@@ -28,6 +28,9 @@ const (
 	// TypeHeard records how much of an agent message a listener heard (ADR 0038). The server writes it
 	// from robotelos.mark_heard; it is related to the message by RelAnnotation.
 	TypeHeard = "robotelos.heard"
+	// TypeRead is how far a member has read the conversation (ADR 0053): a state event keyed by the member, written by the server from
+	// robotelos.mark_read, that only moves forward. Every device of the member gets it, so they agree on what is new.
+	TypeRead = "robotelos.read"
 )
 
 // First-party command types (proposal section 8.2).
@@ -37,6 +40,8 @@ const (
 	CmdUpdateParticipant  = "robotelos.update_participant"
 	// CmdMarkHeard records how much of an agent message the sender heard (ADR 0038).
 	CmdMarkHeard = "robotelos.mark_heard"
+	// CmdMarkRead records that the sender has read the conversation up to an event (ADR 0053).
+	CmdMarkRead = "robotelos.mark_read"
 )
 
 // Connection operations (proposal section 9).
@@ -385,6 +390,18 @@ type HeardContent struct {
 // MarkHeardTarget is the target of robotelos.mark_heard: the agent message that was listened to.
 type MarkHeardTarget struct {
 	EventID string `json:"event_id"`
+}
+
+// MarkReadTarget is the target of robotelos.mark_read: the latest event the sender has read.
+type MarkReadTarget struct {
+	EventID string `json:"event_id"`
+}
+
+// ReadContent is the content of a robotelos.read event: the latest event its member has read, and that event's sequence in the
+// conversation, which the server sets. Everything up to it, in the order of the timeline, is read.
+type ReadContent struct {
+	EventID string `json:"event_id"`
+	Seq     uint64 `json:"seq"`
 }
 
 // OutcomeContent is the content of a robotelos.outcome event.

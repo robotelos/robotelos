@@ -609,7 +609,7 @@ func TestDataURLNeedsAnEnvironmentAndTheGoalAgent(t *testing.T) {
 	}
 	e["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "dev"
 	cfg, err := LoadConfig(env(e))
-	if err != nil || cfg.DataDatabaseURL != dataURL+"?lock_timeout=10000" || cfg.Environment != "dev" {
+	if err != nil || cfg.DataDatabaseURL != dataURL+"?idle_in_transaction_session_timeout=10000&lock_timeout=10000" || cfg.Environment != "dev" {
 		t.Fatalf("valid: %+v %v", cfg, err)
 	}
 	e["ROBOTELOS_GATEWAY_AGENT"] = "mock"
@@ -692,5 +692,18 @@ func TestBooleanSettingsAreTrimmedAndEmptyMeansTheDefault(t *testing.T) {
 				t.Errorf("%s=%q: err = %v; want a refusal that names the variable", name, v, err)
 			}
 		}
+	}
+}
+
+// The signed observation ingress (ADR 0052 decision 3) is off unless a keys file is named.
+func TestTheObservationIngressIsOffUnlessAKeysFileIsNamed(t *testing.T) {
+	cfg, err := LoadConfig(env(valid()))
+	if err != nil || cfg.ObservationKeysFile != "" {
+		t.Fatalf("it is off by default: %q %v", cfg.ObservationKeysFile, err)
+	}
+	m := valid()
+	m["ROBOTELOS_GATEWAY_OBSERVATION_KEYS_FILE"] = "/run/secrets/observation-keys.json"
+	if cfg, err = LoadConfig(env(m)); err != nil || cfg.ObservationKeysFile != "/run/secrets/observation-keys.json" {
+		t.Errorf("%q %v", cfg.ObservationKeysFile, err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -501,7 +502,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 		what = def.Description
 	}
 	var details any = map[string]any{}
-	_ = json.Unmarshal(step.Input, &details)
+	_ = json.Unmarshal(e.shownInput(step.Capability, step.Input), &details)
 	objective := e.objectiveOf(ctx, st)
 	n := st.Approvals[aw.NodeKey].Asked // 0 for the first question
 	key := approvalReportKey(step.Key, n)
@@ -509,6 +510,11 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	refDef, byRef := e.byReference(step.Capability)
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
+		if st.Request.Follows != "" {
+			// A source reported that the effect of an achieved goal was undone, and nobody read whether that is so (effects.go): the
+			// person who decides is told where the question comes from.
+			data["reported_undone"] = true
+		}
 		stored := map[string]any{}
 		if byRef {
 			// The booking is resolved once, here, under the supersede lock: the person is shown its facts and never its id, and the id is
@@ -536,11 +542,17 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			stored[pinnedBookingKey] = b.id
 			stored[pinnedRowsKey] = pinned
 		}
-		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", data)
+		told := data
+		if st.Request.Press != nil || byRef {
+			// The details are those of an item that a source listed, or of a booking as it was kept, and not the person's words.
+			told = maps.Clone(data)
+			told[foreign.ForeignWords] = []string{"details"}
+		}
+		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", told)
 		if err != nil {
 			return err
 		}
-		maps.Copy(stored, data)
+		maps.Copy(stored, told) // with its mark: the question is told from here when it is asked again (goalagent.askAgain)
 		payload, err := json.Marshal(stored)
 		if err != nil {
 			return fmt.Errorf("engine: encode the approval: %w", err)
@@ -626,4 +638,39 @@ func (e *Engine) endCancelled(ctx context.Context, tx *sql.Tx, st *runState, g *
 		return fmt.Errorf("engine: end run %s as cancelled: %w", st.ID, err)
 	}
 	return nil
+}
+
+// Questions tells the notifier which messages of the engine asked a question that is no longer open (notify.Questions, ADR 0053): the
+// message that asked an approval whose wait is answered, withdrawn or lapsed. A message that asked an approval still open, or that is no
+// approval question of this conversation, is not closed. DB is the engine role.
+type Questions struct {
+	DB *sql.DB
+}
+
+// Closed implements notify.Questions.
+func (q Questions) Closed(ctx context.Context, account, conversation, eventID string) (bool, error) {
+	rows, err := q.DB.QueryContext(ctx, `
+		SELECT w.wait_id, w.run_id, w.node_key, w.status = 'OPEN' AND w.expires_at > now(),
+		       (SELECT count(*) FROM robotelos_engine_waits o WHERE o.run_id = w.run_id AND o.kind = 'APPROVAL' AND o.node_key = w.node_key)
+		  FROM robotelos_engine_waits w
+		 WHERE w.account_id = $1 AND w.conversation_id = $2 AND w.kind = 'APPROVAL'`, account, conversation)
+	if err != nil {
+		return false, fmt.Errorf("engine: read the approvals of %s: %w", conversation, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var wait, run, node string
+		var open bool
+		var n int
+		if err := rows.Scan(&wait, &run, &node, &open, &n); err != nil {
+			return false, fmt.Errorf("engine: scan an approval: %w", err)
+		}
+		// The question of a wait is named by its place among the waits of its node; the place is found by the wait's own id.
+		for i := range n {
+			if questionEventID(run, wait, node, i) == eventID {
+				return !open, nil
+			}
+		}
+	}
+	return false, rows.Err()
 }

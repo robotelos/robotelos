@@ -78,7 +78,7 @@ Unit tests with fakes stay. They are not end-to-end tests.
 
 Seen on 2026-11-30, uncommitted in other worktrees:
 
-- `feat/e2e-model-judge` edits `runtime/internal/evalkit/e2e/e2e.go`, `runtime/internal/evalkit/evals/spec.go`
+- `feat/e2e-model-judge` edits `evalkit/e2e/e2e.go`, `evalkit/evals/spec.go`
   and `check.go`, the files slice 1 changes. Expect merge conflicts.
 - `fix/voice-redirects` edits `voice/caller/http.go`, which this branch already changes.
 
@@ -292,7 +292,7 @@ State: built in the spec format, the runner and a caller service for the IMS lab
   `POST /v1/calls/{id}/dismiss` answers when it is out and `after` has been said. The runner calls it once, after it read
   the timeline, with a limit of 120 s. A failure is a technical error of the run.
 - A voice channel without a second person gives a technical error before anything is said.
-- Spec: `runtime/internal/evalkit/e2e/testdata/phone/phone-reserve-table-en.json`.
+- Spec: `evalkit/e2e/testdata/phone/phone-reserve-table-en.json`.
 
 Live runs by hand on 2026-12-17: one Windows machine, the local IMS core and the AS, Whisper small and Kokoro in Speaches on the
 CPU, the agent with `qwen3:8b` on Ollama. 17 runs, 14 passed:

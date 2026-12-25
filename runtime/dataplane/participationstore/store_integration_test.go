@@ -8,12 +8,13 @@ package participationstore
 import (
 	"database/sql"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 func TestClaimGivesTheCallToOneOwner(t *testing.T) {
@@ -195,7 +196,9 @@ func TestReleaseNeedsThatNothingIsOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.want("release with a closing activation", w.store.Release(w.ctx, own), ErrBusy)
-	w.change("one", `state = 'written_off'`)
+	// The settle time of the create has passed, or nothing is written off.
+	w.setBack(`UPDATE robotelos_participations SET settle_after = clock_timestamp()`)
+	w.writeOff()
 	// Also after the lease has ended, when nobody took the call over.
 	w.endLease(testKey)
 	if err := w.store.Release(w.ctx, own); err != nil {
@@ -405,7 +408,7 @@ func TestAWrittenOffActivationIsNeverWritten(t *testing.T) {
 	if err := w.store.Close(w.ctx, own, "one"); err != nil {
 		t.Fatal(err)
 	}
-	w.change("one", `state = 'written_off'`)
+	w.writeOff()
 	want := w.receipt("one")
 	if err := w.store.Close(w.ctx, own, "one"); err != nil {
 		t.Fatalf("close: %v", err)
@@ -470,16 +473,18 @@ func TestAPooledConnectionKeepsNoAccount(t *testing.T) {
 	}
 	look := func() (pid int) {
 		t.Helper()
-		var account, user, timeout string
+		var account, user, timeout, idle string
 		var rows int
 		if err := db.QueryRowContext(w.ctx, `
 			SELECT pg_backend_pid(), COALESCE(current_setting('robotelos.account_id', true), ''), current_user::text,
-			       current_setting('lock_timeout'), (SELECT count(*) FROM robotelos_participation_calls)`).
-			Scan(&pid, &account, &user, &timeout, &rows); err != nil {
+			       current_setting('lock_timeout'), (SELECT count(*) FROM robotelos_participation_calls),
+			       (SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout')`).
+			Scan(&pid, &account, &user, &timeout, &rows, &idle); err != nil {
 			t.Fatal(err)
 		}
-		if account != "" || user != "robotelos_participation" || timeout != "0" || rows != 0 {
-			t.Fatalf("after the transaction: account %q, user %q, lock timeout %q, %d rows", account, user, timeout, rows)
+		if account != "" || user != "robotelos_participation" || timeout != "0" || rows != 0 || idle != "0" {
+			t.Fatalf("after the transaction: account %q, user %q, lock timeout %q, %d rows, idle limit %q ms",
+				account, user, timeout, rows, idle)
 		}
 		return pid
 	}
@@ -493,6 +498,21 @@ func TestAPooledConnectionKeepsNoAccount(t *testing.T) {
 		if look() != pid {
 			t.Fatal("the pool used another connection, so this shows nothing")
 		}
+		// Inside a transaction of the store an idle wait is limited to half the lease, in milliseconds.
+		if err := s.inCall(w.ctx, key, ErrLost, func(tx *sql.Tx, _ call) error {
+			var idle string
+			if err := tx.QueryRowContext(w.ctx,
+				`SELECT setting FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'`).Scan(&idle); err != nil {
+				return err
+			}
+			if want := strconv.FormatInt((testTiming.Lease / 2).Milliseconds(), 10); idle != want {
+				t.Errorf("inside the transaction the idle limit is %q ms, want %s", idle, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		look()
 		_, err := s.Receipt(w.ctx, key, "none") // a transaction that is rolled back
 		w.want("receipt", err, ErrNotFound)
 		look()

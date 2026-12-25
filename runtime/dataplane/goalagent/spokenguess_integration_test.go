@@ -17,7 +17,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
-	"github.com/robotelos/robotelos/runtime/internal/scenarios"
+	"github.com/robotelos/robotelos/runtime/internal/suites/scenarios"
 )
 
 // A spoken answer takes a guessed value, or a part of it, without the person's words showing it, only when the latest agent message

@@ -4,24 +4,32 @@
 package dataplane
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
 	"database/sql"
 	"encoding/pem"
+	"errors"
+	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/notify"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
 func engineEnv() map[string]string {
@@ -205,7 +213,7 @@ func TestTheTestCapabilitiesAreOffUnlessTheOperatorAsksAndMustBeABoolean(t *test
 // With the flag the engine can plan and run test.hold; without it the capability does not exist for
 // the planner, whatever a person asks.
 func TestTheEngineOffersTheHoldCapabilityOnlyWhenTheOperatorAsksForTestCapabilities(t *testing.T) {
-	reg, providers, _, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil)
+	reg, providers, _, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +223,7 @@ func TestTheEngineOffersTheHoldCapabilityOnlyWhenTheOperatorAsksForTestCapabilit
 	if _, ok := providers[capabilities.TestHold]; ok {
 		t.Error("and no provider for it")
 	}
-	reg, providers, _, err = catalogAndProviders(EngineConfig{Zone: "UTC", TestCapabilities: true}, nil)
+	reg, providers, _, err = catalogAndProviders(EngineConfig{Zone: "UTC", TestCapabilities: true}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +285,7 @@ func TestOneOfTheTwoAuthoringSettingsAloneAndABadKeyAreRefusedAtStartup(t *testi
 }
 
 func TestAgentAuthoringIsOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForIt(t *testing.T) {
-	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil)
+	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +298,7 @@ func TestAgentAuthoringIsOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForIt(t 
 	}
 
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
-	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil)
+	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +343,7 @@ func TestACapabilityWithoutAProviderIsNotOffered(t *testing.T) {
 		"both":             {EngineConfig{Zone: "UTC", RestaurantURL: "http://127.0.0.1:1", TaxiURL: "http://127.0.0.1:2"}, true, true},
 		"tests and a taxi": {EngineConfig{Zone: "UTC", TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false, true},
 	} {
-		reg, providers, _, err := catalogAndProviders(tc.cfg, nil)
+		reg, providers, _, err := catalogAndProviders(tc.cfg, nil, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -384,6 +392,26 @@ func TestTheLifetimeOfAQuestionIsConfiguredAndCheck(t *testing.T) {
 	}
 }
 
+// The budget of model calls of one run (robotelos/robotelos#771) is the engine's default unless the operator sets a positive number;
+// anything else is named.
+func TestTheBudgetOfModelCallsIsConfiguredAndChecked(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil || cfg.MaxModelCalls != 0 {
+		t.Fatalf("by default the engine's own budget applies: %v %v", cfg.MaxModelCalls, err)
+	}
+	m := engineEnv()
+	m["ROBOTELOS_ENGINE_MAX_MODEL_CALLS"] = "12"
+	if cfg, err = LoadEngineConfig(env(m)); err != nil || cfg.MaxModelCalls != 12 {
+		t.Errorf("a budget of 12: %d %v", cfg.MaxModelCalls, err)
+	}
+	for _, bad := range []string{"0", "-3", "many"} {
+		m["ROBOTELOS_ENGINE_MAX_MODEL_CALLS"] = bad
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_ENGINE_MAX_MODEL_CALLS") {
+			t.Errorf("a budget of %q is named: %v", bad, err)
+		}
+	}
+}
+
 // The reads of the platform (the models, prompts, skills, MCP servers, agents and deployments of the workspace) are capabilities of the planner
 // exactly when the engine can reach the Control API for the person of a run: each one that is offered has a provider, and none without.
 func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTheControlAPI(t *testing.T) {
@@ -396,7 +424,7 @@ func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTh
 		}
 		return out
 	}
-	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil)
+	reg, providers, closeAll, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +435,7 @@ func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTh
 	}
 
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
-	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil)
+	reg, providers, closeAll, err = catalogAndProviders(EngineConfig{Zone: "UTC", ControlAPIAddr: "127.0.0.1:9", DelegationKey: key}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +472,7 @@ func TestTheCancelOfATableIsOfferedOnlyForTestsAndOnlyWithTheRestaurant(t *testi
 		"tests, a taxi only":       {EngineConfig{Zone: "UTC", TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false},
 		"product, nothing offered": {EngineConfig{Zone: "UTC"}, false},
 	} {
-		reg, providers, _, err := catalogAndProviders(tc.cfg, nil)
+		reg, providers, _, err := catalogAndProviders(tc.cfg, nil, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -566,5 +594,221 @@ func TestTheMCPProviderExistsOnlyWithTargets(t *testing.T) {
 	defer closeAssembled(withMCP, services2)()
 	if !slices.Contains(withMCP.Capabilities, steps.ToolKindMCP) {
 		t.Errorf("with MCP the engine has no provider under %s: %v", steps.ToolKindMCP, withMCP.Capabilities)
+	}
+}
+
+// The schedule capabilities are offered exactly when the engine has their provider: a catalog never offers what it cannot run.
+func TestTheEngineOffersTheScheduleCapabilitiesWithTheirProvider(t *testing.T) {
+	ids := []string{capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.ScheduleEnd}
+	reg, providers, _, err := catalogAndProviders(EngineConfig{Zone: "UTC"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if _, ok := reg.Lookup(id); ok {
+			t.Errorf("%s is offered without its provider", id)
+		}
+		if _, ok := providers[id]; ok {
+			t.Errorf("%s has a provider that was not given", id)
+		}
+	}
+	var schedules engine.Provider = &capabilities.Schedules{} // never called: the catalog only asks that there is a provider
+	for _, cfg := range []EngineConfig{{Zone: "UTC"}, {Zone: "UTC", TestCapabilities: true}} {
+		reg, providers, _, err = catalogAndProviders(cfg, nil, schedules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range ids {
+			if _, ok := reg.Lookup(id); !ok || providers[id] != schedules {
+				t.Errorf("%s is not offered with its provider (test capabilities %v)", id, cfg.TestCapabilities)
+			}
+		}
+	}
+}
+
+// A simulated channel tells nobody: it is refused where a person would believe they had been told, and notifications are off unless
+// channels are named, each with the kind of its adapter.
+func TestTheNotifyChannelsNameTheirKindAndSimulatedIsForLocalAndDevOnly(t *testing.T) {
+	cfg, err := LoadEngineConfig(env(engineEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.NotifyChannels) != 0 || cfg.NotifyInterval != 5*time.Second {
+		t.Fatalf("by default: channels %v, interval %s; want none and 5s", cfg.NotifyChannels, cfg.NotifyInterval)
+	}
+	for _, environment := range []string{"", "stg", "prod"} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_NOTIFY_CHANNELS"] = "push=simulated"
+		if environment != "" {
+			m["ROBOTELOS_ENGINE_ENVIRONMENT"] = environment
+		}
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), "reaches nobody") {
+			t.Errorf("environment %q: %v, want the simulated channel refused", environment, err)
+		}
+	}
+	for _, environment := range []string{"local", "dev"} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_ENVIRONMENT"] = environment
+		m["ROBOTELOS_ENGINE_NOTIFY_CHANNELS"] = " push = simulated,, whatsapp=simulated "
+		m["ROBOTELOS_ENGINE_NOTIFY_INTERVAL"] = "250ms"
+		cfg, err := LoadEngineConfig(env(m))
+		if err != nil {
+			t.Fatalf("environment %q: %v", environment, err)
+		}
+		if len(cfg.NotifyChannels) != 2 || cfg.NotifyChannels["push"] != "simulated" || cfg.NotifyChannels["whatsapp"] != "simulated" ||
+			cfg.NotifyInterval != 250*time.Millisecond {
+			t.Errorf("environment %q: channels %v, interval %s", environment, cfg.NotifyChannels, cfg.NotifyInterval)
+		}
+	}
+	for value, want := range map[string]string{
+		"push":                          "channel=kind",
+		"=simulated":                    "channel=kind",
+		"push=apns":                     "the only kind",
+		"push=simulated,push=simulated": "named twice",
+	} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_ENVIRONMENT"] = "dev"
+		m["ROBOTELOS_ENGINE_NOTIFY_CHANNELS"] = value
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", value, err, want)
+		}
+	}
+	for value, want := range map[string]string{"soon": "positive duration", "10ms": "at least 50ms"} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_NOTIFY_INTERVAL"] = value
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("interval %q: %v, want %q", value, err, want)
+		}
+	}
+}
+
+// Without channels the engine role has no notifier; with them each channel gets the adapter of its kind and the read state and the
+// questions are asked.
+func TestTheEngineNotifierServesTheConfiguredChannels(t *testing.T) {
+	if n := engineNotifier(EngineConfig{}, &sql.DB{}, nil, nil, quiet()); n != nil {
+		t.Fatalf("without channels: %+v, want none", n)
+	}
+	n := engineNotifier(EngineConfig{NotifyChannels: map[string]string{"push": "simulated", "whatsapp": "simulated"}}, &sql.DB{}, nil, nil, quiet())
+	if n == nil || len(n.Channels) != 2 || n.Reads == nil || n.Questions == nil {
+		t.Fatalf("notifier %+v", n)
+	}
+	for name, ch := range n.Channels {
+		if s, ok := ch.(*notify.Simulated); !ok || s.Name != name {
+			t.Errorf("channel %s: %#v", name, ch)
+		}
+	}
+}
+
+// The notifier's loop survives ticks that fail, logs the failure once, and its stop returns once the loop has ended.
+func TestTheNotifierLoopBacksOffAndStops(t *testing.T) {
+	var buf safeBuffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	n := &notify.Notifications{DB: brokenDB(t)} // every tick fails
+	before := runtime.NumGoroutine()
+	stop := startNotifier(n, 50*time.Millisecond, logger)
+	time.Sleep(400 * time.Millisecond) // ticks at 0, 100, 300 ms: one warning
+	stop()
+	stop() // a second stop is harmless
+	if got := strings.Count(buf.String(), "tick failed"); got != 1 {
+		t.Errorf("%d warnings, want one for the whole outage:\n%s", got, buf.String())
+	}
+	time.Sleep(50 * time.Millisecond)
+	if after := runtime.NumGoroutine(); after > before {
+		t.Errorf("goroutines %d after the stop, %d before", after, before)
+	}
+}
+
+// brokenDB is a pool whose every query fails at once: nothing listens on its port.
+func brokenDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db := obs.OpenSQL("postgres://nobody@127.0.0.1:1/none?connect_timeout=1", obs.Providers{})
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+// safeBuffer is a buffer that a logger in another goroutine may write while the test reads it.
+type safeBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *safeBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *safeBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// Research is offered per source: none without one, and a setting that cannot work is named and never shows a key.
+func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
+	dir := t.TempDir()
+	key, two := filepath.Join(dir, "key"), filepath.Join(dir, "two")
+	if err := errors.Join(os.WriteFile(key, []byte("pplx-hush\n"), 0o600), os.WriteFile(two, []byte("pplx-hush pplx-hush"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		set                    map[string]string
+		web, comp, venue, docs bool
+		problem                string
+	}{
+		"nothing":                 {},
+		"a search":                {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key}, web: true},
+		"offers":                  {set: map[string]string{envEngineOffersURL: "https://offers.example.com", envEngineOffersKeyFile: key}, comp: true},
+		"both, limited":           {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key, envEngineOffersURL: "http://127.0.0.1:9", envEngineResearchPerRun: "3", envEngineResearchPerAccount: "9"}, web: true, comp: true},
+		"places":                  {set: map[string]string{envEngineVenuesURL: "https://venues.example.com", envEngineVenuesKeyFile: key}, venue: true},
+		"a places key alone":      {set: map[string]string{envEngineVenuesKeyFile: key}, problem: envEngineVenuesURL},
+		"an open places address":  {set: map[string]string{envEngineVenuesURL: "http://venues.example.com"}, problem: envEngineVenuesURL},
+		"documents":               {set: map[string]string{envEngineDocumentsURL: "https://documents.example.com", envEngineDocumentsKeyFile: key}, docs: true},
+		"a documents key alone":   {set: map[string]string{envEngineDocumentsKeyFile: key}, problem: envEngineDocumentsURL},
+		"an open documents store": {set: map[string]string{envEngineDocumentsURL: "http://documents.example.com"}, problem: envEngineDocumentsURL},
+		"a service nobody made":   {set: map[string]string{envEngineWebSearch: "oracle"}, problem: envEngineWebSearch},
+		"no key":                  {set: map[string]string{envEngineWebSearch: "perplexity"}, problem: envEngineWebSearchKeyFile},
+		"no such file":            {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: dir + "/none"}, problem: envEngineWebSearchKeyFile},
+		"two keys in a file":      {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: two}, problem: envEngineWebSearchKeyFile},
+		"a key for nothing":       {set: map[string]string{envEngineWebSearchKeyFile: key}, problem: envEngineWebSearch},
+		"an offers key alone":     {set: map[string]string{envEngineOffersKeyFile: key}, problem: envEngineOffersURL},
+		"an open address":         {set: map[string]string{envEngineOffersURL: "http://offers.example.com"}, problem: envEngineOffersURL},
+		"an open search":          {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: key, envEngineWebSearchURL: "http://x.example.com"}, problem: envEngineWebSearchURL},
+		"no requests at all":      {set: map[string]string{envEngineResearchPerRun: "0"}, problem: envEngineResearchPerRun},
+	} {
+		m := engineEnv()
+		maps.Copy(m, tc.set)
+		cfg, err := LoadEngineConfig(env(m))
+		if tc.problem != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.problem) || strings.Contains(err.Error(), "hush") {
+				t.Errorf("%s: %v, want a problem with %s", name, err, tc.problem)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if strings.Contains(fmt.Sprintf("%+v %#v", cfg, cfg.Research), "hush") {
+			t.Errorf("%s: the key is printed with the configuration", name)
+		}
+		research, err := researchProviders(cfg, &sql.DB{}, quiet())
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		reg, _, _, err := catalogAndProviders(cfg, nil, nil, research)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_, web := reg.Lookup(capabilities.WebSearch)
+		_, comp := reg.Lookup(capabilities.OffersCompare)
+		_, venue := reg.Lookup(capabilities.RestaurantSearch)
+		_, docs := reg.Lookup(capabilities.DocumentsDates)
+		if _, corrects := reg.Lookup(capabilities.DocumentsCorrect); corrects != docs {
+			t.Errorf("%s: documents.correct %v, documents.dates %v: both come with the same source", name, corrects, docs)
+		}
+		if web != tc.web || comp != tc.comp || venue != tc.venue || docs != tc.docs {
+			t.Errorf("%s: web.search %v, offers.compare %v, restaurant.search %v, documents.dates %v, want %v, %v, %v and %v", name, web, comp, venue, docs, tc.web, tc.comp, tc.venue, tc.docs)
+		}
 	}
 }

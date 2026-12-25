@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,7 +25,7 @@ import (
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/client/dial"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 var tomorrow = regexp.MustCompile(`tomorrow: (\d{4}-\d{2}-\d{2})`)
@@ -43,7 +44,7 @@ func TestAPersonAsksForAReminderOverTheNetworkAndGetsIt(t *testing.T) {
 			if m == nil {
 				return `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"no calendar in the context"}`
 			}
-			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to call Anna tomorrow at 09:00"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Call Anna","at":"%sT09:00:00"}}]}`, m[1])
+			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to call Anna tomorrow at 09:00"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Call Anna","at":"%sT09:00:00"},"provenance":{"at":{"source":"user","confidence":1,"quote":"tomorrow at 9"}}}]}`, m[1])
 		},
 	})
 	said := reminderPath(t, url, "fake", 40*time.Second)
@@ -277,4 +278,56 @@ func reminderConversation(t *testing.T, c *client.Client, ctx context.Context, a
 	mu.Lock()
 	defer mu.Unlock()
 	return append([]string(nil), said...)
+}
+
+// The interpreter runs in the gateway and is told what the engine offers: an engine without a source for web search, offers, venues or
+// taxis offers none of them (robotelos/robotelos#886).
+func TestTheInterpreterIsToldWhatTheEngineOffers(t *testing.T) {
+	prompts := make(chan string, 8)
+	url, _ := modelstest.Server(t, modelstest.Script{
+		Interpreter: func(user string) string {
+			prompts <- user
+			return `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"SOCIAL"}]}`
+		},
+	})
+	st := newStack(t, url, "fake")
+	defer func() { _ = st.stop() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	for n := 0; n == 0; time.Sleep(50 * time.Millisecond) {
+		if err := st.admin.QueryRowContext(ctx, `SELECT count(*) FROM robotelos_engine_offer`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := dial.Client(ctx, dial.Options{Transport: dial.WebSocket, URL: "ws://" + st.addr + "/v1/ws", Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if _, err := c.Initialize(ctx, protocol.InitializeRequest{ProtocolVersions: []string{"1"}}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := c.CreateConversation(ctx, protocol.NewID("cmd"), "concierge", "Hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SendText(ctx, created.ConversationID, protocol.NewID("cmd"), "Hello there"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-prompts:
+		_, rest, _ := strings.Cut(p, "<capabilities>")
+		offered, _, _ := strings.Cut(rest, "</capabilities>")
+		ids := strings.Split(offered, ", ")
+		for id, want := range map[string]bool{
+			"reminder.create": true, "schedule.list": true, "restaurant.reserve": true, // the stack has a restaurant
+			"web.search": false, "offers.compare": false, "restaurant.search": false, "taxi.book": false,
+		} {
+			if slices.Contains(ids, id) != want {
+				t.Errorf("the interpreter is told %q; %s offered: want %v", offered, id, want)
+			}
+		}
+	case <-ctx.Done():
+		t.Fatal("the interpreter was not asked")
+	}
 }

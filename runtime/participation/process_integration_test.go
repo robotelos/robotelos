@@ -49,6 +49,7 @@ const (
 	modeAfterCreate  = "after-create"  // the create has succeeded
 	modeInRemoval    = "in-removal"    // the assistant is active, and its removal is on its way
 	modeHold         = "hold"          // between the create and the attach, with no store call open
+	modeInRenewal    = "in-renewal"    // between the create and the attach, with the renewals of the lease running
 
 	childActivation = "child"
 	childCaller     = "child"
@@ -96,7 +97,7 @@ func TestHelperParticipationProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	permission := labPermission
-	if mode == modeHold {
+	if mode == modeHold || mode == modeInRenewal {
 		permission = heldPermission
 	}
 	scope := testScope(key)
@@ -143,15 +144,21 @@ func TestHelperParticipationProcess(t *testing.T) {
 		defer stop()
 		_ = a.Remove(removal, media) // the media server holds the removal, and the child is killed here
 		select {}
-	case modeHold:
-		gated.hold()
-		if call.AudioAllowed(time.Now()) { // sampled in the same step: no store call is open
-			fmt.Println("HOLDING")
+	case modeHold, modeInRenewal:
+		if mode == modeHold {
+			gated.hold()
+			if call.AudioAllowed(time.Now()) { // sampled in the same step: no store call is open
+				fmt.Println("HOLDING")
+			} else {
+				fmt.Println("HOLDING-WITHOUT-AUDIO")
+			}
 		} else {
-			fmt.Println("HOLDING-WITHOUT-AUDIO")
+			fmt.Println("RENEWING")
 		}
 		awaitLine(t, in, "try")
-		gated.release()
+		if mode == modeHold {
+			gated.release()
+		}
 		_, err := a.AttachMedia(cleanup, mediaBridge, media)
 		err = firstOf(err) // the error of the attach, not the one of the removal after it
 		fmt.Fprintf(os.Stderr, "the attach after the hold: %s: %v\n", layer(err), err)
@@ -166,18 +173,6 @@ func TestHelperParticipationProcess(t *testing.T) {
 		select {}
 	}
 	t.Fatalf("unknown mode %q", mode)
-}
-
-func consent(t *testing.T, session *participation.Session, scope participation.Scope) uint64 {
-	t.Helper()
-	var revision uint64
-	for _, person := range []participation.Subject{scope.Owner, scope.Other} {
-		var err error
-		if revision, err = session.Consent(person, true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return revision
 }
 
 func awaitLine(t *testing.T, in *bufio.Scanner, want string) {
@@ -453,6 +448,11 @@ func (m *mediaClient) Attach(ctx context.Context, bridge, name string) error {
 	return err
 }
 
+func (m *mediaClient) Members(ctx context.Context, bridge string) ([]string, error) {
+	body, err := m.do(ctx, "look", url.Values{"bridge": {bridge}})
+	return strings.Fields(body), err
+}
+
 func (m *mediaClient) Remove(ctx context.Context, name string) error {
 	_, err := m.do(ctx, "remove", url.Values{"name": {name}})
 	return err
@@ -470,6 +470,7 @@ type mediaServer struct {
 
 	mu             sync.Mutex
 	present        map[string]bool
+	bridges        map[string]string // the bridge that a resource is in
 	requests       []mediaRequest
 	mostAssistants int    // the most resources of ours that were there at once
 	holdRemovalsOf string // the caller whose removals are held open until it is gone
@@ -484,7 +485,7 @@ type mediaRequest struct {
 
 func newMediaServer(t *testing.T, human string) *mediaServer {
 	t.Helper()
-	s := &mediaServer{held: make(chan string, 8), present: map[string]bool{human: true}, release: make(chan struct{})}
+	s := &mediaServer{held: make(chan string, 8), present: map[string]bool{human: true}, bridges: map[string]string{human: mediaBridge}, release: make(chan struct{})}
 	server := httptest.NewServer(http.HandlerFunc(s.serve))
 	s.url = server.URL
 	t.Cleanup(server.Close)
@@ -525,8 +526,17 @@ func (s *mediaServer) serve(w http.ResponseWriter, r *http.Request) {
 	case "attach":
 		if !s.present[name] {
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		s.bridges[name] = r.URL.Query().Get("bridge")
+	case "look":
+		for name, bridge := range s.bridges {
+			if bridge == r.URL.Query().Get("bridge") {
+				_, _ = fmt.Fprintln(w, name)
+			}
 		}
 	case "remove":
+		delete(s.bridges, name)
 		delete(s.present, name) // also when it is missing: otherwise the removal would never end
 	case "exists":
 		_, _ = io.WriteString(w, strconv.FormatBool(s.present[name]))
@@ -563,6 +573,8 @@ type stoppedCall struct {
 	store  *participationstore.Store
 	child  *proc.Worker
 	goTime time.Time // taken before the child may begin its first command
+	// wakes: the child is frozen and later tries its attach, which begins with a look at the call before the store refuses it.
+	wakes bool
 }
 
 func newStoppedCall(t *testing.T, mode string) *stoppedCall {
@@ -570,7 +582,10 @@ func newStoppedCall(t *testing.T, mode string) *stoppedCall {
 	b := newBase(t)
 	key := participationstore.Key{Account: "account-secret-" + rand.Text()[:8], Call: "call-" + rand.Text(), Generation: 1}
 	human := "human-" + key.Call
-	c := &stoppedCall{t: t, b: b, key: key, human: human, media: newMediaServer(t, human), store: b.openWith(b.url, labTiming)}
+	c := &stoppedCall{
+		t: t, b: b, key: key, human: human, media: newMediaServer(t, human), store: b.openWith(b.url, labTiming),
+		wakes: mode == modeHold || mode == modeInRenewal,
+	}
 	c.child = proc.Start(t, proc.Options{TestRun: "TestHelperParticipationProcess", Env: []string{
 		helperMode + "=" + mode, helperDB + "=" + b.url, helperMedia + "=" + c.media.url,
 		helperAccount + "=" + key.Account, helperCall + "=" + key.Call,
@@ -686,6 +701,17 @@ func (c *stoppedCall) check(oldResource, newResource string, stopped time.Time) 
 	earliest := c.goTime.Add(labTiming.Command + labTiming.Settle)
 	looked, removed := false, false
 	for _, r := range requests {
+		if r.op == "look" {
+			// A look names no resource. The old process looks for its own attach before it is stopped, and a frozen one after it
+			// wakes, when it tries the attach. Any other look of it is wrong.
+			if r.caller == childCaller && r.at.After(stopped) && !c.wakes {
+				c.t.Errorf("the old process looked at the call at %v, after it was stopped at %v", r.at, stopped)
+			}
+			if r.caller != childCaller && r.caller != replacementName {
+				c.t.Errorf("a request of an unknown caller: %+v", r)
+			}
+			continue
+		}
 		if r.name == c.human {
 			c.t.Errorf("the resource of a person was touched: %+v", r)
 		}
@@ -800,6 +826,33 @@ func TestAnOwnerProcessThatStops(t *testing.T) {
 		frozen := time.Now()
 		replacement := c.replace()
 		// The lease of the replacement runs while the child wakes up, so the child cannot claim the call again.
+		if err := c.child.Continue(); err != nil {
+			t.Fatal(err)
+		}
+		c.send("try")
+		c.child.Expect(t, "ATTACH refused", processWait)
+		c.child.Expect(t, "RESERVE refused", processWait)
+		c.child.Expect(t, "AUDIO false", processWait)
+		c.check(resource, c.invite(replacement), frozen)
+	})
+	t.Run("frozen inside a transaction of the store that holds the lock on the call", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows has no SIGSTOP and SIGCONT")
+		}
+		c := newStoppedCall(t, modeInRenewal)
+		c.child.Expect(t, "RENEWING", processWait)
+		resource := c.old().Resource
+		session := c.lockActivations()
+		frozen := c.freezeInsideARenewal(session)
+		replacement := c.replace()
+		// The lease of the child, the idle limit of half the lease, and one claim.
+		if took, most := time.Since(frozen), labTiming.Lease+labTiming.Lease/2+requestLimit; took > most {
+			t.Fatalf("the replacement took the call over %v after the freeze, want at most %v", took, most)
+		}
+		if state := c.sessionState(session); state != "" {
+			t.Fatalf("the session of the frozen child is still there: %q", state)
+		}
 		if err := c.child.Continue(); err != nil {
 			t.Fatal(err)
 		}

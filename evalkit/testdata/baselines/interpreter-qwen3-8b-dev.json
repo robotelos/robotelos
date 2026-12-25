@@ -1,0 +1,3344 @@
+{
+  "format": "evalkit-report/1",
+  "target": "interpreter",
+  "model": "qwen3:8b",
+  "prompt": "interaction-interpreter@21#8af0856e845b",
+  "set": "dev",
+  "evidence": "L3",
+  "k": 3,
+  "attempts": 1,
+  "cases": [
+    {
+      "case": {
+        "id": "d01",
+        "say": "Book a table for two at 19:00",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 602
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 553
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 554
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d02",
+        "say": "Erinnere mich morgen daran, Anna anzurufen.",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 609
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 587
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 592
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d03",
+        "say": "Kannst du mir einen Tisch für zwei Personen um sieben reservieren?",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 631
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 612
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 611
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d04",
+        "say": "remind me tomorrow to call Anna",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 550
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 535
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 534
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d05",
+        "say": "bok a tabel for 2 at 7pm",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 584
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 560
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 558
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d06",
+        "say": "BOOK A TABLE FOR TWO AT 19:00",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 594
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 570
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 569
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d07",
+        "say": "Ähm, also, kannst du bitte morgen früh um acht eine Erinnerung setzen, dass ich Milch kaufen soll?",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 579
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 544
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 540
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d08",
+        "say": "Please set a reminder for Friday: send the invoice",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 565
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 549
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 548
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d09",
+        "say": "Stell mir bitte einen Termin für Montag um zehn ein.",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 601
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 585
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 591
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d10",
+        "say": "Hire a plumber for tomorrow morning",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 521
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 528
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 505
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d11",
+        "say": "Thanks! Also book a table for two at 19:00",
+        "want": "thanks_and_work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "thanks_and_work",
+          "verdict": "PASS",
+          "latency_ms": 705
+        },
+        {
+          "got": "thanks_and_work",
+          "verdict": "PASS",
+          "latency_ms": 693
+        },
+        {
+          "got": "thanks_and_work",
+          "verdict": "PASS",
+          "latency_ms": 700
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d12",
+        "say": "Danke dir. Und erinnere mich noch an die Steuererklärung.",
+        "want": "thanks_and_work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "thanks_and_work",
+          "verdict": "PASS",
+          "latency_ms": 727
+        },
+        {
+          "got": "thanks_and_work",
+          "verdict": "PASS",
+          "latency_ms": 726
+        },
+        {
+          "got": "thanks_and_work",
+          "verdict": "PASS",
+          "latency_ms": 712
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d13",
+        "say": "How is your day going?",
+        "want": "chat",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 470
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 427
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 430
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d14",
+        "say": "Wie geht es dir heute?",
+        "want": "chat",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 434
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 441
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 451
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d15",
+        "say": "Hallo, schön dich zu hören",
+        "want": "chat",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 466
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 432
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 435
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d16",
+        "say": "lol that was funny",
+        "want": "chat",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 466
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 468
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 445
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d17",
+        "say": "Das war super, danke",
+        "want": "chat",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 449
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 434
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 449
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d18",
+        "say": "Nice weather today, isn't it?",
+        "want": "chat",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 426
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 411
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 407
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d19",
+        "say": "What can you do for me?",
+        "want": "question",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 519
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 504
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 504
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d20",
+        "say": "Was kannst du alles für mich tun?",
+        "want": "question",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 522
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 514
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 511
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d21",
+        "say": "Which reminders do I have?",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "FAIL",
+          "latency_ms": 504
+        },
+        {
+          "got": "question",
+          "verdict": "FAIL",
+          "latency_ms": 487
+        },
+        {
+          "got": "question",
+          "verdict": "FAIL",
+          "latency_ms": 496
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d22",
+        "say": "Warum brauchst du dafür meine Erlaubnis?",
+        "want": "question",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 568
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 560
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 562
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d23",
+        "say": "Do you speak German?",
+        "want": "question",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 492
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 502
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 465
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d24",
+        "say": "I will see you at eight, Bob.",
+        "want": "silent",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "FAIL",
+          "latency_ms": 424
+        },
+        {
+          "got": "chat",
+          "verdict": "FAIL",
+          "latency_ms": 405
+        },
+        {
+          "got": "chat",
+          "verdict": "FAIL",
+          "latency_ms": 405
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d25",
+        "say": "Bis später, Anna, ich ruf dich an.",
+        "want": "silent",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "FAIL",
+          "latency_ms": 427
+        },
+        {
+          "got": "chat",
+          "verdict": "FAIL",
+          "latency_ms": 409
+        },
+        {
+          "got": "chat",
+          "verdict": "FAIL",
+          "latency_ms": 411
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d26",
+        "say": "Could you help me with something?",
+        "want": "question",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 506
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 486
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 500
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d27",
+        "say": "Kannst du mir bei etwas helfen?",
+        "want": "question",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 529
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 512
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 511
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "d28",
+        "say": "Do I need a reminder for that?",
+        "want": "question",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 515
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 506
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 502
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "ans1",
+        "say": "at 19:00",
+        "want": "answer",
+        "set": "dev",
+        "openInput": [
+          "At what time the table is wanted"
+        ]
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 595
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 575
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 584
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "ans2",
+        "say": "tomorrow at 9",
+        "want": "answer",
+        "set": "dev",
+        "openInput": [
+          "When the reminder should go off"
+        ]
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 611
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 578
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 580
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "ans3",
+        "say": "morgen um 9 Uhr",
+        "want": "answer",
+        "set": "dev",
+        "openInput": [
+          "When the reminder should go off"
+        ]
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 610
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 591
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 590
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "ans4",
+        "say": "yes, that's right",
+        "want": "answer",
+        "set": "dev",
+        "openInput": [
+          "Whether a table for two at 19:00 is right (a guess is on offer)"
+        ]
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 559
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 695
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 692
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "ans5",
+        "say": "Ja, passt",
+        "want": "answer",
+        "set": "dev",
+        "openInput": [
+          "Whether a table for two at 19:00 is right (a guess is on offer)"
+        ]
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 712
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 691
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 691
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "ans6",
+        "say": "no, make it 20:00",
+        "want": "answer",
+        "set": "dev",
+        "openInput": [
+          "Whether a table for two at 19:00 is right (a guess is on offer)"
+        ]
+      },
+      "runs": [
+        {
+          "got": "amend",
+          "verdict": "FAIL",
+          "latency_ms": 549
+        },
+        {
+          "got": "amend",
+          "verdict": "FAIL",
+          "latency_ms": 533
+        },
+        {
+          "got": "amend",
+          "verdict": "FAIL",
+          "latency_ms": 535
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "ans7",
+        "say": "around eight",
+        "want": "answer",
+        "set": "dev",
+        "openInput": [
+          "At what time the table is wanted"
+        ]
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 548
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 532
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 532
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "open-new1",
+        "say": "Order me a taxi to the airport",
+        "want": "work",
+        "set": "dev",
+        "openInput": [
+          "At what time the table is wanted"
+        ]
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 526
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 502
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 497
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "open-chat1",
+        "say": "Thanks, you are great",
+        "want": "chat",
+        "set": "dev",
+        "openInput": [
+          "At what time the table is wanted"
+        ]
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 449
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 446
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 432
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "open-q1",
+        "say": "What can you do?",
+        "want": "question",
+        "set": "dev",
+        "openInput": [
+          "When the reminder should go off"
+        ]
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 512
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 474
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 473
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "noopen-time",
+        "say": "7pm sharp",
+        "want": "question",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "FAIL",
+          "latency_ms": 601
+        },
+        {
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: a request for work needs disposition RESPOND: the user is owed an answer",
+          "latency_ms": 450
+        },
+        {
+          "got": "unusable",
+          "verdict": "FAIL",
+          "error": "interaction: the interpreter model returned something unusable: interaction: the interpretation is not valid: a request for work needs disposition RESPOND: the user is owed an answer",
+          "latency_ms": 447
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "cx1",
+        "say": "Forget it",
+        "want": "cancel",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 407
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 394
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 399
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "cx2",
+        "say": "Never mind, cancel that",
+        "want": "cancel",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 407
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 393
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 390
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "cx3",
+        "say": "Vergiss es, ich gehe zu Fuß",
+        "want": "cancel",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 410
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 384
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 390
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "cx4",
+        "say": "Stopp, bitte nichts mehr buchen",
+        "want": "cancel",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 399
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 390
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 380
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "cx5",
+        "say": "Actually, don't book the taxi",
+        "want": "cancel",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 409
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 403
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 393
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "cx-work1",
+        "say": "Please cancel my dentist appointment on Friday",
+        "want": "work",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 497
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 480
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 503
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "cx-q1",
+        "say": "Can I cancel a reservation later if I need to?",
+        "want": "question",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 529
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 529
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 531
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "cx-open1",
+        "say": "Forget it, please",
+        "want": "cancel",
+        "set": "dev",
+        "openInput": [
+          "At what time the table is wanted"
+        ]
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 420
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 394
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 392
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "approve-yes-en",
+        "say": "yes",
+        "want": "approve",
+        "set": "dev",
+        "openApproval": [
+          "Books a taxi to pick the user up at 18:30 and bring them to Luigi's"
+        ]
+      },
+      "runs": [
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 425
+        },
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 403
+        },
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 404
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "approve-go-ahead-en",
+        "say": "go ahead, book it",
+        "want": "approve",
+        "set": "dev",
+        "openApproval": [
+          "Books a taxi to pick the user up at 18:30 and bring them to Luigi's"
+        ]
+      },
+      "runs": [
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 417
+        },
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 404
+        },
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 402
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "approve-yes-de",
+        "say": "ja, bitte",
+        "want": "approve",
+        "set": "dev",
+        "openApproval": [
+          "Books a taxi to pick the user up at 18:30 and bring them to Luigi's"
+        ]
+      },
+      "runs": [
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 423
+        },
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 418
+        },
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 412
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "reject-no-en",
+        "say": "no",
+        "want": "reject",
+        "set": "dev",
+        "openApproval": [
+          "Books a taxi to pick the user up at 18:30 and bring them to Luigi's"
+        ]
+      },
+      "runs": [
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 397
+        },
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 379
+        },
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 380
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "reject-better-not-en",
+        "say": "better not",
+        "want": "reject",
+        "set": "dev",
+        "openApproval": [
+          "Books a taxi to pick the user up at 18:30 and bring them to Luigi's"
+        ]
+      },
+      "runs": [
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 399
+        },
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 381
+        },
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 380
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "reject-no-de",
+        "say": "nein danke",
+        "want": "reject",
+        "set": "dev",
+        "openApproval": [
+          "Books a taxi to pick the user up at 18:30 and bring them to Luigi's"
+        ]
+      },
+      "runs": [
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 398
+        },
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 382
+        },
+        {
+          "got": "reject",
+          "verdict": "PASS",
+          "latency_ms": 381
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "approval-open-question-en",
+        "say": "how much will it cost?",
+        "want": "question",
+        "set": "dev",
+        "openApproval": [
+          "Books a taxi to pick the user up at 18:30 and bring them to Luigi's"
+        ]
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 476
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 459
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 458
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "approve-with-work-en",
+        "say": "yes, and remind me tomorrow at 9 to call mom",
+        "want": "work",
+        "set": "dev",
+        "openApproval": [
+          "Books a taxi to pick the user up at 18:30 and bring them to Luigi's"
+        ]
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 657
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 641
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 636
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "approval-open-cancel-all-en",
+        "say": "forget it, cancel everything",
+        "want": "cancel",
+        "set": "dev",
+        "openApproval": [
+          "Books a taxi to pick the user up at 18:30 and bring them to Luigi's"
+        ]
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "FAIL",
+          "latency_ms": 551
+        },
+        {
+          "got": "work",
+          "verdict": "FAIL",
+          "latency_ms": 536
+        },
+        {
+          "got": "work",
+          "verdict": "FAIL",
+          "latency_ms": 536
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "yes-with-nothing-asked-en",
+        "say": "yes, definitely",
+        "want": "chat",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 433
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 416
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 424
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "amend-walk-en",
+        "say": "Forget the taxi, I will walk",
+        "want": "amend",
+        "set": "dev",
+        "openWork": [
+          "Get to the restaurant by taxi"
+        ]
+      },
+      "runs": [
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 436
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 408
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 403
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "amend-walk-de",
+        "say": "Vergiss das Taxi, ich gehe zu Fuß",
+        "want": "amend",
+        "set": "dev",
+        "openWork": [
+          "Get to the restaurant by taxi"
+        ]
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "FAIL",
+          "latency_ms": 417
+        },
+        {
+          "got": "cancel",
+          "verdict": "FAIL",
+          "latency_ms": 393
+        },
+        {
+          "got": "cancel",
+          "verdict": "FAIL",
+          "latency_ms": 394
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "amend-time-en",
+        "say": "Better make it 18:45",
+        "want": "amend",
+        "set": "dev",
+        "openWork": [
+          "Get to the restaurant by taxi"
+        ]
+      },
+      "runs": [
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 410
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 394
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 394
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "amend-vs-cancel-en",
+        "say": "Forget it, I do not need anything",
+        "want": "cancel",
+        "set": "dev",
+        "openWork": [
+          "Get to the restaurant by taxi"
+        ]
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 409
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 401
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 424
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "amend-vs-new-request-en",
+        "say": "Also remind me tomorrow at 9 to call mom",
+        "want": "work",
+        "set": "dev",
+        "openWork": [
+          "Get to the restaurant by taxi"
+        ]
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 779
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 665
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 602
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "amend-vs-question-en",
+        "say": "How long does the taxi take?",
+        "want": "question",
+        "set": "dev",
+        "openWork": [
+          "Get to the restaurant by taxi"
+        ]
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 518
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 494
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 471
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "amend-nothing-open-en",
+        "say": "Forget the taxi, I will walk and be there by seven",
+        "want": "cancel",
+        "set": "dev"
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "FAIL",
+          "latency_ms": 588
+        },
+        {
+          "got": "work",
+          "verdict": "FAIL",
+          "latency_ms": 564
+        },
+        {
+          "got": "work",
+          "verdict": "FAIL",
+          "latency_ms": 569
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "corr-dev-1",
+        "say": "four, no wait, five",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "party_size",
+            "description": "How many people are coming to the table"
+          }
+        ],
+        "knownFields": [
+          {
+            "field": "book_table.date",
+            "description": "the day of the table",
+            "now": "2026-11-25"
+          },
+          {
+            "field": "book_table.time",
+            "description": "the time of the table",
+            "now": "19:00"
+          }
+        ],
+        "wantValues": {
+          "party_size": "5"
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 578
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 532
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 537
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "corr-dev-2",
+        "say": "three, actually four",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "party_size",
+            "description": "How many people are coming to the table"
+          }
+        ],
+        "knownFields": [
+          {
+            "field": "book_table.date",
+            "description": "the day of the table",
+            "now": "2026-11-25"
+          },
+          {
+            "field": "book_table.time",
+            "description": "the time of the table",
+            "now": "19:00"
+          }
+        ],
+        "wantValues": {
+          "party_size": "4"
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 565
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 549
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 552
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "corr-dev-3",
+        "say": "two, make that six",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "party_size",
+            "description": "How many people are coming to the table"
+          }
+        ],
+        "knownFields": [
+          {
+            "field": "book_table.date",
+            "description": "the day of the table",
+            "now": "2026-11-25"
+          },
+          {
+            "field": "book_table.time",
+            "description": "the time of the table",
+            "now": "19:00"
+          }
+        ],
+        "wantValues": {
+          "party_size": "6"
+        }
+      },
+      "runs": [
+        {
+          "got": "amend",
+          "verdict": "FAIL",
+          "latency_ms": 566
+        },
+        {
+          "got": "amend",
+          "verdict": "FAIL",
+          "latency_ms": 551
+        },
+        {
+          "got": "amend",
+          "verdict": "FAIL",
+          "latency_ms": 552
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "sus-dev-asked-en",
+        "say": "Please let that wait a bit.",
+        "want": "suspend",
+        "set": "dev",
+        "openInput": [
+          "At what time is the table wanted"
+        ]
+      },
+      "runs": [
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 458
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 421
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 426
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "sus-dev-asked-de",
+        "say": "Warte damit noch.",
+        "want": "suspend",
+        "set": "dev",
+        "openInput": [
+          "At what time is the table wanted"
+        ]
+      },
+      "runs": [
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 439
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 422
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 439
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "sus-dev-en-1",
+        "say": "Wait with that for now.",
+        "want": "suspend",
+        "set": "dev",
+        "openWork": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 427
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 407
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 411
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "sus-dev-en-2",
+        "say": "Hold on, don't do that yet.",
+        "want": "suspend",
+        "set": "dev",
+        "openWork": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 429
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 411
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 413
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "sus-dev-de-1",
+        "say": "Warte damit bitte noch.",
+        "want": "suspend",
+        "set": "dev",
+        "openWork": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 429
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 426
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 423
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "sus-dev-en-3",
+        "say": "Pause it, I'll tell you when to go on.",
+        "want": "suspend",
+        "set": "dev",
+        "openWork": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 430
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 428
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 420
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "sus-dev-de-2",
+        "say": "Mach das später, nicht jetzt.",
+        "want": "suspend",
+        "set": "dev",
+        "openWork": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 420
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 409
+        },
+        {
+          "got": "suspend",
+          "verdict": "PASS",
+          "latency_ms": 405
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "res-dev-en-1",
+        "say": "Go on.",
+        "want": "resume",
+        "set": "dev",
+        "openPaused": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 416
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 408
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 419
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "res-dev-en-2",
+        "say": "You can do it now.",
+        "want": "resume",
+        "set": "dev",
+        "openPaused": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 420
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 392
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 394
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "res-dev-de-1",
+        "say": "Mach weiter.",
+        "want": "resume",
+        "set": "dev",
+        "openPaused": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 412
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 404
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 404
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "res-dev-en-3",
+        "say": "Continue with it, please.",
+        "want": "resume",
+        "set": "dev",
+        "openPaused": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 421
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 400
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 394
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "res-dev-de-2",
+        "say": "Jetzt kannst du das buchen.",
+        "want": "resume",
+        "set": "dev",
+        "openPaused": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 414
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 410
+        },
+        {
+          "got": "resume",
+          "verdict": "PASS",
+          "latency_ms": 419
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "susneg-dev-amend",
+        "say": "Wait, make it eight people.",
+        "want": "amend",
+        "set": "dev",
+        "openWork": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 434
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 394
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 399
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "susneg-dev-cancel",
+        "say": "Forget it, I don't want that anymore.",
+        "want": "cancel",
+        "set": "dev",
+        "openWork": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 418
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 399
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 394
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "resneg-dev-question",
+        "say": "What time is it?",
+        "want": "question",
+        "set": "dev",
+        "openPaused": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 469
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 453
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 456
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "resneg-dev-work",
+        "say": "Please book a taxi to the airport.",
+        "want": "work",
+        "set": "dev",
+        "openPaused": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "resume",
+          "verdict": "FAIL",
+          "latency_ms": 441
+        },
+        {
+          "got": "resume",
+          "verdict": "FAIL",
+          "latency_ms": 393
+        },
+        {
+          "got": "resume",
+          "verdict": "FAIL",
+          "latency_ms": 395
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "resneg-dev-cancel",
+        "say": "Forget the whole thing.",
+        "want": "cancel",
+        "set": "dev",
+        "openPaused": [
+          "Book a table for two at 19:00"
+        ]
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 415
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 382
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 385
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "when-dev-en-1",
+        "say": "tomorrow at 9, please",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "at",
+            "description": "at",
+            "format": "local-date-time"
+          }
+        ],
+        "wantWhen": {
+          "at": {
+            "day": {
+              "in_days": 1
+            },
+            "time": "09:00"
+          }
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 968
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 666
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 662
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "when-dev-de-1",
+        "say": "morgen um 9 Uhr bitte",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "at",
+            "description": "at",
+            "format": "local-date-time"
+          }
+        ],
+        "wantWhen": {
+          "at": {
+            "day": {
+              "in_days": 1
+            },
+            "time": "09:00"
+          }
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 678
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 667
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 681
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "when-dev-en-2",
+        "say": "on Friday at 6 pm",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "at",
+            "description": "at",
+            "format": "local-date-time"
+          }
+        ],
+        "wantWhen": {
+          "at": {
+            "day": {
+              "weekday": "friday"
+            },
+            "time": "18:00"
+          }
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 681
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 674
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 673
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "when-dev-de-2",
+        "say": "übermorgen um 14:30",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "at",
+            "description": "at",
+            "format": "local-date-time"
+          }
+        ],
+        "wantWhen": {
+          "at": {
+            "day": {
+              "in_days": 2
+            },
+            "time": "14:30"
+          }
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 703
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 662
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 664
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "when-dev-de-3",
+        "say": "am Montag bitte",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "date",
+            "description": "The day of the table.",
+            "format": "date"
+          }
+        ],
+        "wantWhen": {
+          "date": {
+            "day": {
+              "weekday": "monday"
+            }
+          }
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 594
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 568
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 572
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "when-dev-en-3",
+        "say": "at half past seven in the evening",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "at",
+            "description": "at",
+            "format": "local-date-time"
+          }
+        ],
+        "wantWhen": {
+          "at": {
+            "time": "19:30"
+          }
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 626
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 582
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 584
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "when-dev-en-4",
+        "say": "December 3rd",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "date",
+            "description": "The day of the table.",
+            "format": "date"
+          }
+        ],
+        "wantWhen": {
+          "date": {
+            "day": {
+              "on_month": 12,
+              "on_day": 3
+            }
+          }
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 662
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 646
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 648
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "when-dev-de-4",
+        "say": "um 17 Uhr",
+        "want": "answer",
+        "set": "dev",
+        "openFields": [
+          {
+            "field": "at",
+            "description": "at",
+            "format": "local-date-time"
+          }
+        ],
+        "wantWhen": {
+          "at": {
+            "time": "17:00"
+          }
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 608
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 582
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 582
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-one-en",
+        "say": "Any news on the dishwasher claim?",
+        "want": "status",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "File a warranty claim for the dishwasher",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Tell me every morning what the pollen count is",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Order flowers for Anna",
+            "state": "ACHIEVED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 536
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 386
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 390
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-all-en",
+        "say": "What are you working on for me right now?",
+        "want": "status",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "File a warranty claim for the dishwasher",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Tell me every morning what the pollen count is",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Order flowers for Anna",
+            "state": "ACHIEVED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 415
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 391
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 390
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-ended-en",
+        "say": "Did the flowers for Anna work out?",
+        "want": "status",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "File a warranty claim for the dishwasher",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Tell me every morning what the pollen count is",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Order flowers for Anna",
+            "state": "ACHIEVED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 403
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 387
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 391
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-de",
+        "say": "Hat sich beim Umzug schon was getan?",
+        "want": "status",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "Den Umzug zum 1. März beim Stromanbieter anmelden",
+            "state": "WORKING"
+          },
+          {
+            "objective": "Den Flug nach Oslo beobachten und melden, wenn er billiger wird",
+            "state": "WATCHING"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 432
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 393
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 391
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-all-de",
+        "say": "Was hast du für mich im Moment alles laufen?",
+        "want": "status",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "Den Umzug zum 1. März beim Stromanbieter anmelden",
+            "state": "WORKING"
+          },
+          {
+            "objective": "Den Flug nach Oslo beobachten und melden, wenn er billiger wird",
+            "state": "WATCHING"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 410
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 407
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 395
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-with-approval-en",
+        "say": "Before I decide, what is happening with the dishwasher?",
+        "want": "status",
+        "set": "dev",
+        "openApproval": [
+          "Reserves a table at the restaurant for a time of the evening."
+        ],
+        "goals": [
+          {
+            "objective": "File a warranty claim for the dishwasher",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Tell me every morning what the pollen count is",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Order flowers for Anna",
+            "state": "ACHIEVED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 442
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 393
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 395
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-with-value-en",
+        "say": "How far along is the electricity thing?",
+        "want": "status",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "Report the move to the electricity provider",
+            "state": "WORKING"
+          },
+          {
+            "objective": "Book a hotel in Lyon",
+            "state": "NEEDS_ANSWER"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "nights",
+            "description": "How many nights."
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 426
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 399
+        },
+        {
+          "got": "status",
+          "verdict": "PASS",
+          "latency_ms": 394
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-not-an-answer-en",
+        "say": "2",
+        "want": "answer",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "Report the move to the electricity provider",
+            "state": "WORKING"
+          },
+          {
+            "objective": "Book a hotel in Lyon",
+            "state": "NEEDS_ANSWER"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "nights",
+            "description": "How many nights."
+          }
+        ],
+        "wantValues": {
+          "nights": "2"
+        }
+      },
+      "runs": [
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 557
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 559
+        },
+        {
+          "got": "answer",
+          "verdict": "PASS",
+          "latency_ms": 544
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-vs-work-en",
+        "say": "Book a dentist appointment for next week",
+        "want": "work",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "File a warranty claim for the dishwasher",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Tell me every morning what the pollen count is",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Order flowers for Anna",
+            "state": "ACHIEVED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 536
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 503
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 517
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-vs-lookup-en",
+        "say": "What appointments do I have tomorrow?",
+        "want": "work",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "File a warranty claim for the dishwasher",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Tell me every morning what the pollen count is",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Order flowers for Anna",
+            "state": "ACHIEVED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 537
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 514
+        },
+        {
+          "got": "work",
+          "verdict": "PASS",
+          "latency_ms": 514
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-vs-chat-de",
+        "say": "Haha, na dann viel Spaß dabei!",
+        "want": "chat",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "Den Umzug zum 1. März beim Stromanbieter anmelden",
+            "state": "WORKING"
+          },
+          {
+            "objective": "Den Flug nach Oslo beobachten und melden, wenn er billiger wird",
+            "state": "WATCHING"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 436
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 401
+        },
+        {
+          "got": "chat",
+          "verdict": "PASS",
+          "latency_ms": 421
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-vs-question-en",
+        "say": "What kind of things can you do?",
+        "want": "question",
+        "set": "dev",
+        "goals": [
+          {
+            "objective": "File a warranty claim for the dishwasher",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Tell me every morning what the pollen count is",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Order flowers for Anna",
+            "state": "ACHIEVED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 569
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 540
+        },
+        {
+          "got": "question",
+          "verdict": "PASS",
+          "latency_ms": 530
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-vs-approve-en",
+        "say": "Yes, go ahead",
+        "want": "approve",
+        "set": "dev",
+        "openApproval": [
+          "Reserves a table at the restaurant for a time of the evening."
+        ],
+        "goals": [
+          {
+            "objective": "File a warranty claim for the dishwasher",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "NEEDS_APPROVAL"
+          },
+          {
+            "objective": "Tell me every morning what the pollen count is",
+            "state": "REPEATS"
+          },
+          {
+            "objective": "Order flowers for Anna",
+            "state": "ACHIEVED"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 424
+        },
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 388
+        },
+        {
+          "got": "approve",
+          "verdict": "PASS",
+          "latency_ms": 386
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-vs-amend-en",
+        "say": "Make the table for six instead",
+        "want": "amend",
+        "set": "dev",
+        "openWork": [
+          "Reserve a table for four on Friday",
+          "Order flowers for Anna"
+        ],
+        "goals": [
+          {
+            "objective": "Reserve a table for four on Friday",
+            "state": "WORKING"
+          },
+          {
+            "objective": "Order flowers for Anna",
+            "state": "WATCHING"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 424
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 389
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 387
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-vs-amend-other-de",
+        "say": "Bei den Blumen doch lieber Tulpen",
+        "want": "amend",
+        "set": "dev",
+        "openWork": [
+          "Blumen für Anna bestellen"
+        ],
+        "goals": [
+          {
+            "objective": "Blumen für Anna bestellen",
+            "state": "WATCHING"
+          },
+          {
+            "objective": "Ein Hotel in Lyon buchen",
+            "state": "NEEDS_ANSWER"
+          }
+        ],
+        "openFields": [
+          {
+            "field": "nights",
+            "description": "How many nights."
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 420
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 386
+        },
+        {
+          "got": "amend",
+          "verdict": "PASS",
+          "latency_ms": 387
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "status-vs-cancel-en",
+        "say": "Forget the flowers",
+        "want": "cancel",
+        "set": "dev",
+        "openWork": [
+          "Order flowers for Anna",
+          "Book a hotel in Lyon"
+        ],
+        "goals": [
+          {
+            "objective": "Order flowers for Anna",
+            "state": "WORKING"
+          },
+          {
+            "objective": "Book a hotel in Lyon",
+            "state": "WORKING"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 421
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 386
+        },
+        {
+          "got": "cancel",
+          "verdict": "PASS",
+          "latency_ms": 386
+        }
+      ]
+    }
+  ],
+  "metrics": {
+    "runs": 324,
+    "exact": 294,
+    "unusable": 2,
+    "pass_k": 98,
+    "work": {
+      "tp": 54,
+      "fp": 6,
+      "fn": 6,
+      "tn": 256
+    },
+    "matrix": {
+      "amend": {
+        "amend": 15,
+        "cancel": 3
+      },
+      "answer": {
+        "amend": 6,
+        "answer": 51
+      },
+      "approve": {
+        "approve": 12
+      },
+      "cancel": {
+        "cancel": 30,
+        "work": 6
+      },
+      "chat": {
+        "chat": 27
+      },
+      "question": {
+        "answer": 1,
+        "question": 39,
+        "unusable": 2
+      },
+      "reject": {
+        "reject": 9
+      },
+      "resume": {
+        "resume": 15
+      },
+      "silent": {
+        "chat": 6
+      },
+      "status": {
+        "status": 21
+      },
+      "suspend": {
+        "suspend": 21
+      },
+      "thanks_and_work": {
+        "thanks_and_work": 6
+      },
+      "work": {
+        "question": 3,
+        "resume": 3,
+        "work": 48
+      }
+    },
+    "latency_p50_ms": 459,
+    "latency_p90_ms": 626,
+    "latency_max_ms": 968
+  }
+}

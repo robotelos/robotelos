@@ -1,0 +1,18 @@
+{
+  "id": "proactive-wait-then-act",
+  "version": 1,
+  "use_case": "act at a time",
+  "goal": "the table is reserved once, after the booking time, and the person is told once",
+  "persona": {"name": "Alice", "traits": ["patient"]},
+  "start": {"say": "Book a table for two at 19:00", "intent": "work"},
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Done:", "n": 1},
+    {"kind": "agent_said_after_ms", "value": "Done:", "n": 1500},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "reservations", "value": "1"},
+    {"kind": "state_equals", "key": "ops_restaurant.reserve", "value": "1"},
+    {"kind": "state_equals", "key": "ops_time.wait", "value": "0"},
+    {"kind": "state_equals", "key": "timer_waits_open", "value": "0"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 40}
+}

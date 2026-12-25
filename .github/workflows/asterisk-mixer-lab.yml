@@ -12,9 +12,13 @@ on:
       - 'voice/mediatest/**'
       - 'voice/*.go'
       - 'voice/participation/**'
+      - 'runtime/participation/**'
+      - 'runtime/dataplane/participationstore/**'
+      - 'cmd/robotelos-participation/**'
+      - 'db/migrations/*participation*'
       - 'protocol/protocoltest/telephony/**'
-      - 'runtime/internal/evalkit/e2ecli/telephony.go'
-      - 'runtime/cmd/robotelos-e2e/**'
+      - 'evalkit/e2ecli/telephony.go'
+      - 'evalkit/cmd/robotelos-e2e/**'
       - 'scripts/test-asterisk-mixer-lab.sh'
       - '.github/workflows/asterisk-mixer-lab.yml'
   # Nightly, so drift in the pinned Asterisk package or its mirrors shows up
@@ -30,7 +34,7 @@ jobs:
   mixer:
     name: Asterisk live mixer
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

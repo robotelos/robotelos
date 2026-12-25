@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // The release rule of the idempotency key (docs/architecture/design-superseding-capabilities.md): a step that books the same thing again

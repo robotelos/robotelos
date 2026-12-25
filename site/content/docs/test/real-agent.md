@@ -54,7 +54,7 @@ export ROBOTELOS_MODELS_PLANNER=qwen3:8b
 ./robotelos-dev dev up
 ```
 
-The gateway serves on `127.0.0.1:8787` and the sandbox provider on `127.0.0.1:8793`. The goal agent is addressed as `concierge`. `ROBOTELOS_MODELS_TIMEOUT` is also read, if you need to give a slow model more time. If you set `ROBOTELOS_GATEWAY_AGENT=goal` without the models, `dev up` refuses to start and names what is missing.
+The gateway serves on `127.0.0.1:8787` and the sandbox provider on `127.0.0.1:8793`. The goal agent is addressed as `concierge`. `ROBOTELOS_MODELS_TIMEOUT` is also read, if you need to give a slow model more time. Robotelos asks Ollama for a context window of 16384 tokens, because Ollama cuts a longer prompt without an error; `ROBOTELOS_MODELS_NUM_CTX` changes it, for example to 12000 when the model does not fit into the memory of your graphics card. Below that the instructions of the agent can be cut; choose a smaller model instead. If you set `ROBOTELOS_GATEWAY_AGENT=goal` without the models, `dev up` refuses to start and names what is missing.
 
 Four shipped specs need capabilities that exist for tests only. Set this variable in the same terminal before `dev up` if you want to run them (see step 5):
 
@@ -69,7 +69,7 @@ PowerShell:
 ```powershell
 $env:ROBOTELOS_E2E_TOKEN = (Get-Content -Raw "$HOME\.robotelos\dev\token").Trim()
 New-Item -ItemType Directory real-specs | Out-Null
-Copy-Item runtime/internal/evalkit/e2e/testdata/specs/reserve-table-en.json real-specs/
+Copy-Item evalkit/e2e/testdata/specs/reserve-table-en.json real-specs/
 .\robotelos-dev.exe test run real-specs --url http://127.0.0.1:8787 --agent concierge --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 --profile live
 echo $LASTEXITCODE
 ```
@@ -79,7 +79,7 @@ bash:
 ```bash
 export ROBOTELOS_E2E_TOKEN="$(tr -d '\r\n' < "$HOME/.robotelos/dev/token")"
 mkdir real-specs
-cp runtime/internal/evalkit/e2e/testdata/specs/reserve-table-en.json real-specs/
+cp evalkit/e2e/testdata/specs/reserve-table-en.json real-specs/
 ./robotelos-dev test run real-specs --url http://127.0.0.1:8787 --agent concierge --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 --profile live
 echo $?
 ```
@@ -93,13 +93,13 @@ Success is `PASS` for `reserve-table-en` and exit code `0`. A model may fail a s
 
 ## Step 4: Let a model play the user
 
-Some specs have a `user` block with mode `model`. A second model decides what the user says after the first message, from the persona and facts of the spec. The shipped folder `runtime/internal/evalkit/e2e/testdata/model-user` holds two such specs. Run it with `--user-model`, its Ollama address, and a fresh `--job-dir`.
+Some specs have a `user` block with mode `model`. A second model decides what the user says after the first message, from the persona and facts of the spec. The shipped folder `evalkit/e2e/testdata/model-user` holds two such specs. Run it with `--user-model`, its Ollama address, and a fresh `--job-dir`.
 
 PowerShell:
 
 ```powershell
 $job = "$env:TEMP\robotelos-job-$(Get-Date -Format yyyyMMdd-HHmmss)"
-.\robotelos-dev.exe test run runtime/internal/evalkit/e2e/testdata/model-user `
+.\robotelos-dev.exe test run evalkit/e2e/testdata/model-user `
   --url http://127.0.0.1:8787 --agent concierge `
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 `
   --profile live --job-dir $job `
@@ -111,7 +111,7 @@ bash:
 
 ```bash
 job="${TMPDIR:-/tmp}/robotelos-job-$(date +%Y%m%d-%H%M%S)"
-./robotelos-dev test run runtime/internal/evalkit/e2e/testdata/model-user \
+./robotelos-dev test run evalkit/e2e/testdata/model-user \
   --url http://127.0.0.1:8787 --agent concierge \
   --inspect-url http://127.0.0.1:8787 --effects-url http://127.0.0.1:8793 \
   --profile live --job-dir "$job" \

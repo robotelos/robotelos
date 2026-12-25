@@ -26,7 +26,7 @@ override:
     threshold: 0
   - path: ^runtime/dataplane/goalagent$
     threshold: 0
-  - path: ^runtime/internal/scenarios$
+  - path: ^runtime/internal/suites/scenarios$
     threshold: 0
   - path: ^runtime/internal/retention$
     threshold: 18
@@ -52,7 +52,7 @@ override:
     threshold: 86
   - path: ^runtime/controlplane/internal/server$
     threshold: 42
-  - path: ^runtime/internal/devstack$
+  - path: ^cli/internal/devstack$
     threshold: 81
   - path: ^runtime/internal/mcpmock/pgfixtures$
     threshold: 100
@@ -71,6 +71,8 @@ override:
   - path: ^runtime/dataplane/participationstore$
     threshold: 100
   - path: ^runtime/participation$
+    threshold: 98
+  - path: ^runtime/participation/participationapp$
     threshold: 98
 
 exclude:

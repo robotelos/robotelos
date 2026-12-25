@@ -35,7 +35,7 @@ go build -o robotelos-chat ./cmd/robotelos-chat
 ./robotelos dev up
 ```
 
-它会在 Docker 中启动一个 PostgreSQL 数据库，完成数据库初始化，并启动带有内置模拟智能体的网关。请保持这个终端打开。网关监听：
+它会在 Docker 中启动一个 PostgreSQL 数据库，完成数据库初始化，并启动带有内置模拟智能体的网关。它还会启动登录：带有独立数据库的控制平面，以及只有一个用户 `dev` 的 Keycloak 容器。该用户的密码保存在 `~/.robotelos/dev/credentials/dev-user-password` 中；命令会打印这个路径（从不打印密码）以及从 CLI 登录的命令。`dev` 用户负责管理平台。Keycloak 每次启动都会重新创建，因此重启后请重新登录。如果只想聊天，请加上 `--no-control-plane`。请保持这个终端打开。网关监听：
 
 - `127.0.0.1:8787`：HTTP 和 WebSocket
 - `127.0.0.1:8788`：gRPC
@@ -68,7 +68,7 @@ run ls -la
 
 ## 步骤 5：停止并清理
 
-在第一个终端中按 Ctrl-C 停止网关。数据库会继续运行，因此下一次 `dev up` 会很快。如需连数据库一起停止：
+在第一个终端中按 Ctrl-C 停止网关和控制平面。PostgreSQL 容器和 Keycloak 容器会继续运行，数据库也会保留数据，因此下一次 `dev up` 会很快。如需删除这些容器：
 
 ```bash
 ./robotelos dev down

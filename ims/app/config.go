@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/robotelos/robotelos/ims/isc"
+	"github.com/robotelos/robotelos/ims/internal/isc"
 )
 
 // The settings of the Application Server.

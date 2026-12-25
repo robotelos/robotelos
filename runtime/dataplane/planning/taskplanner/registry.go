@@ -12,8 +12,10 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
+	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/inputschema"
 )
@@ -52,6 +54,9 @@ func NewRegistry(defs ...CapabilityDef) (*Registry, error) {
 	}
 	sort.Slice(r.defs, func(i, j int) bool { return r.defs[i].ID < r.defs[j].ID })
 	if err := checkSupersedes(r.byID); err != nil {
+		return nil, err
+	}
+	if err := checkWidgetActions(r.byID); err != nil {
 		return nil, err
 	}
 	var err error
@@ -93,6 +98,11 @@ func checkDef(d CapabilityDef) error {
 	case d.Outcome == nil:
 		return errors.New("an outcome is required: the Goal's criteria are derived from it")
 	}
+	if d.Watchable != nil {
+		if err := d.Watchable.check(d); err != nil {
+			return err
+		}
+	}
 	if err := inputschema.Check(d.InputSchema); err != nil {
 		return fmt.Errorf("input schema: %w", err)
 	}
@@ -102,6 +112,50 @@ func checkDef(d CapabilityDef) error {
 		}
 		if o == d.Outcome.Field {
 			return fmt.Errorf("the output %q that the outcome reads cannot be internal", o)
+		}
+	}
+	for _, o := range d.OwnWords {
+		if !slices.Contains(d.Outputs, o) || slices.Contains(d.Internal, o) {
+			return fmt.Errorf("the output %q in the person's own words is not an output the person is told", o)
+		}
+	}
+	for _, o := range d.OptionalOutputs {
+		if _, typed := d.OutputTypes[o]; typed || !slices.Contains(d.Outputs, o) || o == d.Outcome.Field {
+			return fmt.Errorf("the optional output %q is not an output that nothing else rests on", o)
+		}
+	}
+	for _, field := range d.InternalInputs {
+		if !inputProperty(d.InputSchema, field) || slices.Contains(requiredFields(d.InputSchema), field) || slices.Contains(d.Askable, field) {
+			return fmt.Errorf("the internal input %q is not an optional input that nobody is asked for", field)
+		}
+	}
+	if d.NotifyOnly && d.Kind != KindAction {
+		return errors.New("only an ACTION can be notify-only: a QUERY has no effect")
+	}
+	if d.Lasting != nil {
+		if err := checkLasting(d); err != nil {
+			return err
+		}
+	}
+	if d.Handoff != nil {
+		if err := checkHandoff(d); err != nil {
+			return err
+		}
+	}
+	if err := checkSpans(d); err != nil {
+		return err
+	}
+	if err := checkAskable(d); err != nil {
+		return err
+	}
+	if d.News != nil {
+		if err := checkNews(d); err != nil {
+			return err
+		}
+	}
+	if d.Presents != nil {
+		if err := checkPresents(d); err != nil {
+			return err
 		}
 	}
 	return checkOutcome(*d.Outcome, d.Outputs)
@@ -205,4 +259,210 @@ func Superseders(cat Catalog, id string) []CapabilityDef {
 		}
 	}
 	return out
+}
+
+// checkSpans refuses a span that names an output the capability does not have, one that is internal (the person is told about it), or
+// one that does not say where its start and its end are.
+func checkSpans(d CapabilityDef) error {
+	for out, sp := range d.Spans {
+		switch {
+		case !slices.Contains(d.Outputs, out):
+			return fmt.Errorf("the span %q is not an output", out)
+		case slices.Contains(d.Internal, out):
+			return fmt.Errorf("the span %q is internal, but the person is told about it", out)
+		case sp.Start == "" || sp.Start == sp.End:
+			return fmt.Errorf("the span %q needs a start, and an end apart from it or none", out)
+		}
+	}
+	return nil
+}
+
+// maxNewsKey bounds the members that make an entry the same.
+const maxNewsKey = 12
+
+// checkNews refuses news of an output the capability does not have or that is internal (the person is told about it), and news without
+// the members that make an entry the same.
+func checkNews(d CapabilityDef) error {
+	if len(d.News.Outputs) == 0 || len(d.News.Key) == 0 || len(d.News.Key) > maxNewsKey {
+		return fmt.Errorf("news needs outputs and between 1 and %d members that make an entry the same", maxNewsKey)
+	}
+	for _, out := range d.News.Outputs {
+		switch {
+		case !slices.Contains(d.Outputs, out):
+			return fmt.Errorf("the news %q is not an output", out)
+		case slices.Contains(d.Internal, out):
+			return fmt.Errorf("the news %q is internal, but the person is told about it", out)
+		}
+	}
+	for _, k := range d.News.Key {
+		if strings.TrimSpace(k) == "" {
+			return errors.New("a member that makes an entry the same has no name")
+		}
+	}
+	return nil
+}
+
+// WidgetIcons are the icons a presentation may use: names of the A2UI basic catalog's Icon.
+var WidgetIcons = []string{"check", "close", "pause", "play", "stop", "event", "error", "warning", "info", "star"}
+
+// maxPresentedDetails and maxPresentedIcons bound what one presentation names.
+const (
+	maxPresentedDetails = 8
+	maxPresentedIcons   = 16
+)
+
+// checkPresents refuses a presentation of an unknown widget, one that reads an output the capability does not have or one that is internal
+// (the person is shown it), and one that names no member to show.
+func checkPresents(d CapabilityDef) error {
+	p := d.Presents
+	switch {
+	case p.Widget != WidgetList && p.Widget != WidgetTable:
+		return fmt.Errorf("the widget %q is none of %s and %s", p.Widget, WidgetList, WidgetTable)
+	case !slices.Contains(d.Outputs, p.From):
+		return fmt.Errorf("the widget shows %q, which is not an output", p.From)
+	case slices.Contains(d.Internal, p.From):
+		return fmt.Errorf("the widget shows %q, which is internal", p.From)
+	case p.Refs != "" && !slices.Contains(d.Internal, p.Refs):
+		return fmt.Errorf("the identifiers of the items, %q, are not an internal output", p.Refs)
+	case p.Widget == WidgetList && p.Title == "":
+		return errors.New("a list widget needs a title")
+	case p.Widget == WidgetTable && (len(p.Details) == 0 || p.Title != "" || p.Status != ""):
+		return errors.New("a table widget names its columns in details, and no title or status")
+	case len(p.Icons) > 0 && p.Status == "":
+		return errors.New("icons need the status they are picked by")
+	case len(p.Details) > maxPresentedDetails || len(p.Icons) > maxPresentedIcons:
+		return fmt.Errorf("at most %d details and %d icons", maxPresentedDetails, maxPresentedIcons)
+	case !protocol.ValidSurfaceID(p.SurfaceID(d.ID)):
+		return fmt.Errorf("the capability's id makes no surface id: %q", p.SurfaceID(d.ID))
+	}
+	if err := checkActionShapes(p); err != nil {
+		return err
+	}
+	for value, icon := range p.Icons {
+		if value == "" {
+			return errors.New("an icon is picked by a status that is not empty")
+		}
+		if !slices.Contains(WidgetIcons, icon) {
+			return fmt.Errorf("the icon %q for %q is none of %v", icon, value, WidgetIcons)
+		}
+	}
+	return nil
+}
+
+// widgetActionID is the form of a widget action's id: the button of item n is <id>-r<n>, an action id of the protocol.
+var widgetActionID = regexp.MustCompile(`^[a-z][a-z0-9_]{0,15}$`)
+
+// maxWidgetActions bounds the buttons of one item.
+const maxWidgetActions = 3
+
+// checkActionShapes refuses actions of anything but a list, more than maxWidgetActions, an id twice or of the wrong form, an icon of no
+// catalog, an action with no input or with a member of no path, and a When without the Status it is picked by.
+func checkActionShapes(p *Presentation) error {
+	if len(p.Actions) == 0 {
+		return nil
+	}
+	if p.Widget != WidgetList {
+		return errors.New("only the items of a list have buttons")
+	}
+	if len(p.Actions) > maxWidgetActions {
+		return fmt.Errorf("at most %d actions", maxWidgetActions)
+	}
+	seen := map[string]bool{}
+	for _, a := range p.Actions {
+		switch {
+		case !widgetActionID.MatchString(a.ID) || seen[a.ID]:
+			return fmt.Errorf("the action id %q is used twice or is not lower case letters, digits and _", a.ID)
+		case !slices.Contains(WidgetIcons, a.Icon):
+			return fmt.Errorf("the icon %q of the action %s is none of %v", a.Icon, a.ID, WidgetIcons)
+		case a.Capability == "" || len(a.Input) == 0 && a.Ref == "":
+			return fmt.Errorf("the action %s names no capability or makes no input", a.ID)
+		case a.Ref != "" && (p.Refs == "" || a.Input[a.Ref] != ""):
+			return fmt.Errorf("the action %s takes an identifier the widget does not have, or makes the same input from a member", a.ID)
+		case len(a.When) > 0 && p.Status == "":
+			return fmt.Errorf("the action %s is picked by a status the widget does not name", a.ID)
+		case slices.Contains(a.When, ""):
+			return fmt.Errorf("the action %s is offered for an empty status", a.ID)
+		}
+		for field, path := range a.Input {
+			if field == "" || path == "" {
+				return fmt.Errorf("the action %s makes an input field from nothing", a.ID)
+			}
+		}
+		seen[a.ID] = true
+	}
+	return nil
+}
+
+// checkWidgetActions refuses an action whose capability is in the registry but takes none of the inputs the action makes, or is the
+// capability that presents the widget. An action whose capability is not in this registry is checked where it is: a catalog of a part
+// of the capabilities has no button for what it leaves out.
+func checkWidgetActions(byID map[string]CapabilityDef) error {
+	for _, d := range byID {
+		if d.Presents == nil {
+			continue
+		}
+		for _, a := range d.Presents.Actions {
+			if a.Capability == d.ID {
+				return fmt.Errorf("taskplanner: capability %q: the action %s does what the widget reads", d.ID, a.ID)
+			}
+			target, ok := byID[a.Capability]
+			if !ok {
+				continue
+			}
+			if target.Outcome == nil {
+				return fmt.Errorf("taskplanner: capability %q: the action %s calls %s, which promises no outcome a press could be checked by", d.ID, a.ID, a.Capability)
+			}
+			props, _ := target.InputSchema["properties"].(map[string]any)
+			for field := range a.Input {
+				if _, ok := props[field]; !ok {
+					return fmt.Errorf("taskplanner: capability %q: the action %s makes the input %q, which %s does not take", d.ID, a.ID, field, a.Capability)
+				}
+			}
+			if a.Ref != "" && !slices.Contains(target.InternalInputs, a.Ref) {
+				return fmt.Errorf("taskplanner: capability %q: the action %s gives an identifier as %q, which is no internal input of %s", d.ID, a.ID, a.Ref, a.Capability)
+			}
+			for field := range a.Input {
+				if slices.Contains(target.InternalInputs, field) {
+					return fmt.Errorf("taskplanner: capability %q: the action %s fills the internal input %q of %s from a member that is shown", d.ID, a.ID, field, a.Capability)
+				}
+			}
+			required, _ := target.InputSchema["required"].([]any)
+			for _, field := range required {
+				if name, _ := field.(string); a.Input[name] == "" {
+					return fmt.Errorf("taskplanner: capability %q: the action %s does not make the input %v, which %s needs", d.ID, a.ID, field, a.Capability)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// checkAskable holds the askable fields to optional inputs of the capability, each named once. A required field is asked anyway, and a
+// capability that hands over is asked nothing before it is reached.
+func checkAskable(d CapabilityDef) error {
+	if len(d.Askable) == 0 {
+		return nil
+	}
+	if d.Handoff != nil {
+		return errors.New("a capability that hands over has no askable inputs: what it needs is asked when it is reached")
+	}
+	props, _ := d.InputSchema["properties"].(map[string]any)
+	required, references := requiredFields(d.InputSchema), ReferenceFields(d)
+	seen := map[string]bool{}
+	for _, f := range d.Askable {
+		switch {
+		case props[f] == nil:
+			return fmt.Errorf("the askable input %q is not an input", f)
+		case slices.Contains(references, f):
+			return fmt.Errorf("the askable input %q names a booking made earlier, which is never asked", f)
+		case d.InputTypes[f].Type != "" && !d.InputTypes[f].FromPerson:
+			return fmt.Errorf("the askable input %q is produced by another step, not given by the person", f)
+		case slices.Contains(required, f):
+			return fmt.Errorf("the askable input %q is required, and asked anyway", f)
+		case seen[f]:
+			return fmt.Errorf("the askable input %q is named twice", f)
+		}
+		seen[f] = true
+	}
+	return nil
 }

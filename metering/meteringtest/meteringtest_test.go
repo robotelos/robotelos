@@ -209,3 +209,56 @@ func TestVoiceMinutesAreSummedOnTheirOwnMeterAndNeverTouchTheCredits(t *testing.
 		t.Fatalf("credits = %+v, %v; want 7, untouched by the voice calls", credits, err)
 	}
 }
+
+// The hook runs outside the fake's lock: a call it blocks holds up no other call, its error is the call's answer, and the call it
+// refused changed nothing.
+func TestTheBeforeHookBlocksOnlyItsOwnCallAndItsErrorIsTheAnswer(t *testing.T) {
+	m := meteringtest.NewMeter()
+	if _, err := m.EnsureCustomer(ctx, "c", "c", []string{"s"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.EnsureEntitlement(ctx, "c", metering.FeatureCredits); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	m.SetBefore(func(_ context.Context, op string) error {
+		if op == "CreateGrant" {
+			close(entered)
+			<-release
+		}
+		return nil
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.CreateGrant(ctx, "c", metering.FeatureCredits, metering.Grant{Amount: 5, Key: "k"})
+		done <- err
+	}()
+	<-entered
+	listed := make(chan error, 1)
+	go func() {
+		_, err := m.ListGrants(ctx, "c", metering.FeatureCredits)
+		listed <- err
+	}()
+	select {
+	case err := <-listed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a call blocked in the hook held up another call")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("boom")
+	m.SetBefore(func(context.Context, string) error { return boom })
+	if _, err := m.CreateGrant(ctx, "c", metering.FeatureCredits, metering.Grant{Amount: 7, Key: "k2"}); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the hook's error", err)
+	}
+	m.SetBefore(nil)
+	grants, err := m.ListGrants(ctx, "c", metering.FeatureCredits)
+	if err != nil || len(grants) != 1 || m.Calls["CreateGrant"] != 1 {
+		t.Fatalf("grants = %+v, %v, calls %d; want the one grant made before the refused call", grants, err, m.Calls["CreateGrant"])
+	}
+}

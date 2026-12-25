@@ -109,3 +109,51 @@ func TestAnApprovalMovesFromOpenToOneEndAndStaysThere(t *testing.T) {
 		t.Error("deciding the same thing twice is the same decision, not an error")
 	}
 }
+
+func TestInAnUnattendedRunEveryEffectWaitsForAYesAndNothingElseDoes(t *testing.T) {
+	act := func(id string, change func(*CapabilityDef)) CapabilityDef {
+		d := restaurantDef()
+		d.ID, d.Kind, d.RequiresApproval, d.NotifyOnly = id, KindAction, false, false
+		change(&d)
+		return d
+	}
+	reg, err := NewRegistry(
+		act("table.book", func(*CapabilityDef) {}),
+		act("order.place", func(d *CapabilityDef) { d.RequiresApproval = true }),
+		act("note.send", func(d *CapabilityDef) { d.NotifyOnly = true }),
+		act("alarm.set", func(d *CapabilityDef) { d.NotifyOnly, d.RequiresApproval = true, true }),
+		act("price.get", func(d *CapabilityDef) { d.Kind = KindQuery }),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := Plan{Format: Format, Digest: "before"}
+	for _, c := range []string{"table.book", "order.place", "note.send", "alarm.set", "price.get", "gone.away"} {
+		def, _ := reg.Lookup(c)
+		plan.Steps = append(plan.Steps, Step{Key: c, Capability: c, Approval: def.RequiresApproval})
+	}
+	got, err := plan.Unattended(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"table.book": true, "order.place": true, "alarm.set": true, "gone.away": true}
+	for _, s := range got.Steps {
+		if s.Approval != want[s.Key] {
+			t.Errorf("%s: waits for a yes %v, want %v", s.Key, s.Approval, want[s.Key])
+		}
+	}
+	if d, _ := digest(got); got.Digest != d {
+		t.Error("the digest is not that of the changed plan")
+	}
+	if plan.Steps[0].Approval {
+		t.Error("the plan that was given is changed")
+	}
+}
+
+func TestOnlyAnActionCanBeNotifyOnly(t *testing.T) {
+	d := restaurantDef()
+	d.Kind, d.NotifyOnly = KindQuery, true
+	if _, err := NewRegistry(d); err == nil {
+		t.Error("a QUERY that says it only notifies is accepted")
+	}
+}

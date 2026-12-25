@@ -60,7 +60,7 @@ items:
     name: "robotelos dev によるローカル開発"
     level: available
     note: "doctor、up、status、down: Docker 上の PostgreSQL、マイグレーション、ゲートウェイ。"
-    evidence: "runtime/app/cli/dev.go, docs/getting-started/quickstart"
+    evidence: "cli/dev.go, docs/getting-started/quickstart"
   declarative-resources:
     name: "宣言的なエージェント、バージョン、ロールアウト、プロモーション"
     level: available
@@ -70,7 +70,7 @@ items:
     name: "MCP サーバーとしての Control API"
     level: available
     note: "選択した Control API サービスに対する、認証付きの MCP サーバー。"
-    evidence: "runtime/internal/mcpapi, cmd/robotelos-mcp-server"
+    evidence: "mcpserver/mcpapi, cmd/robotelos-mcp-server"
   opentelemetry:
     name: "OpenTelemetry のトレースとメトリクス"
     level: available
@@ -85,7 +85,7 @@ items:
     name: "OpenID Connect の ID プロバイダーによるサインイン"
     level: experimental
     note: "お使いの OIDC プロバイダーでサインインします。ローカル開発ではトークンファイルを使います。"
-    evidence: "runtime/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
+    evidence: "cli/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
   audit:
     name: "コントロールプレーンの変更の監査証跡"
     level: available

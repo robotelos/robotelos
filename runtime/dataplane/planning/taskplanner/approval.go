@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"slices"
 )
 
 // The states of an approval: the person's yes to one step of a plan, asked for before the step
@@ -68,7 +70,8 @@ func StepIdentity(p Plan, s Step) string {
 		Capability string          `json:"capability"`
 		Version    string          `json:"version"`
 		Input      json.RawMessage `json:"input"`
-	}{s.Key, s.Capability, version, compact(s.Input)})
+		Watch      *Watch          `json:"watch,omitempty"`
+	}{s.Key, s.Capability, version, compact(s.Input), s.Watch})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -79,4 +82,23 @@ func StepIdentity(p Plan, s Step) string {
 // is not, whatever else in the plan was revised.
 func ApprovalFingerprint(p Plan, s Step) string {
 	return "sha256:" + StepIdentity(p, s)
+}
+
+// Unattended returns the plan as a run that nobody started may carry it out, with its digest computed again: every step that has an
+// effect waits for the person's yes, whether or not its capability asks for one in a run of the person, except a step whose capability
+// only notifies them (ADR 0052 decision 6: unattended work is read-only unless the person said yes in advance). A capability that cat
+// does not have counts as one with an effect.
+func (p Plan) Unattended(cat Catalog) (Plan, error) {
+	out := p
+	out.Steps = slices.Clone(p.Steps)
+	for i, s := range out.Steps {
+		if def, ok := cat.Lookup(s.Capability); !ok || (def.Kind != KindQuery && !def.NotifyOnly) {
+			out.Steps[i].Approval = true
+		}
+	}
+	var err error
+	if out.Digest, err = digest(out); err != nil {
+		return Plan{}, fmt.Errorf("taskplanner: digest of the unattended plan: %w", err)
+	}
+	return out, nil
 }

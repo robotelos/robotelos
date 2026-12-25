@@ -137,6 +137,12 @@ func Generate() ([]byte, error) {
 	if err := addType[protocol.MarkHeardTarget](defs, opts, "MarkHeardTarget"); err != nil {
 		return nil, err
 	}
+	if err := addType[protocol.MarkReadTarget](defs, opts, "MarkReadTarget"); err != nil {
+		return nil, err
+	}
+	if err := addType[protocol.ReadContent](defs, opts, "ReadContent"); err != nil {
+		return nil, err
+	}
 	if err := addType[protocol.SubmitMessageContent](defs, opts, "SubmitMessageContent"); err != nil {
 		return nil, err
 	}
@@ -152,6 +158,15 @@ func Generate() ([]byte, error) {
 	if err := addType[protocol.AnswerObligationContent](defs, opts, "AnswerObligationContent"); err != nil {
 		return nil, err
 	}
+	if err := addType[protocol.SurfaceActionTarget](defs, opts, "SurfaceActionTarget"); err != nil {
+		return nil, err
+	}
+	if err := addType[protocol.SurfaceActionContent](defs, opts, "SurfaceActionContent"); err != nil {
+		return nil, err
+	}
+	if err := addType[protocol.SurfacePressContent](defs, opts, "SurfacePressContent"); err != nil {
+		return nil, err
+	}
 
 	// Event and command content depend on the type field, which JSON Schema
 	// cannot select on directly. These extension keywords map each type to its
@@ -164,6 +179,8 @@ func Generate() ([]byte, error) {
 		protocol.TypeObligation:   ref("ObligationContent"),
 		protocol.TypeSurface:      ref("SurfaceContent"),
 		protocol.TypeHeard:        ref("HeardContent"),
+		protocol.TypeRead:         ref("ReadContent"),
+		protocol.TypeSurfacePress: ref("SurfacePressContent"),
 	}
 	defs["Command"].(map[string]any)["x-robotelos-content-by-type"] = map[string]any{
 		protocol.CmdCreateConversation: ref("CreateConversationContent"),
@@ -171,11 +188,14 @@ func Generate() ([]byte, error) {
 		protocol.CmdUpdateParticipant:  ref("UpdateParticipantContent"),
 		protocol.CmdAnswerObligation:   ref("AnswerObligationContent"),
 		protocol.CmdMarkHeard:          ref("HeardContent"),
+		protocol.CmdSurfaceAction:      ref("SurfaceActionContent"),
 	}
 	defs["Command"].(map[string]any)["x-robotelos-target-by-type"] = map[string]any{
 		protocol.CmdUpdateParticipant: ref("UpdateParticipantTarget"),
 		protocol.CmdAnswerObligation:  ref("AnswerObligationTarget"),
 		protocol.CmdMarkHeard:         ref("MarkHeardTarget"),
+		protocol.CmdMarkRead:          ref("MarkReadTarget"),
+		protocol.CmdSurfaceAction:     ref("SurfaceActionTarget"),
 	}
 
 	rewriteRefs(defs)

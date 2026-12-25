@@ -15,12 +15,14 @@
 package models
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,8 +33,10 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/robotelos/robotelos/protocol/usage"
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
@@ -40,7 +44,7 @@ import (
 type Spec struct {
 	Name        string  // for example qwen3:8b
 	Temperature float64 // 0 for a classification
-	NumCtx      int     // the context window an Ollama server is asked for, in tokens; 0: the server's own
+	NumCtx      int     // the context window an Ollama server is asked for, in tokens; 0: that of the Config
 	// Seed is sent with the structured calls to Ollama; nil: none is sent. ReAct steps and Azure send none.
 	Seed *int
 }
@@ -49,9 +53,12 @@ type Spec struct {
 // small and fast.
 type Config struct {
 	// Provider is ProviderOllama (the default when empty) or ProviderAzure.
-	Provider    string
-	OllamaURL   string      // for example http://127.0.0.1:11434
-	Azure       AzureConfig // read when Provider is ProviderAzure
+	Provider  string
+	OllamaURL string      // for example http://127.0.0.1:11434
+	Azure     AzureConfig // read when Provider is ProviderAzure
+	// NumCtx is the context window an Ollama server is asked for by every call whose Spec names none, in tokens; 0: the server's own.
+	// One size serves every role, because Ollama loads a model again when the size changes between two calls.
+	NumCtx      int
 	Interpreter Spec
 	Narrator    Spec
 	// Planner is the model that proposes plans; it is optional, and Propose refuses to run
@@ -198,19 +205,63 @@ func (n narratorModel) Generate(ctx context.Context, req narrator.Request) (json
 	return n.m.generate(ctx, "narrator", n.m.cfg.Narrator, req.Prompt.Text, narrator.Render(req), messageSchema(kinds))
 }
 
+// Contacts returns the model that says which contact details a person asked for: the narrator's, for the answer is part of its message.
+func (m *Models) Contacts() narrator.ContactModel { return contactModel{m} }
+
+type contactModel struct{ m *Models }
+
+// Contacts implements narrator.ContactModel.
+func (c contactModel) Contacts(ctx context.Context, words string) ([]string, error) {
+	if err := configured(c.m.cfg.Narrator, "narrator"); err != nil {
+		return nil, err
+	}
+	raw, err := c.m.generate(ctx, "contacts", c.m.cfg.Narrator, prompts.ContactRequest().Text, narrator.RenderWords(words), contactSchema())
+	if err != nil {
+		return nil, err
+	}
+	var asked map[string]bool
+	if err := json.Unmarshal(raw, &asked); err != nil {
+		return nil, fmt.Errorf("models: the contact details asked for: %w", err)
+	}
+	return slices.DeleteFunc(foreign.ContactKinds(), func(kind string) bool { return !asked[kind] }), nil
+}
+
+// ErrEndless means that a model did not stop writing within the limit of its role (answerLimits). It is a call that failed.
+var ErrEndless = errors.New("models: the answer did not end within its limit")
+
+// answerLimits are the most tokens an answer may have, by role. A small model sometimes does not stop, and would write until its context
+// window is full while the person waits (robotelos/robotelos#921). Each limit is several times what the longest good answer needs: a
+// message has at most narrator.MaxTextRunes characters, a plan a few steps.
+var answerLimits = map[string]int{"narrator": 2048, "interpreter": 1024, "chooser": 512, "contacts": 512, "planner": 4096}
+
+// defaultAnswerLimit is the limit of a role that has none of its own.
+const defaultAnswerLimit = 2048
+
+func answerLimit(role string) int { return cmp.Or(answerLimits[role], defaultAnswerLimit) }
+
 // generate asks one model once and returns its answer as raw JSON. Thinking is off: these
 // are short, structured answers on the path of a person who is waiting.
 func (m *Models) generate(ctx context.Context, role string, spec Spec, system, user string, schema any) (json.RawMessage, error) {
 	var out json.RawMessage
 	digest := requestDigest(m.cfg.DigestKey, spec, system, user, schema)
 	err := m.tel.observe(ctx, role, m.cfg.Provider, spec.Name, digest, func(ctx context.Context) (usage *ai.GenerationUsage, err error) {
-		out, usage, err = m.generateRaw(ctx, spec, system, user, schema)
+		out, usage, err = m.generateRaw(ctx, spec, system, user, schema, answerLimit(role))
 		return usage, err
 	})
 	return out, err
 }
 
-func (m *Models) generateRaw(ctx context.Context, spec Spec, system, user string, schema any) (json.RawMessage, *ai.GenerationUsage, error) {
+// ollamaOptions are the options of one call to Ollama.
+func (m *Models) ollamaOptions(spec Spec) *gollama.GenerateContentConfig {
+	temperature := spec.Temperature
+	options := &gollama.GenerateContentConfig{Think: gollama.ThinkEnabled(false), Temperature: &temperature, Seed: spec.Seed}
+	if n := cmp.Or(spec.NumCtx, m.cfg.NumCtx); n > 0 {
+		options.NumCtx = &n
+	}
+	return options
+}
+
+func (m *Models) generateRaw(ctx context.Context, spec Spec, system, user string, schema any, limit int) (json.RawMessage, *ai.GenerationUsage, error) {
 	temperature := spec.Temperature
 	if m.cfg.Provider == ProviderAzure {
 		resp, err := genkit.Generate(withTemperature(withSchema(ctx, schema), temperature), m.g,
@@ -220,16 +271,18 @@ func (m *Models) generateRaw(ctx context.Context, spec Spec, system, user string
 		}
 		return json.RawMessage(resp.Text()), resp.Usage, nil
 	}
-	options := &gollama.GenerateContentConfig{Think: gollama.ThinkEnabled(false), Temperature: &temperature, Seed: spec.Seed}
-	if n := spec.NumCtx; n > 0 {
-		options.NumCtx = &n
-	}
+	options := m.ollamaOptions(spec)
+	options.NumPredict = &limit
 	resp, err := genkit.Generate(withSchema(ctx, schema), m.g,
 		ai.WithModelName("ollama/"+spec.Name), ai.WithSystem(system), ai.WithPrompt(user),
 		ai.WithConfig(options),
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("models: generate with %s: %w", spec.Name, err)
+	}
+	// The plugin does not say why an answer ended; one that is as long as it may be was cut off, or ended just there.
+	if resp.Usage != nil && resp.Usage.OutputTokens >= limit {
+		return nil, resp.Usage, fmt.Errorf("%w: %s wrote %d tokens", ErrEndless, spec.Name, resp.Usage.OutputTokens)
 	}
 	return json.RawMessage(resp.Text()), resp.Usage, nil
 }

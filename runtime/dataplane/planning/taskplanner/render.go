@@ -53,6 +53,8 @@ type PlanningInput struct {
 	// Refused lists, for a revision, the steps a provider refused with evidence that nothing was done. It is frozen into the first call
 	// of the revision for the check of code (RepeatsRefusal) and is not rendered: the prompt does not explain it yet (issue #293).
 	Refused []RefusedStep `json:"refused,omitempty"`
+	// Answers are the lines at the end of Request that the person answered with. They are for the checks of code and are not rendered.
+	Answers []string `json:"answers,omitempty"`
 }
 
 // RenderPlanning builds the two messages of a planning call. The system message holds the
@@ -142,12 +144,35 @@ func renderCatalog(defs []CapabilityDef) string {
 		if len(d.Serves) > 0 {
 			b.WriteString(" (serves: " + strings.Join(d.Serves, ", ") + ")")
 		}
+		if d.Handoff != nil {
+			b.WriteString(handoffNote)
+		}
+		if d.Watchable != nil {
+			fmt.Fprintf(&b, watchNote, strings.Join(d.Watchable.Fields, ", "), d.Watchable.MinEverySeconds)
+			if d.Watchable.About != "" {
+				b.WriteString(" (" + d.Watchable.About + ")")
+			}
+		}
+		if len(d.Askable) > 0 {
+			b.WriteString(" (ask for " + strings.Join(d.Askable, ", ") + " like a required value when this request needs it and does not give it; leave out what it does not need)")
+		}
 		for _, line := range inputschema.Describe(ModelInputSchema(d)) {
 			b.WriteString("\n  " + line)
 		}
 	}
 	return b.String()
 }
+
+// handoffNote is what the model is told of a capability with a Handoff. It is in the entry and not in the prompt, so that a catalog
+// without one costs nothing.
+const handoffNote = " (the user does this themselves after the steps before it: plan the steps before it and this one, never ask first for the values below, " +
+	"and leave out each one that the request does not give)"
+
+// watchNote is what the model is told of a watchable capability. It is in the entry and not in the prompt, so that a catalog without one
+// costs nothing.
+const watchNote = " (when the user wants to be told once %s crosses a number (\"tell me when it is below 700\"), plan this step once with " +
+	"\"watch\": the field, the operator, the number the user named, \"everySeconds\" as the user says and at least %d, and \"until\" only when " +
+	"the user names an end; this is a PLAN, not STANDING)"
 
 func escape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)

@@ -16,7 +16,7 @@ import (
 )
 
 // The control plane and the CLI never touch a fleet's secret store (issue 193, item 14): no package under
-// runtime/controlplane or runtime/app/cli imports the store (runtime/dataplane/fleetsecrets) or the revocation write of the
+// runtime/controlplane or cli imports the store (runtime/dataplane/fleetsecrets) or the revocation write of the
 // fleet (secretrevoke), with and without the integration tag. A revocation reaches a fleet only as an entry of its
 // snapshot. The walk lists every package with what it imports, what it links (Deps) and what its tests import, each on its
 // own, so an exception for one package's tests cannot let another package or a non-test file through.
@@ -40,7 +40,7 @@ func TestTheControlPlaneAndTheCLIImportNoFleetSecretStore(t *testing.T) {
 
 // controlPlaneAndCLIPatterns are the packages of the control plane and the CLI. A pattern that matches nothing makes
 // go list warn, not fail, so stale_paths_test.go requires that each matches a package.
-var controlPlaneAndCLIPatterns = []string{"./runtime/controlplane/...", "./runtime/app/cli/..."}
+var controlPlaneAndCLIPatterns = []string{"./runtime/controlplane/...", "./cli/..."}
 
 // fleetSecretBanned is what the control plane and the CLI never import.
 var fleetSecretBanned = []string{modulePath + "runtime/dataplane/fleetsecrets", secretRevokePkg}

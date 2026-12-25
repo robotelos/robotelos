@@ -43,6 +43,13 @@ func (s ScriptedTTS) ScriptNoise(ctx context.Context) error {
 	return s.script(ctx, map[string]any{"noise": true})
 }
 
+// ForgetUnheard tells the recognizer to drop the lines it was told of and has not heard yet. A call of two people sends it before
+// each line and at hang-up (see Call.Say): a line of the other person that the gateway never transcribes must not become the
+// transcript of the user's next phrase.
+func (s ScriptedTTS) ForgetUnheard(ctx context.Context) error {
+	return s.script(ctx, map[string]any{"forget": true})
+}
+
 // script queues one entry at the recognizer.
 func (s ScriptedTTS) script(ctx context.Context, line map[string]any) error {
 	body, err := json.Marshal(line)

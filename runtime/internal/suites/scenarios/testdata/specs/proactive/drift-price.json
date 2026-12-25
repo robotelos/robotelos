@@ -1,0 +1,51 @@
+{
+  "id": "proactive-drift-price",
+  "version": 1,
+  "use_case": "watch something",
+  "goal": "a price that is no longer a number is unobservable, not an answer of no",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the camera costs less than 800 even if the shop changes its format",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "could not read it",
+      "n": 1
+    },
+    {
+      "kind": "agent_never_said",
+      "value": "Done:"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACTIVE"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "watch_unobservable"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

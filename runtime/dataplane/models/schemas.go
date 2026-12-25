@@ -4,6 +4,7 @@
 package models
 
 import (
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
@@ -37,7 +38,7 @@ func interpretationSchema(dates, times bool) map[string]any {
 				"properties": map[string]any{
 					"key": map[string]any{"type": "string"},
 					"kind": map[string]any{"type": "string", "enum": []string{
-						interaction.ActSocial, interaction.ActAcknowledgement, interaction.ActQuestion, interaction.ActRequestWork, interaction.ActAnswerInput, interaction.ActCancelWork, interaction.ActApprove, interaction.ActReject, interaction.ActAmendWork, interaction.ActSuspendWork, interaction.ActResumeWork, interaction.ActRepeatQuestion,
+						interaction.ActSocial, interaction.ActAcknowledgement, interaction.ActQuestion, interaction.ActRequestWork, interaction.ActAnswerInput, interaction.ActCancelWork, interaction.ActApprove, interaction.ActReject, interaction.ActAmendWork, interaction.ActSuspendWork, interaction.ActResumeWork, interaction.ActRepeatQuestion, interaction.ActAskStatus,
 					}},
 					"question":  map[string]any{"type": "string"},
 					"objective": map[string]any{"type": "string"},
@@ -76,6 +77,15 @@ func messageSchema(kinds []string) map[string]any {
 			}},
 		},
 	}
+}
+
+// contactSchema limits an answer to one yes or no for each kind of contact detail.
+func contactSchema() map[string]any {
+	kinds, props := foreign.ContactKinds(), map[string]any{}
+	for _, k := range kinds {
+		props[k] = map[string]any{"type": "boolean"}
+	}
+	return map[string]any{"type": "object", "required": kinds, "properties": props, "additionalProperties": false}
 }
 
 // chooserSchema holds the chooser to the refs of the request and none: a piece of work that is not open cannot be named.

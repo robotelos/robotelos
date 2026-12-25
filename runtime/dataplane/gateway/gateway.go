@@ -23,6 +23,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/transport/httpsse"
 	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
+	"github.com/robotelos/robotelos/runtime/dataplane/observeingress"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
@@ -164,7 +165,11 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 			return nil, err
 		}
 	}
-	middleware := chain(inspect, a2a)
+	var observations func(http.Handler) http.Handler
+	if cfg.ObservationKeysFile != "" {
+		observations = observationRoute(appDB, &observeingress.FileKeys{Path: cfg.ObservationKeysFile}, logger)
+	}
+	middleware := chain(inspect, a2a, observations)
 	g.listener, err = serve.Start(g.server, serve.Config{
 		Middleware: middleware,
 		SSERouting: routing,

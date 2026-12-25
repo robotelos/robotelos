@@ -1,0 +1,47 @@
+{
+  "id": "proactive-observe-wake-status",
+  "version": 1,
+  "use_case": "watch something",
+  "goal": "a watch that reads every minute reads at once when an event names its key",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the permit is approved",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_catalog.item.get",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 15
+  }
+}

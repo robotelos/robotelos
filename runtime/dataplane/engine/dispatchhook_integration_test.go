@@ -136,6 +136,8 @@ func TestAfterDispatchFiresAfterEverySend(t *testing.T) {
 		{"plan_error", "m1", "model", "model.plan", model(boom)},
 		{"select", selectionKey, "model", "planner", model(nil)},
 		{"select_error", selectionKey, "model", "planner", model(boom)},
+		{"rhythm", rhythmKey, "model", "planner", model(nil)},
+		{"rhythm_error", rhythmKey, "model", "planner", model(boom)},
 		{
 			"outcome", staleKey, "capability", staleEffect,
 			typed(ProviderOutcome{Status: OutcomeApplied, Result: json.RawMessage(`{"ok":true}`), EvidenceReference: "receipt-1"}, nil),

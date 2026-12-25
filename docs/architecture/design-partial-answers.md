@@ -43,4 +43,4 @@ Known limit: a date next to a plain or `local-date-time` field still gets `time`
 
 ## 6. Verification
 
-Failing tests first (both orders ended with two asks and version 1; the function did not exist), then green: `runtime/internal/scenarios/partial_answers_test.go`, `keep_partial_test.go`. They cover both orders to a booking, redelivery, a stale version, an expired question, a wrong responder, an invalid value, a day said before midnight, no overwrite, a refusal that restores the question, a pending answer, an old engine, a full re-answer and another account.
+Failing tests first (both orders ended with two asks and version 1; the function did not exist), then green: `runtime/internal/suites/scenarios/partial_answers_test.go`, `keep_partial_test.go`. They cover both orders to a booking, redelivery, a stale version, an expired question, a wrong responder, an invalid value, a day said before midnight, no overwrite, a refusal that restores the question, a pending answer, an old engine, a full re-answer and another account.

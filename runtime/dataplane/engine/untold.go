@@ -29,6 +29,8 @@ func isAskReport(key string) bool { return strings.HasPrefix(key, askReportRoot)
 //	r/ask/open/<n>                reportRound(n): the questions of round n
 //	r/ask/again/<command>         askAgain for a refused answer: the question of that answer (the command's subject)
 //	r/ask/again/<command>/<wait>  askAgain for a refused change (changes.go): the question <wait>
+//	r/ask/handoff/<wait>          handOver: the question <wait>
+//	r/ask/remind/<wait>/<n>       remindHandoff: the question <wait>
 //
 // known is false for any other key. Such a report, and an answer command that cannot be found, fail safe (askScopeWhere): giving up
 // marks every open question of the run's steps untold, and being posted marks none told.
@@ -38,6 +40,13 @@ func askScope(key string) (command, wait string, round int, known bool) {
 			return "", w, 0, cmd != "" && w != ""
 		}
 		return rest, "", 0, rest != ""
+	}
+	if w, handoff := strings.CutPrefix(key, handoffRoot); handoff {
+		return "", w, 0, w != ""
+	}
+	if rest, remind := strings.CutPrefix(key, reminderRoot); remind {
+		w, _, ok := strings.Cut(rest, "/")
+		return "", w, 0, ok && w != ""
 	}
 	if key == reportOpenInput {
 		return "", "", 1, true

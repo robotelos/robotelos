@@ -17,7 +17,7 @@ Notation: `ri/` = `runtime/internal/`; `tp/` = `runtime/dataplane/planning/taskp
 ### Definition of done for every slice (the sub-boxes of each task stand for these)
 
 1. **Red**: write the slice's first test, run it, paste the failing output into your report.
-2. **Red (telemetry)**: write the slice's telemetry test (`ri/obs/obstest`: the value, `UnboundedMetricAttributes()` empty, `Leaks(...)` empty, as `ri/scenarios/telemetry_test.go` does), see it fail. Slices that say "telemetry: none" skip this.
+2. **Red (telemetry)**: write the slice's telemetry test (`runtime/internal/testsupport/obstest`: the value, `UnboundedMetricAttributes()` empty, `Leaks(...)` empty, as `ri/scenarios/telemetry_test.go` does), see it fail. Slices that say "telemetry: none" skip this.
 3. **Green**: the smallest change that passes both; paste the passing output.
 4. **Gate**: `./scripts/check.ps1`; the coverage command for the touched package (no floor lowered, no exclusion added).
 5. **Headers and tree**: `pwsh scripts/license-headers.ps1 -Fix`, then `git status`: it touched only your files.
@@ -29,7 +29,7 @@ At the end of each phase: `make check` (needs `$env:DOCKER_HOST='npipe:////./pip
 
 ### Hard rules
 
-- **No natural-language word of any language in Go code** (owner decision O12): no word list, no fixed sentence, no template. A reason is a code (`contract_changed`), never a text. Words live in prompt files (`ri/prompts/files/*.md`) and in what the model writes. If a task seems to need a word in code, stop and ask. This is a TARGET rule with three known deviations in the code (`ri/goalagent/bind.go`, `ri/narrator/narrator.go`, `protocol/server/approvals.go`); tasks 27 to 29 remove them. Do not extend them.
+- **No natural-language word of any language in Go code** (owner decision O12): no word list, no fixed sentence, no template. A reason is a code (`contract_changed`), never a text. Words live in prompt files (`ri/prompts/files/*.md`) and in what the model writes. If a task seems to need a word in code, stop and ask. This is a TARGET rule with two known deviations in the code (`ri/narrator/narrator.go`, `protocol/server/approvals.go`); tasks 28 and 29 remove them. Do not extend them.
 - Never send a capability call before its Operation is committed. Never re-dispatch an Operation in state `DISPATCHING` or `UNKNOWN` whose capability has an effect and no provider evidence.
 - No tool, server, model or account name on a metric; no prompt, input, result or credential in a log or a trace. A metric attribute key must be in `obs.Allowed` (`ri/obs/obs.go:88-91`).
 - Every new row has `account_id`; every migration follows `db/AGENTS.md` (new file, DDL that can run twice, row-level security, pgTAP test).
@@ -44,7 +44,7 @@ Commands (PowerShell, repository root; once per shell `$env:DOCKER_HOST='npipe:/
 - integration: `go test -tags=integration ./runtime/internal/scenarios/ -run '<Test>' -count=1`
 - coverage: `go test -tags=integration -covermode=atomic -coverprofile="$env:TEMP\cover.out" ./<pkg>/; go tool cover -func "$env:TEMP\cover.out"`
 - database tests (pgTAP runs inside the integration target): `make test-integration`
-- a component evaluation (needs a model host): `go run ./runtime/cmd/robotelos-eval planner --url $env:ROBOTELOS_EVAL_OLLAMA_URL --model qwen3:8b --set held --k 5 --out "$env:TEMP\planner.json"`
+- a component evaluation (needs a model host): `go run ./evalkit/cmd/robotelos-eval planner --url $env:ROBOTELOS_EVAL_OLLAMA_URL --model qwen3:8b --set held --k 5 --out "$env:TEMP\planner.json"`
 
 ---
 
@@ -110,7 +110,7 @@ Question numbers refer to the design, section 9.
 - [ ] **5. Prompt-size ceilings (baseline B6)**: new `tp/render_size_test.go`. Needs: none. Test only. Parallel with 1.
   - [ ] `TestThePlanningPromptStaysUnderItsCeiling` and `TestTheSelectionPromptStaysUnderItsCeiling` at 5, 31 and 200 capabilities (fillers built in the test, as `bigCatalog` does in `ri/scenarios/bindings_test.go:117`); ceilings = the measured size plus 5 per cent, written into the test with the date
   - [ ] gate, headers, review, commit
-- [ ] **6. Evaluation reports carry tokens, p95 and a digest of the structure**: `ri/evalkit/evalkit.go`, `ri/evalkit/planner.go`, `ri/evalkit/report.go`, `tp/plan.go`, `runtime/cmd/robotelos-eval`. Needs: 1.
+- [ ] **6. Evaluation reports carry tokens, p95 and a digest of the structure**: `ri/evalkit/evalkit.go`, `ri/evalkit/planner.go`, `ri/evalkit/report.go`, `tp/plan.go`, `evalkit/cmd/robotelos-eval`. Needs: 1.
   - Interface: `func StructureDigest(p Plan) string` in `tp`: the hash of steps (key, capability, input, dependsOn, bindings, open), alternatives and pins, **without** `Goal.Statement` and without `Digest`. Report fields: `input_tokens`, `output_tokens` per run (absent when unknown), `latency_p95_ms`, `runs_with_failure`, `structure_digest` per run, `deterministic_cases` per report. The planner path gets a warm-up call before timing, as the interpreter path has.
   - [ ] red `TestTwoPlansThatDifferOnlyInTheGoalStatementHaveTheSameStructureDigest`, `TestAChangedInputChangesTheStructureDigest` (`tp/plan_test.go`); `TestThePlannerReportCarriesTokensAndP95` (`ri/evalkit/report_test.go`)
   - [ ] green; old baseline files still load; gate, headers, review, commit
@@ -178,7 +178,7 @@ Question numbers refer to the design, section 9.
   - Acceptance: the list is stored per agent version; `react` plus a list is a validation error that names the field.
 - [ ] **15b. Manifest key and MCP tool input**: `runtime/cmd/robotelos/platformcmds.go`, `ri/mcpapi/agents.go`. Needs: 15a. The same files get the `strategy` key from story MA-PARITY-01 of [ROBOTELOS-AGENT-TASKS.md](ROBOTELOS-AGENT-TASKS.md): agree the order.
   - [ ] red (first failing test) `TestTheManifestCarriesTheCapabilityList` (`runtime/cmd/robotelos/platformcmds_test.go`); then `TestTheMCPAgentToolCarriesTheCapabilityList` (`ri/mcpapi/mcpapi_agents_test.go`); extend the existing parity maps
-  - [ ] telemetry: none; `go test ./runtime/cmd/robotelos/ ./runtime/internal/mcpapi/ -count=1`; gate, headers, review, commit
+  - [ ] telemetry: none; `go test ./runtime/cmd/robotelos/ ./mcpserver/mcpapi/ -count=1`; gate, headers, review, commit
   - Acceptance: CLI, MCP tool and Control API accept the same list.
 - [ ] **15c. The compiled release holds the list**: `ri/controlplane/releases/compile.go` (and `SchemaVersion` if A19 says a top-level key), `fleet/types.go` (the schema version it knows), `ri/controlplane/releases/compile_test.go`. Needs: 15a, 15. Readers first: every reader of a release must accept the new schema before the compiler writes it.
   - [ ] red (first failing test) `TestCompileCarriesTheCapabilityListOfAGoalTaskAgent`; then `TestAReactReleaseHasNoCapabilityList`, `TestTheCapabilityListIsPartOfTheDigest`
@@ -239,7 +239,7 @@ Question numbers refer to the design, section 9.
   - [ ] red DET-ACK-1 `TestAWorkTurnIsAcknowledgedByTheInterpretationCallAndTheNarratorIsNotAsked`, `TestAnAcknowledgementThatClaimsSomethingFallsBackToTheNarrator`, `TestWithTheSwitchOffTheNarratorAcknowledgesAsBefore`
   - [ ] red telemetry: `robotelos.agent.turn.model_calls{role=narrator}` records 0 for the first test
   - [ ] green with the switch off by default; gate, headers, review, commit
-- [ ] **25. Repair measurements (PI-11)**: `runtime/cmd/robotelos-eval` and `ri/evalkit/planner.go` (two options of the planner evaluation: repair `feedback` or `resample`; a second model for the repair calls). Needs: 9. No product change.
+- [ ] **25. Repair measurements (PI-11)**: `evalkit/cmd/robotelos-eval` and `ri/evalkit/planner.go` (two options of the planner evaluation: repair `feedback` or `resample`; a second model for the repair calls). Needs: 9. No product change.
   - [ ] run both arms on the planner set, qwen3:8b, k = 5; record valid-after-repair within three calls and failed checks; ledger rows
 - [ ] **26. Gate runs and decisions**: Needs: the prototype's task and 9.
   - [ ] G-7 (task 22), G-8 (task 23), G-9 (task 24), G-10 (tasks 19, 20), G-11 (task 25): run as the roadmap section 4 says; one ledger row each with the verdict ADOPT, REJECT, REDESIGN or INCONCLUSIVE
@@ -251,7 +251,7 @@ Question numbers refer to the design, section 9.
 
 Owner decision of the fix round. None of these replaces a word list or a sentence by another one in any language. Needs no measurement; independent of phases 0 to 4.
 
-- [ ] **27. A choice is answered by an index the model picks, not by a word list**: `ri/goalagent/bind.go` (delete `positions` and `fillers`), `ri/goalagent/bind_test.go`, `ri/goalagent/agent.go` (check `git status` for foreign edits first), `ri/interaction/chooser.go`, `ri/prompts/files/work-chooser.md` or a new prompt file (agree with the session that tunes prompts), `ri/goalagent` tests. Needs: none.
+- [x] (robotelos/robotelos#930) **27. A choice is answered by an index the model picks, not by a word list**: `ri/goalagent/bind.go` (delete `positions` and `fillers`), `ri/goalagent/bind_test.go`, `ri/goalagent/agent.go` (check `git status` for foreign edits first), `ri/interaction/chooser.go`, `ri/prompts/files/work-chooser.md` or a new prompt file (agree with the session that tunes prompts), `ri/goalagent` tests. Needs: none.
   - Rule: code still binds without a model when the message equals exactly one option's label or id (case and punctuation ignored; no word is removed) or is a bare digit that is an option's position. Otherwise, while a choice is open, one structured inference gets the message and the numbered options and answers with an index or `none` (schema-enforced, the pattern of `interaction.Chooser`). `none`, an index out of range, an unavailable model, or matches in two choices bind nothing.
   - [ ] red (first failing test) `TestAnOrdinalAnswerIsBoundByTheModelsIndexNotByAWordList` (a scripted model returns index 2 for a message in a language the code knows nothing about); then `TestNoIndexBindsNothing`, `TestAnExactLabelBindsWithoutAModelCall`
   - [ ] red telemetry `robotelos.model.calls` counts the call under its role; no message text in a span

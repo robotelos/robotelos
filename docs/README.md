@@ -136,6 +136,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0049](adr/0049-effective-revision-of-a-release-and-its-connections.md) | One identity for a release and the MCP connections it reaches in an environment; the fleet recomputes it and refuses a mismatch, keeping what serves (issue #480) | Proposed | partly |
 | [0050](adr/0050-who-may-give-an-agent-a-task.md) | Who may give an agent a task: a personal agent only its owner, a team agent only the account's members; others may talk but not task; interim state for account members in the conversation (team agent) or the owner (personal agent); actions and answers on a run without a starter are refused; these owner-decided rules are defaults of a proposed per-action decision model; proposed Workplace and Publisher modes; engine choice left open (issue #389) | Proposed | no |
 | [0051](adr/0051-sipgo-as-the-sip-library.md) | sipgo as the SIP library for the first IMS topology, behind one package (issue #531) | Accepted | partly |
+| [0052](adr/0052-unattended-work-observations-standing-goals-and-successors.md) | Unattended work: the engine stays the only authority; an observation only wakes; signed HMAC ingress per source and account; an undone achieved goal gets a successor, never a reopen; code-derived horizon; a standing goal may use only an allowance that names it; event-triggered standing goals with a firing limit (default 4 per day); reliable schedules after DBOS and Temporal (issue #294) | Accepted | partly |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 
@@ -152,6 +153,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [design-released-agents-answer-chat.md](architecture/design-released-agents-answer-chat.md) | BUILT on `feat/released-agents-chat`; verified once on a local kind install | A released agent answers chat: the gateway admits the conversation to the serving release and a single model call answers with its instructions |
 | [conversation-model.md](architecture/conversation-model.md) | TARGET | Listener, workers and narrator; model-written replies, progress, interrupt and cancel |
 | [conversation-model-plan.md](architecture/conversation-model-plan.md) | PLAN | Slices and test architecture of the conversation model; slice 0 built |
+| [principal-aware-concierge-plan.md](architecture/principal-aware-concierge-plan.md) | PROPOSED | Principal-scoped shared definitions, dynamic personalization, resource resolution, qualification (robotelos/robotelos#640) |
 | [interaction-reliability.md](architecture/interaction-reliability.md) | PROPOSED | Research on reliable turn interpretation |
 | [queues-and-schedulers.md](architecture/queues-and-schedulers.md) | PROPOSED | The turn queue (built) and a proposal for delayed jobs and schedules |
 | [rls-multitenancy.md](architecture/rls-multitenancy.md) | IMPLEMENTED | Row level security with PostgreSQL and Go |
@@ -218,11 +220,13 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | Document | Class | Role |
 |---|---|---|
 | [voice-e2e-plan.md](architecture/voice-e2e-plan.md) | PLAN | Voice end to end with LiveKit; record of the proof of concept |
+| [carrier-multimedia-communication-strategy.md](architecture/carrier-multimedia-communication-strategy.md) | PROPOSED | Carrier multimedia access, numberless WebRTC, external conferencing and human handover strategy |
 | [ims-assistant-implementation-plan.md](architecture/ims-assistant-implementation-plan.md) | PROPOSED | Native SIP lab, IMS profile, multi-core evidence and operational verification for the personal assistant |
 | [ims-signaling-reuse-study.md](architecture/ims-signaling-reuse-study.md) | PROPOSED | Pinned Go signaling candidates, IMS profile, ownership and interoperability proof |
 | [evaluation-xphone-go.md](architecture/evaluation-xphone-go.md) | PROPOSED | Spike #687: xphone-go as headless SIP/IMS test endpoints; coverage matrix, license and security results, recommendation (reject for IMS, not adopted for SIP while g722 licensing and CANCEL are open) |
 | [softphone-sdk.md](architecture/softphone-sdk.md) | IMPLEMENTED | The `voice/softphone` SDK for end-to-end tests: one outgoing PCMU call at a time, Listener events, DTMF, media timeout, how a call ends; test tooling only |
-| [design-durable-participation.md](architecture/design-durable-participation.md) | TARGET (tables, Go store and the command for a new epoch built, unused) | The assistant's part in a call survives a crash: one owner, intent stored first, two leases, and when a resource counts as gone |
+| [design-durable-participation.md](architecture/design-durable-participation.md) | TARGET (tables, Go store, record, sweep and the command for a new epoch built; `robotelos-participation` runs the sweep and the search, and nothing deploys it yet) | The assistant's part in a call survives a crash: one owner, intent stored first, two leases, and when a resource counts as gone |
+| [design-participation-controller.md](architecture/design-participation-controller.md) | TARGET (E1 to E5 agreed on 2026-12-21; the process with the upkeep, C1a, is built, and nothing deploys it yet) | The process that brings the assistant into a phone call and out again: grant, parts, order of the steps, slices C1a to C6 (issue #532) |
 | [design-ims-application-server.md](architecture/design-ims-application-server.md) | PROPOSED | The IMS Application Server as a command of the product: pass call setups on, trust to the core, failure behavior and tests (issue #542) |
 | [design-ims-test-and-load.md](architecture/design-ims-test-and-load.md) | PROPOSED | End-to-end and load tests for the IMS Application Server: lab cases with a graded result file, SIP scenarios in `robotelos-load`, decisions T1 to T5 |
 | [design-ims-as-compatibility-kit.md](architecture/design-ims-as-compatibility-kit.md) | TARGET | The compatibility kit for the IMS Application Server: standards, test profiles, verdicts, gates and the contract for connecting the assistant |

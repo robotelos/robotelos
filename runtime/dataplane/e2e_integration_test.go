@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robotelos/robotelos/evalkit/e2e"
+	"github.com/robotelos/robotelos/evalkit/evals"
 	"github.com/robotelos/robotelos/internal/modelstest"
 	"github.com/robotelos/robotelos/internal/repo"
 	"github.com/robotelos/robotelos/protocol/client/dial"
-	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
-	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
 )
 
 // runSpecs starts the data plane of the goal path, drives the shipped end-to-end specs against it
@@ -41,7 +41,7 @@ func runSpecsWith(t *testing.T, modelEnv map[string]string, o e2e.Options) e2e.R
 
 func loadGoalSpecs(t *testing.T, profile string) []evals.Spec {
 	t.Helper()
-	dir := repo.Path(t, "runtime", "internal", "evalkit", "e2e", "testdata", "specs")
+	dir := repo.Path(t, "evalkit", "e2e", "testdata", "specs")
 	override := os.Getenv("ROBOTELOS_E2E_SPECS")
 	if override != "" {
 		dir = override
@@ -51,7 +51,7 @@ func loadGoalSpecs(t *testing.T, profile string) []evals.Spec {
 		t.Fatal(err)
 	}
 	if profile == evals.ProfileLive && override == "" {
-		extra, err := e2e.LoadSpecs(repo.Path(t, "runtime", "internal", "evalkit", "e2e", "testdata", "live-invalid-input"))
+		extra, err := e2e.LoadSpecs(repo.Path(t, "evalkit", "e2e", "testdata", "live-invalid-input"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,7 +182,7 @@ func TestTheProtocolHarnessWithScriptedModels(t *testing.T) {
 		Planner: func(user string) string {
 			switch {
 			case strings.Contains(user, "River Café"):
-				return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Reserve a table for two at River Café"},"steps":[{"key":"reserve","capability":"restaurant.reserve","input":{"restaurant_name":"River Café","party_size":2,"date":"2030-06-15","time":"19:00"}}]}`
+				return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Reserve a table for two at River Café"},"steps":[{"key":"reserve","capability":"restaurant.reserve","input":{"restaurant_name":"River Café","party_size":2,"date":"2030-06-15","time":"19:00"},"provenance":{"time":{"source":"user","confidence":1,"quote":"at 7 p.m."}}}]}`
 			case strings.Contains(user, "Send an email"):
 				return `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"No capability can send email."}`
 			case strings.Contains(user, "<change>"):
@@ -204,12 +204,12 @@ func TestTheProtocolHarnessWithScriptedModels(t *testing.T) {
 				// The reminder is made only after the wait: the plan says so, and the keys sort the other way round.
 				return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Wait, then remind the user to call mom"},"steps":[`+
 					`{"key":"wait","capability":"test.hold","input":{"seconds":20},"provenance":{"seconds":{"source":"user","confidence":1}}},`+
-					`{"key":"remind","capability":"reminder.create","dependsOn":["wait"],"input":{"text":"Call mom","at":"%sT09:00:00"},"provenance":{"text":{"source":"user","confidence":1},"at":{"source":"derived","confidence":1}}}]}`, m[1])
+					`{"key":"remind","capability":"reminder.create","dependsOn":["wait"],"input":{"text":"Call mom","at":"%sT09:00:00"},"provenance":{"text":{"source":"user","confidence":1},"at":{"source":"derived","confidence":1,"quote":"tomorrow at 9"}}}]}`, m[1])
 			}
 			if m == nil {
 				return `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"no calendar in the context"}`
 			}
-			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to call mom"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Call mom","at":"%sT09:00:00"}}]}`, m[1])
+			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to call mom"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Call mom","at":"%sT09:00:00"},"provenance":{"at":{"source":"user","confidence":1,"quote":"tomorrow at 9"}}}]}`, m[1])
 		},
 	})
 	r := runSpecs(t, url, "fake", e2e.Options{Profile: evals.ProfileScripted, Quiet: 700 * time.Millisecond})

@@ -1,0 +1,66 @@
+{
+  "id": "proactive-price-watch-skewed-clock",
+  "version": 1,
+  "use_case": "watch a price",
+  "goal": "an engine whose own clock is an hour ahead decides the same: the reads are spaced by the database clock, and the goal is achieved after three reads",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Tell me when the camera costs less than 800",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said",
+      "value": "On it"
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_after_ms",
+      "value": "Done:",
+      "n": 1500
+    },
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reads",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "ops_shop.price.get",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "fact_price.now",
+      "value": "790"
+    },
+    {
+      "kind": "state_equals",
+      "key": "model_calls",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

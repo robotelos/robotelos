@@ -1,0 +1,89 @@
+{
+  "id": "proactive-handoff-permit",
+  "version": 1,
+  "use_case": "finish a permit application that the person files themselves",
+  "goal": "the form is handed over, nobody else is contacted, one reminder, and the goal is achieved on the notice",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Help me get a permit for the shed at Elm Street 4",
+    "intent": "work"
+  },
+  "branches": [
+    {
+      "id": "notice",
+      "when": {
+        "agent_said_contains": "A reminder"
+      },
+      "then": {
+        "say": "The notice came, it is in my documents",
+        "intent": "answer"
+      }
+    }
+  ],
+  "success_criteria": [
+    {
+      "kind": "state_equals",
+      "key": "goal_status",
+      "value": "ACHIEVED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "run_status",
+      "value": "COMPLETED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "office_settled",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "office_calls",
+      "value": "2"
+    },
+    {
+      "kind": "state_equals",
+      "key": "office_called",
+      "value": "form.prepare,permit.record"
+    },
+    {
+      "kind": "state_equals",
+      "key": "reminders_told",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "timer_waits_open",
+      "value": "0"
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Form 12 for Elm Street 4",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "A reminder",
+      "n": 1
+    },
+    {
+      "kind": "agent_said_times",
+      "value": "Done:",
+      "n": 1
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 6,
+    "max_seconds": 30
+  }
+}

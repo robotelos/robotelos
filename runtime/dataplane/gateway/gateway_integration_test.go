@@ -26,7 +26,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/protocol/conformance"
 	"github.com/robotelos/robotelos/protocol/server"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 func config(t *testing.T, sd pgtest.Schema) Config {

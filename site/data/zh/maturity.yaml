@@ -59,7 +59,7 @@ items:
     name: "使用 robotelos dev 进行本地开发"
     level: available
     note: "doctor、up、status、down：Docker 中的 PostgreSQL、迁移和网关。"
-    evidence: "runtime/app/cli/dev.go, docs/getting-started/quickstart"
+    evidence: "cli/dev.go, docs/getting-started/quickstart"
   declarative-resources:
     name: "声明式的智能体、版本、发布和晋升"
     level: available
@@ -69,7 +69,7 @@ items:
     name: "作为 MCP 服务器的 Control API"
     level: available
     note: "经过认证的 MCP 服务器，覆盖部分 Control API 服务。"
-    evidence: "runtime/internal/mcpapi, cmd/robotelos-mcp-server"
+    evidence: "mcpserver/mcpapi, cmd/robotelos-mcp-server"
   opentelemetry:
     name: "OpenTelemetry 链路追踪和指标"
     level: available
@@ -84,7 +84,7 @@ items:
     name: "通过 OpenID Connect 身份提供方登录"
     level: experimental
     note: "通过你的 OIDC 提供方登录；本地开发仍使用令牌文件。"
-    evidence: "runtime/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
+    evidence: "cli/internal/cliauth, ADR 0007 (Proposed, partly implemented)"
   audit:
     name: "控制平面变更的审计记录"
     level: available

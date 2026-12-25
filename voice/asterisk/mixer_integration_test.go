@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,6 +174,50 @@ func TestSIPCallMixer(t *testing.T) {
 	b := dialLab(t, lab.ctx, sip, lab.extension, "b", 550, 2)
 	lab.attachHuman(t)
 	lab.checkAssistant(t, a, b)
+}
+
+// TestMembersShowAnAttachAtOnce: the look after an attach decides whether the audio opens, and it asks only once. The log says how
+// long a look before and a look after an attach take together.
+func TestMembersShowAnAttachAtOnce(t *testing.T) {
+	const attaches = 100
+	lab := startMixerLab(t)
+	a, b := lab.addHumans(t)
+	people := []string{"a-" + lab.suffix, "b-" + lab.suffix}
+	looks := make([]time.Duration, 0, attaches)
+	for n := range attaches {
+		id := fmt.Sprintf("rbt-lab-%s-%d", lab.suffix, n)
+		_, destination, err := openLeg(t, lab.client, id, lab.host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lab.client.Create(lab.ctx, id, destination); err != nil {
+			t.Fatal(err)
+		}
+		look := func(want ...string) time.Duration {
+			start := time.Now()
+			members, err := lab.client.Members(lab.ctx, lab.bridge)
+			took := time.Since(start)
+			slices.Sort(members)
+			slices.Sort(want)
+			if err != nil || !slices.Equal(members, want) {
+				t.Fatalf("attach %d: in the bridge are %q, want %q: %v", n, members, want, err)
+			}
+			return took
+		}
+		before := look(slices.Clone(people)...)
+		if err := lab.client.Attach(lab.ctx, lab.bridge, id); err != nil {
+			t.Fatal(err)
+		}
+		looks = append(looks, before+look(append(slices.Clone(people), id)...))
+		if err := lab.client.Remove(lab.ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		waitChannelGone(t, lab.ctx, lab.client, id)
+	}
+	slices.Sort(looks)
+	t.Logf("%d attaches, each visible at once; both looks together: median %v, maximum %v", attaches, looks[attaches/2], looks[attaches-1])
+	a.hears(t, []int{mediatest.ToneB}, []int{mediatest.ToneA})
+	b.hears(t, []int{mediatest.ToneA}, []int{mediatest.ToneB})
 }
 
 type mixerLab struct {

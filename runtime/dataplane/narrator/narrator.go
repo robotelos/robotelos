@@ -36,7 +36,7 @@ const (
 	KindUserMessage     = "user.message"        // the user's latest words: data {"text"}
 	KindUserAct         = "user.act"            // what the interpreter found: data {"kind", "question"?}
 	KindWorkAccepted    = "work.accepted"       // work was started: data {"request"}
-	KindGoalAchieved    = "goal.achieved"       // the goal is done: data {"objective", "outputs"}
+	KindGoalAchieved    = "goal.achieved"       // the goal is done: data {"objective", "outputs"}, and "overlaps", "overlaps_more", "spans_unreadable" when spans were found (engine/spans.go)
 	KindProgressPlan    = "progress.plan_ready" // the plan is made: data {"objective", "steps", "total"}
 	KindProgressStep    = "progress.step_done"  // a step is done: data {"step", "index", "total", "outputs"}
 	KindPlanNeedsInput  = "plan.needs_input"    // a value is missing: data {"questions"}
@@ -57,7 +57,7 @@ const (
 	// objectives of the open work, in order]}.
 	KindWhichWork = "work.which"
 	// KindApprovalRequested asks for the person's yes before a step is sent:
-	// data {"objective", "what", "details"}.
+	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone.
 	KindApprovalRequested = "approval.requested"
 	// KindApprovalAskedAgain asks the whole approval question again, because the person's spoken yes did not follow a question they were
 	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
@@ -74,6 +74,14 @@ const (
 	// asked again as often as allowed without being heard in full (robotelos/robotelos#522, part 3b): the person is asked to type it. It
 	// carries no data and has no fixed sentence.
 	KindGuessSpokenGaveUp = "guess.spoken_gave_up"
+	// KindStandingCreated says that work that is kept was set up: each round does task, on a schedule, until an end (epic
+	// robotelos/robotelos#592). data {"task", "until", "rounds"?, and "every" {"value", "unit"} or "at", "days", "zone"}. Nothing was done yet.
+	KindStandingCreated = "standing.created"
+	// KindGoalStatus is how the goals of the conversation stand, for a person who asked (robotelos/robotelos#855): data {"about": "ONE" or
+	// "ALL", "goals": [{"goal", "state", and what the state has: "others", "reason", "done", "left", "uncertain", "asks", "handoff", "until", "next",
+	// "zone", "told", and of one that repeats "when", "made", "rounds" and "round"}], "more"?, "unchanged"?: true when the person asked to
+	// change the goal and it could not be changed}. It is read from the ledger; with no goals there is nothing to tell about.
+	KindGoalStatus = "goal.status"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -85,6 +93,32 @@ const (
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
 	StopExpired    = "EXPIRED"  // the person did not answer in time
+	// StopWatchEnded: a watch reached its end without the condition it waited for. Nobody was asked anything; time ran out.
+	StopWatchEnded = "WATCH_ENDED"
+	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
+	StopUnobservable = "UNOBSERVABLE"
+	// StopFrozen: what a watch read was the same in as many readings as it allowed, so the source is not alive. Nothing was changed.
+	StopFrozen = "FROZEN"
+	// StopQuarantined: the work stopped the system that carried it out several times in a row, so it was paused for someone to look at.
+	StopQuarantined = "QUARANTINED"
+	// StopCapabilityChanged: what a step could do was not what the plan was made for when it was to be sent. Nothing was sent.
+	StopCapabilityChanged = "CAPABILITY_CHANGED"
+	// StopApprovalWithdrawn: the permission given in advance no longer covers a step that was to be sent. Nothing was sent.
+	StopApprovalWithdrawn = "APPROVAL_WITHDRAWN"
+	// The reasons a standing goal tells the person that a slot was not made: the one before it was still working, the conversation
+	// had as much open work as it may, or the budget was spent (and the goal is paused). Nothing was changed.
+	StopStandingOverlap = "STANDING_OVERLAP"
+	StopStandingFull    = "STANDING_FULL"
+	StopStandingBudget  = "STANDING_BUDGET"
+	// StopStandingLate: a round was found later than the schedule allows, so it was not made (robotelos/robotelos#824).
+	// StopStandingFailed: the round before did not work, so the schedule is paused until someone looks at it.
+	StopStandingLate   = "STANDING_LATE"
+	StopStandingFailed = "STANDING_FAILED"
+	// StopStandingLimit: an event would have started a round of something that events start, but as many rounds as the person allowed
+	// within a day were started already, so this one was not (ADR 0052 decision 8). The next events after the limit go on.
+	StopStandingLimit = "STANDING_LIMIT"
+	// StopMissed: the time for a step had passed when the system could act again, and the step said not to act late. Nothing was done.
+	StopMissed = "MISSED"
 	// A step that names a booking by reference was refused before anything was sent: no booking of the conversation matches, or
 	// several do (data "bookings": the facts of each, never an id).
 	StopBookingUnknown   = "BOOKING_UNKNOWN"
@@ -99,6 +133,9 @@ const (
 	StopChanged = "CHANGED"
 	// StopUnmet: the steps were carried out, but what the person asked for was not fully reached (robotelos/robotelos#293).
 	StopUnmet = "UNMET"
+	// StopBudgetSpent: the work used up what one task may use (its model calls) and was stopped before it was finished
+	// (robotelos/robotelos#771). Only the system sets it.
+	StopBudgetSpent = "BUDGET_SPENT"
 )
 
 // DataCancelRefused is the key of a work.stopped fact with the reason REFUSED that says a cancellation was refused by the provider with its
@@ -134,6 +171,10 @@ const (
 	AssertSpokenYesGaveUp = "SPOKEN_YES_GAVE_UP"
 	// AssertGuessSpokenGaveUp: the message says that nothing of it was taken by voice and asks the person to type it.
 	AssertGuessSpokenGaveUp = "GUESS_SPOKEN_GAVE_UP"
+	// AssertStandingCreated: the message says what was set up, when it falls due and until when.
+	AssertStandingCreated = "STANDING_CREATED"
+	// AssertGoalStatus: the message says how what the person asked about stands.
+	AssertGoalStatus = "GOAL_STATUS"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -152,7 +193,9 @@ const GuardFactID = "FACT_ID"
 // nothing: the narrator rejects the message, an evaluation counts it. The rule is the one the
 // prompt states ("do not mention ids"), written as code so that it holds. With the facts the
 // narrator was given, it also finds a fact id used as a word of its own.
+// The address of a page that a fact gave is copied as it is, whatever its parts look like.
 func Guard(text string, facts ...Fact) []string {
+	text = withoutLinks(text, facts)
 	var found []string
 	if internalID.MatchString(text) {
 		found = append(found, GuardInternalID)
@@ -164,6 +207,29 @@ func Guard(text string, facts ...Fact) []string {
 		}
 	}
 	return found
+}
+
+var address = regexp.MustCompile(`https?://[^\s"\\]+`)
+
+// withoutLinks is text without the addresses of pages that the facts hold.
+func withoutLinks(text string, facts []Fact) string {
+	if !strings.Contains(text, "://") {
+		return text
+	}
+	var links []string
+	for _, f := range facts {
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if enc.Encode(f.Data) == nil {
+			links = append(links, address.FindAllString(b.String(), -1)...)
+		}
+	}
+	slices.SortFunc(links, func(a, b string) int { return len(b) - len(a) }) // one can begin like another
+	for _, l := range links {
+		text = strings.ReplaceAll(text, l, "")
+	}
+	return text
 }
 
 // hasWord says whether word stands in text as a word of its own: no letter, digit or
@@ -213,6 +279,8 @@ var needs = map[string][]string{
 	AssertSpokenYesGaveUp:   {KindSpokenYesGaveUp},
 	// A spoken guess that was not taken after its question was asked again as often as allowed (robotelos/robotelos#522, part 3b).
 	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},
+	AssertStandingCreated:   {KindStandingCreated},
+	AssertGoalStatus:        {KindGoalStatus},
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -221,7 +289,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
-	AssertGuessSpokenGaveUp,
+	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -281,10 +349,39 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	case StopUnmet:
 		// Not a refusal and not a fault of ours: what was done is said, and that it is not undone.
 		return "I did what was planned, but it did not reach what you asked for, so I stopped here." + done, true
+	case StopBudgetSpent:
+		// Not a refusal and not a fault of the person: the work is not finished, and what was done is said.
+		return "I stopped before it was finished, because this task used up the work it is allowed." + done, true
 	case StopDeclined:
 		return "I did not do it, as you said no." + done, true
 	case StopExpired:
 		return "I did not do it, because I did not get an answer in time." + done, true
+	case StopWatchEnded:
+		return "I stopped watching: what you waited for did not happen before the end of the time I was given." + done, true
+	case StopMissed:
+		return "I did not do it: the time for it had passed while I could not act, and doing it late was not what you asked." + done, true
+	case StopUnobservable:
+		return "I stopped watching because I could not read it, and nothing was changed." + done, true
+	case StopStandingOverlap:
+		return "I skipped this round because the one before it was still running.", true
+	case StopStandingFull:
+		return "I skipped this round because you have too much work open at once.", true
+	case StopStandingBudget:
+		return "I paused this because the number of rounds you allowed is used up.", true
+	case StopStandingLate:
+		return "I skipped this round because it was too late for it by the time I could act.", true
+	case StopStandingFailed:
+		return "I paused this schedule because the last round did not work.", true
+	case StopStandingLimit:
+		return "I skipped this round because it already ran as often as you allowed for now.", true
+	case StopApprovalWithdrawn:
+		return "I did not do it: the permission you gave me no longer covers it, and nothing was sent." + done, true
+	case StopCapabilityChanged:
+		return "I did not do it: what it can do changed since I planned it, and nothing was sent." + done, true
+	case StopFrozen:
+		return "I stopped watching: what I read did not change for as long as I allowed, so the source looks dead, and nothing was changed." + done, true
+	case StopQuarantined:
+		return "I paused this because working on it kept failing on my side; someone needs to look at it before it goes on." + done, true
 	case StopBookingUnknown:
 		return "I did not do it: I found no booking that matches what you named." + done, true
 	case StopBookingAmbiguous:
@@ -320,6 +417,14 @@ func Fallback(f Fact) (text string, ok bool) {
 	if f.Kind == KindWorkLimit {
 		return "I have too much open at once. Finish or drop something first, then ask me again.", true
 	}
+	if f.Kind == KindStandingCreated {
+		// What and when are the model's to say in the person's language; the fixed words say only that it was set up and the end.
+		until, _ := f.Data["until"].(string)
+		if until == "" {
+			return "", false
+		}
+		return "Set up: I will do this on the schedule you asked for, until " + until + ".", true
+	}
 	if f.Kind == KindWhichWork {
 		var works []string
 		switch v := f.Data["works"].(type) {
@@ -349,6 +454,9 @@ func Fallback(f Fact) (text string, ok bool) {
 	what, _ := f.Data["what"].(string)
 	if what == "" {
 		what = "the next step"
+	}
+	if reported, _ := f.Data["reported_undone"].(bool); reported {
+		what = "I was told that what you asked for earlier no longer stands. I have not checked that. The next step: " + what
 	}
 	if booking, _ := f.Data["booking"].(bool); booking {
 		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
@@ -458,7 +566,9 @@ var (
 
 // Narrator writes messages.
 type Narrator struct {
-	Model    Model
+	Model Model
+	// Contacts says which contact details the person asked for; nil: none, so none is taken from what others wrote (Shield).
+	Contacts ContactModel
 	Prompt   prompts.Prompt // zero: the narrator prompt of this build
 	Attempts int            // default 2: one retry with feedback
 	// MaxHistory bounds earlier messages sent; default 6.
@@ -499,7 +609,7 @@ func (n *Narrator) Compose(ctx context.Context, in Input) (Message, error) {
 	for i, h := range hist {
 		bounded[i] = HistoryItem{FromUser: h.FromUser, Text: truncate(h.Text, 500)}
 	}
-	req := Request{Prompt: prompt, History: bounded, Facts: in.Facts}
+	req := Request{Prompt: prompt, History: bounded, Facts: Shield(ctx, n.Contacts, in.Facts)}
 
 	var last error
 	var best *Message // a message that makes every required assertion but does not quote every ref of in.Confirm
@@ -583,7 +693,7 @@ func Decode(raw []byte, facts []Fact) (Message, error) {
 	if g := Guard(text, facts...); len(g) > 0 {
 		return Message{}, fmt.Errorf("%w: the text mentions an internal identifier or a fact id, which a person must never read", ErrRejected)
 	}
-	if n := len([]rune(text)); n > MaxTextRunes {
+	if n := len([]rune(withoutLinks(text, facts))); n > MaxTextRunes {
 		return Message{}, fmt.Errorf("%w: the text has %d characters, the limit is %d", ErrRejected, n, MaxTextRunes)
 	}
 	if len(out.Asserts) == 0 || len(out.Asserts) > MaxAsserts {

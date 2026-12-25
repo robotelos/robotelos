@@ -200,7 +200,7 @@ value, or a part of it, without the person's words showing it (`engine.Obligatio
 before the answer whose `asks_confirmation` lists the guess key was heard in full (`server.HeardInFull`). What "shows" means: a date or
 local date-time is composed as the engine composes it; a day equal to the guess's day (also one taken from the guess for a time alone)
 is never shown by words, and a day kept as a half earlier was judged when it was kept; the guess's time is shown only when
-`taskplanner.TimeShown` finds it in the words. A local time is judged by its time; any other value is compared, as the contract takes it,
+`taskplanner.TimeSaid` finds it in the words. A local time is judged by its time; any other value is compared, as the contract takes it,
 with the guess and shown only by its whole words in the message. The heard check comes first: heard, the value is taken and nothing is
 counted. Otherwise the field is left out of the answer, the other fields are taken as before, and the question stays open; its entry in
 the question asked again carries `not_heard` and the narrator says it was not taken and asks the whole question again (prompt rule 23).
@@ -403,7 +403,7 @@ Tests first, per task, are listed in the ADR. Not in scope: cancelling the reply
 | Capability | CLI | MCP | `ui/` and console |
 |---|---|---|---|
 | V3a barge-in | No voice channel | No voice channel | Voice pane: no change expected |
-| V3b marker (visible) | `robotelos-chat` shows "(interrupted)" and the heard text | Return it on the message (not verified: no conversation tool was found in `runtime/app/mcpserver`) | Show it |
+| V3b marker (visible) | `robotelos-chat` shows "(interrupted)" and the heard text | Return it on the message (not verified: no conversation tool was found in `mcpserver`) | Show it |
 
 ## 6. Tests
 

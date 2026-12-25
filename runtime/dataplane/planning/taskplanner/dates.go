@@ -27,9 +27,11 @@ type When struct {
 	Request string
 	Now     time.Time
 	Zone    string
+	Answers []string // what the person answered so far: the last lines of Request (RequestWithAnswers)
 }
 
-// CheckDates faults every date field of the plan that falls before today or after the horizon. It speaks only when the time and the zone
+// CheckDates faults every date field of the plan that falls before today or after the horizon; for the day of something that has happened
+// (Handoff.Past), after today or before the horizon. It speaks only when the time and the zone
 // are known.
 func CheckDates(w When, p Proposal, cat Catalog) []Issue {
 	if w.Now.IsZero() {
@@ -41,6 +43,7 @@ func CheckDates(w When, p Proposal, cat Catalog) []Issue {
 	}
 	today := w.Now.In(loc).Format("2006-01-02")
 	last := w.Now.In(loc).AddDate(0, 0, DayHorizon).Format("2006-01-02")
+	first := w.Now.In(loc).AddDate(0, 0, -DayHorizon).Format("2006-01-02")
 	var issues []Issue
 	for i, s := range p.Steps {
 		def, ok := cat.Lookup(s.Capability)
@@ -60,11 +63,15 @@ func CheckDates(w When, p Proposal, cat Catalog) []Issue {
 				continue
 			}
 			path := fmt.Sprintf("steps[%d].input/%s", i, field)
+			from, to := today, last
+			if def.Handoff.isPast(field) {
+				from, to = first, today
+			}
 			switch {
-			case got < today:
-				issues = append(issues, Issue{Code: CodeDate, Path: path, Detail: "NOT BEFORE " + today})
-			case got > last:
-				issues = append(issues, Issue{Code: CodeDate, Path: path, Detail: "NOT AFTER " + last})
+			case got < from:
+				issues = append(issues, Issue{Code: CodeDate, Path: path, Detail: "NOT BEFORE " + from})
+			case got > to:
+				issues = append(issues, Issue{Code: CodeDate, Path: path, Detail: "NOT AFTER " + to})
 			}
 		}
 	}

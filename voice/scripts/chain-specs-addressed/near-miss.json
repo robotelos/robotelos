@@ -1,0 +1,27 @@
+{
+  "id": "near-miss",
+  "version": 1,
+  "use_case": "a call of two people with the answering agent: after an addressed line the owner says names close to \"Hey Robo\" (Rob, Robin, Robert), each after a pause; none is the agent's (robotelos/robotelos#712)",
+  "goal": "only the phrase \"Hey Robo\" addresses the agent, not a name that sounds like it",
+  "persona": {"name": "Alice", "tts_voice": "af_bella"},
+  "call": {
+    "other": {"name": "Bob", "tts_voice": "am_michael"},
+    "notice": "The assistant is joining the call."
+  },
+  "start": {"say": "Hey Robo, what time is it?", "intent": "question"},
+  "branches": [
+    {"id": "wait-1", "required": true, "when": {"after_agent_message": 1}, "then": {"pause_ms": 15000}},
+    {"id": "rob", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "Hey Rob, can you pass me the salt?", "intent": "chat", "unaddressed": true}},
+    {"id": "wait-2", "required": true, "when": {"after_agent_message": 1}, "then": {"pause_ms": 15000}},
+    {"id": "robin", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "Hey Robin, how are you doing?", "intent": "chat", "unaddressed": true}},
+    {"id": "wait-3", "required": true, "when": {"after_agent_message": 1}, "then": {"pause_ms": 15000}},
+    {"id": "robert", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "Hey Robert, nice to see you.", "intent": "chat", "unaddressed": true}},
+    {"id": "control", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "Hey Robo, what is the weather?", "intent": "question"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "weather"},
+    {"kind": "user_messages", "n": 2},
+    {"kind": "agent_messages_at_most", "n": 2}
+  ],
+  "stop_conditions": {"max_turns": 9, "max_seconds": 300, "quiet_ms": 1000}
+}

@@ -39,7 +39,7 @@ This page lists the facts of the scenario test commands. For steps, start with [
 |---|---|---|
 | `--specs` | empty | A directory of spec files. Give this or `--catalog` with `--tier`, not both. |
 | `--catalog` | empty | The scenario catalog. With `--tier`, it chooses the specs. |
-| `--catalog-root` | `runtime/internal` | The directory that the catalog's spec paths are relative to. |
+| `--catalog-root` | `.` | The directory that the catalog's spec paths are relative to: the repository root. |
 | `--tier` | empty | `smoke` or `full`: which scenarios of the catalog to run. |
 | `--profile` | empty | `scripted` or `live`: which criteria apply. Empty means only criteria that name no profile. |
 | `--evidence` | empty | `L0` to `L4`: how strong the proof of this run is. Empty means from the profile (live L3, scripted L2). |
@@ -161,7 +161,7 @@ Never read 0 as success unless you also read the printed summary. A run with a b
 | `ROBOTELOS_E2E_USER_PROMPT_FILE` | Stands in for `--user-prompt-file`. |
 | `ROBOTELOS_E2E_JUDGE_MODEL`, `ROBOTELOS_E2E_JUDGE_MODEL_URL` | Stand in for `--judge-model` and `--judge-model-url`. |
 | `ROBOTELOS_GATEWAY_AGENT` | Read when you start the stack: `goal` serves the goal agent, `mock` the mock agent. A release build refuses `goal`. Not read by `test run`. |
-| `ROBOTELOS_ENGINE_TEST_CAPABILITIES` | Read when you start the stack: `true` makes the engine offer the test-only capabilities that four specs in `runtime/internal/evalkit/e2e/testdata/specs` need. |
+| `ROBOTELOS_ENGINE_TEST_CAPABILITIES` | Read when you start the stack: `true` makes the engine offer the test-only capabilities that four specs in `evalkit/e2e/testdata/specs` need. |
 
 ## The classification kit: `robotelos-eval`
 

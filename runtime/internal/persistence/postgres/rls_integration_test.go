@@ -13,7 +13,7 @@ import (
 
 	"github.com/robotelos/robotelos/api/robotelos/execution"
 	"github.com/robotelos/robotelos/runtime/internal/persistence"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 func newExecution(tenant, n string) persistence.NewExecution {

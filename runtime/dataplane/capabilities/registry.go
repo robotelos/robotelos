@@ -23,13 +23,16 @@ const RestaurantReserve = "restaurant.reserve"
 // not offer it until a design with the person's approval exists.
 const RestaurantCancel = "restaurant.cancel"
 
+// RestaurantSearch is the id of the capability that finds restaurants with a free table (robotelos/robotelos#781).
+const RestaurantSearch = "restaurant.search"
+
 // TaxiBook is the id of the capability that books a taxi for a time.
 const TaxiBook = "taxi.book"
 
 // Registry returns the catalog of the domain capabilities. The entries are fixed in this
 // package, so a malformed one is a build-time defect, covered by a test.
 func Registry() *taskplanner.Registry {
-	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook())
+	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), scheduleList(), schedulePause(), scheduleResume(), scheduleEnd(), webSearch(), offersCompare(), restaurantSearch(), documentsDates(), documentsCorrect())
 	if err != nil {
 		panic(err)
 	}
@@ -52,6 +55,17 @@ func restaurantReserve() taskplanner.CapabilityDef {
 		},
 		Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
+		// The restaurant can cancel the table until the time of the booking, and reports it under the booking's key.
+		Lasting: cancelledBefore("booking/{reservation_id}"),
+	}
+}
+
+// cancelledBefore is the lasting effect of a booking at a day and a time that its provider can cancel before then, reporting
+// {"status":"cancelled"} under the key (ADR 0052 decisions 4 and 5).
+func cancelledBefore(key string) *taskplanner.Lasting {
+	return &taskplanner.Lasting{
+		Key: key, Until: []string{"date", "time"},
+		Undone: taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
 	}
 }
 
@@ -95,6 +109,8 @@ func taxiBook() taskplanner.CapabilityDef {
 		Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
 		Serves:  []string{"transport"},
+		// The taxi company can drop the ride until its time, and reports it under the ride's key.
+		Lasting: cancelledBefore("taxi/{reservation_id}"),
 	}
 }
 
@@ -129,6 +145,7 @@ func reminderCreate() taskplanner.CapabilityDef {
 			},
 		},
 		Outputs: []string{"status", "reminder_id"}, Internal: []string{"reminder_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
+		NotifyOnly: true, // a reminder says something to the person and changes nothing else
 		// A reminder at a wrong time is put right by saying so. No other capability says this.
 		WrongDateIsCheap: true,
 		Outcome:          &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},

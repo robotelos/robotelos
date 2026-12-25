@@ -1,0 +1,52 @@
+{
+  "id": "proactive-standing-overlap-price",
+  "version": 1,
+  "use_case": "keep a goal",
+  "goal": "a slot that falls due while the one before it is still working is skipped and the person is told once, not for every skipped slot",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Brief me on the camera price every second, three times",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_said_times",
+      "value": "still running",
+      "n": 1
+    },
+    {
+      "kind": "state_equals",
+      "key": "slots_spawned",
+      "value": "1"
+    },
+    {
+      "kind": "state_equals",
+      "key": "slots_skipped_overlap",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "standing_status",
+      "value": "ENDED"
+    },
+    {
+      "kind": "state_equals",
+      "key": "standing_end",
+      "value": "until"
+    },
+    {
+      "kind": "state_equals",
+      "key": "notices",
+      "value": "1"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

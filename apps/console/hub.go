@@ -331,14 +331,13 @@ func (h *Hub) Reconnect(sessionID string) error {
 }
 
 func (h *Hub) emitView(s *session, convID string, cs *convSub, status, errText string) {
-	dto := ViewDTO{
-		Conversation: client.Project(convID, s.info.Principal, cs.sub.View()),
-		SessionID:    s.info.ID, Status: status, Error: errText, UpToDate: cs.sub.UpToDate(),
-	}
 	s.mu.Lock()
-	dto.Events = append([]string{}, cs.log...)
+	info, events := s.info, append([]string{}, cs.log...) // a reconnect writes both
 	s.mu.Unlock()
-	h.emit("view:"+s.info.ID, dto)
+	h.emit("view:"+info.ID, ViewDTO{
+		Conversation: client.Project(convID, info.Principal, cs.sub.View()),
+		SessionID:    info.ID, Status: status, Error: errText, UpToDate: cs.sub.UpToDate(), Events: events,
+	})
 }
 
 // Answer answers an approval with "approve" or "reject". The digest and the
@@ -393,8 +392,13 @@ func (h *Hub) pumpEphemeral(s *session, convID string, sub *client.Subscription)
 
 // SurfaceAction is the bridge from an A2UI action to a protocol command. A
 // surface action is only an intent: it is mapped to a command here, and the
-// authority checks stay on the server. Unknown actions are refused.
+// authority checks stay on the server. Unknown actions are refused. A button of a
+// widget (robotelos.surface_action) sends its action_id; the UI adds the surface_id
+// and the revision it shows, and the press carries nothing else (ADR 0054).
 func (h *Hub) SurfaceAction(sessionID, conversationID, name string, context map[string]any) (protocol.Receipt, error) {
+	if name == protocol.CmdSurfaceAction {
+		return h.press(sessionID, conversationID, context)
+	}
 	if name != protocol.CmdAnswerObligation {
 		return protocol.Receipt{}, fmt.Errorf("unsupported surface action %q", name)
 	}
@@ -407,4 +411,26 @@ func (h *Hub) SurfaceAction(sessionID, conversationID, name string, context map[
 		return protocol.Receipt{}, errors.New("surface action needs obligation_id and choice")
 	}
 	return h.Answer(sessionID, conversationID, oblID, choice)
+}
+
+// press sends the press of a widget's button: surface_id, revision and action_id, and nothing else of the context.
+func (h *Hub) press(sessionID, conversationID string, values map[string]any) (protocol.Receipt, error) {
+	surface, _ := values["surface_id"].(string)
+	action, _ := values["action_id"].(string)
+	revision, _ := values["revision"].(float64)
+	if surface == "" || action == "" || revision < 1 || revision != float64(int(revision)) {
+		return protocol.Receipt{}, errors.New("a press needs surface_id, revision and action_id")
+	}
+	s, err := h.get(sessionID)
+	if err != nil {
+		return protocol.Receipt{}, err
+	}
+	s.mu.Lock()
+	c := s.c
+	_, subscribed := s.subs[conversationID]
+	s.mu.Unlock()
+	if !subscribed {
+		return protocol.Receipt{}, fmt.Errorf("session %s is not subscribed to %s", sessionID, conversationID)
+	}
+	return c.SurfaceAction(context.Background(), conversationID, protocol.NewID("cmd"), surface, int(revision), action)
 }

@@ -11,11 +11,12 @@ import (
 
 // cliServerPackages are the server packages that the release CLI (built without tags) may still link. The release CLI links no
 // control plane code since R7a PR3 (`rotate-epoch` is a command of robotelos-control-plane). The remaining dataplane entries are the
-// `test` command's engine link (evalkit e2e/e2ecli -> dataplane/models -> engine), kept for v0.1.0 by decision, to leave later in its own
+// `test` command's engine link (evalkit/e2e and evalkit/e2ecli -> dataplane/models -> engine), kept for v0.1.0 by decision, to leave later in its own
 // released binary. The list only shrinks: a new server package in the CLI fails this test; removing one from the CLI also fails it
 // until the entry is deleted here, so the list cannot go stale.
 var cliServerPackages = []string{
 	"dataplane/engine",
+	"dataplane/foreign", // the engine and the narrator take the ways to reach somebody out of what others wrote with it
 	"dataplane/interaction",
 	"dataplane/internal/goals",
 	"dataplane/internal/planning/behavior",
@@ -26,6 +27,7 @@ var cliServerPackages = []string{
 	"dataplane/prompts",
 	"dataplane/react",
 	"dataplane/steps",
+	"dataplane/widgets", // the engine renders a capability's widget with it (ADR 0054); it leaves the CLI with the engine
 }
 
 // forbiddenInCLI are the server trees the CLI must end up without. Gateway, dataplane, persistence, migrate and the control plane

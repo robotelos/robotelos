@@ -179,17 +179,58 @@ func (c *Client) Attach(ctx context.Context, bridge, id string) error {
 	}
 }
 
-// Attached reports whether the reserved channel belongs to the given bridge.
-func (c *Client) Attached(ctx context.Context, bridge, id string) (bool, error) {
-	if !validID.MatchString(bridge) || !validID.MatchString(id) {
-		return false, errors.New("asterisk: invalid bridge or channel ID")
+// Members returns the channels of everybody in the bridge. The list is complete, or there is an error.
+func (c *Client) Members(ctx context.Context, bridge string) ([]string, error) {
+	if !validID.MatchString(bridge) {
+		return nil, errors.New("asterisk: invalid bridge ID")
 	}
 	var info struct{ Channels []string }
-	_, err := c.call(ctx, http.MethodGet, []string{"bridges", bridge}, nil, &info)
-	if err != nil {
-		return false, err
+	if _, err := c.call(ctx, http.MethodGet, []string{"bridges", bridge}, nil, &info); err != nil {
+		return nil, err
 	}
-	return slices.Contains(info.Channels, id), nil
+	if info.Channels == nil {
+		return nil, errors.New("asterisk: the ARI response does not say who is in the bridge")
+	}
+	return info.Channels, nil
+}
+
+// listLimit bounds the answer of [Client.List], which names every channel on the server.
+const listLimit = 8 << 20
+
+// List returns the IDs of all channels on the server whose ID starts with prefix. The list is complete, or there is an error. The
+// answer of Asterisk also holds the callers of people, with their phone numbers: only the ID is read, and nothing else is kept.
+func (c *Client) List(ctx context.Context, prefix string) ([]string, error) {
+	if !validID.MatchString(prefix) {
+		return nil, errors.New("asterisk: invalid channel prefix")
+	}
+	var channels []struct {
+		ID *string `json:"id"`
+	}
+	if _, err := c.callUpTo(ctx, http.MethodGet, []string{"channels"}, nil, &channels, listLimit); err != nil {
+		return nil, err
+	}
+	if channels == nil {
+		return nil, errors.New("asterisk: the ARI response does not list the channels")
+	}
+	found := []string{}
+	for _, channel := range channels {
+		if channel.ID == nil {
+			return nil, errors.New("asterisk: the ARI response lists a channel without its ID")
+		}
+		if strings.HasPrefix(*channel.ID, prefix) {
+			found = append(found, *channel.ID)
+		}
+	}
+	return found, nil
+}
+
+// Attached reports whether the reserved channel belongs to the given bridge.
+func (c *Client) Attached(ctx context.Context, bridge, id string) (bool, error) {
+	if !validID.MatchString(id) {
+		return false, errors.New("asterisk: invalid channel ID")
+	}
+	members, err := c.Members(ctx, bridge)
+	return slices.Contains(members, id), err
 }
 
 // Remove hangs up the assistant channel and leaves the human bridge in place.
@@ -206,22 +247,37 @@ func (c *Client) Remove(ctx context.Context, id string) error {
 }
 
 func (c *Client) call(ctx context.Context, method string, path []string, query url.Values, out any) (int, error) {
+	return c.callUpTo(ctx, method, path, query, out, 64<<10)
+}
+
+// withoutURL drops the *url.Error that net/http puts around a failure. It repeats the whole URL, and a caller logs the error: the URL
+// is not for a log. What it wrapped stays, with the host and port that the network error names, so errors.Is for a canceled context or
+// a deadline still works.
+func withoutURL(err error) error {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		return urlErr.Err
+	}
+	return err
+}
+
+// callUpTo reads at most limit bytes of the answer. A longer one is an error.
+func (c *Client) callUpTo(ctx context.Context, method string, path []string, query url.Values, out any, limit int64) (int, error) {
 	uri := c.base.JoinPath(path...)
 	uri.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(ctx, method, uri.String(), http.NoBody)
 	if err != nil {
-		return 0, fmt.Errorf("asterisk: create ARI request: %w", err)
+		return 0, fmt.Errorf("asterisk: create ARI request: %w", withoutURL(err))
 	}
 	req.SetBasicAuth(c.user, c.password)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("asterisk: %s ARI request: %w", method, err)
+		return 0, fmt.Errorf("asterisk: %s ARI request: %w", method, withoutURL(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return res.StatusCode, &StatusError{Code: res.StatusCode}
 	}
-	body := io.LimitReader(res.Body, 64<<10)
+	body := io.LimitReader(res.Body, limit)
 	if out == nil {
 		_, err = io.Copy(io.Discard, body)
 	} else {

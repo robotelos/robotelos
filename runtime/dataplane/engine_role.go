@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,9 +27,11 @@ import (
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/diag"
+	convstore "github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/agentauthoring"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/platform"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/reservation"
 	"github.com/robotelos/robotelos/runtime/dataplane/compose"
 	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
@@ -35,6 +39,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 	"github.com/robotelos/robotelos/runtime/dataplane/mcpegress"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/notify"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
@@ -62,6 +67,8 @@ const (
 	// envEngineInputTTL is how long a question about a missing value of a plan waits for the person's answer (zero selects the default of
 	// the engine).
 	envEngineInputTTL = "ROBOTELOS_ENGINE_INPUT_TTL"
+	// envEngineMaxModelCalls is the budget of model calls of one run (robotelos/robotelos#771); empty selects engine.DefaultMaxModelCalls.
+	envEngineMaxModelCalls = "ROBOTELOS_ENGINE_MAX_MODEL_CALLS"
 	// The engine creates agent drafts for the person a run acts for, through the public Control API (ADR-MA-009). It needs the
 	// address of the native gRPC listener and its own signing key, a PEM file; neither alone is accepted.
 	envEngineControlAPIAddr    = "ROBOTELOS_ENGINE_CONTROLAPI_ADDR"
@@ -76,6 +83,12 @@ const (
 	envEngineHTTPAddr = "ROBOTELOS_ENGINE_HTTP_ADDR"
 	// envEnginePassLimit is how long one pass of the work loop may run before /healthz fails.
 	envEnginePassLimit = "ROBOTELOS_ENGINE_PASS_LIMIT"
+	// envEngineNotifyChannels names the channels the notifier serves and the kind of adapter of each, comma separated, as
+	// channel=kind (for example push=simulated,whatsapp=simulated). Unset, notifications are off. The only kind so far is simulated,
+	// which reaches nobody and is for local and dev (robotelos/robotelos#595); real kinds come with robotelos/robotelos#862.
+	envEngineNotifyChannels = "ROBOTELOS_ENGINE_NOTIFY_CHANNELS"
+	// envEngineNotifyInterval is how often the notifier takes the notifications that are due; 5s by default, at least 50ms.
+	envEngineNotifyInterval = "ROBOTELOS_ENGINE_NOTIFY_INTERVAL"
 	// The outbound rules of MCP calls (package mcpegress): the origins the engine may call, the private ranges a connection may
 	// reach, and whether plain http targets may be listed. Unset, no MCP server is called.
 	envEngineMCPTargets         = "ROBOTELOS_ENGINE_MCP_TARGETS"
@@ -108,8 +121,12 @@ type EngineConfig struct {
 	RestaurantURL string
 	// TaxiURL is the remote provider of the taxi, like RestaurantURL of the table. A capability without a provider is not offered.
 	TaxiURL string
+	// Research configures web.search, offers.compare and restaurant.search (engine_research.go); without a source none is offered.
+	Research ResearchConfig
 	// InputTTL is how long a question waits for its answer; zero selects the engine's default.
 	InputTTL time.Duration
+	// MaxModelCalls is the budget of model calls of one run; zero selects the engine's default.
+	MaxModelCalls int
 	// ControlAPIAddr and DelegationKey together switch agent authoring on: the agent.create_draft capability is offered and the
 	// engine signs a short-lived delegation for the person of each run.
 	ControlAPIAddr string
@@ -119,6 +136,10 @@ type EngineConfig struct {
 	// TestCapabilities adds the capabilities for tests to the catalog and gives the engine their
 	// providers. It is off in the product: a person's request can then never plan them.
 	TestCapabilities bool
+	// NotifyChannels maps each channel the notifier serves to the kind of its adapter; none leaves notifications off.
+	NotifyChannels map[string]string
+	// NotifyInterval is how often the notifier takes the notifications that are due.
+	NotifyInterval time.Duration
 	// DiagAddr is the loopback address of the profiler and HTTPAddr the address of the probes; empty means no listener.
 	DiagAddr, HTTPAddr string
 	// PassLimit is how long a pass of the work loop may run before the engine reports itself unhealthy.
@@ -218,6 +239,13 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 		cfg.DelegationKey = key
 	}
 	cfg.InputTTL = duration(envEngineInputTTL, 0)
+	if v := strings.TrimSpace(getenv(envEngineMaxModelCalls)); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			problems = append(problems, envEngineMaxModelCalls+" must be a positive number of model calls")
+		}
+		cfg.MaxModelCalls = max(n, 0)
+	}
 	cfg.Lease = duration(envEngineLease, 75*time.Second)
 	// Another engine takes a run over when its claim lapses: the claim must outlast a model call.
 	if least := engine.DefaultModelTimeout + 15*time.Second; cfg.Lease < least {
@@ -244,12 +272,61 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 		modelTimeout = defaultModelTimeout
 	}
 	cfg.PassLimit = duration(envEnginePassLimit, max(minPassLimit, passLimitModelCalls*modelTimeout))
+	problems = loadEngineNotify(getenv, &cfg, problems)
+	if cfg.NotifyInterval = duration(envEngineNotifyInterval, defaultNotifyInterval); cfg.NotifyInterval < minNotifyInterval {
+		problems = append(problems, envEngineNotifyInterval+" must be at least "+minNotifyInterval.String())
+	}
 	problems = loadEngineShutdown(getenv, &cfg, problems)
 	problems = loadEngineMCPEgress(getenv, &cfg, problems)
+	problems = loadEngineResearch(getenv, &cfg, problems)
 	if len(problems) > 0 {
 		return EngineConfig{}, errors.New("engine role: " + strings.Join(problems, "; "))
 	}
 	return cfg, nil
+}
+
+// notifyKindSimulated is the adapter that reaches nobody (notify.Simulated).
+const notifyKindSimulated = "simulated"
+
+// The notifier runs every defaultNotifyInterval unless configured, never more often than minNotifyInterval, and waits at most
+// maxNotifyBackoff after ticks that failed.
+const (
+	defaultNotifyInterval = 5 * time.Second
+	minNotifyInterval     = 50 * time.Millisecond
+	maxNotifyBackoff      = time.Minute
+)
+
+// loadEngineNotify reads the channels of the notifier and the kind of each. A simulated channel tells nobody, so it is refused outside
+// local and dev, where a person would believe they had been told.
+func loadEngineNotify(getenv func(string) string, cfg *EngineConfig, problems []string) []string {
+	for entry := range strings.SplitSeq(getenv(envEngineNotifyChannels), ",") {
+		if entry = strings.TrimSpace(entry); entry == "" {
+			continue
+		}
+		name, kind, ok := strings.Cut(entry, "=")
+		name, kind = strings.TrimSpace(name), strings.TrimSpace(kind)
+		switch {
+		case !ok || name == "" || kind == "":
+			problems = append(problems, envEngineNotifyChannels+": "+entry+" must be channel=kind")
+			continue
+		case kind != notifyKindSimulated:
+			problems = append(problems, envEngineNotifyChannels+": "+name+" has kind "+kind+"; the only kind so far is "+notifyKindSimulated)
+			continue
+		case cfg.NotifyChannels[name] != "":
+			problems = append(problems, envEngineNotifyChannels+": "+name+" is named twice")
+			continue
+		}
+		if cfg.NotifyChannels == nil {
+			cfg.NotifyChannels = map[string]string{}
+		}
+		cfg.NotifyChannels[name] = kind
+	}
+	for name, kind := range cfg.NotifyChannels {
+		if kind == notifyKindSimulated && cfg.Environment != "local" && cfg.Environment != "dev" {
+			problems = append(problems, envEngineNotifyChannels+": the simulated channel "+name+" reaches nobody: it needs "+envEngineEnvironment+" local or dev")
+		}
+	}
+	return problems
 }
 
 // loadEngineMCPEgress reads the outbound rules of MCP calls into cfg and adds every problem to problems.
@@ -375,6 +452,10 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 	services = append([]shutdown.Step{{Name: "profiler listener", Run: stopDiag}}, services...)
 	stop := newEngineStop(cfg, built.StopProgress, services, pools)
 	handedToStop = true // every return below runs stop.run, or leaves everything open for a hung pass
+	// The interpreter runs in the gateway: it is told what this engine offers. It is orientation only, so the engine works without it.
+	if err := engine.PublishOffer(ctx, engineDB, built.Catalog); err != nil {
+		logger.Warn("the gateway is not told what the engine offers", "error", err)
+	}
 	stop.servicePools = servicePools
 	health := &engineHealth{
 		pass: built.Engine, limit: cfg.PassLimit, engineDB: engineDB, appDB: appDB,
@@ -470,7 +551,15 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("reminders: %w", err)
 	}
-	catalog, providers, closeProviders, err := catalogAndProviders(cfg, reminders)
+	schedules, err := capabilities.NewSchedules(engineDB)
+	if err != nil {
+		return nil, nil, fmt.Errorf("schedules: %w", err)
+	}
+	researchers, err := researchProviders(cfg, engineDB, logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	catalog, providers, closeProviders, err := catalogAndProviders(cfg, reminders, schedules, researchers)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -484,15 +573,30 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	// commit of this process is announced with NOTIFY, as a commit of the gateway is.
 	store := postgres.New(appDB, postgres.WithNotify(cfg.AppDatabaseURL))
 	bus := postgres.NewBus(engineDB, "") // publish only: the gateways listen
+	// A person alone in a conversation hears what they set up elsewhere (robotelos/robotelos#597).
+	schedules.WithPeople(capabilities.ConversationPeople(store))
+	// The owner's private items are told only where they read alone (ADR 0056 decision 7).
+	if documents, ok := researchers[capabilities.DocumentsDates].(*research.Documents); ok {
+		documents.WithAudience(capabilities.AloneWith(engineDB, capabilities.ConversationPeople(store)))
+	} else if researchers[capabilities.DocumentsDates] != nil {
+		logger.Warn("documents.dates cannot tell who reads along: the owner's private items are only counted")
+	}
+	presence := postgres.NewPresence(engineDB)
+	notifier := engineNotifier(cfg, engineDB, store, presence, logger)
+	var afterReport func(ctx context.Context, account, conversation, eventID string, people []string) error
+	if notifier != nil {
+		afterReport = notifier.Plan
+	}
 	built, err := compose.Engine(compose.EngineConfig{
 		DB: engineDB, Owner: cfg.Owner, Lease: cfg.Lease, Poll: cfg.Poll, Zone: cfg.Zone,
-		Conversations: store, Models: compose.Models{Narrator: ms.Narrator(), Planner: ms.Planner()},
+		Conversations: store, Models: compose.Models{Narrator: ms.Narrator(), Contacts: ms.Contacts(), Planner: ms.Planner()},
 		Catalog: catalog, Policy: allowAll{},
 		Providers: providers,
-		Presence:  postgres.NewPresence(engineDB), Bus: bus, Origin: "engine:" + cfg.Owner,
-		Logger: logger, InputTTL: cfg.InputTTL,
+		Presence:  presence, Bus: bus, Origin: "engine:" + cfg.Owner, AfterReport: afterReport,
+		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
 		Releases: releases, Environment: cfg.Environment,
+		WatchJitter: engine.DefaultWatchJitter, // watches that began together must not read together (epic #592, R1)
 	})
 	if err != nil {
 		_ = bus.Close()
@@ -500,17 +604,104 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 		closeAll()
 		return nil, nil, fmt.Errorf("build the engine: %w", err)
 	}
-	return built, []shutdown.Step{
+	// The notifier reads the conversation store: one step stops it and then closes the store, because the steps of a stop run at once.
+	closeStore := func() { _ = store.Close() }
+	storeStep := "conversation store"
+	if notifier != nil {
+		stopNotifier := startNotifier(notifier, cfg.NotifyInterval, logger)
+		closeStore = func() { stopNotifier(); _ = store.Close() }
+		storeStep = "notifier and conversation store"
+	}
+	steps := []shutdown.Step{
 		{Name: "progress bus", Run: func() { _ = bus.Close() }},
-		{Name: "conversation store", Run: func() { _ = store.Close() }},
+		{Name: storeStep, Run: closeStore},
 		{Name: "providers", Run: closeAll},
-	}, nil
+	}
+	return built, steps, nil
+}
+
+// engineNotifier is the sending of notifications to people who are not connected (robotelos/robotelos#595): every report of a run is
+// planned for the people it concerns, and the loop of startNotifier decides and sends what is due. Nil when no channel is configured.
+func engineNotifier(cfg EngineConfig, engineDB *sql.DB, conversations convstore.Store, presence convstore.Presence, logger *slog.Logger) *notify.Notifications {
+	channels := notifyChannels(cfg.NotifyChannels, logger)
+	if len(channels) == 0 {
+		return nil
+	}
+	names := slices.Sorted(maps.Keys(channels))
+	logger.Info("notifier: serving channels; a destination of any other channel is refused", "channels", names)
+	return &notify.Notifications{
+		DB: engineDB, Presence: presence, Channels: channels,
+		// What the person read on any device, and a question that is no longer open, are not notified (ADR 0053).
+		Reads: notify.ConversationReads{Store: conversations}, Questions: engine.Questions{DB: engineDB},
+	}
+}
+
+// notifyChannels builds the adapter of each configured channel by its kind. It is where the adapters of the channel harmonisation
+// layer (robotelos/robotelos#862) are added: a new kind here and in loadEngineNotify, and nothing else changes.
+func notifyChannels(kinds map[string]string, logger *slog.Logger) map[string]notify.Channel {
+	channels := make(map[string]notify.Channel, len(kinds))
+	for name, kind := range kinds {
+		if kind == notifyKindSimulated {
+			channels[name] = &notify.Simulated{Name: name, Log: logger}
+		}
+	}
+	return channels
+}
+
+// startNotifier runs the notifier every interval until the returned stop is called. A notification it has claimed is finished: stop
+// lets the tick in flight end, and the shutdown's close deadline bounds the wait. After a tick that failed it waits twice as long, up
+// to maxNotifyBackoff, and logs once until a tick succeeds again: every notification it did not finish is still in the ledger. A full
+// batch is followed at once by the next.
+func startNotifier(n *notify.Notifications, interval time.Duration, logger *slog.Logger) (stop func()) {
+	interval = nonZero(interval, defaultNotifyInterval)
+	stopping := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		wait, failing := interval, false
+		for {
+			res, err := n.Tick(context.Background())
+			switch {
+			case err != nil:
+				if !failing {
+					logger.Warn("notifier: tick failed; retrying with backoff", "err", err)
+				}
+				failing, wait = true, min(2*wait, maxNotifyBackoff)
+			case failing:
+				logger.Info("notifier: ticks succeed again")
+				failing, wait = false, interval
+			}
+			if err == nil && res.Processed() >= n.BatchSize() {
+				wait = 0
+			}
+			select {
+			case <-stopping:
+				return
+			case <-time.After(wait):
+			}
+			if err == nil {
+				wait = interval
+			}
+		}
+	}()
+	return sync.OnceFunc(func() {
+		close(stopping)
+		<-done
+	})
 }
 
 // catalogAndProviders is what the engine can plan with and run: the product's capabilities, and the
-// ones that exist for tests when the operator asked for them.
-func catalogAndProviders(cfg EngineConfig, reminders engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
+// ones that exist for tests when the operator asked for them. more holds further providers, by capability.
+func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider, more ...map[string]engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
 	providers := map[string]engine.Provider{capabilities.ReminderCreate: reminders}
+	if schedules != nil {
+		for _, id := range []string{capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.ScheduleEnd} {
+			providers[id] = schedules
+		}
+	}
+	for _, m := range more {
+		maps.Copy(providers, m)
+	}
 	closer := func() {}
 	remotes := []struct{ capability, url, what string }{
 		{capabilities.RestaurantReserve, cfg.RestaurantURL, "restaurant reservation"},

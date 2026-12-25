@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,6 +34,7 @@ type world struct {
 	deaf   string // the person whose phone hears nothing
 	phones map[string]PhoneConfig
 	legs   map[string]bool
+	bridge map[string]bool // who is in the room
 	busy   bool
 	media  context.Context // of the assistant
 	starts func()          // runs while the session of the assistant starts
@@ -72,8 +74,17 @@ func (w *world) soundEverywhere(pcm []int16) {
 }
 
 func (w *world) Open(ctx context.Context) (string, error) { return "bridge", w.do(ctx, "open room") }
-func (w *world) Admit(ctx context.Context) error          { return w.do(ctx, "admit") }
 func (w *world) Close(ctx context.Context) error          { return w.do(ctx, "close room") }
+
+func (w *world) Admit(ctx context.Context) error {
+	if err := w.do(ctx, "admit"); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.bridge[fmt.Sprintf("sip-%d", len(w.bridge))] = true
+	return nil
+}
 
 func legName(id string) string {
 	if strings.HasPrefix(id, "notice-") {
@@ -90,7 +101,24 @@ func (w *world) Create(ctx context.Context, id string) error {
 }
 
 func (w *world) Attach(ctx context.Context, _, id string) error {
-	return w.do(ctx, "attach "+legName(id))
+	if err := w.do(ctx, "attach "+legName(id)); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.legs[id] {
+		w.bridge[id] = true
+	}
+	return nil
+}
+
+func (w *world) Members(ctx context.Context, _ string) ([]string, error) {
+	if err := w.do(ctx, "look"); err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Collect(maps.Keys(w.bridge)), nil
 }
 
 func (w *world) Remove(ctx context.Context, id string) error {
@@ -100,6 +128,7 @@ func (w *world) Remove(ctx context.Context, id string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	delete(w.legs, id)
+	delete(w.bridge, id)
 	return nil
 }
 
@@ -198,7 +227,7 @@ const secret = "eyJhbGciOiJub25l.eyJzdWIiOiJhIn0.sig"
 
 func testLab(t *testing.T, w *world) (*Lab, *bytes.Buffer) {
 	t.Helper()
-	w.phones, w.legs = map[string]PhoneConfig{}, map[string]bool{}
+	w.phones, w.legs, w.bridge = map[string]PhoneConfig{}, map[string]bool{}, map[string]bool{}
 	var logged bytes.Buffer
 	lab := NewLab(t.Context(), Config{
 		Phones:         File{User: Line{Identity: "user"}, Other: Line{Identity: "other"}},
@@ -276,7 +305,7 @@ func TestTheAssistantJoinsTwoPeopleAndIsSentAway(t *testing.T) {
 		"synthesize am_michael", "synthesize af_bella", "synthesize bf_emma",
 		"open room", "dial user", "admit", "dial other", "admit", "other says 2001", "user says 2002",
 		"create notice", "attach notice", "remove notice",
-		"create assistant", "open conversation", "attach assistant", "assistant starts")
+		"create assistant", "open conversation", "look", "attach assistant", "look", "assistant starts")
 	if _, err := lab.StartShared(t.Context(), sharedRequest()); !errors.Is(err, ErrBusy) {
 		t.Errorf("a second call: %v, want busy", err)
 	}
@@ -404,7 +433,7 @@ func TestACallThatIsStoppedWithoutDismissalTakesTheAssistantOutFirst(t *testing.
 func TestAFailedSetupLeavesNothingBehind(t *testing.T) {
 	for _, broken := range []string{
 		"open room", "dial user", "admit", "dial other", "other says 2001", "create notice", "attach notice",
-		"create assistant", "open conversation", "attach assistant", "assistant starts",
+		"create assistant", "open conversation", "look", "attach assistant", "assistant starts",
 	} {
 		t.Run(broken, func(t *testing.T) {
 			w := &world{fail: broken}

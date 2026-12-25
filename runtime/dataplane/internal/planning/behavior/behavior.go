@@ -39,6 +39,10 @@ const (
 	// the plan says so, and it never finishes: an answer is a new plan without it.
 	AwaitInput Kind = "AWAIT_INPUT"
 	Capability Kind = "CAPABILITY"
+	// Observe is a Capability leaf that stays running over time: its step has a Watch. The engine calls the capability once per period
+	// and writes down, in the same outcomes as for a Capability, whether the condition holds (Succeeded), the horizon passed (Failed),
+	// or the watch goes on (Started). The tree does not loop: the period and the horizon are the engine's, and the leaf is one node.
+	Observe Kind = "OBSERVE"
 )
 
 // Node is one node. Children are node keys, in order.
@@ -75,21 +79,31 @@ func Lower(p taskplanner.Plan) Tree {
 	}
 	region := func(s taskplanner.Step) string {
 		reg, leaf := "step:"+s.Key, "cap:"+s.Key
-		t.Nodes[leaf] = Node{Key: leaf, Kind: Capability, Step: s}
+		kind := Capability
+		if s.Watch != nil {
+			kind = Observe
+		}
+		t.Nodes[leaf] = Node{Key: leaf, Kind: kind, Step: s}
 		children := []string{leaf}
 		if s.Approval || s.Confirm {
 			ask := "await:" + s.Key
 			t.Nodes[ask] = Node{Key: ask, Kind: Await, Step: s}
 			children = []string{ask, leaf}
 		}
+		if len(s.Open) > 0 && s.Handoff != nil {
+			// What the person comes back with is waited for in its place: the steps before it prepare what the person needs.
+			in := "input:" + s.Key
+			t.Nodes[in] = Node{Key: in, Kind: AwaitInput, Step: s}
+			children = append([]string{in}, children...)
+		}
 		t.Nodes[reg] = Node{Key: reg, Kind: Sequence, Children: children}
 		return reg
 	}
 	// A plan whose values the person has not all given waits as a whole: the gates come first, in plan order, and nothing with an effect
 	// starts until every one is gone. The person may still change their mind about any step until the plan is complete, and a step is
-	// never sent before the person has said how many come.
+	// never sent before the person has said how many come. A handoff is the exception: its gate is in the region of its step (above).
 	for _, s := range p.Steps {
-		if len(s.Open) > 0 {
+		if len(s.Open) > 0 && s.Handoff == nil {
 			in := "input:" + s.Key
 			t.Nodes[in] = Node{Key: in, Kind: AwaitInput, Step: s}
 			root.Children = append(root.Children, in)
@@ -216,7 +230,7 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 	}
 	path = append(path, key)
 	switch n.Kind {
-	case Capability:
+	case Capability, Observe:
 		switch outcomes[key] {
 		case Succeeded:
 			return Decision{Status: Success}, nil
@@ -301,7 +315,7 @@ func eval(t Tree, key string, outcomes map[string]Outcome, path []string) (Decis
 // first failure.
 func marked(t Tree) bool {
 	for _, n := range t.Nodes {
-		if n.Kind == Capability && n.Step.AfterRefusal {
+		if (n.Kind == Capability || n.Kind == Observe) && n.Step.AfterRefusal {
 			return true
 		}
 	}
