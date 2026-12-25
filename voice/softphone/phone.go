@@ -18,6 +18,9 @@
 // registration only at its next refresh, as before. Unregister and Close end the subscription locally, without a SUBSCRIBE of
 // Expires 0.
 //
+// Config.FeatureTag adds one feature tag to the Contact of every REGISTER (RFC 3840); no other request carries it. New refuses a
+// Value without a Name, a tag without a Subscriber, and a Name or Value with characters outside the ones FeatureTag names.
+//
 // Every REGISTER offers keep-alives (a bare keep in its Via, RFC 6223). When the 200 of a REGISTER answers with keep=N, the phone
 // sends STUN Binding requests from its SIP socket to the P-CSCF every 80 to 100 % of N seconds (24 to 29 s for keep=0) while it
 // is Registered, and stops when a later 200 carries no value; it never sends STUN that was not negotiated. No response after the
@@ -196,8 +199,19 @@ type Config struct {
 	// it. Only an IPv4 address or a DNS name of letters, digits, dots and hyphens is taken, with an optional port of 1 to 65535.
 	// It needs OptionsKeepAlive.
 	OptionsKeepAliveTarget string
-	Log                    *slog.Logger // nil: nothing is logged
-	Listener               Listener     // nil: NopListener
+	// FeatureTag is a feature tag that every REGISTER carries as a parameter of its Contact, after the ">"; no other request
+	// does. The zero value: none. It needs a Subscriber. It counts towards the 1300-byte limit of a REGISTER, so a long tag can
+	// make the authenticated REGISTER too large only after the challenge. Comma lists, <...> strings, "!" and ":" in a value are
+	// refused; a ":" must be given percent-encoded.
+	FeatureTag FeatureTag
+	Log        *slog.Logger // nil: nothing is logged
+	Listener   Listener     // nil: NopListener
+}
+
+// FeatureTag is one feature tag of a Contact (RFC 3840).
+type FeatureTag struct {
+	Name  string // "+" and an ASCII letter, then ASCII letters, digits and ! ' . % -
+	Value string // empty: the tag has no value; else ASCII letters, digits and - . % * _ + ` ' ~, sent quoted
 }
 
 // Phone places calls with one Config, one call at a time and any number in a row. Without a Subscriber it holds no socket
@@ -257,6 +271,11 @@ func New(cfg Config) (*Phone, error) {
 		return nil, errors.New("softphone: OptionsKeepAlive needs a Subscriber: the phone keeps only its own registration alive")
 	case cfg.OptionsKeepAliveTarget != "" && cfg.OptionsKeepAlive == 0:
 		return nil, errors.New("softphone: OptionsKeepAliveTarget needs OptionsKeepAlive: it addresses only the OPTIONS keep-alive")
+	case cfg.FeatureTag != FeatureTag{} && cfg.Subscriber == nil:
+		return nil, errors.New("softphone: FeatureTag needs a Subscriber: only the phone's own REGISTER carries it")
+	}
+	if err := checkFeatureTag(cfg.FeatureTag); err != nil {
+		return nil, err
 	}
 	if cfg.OptionsKeepAliveTarget != "" {
 		if err := checkKeepAliveTarget(cfg.OptionsKeepAliveTarget); err != nil {
@@ -309,6 +328,37 @@ func New(cfg Config) (*Phone, error) {
 	p.cfg = cfg
 	return p, nil
 }
+
+// checkFeatureTag refuses a tag that could be more than one parameter of the Contact. The zero value is taken.
+func checkFeatureTag(tag FeatureTag) error {
+	switch {
+	case tag == FeatureTag{}:
+		return nil
+	case len(tag.Name) < 2 || tag.Name[0] != '+' || !isLetter(rune(tag.Name[1])) || !lettersDigitsAnd(tag.Name[2:], "!'.%-"):
+		return fmt.Errorf(`softphone: FeatureTag.Name %q is not "+", a letter and then letters, digits and ! ' . %% -`, tag.Name)
+	case !lettersDigitsAnd(tag.Value, "-.%*_+`'~"):
+		return fmt.Errorf("softphone: FeatureTag.Value %q holds a character other than letters, digits and - . %% * _ + ` ' ~", tag.Value)
+	}
+	return nil
+}
+
+// parameter is the tag as it follows the ">" of a Contact; empty for no tag.
+func (t FeatureTag) parameter() string {
+	switch {
+	case t.Name == "":
+		return ""
+	case t.Value == "":
+		return ";" + t.Name
+	}
+	return ";" + t.Name + `="` + t.Value + `"`
+}
+
+// lettersDigitsAnd says whether s holds only ASCII letters, ASCII digits and the characters of others.
+func lettersDigitsAnd(s, others string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !isLetter(r) && (r < '0' || r > '9') && !strings.ContainsRune(others, r) })
+}
+
+func isLetter(r rune) bool { return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' }
 
 // checkSubscriber checks what goes into REGISTER and returns the home domain, the host of the IMPU.
 func checkSubscriber(sub Subscriber) (string, error) {

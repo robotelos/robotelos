@@ -425,6 +425,25 @@ Decided in that ADR: an agent version pins capability version ids in step two, a
 - There is no fallback to the full catalog: a request no offered capability covers is unsupported or a question. VERIFIED.
 - A capability description is prompt text. It is trusted today because the owner of the code writes it (`plan.go`); with customer-published capabilities it becomes tenant-authored and must stay scoped to that tenant's releases and never enter a shared catalog. TARGET.
 
+### 8.5 Target: the thing graph
+
+TARGET, nothing built ([ADR 0059][adr59], accepted 2026-12-25). What a capability returns is kept as a thing with an identity, so that a later goal can refer to it and a change to it reaches what rests on it. It exists for `goal_task` only.
+
+| | Capability graph | Thing graph |
+|---|---|---|
+| Holds | which kinds of capability fit together | concrete things: this booking, this ride |
+| Comes from | the contracts of the catalog | results of capabilities, by the declaration of their owner; never extracted by a model |
+| Lives in | memory, derived for each plan (section 8.3) | PostgreSQL: things and their relations; kept values in `robotelos_facts`, scope `resource` |
+
+- The type joins the two: which capabilities accept a thing is derived from its type, and code fills its identifier.
+- There are three relations, `for`, `part_of` and `read_from`. For a relation between goals the model picks from a short list that code offers, and never writes an identifier.
+- A change leads to a question, never to an action without a yes.
+- Little is copied. The source stays the authority, and a value that may have changed is read again before use, where a capability can read it.
+- At first a thing is visible only to its owner and the agent that made it.
+- Limits: nothing read from mail, documents or the web before robotelos/robotelos#773 is decided, and only simulated data before retention and erasure are decided. The Operation ledger stays the authority for what happened (section 6).
+
+The slices, their tests and the rule for when to stop are in the ADR.
+
 ## 9. Security and credentials
 
 The engine is the Broker: it holds model keys and capability credentials, and every effect Robotelos accounts for goes through an Operation ([ADR 0002][adr02] decision 5). No credential is placed in a model context, a prompt, a log, a trace or a harness.
@@ -519,7 +538,7 @@ The target is sound and the code lags. The list with evidence and the plan for e
 
 ## 14. Not in the target now
 
-Goal relations and shared facts across goals; hierarchical planning; guards and the repair ladder; parallel dispatch of independent steps; a judge model or self-critique of plans; a difficulty router or model cascade; sub-agent calls; guardrail processors; argument edits in approvals; token streaming; an MCP session cache (benchmark B3 decides); OAuth for MCP; workspace agents with checkpoints (an ADR before that phase); the Component Model; runwasi. Each is either deferred with a named trigger or rejected, in [DESIGN-DETERMINISTIC-PLANNING.md](DESIGN-DETERMINISTIC-PLANNING.md), [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) section 10 or [ADR 0022][adr22].
+Goal relations and shared facts across goals, beyond the thing graph of section 8.5 ([ADR 0059][adr59]); hierarchical planning; guards and the repair ladder; parallel dispatch of independent steps; a judge model or self-critique of plans; a difficulty router or model cascade; sub-agent calls; guardrail processors; argument edits in approvals; token streaming; an MCP session cache (benchmark B3 decides); OAuth for MCP; workspace agents with checkpoints (an ADR before that phase); the Component Model; runwasi. Each is either deferred with a named trigger or rejected, in [DESIGN-DETERMINISTIC-PLANNING.md](DESIGN-DETERMINISTIC-PLANNING.md), [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) section 10 or [ADR 0022][adr22].
 
 [adr02]: ../../adr/0002-engine-owned-progression-and-operation-ledger.md
 [adr04]: ../../adr/0004-retention-erasure-and-gdpr.md
@@ -547,3 +566,4 @@ Goal relations and shared facts across goals; hierarchical planning; guards and 
 [adr52]: ../../adr/0052-unattended-work-observations-standing-goals-and-successors.md
 [adr53]: ../../adr/0053-read-state-and-stale-notifications.md
 [adr54]: ../../adr/0054-widgets-generated-from-capability-results.md
+[adr59]: ../../adr/0059-a-graph-of-the-things-capabilities-return.md
