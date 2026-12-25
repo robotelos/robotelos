@@ -1234,7 +1234,6 @@ Scenarios (`plannedstanding_test.go`, **TestSG_AScheduleThatRepeatsInAnotherRhyt
 not set up and the person is told; every Friday is; an answer that cannot be read sets up nothing. Evals: `evalkit/testdata/rhythm.json`
 (56 requests in 14 languages, half of them held out) with `robotelos-eval rhythm`, and the planner target, which asks the question as the engine does.
 
-
 ### 3.52 A photo the person shares, read by a capability (PA-J08, robotelos/robotelos#787, slice 1 of ADR 0057)
 
 > Here is the type label of my dishwasher, which model is it?
@@ -1283,3 +1282,35 @@ and a till receipt) and unit tests (`photos_test.go` in `capabilities` and `rese
 **Limits.** The photo stays in the journal under its retention; one photo cannot be deleted alone. Whether a real model follows rules 37
 and 38 is not measured here (robotelos/robotelos#974). The voice call and the photo are not yet one activity: the goal starts with the
 photo's message; slice 3 joins them.
+
+### 3.53 What a capability made is kept as a thing (robotelos/robotelos#980, slice 1 of ADR 0059)
+
+A table, a ride and a reminder stayed inside the goal that made them. Now the owner of a capability declares what its result stands for
+(`CapabilityDef.Makes`, `taskplanner.Thing`): the type, the output with the provider's identifier, what gives the time, and the few
+values by which a person recognises it. When the Operation succeeds, the engine keeps the thing in the same transaction (`engine/things.go`,
+migration `20270115100000`): `robotelos_things` holds the identity, the owner, the agent, the time and the Operation; the values are facts of
+the scope `resource`. No model takes part and the engine knows no kind of thing.
+
+- **Identity** is account, person, source, type and the provider's identifier, compared exactly. The provider names its source
+  (`engine.Sourced`); the remote booking provider uses the host and path of its address. A provider that names none is told apart by capability.
+- **Time** comes from the inputs, or from the result when the provider assigns it. A date is a whole day in the zone of the account: a stay
+  from the 15th to the 17th ends as the 17th begins, as in `Spans`, and a thing with one date takes that day.
+- **Kept only** when the result shows what the capability promises and has a usable identifier, and when a person started the run. The late
+  result of a run that was given up is kept: the table is booked all the same.
+- **Read** through `engine.Things`, by account, person and agent. Nothing in the product reads it yet.
+- An effect (`robotelos_goal_effects`) names the thing that its Operation made, also when another goal recorded that thing first.
+- **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
+  (ADR 0059 decision 11).
+
+**Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
+The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
+connections (ADR 0058) must first be able to name the connection of a call.
+`robotelos_thing_links` exists and nothing writes it (robotelos/robotelos#981). A cancelled thing is not marked as ended yet
+(robotelos/robotelos#982). A provider that moves to another address is another source. If two agents of a person get the same booking from
+one provider, it is the thing of the agent that recorded it first.
+
+Scenarios (`things_test.go`): **TH1**, three goals make three things, joined to their effects, and no other account, person or agent reads
+them; **TH2**, a result found again after a crash, and one given to two goals, is one thing; **TH3**, the same identifier of two providers is two
+things, and of one provider one; **TH4**, an unknown, unreadable, declined or unidentified result, and a run without a principal, leave none;
+**TH5**, a machine slot, a stay of whole days and a visit whose time the provider assigns need their declaration and no change to the engine; **TH6**, an effect finds its thing when a goal that was not achieved
+recorded it. The late result is in `abandon_test.go`. pgTAP: `db/tests/things.test.sql`.

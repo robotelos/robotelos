@@ -819,3 +819,31 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		}
 	}
 }
+
+// Things hold what a person booked, and how they are erased is not decided: they are kept only when asked for, in local and dev.
+func TestThingsAreKeptOnRequestInLocalAndDevOnly(t *testing.T) {
+	for _, c := range []struct {
+		value, environment string
+		keeps              bool
+		problem            string
+	}{
+		{"", "dev", false, ""},
+		{"false", "prod", false, ""},
+		{"true", "dev", true, ""},
+		{"true", "local", true, ""},
+		{"true", "", false, "local or dev"},
+		{"true", "stg", false, "local or dev"},
+		{"true", "prod", false, "local or dev"},
+		{"perhaps", "dev", false, "true or false"},
+	} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_KEEP_THINGS"], m["ROBOTELOS_ENGINE_ENVIRONMENT"] = c.value, c.environment
+		cfg, err := LoadEngineConfig(env(m))
+		if c.problem == "" && (err != nil || cfg.KeepThings != c.keeps) {
+			t.Errorf("%q in %q: %v %v, want %v", c.value, c.environment, cfg.KeepThings, err, c.keeps)
+		}
+		if c.problem != "" && (err == nil || !strings.Contains(err.Error(), c.problem)) {
+			t.Errorf("%q in %q: %v, want %q", c.value, c.environment, err, c.problem)
+		}
+	}
+}

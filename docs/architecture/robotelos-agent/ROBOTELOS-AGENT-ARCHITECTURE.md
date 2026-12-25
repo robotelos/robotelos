@@ -125,7 +125,7 @@ How the layers map to the repository:
 | Execution providers | `engine.Provider`; `runtime/dataplane/capabilities/{reminders.go,reservation,platform,agentauthoring}` | VERIFIED: native Go and remote HTTP. MCP, Wasm and sandbox providers are TARGET (section 7). |
 | Sandbox host | `runtime/dataplane/internal/execution/hosts` and its `substrate` adapter | VERIFIED as a contract and an adapter; its only production caller is the legacy `dispatch` role. |
 | Security and credentials | `runtime/internal/domain/delegation`, `runtime/controlplane/internal/{secretstore,signingkeys}`, `runtime/internal/mcpclient` (egress policy), row-level security in the three migration chains | VERIFIED in parts (section 9). |
-| Durable state | `db/migrations` (`robotelos_engine_runs`, `robotelos_engine_operations`, `robotelos_engine_waits`, `robotelos_engine_commands`, `robotelos_engine_plan_revisions`, `robotelos_goals`, `robotelos_goal_events`, `robotelos_facts`) | VERIFIED. |
+| Durable state | `db/migrations` (`robotelos_engine_runs`, `robotelos_engine_operations`, `robotelos_engine_waits`, `robotelos_engine_commands`, `robotelos_engine_plan_revisions`, `robotelos_goals`, `robotelos_goal_events`, `robotelos_facts`, `robotelos_things`) | VERIFIED. |
 
 The picture has four execution columns, not five. "Remote Wasm" (runwasi, SpinKube) is declared out: from the engine's side such a workload is a remote service reached over MCP or HTTP, and runwasi is not a Substrate backend. TARGET, decided ([ADR 0022][adr22]; evidence in [EXECUTION-INFRASTRUCTURE-STUDY.md](EXECUTION-INFRASTRUCTURE-STUDY.md) section 3.3).
 
@@ -336,7 +336,7 @@ The Operation ledger is the only authority for progress ([ADR 0002][adr02]). No 
 | Wait | `robotelos_engine_waits` | Approval and input waits, per run and node key, with an expiry |
 | Command | `robotelos_engine_commands` | Durable commands from the application role (answer, approve, reject, replan, suspend, abandon) that the engine decides on |
 | Plan revision | `robotelos_engine_plan_revisions` | Older plans of a run |
-| Goal, goal event, fact | `robotelos_goals`, `robotelos_goal_events`, `robotelos_facts` | Goal lifecycle; facts written from declared outputs, scope `goal` only today |
+| Goal, goal event, fact | `robotelos_goals`, `robotelos_goal_events`, `robotelos_facts` | Goal lifecycle; facts written from declared outputs, scope `goal`; the values of a kept thing have the scope `resource` (section 8.5) |
 
 All VERIFIED in `db/migrations`. The rules the code keeps:
 
@@ -427,7 +427,7 @@ Decided in that ADR: an agent version pins capability version ids in step two, a
 
 ### 8.5 Target: the thing graph
 
-TARGET, nothing built ([ADR 0059][adr59], accepted 2026-12-25). What a capability returns is kept as a thing with an identity, so that a later goal can refer to it and a change to it reaches what rests on it. It exists for `goal_task` only.
+TARGET, slice 1 built ([ADR 0059][adr59], accepted 2026-12-25): things and their identity (`engine/things.go`), without relations, off by default. What a capability returns is kept as a thing with an identity, so that a later goal can refer to it and a change to it reaches what rests on it. It exists for `goal_task` only.
 
 | | Capability graph | Thing graph |
 |---|---|---|

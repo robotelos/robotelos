@@ -318,6 +318,9 @@ func TestALateResultAfterAnAbandonmentIsLedgeredAndEndsTheRun(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM robotelos_facts WHERE scope_kind = 'goal'`); n != 0 {
 		t.Errorf("a late result is not a fact of an abandoned goal: %d", n)
 	}
+	if n := w.count(`SELECT count(*) FROM robotelos_things WHERE type = 'reservation'`); n != 1 {
+		t.Errorf("%d things, want the table: it is booked although the goal was given up", n)
+	}
 	if got := w.str(`SELECT state FROM robotelos_engine_operations WHERE op_key LIKE 'c/%'`); got != "SUCCEEDED" {
 		t.Errorf("the effect is in the ledger: %s", got)
 	}
