@@ -11,7 +11,7 @@
   - [ADR 0052](0052-unattended-work-observations-standing-goals-and-successors.md) (observations, lasting effects, successors);
   - robotelos/robotelos#773 (the origin of a stored fact, not decided), before the slices named below;
   - [ADR 0004](0004-retention-erasure-and-gdpr.md) (Proposed) for erasure;
-  - ADR 0058 ([pull request 968](https://github.com/robotelos/robotelos/pull/968), Proposed), whose provider-neutral types this ADR reuses.
+  - ADR 0058 ([pull request 968](https://github.com/robotelos/robotelos/pull/968), Accepted), whose provider-neutral types this ADR reuses.
 - **Evidence:** the code on `main` at 9b1b238, read on 2026-12-25, not run. Published results are from the pages linked under "Evidence limits".
 
 ## Context

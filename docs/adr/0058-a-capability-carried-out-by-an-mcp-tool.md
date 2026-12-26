@@ -1,6 +1,6 @@
 # ADR 0058: A capability of the product catalog carried out by an MCP tool
 
-- **Status:** Proposed
+- **Status:** Accepted, 2026-12-26. The owner confirmed the ADR as a whole.
 - **Implemented:** no. Checked against the code on 2026-12-25 (read, not run).
 - **Date:** 2026-12-25
 - **Scope:** How a compiled-in capability of the `goal_task` strategy is carried out by an MCP tool of the release (robotelos/robotelos#954). Not personal credentials, not the `react` strategy, not a stored capability graph.
@@ -36,12 +36,12 @@ The owner wants the assistant to work against real systems (robotelos/robotelos#
    - Compile refuses a read (`QUERY`) contract on a tool that does not read in this sense.
    - A write pin forces `RequiresApproval`. Approval follows that field, not `Kind`: `restaurant.reserve` is an `ACTION` without it.
    - The read or write class and the approval are applied before the plan is compiled.
-   - The pin also sets `RetrySafe`: true only for a reading tool. Compiled-in actions carry `RetrySafe` true, and the engine dispatches those again ([ADR 0019](0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md) decision 5: no property the technology does not have).
+   - The pin also sets `RetrySafe`: true only for a reading tool. Most compiled-in actions carry `RetrySafe` true (platform writes set it false, `runtime/dataplane/capabilities/platform`), and the engine dispatches those again ([ADR 0019](0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md) decision 5: no property the technology does not have).
    - A read whose answer is lost is retried only if it is retry-safe, at most three attempts, then `FAILED` ([ADR 0024](0024-react-on-the-operation-ledger.md) decision 4). This is about a lost answer. A result that arrives and does not fit is decision 6: `UNKNOWN`, never `FAILED`.
    - A write is never dispatched again. An unclear outcome is `UNKNOWN` ([ADR 0002](0002-engine-owned-progression-and-operation-ledger.md)).
    - A capability backed by MCP never uses a shared answer (`SharedAnswer`). One account's reading must never serve another.
 
-8. **Related work stays where it is.** Per-account policy stays with robotelos/robotelos#945. Personal credentials stay with the connection issues and the proposed ADR 0057 ([pull request 942](https://github.com/robotelos/robotelos/pull/942), not merged).
+8. **Related work stays where it is.** Per-account policy stays with robotelos/robotelos#945. Personal credentials stay with the connection issues and the proposed ADR 0060 ([pull request 942](https://github.com/robotelos/robotelos/pull/942), not merged).
 
 9. **This is a narrower path than ADR 0019 stage 2.** It needs no `Capability` resource and no stage 1. ADR 0019 is not changed, and the later import of decision 2 leaves stage 1 open.
 
@@ -51,6 +51,7 @@ The owner wants the assistant to work against real systems (robotelos/robotelos#
 - Outputs keep the typed ports of the contract ([ADR 0027](0027-typed-ports-derivation-and-progressive-disclosure.md)), whichever provider answers.
 - Each new provider costs a mapping and a conformance run. A new domain costs a data model.
 - The release format and its compiler checks change. Class, approval, retry safety and shared answers must come from the pinned implementation, not only from the compiled-in contract.
+- The engine bounds lost capability reads only for watch cycles today (`maxReadAttempts`, `isWatchCycle` in `runtime/dataplane/engine`). The bound of three attempts for other capability reads is an engine change.
 - A feature only one provider has is not usable until the neutral model grows.
 - Read-only rests on two statements, the release owner's and the server's, and nothing verifies either. If both are wrong, a write runs without approval and may be repeated.
 
@@ -64,4 +65,5 @@ The owner wants the assistant to work against real systems (robotelos/robotelos#
 
 - Where exactly the mapping sits in the release, and which schema version carries it.
 - How optional provider features are declared.
+- How `goal_task` classifies an MCP result with the error flag. For `react`, [ADR 0024](0024-react-on-the-operation-ledger.md) decision 3 records it as `SUCCEEDED` with the flag, and the 2026-12-13 amendment to decision 4 does not cover it.
 - MCP servers that need credentials: `runtime/dataplane/mcpconn` refuses them today (an auth type other than `none`, or a secret reference). They wait for a secret resolver (robotelos/robotelos#333, #443).
