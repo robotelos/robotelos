@@ -107,3 +107,11 @@ if [[ ! -s $page ]] || ! grep -Fq -- 'Resources' "$page"; then
   printf 'legacy resources route is missing from %s\n' "$page" >&2
   exit 1
 fi
+
+page="$output/metamodel/index.html"
+for anchor in type-goal rel-drivers proj-context-diagram stereotype-goal-objective rule-related-reciprocal fw-req42 anchor-req42; do
+  if ! grep -Eq -- "id=\"?$anchor(\"|[[:space:]]|>)" "$page"; then
+    printf 'metamodel anchor %s is missing from %s\n' "$anchor" "$page" >&2
+    exit 1
+  fi
+done

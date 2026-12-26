@@ -133,6 +133,19 @@ records and unverified historical issue badges are excluded. The baseline
 counts are 25 goals, 150 functional requirements, 0 supporting model pages,
 0 resource pages, and 6 roadmap entries.
 
+The reviewed `/metamodel/` route now renders a read-only reference from selected
+typed metadata in `_system/metamodel/` and `_system/anchors/`. It preserves all
+87 public construct anchors for the v0.7 inventory and shows the version, 19
+types, 26 validated relation definitions, 13 projections, 9 stereotypes, 6
+declared rules, 3 frameworks, and 11 method anchors. The page uses relation
+edges already validated by the Go model and checks their fields and cardinality
+definitions against that model. It does not publish source prose, raw records,
+templates, scripts or internal `derived-from` paths. Systems42, req42 and arc42
+attribution and CC BY-SA 4.0 licensing are visible on the page. The old
+interactive graph and controls remain an explicit parity gap; the tables are
+the keyboard-accessible textual view. Hugo CI watches both `_system/metamodel/`
+and `_system/anchors/` so changes to either source rebuild the site.
+
 The Go linter reads all 26 relation definitions from the imported metamodel and
 resolves 1,434 additional typed edges, including each raw source's reverse
 `ingested-pages` references. The existing relation specs produced 21 findings
@@ -198,6 +211,19 @@ Empty inventory cells use `<empty>` explicitly.
 The historical question index keeps `/issues/#issues-table`. Legacy
 `?section=…` filters open the complete historical list. Live work is
 available on the linked GitHub issue tracker.
+
+## Metamodel reference migration
+
+The Hugo `/metamodel/` page now projects the pinned v0.7 version, seven
+construct kinds, universal fields and lifecycle states, alongside typed
+construct metadata and all 87 reviewed public construct anchors. Relation
+direction, semantics, inverse and edge rules are rendered from the same Go
+definitions used by validation, and the imported relation metadata must match
+those definitions before publication. The projection preserves Systems42,
+req42 and arc42 attribution under CC BY-SA 4.0. It excludes raw source records,
+derivation paths, templates and scripts. The former graph controls and
+`mm-*` container fragments remain a documented parity gap; the current page is
+a keyboard-accessible textual reference.
 
 ## Verification
 

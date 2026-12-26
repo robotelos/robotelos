@@ -9,12 +9,27 @@ check_script="$script_dir/assert-architecture-publication.sh"
 fixture_root=$(mktemp -d)
 trap 'rm -rf "$fixture_root"' EXIT
 
+add_metamodel_fixture() {
+	local page="$1/metamodel/index.html"
+	mkdir -p "$(dirname -- "$page")"
+	cat > "$page" <<'HTML'
+Systems42 metamodel 0.7. CC BY-SA 4.0. Adapted for Robotelos.
+id="type-goal" id="rel-drivers" id="proj-context-diagram"
+id="stereotype-goal-objective" id="rule-related-reciprocal"
+id="fw-req42" id="anchor-req42"
+HTML
+	for index in $(seq 1 80); do
+		printf 'id="type-fixture-%s"\n' "$index" >> "$page"
+	done
+}
+
 allowed="$fixture_root/allowed"
 mkdir -p "$allowed/page/goals" "$allowed/functional-requirements" "$allowed/req42"
 mkdir -p "$allowed/page/goals/goal-example" "$allowed/functional-requirements/fr-example"
 printf 'goals' > "$allowed/page/goals/goal-example/index.html"
 printf 'requirements' > "$allowed/functional-requirements/fr-example/index.html"
 printf 'req42' > "$allowed/req42/index.html"
+add_metamodel_fixture "$allowed"
 bash "$check_script" "$allowed"
 
 for private_path in raw _system .agents .claude architecture/arc .obsidian docs/.obsidian/plugins/terminal/main.js; do
@@ -24,6 +39,7 @@ for private_path in raw _system .agents .claude architecture/arc .obsidian docs/
 	printf 'goals' > "$fixture/page/goals/goal-example/index.html"
 	printf 'requirements' > "$fixture/functional-requirements/fr-example/index.html"
 	printf 'req42' > "$fixture/req42/index.html"
+	add_metamodel_fixture "$fixture"
 	touch "$fixture/$private_path"
 	if bash "$check_script" "$fixture" >/dev/null 2>&1; then
 		printf 'publication check accepted forbidden path: %s\n' "$private_path" >&2
@@ -36,6 +52,7 @@ mkdir -p "$nested_leak/page/goals/goal-example" "$nested_leak/functional-require
 printf 'goals' > "$nested_leak/page/goals/goal-example/index.html"
 printf 'requirements' > "$nested_leak/functional-requirements/fr-example/index.html"
 printf 'req42' > "$nested_leak/req42/index.html"
+add_metamodel_fixture "$nested_leak"
 touch "$nested_leak/docs/architecture/arc/raw/sources/SRC-001-secret.md" "$nested_leak/docs/AGENTS.md"
 if bash "$check_script" "$nested_leak" >/dev/null 2>&1; then
 	printf 'publication check accepted nested private sources or AGENTS.md\n' >&2
@@ -47,6 +64,7 @@ mkdir -p "$symlink_leak/page/goals/goal-example" "$symlink_leak/functional-requi
 printf 'goals' > "$symlink_leak/page/goals/goal-example/index.html"
 printf 'requirements' > "$symlink_leak/functional-requirements/fr-example/index.html"
 printf 'req42' > "$symlink_leak/req42/index.html"
+add_metamodel_fixture "$symlink_leak"
 ln -s "$nested_leak/docs/architecture/arc/raw/sources/SRC-001-secret.md" "$symlink_leak/source-link"
 if bash "$check_script" "$symlink_leak" >/dev/null 2>&1; then
 	printf 'publication check accepted an output symlink\n' >&2
@@ -58,6 +76,7 @@ mkdir -p "$renamed_source/page/goals/goal-example" "$renamed_source/functional-r
 printf 'goals' > "$renamed_source/page/goals/goal-example/index.html"
 printf 'requirements' > "$renamed_source/functional-requirements/fr-example/index.html"
 printf 'req42' > "$renamed_source/req42/index.html"
+add_metamodel_fixture "$renamed_source"
 printf 'private source' > "$renamed_source/source/SRC-001-private-origin/index.html"
 if bash "$check_script" "$renamed_source" >/dev/null 2>&1; then
 	printf 'publication check accepted a renamed raw-source route\n' >&2

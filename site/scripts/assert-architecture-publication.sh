@@ -26,5 +26,32 @@ if [[ ! -s "$public_dir/req42/index.html" ]]; then
 	printf 'Requirements landing page is missing from %s\n' "$public_dir" >&2
 	exit 1
 fi
+metamodel_page="$public_dir/metamodel/index.html"
+if [[ ! -s "$metamodel_page" ]]; then
+	printf 'Metamodel reference is missing from %s\n' "$public_dir" >&2
+	exit 1
+fi
+for required in 'CC BY-SA 4.0' 'Adapted for Robotelos' '0.7'; do
+	if ! grep -Fq "$required" "$metamodel_page"; then
+		printf 'Metamodel reference is missing %q in %s\n' "$required" "$metamodel_page" >&2
+		exit 1
+	fi
+done
+for anchor in type-goal rel-drivers proj-context-diagram stereotype-goal-objective rule-related-reciprocal fw-req42 anchor-req42; do
+	if ! grep -Eq "id=\"?$anchor(\"|[[:space:]]|>)" "$metamodel_page"; then
+		printf 'Metamodel reference is missing anchor %s in %s\n' "$anchor" "$metamodel_page" >&2
+		exit 1
+	fi
+done
+node - "$metamodel_page" <<'NODE'
+const fs = require('node:fs');
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const ids = [...html.matchAll(/\bid=(?:"([^"]+)"|'([^']+)'|([^\s>]+))/g)]
+  .map((match) => match[1] || match[2] || match[3])
+  .filter((id) => /^(?:type-|rel-|proj-|stereotype-|rule-|fw-|anchor-)/.test(id));
+if (ids.length !== 87 || new Set(ids).size !== 87) {
+  throw new Error(`metamodel HTML has ${ids.length} construct anchors and ${new Set(ids).size} unique; expected exactly 87`);
+}
+NODE
 
 printf 'architecture publication allowlist passed for %s\n' "$public_dir"

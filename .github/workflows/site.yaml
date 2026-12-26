@@ -9,6 +9,8 @@ on:
     paths:
       - 'site/**'
       - 'architecture/arc/wiki/**'
+      - 'architecture/arc/_system/metamodel/**'
+      - 'architecture/arc/_system/anchors/**'
       - 'architecture/arc-history-index.tsv'
       - 'architecture/legacy-public-inventory.tsv'
       - 'architecture/backlog/**'
@@ -23,6 +25,8 @@ on:
     paths:
       - 'site/**'
       - 'architecture/arc/wiki/**'
+      - 'architecture/arc/_system/metamodel/**'
+      - 'architecture/arc/_system/anchors/**'
       - 'architecture/arc-history-index.tsv'
       - 'architecture/legacy-public-inventory.tsv'
       - 'architecture/backlog/**'

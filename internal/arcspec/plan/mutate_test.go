@@ -185,7 +185,7 @@ func TestUpdateCanonicalRotatesReceiptEpochWithinOneCommentWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mutation := Mutation{OperationID: "rotate-receipts", Kind: "operations.rotate", ReceiptEpoch: intPointer(0), KeepReceipts: 32}
+	mutation := Mutation{OperationID: "rotate-receipts", Kind: "operations.rotate", ReceiptEpoch: new(0), KeepReceipts: 32}
 	store.editErr = errors.New("connection dropped after patch")
 	result, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, mutation, time.Now())
 	if err != nil || !result.Recovered || store.edits != 1 {
@@ -225,11 +225,11 @@ func TestUpdateCanonicalRejectsExpiredAndChangedEpochReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldRetry := Mutation{OperationID: oldID, Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(1)}
+	oldRetry := Mutation{OperationID: oldID, Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: new(1)}
 	if _, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, oldRetry, time.Now()); err == nil || !strings.Contains(err.Error(), "receipt epoch") || store.edits != 0 {
 		t.Fatalf("expired receipt retry was not rejected fail-closed: edits=%d err=%v", store.edits, err)
 	}
-	changed := Mutation{OperationID: "retained-operation", Kind: "task.state", TargetID: "T-001", State: TaskBlocked, Value: "changed", ReceiptEpoch: intPointer(1)}
+	changed := Mutation{OperationID: "retained-operation", Kind: "task.state", TargetID: "T-001", State: TaskBlocked, Value: "changed", ReceiptEpoch: new(1)}
 	if _, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, changed, time.Now()); err == nil || !strings.Contains(err.Error(), "different content") || store.edits != 0 {
 		t.Fatalf("retained operation ID accepted changed content: edits=%d err=%v", store.edits, err)
 	}
@@ -254,7 +254,7 @@ func TestUpdateCanonicalRequiresExplicitFreshEpochAfterRotation(t *testing.T) {
 	}
 	fresh := missingEpoch
 	fresh.OperationID = "fresh-current-epoch"
-	fresh.ReceiptEpoch = intPointer(1)
+	fresh.ReceiptEpoch = new(1)
 	result, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, baseDigest, fresh, time.Now())
 	if err != nil || !result.Applied || result.Payload.Operations[len(result.Payload.Operations)-1].ReceiptEpoch != 1 || store.edits != 1 {
 		t.Fatalf("explicit current epoch write failed: result=%+v edits=%d err=%v", result, store.edits, err)
@@ -271,13 +271,11 @@ func TestMutationDigestPreservesLegacyOmittedEpochBytes(t *testing.T) {
 	if encoded != want {
 		t.Fatalf("legacy mutation digest changed: got %s want %s", encoded, want)
 	}
-	zeroEpoch, err := MutationDigest(Mutation{OperationID: legacy.OperationID, Kind: legacy.Kind, TargetID: legacy.TargetID, State: legacy.State, ReceiptEpoch: intPointer(0)})
+	zeroEpoch, err := MutationDigest(Mutation{OperationID: legacy.OperationID, Kind: legacy.Kind, TargetID: legacy.TargetID, State: legacy.State, ReceiptEpoch: new(0)})
 	if err != nil || zeroEpoch == encoded {
 		t.Fatalf("explicit epoch zero was not distinguished from a legacy omitted epoch: digest=%s err=%v", zeroEpoch, err)
 	}
 }
-
-func intPointer(value int) *int { return &value }
 
 func TestLegacyPlanAtHistoryLimitCanUpgradeWithoutDroppingOperations(t *testing.T) {
 	store, payload, _ := mutationFixture(t)

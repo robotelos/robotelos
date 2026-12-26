@@ -134,9 +134,12 @@ type TypedEdge struct {
 }
 
 type relationDefinition struct {
-	Name  string         `yaml:"name"`
-	Field string         `yaml:"field"`
-	Edges []relationRule `yaml:"edges"`
+	Name      string         `yaml:"name"`
+	Field     string         `yaml:"field"`
+	Direction string         `yaml:"direction"`
+	Semantics string         `yaml:"semantics"`
+	Inverse   string         `yaml:"inverse"`
+	Edges     []relationRule `yaml:"edges"`
 }
 
 type relationRule struct {
@@ -155,6 +158,7 @@ type Model struct {
 	adrReferences       map[string]adrReference
 	implementableLevels map[string][]string
 	legacyPublicRoutes  map[string]bool
+	root                string
 }
 
 var relationWikiLinkPattern = regexp.MustCompile(`^\s*\[\[([^\]]+)\]\]\s*$`)
@@ -191,7 +195,7 @@ func LoadModel(root string) (*Model, error) {
 		return nil, err
 	}
 	root = absoluteRoot
-	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string), relations: relations, implementableLevels: levels}
+	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string), relations: relations, implementableLevels: levels, root: root}
 	for _, folder := range []string{"wiki", "raw/sources"} {
 		base := filepath.Join(absoluteRoot, filepath.FromSlash(folder))
 		err = filepath.WalkDir(base, func(filePath string, entry fs.DirEntry, walkErr error) error {
@@ -509,11 +513,13 @@ func parentRelationTargets(entityType string) (int, map[string]struct{}) {
 }
 
 func loadRelationDefinitions(root string) (map[string]relationDefinition, error) {
-	systemRoot := filepath.Join(root, "_system")
-	metamodelRoot := filepath.Join(systemRoot, "metamodel")
-	base := filepath.Join(metamodelRoot, "relations")
-	for _, directory := range []string{systemRoot, metamodelRoot, base} {
-		present, err := requireOptionalRealDirectory(directory)
+	rooted, err := openArchitectureRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("relation metamodel: %w", err)
+	}
+	defer func() { _ = rooted.Close() }()
+	for _, directory := range []string{"_system", "_system/metamodel", "_system/metamodel/relations"} {
+		present, err := rootedDirectory(rooted, directory)
 		if err != nil {
 			return nil, fmt.Errorf("relation metamodel: %w", err)
 		}
@@ -523,51 +529,61 @@ func loadRelationDefinitions(root string) (map[string]relationDefinition, error)
 	}
 	definitions := make(map[string]relationDefinition)
 	names := make(map[string]string)
-	err := filepath.WalkDir(base, func(filePath string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s: symlink entries are not allowed in the relation metamodel", filePath)
-		}
-		if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".md") {
-			return nil
-		}
-		data, err := os.ReadFile(filePath)
+	base := "_system/metamodel/relations"
+	totalBytes := int64(0)
+	entries, err := rootedDirectoryEntries(rooted, base, maxMetamodelFiles)
+	if err != nil {
+		return nil, fmt.Errorf("enumerate relation metamodel: %w", err)
+	}
+	for _, entry := range entries {
+		relative := filepath.ToSlash(filepath.Join(base, entry.Name()))
+		info, err := rooted.Lstat(relative)
 		if err != nil {
-			return fmt.Errorf("read relation definition %s: %w", filePath, err)
+			return nil, fmt.Errorf("stat relation definition %s: %w", relative, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%s: symlink entries are not allowed in the relation metamodel", relative)
+		}
+		if entry.IsDir() {
+			return nil, fmt.Errorf("%s: nested relation metamodel directories are not allowed", relative)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s: relation metamodel input must be a regular file", relative)
+		}
+		if !strings.EqualFold(filepath.Ext(entry.Name()), ".md") {
+			continue
+		}
+		data, err := readRootedRegularFile(rooted, relative, &totalBytes)
+		if err != nil {
+			return nil, fmt.Errorf("read relation definition %s: %w", relative, err)
 		}
 		frontmatter, _, ok := splitFrontmatter(data)
 		if !ok {
-			return fmt.Errorf("%s: relation definition is missing YAML frontmatter", filePath)
+			return nil, fmt.Errorf("%s: relation definition is missing YAML frontmatter", relative)
 		}
 		var definition relationDefinition
 		if err := yaml.Unmarshal(frontmatter, &definition); err != nil {
-			return fmt.Errorf("%s: decode relation definition: %w", filePath, err)
+			return nil, fmt.Errorf("%s: decode relation definition: %w", relative, err)
 		}
 		if definition.Name == "" || definition.Field == "" || len(definition.Edges) == 0 {
-			return fmt.Errorf("%s: relation definition needs name, field, and edges", filePath)
+			return nil, fmt.Errorf("%s: relation definition needs name, field, and edges", relative)
 		}
 		if existing, exists := names[definition.Name]; exists {
-			return fmt.Errorf("%s: duplicate relation name %q also defined in %s", filePath, definition.Name, existing)
+			return nil, fmt.Errorf("%s: duplicate relation name %q also defined in %s", relative, definition.Name, existing)
 		}
 		if _, exists := definitions[definition.Field]; exists {
-			return fmt.Errorf("%s: duplicate relation field %q", filePath, definition.Field)
+			return nil, fmt.Errorf("%s: duplicate relation field %q", relative, definition.Field)
 		}
 		for _, rule := range definition.Edges {
 			if rule.From == "" || rule.To == "" {
-				return fmt.Errorf("%s: relation edge needs from and to types", filePath)
+				return nil, fmt.Errorf("%s: relation edge needs from and to types", relative)
 			}
 			if _, ok := relationMaximum(rule.Cardinality); !ok && rule.Cardinality != "0..*" {
-				return fmt.Errorf("%s: invalid relation cardinality %q", filePath, rule.Cardinality)
+				return nil, fmt.Errorf("%s: invalid relation cardinality %q", relative, rule.Cardinality)
 			}
 		}
-		names[definition.Name] = filePath
+		names[definition.Name] = relative
 		definitions[definition.Field] = definition
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("load relation metamodel: %w", err)
 	}
 	return definitions, nil
 }

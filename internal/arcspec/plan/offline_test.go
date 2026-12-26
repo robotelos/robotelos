@@ -39,7 +39,7 @@ func TestOfflineExpiredReceiptEpochStopsBeforePatchOrCachePersist(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	mutation := Mutation{OperationID: "offline-expired-epoch", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(0)}
+	mutation := Mutation{OperationID: "offline-expired-epoch", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: new(0)}
 	cache, err = QueueOfflineOperation(cache, mutation, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestOfflineReconcileRecognizesRetainedReceiptAcrossEpochRotation(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	mutation := Mutation{OperationID: "offline-retained-epoch", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(0)}
+	mutation := Mutation{OperationID: "offline-retained-epoch", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: new(0)}
 	cache, err = QueueOfflineOperation(cache, mutation, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
@@ -115,8 +115,8 @@ func TestOfflineReconcilePersistsRetainedReceiptPrefixAtomically(t *testing.T) {
 		t.Fatal(err)
 	}
 	mutations := []Mutation{
-		{OperationID: "offline-retained-prefix-a", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(0)},
-		{OperationID: "offline-retained-prefix-b", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(0)},
+		{OperationID: "offline-retained-prefix-a", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: new(0)},
+		{OperationID: "offline-retained-prefix-b", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: new(0)},
 	}
 	for _, mutation := range mutations {
 		cache, err = QueueOfflineOperation(cache, mutation, now.Add(time.Minute))
@@ -185,8 +185,8 @@ func TestOfflineReconcileRemovesInterspersedAcknowledgementsBeforePatch(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := Mutation{OperationID: "offline-interspersed-a", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(1)}
-	second := Mutation{OperationID: "offline-interspersed-b", Kind: "task.state", TargetID: "T-002", State: TaskInProgress, ReceiptEpoch: intPointer(1)}
+	first := Mutation{OperationID: "offline-interspersed-a", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: new(1)}
+	second := Mutation{OperationID: "offline-interspersed-b", Kind: "task.state", TargetID: "T-002", State: TaskInProgress, ReceiptEpoch: new(1)}
 	cache, err = QueueOfflineOperation(cache, first, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
@@ -248,8 +248,8 @@ func TestOfflineReconcileReportsIncompleteWhenRecoveredReceiptConflictsWithSuffi
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := Mutation{OperationID: "offline-recovered-a", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(1)}
-	second := Mutation{OperationID: "offline-conflicted-b", Kind: "task.state", TargetID: "T-002", State: TaskInProgress, ReceiptEpoch: intPointer(1)}
+	first := Mutation{OperationID: "offline-recovered-a", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: new(1)}
+	second := Mutation{OperationID: "offline-conflicted-b", Kind: "task.state", TargetID: "T-002", State: TaskInProgress, ReceiptEpoch: new(1)}
 	cache, err = QueueOfflineOperation(cache, first, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)

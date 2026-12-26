@@ -115,6 +115,13 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	}
 	renderSupportingModels(files, model)
 	renderRequirementsIndex(files, model)
+	if model.legacyPublicRoutes["/metamodel/"] {
+		page, err := renderMetamodelReference(model.root, model.relations)
+		if err != nil {
+			return nil, err
+		}
+		files["metamodel/_index.md"] = page
+	}
 	renderArchitectureIndex(files)
 	return files, nil
 }
@@ -165,6 +172,9 @@ func renderArchitectureIndex(files map[string][]byte) {
 	}
 	if len(files["section/R5/_index.md"]) > 0 {
 		body.WriteString("## [Roadmap](/section/R5/)\n\n")
+	}
+	if len(files["metamodel/_index.md"]) > 0 {
+		body.WriteString("## [Systems42 metamodel](/metamodel/)\n\n")
 	}
 	if body.Len() != 0 {
 		files["arc42/_index.md"] = frontmatter(map[string]any{"title": "Architecture views"}, body.String())

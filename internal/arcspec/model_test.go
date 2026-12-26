@@ -80,7 +80,7 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render public projections: %v", err)
 	}
-	if got, want := len(views), 435; got != want {
+	if got, want := len(views), 436; got != want {
 		t.Fatalf("rendered %d public files, want %d current projections", got, want)
 	}
 	for name := range views {
@@ -88,7 +88,7 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 			t.Errorf("raw source was promoted to a public page: %s", name)
 		}
 		switch {
-		case name == "goals/_index.md", name == "req42/_index.md", name == "req42/functional-requirements/_index.md", name == "req42/quality/_index.md", name == "req42/constraints/_index.md", name == "arc42/strategy/_index.md", name == "arc42/_index.md", name == "arc42/building-blocks/_index.md", name == "arc42/concepts/_index.md", name == "arc42/deployment/_index.md", name == "arc42/runtime/_index.md", name == "decisions/_index.md", name == "domain-terms/_index.md", name == "graph/domain-terms/_index.md", name == "stakeholders/_index.md", name == "req42/scope/_index.md", name == "section/R4/_index.md", name == "section/R5/_index.md", name == "req42/story-map-by-release/_index.md", name == "issues/_index.md", name == "req42/backlog-ranking/_index.md", name == "commons/_index.md", name == "req42/models/_index.md", name == "entity-diagram/_index.md":
+		case name == "goals/_index.md", name == "req42/_index.md", name == "req42/functional-requirements/_index.md", name == "req42/quality/_index.md", name == "req42/constraints/_index.md", name == "arc42/strategy/_index.md", name == "arc42/_index.md", name == "arc42/building-blocks/_index.md", name == "arc42/concepts/_index.md", name == "arc42/deployment/_index.md", name == "arc42/runtime/_index.md", name == "decisions/_index.md", name == "domain-terms/_index.md", name == "graph/domain-terms/_index.md", name == "stakeholders/_index.md", name == "req42/scope/_index.md", name == "section/R4/_index.md", name == "section/R5/_index.md", name == "req42/story-map-by-release/_index.md", name == "issues/_index.md", name == "req42/backlog-ranking/_index.md", name == "commons/_index.md", name == "req42/models/_index.md", name == "entity-diagram/_index.md", name == "metamodel/_index.md":
 		case strings.HasPrefix(name, "page/goals/") && strings.HasSuffix(name, ".md"):
 		case strings.HasPrefix(name, "functional-requirements/") && strings.HasSuffix(name, ".md"):
 		case strings.HasPrefix(name, "page/quality-requirements/") && strings.HasSuffix(name, ".md"):
@@ -356,6 +356,20 @@ func TestLoadModelRejectsDuplicateFrontmatterKeysAndInvalidRelationShapes(t *tes
 				t.Fatalf("load error = %v, want %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestLoadModelBoundsRelationMetamodelReads(t *testing.T) {
+	root := modelCorpusDirs(t)
+	path := filepath.Join(root, "_system", "metamodel", "relations", "relation.too-large.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", maxMetamodelFileBytes+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("oversized relation metamodel was accepted: %v", err)
 	}
 }
 

@@ -54,6 +54,76 @@ func TestRenderViewsCreatesLegacyGoalAndRequirementRoutes(t *testing.T) {
 	}
 }
 
+func TestMetamodelReferencePreservesPinnedConstructsAndPublicAnchors(t *testing.T) {
+	root := filepath.Join("..", "..", "architecture")
+	model, err := LoadModel(filepath.Join(root, "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, "legacy-public-inventory.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.UseLegacyPublicRoutes(bytes.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	first, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, exists := first["metamodel/_index.md"]
+	if !exists {
+		t.Fatal("reviewed /metamodel/ route did not render")
+	}
+	text := string(page)
+	if !strings.Contains(string(first["arc42/_index.md"]), "[Systems42 metamodel](/metamodel/)") {
+		t.Fatal("architecture index does not link to the metamodel reference")
+	}
+	for _, want := range []string{
+		"version **0.7**", "19 content types", "26 relations", "13 projections", "9 stereotypes", "6 rules", "3 frameworks", "87 construct anchors",
+		"#rel-drivers", "drivers", "solution-strategy", "functional-requirement", "0..*",
+		"CC BY-SA 4.0", "Systems42", "Adapted for Robotelos", "interactive dashboard",
+		"Language of the metamodel", "Universal fields apply", "draft, review, accepted, deprecated", "Applies to:",
+		"stereotype: agile", "level: \\[epic, feature\\]",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("metamodel page omitted %q", want)
+		}
+	}
+	var expectedAnchors []string
+	for row := range strings.SplitSeq(string(inventory), "\n") {
+		columns := strings.Split(row, "\t")
+		if len(columns) < 7 || columns[0] != "/metamodel/" {
+			continue
+		}
+		for anchor := range strings.SplitSeq(columns[6], ";") {
+			if strings.HasPrefix(anchor, "anchor-") || strings.HasPrefix(anchor, "fw-") || strings.HasPrefix(anchor, "type-") || strings.HasPrefix(anchor, "rel-") || strings.HasPrefix(anchor, "proj-") || strings.HasPrefix(anchor, "stereotype-") || strings.HasPrefix(anchor, "rule-") {
+				expectedAnchors = append(expectedAnchors, anchor)
+			}
+		}
+	}
+	if len(expectedAnchors) != 87 {
+		t.Fatalf("pinned metamodel has %d construct anchors, want 87", len(expectedAnchors))
+	}
+	for _, anchor := range expectedAnchors {
+		if !strings.Contains(text, "{#"+anchor+"}") {
+			t.Errorf("metamodel page omitted pinned public anchor %q", anchor)
+		}
+	}
+	for _, forbidden := range []string{"raw/sources/", "derived-from", "mm-cy", "mm-graph-data"} {
+		if strings.Contains(text, forbidden) {
+			t.Errorf("metamodel page exposed non-public implementation detail %q", forbidden)
+		}
+	}
+	if !bytes.Equal(page, second["metamodel/_index.md"]) {
+		t.Fatal("metamodel projection is not deterministic")
+	}
+}
+
 func TestRenderViewsPreservesUnresolvedWikiAndSourceDestinations(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purposeful work\nstatus: draft\nparent: []\n---\nSee [[raw/sources/SRC-1-origin|the evidence]], [[CTX-1-context]], and [[QR-1-quality]].\n")

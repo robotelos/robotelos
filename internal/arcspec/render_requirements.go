@@ -27,7 +27,8 @@ func renderRequirementsIndex(files map[string][]byte, model *Model) {
 	}
 	var body strings.Builder
 	body.WriteString("Requirements views group goals, functional requirements, supporting models, resources, and roadmap entries. Counts and status labels describe only records included in the reviewed public route set.\n\n")
-	for _, section := range requirementSections {
+	for index := range requirementSections {
+		section := &requirementSections[index]
 		fmt.Fprintf(&body, "## %s: ", section.id)
 		if model.legacyPublicRoutes[section.route] && len(files[section.file]) != 0 {
 			fmt.Fprintf(&body, "[%s](%s)", section.title, section.route)
