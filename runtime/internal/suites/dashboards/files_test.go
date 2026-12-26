@@ -6,6 +6,7 @@ package dashboards_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,9 +25,6 @@ func deployDev(tb testing.TB) string {
 	tb.Helper()
 	return repo.Path(tb, "deploy", "dev")
 }
-
-// query is one PromQL expression of a dashboard panel or an alert rule.
-type query struct{ where, datasource, expr string }
 
 type annotation struct {
 	Target struct{ Tags []string }
@@ -60,70 +58,18 @@ func readDashboards(t *testing.T) []dashboard {
 		}
 		out = append(out, d)
 	}
-	if len(out) != 3 {
-		t.Fatalf("want the delivery, store and model dashboards, found %d files", len(out))
+	if len(out) != 4 {
+		t.Fatalf("want the delivery, store, model and participation dashboards, found %d files", len(out))
 	}
 	return out
 }
 
-type ruleFile struct {
-	Groups []struct {
-		Name, Folder string
-		Rules        []struct {
-			UID, Title, Condition string
-			Data                  []struct {
-				DatasourceUID string `yaml:"datasourceUid"`
-				Model         struct{ Expr string }
-			}
-		}
-	}
-}
-
 // queries returns every PromQL expression of the dashboards and of the alert rules.
-func queries(t *testing.T) []query {
+func queries(t *testing.T) []dashboards.Query {
 	t.Helper()
-	var out []query
-	for _, d := range readDashboards(t) {
-		for _, p := range d.Panels {
-			if p.Type == "row" {
-				continue
-			}
-			if len(p.Targets) == 0 || p.Datasource == nil {
-				t.Errorf("%s / %s needs a datasource and a query", d.Title, p.Title)
-				continue
-			}
-			for _, tg := range p.Targets {
-				out = append(out, query{d.Title + " / " + p.Title, p.Datasource.UID, tg.Expr})
-			}
-		}
-	}
-	b, err := os.ReadFile(filepath.Join(deployDev(t), "grafana", "provisioning", "alert-rules.yaml"))
+	out, err := dashboards.Queries(filepath.Join(deployDev(t), "grafana"))
 	if err != nil {
 		t.Fatal(err)
-	}
-	var f ruleFile
-	if err := yaml.Unmarshal(b, &f); err != nil {
-		t.Fatal(err)
-	}
-	rules := 0
-	for _, g := range f.Groups {
-		for _, r := range g.Rules {
-			rules++
-			asked := 0
-			for _, q := range r.Data {
-				if q.DatasourceUID == "__expr__" {
-					continue
-				}
-				asked++
-				out = append(out, query{"rule " + r.Title, q.DatasourceUID, q.Model.Expr})
-			}
-			if asked == 0 || r.UID == "" || r.Condition == "" {
-				t.Errorf("rule %q needs a uid, a condition and a query", r.Title)
-			}
-		}
-	}
-	if rules == 0 {
-		t.Error("no alert rules")
 	}
 	return out
 }
@@ -165,43 +111,70 @@ func TestMetricsOfAnExpression(t *testing.T) {
 func TestEveryDashboardQueriesOnlyMetricsOfTheCatalog(t *testing.T) {
 	known := catalog(t)
 	for _, q := range queries(t) {
-		if q.datasource != "prometheus" {
-			t.Errorf("%s: datasource %q; the pinned image provisions prometheus", q.where, q.datasource)
+		if q.Datasource != "prometheus" {
+			t.Errorf("%s: datasource %q; the pinned image provisions prometheus", q.Where, q.Datasource)
 		}
-		names := metricsOf(q.expr)
+		names := metricsOf(q.Expr)
 		if len(names) == 0 {
-			t.Errorf("%s: no metric in %q", q.where, q.expr)
+			t.Errorf("%s: no metric in %q", q.Where, q.Expr)
 		}
 		for _, n := range names {
 			if !known[n] {
-				t.Errorf("%s: %s is not a metric that the code creates", q.where, n)
+				t.Errorf("%s: %s is not a metric that the code creates", q.Where, n)
 			}
 		}
 	}
 }
 
-// The telemetry test against a real stack proves that the names arrive. It is only evidence for
-// the dashboards if its list holds every metric they ask for.
-func TestTheTelemetryTestCoversEveryMetricADashboardOrRuleAsksFor(t *testing.T) {
+// The telemetry tests against a real stack prove that the names arrive. They are only evidence for
+// the dashboards if their lists hold every metric the dashboards ask for: the gateway's test the
+// metrics of E2EMetrics, the test of robotelos-participation those of ParticipationMetrics.
+func TestTheTelemetryTestsCoverEveryMetricADashboardOrRuleAsksFor(t *testing.T) {
 	known := catalog(t)
-	for _, n := range dashboards.E2EMetrics {
-		if !known[n] {
-			t.Errorf("the telemetry test expects %s, which no constructor creates", n)
-		}
-	}
-	for _, q := range queries(t) {
-		for _, n := range metricsOf(q.expr) {
-			if !slices.Contains(dashboards.E2EMetrics, n) {
-				t.Errorf("%s: %s is not in dashboards.E2EMetrics", q.where, n)
+	for _, list := range [][]string{dashboards.E2EMetrics, dashboards.ParticipationMetrics} {
+		for _, n := range list {
+			if !known[n] {
+				t.Errorf("a telemetry test expects %s, which no constructor creates", n)
 			}
 		}
 	}
-	e2e, err := os.ReadFile(repo.Path(t, "runtime", "dataplane", "gateway", "telemetry_e2e_test.go"))
-	if err != nil {
-		t.Fatal(err)
+	for _, q := range queries(t) {
+		for _, n := range metricsOf(q.Expr) {
+			if !slices.Contains(dashboards.E2EMetrics, n) && !slices.Contains(dashboards.ParticipationMetrics, n) {
+				t.Errorf("%s: %s is in neither dashboards.E2EMetrics nor dashboards.ParticipationMetrics", q.Where, n)
+			}
+		}
 	}
-	if !strings.Contains(string(e2e), "range dashboards.E2EMetrics") {
-		t.Error("the telemetry test does not check dashboards.E2EMetrics")
+	for file, want := range map[string]string{
+		"gateway":                        "range dashboards.E2EMetrics",
+		"participation/participationapp": "range dashboards.ParticipationMetrics",
+	} {
+		dir := []string{"runtime", "dataplane"}
+		if strings.HasPrefix(file, "participation") {
+			dir = []string{"runtime"}
+		}
+		e2e, err := os.ReadFile(repo.Path(t, append(dir, file, "telemetry_e2e_test.go")...))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		if !strings.Contains(string(e2e), want) {
+			t.Errorf("the telemetry test in %s does not contain %q", file, want)
+		}
+	}
+	// Every series of the process is asked for by a dashboard, so none can be dropped from the list unseen.
+	for _, n := range dashboards.ParticipationMetrics {
+		if !slices.ContainsFunc(queries(t), func(q dashboards.Query) bool { return slices.Contains(metricsOf(q.Expr), n) }) {
+			t.Errorf("no dashboard or rule asks for %s", n)
+		}
+	}
+	if got := len(dashboards.ParticipationMetrics); got != 7 {
+		t.Errorf("ParticipationMetrics has %d series, want the seven of robotelos_participation_*", got)
+	}
+	for n := range known {
+		if strings.HasPrefix(n, "robotelos_participation_") && !slices.Contains(dashboards.ParticipationMetrics, n) {
+			t.Errorf("%s is created and not in dashboards.ParticipationMetrics", n)
+		}
 	}
 }
 
@@ -245,12 +218,18 @@ func TestTheGrafanaStackIsOnePinnedImage(t *testing.T) {
 	if image != dashboards.Image {
 		t.Errorf("compose runs %q, dashboards.Image is %q", image, dashboards.Image)
 	}
-	e2e, err := os.ReadFile(repo.Path(t, "runtime", "dataplane", "gateway", "telemetry_e2e_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !regexp.MustCompile(`Image:\s+dashboards\.Image,`).Match(e2e) || strings.Contains(string(e2e), "grafana/otel-lgtm:") {
-		t.Error("the telemetry test must start dashboards.Image and name no image of its own")
+	for _, path := range [][]string{
+		{"runtime", "dataplane", "gateway", "telemetry_e2e_test.go"},
+		{"runtime", "participation", "participationapp", "telemetry_e2e_test.go"},
+	} {
+		e2e, err := os.ReadFile(repo.Path(t, path...))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		if !regexp.MustCompile(`Image:\s+dashboards\.Image,`).Match(e2e) || strings.Contains(string(e2e), "grafana/otel-lgtm:") {
+			t.Errorf("%s must start dashboards.Image and name no image of its own", filepath.Join(path...))
+		}
 	}
 }
 
@@ -430,8 +409,8 @@ func TestTheChartRunsThePinnedImageWithCopiesOfTheFiles(t *testing.T) {
 	}
 	for _, pattern := range []string{filepath.Join(deployDev(t), "grafana", "dashboards", "*.json"), filepath.Join(chart(t), "files", "dashboards", "*.json")} {
 		files, err := filepath.Glob(pattern)
-		if err != nil || len(files) != 3 {
-			t.Fatalf("want three dashboards in %s, found %d (%v)", pattern, len(files), err)
+		if err != nil || len(files) != 4 {
+			t.Fatalf("want four dashboards in %s, found %d (%v)", pattern, len(files), err)
 		}
 		for _, f := range files {
 			copies["dashboards/"+filepath.Base(f)] = "files/dashboards/" + filepath.Base(f)
@@ -475,5 +454,56 @@ func TestTheChartMountsTheFilesBesideTheImagesOwnProvisioning(t *testing.T) {
 		if strings.HasPrefix(path, conf) && (sub == "" || strings.HasPrefix(path, conf+"/datasources")) {
 			t.Errorf("%s hides provisioning of the image", path)
 		}
+	}
+}
+
+func TestTheFourDashboardsAreTheseByUID(t *testing.T) {
+	var got []string
+	for _, d := range readDashboards(t) {
+		got = append(got, d.UID)
+	}
+	slices.Sort(got)
+	want := []string{"robotelos-delivery", "robotelos-models", "robotelos-participation", "robotelos-store"}
+	if !slices.Equal(got, want) {
+		t.Errorf("dashboards %v, want %v", got, want)
+	}
+}
+
+// The rules of the group robotelos-participation, by name: the kind installation compares the file
+// with Grafana, so a rule that vanishes from the file must be noticed here.
+func TestTheParticipationRulesAreTheSixByUID(t *testing.T) {
+	want := map[string]float64{
+		"robotelos-participation-closing-age": 120, "robotelos-participation-sweep-silent": 0,
+		"robotelos-participation-search-silent": 0, "robotelos-participation-reads-silent": 0,
+		"robotelos-participation-not-claimed": 0, "robotelos-participation-leftovers-stay": 0,
+	}
+	got := map[string]float64{}
+	for _, q := range queries(t) {
+		if strings.HasPrefix(q.UID, "robotelos-participation-") && q.Rule {
+			if _, twice := got[q.UID]; twice {
+				t.Errorf("%s has more than one query", q.UID)
+			}
+			got[q.UID] = q.Above
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("rules %v, want %v", got, want)
+	}
+}
+
+func TestTheQueriesAreCountedByKind(t *testing.T) {
+	var panels, rules int
+	for _, q := range queries(t) {
+		if q.UID == "" || q.Expr == "" {
+			t.Errorf("%s: uid %q, expr %q", q.Where, q.UID, q.Expr)
+		}
+		if q.Rule {
+			rules++
+		} else {
+			panels++
+		}
+	}
+	if panels != 47 || rules != 22 {
+		t.Errorf("%d panel queries and %d rules, want 47 and 22", panels, rules)
 	}
 }
