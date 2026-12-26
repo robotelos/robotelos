@@ -1,7 +1,7 @@
 # ADR 0059: A graph of the things that capabilities return
 
 - **Status:** Accepted, 2026-12-25. The owner took every recommendation of decisions 1 to 13 and answered the four open questions (see "The owner's answers").
-- **Implemented:** slice 1 (robotelos/robotelos#980), for one thing for each result, with a time from its inputs; off by default, `local` and `dev` only (decision 11). Slices 2 to 4 are not built.
+- **Implemented:** slice 1 (robotelos/robotelos#980), for one thing for each result, with a time from its inputs; off by default, `local` and `dev` only (decision 11). Of slice 2 (robotelos/robotelos#981) the reference to an earlier thing and its dataset are built; `qwen3:8b` missed the bar of the dataset on 2026-12-26 (3 of 120 held-out runs named a wrong thing, 1 allowed), so the person confirms each reference. The action that follows from the type (decision 12) and slices 3 and 4 are not built.
 - **Date:** 2026-12-25
 - **Scope:** How the `goal_task` strategy keeps what capabilities return as things with an identity, how those things relate, and how a change to one is traced to the others, across goals.
   - Out of scope: the capability graph (ADR 0019, ADR 0027), which stays derived in memory; the `react` strategy, which never sees either graph; preferences and other memory about a person (robotelos/robotelos#596); search over free text.

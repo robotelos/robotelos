@@ -10,7 +10,7 @@ weight: 1
 
 | やりたいこと | 必要なもの |
 |---|---|
-| `robotelos dev` でローカルインスタンスを動かす | Go 1.27 と、起動中の Docker エンジン。`robotelos dev doctor` がマシンを確認します |
+| `robotelos dev` でローカルインスタンスを動かす | 起動中の Docker エンジン。ソースからビルドする場合は Go 1.27 も必要です。`robotelos dev doctor` がマシンを確認します。公開済みのバイナリを使うには [Install from published artifacts](/docs/getting-started/install/)(英語)を参照してください |
 | ソースからビルドする | `go.mod` で固定された Go ツールチェーン(現在は `go1.27.5`)。Go 1.21 以降では、`GOTOOLCHAIN` が既定値のままなら固定されたツールチェーンが自動でダウンロードされます |
 | ゲートウェイを自分で動かす | PostgreSQL、2 つのデータベースロール(アプリケーションロールとワーカーロール)、トークンファイル。[ゲートウェイを動かす](/docs/deploy/run-the-gateway/)を参照してください |
 | Kubernetes にインストールする | ガイド付きの 2 クラスタートライアルには Docker、`kind`、`kubectl`、`helm`。自分の環境へのインストールには Kubernetes クラスター、OIDC プロバイダー、PostgreSQL。[フリート](/docs/concepts/fleets/)を参照してください |

@@ -20,7 +20,8 @@ func (m *Models) Planner() engine.Model { return plannerModel{m} }
 type plannerModel struct{ m *Models }
 
 // Complete implements engine.Model. The kind "plan" asks for a plan; the kind "select" asks which capabilities of a large catalog the plan
-// needs, from an index of one line for each (progressive disclosure); the kind "rhythm" asks whether a schedule repeats in every week.
+// needs, from an index of one line for each (progressive disclosure); the kind "rhythm" asks whether a schedule repeats in every week;
+// the kind "refer" asks which earlier thing a new one is for.
 func (p plannerModel) Complete(ctx context.Context, req engine.ModelRequest) (json.RawMessage, error) {
 	switch req.Kind {
 	case "plan":
@@ -29,6 +30,8 @@ func (p plannerModel) Complete(ctx context.Context, req engine.ModelRequest) (js
 		return p.selectCapabilities(ctx, req)
 	case "rhythm":
 		return p.rhythm(ctx, req)
+	case "refer":
+		return p.refer(ctx, req)
 	}
 	return nil, fmt.Errorf("models: the planner does not know the kind %q", req.Kind)
 }
@@ -65,6 +68,24 @@ func (p plannerModel) rhythm(ctx context.Context, req engine.ModelRequest) (json
 	schema, err := taskplanner.RhythmSchema()
 	if err != nil {
 		return nil, fmt.Errorf("models: build the rhythm schema: %w", err)
+	}
+	return p.m.Propose(ctx, ProposeRequest{System: system, User: user, Schema: schema, Unwrap: taskplanner.AnswerKey})
+}
+
+func (p plannerModel) refer(ctx context.Context, req engine.ModelRequest) (json.RawMessage, error) {
+	var call struct {
+		Input taskplanner.ReferInput `json:"input"`
+	}
+	if err := json.Unmarshal(req.Input, &call); err != nil {
+		return nil, fmt.Errorf("models: read the question for a thing: %w", err)
+	}
+	system, user, err := taskplanner.RenderRefer(call.Input)
+	if err != nil {
+		return nil, fmt.Errorf("models: render the question for a thing: %w", err)
+	}
+	schema, err := taskplanner.ReferSchema(len(call.Input.Things))
+	if err != nil {
+		return nil, fmt.Errorf("models: build the schema of the question for a thing: %w", err)
 	}
 	return p.m.Propose(ctx, ProposeRequest{System: system, User: user, Schema: schema, Unwrap: taskplanner.AnswerKey})
 }

@@ -48,6 +48,7 @@ func (w Wait) Descriptions() []string {
 			Field       string          `json:"field"`
 			Reason      string          `json:"reason"`
 			Assumed     json.RawMessage `json:"assumed"`
+			Options     json.RawMessage `json:"options"`
 		} `json:"ask"`
 	}
 	if json.Unmarshal(w.Payload, &data) != nil {
@@ -61,6 +62,9 @@ func (w Wait) Descriptions() []string {
 		}
 		if a.Reason == taskplanner.AskConfirm && len(a.Assumed) > 0 {
 			line += " (a guess is on offer for the person to confirm: " + string(a.Assumed) + ")"
+		}
+		if a.Reason == taskplanner.AskWhich && len(a.Options) > 0 {
+			line += " (the things on offer: " + string(a.Options) + ")"
 		}
 		out = append(out, line)
 	}
@@ -108,6 +112,11 @@ func OpenInput(ctx context.Context, db *sql.DB, account, conversation, principal
 func SubmitAnswer(ctx context.Context, db *sql.DB, w Wait, r Request) (runID string, created bool, err error) {
 	answer := r.Text
 	r.Text, r.Answers, r.Asked, r.WaitID = w.Request, []string{answer}, w.Asked, w.ID
+	// How often a person is asked for values is bounded (MaxAsks). The question which thing is meant asks for none and is asked once, so it
+	// takes nothing from that bound: without the thing the request would have gone on.
+	if asksOnlyWhich(w.Payload) {
+		r.Asked--
+	}
 	return submit(ctx, db, r, func(tx *sql.Tx) error {
 		var responders string
 		err := tx.QueryRowContext(ctx, `

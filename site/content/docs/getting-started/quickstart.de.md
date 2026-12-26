@@ -6,7 +6,7 @@ aliases:
   - /docs/get-started/quickstart/
 ---
 
-Diese Anleitung bringt eine vollständige Robotelos-Instanz auf Ihrem Rechner zum Laufen und zeigt, wie Sie mit ihr sprechen. Sie brauchen Go 1.27 und Docker. Wenn Sie mit dem eingebauten Agent gesprochen haben, [erstellen Sie Ihren eigenen](/docs/getting-started/create-your-first-agent/): in der Console, mit `robotelos apply -f` oder indem Sie Claude darum bitten.
+Diese Anleitung bringt eine vollständige Robotelos-Instanz auf Ihrem Rechner zum Laufen und zeigt, wie Sie mit ihr sprechen. Sie brauchen Docker und zum Bauen aus dem Quellcode Go 1.27. Ohne Build siehe [Aus veröffentlichten Artefakten installieren](/docs/getting-started/install/) (Seite auf Englisch). Wenn Sie mit dem eingebauten Agent gesprochen haben, [erstellen Sie Ihren eigenen](/docs/getting-started/create-your-first-agent/): in der Console, mit `robotelos apply -f` oder indem Sie Claude darum bitten.
 
 ## Schritt 1: Die Tools beschaffen
 

@@ -13,7 +13,7 @@ It is test tooling. It does not run in the production runtime. The evaluation th
 
 ## Who uses it
 
-- `voice/phonelab` wraps it as the two phones of an end-to-end call (two people and the assistant over the IMS core).
+- `voice/phonelab` wraps it as the two phones of an end-to-end call (two people and the assistant over the IMS core). At its first `Hangup` a phone writes one Info line, `phone call media statistics`, with the Call-ID, the packets received, sent and lost, the fraction lost and the jitter (`complete=false` when `Hangup` gave up before the call was torn down); `Phone.MediaStats` returns the same figures.
 - `voice/cmd/phone-caller` runs the lab.
 - A person writing a new scenario uses the package directly; `Example` in `voice/softphone/example_test.go` is the shortest path.
 
