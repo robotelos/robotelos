@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
@@ -39,7 +40,7 @@ func scheduleList() taskplanner.CapabilityDef {
 		ID: ScheduleList, Version: "1",
 		Description: "Lists the things that repeat on a schedule for the person, in this conversation and in any other of theirs (marked elsewhere; only counted when others read along): what each does, when, until when, whether it is paused, when it runs next and how the last time went.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
-		Outputs:     []string{"schedules", "count", "elsewhere_count", "refs"}, OptionalOutputs: []string{"elsewhere_count"}, Internal: []string{"refs"},
+		Outputs:     []string{"schedules", "count", "elsewhere_count", "refs"}, OptionalOutputs: []string{"elsewhere_count"}, Internal: []string{"refs"}, OwnWords: []string{"schedules"},
 		RetrySafe: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 		// Each schedule as a row: what it does, when it runs next and until when, an icon for whether it runs, and buttons that pause,
@@ -88,7 +89,7 @@ func schedulePause() taskplanner.CapabilityDef {
 }
 
 func scheduleResume() taskplanner.CapabilityDef {
-	return scheduleChange(ScheduleResume, "Resumes something that repeats on a schedule and was paused: by the person, after a round that did not work, or because its rounds were used up. It goes on at its next time; missed rounds are not made.", "active", true)
+	return scheduleChange(ScheduleResume, "Resumes something that repeats on a schedule and was paused: by the person, after a round that did not work, because its rounds were used up, or because the person had left its conversation. It goes on at its next time; missed rounds are not made.", "active", true)
 }
 
 func scheduleEnd() taskplanner.CapabilityDef {
@@ -100,38 +101,22 @@ func scheduleEnd() taskplanner.CapabilityDef {
 type Schedules struct {
 	db *sql.DB // the engine's database role
 	// people are the people who have joined a conversation; nil keeps what was set up elsewhere to a count.
-	people func(ctx context.Context, account, conversation string) ([]string, error)
+	people People
 }
 
 // WithPeople lets the provider ask who has joined a conversation, so that a person alone in it hears what they set up elsewhere.
-func (s *Schedules) WithPeople(people func(ctx context.Context, account, conversation string) ([]string, error)) *Schedules {
+func (s *Schedules) WithPeople(people People) *Schedules {
 	s.people = people
 	return s
 }
 
-// private says that what the call answers is read by the person it acts for alone: the run was started by that person, not by a
-// standing goal's round, and they are the only person who has joined the conversation. Without a way to read the conversation, nothing is
-// private.
+// private says that what the call answers is read by the person it acts for alone (AloneWith).
 func (s *Schedules) private(ctx context.Context, c engine.Call) (bool, error) {
-	if s.people == nil || c.Subject == "" {
-		return false, nil
-	}
-	var round bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_standing_slots WHERE run_id = $1)`, c.RunID).Scan(&round); err != nil {
-		return false, fmt.Errorf("capabilities: is %s a round of a schedule: %w", c.RunID, err)
-	}
-	if round {
-		return false, nil
-	}
-	people, err := s.people(ctx, c.AccountID, c.ConversationID)
-	if err != nil {
-		return false, fmt.Errorf("capabilities: read the people of %s: %w", c.ConversationID, err)
-	}
-	return len(people) == 1 && people[0] == c.Subject, nil
+	return AloneWith(s.db, s.people)(ctx, c)
 }
 
 // ConversationPeople reads the people who have joined a conversation from its store.
-func ConversationPeople(st store.Store) func(ctx context.Context, account, conversation string) ([]string, error) {
+func ConversationPeople(st store.Store) People {
 	return func(ctx context.Context, account, conversation string) ([]string, error) {
 		var people []string
 		err := st.View(store.WithAccount(ctx, account), conversation, func(rd store.Reader) error {
@@ -213,16 +198,30 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, fmt.Errorf("capabilities: read the input: %w", err)
 	}
 	status, err := engine.ChangeStanding(ctx, s.db, engine.StandingChange{
-		Account: c.AccountID, Conversation: c.ConversationID, Subject: c.Subject, Words: in.Task, Ref: in.Ref, Action: action, More: in.More, Key: c.IdempotencyKey,
+		Account: c.AccountID, Conversation: c.ConversationID, Subject: c.Subject, Words: in.Task, Ref: in.Ref, Action: action, More: in.More, Key: c.IdempotencyKey, Joined: s.joined(),
 	})
 	switch {
 	case errors.Is(err, engine.ErrStandingNotFound), errors.Is(err, engine.ErrStandingAmbiguous),
-		errors.Is(err, engine.ErrStandingEnded), errors.Is(err, engine.ErrStandingNeedsMore):
+		errors.Is(err, engine.ErrStandingEnded), errors.Is(err, engine.ErrStandingNeedsMore), errors.Is(err, engine.ErrStandingLeft):
 		return nil, fmt.Errorf("%w: %w", engine.ErrRefused, err)
 	case err != nil:
 		return nil, err
 	}
 	return s.result(ctx, c, status)
+}
+
+// joined says whether a person is among the people of a conversation; nil when the provider cannot ask.
+func (s *Schedules) joined() func(ctx context.Context, account, conversation, subject string) (bool, error) {
+	if s.people == nil {
+		return nil
+	}
+	return func(ctx context.Context, account, conversation, subject string) (bool, error) {
+		people, err := s.people(ctx, account, conversation)
+		if errors.Is(err, store.ErrNotFound) { // the conversation is gone, and so is everybody in it
+			return false, nil
+		}
+		return slices.Contains(people, subject), err
+	}
 }
 
 // result is the status of a changed schedule. After a pause or an end it says how the round that was begun last stands ("running",

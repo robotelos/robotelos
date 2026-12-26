@@ -209,7 +209,7 @@ components:
   - name: rt-testsupport
     paths:
       - runtime/internal/testsupport
-      - runtime/internal/scenarios
+      - runtime/internal/suites/scenarios
       - runtime/internal/suites/dashboards
       - runtime/internal/controlplane/platformtest
       - runtime/controlplane/platformtest/stack

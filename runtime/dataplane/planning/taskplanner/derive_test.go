@@ -307,3 +307,116 @@ func TestAVersionTheModelMadeUpIsDroppedAndDerived(t *testing.T) {
 		}
 	}
 }
+
+// An input that is bound only within the plan takes the facts a step of the plan found, and else stays empty: no producer is added for it,
+// and what the model wrote there without the person's words is dropped all the same, so that a guess cannot stand in for a fact.
+func TestAnInputBoundOnlyInThePlanAddsNoProducer(t *testing.T) {
+	read := CapabilityDef{
+		ID: "y.read", Version: "1", Description: "Reads facts.", Kind: KindQuery, RetrySafe: true,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"what"},
+			"properties": map[string]any{"what": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}},
+		},
+		Outputs: []string{"lines", "guesses"}, OutputTypes: map[string]PortType{"lines": {Type: "fact.lines"}}, Outcome: &Outcome{Field: "lines", Op: "exists"},
+	}
+	write := CapabilityDef{
+		ID: "y.write", Version: "1", Description: "Writes a text.", Kind: KindQuery, RetrySafe: true,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"purpose"},
+			"properties": map[string]any{
+				"purpose": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0},
+				"known":   map[string]any{"type": "array", "maxItems": 4.0, "items": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}},
+			},
+		},
+		InputTypes: map[string]PortType{"known": {Type: "fact.lines", InPlan: true}},
+		Outputs:    []string{"text"}, Outcome: &Outcome{Field: "text", Op: "exists"},
+	}
+	cat := registry(t, read, write)
+	alone, err := ExpandAnswer(deriveAnswer(t, `{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["model: X1"]},"provenance":{"known":{"source":"inferred","confidence":0.6,"quote":""}}}`), cat)
+	if err != nil || len(alone.Steps) != 1 || len(alone.Steps[0].Bindings) != 0 || string(alone.Steps[0].Input) != `{"purpose":"ask"}` {
+		t.Fatalf("without a read in the plan: %+v, %v", alone.Steps, err)
+	}
+	said, err := ExpandAnswer(deriveAnswer(t, `{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["at home after 5"]},"provenance":{"known":{"source":"user","confidence":1,"quote":"at home after 5"}}}`), cat)
+	if err != nil || len(said.Steps) != 1 || string(said.Steps[0].Input) != `{"purpose":"ask"}` {
+		t.Fatalf("labelled as the person's: %+v, %v, want it dropped: their words belong in an input of their own", said.Steps, err)
+	}
+	both, err := ExpandAnswer(deriveAnswer(t, `{"key":"r","capability":"y.read","input":{"what":"model"}},{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["at home after 5"]},"provenance":{"known":{"source":"user","confidence":1,"quote":"at home after 5"}}}`), cat)
+	if err != nil || both.Steps[1].Bindings["known"] != (Binding{Step: "r", Output: "lines"}) || string(both.Steps[1].Input) != `{"purpose":"ask"}` {
+		t.Fatalf("a read in the plan and a value labelled as the person's: %+v, %v, want the read's lines bound", both.Steps, err)
+	}
+	planned, err := ExpandAnswer(deriveAnswer(t, `{"key":"r","capability":"y.read","input":{"what":"model"}},{"key":"w","capability":"y.write","input":{"purpose":"ask","known":["model: X1"]}}`), cat)
+	if err != nil || len(planned.Steps) != 2 {
+		t.Fatalf("with a read in the plan: %+v, %v", planned.Steps, err)
+	}
+	if w := planned.Steps[1]; w.Bindings["known"] != (Binding{Step: "r", Output: "lines"}) || !slices.Contains(w.DependsOn, "r") || string(w.Input) != `{"purpose":"ask"}` {
+		t.Errorf("the write = %+v: bound to the read's lines, with the guess dropped", w)
+	}
+}
+
+// An input filled only by a producer takes no value from the model, also one labelled as the person's: it is bound to the producer in the
+// plan, and a plan without one it can add is refused.
+func TestAnInputFilledOnlyByAProducerIsNeverTakenFromTheModel(t *testing.T) {
+	offer := CapabilityDef{
+		ID: "y.offer", Version: "1", Description: "Keeps an offer.", Kind: KindQuery, RetrySafe: true,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"who"},
+			"properties": map[string]any{"who": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}},
+		},
+		Outputs: []string{"at"}, OutputTypes: map[string]PortType{"at": {Type: "offer.time"}}, Outcome: &Outcome{Field: "at", Op: "exists"},
+	}
+	keep := CapabilityDef{
+		ID: "y.keep", Version: "1", Description: "Keeps a time.", Kind: KindQuery, RetrySafe: true,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"at"},
+			"properties": map[string]any{"at": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}},
+		},
+		InputTypes: map[string]PortType{"at": {Type: "offer.time", Bound: true}},
+		Outputs:    []string{"kept"}, Outcome: &Outcome{Field: "kept", Op: "exists"},
+	}
+	cat := registry(t, offer, keep)
+	planned, err := ExpandAnswer(deriveAnswer(t, `{"key":"o","capability":"y.offer","input":{"who":"a"}},{"key":"k","capability":"y.keep","input":{"at":"10:00"},"provenance":{"at":{"source":"user","confidence":1,"quote":"10:00"}}}`), cat)
+	if err != nil || len(planned.Steps) != 2 || planned.Steps[1].Bindings["at"] != (Binding{Step: "o", Output: "at"}) || string(planned.Steps[1].Input) != `{}` {
+		t.Fatalf("with the producer in the plan: %+v, %v", planned.Steps, err)
+	}
+	alone, err := ExpandAnswer(deriveAnswer(t, `{"key":"k","capability":"y.keep","input":{"at":"10:00"},"provenance":{"at":{"source":"user","confidence":1,"quote":"10:00"}}}`), cat)
+	if err == nil || !strings.Contains(err.Error(), string(CodePrecondition)) {
+		t.Fatalf("without a producer it can add: %+v, %v, want the plan refused", alone.Steps, err)
+	}
+	bad := keep
+	bad.InputTypes = map[string]PortType{"at": {Type: "offer.time", Bound: true, FromPerson: true}}
+	if _, err := NewRegistry(offer, bad); err == nil {
+		t.Error("an input filled only by a producer that the person gives: registered")
+	}
+}
+
+// The inputs filled only by a producer take one producer's values together: two producers in the plan would pair what no step made.
+func TestInputsFilledOnlyByAProducerComeFromOneStep(t *testing.T) {
+	offer := func(id string) CapabilityDef {
+		return CapabilityDef{
+			ID: id, Version: "1", Description: "Keeps an offer.", Kind: KindQuery, RetrySafe: true,
+			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
+			Outputs:     []string{"at", "who"}, OutputTypes: map[string]PortType{"at": {Type: "offer.time"}, "who": {Type: "offer.who"}},
+			Outcome: &Outcome{Field: "at", Op: "exists"},
+		}
+	}
+	other := offer("y.other")
+	other.Outputs, other.OutputTypes = []string{"who"}, map[string]PortType{"who": {Type: "offer.who"}}
+	other.Outcome = &Outcome{Field: "who", Op: "exists"}
+	keep := CapabilityDef{
+		ID: "y.keep", Version: "1", Description: "Keeps a time.", Kind: KindQuery, RetrySafe: true,
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []any{"at", "who"},
+			"properties": map[string]any{"at": map[string]any{"type": "string", "minLength": 1.0}, "who": map[string]any{"type": "string", "minLength": 1.0}},
+		},
+		InputTypes: map[string]PortType{"at": {Type: "offer.time", Bound: true}, "who": {Type: "offer.who", Bound: true}},
+		Outputs:    []string{"kept"}, Outcome: &Outcome{Field: "kept", Op: "exists"},
+	}
+	cat := registry(t, offer("y.offer"), other, keep)
+	one, err := ExpandAnswer(deriveAnswer(t, `{"key":"o","capability":"y.offer","input":{}},{"key":"k","capability":"y.keep","input":{}}`), cat)
+	if err != nil || one.Steps[1].Bindings["at"].Step != "o" || one.Steps[1].Bindings["who"].Step != "o" {
+		t.Fatalf("one producer: %+v, %v", one.Steps, err)
+	}
+	if _, err := ExpandAnswer(deriveAnswer(t, `{"key":"x","capability":"y.other","input":{}},{"key":"o","capability":"y.offer","input":{}},{"key":"k","capability":"y.keep","input":{}}`), cat); err == nil || !strings.Contains(err.Error(), string(CodeAmbiguousProducer)) {
+		t.Errorf("the who of one step and the time of another: %v, want the plan refused", err)
+	}
+}

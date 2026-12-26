@@ -31,6 +31,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/agentauthoring"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/platform"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/reservation"
 	"github.com/robotelos/robotelos/runtime/dataplane/compose"
 	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
@@ -76,6 +77,9 @@ const (
 	envEngineDelegationKeyID = "ROBOTELOS_ENGINE_DELEGATION_KEY_ID"
 	// envEngineTestCapabilities adds the capabilities that exist for tests to the catalog (test.hold).
 	envEngineTestCapabilities = "ROBOTELOS_ENGINE_TEST_CAPABILITIES"
+	// envEngineKeepThings keeps what a capability made as a thing with an identity (ADR 0059). How long things are kept and how they are
+	// erased is not decided, so it is for simulated data, in local and dev only.
+	envEngineKeepThings = "ROBOTELOS_ENGINE_KEEP_THINGS"
 	// envEngineDiagAddr is a loopback address for the Go profiler (pprof); empty switches it off.
 	envEngineDiagAddr = "ROBOTELOS_ENGINE_DIAG_ADDR"
 	// envEngineHTTPAddr is the address of the probes /healthz and /readyz; empty switches them off.
@@ -135,6 +139,8 @@ type EngineConfig struct {
 	// TestCapabilities adds the capabilities for tests to the catalog and gives the engine their
 	// providers. It is off in the product: a person's request can then never plan them.
 	TestCapabilities bool
+	// KeepThings keeps what a capability made as a thing with an identity (engine.Config.KeepThings); local and dev only.
+	KeepThings bool
 	// NotifyChannels maps each channel the notifier serves to the kind of its adapter; none leaves notifications off.
 	NotifyChannels map[string]string
 	// NotifyInterval is how often the notifier takes the notifications that are due.
@@ -216,6 +222,16 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 			problems = append(problems, envEngineTestCapabilities+" must be true or false")
 		}
 		cfg.TestCapabilities = b
+	}
+	if v := strings.TrimSpace(getenv(envEngineKeepThings)); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			problems = append(problems, envEngineKeepThings+" must be true or false")
+		}
+		if b && cfg.Environment != "local" && cfg.Environment != "dev" {
+			problems = append(problems, envEngineKeepThings+" is for simulated data until retention and erasure of things are decided (ADR 0059): it needs "+envEngineEnvironment+" local or dev")
+		}
+		cfg.KeepThings = b
 	}
 	cfg.ControlAPIAddr = strings.TrimSpace(getenv(envEngineControlAPIAddr))
 	keyFile := strings.TrimSpace(getenv(envEngineDelegationKeyFile))
@@ -574,6 +590,18 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	bus := postgres.NewBus(engineDB, "") // publish only: the gateways listen
 	// A person alone in a conversation hears what they set up elsewhere (robotelos/robotelos#597).
 	schedules.WithPeople(capabilities.ConversationPeople(store))
+	// The owner's private items are told only where they read alone (ADR 0056 decision 7).
+	if documents, ok := researchers[capabilities.DocumentsDates].(*research.Documents); ok {
+		documents.WithAudience(capabilities.AloneWith(engineDB, capabilities.ConversationPeople(store)))
+	} else if researchers[capabilities.DocumentsDates] != nil {
+		logger.Warn("documents.dates cannot tell who reads along: the owner's private items are only counted")
+	}
+	// A photo is read only from the conversation it was shared in, by the person who shared it (ADR 0057 decision 2).
+	if photos, ok := researchers[capabilities.PhotosRead].(*research.Photos); ok {
+		photos.WithPhotos(capabilities.ConversationPhotos(store))
+	} else if researchers[capabilities.PhotosRead] != nil {
+		logger.Warn("photos.read cannot find the photos of a conversation: every read fails")
+	}
 	presence := postgres.NewPresence(engineDB)
 	notifier := engineNotifier(cfg, engineDB, store, presence, logger)
 	var afterReport func(ctx context.Context, account, conversation, eventID string, people []string) error
@@ -582,13 +610,14 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	}
 	built, err := compose.Engine(compose.EngineConfig{
 		DB: engineDB, Owner: cfg.Owner, Lease: cfg.Lease, Poll: cfg.Poll, Zone: cfg.Zone,
-		Conversations: store, Models: compose.Models{Narrator: ms.Narrator(), Planner: ms.Planner()},
+		Conversations: store, Models: compose.Models{Narrator: ms.Narrator(), Contacts: ms.Contacts(), Planner: ms.Planner()},
 		Catalog: catalog, Policy: allowAll{},
 		Providers: providers,
 		Presence:  presence, Bus: bus, Origin: "engine:" + cfg.Owner, AfterReport: afterReport,
 		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
 		Releases: releases, Environment: cfg.Environment,
+		KeepThings:  cfg.KeepThings,
 		WatchJitter: engine.DefaultWatchJitter, // watches that began together must not read together (epic #592, R1)
 	})
 	if err != nil {
@@ -687,6 +716,12 @@ func startNotifier(n *notify.Notifications, interval time.Duration, logger *slog
 // ones that exist for tests when the operator asked for them. more holds further providers, by capability.
 func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider, more ...map[string]engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
 	providers := map[string]engine.Provider{capabilities.ReminderCreate: reminders}
+	// What a service answered the person is theirs to bring back, and needs no source (ADR 0057 decision 6).
+	quotes, err := capabilities.NewQuotes(cfg.Zone)
+	if err != nil {
+		return nil, nil, func() {}, fmt.Errorf("quotes: %w", err)
+	}
+	providers[capabilities.QuotesRecord] = quotes
 	if schedules != nil {
 		for _, id := range []string{capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.ScheduleEnd} {
 			providers[id] = schedules

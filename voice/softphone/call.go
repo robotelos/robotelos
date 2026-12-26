@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"net"
 	"net/netip"
 	"slices"
@@ -16,6 +17,8 @@ import (
 	"time"
 
 	"github.com/emiago/sipgo/sip"
+
+	"github.com/robotelos/robotelos/voice/rtp/rtcp"
 )
 
 // writeBuffer is how many frames Write holds before ErrBufferFull: 200 ms.
@@ -33,12 +36,18 @@ type Call struct {
 	over                      chan struct{}  // closed when the call has ended: nothing is sent or handed on from then on
 	done                      chan struct{}  // closed when the call has been torn down
 	alive                     chan struct{}  // gets a signal for each accepted packet of the far end
-	live                      chan []byte    // the frames of Write, PCMU
+	live                      chan []byte    // the frames of Write, in the codec of the answer
 	playing, keying           chan struct{}  // one Play and one SendDTMF at a time
 	inviteLimit, byeLimit     time.Duration
 	writing                   sync.Mutex         // one ACK at a time: sipgo notes the address on the request it sends
 	forks                     sync.WaitGroup     // the BYEs to other forks; teardown waits for them
 	arrived                   chan *sip.Response // the 1xx and the first 2xx to the INVITE, in the order of arrival
+	offered                   []MediaSection     // fixed by Dial
+	sections                  []AnsweredSection  // the answer to offered; fixed before Dial returns
+	stats                     *rtcp.Stats        // what was received and sent; set by dial before anything is
+	ssrc                      uint32             // of our stream, in RTP and RTCP
+	cname                     string             // the random CNAME of the call; it does not tell who calls
+	reported                  chan struct{}      // closed when the last RTCP was sent; nil when the call sends none
 
 	mu       sync.Mutex
 	dialog   *dialog         // nil until the far end answered
@@ -49,6 +58,7 @@ type Call struct {
 	clients  []*sip.ClientTx // the INVITE and CANCEL transactions, which teardown terminates
 	torn     bool            // teardown has begun: no BYE to another fork starts any more
 	events   int             // the payload type of telephone-event in the answer; -1: none
+	codec    codec           // the audio format of the answer; set before Answered is told
 	reason   error           // why the call ended; set once, when over is closed
 	err      error           // what Err reports: reason, joined with a failed BYE; set before done is closed
 	clean    bool            // the call ended by a hang-up of either side, and a BYE that was owed was answered
@@ -71,7 +81,8 @@ func newCall(p *Phone, target string) *Call {
 		id: rand.Text() + "@robotelos-softphone", fromTag: rand.Text(), inviteBranch: newBranch(),
 		arrived: make(chan *sip.Response, 32), over: make(chan struct{}), done: make(chan struct{}), alive: make(chan struct{}, 1),
 		live: make(chan []byte, writeBuffer), playing: make(chan struct{}, 1), keying: make(chan struct{}, 1),
-		inviteLimit: p.inviteLimit, byeLimit: p.byeLimit, events: -1, hungUp: map[string]bool{},
+		inviteLimit: p.inviteLimit, byeLimit: p.byeLimit, events: -1, codec: pcmu, hungUp: map[string]bool{},
+		ssrc: mrand.Uint32(), cname: rand.Text(), //nolint:gosec // an SSRC is no secret
 	}
 }
 
@@ -126,6 +137,9 @@ func (c *Call) Hangup(ctx context.Context) error {
 // dial binds the sockets, calls and starts the audio. After an error the caller tears the call down.
 func (c *Call) dial(ctx context.Context) error {
 	var err error
+	if c.stats, err = newMediaStats(); err != nil {
+		return err
+	}
 	if c.link, err = c.phone.hold(); err != nil {
 		return err
 	}
@@ -137,16 +151,26 @@ func (c *Call) dial(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	peer, events, err := sdpPeer(string(answer.Body()))
+	audio, err := sdpPeer(string(answer.Body()))
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.events = events
+	c.events, c.codec = audio.events, audio.codec
 	c.mu.Unlock()
+	if len(c.offered) > 0 { // without sections, nothing more of the answer is read
+		if c.sections, err = answeredSections(string(answer.Body()), c.offered); err != nil {
+			return err
+		}
+	}
 	c.cfg.Listener.Answered()
-	c.running.Go(func() { c.receiveAudio(peer, events) })
-	c.running.Go(func() { c.sendAudio(peer, events) })
+	c.running.Go(func() { c.receiveAudio(audio.peer, audio.rtcp, audio.events, audio.codec) })
+	c.running.Go(func() { c.sendAudio(audio.peer, audio.events, audio.codec) })
+	if audio.rtcp.IsValid() {
+		sent := make(chan struct{})
+		c.reported = sent
+		c.running.Go(func() { c.sendReports(audio.rtcp, sent) })
+	}
 	if limit := c.cfg.MediaTimeout; limit > 0 {
 		c.running.Go(func() { c.watch(limit) })
 	}
@@ -171,13 +195,17 @@ func (c *Call) supervise() {
 	c.teardown()
 }
 
-// teardown sends the BYE that is owed, waits for the BYEs to other forks, stops taking SIP of the link, terminates its own
-// transactions, closes the audio socket, waits for the goroutines, releases the link (the last release closes it), tells the
-// Listener and frees the phone. The BYE has a limit of its own and no context: whoever ended the call may have given up already.
+// teardown waits for the last RTCP, sends the BYE that is owed, waits for the BYEs to other forks, stops taking SIP of the link,
+// terminates its own transactions, closes the audio socket, waits for the goroutines, releases the link (the last release closes it),
+// tells the Listener and frees the phone. The BYE has a limit of its own and no context: whoever ended the call may have given up
+// already.
 func (c *Call) teardown() {
 	c.mu.Lock()
 	d, reason, owed := c.dialog, c.reason, c.byeOwed
 	c.mu.Unlock()
+	if c.reported != nil {
+		<-c.reported // the RTCP BYE goes out before the SIP BYE, and before the socket closes
+	}
 	var byeErr error
 	if d != nil && (owed || !errors.Is(reason, ErrRemoteHangup)) {
 		byeErr = c.bye(d)
@@ -222,7 +250,7 @@ func (c *Call) teardown() {
 // hangs up first it cancels the call and still waits for the final answer; an answer that crosses the CANCEL still opens the
 // dialog, so that teardown ends it.
 func (c *Call) invite(ctx context.Context) (*sip.Response, error) {
-	invite, err := c.request(sip.INVITE, 1, c.inviteBranch, nil, sdpOffer(localAddress(c.media)))
+	invite, err := c.request(sip.INVITE, 1, c.inviteBranch, nil, sdpOffer(localAddress(c.media), c.offered...))
 	if err != nil {
 		return nil, err
 	}

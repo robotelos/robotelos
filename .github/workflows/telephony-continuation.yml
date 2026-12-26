@@ -6,7 +6,7 @@ name: Telephony continuation
 on:
   pull_request:
     paths:
-      - 'runtime/internal/scenarios/telephony_continuation_test.go'
+      - 'runtime/internal/suites/scenarios/telephony_continuation_test.go'
       - '.github/workflows/telephony-continuation.yml'
   workflow_dispatch:
 
@@ -26,4 +26,4 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Verify approved work and pending approval after hang-up
-        run: go test -tags integration ./runtime/internal/scenarios -run '^TestTelephonyHangup' -count=1 -v
+        run: go test -tags integration ./runtime/internal/suites/scenarios -run '^TestTelephonyHangup' -count=1 -v

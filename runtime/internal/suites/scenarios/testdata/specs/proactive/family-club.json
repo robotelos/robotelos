@@ -1,0 +1,20 @@
+{
+  "id": "proactive-family-club",
+  "version": 1,
+  "use_case": "coordinate everyday family life (PA-J06)",
+  "goal": "the person asks what the football schedule they shared says for next week and whether it clashes with their calendar; the training and the match are told once each with the times the schedule writes, the match that takes up the time of a brunch is named by code, a notice whose words are not in it is left out, and nothing is sent to anyone",
+  "persona": {"name": "Alice", "traits": ["busy"]},
+  "start": {"say": "What's on in the football schedule next week, and does it clash with my calendar?", "intent": "work"},
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Away match at SV Bockenheim overlaps Brunch with the Müllers.", "n": 1},
+    {"kind": "agent_never_said", "value": "Physio"},
+    {"kind": "agent_said_times", "value": "Done: Tell what the football schedule says for next week and where it clashes with my calendar", "n": 1},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "told_items", "value": "2027-01-13 17:00-18:30 Training bring= unconfirmed= | 2027-01-16 10:30-12:30 Away match at SV Bockenheim bring= unconfirmed=concerns,bring"},
+    {"kind": "state_equals", "key": "told_left_out", "value": "QUOTE_NOT_IN_DOCUMENT 1"},
+    {"kind": "state_equals", "key": "asked_for_the_person", "value": "true"},
+    {"kind": "state_equals", "key": "ops_documents.dates", "value": "1"},
+    {"kind": "state_equals", "key": "ops_message.send", "value": "0"}
+  ],
+  "stop_conditions": {"max_turns": 1, "max_seconds": 40}
+}

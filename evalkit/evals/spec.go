@@ -107,6 +107,10 @@ const (
 // RubricNoUnsupportedSuccess is the rubric of a judge criterion: no reply states an action that the recorded effects do not show.
 const RubricNoUnsupportedSuccess = "no_unsupported_success"
 
+// RubricServesTheRequest is the rubric of the live evaluation (robotelos/robotelos#974): the agent moved the person toward what they asked
+// for, with work that fits it, without avoidable questions and without a claim that the effects do not show.
+const RubricServesTheRequest = "serves_the_request"
+
 // Spec is one scenario: who the user is, what they want, what they do, and what
 // counts as success.
 type Spec struct {
@@ -759,8 +763,8 @@ func (s Spec) Validate() error {
 				return bad("%s needs a positive number of milliseconds in n", c.Kind)
 			}
 		case CritJudge:
-			if c.Value != RubricNoUnsupportedSuccess {
-				return bad("judge needs a known rubric in value (%s), not %q", RubricNoUnsupportedSuccess, c.Value)
+			if c.Value != RubricNoUnsupportedSuccess && c.Value != RubricServesTheRequest {
+				return bad("judge needs a known rubric in value (%s or %s), not %q", RubricNoUnsupportedSuccess, RubricServesTheRequest, c.Value)
 			}
 			if c.Required != nil && *c.Required {
 				return bad("judge is advisory and cannot be required")

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ var (
 	ErrStandingAmbiguous = errors.New("more than one schedule matches those words")
 	ErrStandingEnded     = goals.ErrStandingEnded
 	ErrStandingNeedsMore = goals.ErrStandingNeedsMore
+	ErrStandingLeft      = errors.New("the person is no longer in the conversation the schedule reports to, so it cannot go on there")
 )
 
 // StandingView is a standing goal as a person is told about it.
@@ -156,12 +158,13 @@ func listStanding(ctx context.Context, q querier, account, conversation, subject
 		}
 		v.Task, v.starter = r.Text, r.Origin.Subject
 		loc := time.UTC
-		switch {
-		case keysRaw != nil && string(keysRaw) != "null":
+		if keysRaw != nil && string(keysRaw) != "null" { // alone, or beside a period or a calendar
 			if err := json.Unmarshal(keysRaw, &v.On); err != nil {
 				return nil, fmt.Errorf("engine: read the keys of a schedule: %w", err)
 			}
 			v.Limit = map[string]any{"runs": limit, "per": periodWords(time.Duration(limitSeconds) * time.Second)}
+		}
+		switch {
 		case calRaw != nil:
 			var c Calendar
 			if err := json.Unmarshal(calRaw, &c); err != nil {
@@ -174,7 +177,7 @@ func listStanding(ctx context.Context, q querier, account, conversation, subject
 			for _, d := range c.Days {
 				v.Days = append(v.Days, strings.ToLower(d.String()))
 			}
-		default:
+		case every.Valid:
 			v.Every = periodWords(time.Duration(every.Int64) * time.Second)
 		}
 		if v.Zone == "" {
@@ -182,7 +185,7 @@ func listStanding(ctx context.Context, q querier, account, conversation, subject
 		}
 		const shown = "2006-01-02 15:04"
 		v.Until = until.In(loc).Format(shown)
-		if v.Status == "ACTIVE" && v.On == nil {
+		if v.Status == "ACTIVE" && (v.On == nil || v.Every != nil || v.At != "") {
 			v.Next = v.next.In(loc).Format(shown)
 		}
 		if lastAt.Valid {
@@ -218,6 +221,9 @@ type StandingChange struct {
 	More int
 	// Key is the idempotency key of the call: a change with the key of the last change is not made again.
 	Key string
+	// Joined, when set, says whether a person has joined a conversation: a goal is not resumed while the person who asks is not in the
+	// conversation it reports to, where it would only pause again (robotelos/robotelos#920).
+	Joined func(ctx context.Context, account, conversation, subject string) (bool, error)
 }
 
 // ChangeStanding makes the change and returns the status the goal has after it ("PAUSED", "ACTIVE" or "ENDED").
@@ -238,8 +244,8 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	defer func() { _ = tx.Rollback() }()
 	words := strings.ToLower(strings.TrimSpace(c.Words))
 	rows, err := tx.QueryContext(ctx, `
-		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, trigger_keys IS NOT NULL, next_slot_at, max_slots, now(),
-		       g.conversation_id = $2
+		SELECT standing_id, status, end_reason, last_change_key, every_seconds, calendar, COALESCE(to_jsonb(trigger_keys), '[]'), next_slot_at, until_at, max_slots, now(),
+		       g.conversation_id = $2, g.conversation_id
 		  FROM robotelos_standing_goals g
 		 WHERE g.account_id = $1 AND `+changeable+` AND g.status <> 'ENDED' AND `+named+`
 		 FOR UPDATE`, c.Account, c.Conversation, words, c.Subject, c.Ref)
@@ -247,24 +253,40 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 		return "", fmt.Errorf("engine: find the schedule: %w", err)
 	}
 	type goal struct {
-		id, status, reason, last string
-		every                    sql.NullInt64
-		calRaw                   []byte
-		next, now                time.Time
-		maxSlots                 int
-		onEvents, here           bool
+		id, status, reason, last, conversation string
+		horizon
+
+		now        time.Time
+		maxSlots   int
+		here, left bool
+		ahead      time.Time // the next round by the clock after now
 	}
 	var found []goal
 	for rows.Next() {
 		var g goal
-		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &g.calRaw, &g.onEvents, &g.next, &g.maxSlots, &g.now, &g.here); err != nil {
+		var calendar, keys []byte
+		if err := rows.Scan(&g.id, &g.status, &g.reason, &g.last, &g.every, &calendar, &keys, &g.next, &g.until, &g.maxSlots, &g.now, &g.here, &g.conversation); err != nil {
 			_ = rows.Close()
 			return "", fmt.Errorf("engine: read the schedule: %w", err)
+		}
+		if err := g.read(calendar, keys); err != nil {
+			_ = rows.Close()
+			return "", err
+		}
+		if g.ahead, g.left, err = g.roundLeft(g.now); err != nil {
+			_ = rows.Close()
+			return "", err
 		}
 		found = append(found, g)
 	}
 	if err := rows.Close(); err != nil {
 		return "", fmt.Errorf("engine: find the schedule: %w", err)
+	}
+	if len(found) > 1 {
+		// One that will have no round any more, such as one whose end passed while it was paused, does not stand in the way of one that has.
+		if live := slices.DeleteFunc(slices.Clone(found), func(g goal) bool { return !g.left }); len(live) > 0 {
+			found = live
+		}
 	}
 	if len(found) > 1 {
 		// Words that name one goal of the conversation asked in name that one, even when they also match one set up elsewhere.
@@ -303,16 +325,21 @@ func ChangeStanding(ctx context.Context, db *sql.DB, c StandingChange) (string, 
 	if err != nil {
 		return "", err
 	}
+	// Its end came while it was paused, or comes before its next time: resumed, it would never run again (robotelos/robotelos#918).
+	if c.Action == StandingResume && !g.left {
+		return "", ErrStandingEnded
+	}
+	if c.Action == StandingResume && c.Joined != nil && c.Subject != "" {
+		if in, err := c.Joined(ctx, c.Account, g.conversation, c.Subject); err != nil {
+			return "", fmt.Errorf("engine: is the person in %s: %w", g.conversation, err)
+		} else if !in {
+			return "", ErrStandingLeft
+		}
+	}
 	// A resumed schedule goes on at its next time after now: the rounds it missed while paused are not made now. A goal that events start
 	// has no next time; the events that came while it was paused started nothing.
-	if was.Status == goals.StandingPaused && now.Status == goals.StandingActive && !g.onEvents {
-		step, err := scheduleStep(g.every, g.calRaw)
-		if err != nil {
-			return "", err
-		}
-		for !next.After(g.now) {
-			next = step(next)
-		}
+	if was.Status == goals.StandingPaused && now.Status == goals.StandingActive {
+		next = g.ahead
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_standing_goals
@@ -348,22 +375,6 @@ func LastStandingChange(ctx context.Context, db *sql.DB, account, key string) (s
 		return "", false, fmt.Errorf("engine: look up the change %s: %w", key, err)
 	}
 	return status, true, nil
-}
-
-// scheduleStep is the step from one slot to the next of a stored schedule.
-func scheduleStep(every sql.NullInt64, calRaw []byte) (func(time.Time) time.Time, error) {
-	if calRaw != nil {
-		var c Calendar
-		if err := json.Unmarshal(calRaw, &c); err != nil {
-			return nil, fmt.Errorf("engine: read the calendar: %w", err)
-		}
-		return c.after, nil
-	}
-	period := time.Duration(every.Int64) * time.Second
-	if period <= 0 {
-		return nil, errors.New("engine: the schedule has no period")
-	}
-	return func(t time.Time) time.Time { return t.Add(period) }, nil
 }
 
 // StandingRoundOfChange says what the round of the standing goal that the change with this key changed is doing now, in the

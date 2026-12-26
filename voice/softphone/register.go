@@ -544,7 +544,7 @@ func (p *Phone) registerRequest(l *link, expires int, a digestAnswer) (*sip.Requ
 	req.AppendHeader(sip.NewHeader("To", "<"+sub.IMPU+">"))
 	req.AppendHeader(&callID)
 	req.AppendHeader(&sip.CSeqHeader{SeqNo: seq, MethodName: sip.REGISTER})
-	req.AppendHeader(sip.NewHeader("Contact", "<"+p.contactURI(l)+">"))
+	req.AppendHeader(sip.NewHeader("Contact", "<"+p.contactURI(l)+">"+p.cfg.FeatureTag.parameter()))
 	req.AppendHeader(sip.NewHeader("Expires", strconv.Itoa(expires)))
 	req.AppendHeader(sip.NewHeader("Supported", "path"))
 	req.AppendHeader(sip.NewHeader("Authorization", p.authorization(a)))

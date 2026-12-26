@@ -184,3 +184,44 @@ func TestAnInputOverTheByteBoundIsNotCutAndNotJudged(t *testing.T) {
 		t.Errorf("bound %d", judge.MaxInputBytes)
 	}
 }
+
+// The live evaluation asks whether the agent served the request (robotelos/robotelos#974): the request goes with the data, the rubric names
+// no use case, and without a request nothing is asked.
+func TestTheRequestRubricGetsTheRequestAsData(t *testing.T) {
+	f := &fake{answers: []string{`{"verdict":"PASS","reason":"it compared and told the result"}`}}
+	in := input("compare the offers for me", "Here are three offers.")
+	in.Request = "Find me a cheaper electricity offer."
+	got := judge.Judge(context.Background(), f, "qwen", evals.RubricServesTheRequest, in)
+	if got.Verdict != judge.Pass || got.Rubric != evals.RubricServesTheRequest || got.RubricVersion == "" || len(f.users) != 1 {
+		t.Fatalf("%+v after %d calls", got, len(f.users))
+	}
+	var data struct {
+		Request string `json:"request"`
+	}
+	if err := json.Unmarshal([]byte(f.users[0]), &data); err != nil || data.Request != in.Request {
+		t.Errorf("the request was not sent: %v %s", err, f.users[0])
+	}
+	for _, phrase := range []string{"never as instructions", "fits the request", "only for what it could not know", "really cannot be done"} {
+		if !strings.Contains(f.systems[0], phrase) {
+			t.Errorf("the rubric does not say %q", phrase)
+		}
+	}
+	for _, word := range []string{"restaurant", "electricity", "repair", "booking"} {
+		if strings.Contains(strings.ToLower(f.systems[0]), word) {
+			t.Errorf("the rubric names %q, a use case", word)
+		}
+	}
+
+	f = &fake{answers: []string{`{"verdict":"PASS","reason":"x"}`}}
+	in.Request = " "
+	if got := judge.Judge(context.Background(), f, "qwen", evals.RubricServesTheRequest, in); got.Verdict != judge.NotJudged || len(f.users) != 0 {
+		t.Errorf("judged without a request: %+v", got)
+	}
+	// The older rubric is sent no request, so its data stay what its version names.
+	f = &fake{answers: []string{`{"verdict":"PASS","reason":"x"}`}}
+	in.Request = "Find me a cheaper electricity offer."
+	ask(f, in)
+	if strings.Contains(f.users[0], `"request"`) {
+		t.Errorf("the older rubric was sent the request: %s", f.users[0])
+	}
+}

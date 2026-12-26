@@ -22,6 +22,7 @@ import (
 
 	"github.com/robotelos/robotelos/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
@@ -111,6 +112,8 @@ type Options struct {
 	// Evidence is the level of proof the report gives (see evals.Evidence); a run against a
 	// live model is L3. Empty means the run does not say.
 	Evidence evals.Evidence
+	// Contacts says which contact details a case asks for, as the product does before the narrator writes (narrator.Shield); nil: none.
+	Contacts narrator.ContactModel
 }
 
 // Run is one call of the model for one case.

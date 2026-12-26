@@ -13,8 +13,6 @@ import (
 	"time"
 
 	packet "github.com/pion/rtp"
-
-	"github.com/robotelos/robotelos/voice/rtp"
 )
 
 // maxCatchUp is how many late frames the sender makes up for; a longer stall is a gap.
@@ -33,7 +31,7 @@ func (c *Call) Write(frame []int16) error {
 	default:
 	}
 	select {
-	case c.live <- encodeFrame(frame):
+	case c.live <- c.audioCodec().encodeFrame(frame):
 		return nil
 	default:
 		return ErrBufferFull
@@ -57,7 +55,7 @@ func (c *Call) Play(ctx context.Context, pcm []int16) error {
 	}
 	played := make(chan struct{})
 	c.mu.Lock()
-	c.queue, c.played = encodeFrames(pcm), played
+	c.queue, c.played = encodeFrames(c.codec, pcm), played
 	c.mu.Unlock()
 	var err error
 	select {
@@ -159,11 +157,11 @@ func (c *Call) nextKey(start uint32) *keyPress {
 
 // sendAudio sends one packet every 20 ms for as long as the call lasts: a key press when one is sent, otherwise audio. Key presses
 // use payload type events and share sequence numbers, clock and SSRC with the audio.
-func (c *Call) sendAudio(peer netip.AddrPort, events int) {
-	silence := encodeFrame(make([]int16, FrameSamples))
+func (c *Call) sendAudio(peer netip.AddrPort, events int, audio codec) {
+	silence := audio.encodeFrame(make([]int16, FrameSamples))
 	header := packet.Header{
-		Version: 2, PayloadType: packet.PayloadTypePCMU, Marker: true,
-		SequenceNumber: uint16(rand.Uint32()), Timestamp: rand.Uint32(), SSRC: rand.Uint32(),
+		Version: 2, PayloadType: audio.payloadType, Marker: true,
+		SequenceNumber: uint16(rand.Uint32()), Timestamp: rand.Uint32(), SSRC: c.ssrc,
 	}
 	ticker := time.NewTicker(FrameDuration)
 	defer ticker.Stop()
@@ -187,7 +185,7 @@ func (c *Call) sendAudio(peer netip.AddrPort, events int) {
 				payload, first, last := key.next()
 				h := header
 				h.PayloadType, h.Timestamp, h.Marker = uint8(events), key.start, first
-				c.write(peer, &packet.Packet{Header: h, Payload: payload})
+				c.write(peer, &packet.Packet{Header: h, Payload: payload}, header.Timestamp)
 				if last {
 					if key.done != nil {
 						close(key.done)
@@ -196,8 +194,8 @@ func (c *Call) sendAudio(peer netip.AddrPort, events int) {
 				}
 			} else {
 				frame, done := c.nextFrame(silence)
-				c.write(peer, &packet.Packet{Header: header, Payload: frame})
-				c.cfg.Listener.Sent(time.Now(), decodeFrame(frame))
+				c.write(peer, &packet.Packet{Header: header, Payload: frame}, header.Timestamp)
+				c.cfg.Listener.Sent(time.Now(), audio.decodeFrame(frame))
 				if done != nil {
 					close(done)
 				}
@@ -209,69 +207,102 @@ func (c *Call) sendAudio(peer netip.AddrPort, events int) {
 	}
 }
 
-func (c *Call) write(peer netip.AddrPort, pkt *packet.Packet) {
+// write sends pkt and counts it at the time clock of the stream, which a packet of a key press does not carry itself.
+func (c *Call) write(peer netip.AddrPort, pkt *packet.Packet, clock uint32) {
 	data, err := pkt.Marshal()
 	if err == nil {
 		_, err = c.media.WriteToUDPAddrPort(data, peer)
 	}
 	if err != nil {
 		c.cfg.Log.Debug("phone: dropped a packet", "call_id", c.id, "error", err)
+		return
 	}
+	c.stats.Sent(len(pkt.Payload), clock, time.Now())
 }
 
-// receiveAudio hands on the frames and key presses of the peer until the socket is closed. It takes packets only from the peer, and
-// drops late and repeated ones. Each accepted packet tells the media watchdog that the far end is alive.
-func (c *Call) receiveAudio(peer netip.AddrPort, events int) {
+// receiveAudio reads the socket until it is closed and is its only reader. It takes RTP only from the peer, and RTCP also from the
+// RTCP address of the far end. Every RTP packet is counted, whatever it holds: a key press must not look like loss. Key presses go to
+// the Listener at once. Audio goes through a jitter buffer and is played by a goroutine of the call, one frame per 20 ms, in
+// sequence order; late and repeated packets are dropped. Each accepted packet tells the media watchdog that the far end is alive.
+func (c *Call) receiveAudio(peer, control netip.AddrPort, events int, audio codec) {
+	play, err := newPlayout(c, audio)
+	if err != nil {
+		c.finish(err)
+		return
+	}
+	c.running.Go(play.run)
 	buf := make([]byte, 64<<10)
-	var last packet.Header
-	var press packet.Header // the first packet of the last key press
-	seen, pressed := false, false
+	var lastKey packet.Header // the last accepted key packet
+	var press packet.Header   // the first packet of the last key press
+	seenKey, pressed := false, false
 	for {
 		n, from, err := c.media.ReadFromUDPAddrPort(buf)
 		if errors.Is(err, net.ErrClosed) {
 			return
 		}
-		if err != nil || unmapped(from) != peer {
+		if err != nil {
+			continue
+		}
+		arrival, from := time.Now(), unmapped(from)
+		if isRTCP(buf[:n]) {
+			if from == peer || from == control {
+				c.heardRTCP(buf[:n], arrival)
+			}
+			continue
+		}
+		if from != peer {
 			continue
 		}
 		var pkt packet.Packet
-		if pkt.Unmarshal(buf[:n]) != nil || pkt.Version != 2 || len(pkt.Payload) == 0 {
+		if pkt.Unmarshal(buf[:n]) != nil || pkt.Version != 2 {
+			continue
+		}
+		c.stats.Update(pkt.SequenceNumber, pkt.SSRC, pkt.Timestamp, arrival)
+		if len(pkt.Payload) == 0 {
 			continue
 		}
 		// The far end sends to us with the payload types of our offer (RFC 3264, 5.1), so keys come on offeredEvents even when its
 		// answer named another number. Some ends send with the number of their answer anyway; both are accepted. Without
 		// telephone-event in the answer it was not agreed, and neither is taken.
 		isKey := events >= 0 && (int(pkt.PayloadType) == events || pkt.PayloadType == offeredEvents)
-		digit, ok := "", pkt.PayloadType == packet.PayloadTypePCMU
+		digit, ok := "", pkt.PayloadType == audio.payloadType
 		if isKey {
 			digit, ok = decodeDTMF(pkt.Payload)
 		}
 		if !ok {
 			continue
 		}
-		if seen && pkt.SSRC == last.SSRC && int16(pkt.SequenceNumber-last.SequenceNumber) <= 0 {
-			continue
-		}
-		last, seen = pkt.Header, true
-		select {
-		case c.alive <- struct{}{}:
-		default:
-		}
 		select {
 		case <-c.over:
 			continue // nothing is handed on after the end
 		default:
 		}
-		switch {
-		case isKey:
-			if pressed && pkt.SSRC == press.SSRC && pkt.Timestamp == press.Timestamp {
-				continue // the same press: an update or a repeated end
+		if !isKey {
+			// pion keeps the payload (and the header lists) in buf, which the next read overwrites: the buffer gets a copy.
+			if play.push(pkt.Clone()) {
+				c.signalAlive()
 			}
-			press, pressed = pkt.Header, true
-			c.cfg.Listener.Digit(time.Now(), digit)
-		default:
-			c.cfg.Listener.Audio(time.Now(), decodeFrame(pkt.Payload))
+			continue
 		}
+		// Keys bypass the buffer. A late or repeated key packet neither counts as a sign of life nor is it handed on.
+		if seenKey && pkt.SSRC == lastKey.SSRC && int16(pkt.SequenceNumber-lastKey.SequenceNumber) <= 0 {
+			continue
+		}
+		lastKey, seenKey = pkt.Header, true
+		c.signalAlive()
+		if pressed && pkt.SSRC == press.SSRC && pkt.Timestamp == press.Timestamp {
+			continue // the same press: an update or a repeated end
+		}
+		press, pressed = pkt.Header, true
+		play.digit(time.Now(), digit)
+	}
+}
+
+// signalAlive tells the media watchdog that the far end sent a packet that counts.
+func (c *Call) signalAlive() {
+	select {
+	case c.alive <- struct{}{}:
+	default:
 	}
 }
 
@@ -294,30 +325,21 @@ func (c *Call) watch(limit time.Duration) {
 	}
 }
 
-// encodeFrames cuts 8 kHz audio into PCMU frames of 20 ms; the last one is filled with silence.
-func encodeFrames(pcm []int16) [][]byte {
+// encodeFrames cuts 8 kHz audio into frames of codec k of 20 ms; the last one is filled with silence.
+func encodeFrames(k codec, pcm []int16) [][]byte {
 	var out [][]byte
 	for len(pcm) > 0 {
 		var frame [FrameSamples]int16
 		n := copy(frame[:], pcm)
 		pcm = pcm[n:]
-		out = append(out, encodeFrame(frame[:]))
+		out = append(out, k.encodeFrame(frame[:]))
 	}
 	return out
 }
 
-func encodeFrame(pcm []int16) []byte {
-	out := make([]byte, len(pcm))
-	for i, v := range pcm {
-		out[i] = rtp.EncodePCMU(v)
-	}
-	return out
-}
-
-func decodeFrame(payload []byte) []int16 {
-	pcm := make([]int16, len(payload))
-	for i, v := range payload {
-		pcm[i] = rtp.DecodePCMU(v)
-	}
-	return pcm
+// audioCodec returns the codec of the call: PCMU until the answer has chosen.
+func (c *Call) audioCodec() codec {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.codec
 }

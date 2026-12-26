@@ -27,6 +27,7 @@ type When struct {
 	Request string
 	Now     time.Time
 	Zone    string
+	Answers []string // what the person answered so far: the last lines of Request (RequestWithAnswers)
 }
 
 // CheckDates faults every date field of the plan that falls before today or after the horizon; for the day of something that has happened

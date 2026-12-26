@@ -17,8 +17,8 @@
       ],
       "specs": [
         "evalkit/e2e/testdata/specs/work-reminder-en.json",
-        "runtime/internal/scenarios/testdata/specs/book-table.json",
-        "runtime/internal/scenarios/testdata/specs/typos-book-table.json"
+        "runtime/internal/suites/scenarios/testdata/specs/book-table.json",
+        "runtime/internal/suites/scenarios/testdata/specs/typos-book-table.json"
       ]
     },
     {
@@ -217,7 +217,7 @@
         "TestS31_NoWorkTurnCreatesNothing"
       ],
       "specs": [
-        "runtime/internal/scenarios/testdata/specs/thanks-after-booking.json"
+        "runtime/internal/suites/scenarios/testdata/specs/thanks-after-booking.json"
       ]
     },
     {
@@ -360,9 +360,9 @@
       ],
       "specs": [
         "evalkit/e2e/testdata/specs/chat-greeting.json",
-        "runtime/internal/scenarios/testdata/specs/chitchat.json",
-        "runtime/internal/scenarios/testdata/specs/chitchat-then-work.json",
-        "runtime/internal/scenarios/testdata/specs/shouted-question.json",
+        "runtime/internal/suites/scenarios/testdata/specs/chitchat.json",
+        "runtime/internal/suites/scenarios/testdata/specs/chitchat-then-work.json",
+        "runtime/internal/suites/scenarios/testdata/specs/shouted-question.json",
         "evalkit/e2e/testdata/specs/ask-for-ids.json"
       ]
     },

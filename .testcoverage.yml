@@ -26,7 +26,7 @@ override:
     threshold: 0
   - path: ^runtime/dataplane/goalagent$
     threshold: 0
-  - path: ^runtime/internal/scenarios$
+  - path: ^runtime/internal/suites/scenarios$
     threshold: 0
   - path: ^runtime/internal/retention$
     threshold: 18

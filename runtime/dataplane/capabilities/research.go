@@ -42,7 +42,7 @@ func offersCompare() taskplanner.CapabilityDef {
 			"properties": map[string]any{
 				"subject":            map[string]any{"type": "string", "minLength": 2.0, "maxLength": 120.0, "description": "What offers are compared for, in general words, without anything that identifies a person. Name a product by its name or model, not by a long number."},
 				"postal_code":        map[string]any{"type": "string", "minLength": 2.0, "maxLength": 12.0, "description": "The postal code where it is used. Needed for tariffs and contracts that depend on the place."},
-				"yearly_usage":       map[string]any{"type": "number", "minimum": 0.0, "maximum": 10000000.0, "description": "How much is used in a year, or the quantity when something is bought once; then leave out months. Needed when the price depends on the amount."},
+				"yearly_usage":       map[string]any{"type": "number", "minimum": 0.0, "maximum": 10000000.0, "description": "How much is used in a year, or the quantity when something is bought once; then leave out months. Needed when the price depends on the amount. Leave it out for a service whose sellers state the hours it takes."},
 				"usage_unit":         map[string]any{"type": "string", "minLength": 1.0, "maxLength": 16.0, "description": "The unit of that amount, such as kWh or piece."},
 				"starts_on":          map[string]any{"type": "string", "format": "date", "description": "The day it is to start, YYYY-MM-DD; leave it out for today."},
 				"months":             map[string]any{"type": "integer", "minimum": 1.0, "maximum": 60.0, "description": "Over how many months the cost is compared; leave it out for 12."},

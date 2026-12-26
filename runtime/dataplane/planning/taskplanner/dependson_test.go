@@ -5,9 +5,11 @@ package taskplanner
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // twoSteps is a plan whose second step needs the first: the table is booked, then the reminder
@@ -165,5 +167,28 @@ func TestTheSchemaLetsTheModelWriteDependenciesAndNothingElseThere(t *testing.T)
 		if err := rs.Validate(instance(t, step(dep))); err == nil {
 			t.Errorf("%s must be refused by the schema", name)
 		}
+	}
+}
+
+// The only step of a plan cannot wait for anything: a wait for itself means nothing. One for a step that is not there may mean one that is
+// missing, and goes back to the model, as does a wait for itself among several steps.
+func TestTheOnlyStepDoesNotWaitForItself(t *testing.T) {
+	cat := answerRegistry(t)
+	decide := func(steps string) Decision {
+		return NextPlanningFor([]json.RawMessage{json.RawMessage(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"a table for two and a reminder"},"steps":[` + steps + `]}`)},
+			cat, When{Request: "a table for two and a reminder", Now: time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC), Zone: "UTC"})
+	}
+	table := func(deps string) string {
+		return `{"key":"table","capability":"restaurant.book","input":{"party_size":2},"dependsOn":` + deps + `,"provenance":{"party_size":{"source":"user","confidence":1,"quote":"for two"}}}`
+	}
+	if d := decide(table(`["table"]`)); d.Kind != DecidePlan || len(d.Proposal.Steps) != 1 || len(d.Proposal.Steps[0].DependsOn) != 0 {
+		t.Errorf("%+v, want the step without a dependency", d)
+	}
+	if d := decide(table(`["table","list"]`)); d.Kind != DecideAsk || len(d.Feedback) != 1 || d.Feedback[0].Code != CodeUnknownDep {
+		t.Errorf("%+v, want the missing step refused", d)
+	}
+	second := `,{"key":"other","capability":"restaurant.book","input":{"party_size":3}}`
+	if d := decide(table(`["table"]`) + second); d.Kind != DecideAsk {
+		t.Errorf("%+v, want a wait for itself among two steps refused", d)
 	}
 }

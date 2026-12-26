@@ -18,7 +18,7 @@ import (
 
 // The engine role runs the notifier when channels are configured (robotelos/robotelos#595): a notification that is due is delivered
 // through the simulated channel of its destination, one whose channel the role does not serve is refused, and the notifier stops with
-// the role. What is planned, gated, read and asked is the notifier's own business, played end to end in internal/scenarios.
+// the role. What is planned, gated, read and asked is the notifier's own business, played end to end in internal/suites/scenarios.
 func TestTheEngineRoleDeliversDueNotificationsThroughItsChannels(t *testing.T) {
 	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	admin := pgtest.OpenDB(t, sd.Admin, 2)
@@ -97,7 +97,7 @@ func TestAPersonWhoLeftIsNotifiedOfTheResultOnce(t *testing.T) {
 			if m == nil {
 				return `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"no calendar in the context"}`
 			}
-			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to water the plants tomorrow at 08:00"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Water the plants","at":"%sT08:00:00"}}]}`, m[1])
+			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to water the plants tomorrow at 08:00"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Water the plants","at":"%sT08:00:00"},"provenance":{"at":{"source":"user","confidence":1,"quote":"tomorrow at 8"}}}]}`, m[1])
 		},
 	})
 	st := newStackWith(t, map[string]string{

@@ -329,7 +329,16 @@ func (v *Conversation) Send(ctx context.Context, text string, opts ...SendOption
 // SendOption changes how a message is sent.
 type SendOption func(*sendOptions)
 
-type sendOptions struct{ mentions []string }
+type sendOptions struct {
+	mentions []string
+	photos   []protocol.Part
+}
+
+// Photo adds a photo to the message: a JPEG, PNG or WebP picture (ADR 0057 decision 1). The whole message, with the photo base64
+// encoded, stays within the message limit of 1 MiB, so a photo is at most about 750 KiB: scale it down before. The text may then be empty.
+func Photo(mediaType string, image []byte) SendOption {
+	return func(o *sendOptions) { o.photos = append(o.photos, protocol.Part{Raw: image, MediaType: mediaType}) }
+}
 
 // Mention addresses the message to participants by id. In a group, an agent
 // answers only when it is mentioned.
@@ -351,7 +360,15 @@ func (v *Conversation) send(ctx context.Context, text string, opts []SendOption)
 		conv := v.convID()
 		var rcp protocol.Receipt
 		err := v.c.call(ctx, "send", func(ctx context.Context, cl *client.Client) (e error) {
-			rcp, e = cl.SendMessage(ctx, conv, id, text, o.mentions)
+			if len(o.photos) == 0 {
+				rcp, e = cl.SendMessage(ctx, conv, id, text, o.mentions)
+				return e
+			}
+			var parts []protocol.Part
+			if text != "" {
+				parts = append(parts, protocol.TextPart(text))
+			}
+			rcp, e = cl.SendParts(ctx, conv, id, append(parts, o.photos...), o.mentions)
 			return e
 		})
 		if err != nil {

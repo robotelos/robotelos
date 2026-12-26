@@ -8,6 +8,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,21 @@ func TestLockTimeoutFailsAWaiterInsteadOfBlocking(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatalf("the holder: %v", err)
+	}
+}
+
+// A context can end at any point of the read of the head, also between two statements, where the driver reports a broken connection and not
+// the context. The waiter gets the end of its context all the same.
+func TestWaitEndsWithItsContextWhereverTheReadIs(t *testing.T) {
+	st := newSchemaStore(t, baseURL(t))
+	storetest.Seed(t, st, "conv_wait_end")
+	for i := range 600 {
+		ctx, cancel := context.WithTimeout(store.WithAccount(t.Context(), storetest.Account), time.Duration(i%200)*10*time.Microsecond)
+		err := st.Wait(ctx, "conv_wait_end", 1<<40)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("wait %d ended with %v, want the end of its context", i, err)
+		}
 	}
 }
 
