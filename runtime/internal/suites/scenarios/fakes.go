@@ -38,6 +38,8 @@ type ScriptedModel struct {
 	requests []engine.ModelRequest
 	rhythms  []json.RawMessage
 	asked    int // the questions for a rhythm
+	// real, when set, answers every request in place of the script, which still records it: the live lane (robotelos/robotelos#974).
+	real engine.Model
 }
 
 // PlainRhythm and OtherRhythm are the answers to the question whether a schedule repeats in every week.
@@ -68,8 +70,18 @@ func NewScriptedModel(answers ...string) *ScriptedModel {
 }
 
 // Complete implements engine.Model.
-func (m *ScriptedModel) Complete(_ context.Context, req engine.ModelRequest) (json.RawMessage, error) {
+func (m *ScriptedModel) Complete(ctx context.Context, req engine.ModelRequest) (json.RawMessage, error) {
 	m.mu.Lock()
+	if live := m.real; live != nil {
+		if req.Kind == "rhythm" {
+			m.asked++
+		} else {
+			m.requests = append(m.requests, req)
+			m.calls++
+		}
+		m.mu.Unlock()
+		return live.Complete(ctx, req)
+	}
 	defer m.mu.Unlock()
 	if req.Kind == "rhythm" { // a question of its own: it takes no answer of the script and counts as no planning
 		m.asked++
@@ -237,6 +249,8 @@ type ScriptedInterpreter struct {
 	known  [][]interaction.KnownField
 	// hooks run once, inside Infer, before the answer is given: what happens to the open question while the model is asked.
 	hooks map[string]func(context.Context)
+	// real, when set, answers every turn in place of the script, which still records it: the live lane.
+	real interaction.Model
 }
 
 // OnceDuring registers f to run once, inside the first call of Infer for the turn, before the call is answered. The agent has read
@@ -297,6 +311,24 @@ func (s *ScriptedInterpreter) Infer(ctx context.Context, req interaction.Request
 	if f := s.takeHook(req.TurnText); f != nil {
 		f(ctx) // outside the lock: it takes as long as the engine does
 	}
+	if live := s.record(req); live != nil {
+		return live.Infer(ctx, req) // outside the lock: a real model takes seconds
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail[req.TurnText] > 0 {
+		s.fail[req.TurnText]--
+		return nil, errors.New("the model is overloaded")
+	}
+	a, ok := s.answers[req.TurnText]
+	if !ok {
+		return nil, fmt.Errorf("no script for turn %q", req.TurnText)
+	}
+	return json.RawMessage(a), nil
+}
+
+// record keeps what a call was told and returns the real model of the live lane, if there is one.
+func (s *ScriptedInterpreter) record(req interaction.Request) interaction.Model {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
@@ -308,15 +340,7 @@ func (s *ScriptedInterpreter) Infer(ctx context.Context, req interaction.Request
 	s.goals = append(s.goals, req.Goals)
 	s.fields = append(s.fields, req.OpenFields)
 	s.known = append(s.known, req.KnownFields)
-	if s.fail[req.TurnText] > 0 {
-		s.fail[req.TurnText]--
-		return nil, errors.New("the model is overloaded")
-	}
-	a, ok := s.answers[req.TurnText]
-	if !ok {
-		return nil, fmt.Errorf("no script for turn %q", req.TurnText)
-	}
-	return json.RawMessage(a), nil
+	return s.real
 }
 
 // Seen is the text of every turn the interpreter was given, in order.
@@ -428,6 +452,10 @@ type ScriptedNarrator struct {
 	copies    string              // tell a reached goal with every text of its outputs that holds this, word for word
 	asks      map[string][]string // the contact details that a person asks for, by their words
 	requests  []narrator.Request
+	// real and realContacts, when set, write every message and find every asked contact in place of the script, which still records the
+	// requests: the live lane.
+	real         narrator.Model
+	realContacts narrator.ContactModel
 }
 
 // NewScriptedNarrator returns a narrator model with default wording.
@@ -473,7 +501,10 @@ func (s *ScriptedNarrator) Asks(words string, kinds ...string) *ScriptedNarrator
 }
 
 // Contacts implements narrator.ContactModel.
-func (s *ScriptedNarrator) Contacts(_ context.Context, words string) ([]string, error) {
+func (s *ScriptedNarrator) Contacts(ctx context.Context, words string) ([]string, error) {
+	if s.realContacts != nil {
+		return s.realContacts.Contacts(ctx, words)
+	}
 	return s.asks[words], nil
 }
 
@@ -512,8 +543,14 @@ func (s *ScriptedNarrator) Requests() []narrator.Request {
 }
 
 // Generate implements narrator.Model.
-func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (json.RawMessage, error) {
+func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (json.RawMessage, error) {
 	s.mu.Lock()
+	if live := s.real; live != nil {
+		s.calls++
+		s.requests = append(s.requests, req)
+		s.mu.Unlock()
+		return live.Generate(ctx, req)
+	}
 	defer s.mu.Unlock()
 	s.calls++
 	s.requests = append(s.requests, req)
@@ -893,6 +930,7 @@ type ScriptedChooser struct {
 	answers map[string]string
 	asked   []interaction.ChooseRequest
 	down    bool
+	real    interaction.ChooserModel // when set, answers in place of the script, which still records the question: the live lane
 }
 
 // NewScriptedChooser returns a chooser that knows no turn.
@@ -917,8 +955,13 @@ func (s *ScriptedChooser) Asked() []interaction.ChooseRequest {
 }
 
 // Choose implements interaction.ChooserModel.
-func (s *ScriptedChooser) Choose(_ context.Context, req interaction.ChooseRequest) (json.RawMessage, error) {
+func (s *ScriptedChooser) Choose(ctx context.Context, req interaction.ChooseRequest) (json.RawMessage, error) {
 	s.mu.Lock()
+	if live := s.real; live != nil {
+		s.asked = append(s.asked, req)
+		s.mu.Unlock()
+		return live.Choose(ctx, req)
+	}
 	defer s.mu.Unlock()
 	s.asked = append(s.asked, req)
 	if s.down {

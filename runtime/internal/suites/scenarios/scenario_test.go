@@ -100,7 +100,10 @@ func (w *world) modelSet() compose.Models {
 func newWorldWith(t *testing.T, principal server.Principal, live *compose.Models, modelAnswers ...string) *world {
 	t.Helper()
 	limit := 60 * time.Second
-	if live != nil {
+	switch {
+	case liveEval():
+		limit = time.Hour // the specs against a real model, with their stretched limits
+	case live != nil:
 		limit = 5 * time.Minute // a real model takes seconds for each of its calls
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)

@@ -1443,3 +1443,40 @@ quotes.record asks for the time a service offers instead of when it can come (a 
 **Kept on purpose:** a `plan.unsupported` reason is a sentence for the narrator, which retells it in the person's language
 (as `taskplanner.UnsupportedRhythm` already is); it is model-facing data, not parsed. The privacy guard of web.search lets a
 five-digit group before an amount pass as a postal code; widening that guard is part of robotelos/robotelos#992.
+
+### 3.57 Live-model evaluation of the journeys (robotelos/robotelos#974)
+
+The scripted lane shows that the code does what a script says; only a real model shows whether the assistant is useful. The live lane
+plays the same journey specs (`testdata/specs`, `proactive/`, `research/`) in the same in-process world, with the same simulated
+services, and a real model for the interpreter, the planner, the narrator and the chooser.
+
+**How it works.** With `ROBOTELOS_EVAL_MODE=live` the scripted fakes hand every call to the real model (Ollama, `ROBOTELOS_EVAL_MODEL`,
+default qwen3:8b) and keep recording what they are asked, so every state a spec reads is still there. Spec time limits are stretched by
+`ROBOTELOS_EVAL_TIME_SCALE` (default 10). A run is graded only by the criteria of the live profile (`evals.EvaluateFor`), and, when
+`ROBOTELOS_EVAL_JUDGE_MODEL` names a judge, by two rubrics: `serves_the_request` (new; work that fits the request, no avoidable
+question, a result or a reason, no unsupported claim, nothing unasked; it names no use case, the person's words are its data) and
+`no_unsupported_success`. Each run is appended to `ROBOTELOS_EVAL_REPORT` (JSON lines: spec, model, prompt versions, failed criteria,
+verdicts, model calls by role, turns, seconds). A live run never fails a test, is never a merge gate and never counts as verified
+coverage.
+
+```
+ROBOTELOS_EVAL_MODE=live ROBOTELOS_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ROBOTELOS_EVAL_MODEL=qwen3:8b \
+ROBOTELOS_EVAL_JUDGE_MODEL=gemma4:12b ROBOTELOS_EVAL_REPORT=live.jsonl ROBOTELOS_MODELS_NUM_CTX=16384 \
+go test -tags=integration ./runtime/internal/suites/scenarios -run 'TestSpecs|TestProactiveSpecs|TestResearchSpecs' -parallel 1 -timeout 6h
+go run ./evalkit/cmd/robotelos-eval journeys --in live.jsonl --out live.md
+```
+
+`robotelos-eval journeys` writes one table per model and prompt versions: per spec the share of runs whose criteria held, the judge's
+PASS share per rubric (of the runs it judged), mean model calls and mean seconds.
+
+**Tests.** The fakes hand every role's call to a stand-in model and keep recording (`TestTheScriptedModelsHandEveryCallToTheRealOneAndKeepRecording`);
+a live run is recorded and never fails (`TestALiveRunIsRecordedAndNeverFails`); the rubric gets the request as data and names no use case
+(`TestTheRequestRubricGetsTheRequestAsData`); `EvaluateFor` leaves out other profiles' criteria; the report groups by model and prompts.
+
+**Limits.**
+- No result is recorded yet: the first run needs a model server, which the cloud lane does not have; it runs on the owner's machine.
+- Most specs were written against the scripted narrator: `agent_said` with its exact words will often fail live. The first run shows
+  which criteria to mark `"profile": "scripted"` and which live criteria (invariants) to add.
+- The scripted user does not adapt: a branch that waits for the agent's words fires only if the real narrator says them.
+- Profiles that store a standing goal or an allowance before the conversation skip the model for that step.
+- A judge of the same model as the agent is biased; use a different one.

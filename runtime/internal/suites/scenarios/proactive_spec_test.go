@@ -588,20 +588,8 @@ func TestProactiveSpecs(t *testing.T) {
 			t.Fatalf("%s: spec %s has no profile in proactiveProfiles", file, spec.ID)
 		}
 		t.Run(spec.ID, func(t *testing.T) {
-			res := runProactive(t, spec, p)
-			findings := evals.Evaluate(spec, res)
-			if evals.Passed(findings) {
-				return
-			}
-			for _, f := range findings {
-				if !f.Pass {
-					t.Errorf("%s %s %s: %s", f.Criterion.Kind, f.Criterion.Value, f.Criterion.Key, f.Detail)
-				}
-			}
-			for _, e := range res.Transcript {
-				t.Logf("%s +%s: %s", e.Role, e.At.Sub(res.Transcript[0].At).Round(10*time.Millisecond), e.Text)
-			}
-			t.Logf("state: %v", res.State)
+			res, w := runProactive(t, spec, p)
+			grade(t, w, spec, res)
 		})
 	}
 }
@@ -609,7 +597,7 @@ func TestProactiveSpecs(t *testing.T) {
 // runProactive plays a spec whose person writes and then waits, writes again (say), or leaves and comes back (hangup and rejoin). The
 // run ends when every required state check of the spec holds for a quiet second (so that a second, unwanted message would show), or at
 // the limit of the spec.
-func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
+func runProactive(t *testing.T, spec evals.Spec, p profile) (evals.Result, *world) {
 	t.Helper()
 	var shop *Source
 	if p.shop != nil {
@@ -620,6 +608,10 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 		answers = append(answers, p.answers()...)
 	}
 	w := newWorld(t, answers...)
+	if liveEval() {
+		m, _ := liveModels(t)
+		w.goLive(m)
+	}
 	for words, ref := range p.means {
 		w.chooser.On(words, ref)
 	}
@@ -661,7 +653,7 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 	} else {
 		w.start(w.engine("engine-1", engine.Hooks{}))
 	}
-	ctx, cancel := context.WithTimeout(w.ctx, time.Duration(spec.Stop.MaxSeconds)*time.Second)
+	ctx, cancel := context.WithTimeout(w.ctx, specLimit(spec))
 	defer cancel()
 
 	conv, err := w.client.Start(ctx, "concierge", spec.UseCase)
@@ -871,7 +863,7 @@ loop:
 			break loop
 		}
 	}
-	return evals.Result{Spec: spec, Transcript: tr, State: w.proactiveState(shop, ch), Duration: time.Since(started)}
+	return evals.Result{Spec: spec, Transcript: tr, State: w.proactiveState(shop, ch), Duration: time.Since(started)}, w
 }
 
 // proactiveState is the snapshot a spec can check (it is also read while the run starts, when there is no goal yet, so a missing row
