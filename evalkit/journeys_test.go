@@ -44,3 +44,42 @@ func TestTheJourneyReportGroupsByModelAndPrompts(t *testing.T) {
 		t.Error("a broken line was read")
 	}
 }
+
+// The baselines count every measure per lane, the same way for every journey (robotelos/robotelos#975).
+func TestTheBaselinesCountTheMeasuresPerLane(t *testing.T) {
+	runs := []evalkit.JourneyRun{
+		{
+			Spec: "a", Lane: "scripted", Turns: 2, Calls: map[string]int{"planner": 1, "narrator": 3}, Seconds: 2,
+			Measures: &evalkit.JourneyMeasures{GoalHeld: true, Questions: 1, Approvals: 1, Notified: 2, Reads: 1},
+		},
+		{
+			Spec: "b", Lane: "scripted", Turns: 1, Failed: []string{"x"}, Calls: map[string]int{"narrator": 1}, Seconds: 4,
+			Measures: &evalkit.JourneyMeasures{Suppressed: 1, Duplicates: 1, Reads: 2, Rejoined: true},
+		},
+		{Spec: "a", Turns: 3, Measures: &evalkit.JourneyMeasures{GoalHeld: true}},
+		{Spec: "old", Lane: "scripted"}, // no measures: left out
+	}
+	var b strings.Builder
+	if err := evalkit.SummarizeBaselines(&b, runs); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{
+		"| measure | live | scripted |",
+		"| runs | 1 | 2 |",
+		"| verified outcome | 1/1 (100%) | 1/2 (50%) |",
+		"| messages of the person per run | 3.00 | 1.50 |",
+		"| questions for a value per run | 0.00 | 0.50 |",
+		"| notifications sent | 0 | 2 |",
+		"| notifications held back as not needed | 0 | 1 |",
+		"| messages seen twice | 0 | 1 |",
+		"| research accuracy (runs that read a source) | none | 1/2 (50%) |",
+		"| continuity after leaving | none | 0/1 (0%) |",
+		"| model calls per run | 0.00 | 2.50 |",
+		"| seconds per run | 0.00 | 3.00 |",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the baselines lack %q:\n%s", want, out)
+		}
+	}
+}
