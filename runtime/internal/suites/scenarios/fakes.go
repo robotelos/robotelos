@@ -610,7 +610,12 @@ func (s *ScriptedNarrator) Generate(_ context.Context, req narrator.Request) (js
 		if reported, _ := ap.Data["reported_undone"].(bool); reported {
 			return answer("I was told that it no longer stands, unchecked. Shall I do it again? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 		}
-		return answer("Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
+		// Overlaps are said before the question, as the real one does (narrator rule 13).
+		before := ""
+		if o := overlapWords(ap.Data["overlaps"]); o != "" {
+			before = o + " "
+		}
+		return answer(before+"Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 	}
 	if rv, ok := by[narrator.KindWorkRevised]; ok {
 		return answer("Because something changed, I am planning the rest again.", narrator.AssertWorkRevised, rv.ID), nil
@@ -806,8 +811,19 @@ func (m *ScriptedModel) Requests() []engine.ModelRequest {
 	return append([]engine.ModelRequest(nil), m.requests...)
 }
 
-// RestaurantRegistry is the catalog of the planner scenarios: the product's own, so that a scenario plans with exactly what the agent has.
-func RestaurantRegistry() *taskplanner.Registry { return capabilities.Registry() }
+// RestaurantRegistry is the catalog of the planner scenarios: the product's own, less the calendar, so that a scenario plans with what the agent has.
+func RestaurantRegistry() *taskplanner.Registry {
+	// The calendar's capabilities play no part in the suites built on this catalog; without them their catalogs stay under
+	// taskplanner.SelectionThreshold, so that the scripted planner answers in one call (the appointment scenarios use familyCatalog).
+	defs := slices.DeleteFunc(capabilities.Registry().List(), func(d taskplanner.CapabilityDef) bool {
+		return d.ID == capabilities.CalendarBusy || d.ID == capabilities.AppointmentRecord
+	})
+	reg, err := taskplanner.NewRegistry(defs...)
+	if err != nil {
+		panic(err) // the product's catalog less two is well formed
+	}
+	return reg
+}
 
 // Answers of the scripted planner in the semantic-v2 form: what a model writes, without
 // criteria, produced facts or dependencies.

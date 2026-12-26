@@ -71,9 +71,9 @@ func expandStep(step *AnswerStep, index int, all []AnswerStep, cat Catalog, take
 	step.Provenance = maps.Clone(step.Provenance) // the answer of the caller is not changed
 	changed := false
 	for _, field := range sortedKeys(def.InputTypes) {
-		if _, given := input[field]; given && (def.InputTypes[field].InPlan || !def.InputTypes[field].FromPerson && !groundedByThePerson(step.Provenance[field])) {
+		if _, given := input[field]; given && (def.InputTypes[field].InPlan || def.InputTypes[field].Bound || !def.InputTypes[field].FromPerson && !groundedByThePerson(step.Provenance[field])) {
 			// A fact of the system that no one can make up, written by the model with no words of the person behind it: it was made up. It is
-			// dropped and derived, as if the model had left it out.
+			// dropped and derived, as if the model had left it out. An input bound only by code (InPlan, Bound) drops it whatever its label.
 			delete(input, field)
 			delete(step.Provenance, field)
 			changed = true
@@ -110,6 +110,19 @@ func expandStep(step *AnswerStep, index int, all []AnswerStep, cat Catalog, take
 		}
 		*added = append(*added, derived)
 		bind(step, field, key, prod.output)
+	}
+	// The inputs filled only by a producer are one producer's values together, such as the time and the provider of one quote: values of
+	// two steps would pair what no step made.
+	from := ""
+	for _, field := range sortedKeys(def.InputTypes) {
+		b, bound := step.Bindings[field]
+		if !def.InputTypes[field].Bound || !bound {
+			continue
+		}
+		if from != "" && b.Step != from {
+			return []Issue{{Code: CodeAmbiguousProducer, Path: fmt.Sprintf("steps[%d].input/%s", index, field), Detail: "bound to " + from + " and " + b.Step}}, errPrecondition
+		}
+		from = b.Step
 	}
 	if changed {
 		if raw, err := json.Marshal(input); err == nil {
@@ -277,7 +290,8 @@ func bindingFault(field string, b Binding, consumer CapabilityDef, steps []Answe
 }
 
 // ModelInputSchema is the input schema as the model sees it: an input that has a semantic type is not required of the model, because code
-// derives it (ExpandAnswer). The model may still give it, and then it is the model's value and is not derived. What the person comes back
+// derives it (ExpandAnswer). The model may still give it, and then it is the model's value and is not derived, unless code alone fills the
+// input (InPlan, Bound), which drops what the model wrote. What the person comes back
 // with after a handoff is not required either: nobody can know it yet.
 func ModelInputSchema(def CapabilityDef) map[string]any {
 	def.InputSchema = withoutInternalInputs(def)

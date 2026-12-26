@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
@@ -369,7 +371,16 @@ func TestAnAbandonmentInterruptsACallThatIsInFlight(t *testing.T) {
 func TestAbandoningAStepThatOnlyWaitsLeavesNothingToSettle(t *testing.T) {
 	w := plannerWorld(t, HoldAnswer)
 	w.interp.On("Wait thirty seconds", InterpretWork).On("Forget it", InterpretCancel)
-	w.catalog = capabilities.RegistryWithTest()
+	// The calendar's capabilities play no part here; without them the catalog stays under taskplanner.SelectionThreshold, so that the
+	// scripted planner answers in one call.
+	defs := slices.DeleteFunc(capabilities.RegistryWithTest().List(), func(d taskplanner.CapabilityDef) bool {
+		return d.ID == capabilities.CalendarBusy || d.ID == capabilities.AppointmentRecord
+	})
+	catalog, err := taskplanner.NewRegistry(defs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.catalog = catalog
 	w.providers = map[string]engine.Provider{capabilities.TestHold: capabilities.Hold{}}
 	w.start(w.engine("engine-A", engine.Hooks{}))
 	c := w.converse()

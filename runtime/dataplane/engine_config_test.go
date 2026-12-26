@@ -754,7 +754,7 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 	for name, tc := range map[string]struct {
 		set                    map[string]string
 		web, comp, venue, docs bool
-		photos, drafts         bool
+		photos, drafts, cal    bool
 		problem                string
 	}{
 		"nothing":                 {},
@@ -773,6 +773,9 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		"drafts":                  {set: map[string]string{envEngineDraftsURL: "https://drafts.example.com", envEngineDraftsKeyFile: key}, drafts: true},
 		"a drafts key alone":      {set: map[string]string{envEngineDraftsKeyFile: key}, problem: envEngineDraftsURL},
 		"an open draft writer":    {set: map[string]string{envEngineDraftsURL: "http://drafts.example.com"}, problem: envEngineDraftsURL},
+		"a calendar":              {set: map[string]string{envEngineCalendarURL: "https://calendar.example.com", envEngineCalendarKeyFile: key}, cal: true},
+		"a calendar key alone":    {set: map[string]string{envEngineCalendarKeyFile: key}, problem: envEngineCalendarURL},
+		"an open calendar":        {set: map[string]string{envEngineCalendarURL: "http://calendar.example.com"}, problem: envEngineCalendarURL},
 		"a service nobody made":   {set: map[string]string{envEngineWebSearch: "oracle"}, problem: envEngineWebSearch},
 		"no key":                  {set: map[string]string{envEngineWebSearch: "perplexity"}, problem: envEngineWebSearchKeyFile},
 		"no such file":            {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: dir + "/none"}, problem: envEngineWebSearchKeyFile},
@@ -819,6 +822,10 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		}
 		if _, drafts := reg.Lookup(capabilities.DraftsWrite); drafts != tc.drafts {
 			t.Errorf("%s: drafts.write %v, want %v", name, drafts, tc.drafts)
+		}
+		_, busy := reg.Lookup(capabilities.CalendarBusy)
+		if _, keeps := reg.Lookup(capabilities.AppointmentRecord); busy != tc.cal || keeps != tc.cal {
+			t.Errorf("%s: calendar.busy %v, appointment.record %v, want both %v: they come with the same calendar", name, busy, keeps, tc.cal)
 		}
 		if _, quotes := reg.Lookup(capabilities.QuotesRecord); !quotes {
 			t.Errorf("%s: quotes.record needs no source and is always offered", name)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/calendarhttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/documenthttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/drafthttp"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research/offerhttp"
@@ -25,7 +26,7 @@ import (
 )
 
 // The settings of web.search and offers.compare (robotelos/robotelos#779), of restaurant.search (robotelos/robotelos#781) and of
-// documents.dates and documents.correct (robotelos/robotelos#785), and of photos.read and drafts.write (robotelos/robotelos#787). A key is read from a file at start, stays in the process and
+// documents.dates and documents.correct (robotelos/robotelos#785), and of photos.read, drafts.write, calendar.busy and appointment.record (robotelos/robotelos#787). A key is read from a file at start, stays in the process and
 // goes to its source only: no model, no client and no record sees it.
 const (
 	// envEngineWebSearch names the search service ("perplexity"); empty offers no web.search.
@@ -47,6 +48,10 @@ const (
 	// envEngineDraftsURL is a service that speaks the contract of package drafthttp; empty offers no drafts.write (ADR 0057).
 	envEngineDraftsURL     = "ROBOTELOS_ENGINE_DRAFTS_URL"
 	envEngineDraftsKeyFile = "ROBOTELOS_ENGINE_DRAFTS_KEY_FILE"
+	// envEngineCalendarURL is a service that speaks the contract of package calendarhttp; empty offers neither calendar.busy nor
+	// appointment.record (ADR 0057).
+	envEngineCalendarURL     = "ROBOTELOS_ENGINE_CALENDAR_URL"
+	envEngineCalendarKeyFile = "ROBOTELOS_ENGINE_CALENDAR_KEY_FILE"
 	// The most requests of one task, and of one account within 24 hours, attempts included; empty selects the defaults.
 	envEngineResearchPerRun     = "ROBOTELOS_ENGINE_RESEARCH_MAX_PER_RUN"
 	envEngineResearchPerAccount = "ROBOTELOS_ENGINE_RESEARCH_MAX_PER_ACCOUNT_DAY"
@@ -75,6 +80,8 @@ type ResearchConfig struct {
 	PhotosKey               research.Secret
 	DraftsURL               string
 	DraftsKey               research.Secret
+	CalendarURL             string
+	CalendarKey             research.Secret
 	PerRun, PerAccountDay   int
 }
 
@@ -111,6 +118,7 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 	r.DocumentsURL, r.DocumentsKey = get(envEngineDocumentsURL), secret(envEngineDocumentsKeyFile)
 	r.PhotosURL, r.PhotosKey = get(envEnginePhotosURL), secret(envEnginePhotosKeyFile)
 	r.DraftsURL, r.DraftsKey = get(envEngineDraftsURL), secret(envEngineDraftsKeyFile)
+	r.CalendarURL, r.CalendarKey = get(envEngineCalendarURL), secret(envEngineCalendarKeyFile)
 	r.PerRun, r.PerAccountDay = count(envEngineResearchPerRun), count(envEngineResearchPerAccount)
 	switch r.WebSearch {
 	case "":
@@ -162,6 +170,13 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 	} else if _, err := drafthttp.New(r.DraftsURL, "", nil); err != nil {
 		problems = append(problems, envEngineDraftsURL+": "+err.Error())
 	}
+	if r.CalendarURL == "" {
+		if get(envEngineCalendarKeyFile) != "" {
+			problems = append(problems, envEngineCalendarKeyFile+" needs "+envEngineCalendarURL)
+		}
+	} else if _, err := calendarhttp.New(r.CalendarURL, "", nil); err != nil {
+		problems = append(problems, envEngineCalendarURL+": "+err.Error())
+	}
 	return problems
 }
 
@@ -169,7 +184,7 @@ func loadEngineResearch(getenv func(string) string, cfg *EngineConfig, problems 
 func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[string]engine.Provider, error) {
 	r := cfg.Research
 	out := map[string]engine.Provider{}
-	if r.WebSearch == "" && r.OffersURL == "" && r.VenuesURL == "" && r.DocumentsURL == "" && r.PhotosURL == "" && r.DraftsURL == "" {
+	if r.WebSearch == "" && r.OffersURL == "" && r.VenuesURL == "" && r.DocumentsURL == "" && r.PhotosURL == "" && r.DraftsURL == "" && r.CalendarURL == "" {
 		return out, nil
 	}
 	budget, err := research.NewLedgerBudget(db, r.PerRun, r.PerAccountDay)
@@ -262,6 +277,25 @@ func researchProviders(cfg EngineConfig, db *sql.DB, logger *slog.Logger) (map[s
 			return nil, fmt.Errorf("drafts: %w", err)
 		}
 		out[capabilities.DraftsWrite] = drafts
+	}
+	if r.CalendarURL != "" {
+		calendar, err := calendarhttp.New(r.CalendarURL, r.CalendarKey, nil)
+		if err != nil {
+			return nil, fmt.Errorf("calendar: %w", err)
+		}
+		zone, err := time.LoadLocation(cfg.Zone)
+		if err != nil {
+			return nil, fmt.Errorf("calendar: %w", err)
+		}
+		busy, err := research.NewBusy(calendar, zone)
+		if err != nil {
+			return nil, fmt.Errorf("calendar: %w", err)
+		}
+		appointments, err := research.NewAppointments(calendar, zone)
+		if err != nil {
+			return nil, fmt.Errorf("calendar: %w", err)
+		}
+		out[capabilities.CalendarBusy], out[capabilities.AppointmentRecord] = busy, appointments
 	}
 	return out, nil
 }

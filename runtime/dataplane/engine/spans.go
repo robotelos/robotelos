@@ -33,6 +33,20 @@ type overlapReport struct {
 	unreadable int // items of a span output whose times could not be read
 }
 
+// hasSpans says whether a step of the plan uses a capability whose outputs hold spans: without one there is nothing to compare, and the
+// facts of the goal are not read for it.
+func (e *Engine) hasSpans(plan *taskplanner.Plan) bool {
+	if plan == nil {
+		return false
+	}
+	for _, s := range plan.Steps {
+		if def, ok := e.cfg.Catalog.Lookup(s.Capability); ok && len(def.Spans) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // overlaps compares the spans that the goal recorded and lists each pair that takes up the same holder at the same time
 // (robotelos/robotelos#780). Which outputs are spans, where their times are, and what they take up is the capability owner's
 // declaration (taskplanner.Span); the comparison is code, not the model's, and knows nothing of what the spans are. Each entry names both

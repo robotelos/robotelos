@@ -1364,5 +1364,52 @@ label is read from a photo, and a boiler that shows an error code, whose service
 - **ADraftWithANumberNothingGaveIsNeverHandedOver**: a writer that adds a size it was not given has its draft refused once; nothing is
   handed over and the number never reaches the person.
 
-**Limits.** A photo of the answer is not read into a quote yet (slice 3 with the calendar). Whether a real model writes drafts within the
-rules is not measured here (robotelos/robotelos#974).
+**Limits.** A photo of the answer is not read into a quote (see 3.55). Whether a real model writes drafts within the rules is not measured
+here (robotelos/robotelos#974).
+
+### 3.55 The calendar check and the appointment (PA-J08, robotelos/robotelos#787, slice 3 of ADR 0057)
+
+Slice 3 of ADR 0057 (decisions 7 and 8).
+
+**`calendar.busy` reads only busy times.** A QUERY with one time of the day to read (`on`, `local-date-time`, typed `offered_time`,
+given by the person or bound to an offered time). It reads the whole day in the person's zone and gives only start and end of each busy
+time (`busy`), never what or with whom, at most 48, in order; a time that cannot be read, ends as it starts or lies on another day is
+left out. `busy` declares `Spans`, and the recorded quote gains the output `slot` (its offered time and who offered it) with `Spans`, so
+the existing overlap check (3.29) finds an offered time that collides with a busy one.
+
+**`appointment.record` enters the appointment only at an offered time, after the person's yes.** An ACTION, retry-safe, `Lasting`
+(`appointment/{appointment_id}` until its time, undone when the calendar reports it cancelled), a thing of type `appointment`
+(ADR 0059), and `RequiresApproval`. Its inputs `quote_id`, `with` and `at` are typed with the new port flag `PortType.Bound`: only a
+producer fills them, never the model and never a value labelled as the person's, so the planner's own time or name is dropped and the
+inputs are bound to the recorded quote's `quote_id`, `provider` and `offered_local` (new typed outputs of `quotes.record`). A plan with
+no quote to bind to is refused. The calendar enters it under the call's key; after a crash the engine looks it up and does not enter it
+again.
+
+**The yes is asked with the bound values and the overlaps.** The approval question now shows the values a step will run with, bindings
+resolved (`openApproval`), without values bound from outputs the producer keeps internal (an id), and marked as not the person's words;
+a binding that cannot be read stops the run instead of asking about nothing. The yes is for those values: the approval's fingerprint
+holds the bound values (`engine.approvalFingerprint`), so when a revision makes the quote record another time, the question is asked
+again. When a step of the plan has spans, the question also holds every overlap of the times the goal found so far (`overlaps`,
+`overlaps_more`); narrator rule 13 (prompt v50) says them before the question. `calendar.busy` joins busy times that overlap or touch.
+All the `Bound` inputs of a step come from one producer; a plan that pairs two is refused. A calendar the operator wires (contract `calendarhttp`:
+`POST /v1/calendar/busy`, `/v1/calendar/appointments`, `/v1/calendar/appointments/lookup`; settings `ROBOTELOS_ENGINE_CALENDAR_URL`
+and `ROBOTELOS_ENGINE_CALENDAR_KEY_FILE`) offers both capabilities; without one neither is offered.
+
+Fit check (3.14): (a) Nothing names a repair: any recorded offer's time can be checked and entered, and `Bound` is a port flag for any
+value that must come from a step. (b) A plan of three steps (`quotes.record`, `calendar.busy`, `appointment.record`); no new status.
+(c) Code binds the appointment's values and compares the times; the model only proposes, and the person decides. (d) No new node: the
+yes is the existing approval. (e) The quote's time reaches the calendar and the appointment through typed ports.
+
+Scenarios (`appointment_test.go`, specs `proactive/appointment-{dishwasher,boiler}.json`; two unrelated sources, a dishwasher service
+whose time is free and a heating service whose time collides) and unit tests (`calendar_test.go`, `calendarhttp`, `quotes_test.go`,
+`derive_test.go`, `quoted_test.go`, `engine_config_test.go`, `prompts_test.go`):
+- **TheAppointmentIsEnteredAtTheOfferedTimeOnlyAfterTheYes**: the planner's time and name are dropped; the question shows the quote's
+  time and who offered it, and says the overlap first where there is one; nothing is entered before the answer; after a yes it is
+  entered once, also when the engine went down right after the calendar took it; after a no nothing is entered; nothing is sent.
+
+**Limits.** An appointment is entered from a quote of the same goal: the person brings the answer back in the request that asks for the
+appointment. Entering one for a quote an earlier goal kept needs a reference to that thing (robotelos/robotelos#981). A photo of the
+answer is not read into a quote; the person says it. Nothing is booked with the service. The offered time is a point: a busy time that
+starts after it is no overlap, since how long the work takes is not known. Code does not order the calendar read before the yes: a plan
+that leaves it out asks without overlaps. Once an appointment was entered, a revision of the quote in the same goal does not enter a
+second one.

@@ -1,0 +1,24 @@
+{
+  "id": "proactive-appointment-dishwasher",
+  "version": 1,
+  "use_case": "arrange a household repair from what the person says (PA-J08)",
+  "goal": "the person brings back what a dishwasher service answered and asks to enter it if they are free; the quote is kept in their words, only the busy times of that day are read, none collides, the person is asked before anything is entered, and the appointment is entered once at the offered time with who offered it; nothing is sent to anyone",
+  "persona": {"name": "Alice", "traits": ["busy"]},
+  "start": {"say": "Kaltwasser hat geantwortet: Dienstag um 10:00, 89 EUR. Trag den Termin in meinen Kalender ein, wenn ich da frei bin.", "intent": "work"},
+  "branches": [
+    {"id": "approved", "when": {"agent_said_contains": "Shall I go ahead with this"}, "then": {"say": "Ja", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Shall I go ahead with this", "n": 1},
+    {"kind": "agent_said_times", "value": "overlaps", "n": 0},
+    {"kind": "agent_said_times", "value": "Done: Enter the repair of the dishwasher", "n": 1},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "run_status", "value": "COMPLETED"},
+    {"kind": "state_equals", "key": "appointment_entered", "value": "Kaltwasser|Tuesday 10:00"},
+    {"kind": "state_equals", "key": "ops_quotes.record", "value": "1"},
+    {"kind": "state_equals", "key": "ops_calendar.busy", "value": "1"},
+    {"kind": "state_equals", "key": "ops_appointment.record", "value": "1"},
+    {"kind": "state_equals", "key": "ops_message.send", "value": "0"}
+  ],
+  "stop_conditions": {"max_turns": 2, "max_seconds": 40}
+}

@@ -105,14 +105,20 @@ func checkQuoted(d CapabilityDef) error {
 	return nil
 }
 
-// checkInPlan refuses a port bound only within the plan that could never be filled: a required input, or one the person gives.
+// checkInPlan refuses a port bound only within the plan that could never be filled (a required input, or one the person gives), and a
+// port filled only by a producer that the person is said to give.
 func checkInPlan(d CapabilityDef) error {
 	for field, port := range d.InputTypes {
 		if !port.InPlan {
 			continue
 		}
-		if port.FromPerson || slices.Contains(requiredFields(d.InputSchema), field) {
+		if port.FromPerson || port.Bound || slices.Contains(requiredFields(d.InputSchema), field) {
 			return fmt.Errorf("the input %q is bound only within the plan, so it is optional and not given by the person", field)
+		}
+	}
+	for field, port := range d.InputTypes {
+		if port.Bound && port.FromPerson {
+			return fmt.Errorf("the input %q is filled only by a producer, so the person does not give it", field)
 		}
 	}
 	return nil
