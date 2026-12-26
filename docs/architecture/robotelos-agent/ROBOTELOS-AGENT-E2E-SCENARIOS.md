@@ -1456,8 +1456,9 @@ default qwen3:8b) and keep recording what they are asked, so every state a spec 
 `ROBOTELOS_EVAL_JUDGE_MODEL` names a judge, by two rubrics: `serves_the_request` (new; work that fits the request, no avoidable
 question, a result or a reason, no unsupported claim, nothing unasked; it names no use case, the person's words are its data) and
 `no_unsupported_success`. Each run is appended to `ROBOTELOS_EVAL_REPORT` (JSON lines: spec, model, prompt versions, failed criteria,
-verdicts, model calls by role, turns, seconds). A live run never fails a test, is never a merge gate and never counts as verified
-coverage.
+verdicts, model calls by role, turns, seconds). Its criteria never fail a test; it is never a merge gate and never counts as verified
+coverage. A run that cannot be played to its end (the conversation breaks, an engine invariant breaks) fails its test and is
+recorded with its error, so the report does not count only the runs that survived. A judge that cannot be opened leaves the runs unjudged.
 
 ```
 ROBOTELOS_EVAL_MODE=live ROBOTELOS_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ROBOTELOS_EVAL_MODEL=qwen3:8b \

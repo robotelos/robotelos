@@ -70,7 +70,9 @@ func TestSpecs(t *testing.T) {
 					t.Logf("%s: %s", e.Role, e.Text)
 				}
 			}
-			t.Logf("%s (%d trials)", evals.Summary(trials, passed, trials), trials)
+			if !liveEval() { // a live run is counted in its record, not here
+				t.Logf("%s (%d trials)", evals.Summary(trials, passed, trials), trials)
+			}
 		})
 	}
 }
@@ -80,8 +82,7 @@ func runSpec(t *testing.T, spec evals.Spec) (evals.Result, *world) {
 	t.Helper()
 	w := newWorld(t, ReserveProposal)
 	if liveEval() {
-		m, _ := liveModels(t)
-		w.goLive(m)
+		w.startLive(t, spec)
 	}
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	ctx, cancel := context.WithTimeout(w.ctx, specLimit(spec))

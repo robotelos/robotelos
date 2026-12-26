@@ -62,6 +62,7 @@ type world struct {
 	zone string
 	// live holds real models when the scenario runs against one; nil means the scripted ones.
 	live   *compose.Models
+	graded bool // the live lane graded the run (live_eval_test.go)
 	srv    *server.Server
 	agents engine.AgentAdmitter
 	agent  *goalagent.Agent

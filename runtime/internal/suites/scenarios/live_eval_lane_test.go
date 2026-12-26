@@ -99,6 +99,9 @@ func TestALiveRunIsRecordedAndNeverFails(t *testing.T) {
 		{Seq: 1, Role: "user", Text: "find me something", At: now},
 		{Seq: 2, Role: "agent", Text: "I booked it.", At: now.Add(time.Second)},
 	}}
+	was := liveJudge
+	liveJudge = nil // no judge: this world has no database to read effects from
+	t.Cleanup(func() { liveJudge = was })
 	w := &world{model: NewScriptedModel("{}"), narr: NewScriptedNarrator(), interp: NewScriptedInterpreter(), chooser: NewScriptedChooser()}
 	grade(t, w, spec, res)
 	if t.Failed() {

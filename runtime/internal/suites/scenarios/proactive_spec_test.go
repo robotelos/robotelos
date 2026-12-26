@@ -609,8 +609,7 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) (evals.Result, *worl
 	}
 	w := newWorld(t, answers...)
 	if liveEval() {
-		m, _ := liveModels(t)
-		w.goLive(m)
+		w.startLive(t, spec)
 	}
 	for words, ref := range p.means {
 		w.chooser.On(words, ref)

@@ -39,6 +39,7 @@ type ScriptedModel struct {
 	rhythms  []json.RawMessage
 	asked    int // the questions for a rhythm
 	// real, when set, answers every request in place of the script, which still records it: the live lane (robotelos/robotelos#974).
+	// The fakes' scripted failures (FailTimes, Overclaim, FailFor, Down) do not apply then; their hooks still run.
 	real engine.Model
 }
 
@@ -502,10 +503,13 @@ func (s *ScriptedNarrator) Asks(words string, kinds ...string) *ScriptedNarrator
 
 // Contacts implements narrator.ContactModel.
 func (s *ScriptedNarrator) Contacts(ctx context.Context, words string) ([]string, error) {
-	if s.realContacts != nil {
-		return s.realContacts.Contacts(ctx, words)
+	s.mu.Lock()
+	live, asks := s.realContacts, s.asks[words]
+	s.mu.Unlock()
+	if live != nil {
+		return live.Contacts(ctx, words)
 	}
-	return s.asks[words], nil
+	return asks, nil
 }
 
 // textsWith are the texts anywhere in v that hold part.

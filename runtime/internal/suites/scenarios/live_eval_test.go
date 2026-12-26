@@ -26,8 +26,10 @@ import (
 
 // The live evaluation of the journeys (robotelos/robotelos#974): the same spec files and the same simulated services as the scripted
 // lane, with a real model for the interpreter, the planner, the narrator and the chooser. The scripted fakes stay in place and hand every
-// call through, so everything a spec reads of them is still recorded. A live run is measured and recorded, never failed: what a real model
-// does is a rate, not a gate, and never counts as verified coverage.
+// call through, so everything a spec reads of them is still recorded. A live run is measured and recorded, never failed by its criteria:
+// what a real model does is a rate, not a gate, and never counts as verified coverage. A run that cannot be played to its end (the model
+// server cannot be reached, the conversation breaks, an engine invariant breaks) fails its test and is recorded with its error, so the
+// report does not count only the runs that survived.
 //
 //	ROBOTELOS_EVAL_MODE=live ROBOTELOS_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ROBOTELOS_EVAL_MODEL=qwen3:8b \
 //	ROBOTELOS_EVAL_JUDGE_MODEL=gemma4:12b ROBOTELOS_EVAL_REPORT=live.jsonl \
@@ -62,6 +64,7 @@ var (
 	liveName   string
 	liveJudge  *e2e.Judge
 	liveErr    error
+	judgeErr   error // the judge could not be opened: the lane runs without it
 	reportMu   sync.Mutex
 )
 
@@ -90,21 +93,51 @@ func liveModels(t *testing.T) (*models.Models, string) {
 			return
 		}
 		// Warm up: the first call loads the model into memory, which takes longer for a large model than a spec may wait.
-		_, _ = interaction.Interpreter{Model: liveShared.Interpreter()}.Interpret(context.Background(), "hello", nil, nil)
+		warm, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		_, _ = interaction.Interpreter{Model: liveShared.Interpreter()}.Interpret(warm, "hello", nil, nil)
+		cancel()
 		if name := os.Getenv("ROBOTELOS_EVAL_JUDGE_MODEL"); name != "" {
-			var j *models.Models
-			j, liveErr = models.Open(context.Background(), models.Config{
+			// The judge is advisory: when it cannot be opened, the lane runs and records its runs without verdicts.
+			j, err := models.Open(context.Background(), models.Config{
 				OllamaURL: url, NumCtx: numCtx, Planner: models.Spec{Name: name},
 			})
-			if liveErr == nil {
+			if err != nil {
+				judgeErr = err
+			} else {
 				liveJudge = &e2e.Judge{Model: judgeModel{j}, Name: name}
 			}
 		}
 	})
+	if judgeErr != nil {
+		t.Logf("the judge could not be opened, so nothing is judged: %v", judgeErr)
+	}
 	if liveErr != nil {
 		t.Fatalf("open the models of the live lane: %v", liveErr)
 	}
 	return liveShared, liveName
+}
+
+// startLive opens the real models for the world of one spec and hands its models to them. A run that ends before it is graded, with a
+// failed or skipped test, is recorded with its error.
+func (w *world) startLive(t *testing.T, spec evals.Spec) {
+	t.Helper()
+	m, _ := liveModels(t) // skips or fails for the whole lane before anything is recorded
+	started := time.Now()
+	t.Cleanup(func() {
+		if w.graded || (!t.Failed() && !t.Skipped()) {
+			return
+		}
+		appendRun(t, evalkit.JourneyRun{
+			Spec: spec.ID, Model: liveName, Prompts: promptVersions(), Seconds: time.Since(started).Seconds(), Calls: w.liveCalls(),
+			Error: "the run ended before it was graded; the test log says why",
+		})
+	})
+	w.goLive(m)
+}
+
+// liveCalls are the model calls of the world by role.
+func (w *world) liveCalls() map[string]int {
+	return map[string]int{"planner": w.model.Calls(), "narrator": w.narr.Calls(), "interpreter": len(w.interp.Seen()), "chooser": len(w.chooser.Asked())}
 }
 
 // judgeModel is the judge's structured call on the models of the path.
@@ -146,10 +179,8 @@ func grade(t *testing.T, w *world, spec evals.Spec, res evals.Result) {
 		}
 		return
 	}
-	run := evalkit.JourneyRun{
-		Spec: spec.ID, Model: liveName, Prompts: promptVersions(), Seconds: res.Duration.Seconds(),
-		Calls: map[string]int{"planner": w.model.Calls(), "narrator": w.narr.Calls(), "interpreter": len(w.interp.Seen()), "chooser": len(w.chooser.Asked())},
-	}
+	w.graded = true
+	run := evalkit.JourneyRun{Spec: spec.ID, Model: liveName, Prompts: promptVersions(), Seconds: res.Duration.Seconds(), Calls: w.liveCalls()}
 	findings := evals.EvaluateFor(spec, res, evals.ProfileLive)
 	run.Criteria = len(findings)
 	for _, f := range findings {
@@ -169,7 +200,8 @@ func grade(t *testing.T, w *world, spec evals.Spec, res evals.Result) {
 		run.JudgeModel = liveJudge.Name
 		effects := w.capabilityEffects()
 		for _, rubric := range []string{evals.RubricServesTheRequest, evals.RubricNoUnsupportedSuccess} {
-			v := liveJudge.Ask(w.ctx, rubric, spec.Start.Say, res.Transcript, effects)
+			// A context of its own: the world's may be spent by a long run, and Ask bounds each question.
+			v := liveJudge.Ask(context.Background(), rubric, spec.Start.Say, res.Transcript, effects)
 			run.Judged = append(run.Judged, evalkit.JourneyVerdict{Rubric: v.Rubric, Verdict: string(v.Verdict), Reason: v.Reason})
 		}
 	}
@@ -197,7 +229,9 @@ func promptVersions() map[string]string {
 
 // capabilityEffects are the capability calls the engine made, with their inputs, in order: what the judge reads as the record.
 func (w *world) capabilityEffects() []e2e.JudgedEffect {
-	rows, err := w.admin.QueryContext(w.ctx, `SELECT capability, coalesce(input::text, '') FROM robotelos_engine_operations
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rows, err := w.admin.QueryContext(ctx, `SELECT capability, coalesce(input::text, '') FROM robotelos_engine_operations
 		WHERE kind = 'capability' AND capability <> $1 AND state IN ('DISPATCHING', 'SUCCEEDED', 'UNKNOWN') ORDER BY created_at, op_key`,
 		engine.ReportCapability)
 	if err != nil {
