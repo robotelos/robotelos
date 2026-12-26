@@ -2483,6 +2483,30 @@ export interface components {
              */
             visibility?: string;
         };
+        /**
+         * @description AgentCapability says which MCP tool carries out a product capability. The server and the tool must be pinned in
+         *     mcp_servers. The mappings rename fields and nothing else.
+         */
+        v1AgentCapability: {
+            /** @description The id of the capability, such as calendar.busy. */
+            capability?: string;
+            serverId?: string;
+            /** @description The name of the tool, one of the tools pinned for the server. */
+            tool?: string;
+            /**
+             * @description "read" or "write": what the owner declares the tool does. A capability that reads needs "read" and a tool whose
+             *     server says readOnlyHint.
+             */
+            access?: string;
+            /** @description Field of the capability to field of the tool. */
+            input?: {
+                [key: string]: string;
+            };
+            /** @description Field of the capability to field of the tool's result. A field of the elements of a list is written with a dot. */
+            output?: {
+                [key: string]: string;
+            };
+        };
         v1AgentDraft: {
             agentId?: string;
             /**
@@ -2641,6 +2665,12 @@ export interface components {
             /** @description The MCP servers the agent uses, one pin each. A server that a pinned skill allows tools of is pinned too. */
             mcpServers?: components["schemas"]["v1McpServerPin"][];
             strategy?: components["schemas"]["v1AgentStrategy"];
+            /**
+             * @description The product capabilities that a tool of the agent carries out (ADR 0058), one entry per capability. Only an agent of
+             *     the goal_task strategy takes them. The release freezes them; nothing executes them yet, and a runtime refuses such a
+             *     release.
+             */
+            capabilities?: components["schemas"]["v1AgentCapability"][];
         };
         /**
          * @description AgentStrategy selects the native strategy an agent release uses. UNSPECIFIED is not a valid explicit choice;

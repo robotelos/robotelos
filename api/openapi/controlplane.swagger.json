@@ -7305,6 +7305,41 @@
         }
       }
     },
+    "v1AgentCapability": {
+      "type": "object",
+      "properties": {
+        "capability": {
+          "type": "string",
+          "description": "The id of the capability, such as calendar.busy."
+        },
+        "serverId": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string",
+          "description": "The name of the tool, one of the tools pinned for the server."
+        },
+        "access": {
+          "type": "string",
+          "description": "\"read\" or \"write\": what the owner declares the tool does. A capability that reads needs \"read\" and a tool whose\nserver says readOnlyHint."
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Field of the capability to field of the tool."
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Field of the capability to field of the tool's result. A field of the elements of a list is written with a dot."
+        }
+      },
+      "description": "AgentCapability says which MCP tool carries out a product capability. The server and the tool must be pinned in\nmcp_servers. The mappings rename fields and nothing else."
+    },
     "v1AgentDraft": {
       "type": "object",
       "properties": {
@@ -7549,6 +7584,14 @@
         "strategy": {
           "$ref": "#/definitions/v1AgentStrategy",
           "description": "Native strategy. When omitted, the authoring API stores GOAL_TASK. The selected strategy is pinned into a\nschema-versioned immutable release; readers that do not support it must refuse the release."
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1AgentCapability"
+          },
+          "description": "The product capabilities that a tool of the agent carries out (ADR 0058), one entry per capability. Only an agent of\nthe goal_task strategy takes them. The release freezes them; nothing executes them yet, and a runtime refuses such a\nrelease."
         }
       },
       "description": "AgentSpec is the editable content of an agent: what a draft holds and a release freezes."

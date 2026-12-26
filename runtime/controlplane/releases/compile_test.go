@@ -248,6 +248,10 @@ func TestTheFleetSupportsExactlyTheSchemaTheCompilerWrites(t *testing.T) {
 	if fleet.SupportedSchemaVersion != releases.SchemaVersion {
 		t.Fatalf("fleet supports schema %d, the compiler writes %d", fleet.SupportedSchemaVersion, releases.SchemaVersion)
 	}
+	// A release with capabilities is the one exception: nothing executes them yet, so no fleet may take it.
+	if fleet.SupportedSchemaVersion >= releases.CapabilitySchemaVersion {
+		t.Fatalf("fleet supports schema %d, but nothing executes the capabilities of schema %d", fleet.SupportedSchemaVersion, releases.CapabilitySchemaVersion)
+	}
 	a := mustCompile(t, baseSource())
 	if err := fleet.VerifyDigest(a.Bytes, a.Digest); err != nil {
 		t.Fatalf("the fleet cannot verify a digest the compiler wrote: %v", err)

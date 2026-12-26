@@ -278,6 +278,35 @@ message AgentSpec {
   // Native strategy. When omitted, the authoring API stores GOAL_TASK. The selected strategy is pinned into a
   // schema-versioned immutable release; readers that do not support it must refuse the release.
   optional AgentStrategy strategy = 17;
+  // The product capabilities that a tool of the agent carries out (ADR 0058), one entry per capability. Only an agent of
+  // the goal_task strategy takes them. The release freezes them; nothing executes them yet, and a runtime refuses such a
+  // release.
+  repeated AgentCapability capabilities = 18 [(buf.validate.field).repeated.max_items = 50];
+}
+
+// AgentCapability says which MCP tool carries out a product capability. The server and the tool must be pinned in
+// mcp_servers. The mappings rename fields and nothing else.
+message AgentCapability {
+  // The id of the capability, such as calendar.busy.
+  string capability = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string server_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // The name of the tool, one of the tools pinned for the server.
+  string tool = 3 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // "read" or "write": what the owner declares the tool does. A capability that reads needs "read" and a tool whose
+  // server says readOnlyHint.
+  string access = 4 [(buf.validate.field).string = {in: ["read", "write"]}];
+  // Field of the capability to field of the tool.
+  map<string, string> input = 5 [(buf.validate.field).map = {
+    max_pairs: 50
+    keys: {string: {min_len: 1, max_len: 128}}
+    values: {string: {min_len: 1, max_len: 128}}
+  }];
+  // Field of the capability to field of the tool's result. A field of the elements of a list is written with a dot.
+  map<string, string> output = 6 [(buf.validate.field).map = {
+    max_pairs: 50
+    keys: {string: {min_len: 1, max_len: 128}}
+    values: {string: {min_len: 1, max_len: 128}}
+  }];
 }
 
 // McpServerPin is the version of one MCP server that an agent release pins, and the tools it uses from the catalog of that

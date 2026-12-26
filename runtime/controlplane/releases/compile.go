@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,6 +23,11 @@ import (
 // SchemaVersion is the current release artifact format. It pins the effective execution strategy with all resolved
 // agent dependencies so the data plane does not have to infer how an omitted authoring field should behave.
 const SchemaVersion = 4
+
+// CapabilitySchemaVersion is the format of a release that carries capabilities (ADR 0058). Only such a release has it, so
+// that every other release keeps its bytes. No runtime reads it yet (fleet.SupportedSchemaVersion): nothing executes a
+// capability, and a release that names one must be refused and not run without it.
+const CapabilitySchemaVersion = 5
 
 var (
 	// ErrInvalidSource means the input cannot be compiled into a release.
@@ -57,6 +63,18 @@ type Source struct {
 	Skills      []SkillRef
 	Tools       []ToolRef
 	SubAgents   []SubAgentRef
+	// Capabilities are the product capabilities that tools of this release carry out; none keeps schema 4.
+	Capabilities []CapabilityRef
+}
+
+// CapabilityRef is the frozen mapping of one capability to a pinned tool version. ReadOnlyHint is what the server said of
+// that version; it is kept here and not with the tool, so that tools[] is written as before.
+type CapabilityRef struct {
+	Capability, ContractVersion   string
+	ServerID, Tool, ToolVersionID string
+	Access                        string
+	ReadOnlyHint                  bool
+	Input, Output                 map[string]string
 }
 
 // AgentInfo names the agent.
@@ -195,6 +213,12 @@ func Compile(src Source) (Artifact, error) {
 		"subAgents": subAgentDocs(src.SubAgents),
 		"settings":  settingsDoc(src.Spec, strategy),
 	}
+	schema := SchemaVersion
+	if len(src.Capabilities) > 0 {
+		schema = CapabilitySchemaVersion
+		doc["schemaVersion"] = schema
+		doc["capabilities"] = capabilityDocs(src.Capabilities)
+	}
 	b, err := canonicalJSON(doc)
 	if err != nil {
 		return Artifact{}, fmt.Errorf("%w: %w", ErrInvalidSource, err)
@@ -206,7 +230,7 @@ func Compile(src Source) (Artifact, error) {
 			return Artifact{}, err
 		}
 	}
-	return Artifact{Bytes: b, Digest: Digest(b), SchemaVersion: SchemaVersion}, nil
+	return Artifact{Bytes: b, Digest: Digest(b), SchemaVersion: schema}, nil
 }
 
 // Digest returns the content address of an artifact: "sha256:" and 64 hex digits.
@@ -288,6 +312,9 @@ func validate(src Source) error {
 			return bad("sub-agent %s is not pinned to a release digest", s.AgentName)
 		}
 	}
+	if err := validateCapabilities(src); err != nil {
+		return err
+	}
 	if err := validateSchema3(src); err != nil {
 		return err
 	}
@@ -341,6 +368,31 @@ func validateSchema3(src Source) error {
 		}
 		if err := scanForSecrets(srv.AuthConfig, ""); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// validateCapabilities checks what the compiler can see of the capabilities: the strategy, one entry each, and a tool
+// that the release holds. The contracts are checked by the authoring service.
+func validateCapabilities(src Source) error {
+	if len(src.Capabilities) == 0 {
+		return nil
+	}
+	bad := func(format string, args ...any) error {
+		return fmt.Errorf("%w: %s", ErrInvalidSource, fmt.Sprintf(format, args...))
+	}
+	if (src.Spec.Strategy != "" && src.Spec.Strategy != "goal_task") || src.Spec.ExecutionType == "state_machine" {
+		return bad("capabilities are for the goal_task strategy only")
+	}
+	seen := map[string]bool{}
+	for _, c := range src.Capabilities {
+		if c.Capability == "" || seen[c.Capability] {
+			return bad("capabilities must be named and unique")
+		}
+		seen[c.Capability] = true
+		if !slices.ContainsFunc(src.Tools, func(t ToolRef) bool { return t.VersionID == c.ToolVersionID }) {
+			return bad("the capability %s names a tool that the release does not hold", c.Capability)
 		}
 	}
 	return nil
@@ -530,6 +582,27 @@ func serverDoc(s ServerRef) map[string]any {
 		doc["authConfig"] = s.AuthConfig
 	}
 	return doc
+}
+
+func capabilityDocs(in []CapabilityRef) []any {
+	sorted := append([]CapabilityRef(nil), in...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Capability < sorted[j].Capability })
+	out := make([]any, 0, len(sorted))
+	for _, c := range sorted {
+		out = append(out, map[string]any{
+			"capability": c.Capability, "contractVersion": c.ContractVersion, "server": c.ServerID, "tool": c.Tool,
+			"toolVersionId": c.ToolVersionID, "access": c.Access, "readOnlyHint": c.ReadOnlyHint,
+			"input": fieldMap(c.Input), "output": fieldMap(c.Output),
+		})
+	}
+	return out
+}
+
+func fieldMap(m map[string]string) map[string]string {
+	if m == nil {
+		return map[string]string{}
+	}
+	return m
 }
 
 func subAgentDocs(in []SubAgentRef) []any {

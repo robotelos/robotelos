@@ -53,24 +53,35 @@ type agentServerPin struct {
 	Tools           []string `json:"tools,omitempty" jsonschema:"the names of the tools used, from the catalog of that version"`
 }
 
+// agentCapability says which tool of the agent carries out a product capability, as the tools name it.
+type agentCapability struct {
+	Capability string            `json:"capability" jsonschema:"the product capability, such as calendar.busy"`
+	ServerID   string            `json:"server_id" jsonschema:"the ID of one of the MCP servers in mcp_servers"`
+	Tool       string            `json:"tool" jsonschema:"one of the tools pinned for that server"`
+	Access     string            `json:"access" jsonschema:"read or write: what you declare the tool does. A capability that reads needs read and a tool whose server says readOnlyHint"`
+	Input      map[string]string `json:"input,omitempty" jsonschema:"field of the capability to field of the tool"`
+	Output     map[string]string `json:"output,omitempty" jsonschema:"field of the capability to field of the tool's result, with dots for the fields of list elements (busy.start)"`
+}
+
 // agentSpecFields are the fields of an agent spec, as the tools name them.
 type agentSpecFields struct {
-	ModelVersionID       string           `json:"model_version_id,omitempty" jsonschema:"the model version to pin"`
-	PromptVersionID      string           `json:"prompt_version_id,omitempty" jsonschema:"the prompt version to pin"`
-	PersonalityVersionID string           `json:"personality_version_id,omitempty" jsonschema:"a prompt version of the type personality, or empty for none"`
-	Temperature          *float64         `json:"temperature,omitempty" jsonschema:"0 to 2; 0.7 when empty"`
-	MaxSteps             *int32           `json:"max_steps,omitempty" jsonschema:"1 to 50; 20 when empty"`
-	MaxOutputTokens      *int32           `json:"max_output_tokens,omitempty" jsonschema:"at most this many tokens per answer"`
-	ExecutionType        string           `json:"execution_type,omitempty" jsonschema:"standard or state_machine"`
-	Strategy             string           `json:"strategy,omitempty" jsonschema:"goal_task or react. Left out, a new agent is goal_task and a changed draft keeps its strategy; a state_machine agent takes none"`
-	InterruptOn          map[string]any   `json:"interrupt_on,omitempty" jsonschema:"human approval per tool"`
-	RuntimeBehavior      map[string]any   `json:"runtime_behavior,omitempty" jsonschema:"runtime behavior, stored as it is given"`
-	VoiceSettings        map[string]any   `json:"voice_settings,omitempty" jsonschema:"voice settings, stored as they are given"`
-	GuardrailsInput      []any            `json:"guardrails_input,omitempty" jsonschema:"guardrails applied to the input"`
-	GuardrailsOutput     []any            `json:"guardrails_output,omitempty" jsonschema:"guardrails applied to the output"`
-	SkillVersionIDs      []string         `json:"skill_version_ids,omitempty" jsonschema:"the skill versions to pin"`
-	McpServers           []agentServerPin `json:"mcp_servers,omitempty" jsonschema:"the MCP servers the agent uses: one server version each and the tools used from its catalog. A server that a pinned skill allows tools of is pinned too"`
-	SubAgentReleaseIDs   []string         `json:"sub_agent_release_ids,omitempty" jsonschema:"created releases of other agents to use as sub-agents"`
+	ModelVersionID       string            `json:"model_version_id,omitempty" jsonschema:"the model version to pin"`
+	PromptVersionID      string            `json:"prompt_version_id,omitempty" jsonschema:"the prompt version to pin"`
+	PersonalityVersionID string            `json:"personality_version_id,omitempty" jsonschema:"a prompt version of the type personality, or empty for none"`
+	Temperature          *float64          `json:"temperature,omitempty" jsonschema:"0 to 2; 0.7 when empty"`
+	MaxSteps             *int32            `json:"max_steps,omitempty" jsonschema:"1 to 50; 20 when empty"`
+	MaxOutputTokens      *int32            `json:"max_output_tokens,omitempty" jsonschema:"at most this many tokens per answer"`
+	ExecutionType        string            `json:"execution_type,omitempty" jsonschema:"standard or state_machine"`
+	Strategy             string            `json:"strategy,omitempty" jsonschema:"goal_task or react. Left out, a new agent is goal_task and a changed draft keeps its strategy; a state_machine agent takes none"`
+	InterruptOn          map[string]any    `json:"interrupt_on,omitempty" jsonschema:"human approval per tool"`
+	RuntimeBehavior      map[string]any    `json:"runtime_behavior,omitempty" jsonschema:"runtime behavior, stored as it is given"`
+	VoiceSettings        map[string]any    `json:"voice_settings,omitempty" jsonschema:"voice settings, stored as they are given"`
+	GuardrailsInput      []any             `json:"guardrails_input,omitempty" jsonschema:"guardrails applied to the input"`
+	GuardrailsOutput     []any             `json:"guardrails_output,omitempty" jsonschema:"guardrails applied to the output"`
+	SkillVersionIDs      []string          `json:"skill_version_ids,omitempty" jsonschema:"the skill versions to pin"`
+	McpServers           []agentServerPin  `json:"mcp_servers,omitempty" jsonschema:"the MCP servers the agent uses: one server version each and the tools used from its catalog. A server that a pinned skill allows tools of is pinned too"`
+	SubAgentReleaseIDs   []string          `json:"sub_agent_release_ids,omitempty" jsonschema:"created releases of other agents to use as sub-agents"`
+	Capabilities         []agentCapability `json:"capabilities,omitempty" jsonschema:"the product capabilities that tools in mcp_servers carry out, goal_task agents only. A release with them is frozen but no runtime runs it yet"`
 }
 
 type createAgentInput struct {
@@ -142,6 +153,11 @@ func (f agentSpecFields) spec() (*controlplanev1.AgentSpec, error) {
 	}
 	for _, p := range f.McpServers {
 		out.McpServers = append(out.McpServers, &controlplanev1.McpServerPin{ServerId: p.ServerID, ServerVersionId: p.ServerVersionID, Tools: p.Tools})
+	}
+	for _, c := range f.Capabilities {
+		out.Capabilities = append(out.Capabilities, &controlplanev1.AgentCapability{
+			Capability: c.Capability, ServerId: c.ServerID, Tool: c.Tool, Access: c.Access, Input: c.Input, Output: c.Output,
+		})
 	}
 	var err error
 	for _, s := range []struct {
@@ -229,6 +245,9 @@ func (f agentSpecFields) merge(stored *controlplanev1.AgentSpec) (*controlplanev
 	if f.McpServers != nil {
 		out.McpServers = given.McpServers
 	}
+	if f.Capabilities != nil {
+		out.Capabilities = given.Capabilities
+	}
 	if f.SubAgentReleaseIDs != nil {
 		out.SubAgentReleaseIds = given.SubAgentReleaseIds
 	}
@@ -258,7 +277,7 @@ func addAgentTools(server *mcp.Server, client controlplanev1.AgentsClient, logge
 		func(ctx context.Context, c controlplanev1.AgentsClient, in agentReleaseInput) (*controlplanev1.AgentRelease, error) {
 			return c.GetAgentRelease(ctx, &controlplanev1.GetAgentReleaseRequest{AccountId: in.AccountID, AgentId: in.AgentID, Version: in.Version})
 		})
-	add(server, client, logger, AuthoringToolForMethod["Agents/CreateAgent"], "Create an agent with its working draft. Pin a model version and, if wanted, a prompt version, skill versions and MCP servers (one server version each, with the tools used from its catalog). A team agent pins team prompts and skills only.", nil,
+	add(server, client, logger, AuthoringToolForMethod["Agents/CreateAgent"], "Create an agent with its working draft. Pin a model version and, if wanted, a prompt version, skill versions and MCP servers (one server version each, with the tools used from its catalog). capabilities maps a product capability to a pinned tool. A team agent pins team prompts and skills only.", nil,
 		func(ctx context.Context, c controlplanev1.AgentsClient, in createAgentInput) (*controlplanev1.CreateAgentResponse, error) {
 			spec, err := in.spec()
 			if err != nil {
@@ -266,7 +285,7 @@ func addAgentTools(server *mcp.Server, client controlplanev1.AgentsClient, logge
 			}
 			return c.CreateAgent(ctx, &controlplanev1.CreateAgentRequest{AccountId: in.AccountID, Name: in.Name, Description: in.Description, Category: in.Category, Scope: in.Scope, Spec: spec, CommandId: in.CommandID})
 		})
-	add(server, client, logger, AuthoringToolForMethod["Agents/UpdateAgentDraft"], "Change the draft of an agent. Name only the fields that change; the others keep their stored values, and a list that is given replaces the stored one. A MCP server pin without a version keeps the version the draft pins, or takes the current version of a server it did not use before. Sending what the draft holds changes nothing.", nil,
+	add(server, client, logger, AuthoringToolForMethod["Agents/UpdateAgentDraft"], "Change the draft of an agent. Name only the fields that change; the others keep their stored values, and a list that is given replaces the stored one. A MCP server pin without a version keeps the version the draft pins, or takes the current version of a server it did not use before. capabilities left out are kept; a given list replaces them, so a change of mcp_servers must keep the tools they name. Sending what the draft holds changes nothing.", nil,
 		func(ctx context.Context, c controlplanev1.AgentsClient, in updateAgentDraftInput) (*controlplanev1.AgentDraft, error) {
 			stored, err := c.GetAgentDraft(ctx, &controlplanev1.GetAgentDraftRequest{AccountId: in.AccountID, AgentId: in.AgentID})
 			if err != nil {
