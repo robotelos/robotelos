@@ -29,6 +29,7 @@ type farEnd struct {
 	sip, media *net.UDPConn
 	refuse     string        // a final answer instead of 200 OK, for example "486 Busy Here"
 	hold       chan struct{} // when set, an INVITE is answered only once it is closed
+	holdBye    chan struct{} // when set, a BYE is answered only once it is closed
 
 	mu       sync.Mutex
 	phone    netip.AddrPort // where the SIP of the phone comes from
@@ -94,6 +95,9 @@ func (f *farEnd) serve() {
 					"a=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\n", f.media.LocalAddr().(*net.UDPAddr).Port)
 			}
 		case "BYE":
+			if f.holdBye != nil {
+				<-f.holdBye
+			}
 		default:
 			continue
 		}
