@@ -18,7 +18,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
-// QuotesRecord is the id of the capability that keeps what a service answered the person: who, what it costs and when it can come (ADR
+// QuotesRecord is the id of the capability that keeps what a service answered the person: who, what it costs and the time it offers (ADR
 // 0057 decision 6). It is a handoff: the person sends the inquiry themselves and comes back with the answer, and only their own words
 // fill it. Nothing is sent to anybody.
 const QuotesRecord = "quotes.record"
@@ -50,7 +50,7 @@ func quotesRecord() taskplanner.CapabilityDef {
 			"type": "object", "additionalProperties": false, "required": []any{"provider", "offered_at", "price", "currency"},
 			"properties": map[string]any{
 				"provider":   map[string]any{"type": "string", "minLength": 2.0, "maxLength": 100.0, "description": "Who answered?"},
-				"offered_at": map[string]any{"type": "string", "format": "local-date-time", "description": "When can they come?"},
+				"offered_at": map[string]any{"type": "string", "format": "local-date-time", "description": "The time the service offers for the work, as the answer states it."},
 				"price":      map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What do they ask for it, in whole units of the currency?"},
 				"currency":   map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of that price, as a three-letter code."},
 			},

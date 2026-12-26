@@ -4,9 +4,11 @@
 package prompts
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestEmbeddedPromptsLoadAndAreStructured(t *testing.T) {
@@ -339,6 +341,26 @@ func TestTheNarratorPromptPutsSafetyFirstAndTellsWhatAPhotoShows(t *testing.T) {
 	}
 	if v, err := strconv.Atoi(p.Version); err != nil || v < 45 {
 		t.Errorf("the narrator prompt version is %q, want 45 or later", p.Version)
+	}
+}
+
+// The safety steps fit the kind of danger the person names, not one trade: rule 37 names no appliance and no tap
+// (robotelos/robotelos#973).
+func TestTheNarratorSafetyRuleFitsEveryKindOfDanger(t *testing.T) {
+	p := Narrator()
+	_, rule, _ := strings.Cut(p.Text, "37. When the user's words name a danger")
+	rule, _, _ = strings.Cut(rule, "\n")
+	if !strings.Contains(rule, "fit that kind of danger") {
+		t.Error("rule 37 does not fit its steps to the kind of danger")
+	}
+	words := strings.FieldsFunc(rule, func(r rune) bool { return !unicode.IsLetter(r) })
+	for _, word := range []string{"appliance", "unplug", "fuse", "tap"} {
+		if slices.Contains(words, word) {
+			t.Errorf("rule 37 still names %q, a step of one kind of household fault", word)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 51 {
+		t.Errorf("the narrator prompt version is %q, want 51 or later", p.Version)
 	}
 }
 

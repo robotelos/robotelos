@@ -1413,3 +1413,33 @@ answer is not read into a quote; the person says it. Nothing is booked with the 
 starts after it is no overlap, since how long the work takes is not known. Code does not order the calendar read before the yes: a plan
 that leaves it out asks without overlaps. Once an appointment was entered, a revision of the quote in the same goal does not enter a
 second one.
+
+### 3.56 Genericity review of the epic's solutions (robotelos/robotelos#973)
+
+After PA-J08 an independent agent read everything epic #592 added and asked of each part: does code or a prompt name a use case,
+would a third, unrelated source fit without code change, are names domain-neutral, and is one mechanism built twice.
+
+**Generic, no change:** every `CapabilityDef` field and port flag (Spans/Holder, News, Presents, Askable, Quoted, OwnWords,
+InternalInputs, OptionalOutputs, NotifyOnly, Outcome, Lasting, Makes, Watchable, Supersedes, Handoff, `InPlan`, `Bound`,
+`FromPerson`) and their registry checks; the engine mechanisms (overlaps, told once, standing goals, handoff, press, widgets,
+things, effects, approvals, allowances, bindings) name no capability; semantic port types are declared by capabilities only;
+date reading is CLDR data; web.search, photos.read, drafts.write, calendar.busy, appointment.record, schedule.* and reminder.create
+carry no domain words; offers.compare serves four journeys and spans serve documents, quotes and the calendar alike.
+
+**Fixed here:** the narrator's safety rule (37, prompt v51) names kinds of danger instead of household steps (unplug, fuse, tap);
+quotes.record asks for the time a service offers instead of when it can come (a visit was assumed).
+
+**Filed:**
+
+| Finding | Issue |
+|---------|-------|
+| The narrator has one rule per capability output shape (rules 29, 30, 33, 34, 35, 38) | robotelos/robotelos#990 |
+| offers.compare parses English words for needs, costs and terms | robotelos/robotelos#991 |
+| The offers query has a tariff shape; the browser-agent task is English prose in Go | robotelos/robotelos#992 |
+| Hiding private members lives in one provider | robotelos/robotelos#993 |
+| One made thing is declared three times (Makes, Lasting, Supersedes) | robotelos/robotelos#994 |
+| restaurant.search, the document item kinds and catalog texts in Go need owner decisions | robotelos/robotelos#995 |
+
+**Kept on purpose:** a `plan.unsupported` reason is a sentence for the narrator, which retells it in the person's language
+(as `taskplanner.UnsupportedRhythm` already is); it is model-facing data, not parsed. The privacy guard of web.search lets a
+five-digit group before an amount pass as a postal code; widening that guard is part of robotelos/robotelos#992.
