@@ -1602,7 +1602,9 @@ capability, so whatever reserves a table and whatever cancels one at the same so
 held-out runs 96 were exact (80 %), 12 named a wrong thing (10 %), 3 missed one and 9 asked. The person sees the thing before anything is cancelled,
 so a wrong pick costs a no and not a table. A first run of the 23 planner requests passed 36 of 69; it had the rule about moving in the planner's prompt
 (version 22). With it the two older sets of the planner got worse (96 to 91 of 158 and 82 to 75 of 144), so the prompt is back at version 21, which
-measured better, and the rule is in the catalog entry. The planner requests have not been measured again since. The bar gates the capability in the product's catalog;
+measured better, and the rule is in the catalog entry. Measured again
+with the rule there, 39 of 69 passed, and no run planned a second booking or a cancellation in place of a move (3 runs before); most of the
+other failures ask back where the right answer is that it is not possible. The bar gates the capability in the product's catalog;
 today `restaurant.cancel` is offered to tests only.
 
 **Limits.** "Cancel both" is told as ambiguous: one thing for each request. Of more than ten things only the newest are offered; the person is
