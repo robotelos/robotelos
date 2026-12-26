@@ -6,7 +6,7 @@ aliases:
   - /docs/get-started/quickstart/
 ---
 
-This guide gets a complete Robotelos instance running on your machine and shows you how to talk to it. You need Go 1.27 and Docker. When you have talked to the built-in agent, [create your own](/docs/getting-started/create-your-first-agent/): in the console, with `robotelos apply -f`, or by asking Claude.
+This guide gets a complete Robotelos instance running on your machine and shows you how to talk to it. You need Docker, and Go 1.27 to build from source. To skip the build, see [Install from published artifacts](/docs/getting-started/install/). When you have talked to the built-in agent, [create your own](/docs/getting-started/create-your-first-agent/): in the console, with `robotelos apply -f`, or by asking Claude.
 
 ## Step 1: Get the tools
 
