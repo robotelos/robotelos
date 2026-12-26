@@ -18,7 +18,7 @@ func TestTheMCPSecretToolsLinkNoSecretStore(t *testing.T) {
 		modulePath + "runtime/dataplane/fleetsecrets",
 		modulePath + "runtime/internal/domain/intakegrant",
 		modulePath + "runtime/internal/persistence",
-		modulePath + "runtime/internal/controlplane",
+		modulePath + "runtime/internal/testsupport/platformtest",
 		modulePath + "runtime/controlplane",
 		modulePath + "runtime/dataplane",
 		modulePath + "secretrevoke",

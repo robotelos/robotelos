@@ -8,7 +8,7 @@ package stack
 import (
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // Run is platformtest.Run for test binaries outside runtime/ that cannot import it: one PostgreSQL container for the

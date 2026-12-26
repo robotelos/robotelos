@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 func recordSecretVersion(e *platformtest.Env, accountID, fleetID, ref, versionID string) {

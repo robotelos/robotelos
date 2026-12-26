@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/fleet"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 func usageRow(account, key string) fleet.UsageRow {

@@ -14,7 +14,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/skills"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // server stores an MCP server of the account with a version; tool stores a tool of it.

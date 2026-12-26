@@ -17,7 +17,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/reconcile"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // One event that cannot be handled must not stop the others: it is backed off, retried and finally parked,

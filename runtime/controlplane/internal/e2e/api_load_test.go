@@ -25,7 +25,7 @@ import (
 	"github.com/robotelos/robotelos/platform"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformtest/oracle"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // The load and stability tests of the Platform API: the real gRPC server over the real services

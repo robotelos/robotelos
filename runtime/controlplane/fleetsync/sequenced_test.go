@@ -11,7 +11,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // A transport that holds no stream reports with an epoch and a sequence and means what a stream means: order, removal and

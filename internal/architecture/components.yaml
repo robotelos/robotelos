@@ -211,7 +211,6 @@ components:
       - runtime/internal/testsupport
       - runtime/internal/suites/scenarios
       - runtime/internal/suites/dashboards
-      - runtime/internal/controlplane/platformtest
       - runtime/controlplane/platformtest/stack
       - internal/modelstest
       - evalkit/internal/reportstore/reportstoretest

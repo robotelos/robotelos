@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // Two runs of an agent report over the unary calls at once. The fleet's session is taken by whichever call reaches it

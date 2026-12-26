@@ -17,7 +17,7 @@ import (
 	"github.com/robotelos/robotelos/releasestore"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/a2abinding"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/a2adirectory"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 var ctx = context.Background()
