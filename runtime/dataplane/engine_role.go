@@ -626,7 +626,7 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	built, err := compose.Engine(compose.EngineConfig{
 		DB: engineDB, Owner: cfg.Owner, Lease: cfg.Lease, Poll: cfg.Poll, Zone: cfg.Zone,
 		Conversations: store, Models: compose.Models{Narrator: ms.Narrator(), Contacts: ms.Contacts(), Planner: ms.Planner()},
-		Catalog: catalog, Policy: allowAll{},
+		Catalog: catalog, Known: knownCapabilities(cfg), Policy: allowAll{},
 		Providers: providers,
 		Presence:  presence, Bus: bus, Origin: "engine:" + cfg.Owner, AfterReport: afterReport,
 		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls,
@@ -727,6 +727,14 @@ func startNotifier(n *notify.Notifications, interval time.Duration, logger *slog
 	})
 }
 
+// knownCapabilities are the capabilities that the operator allows, whether they can be run now or not.
+func knownCapabilities(cfg EngineConfig) *taskplanner.Registry {
+	if cfg.TestCapabilities {
+		return capabilities.RegistryWithTest()
+	}
+	return capabilities.Registry()
+}
+
 // catalogAndProviders is what the engine can plan with and run: the product's capabilities, and the
 // ones that exist for tests when the operator asked for them. more holds further providers, by capability.
 func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider, more ...map[string]engine.Provider) (*taskplanner.Registry, map[string]engine.Provider, func(), error) {
@@ -750,9 +758,9 @@ func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider,
 		{capabilities.RestaurantReserve, cfg.RestaurantURL, "restaurant reservation"},
 		{capabilities.TaxiBook, cfg.TaxiURL, "taxi"},
 	}
-	if cfg.TestCapabilities {
-		// The cancel is served by the same restaurant as the booking it supersedes, and exists for tests only: the product catalog does not
-		// offer it until a design with the person's approval exists.
+	if cfg.TestCapabilities && cfg.KeepThings {
+		// The cancel is served by the same restaurant as the table it ends, which it can find only when the engine keeps things. It exists
+		// for tests only: the product catalog does not offer it.
 		remotes = append(remotes, struct{ capability, url, what string }{capabilities.RestaurantCancel, cfg.RestaurantURL, "restaurant cancel"})
 	}
 	for _, remote := range remotes {
@@ -771,10 +779,7 @@ func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider,
 		providers[capabilities.TestWalk] = capabilities.Trip{}
 	}
 	// What is offered is what can be run: a capability without a provider is left out of the catalog.
-	full := capabilities.Registry()
-	if cfg.TestCapabilities {
-		full = capabilities.RegistryWithTest()
-	}
+	full := knownCapabilities(cfg)
 	var offered []taskplanner.CapabilityDef
 	for _, d := range full.List() {
 		if _, has := providers[d.ID]; has {

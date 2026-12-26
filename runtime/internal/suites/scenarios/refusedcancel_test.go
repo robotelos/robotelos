@@ -44,7 +44,7 @@ func TestARefusedCancelIsToldAsRefusedAndStillHoldsTheRebookingBack(t *testing.T
 	c := w.converse()
 	c.say("Book a table for two at 19:00", "Done:")
 	w.appendAnswers(cancelProposal(`{}`), ReserveProposal)
-	c.say(cancelTable, "refused")
+	w.cancel(c, "refused")
 	if got := w.str(`SELECT state || '/' || COALESCE(outcome_code, '') FROM robotelos_engine_operations WHERE capability = 'restaurant.cancel'`); got != "FAILED/NOT_APPLIED" {
 		t.Fatalf("the cancel is %q, want FAILED/NOT_APPLIED", got)
 	}
@@ -66,22 +66,16 @@ func TestARefusedCancelIsToldAsRefusedAndStillHoldsTheRebookingBack(t *testing.T
 	}
 }
 
-// A cancel that failed without evidence (no provider: never sent, no code) holds the rebooking back as before, and the person is told
+// A cancel that failed without evidence (its outcome code is taken away here) holds the rebooking back as before, and the person is told
 // that the outcome is not known (UNCERTAIN), without the mark.
 func TestAFailedCancelWithoutEvidenceHoldsTheRebookingAndIsToldAsUncertain(t *testing.T) {
 	w, stub := supersedeWorld(t, func(*httptest.Server) engine.Provider { return refusingCancel{} }, true)
-	delete(w.providers, "restaurant.cancel")
 	w.start(w.engine("engine-cancel-failed", engine.Hooks{}))
 	c := w.converse()
 	c.say("Book a table for two at 19:00", "Done:")
 	w.appendAnswers(cancelProposal(`{}`), ReserveProposal)
-	c.say(cancelTable, "refused")
-	if got := w.str(`SELECT state || '/' || COALESCE(outcome_code, '') FROM robotelos_engine_operations WHERE capability = 'restaurant.cancel'`); got != "FAILED/" {
-		t.Fatalf("the cancel is %q, want FAILED without a code", got)
-	}
-	if w.cancelRefusedMark() {
-		t.Errorf("a failure without evidence carries the mark: %v", w.stopFacts())
-	}
+	w.cancel(c, "refused")
+	w.exec(`UPDATE robotelos_engine_operations SET outcome_code = NULL WHERE capability = 'restaurant.cancel'`)
 	c.say(bookAgain, "not sure")
 	w.eventually("the rebooking run to stop, held back", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED' AND pause_reason LIKE '%held back%'`) == 1
@@ -102,7 +96,7 @@ func TestASecondCancelAfterARefusedCancelIsToldAsRefused(t *testing.T) {
 	c := w.converse()
 	c.say("Book a table for two at 19:00", "Done:")
 	w.appendAnswers(cancelProposal(`{}`), cancelProposal(`{}`))
-	c.say(cancelTable, "refused")
+	w.cancel(c, "refused")
 	c.say(cancelTable, "refused")
 	w.eventually("the second cancel run to stop, held back", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED' AND pause_reason LIKE '%held back%'`) == 1

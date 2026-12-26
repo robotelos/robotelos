@@ -488,8 +488,8 @@ func approvalOutcomes(st *runState, tree behavior.Tree, out map[string]behavior.
 // openApproval asks the person, in the decision that opens the approval: the wait, and the
 // question as a report that is an Operation like any other. Nothing of the step is sent. An
 // approval that was open in the conversation for another run is superseded: a conversation is asked
-// one thing at a time.
-func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.AwaitRequest) error {
+// one thing at a time. thing is the id of the thing that the step ends, for a step that ends one (askAbout).
+func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.AwaitRequest, thing string) error {
 	step := stepOf(st.Plan, aw.NodeKey)
 	if step == nil {
 		return e.pause(ctx, st, "plan_unreadable", "the plan has no step for "+aw.NodeKey)
@@ -539,7 +539,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	n := st.Approvals[aw.NodeKey].Asked // 0 for the first question
 	key := approvalReportKey(step.Key, n)
 	id := approvalWaitID(st.ID, aw.NodeKey, n)
-	refDef, byRef := e.byReference(step.Capability)
+	endDef, ending := e.ends(step.Capability)
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
 		if len(found.list) > 0 {
@@ -554,34 +554,18 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			data["reported_undone"] = true
 		}
 		stored := map[string]any{}
-		if byRef {
-			// The booking is resolved once, here, under the supersede lock: the person is shown its facts and never its id, and the id is
-			// pinned in the wait, where only the bind after the yes reads it (bindPinned).
-			if err := lockSupersede(ctx, tx, st); err != nil {
-				return err
-			}
-			b, err := e.resolveOneBooking(ctx, tx, st, refDef, step.Input)
-			if err != nil {
-				return err
-			}
-			sup, _ := taskplanner.ResolvingSupersede(refDef)
-			facts := b.facts(sup.Reference)
-			if showsNothing(mustJSON(facts)) {
-				// A booking the person cannot be told about is no booking they can say yes to: refused, nothing is asked.
-				return errBookingUnknown
-			}
-			// The steps under the resource's stored key that have ended now are pinned with it, only into the wait: at the yes, any other
-			// step under that key holds the superseding step back (checkPinnedRows, design-cancel-with-approval.md, 3.7).
-			pinned, err := pinRows(ctx, tx, st, sup, b.id)
+		if ending {
+			// The person is shown what they would lose and never its identifier, which is pinned in the wait, where only the bind after
+			// the yes reads it (bindPinned).
+			facts, pins, err := e.askable(ctx, tx, st, endDef, thing)
 			if err != nil {
 				return err
 			}
 			data["details"], data["booking"] = facts, true
-			stored[pinnedBookingKey] = b.id
-			stored[pinnedRowsKey] = pinned
+			maps.Copy(stored, pins)
 		}
 		told := data
-		if st.Request.Press != nil || byRef || len(step.Bindings) > 0 {
+		if st.Request.Press != nil || ending || len(step.Bindings) > 0 {
 			// The details are those of an item that a source listed, of a booking as it was kept, or values earlier steps made, and not
 			// the person's words.
 			told = maps.Clone(data)

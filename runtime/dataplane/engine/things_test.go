@@ -60,6 +60,30 @@ func (sourced) Lookup(context.Context, Call) (json.RawMessage, bool, error) {
 	return nil, false, nil
 }
 
+// A capability that ends things can find none when none are kept: the engine does not start with it, rather than say that there is nothing.
+func TestAnEngineThatKeepsNothingServesNoCapabilityThatEndsThings(t *testing.T) {
+	for _, c := range []struct {
+		keep, served bool
+		source       sourced
+		ok           bool
+	}{{true, true, "bistro.example", true}, {true, true, "", false}, {true, true, "none", false}, {false, true, "bistro.example", false}, {false, false, "", true}} {
+		providers := map[string]Provider{}
+		if c.served {
+			providers["table.cancel"] = c.source
+		}
+		if c.served && c.source == "none" {
+			providers["table.cancel"] = struct{ Provider }{c.source} // a provider without a source
+		}
+		_, err := New(Config{
+			DB: &sql.DB{}, Owner: "o", Model: defModel{}, Policy: defPolicy{}, KeepThings: c.keep, Providers: providers,
+			Catalog: madeCatalog{taskplanner.CapabilityDef{ID: "table.cancel", Ends: &taskplanner.Ending{Type: "reservation", Input: "id"}}},
+		})
+		if (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+}
+
 func TestAProviderThatMakesThingsMustNameAUsableSource(t *testing.T) {
 	build := func(p Provider, makes *taskplanner.Thing, keep bool) error {
 		_, err := New(Config{

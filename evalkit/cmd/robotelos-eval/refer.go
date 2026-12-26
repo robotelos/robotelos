@@ -12,10 +12,10 @@ import (
 	"github.com/robotelos/robotelos/evalkit"
 	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
-	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
 
-// newReferCommand measures the question which earlier thing a new one is for (taskplanner.RenderRefer) against the bar for storing its answer.
+// newReferCommand measures the question which earlier thing a new one is for, or which one is to be cancelled (taskplanner.RenderRefer),
+// against the bar of its dataset.
 func newReferCommand(getenv func(string) string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "refer",
@@ -53,7 +53,7 @@ func newReferCommand(getenv func(string) string) *cobra.Command {
 		if err != nil {
 			return fail("%w", err)
 		}
-		report := evalkit.RunRefer(ctx, proposer{mm}, data, evalkit.Options{K: *k, Model: *model, Prompt: prompts.Refer().Ref(), Set: *set})
+		report := evalkit.RunRefer(ctx, proposer{mm}, data, evalkit.Options{K: *k, Model: *model, Set: *set})
 		x := report.Metrics
 		_, _ = fmt.Fprintf(stdout, "refer, model %s, prompt %s, set %q, k=%d, %d runs\n", report.Model, report.Prompt, report.Set, report.K, x.Runs)
 		_, _ = fmt.Fprintf(stdout, "exact %d/%d, pass^k %d/%d cases; wrong %d, missed %d, asked %d, unusable %d\n", x.Exact, x.Runs, x.PassK, len(report.Cases), x.Wrong, x.Missed, x.Asked, x.Unusable)
@@ -61,10 +61,10 @@ func newReferCommand(getenv func(string) string) *cobra.Command {
 		switch {
 		case report.Set != evalkit.SetHeld || report.K < 3:
 			verdict = "not judged, this is another run"
-		case x.MeetsBar():
+		case x.Meets(data.Bar()):
 			verdict = "met"
 		}
-		_, _ = fmt.Fprintf(stdout, "bar for storing a pick without asking (held, k=3): %s\n", verdict)
+		_, _ = fmt.Fprintf(stdout, "bar for %s (held, k=3): %s\n", data.Bar().For, verdict)
 		for _, c := range report.Cases {
 			for _, run := range c.Runs {
 				if run.Got != c.Case.Want {

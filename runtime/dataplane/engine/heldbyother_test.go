@@ -9,12 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
 
-// The rule of a step under the stored key (design-cancel-with-approval.md, 3.7). known is true for a step of the pinned set, and for every
-// step on the unpinned path. A known step in a terminal state never holds the superseding step back; a step that is open or of unknown
+// The rule of a step under the stored key (design-cancel-with-approval.md, 3.7). known is true for a step of the pinned set. A known step in a terminal state never holds the superseding step back; a step that is open or of unknown
 // outcome always does, known or not; a step outside the set holds it back unless it was cancelled before it was ever sent.
 func TestHoldsUnderKey(t *testing.T) {
 	for _, tc := range []struct {
@@ -53,9 +51,9 @@ func TestHoldsUnderKey(t *testing.T) {
 // A question whose payload is not a JSON object, or has no pinned set, binds nothing at the yes; nothing is read before that is known (the
 // querier is nil).
 func TestCheckPinnedRowsWithoutAReadablePayloadIsBookingChanged(t *testing.T) {
-	sup := taskplanner.Supersede{Capability: "slot.hold", Field: "hold_ref"}
+	e := &Engine{}
 	for _, payload := range []string{`not json`, `[1,2]`, `{"what":"w"}`, `{"` + pinnedRowsKey + `":null}`} {
-		err := checkPinnedRows(t.Context(), nil, &runState{}, sup, "R1", json.RawMessage(payload))
+		err := e.checkPinnedRows(t.Context(), nil, "acct_1", KeptThing{}, json.RawMessage(payload))
 		if !errors.Is(err, errBookingChanged) {
 			t.Errorf("payload %s: err = %v, want errBookingChanged", payload, err)
 		}

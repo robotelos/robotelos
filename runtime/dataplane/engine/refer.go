@@ -40,8 +40,8 @@ type referCall struct {
 	Kind          string                 `json:"kind"`
 	PromptVersion string                 `json:"promptVersion"`
 	Input         taskplanner.ReferInput `json:"input"`
-	Relation      string                 `json:"relation"`
-	ThingIDs      []string               `json:"thingIds"` // of Input.Things, in its order
+	Relation      string                 `json:"relation,omitempty"` // none for a step that ends a thing (resolve.go)
+	ThingIDs      []string               `json:"thingIds"`           // of Input.Things, in its order
 	Trust         bool                   `json:"trust,omitempty"`
 	// Later are the fields of the step that had no value yet when the question was asked.
 	Later []string `json:"later,omitempty"`
@@ -203,23 +203,16 @@ func (e *Engine) referCallFor(ctx context.Context, st *runState, plan []taskplan
 		if call.Settled = len(before) > 0; call.Settled && !call.Trust {
 			return call, false, nil
 		}
-		things, err := currentThings(ctx, e.cfg.DB, by, r.Types, nil, in.Now, taskplanner.MaxListedThings+1)
+		things, err := e.currentThings(ctx, e.cfg.DB, by, r.Types, nil, nil, in.Now, taskplanner.MaxListedThings+1)
 		if err != nil {
 			return call, false, err
 		}
-		if len(things) > taskplanner.MaxListedThings {
-			things, call.Input.More = things[:taskplanner.MaxListedThings], true
-		}
-		// The newest are offered, and they are numbered in the order in which they take place, as people say "the first".
-		slices.SortStableFunc(things, func(a, b KeptThing) int { return a.Starts.Compare(b.Starts) })
-		for _, t := range things {
-			call.add(t, in.Zone)
-		}
+		call.addNewest(things, in.Zone)
 		return call, len(things) > 0, nil
 	}
 	// The answer is read against the list that the question was asked from, without what is over or was cancelled in the meantime. When that
 	// is something the person was offered, "the first" may be another one now, and no relation is better than a wrong one.
-	things, err := currentThings(ctx, e.cfg.DB, by, r.Types, earlier.ThingIDs, in.Now, taskplanner.MaxListedThings)
+	things, err := e.currentThings(ctx, e.cfg.DB, by, r.Types, nil, earlier.ThingIDs, in.Now, taskplanner.MaxListedThings)
 	if err != nil {
 		return call, false, err
 	}
@@ -238,6 +231,18 @@ func (e *Engine) referCallFor(ctx context.Context, st *runState, plan []taskplan
 		}
 	}
 	return call, len(call.Input.Offered) > 0, nil
+}
+
+// addNewest lists the things, the newest of them when they are too many. They are numbered in the order in which they take place, as people say
+// "the first".
+func (c *referCall) addNewest(things []KeptThing, zone string) {
+	if len(things) > taskplanner.MaxListedThings {
+		things, c.Input.More = things[:taskplanner.MaxListedThings], true
+	}
+	slices.SortStableFunc(things, func(a, b KeptThing) int { return a.Starts.Compare(b.Starts) })
+	for _, t := range things {
+		c.add(t, zone)
+	}
 }
 
 func (c *referCall) add(t KeptThing, zone string) {
@@ -389,12 +394,23 @@ func (e *Engine) linkThing(ctx context.Context, tx *sql.Tx, st *runState, o op, 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_thing_links (account_id, owner_id, from_thing_id, relation, to_thing_id, basis, run_id, op_key)
 		SELECT t.account_id, t.owner_id, $1, $2, t.thing_id, $3, $4, $5 FROM robotelos_things t
-		 WHERE t.thing_id = $6 AND t.account_id = $7 AND t.owner_id = $8 AND t.agent_id = $9 AND `+notUndone+`
+		 WHERE t.thing_id = $6 AND t.account_id = $7 AND t.owner_id = $8 AND t.agent_id = $9 AND `+notUndone+` AND `+notEnded(10)+`
 		ON CONFLICT DO NOTHING`,
-		made.id, call.Relation, ref.basis, st.ID, o.Key, ref.thing, st.Account, made.owner, st.Request.AgentID); err != nil {
+		append([]any{made.id, call.Relation, ref.basis, st.ID, o.Key, ref.thing, st.Account, made.owner, st.Request.AgentID}, e.endedArgs(call.types())...)...); err != nil {
 		return fmt.Errorf("engine: keep what the thing of %s is for: %w", o.Key, err)
 	}
 	return nil
+}
+
+// types are the types of the things that the question was about.
+func (c referCall) types() []string {
+	var out []string
+	for _, t := range c.Input.Things {
+		if !slices.Contains(out, t.Type) {
+			out = append(out, t.Type)
+		}
+	}
+	return out
 }
 
 // sentAsAsked says whether the input that was sent holds the values the question was asked with, and no others than those that were missing.

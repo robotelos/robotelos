@@ -232,8 +232,8 @@ func TestConcurrentFirstSubmitsStoreOneRoot(t *testing.T) {
 	}
 }
 
-// The supersede lock is the lineage's: a rebooking in the successor waits while the root's lock is held.
-func TestTheSupersedeLockIsTheLineages(t *testing.T) {
+// The lock is the account's: a thing can be cancelled from any conversation, so a rebooking in any of them waits while it is held.
+func TestTheLockOfTheEndingsIsTheAccounts(t *testing.T) {
 	w := newSupersedeWorld(t, true)
 	w.bookIn("acct_1", "conv_a", "", "R1")
 	rebook := w.runIn("acct_1", "conv_b", "conv_a")
@@ -242,7 +242,7 @@ func TestTheSupersedeLockIsTheLineages(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = hold.Rollback() }()
-	if _, err := hold.ExecContext(w.ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "supersede/acct_1/conv_a"); err != nil {
+	if _, err := hold.ExecContext(w.ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "supersede/acct_1"); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -251,7 +251,7 @@ func TestTheSupersedeLockIsTheLineages(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		t.Fatalf("the rebooking in the successor was decided while the lineage was locked: %v", err)
+		t.Fatalf("the rebooking in the successor was decided while the endings of the account were locked: %v", err)
 	case <-time.After(700 * time.Millisecond):
 	}
 	if err := hold.Commit(); err != nil {

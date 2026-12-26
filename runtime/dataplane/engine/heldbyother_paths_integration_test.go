@@ -12,17 +12,14 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
 // The fail-closed and error paths of the rule of the steps under the stored key (design-cancel-with-approval.md, 3.7): a pinned set that
-// cannot be read, a resource that is named under another key after the question, a resource without a stored key, the unpinned path over
-// several keys, and a read that fails. Every one of them writes no superseding Operation.
+// cannot be read, a resource that is named under another key after the question, a resource without a stored key, and a read that fails. Every one of them writes no superseding Operation.
 
-// sup is the declaration of the pair the rule reads.
-func (p pair) sup() taskplanner.Supersede {
-	return taskplanner.Supersede{Capability: p.made, Field: p.field, Reference: p.reference}
+// kept is the thing that the pair makes and the source calls so.
+func (p pair) kept(id string) KeptThing {
+	return KeptThing{Type: p.thing, Source: "bistro.example", ExternalID: id}
 }
 
 // A question whose pinned set is there but tells nothing (no key, no step, or not an object) binds nothing at the yes.
@@ -33,7 +30,7 @@ func TestAPinnedSetThatTellsNothingFailsClosed(t *testing.T) {
 		"not an object": `"some-key"`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newHeldWorld(t, slotPair, true)
+			w := newHeldWorld(t, slotPair)
 			st := w.asked()
 			w.exec(`UPDATE robotelos_engine_waits SET payload = jsonb_set(payload::jsonb, '{`+pinnedRowsKey+`}', $1::jsonb)::json WHERE kind = 'APPROVAL'`, set)
 			err := w.create(w.yes(st))
@@ -52,10 +49,10 @@ func TestAPinnedSetThatTellsNothingFailsClosed(t *testing.T) {
 func TestAnotherStoredKeyNamingTheResourceAfterTheQuestionRefuses(t *testing.T) {
 	for _, p := range []pair{tablePair, slotPair} {
 		t.Run(p.ender, func(t *testing.T) {
-			w := newHeldWorld(t, p, true)
+			w := newHeldWorld(t, p)
 			st := w.asked()
 			other := w.run("acct_1")
-			if err := w.step(other, "c/dddddddd/made", p.made, p.input, "SUCCEEDED", `{"status":"confirmed","`+p.field+`":"R1"}`); err != nil {
+			if err := w.step(other, "c/dddddddd/made", p.made, p.input, "SUCCEEDED", `{"status":"confirmed","`+p.output+`":"R1"}`); err != nil {
 				t.Fatal(err)
 			}
 			w.finish(other.ID)
@@ -66,11 +63,10 @@ func TestAnotherStoredKeyNamingTheResourceAfterTheQuestionRefuses(t *testing.T) 
 
 // A resource that no succeeded step names has no stored key: the pinned set is refused as an unknown resource, not as an empty set.
 func TestPinRowsOfAResourceWithoutAStoredKeyIsUnknown(t *testing.T) {
-	w := newHeldWorld(t, slotPair, true)
+	w := newHeldWorld(t, slotPair)
 	w.land("acct_1", slotPair.input, "SUCCEEDED", "R1")
-	st := w.run("acct_1")
 	w.inTx(func(tx *sql.Tx) {
-		pinned, err := pinRows(w.ctx, tx, st, slotPair.sup(), "R2")
+		pinned, err := w.e.pinRows(w.ctx, tx, "acct_1", slotPair.kept("R2"))
 		if !errors.Is(err, errBookingUnknown) {
 			t.Fatalf("pinRows = %+v, %v; want errBookingUnknown", pinned, err)
 		}
@@ -79,54 +75,24 @@ func TestPinRowsOfAResourceWithoutAStoredKeyIsUnknown(t *testing.T) {
 
 // A question pins every step under the key that had ended, with the stored key of those steps.
 func TestPinRowsPinsTheKeyAndTheEndedSteps(t *testing.T) {
-	w := newHeldWorld(t, slotPair, true)
+	w := newHeldWorld(t, slotPair)
 	w.land("acct_1", slotPair.input, "SUCCEEDED", "R1")
 	w.land("acct_1", slotPair.input, "FAILED", "")
 	w.land("acct_1", slotPair.other, "SUCCEEDED", "R2") // another resource, another key
-	st := w.run("acct_1")
 	w.inTx(func(tx *sql.Tx) {
-		pinned, err := pinRows(w.ctx, tx, st, slotPair.sup(), "R1")
+		pinned, err := w.e.pinRows(w.ctx, tx, "acct_1", slotPair.kept("R1"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		var first string
 		if err := tx.QueryRowContext(w.ctx, `SELECT idempotency_key FROM robotelos_engine_operations WHERE capability = $1 AND state = 'SUCCEEDED' AND result->>$2 = 'R1'`,
-			slotPair.made, slotPair.field).Scan(&first); err != nil {
+			slotPair.made, slotPair.output).Scan(&first); err != nil {
 			t.Fatal(err)
 		}
 		if pinned.Key != first || len(pinned.Rows) != 2 {
 			t.Errorf("pinned = %+v, want key %q and the two ended steps", pinned, first)
 		}
 	})
-}
-
-// Without a question, every stored key of the resource is read: a step that is open under the second key holds the superseding step back,
-// and when every step under both keys has ended, the step is created.
-func TestWithoutAQuestionEveryStoredKeyOfTheResourceIsRead(t *testing.T) {
-	for _, tc := range []struct {
-		state string
-		held  bool
-	}{{"AUTHORIZED", true}, {"UNKNOWN", true}, {"FAILED", false}} {
-		t.Run(tc.state, func(t *testing.T) {
-			w := newHeldWorld(t, tablePair, false)
-			w.land("acct_1", tablePair.input, "SUCCEEDED", "R1")
-			for _, state := range []string{"SUCCEEDED", tc.state} { // the second key: one step that named R1, one in the state
-				st := w.run("acct_1")
-				if err := w.step(st, "c/dddddddd/made", tablePair.made, tablePair.input, state, `{"status":"confirmed","reservation_id":"R1"}`); err != nil {
-					t.Fatal(err)
-				}
-				w.finish(st.ID)
-			}
-			st := w.run("acct_1")
-			def, _ := w.e.cfg.Catalog.Lookup(tablePair.ender)
-			err := w.e.createBoundOp(w.ctx, st, op{Key: "c/cccccccc/end", Kind: "capability", Capability: tablePair.ender, Input: json.RawMessage(`{}`)}, def, "end")
-			if tc.held {
-				w.requireHeld(err)
-				return
-			}
-			w.requireCreated(err)
-		})
-	}
 }
 
 // failingQuerier is the real transaction, except that a query that contains match fails with err.
@@ -146,30 +112,27 @@ func (f failingQuerier) QueryContext(ctx context.Context, query string, args ...
 // A read of the rule that fails is that failure, with what was read: not a refusal of the resource, and nothing is written.
 func TestAFailedReadOfTheRuleIsAnErrorAndWritesNothing(t *testing.T) {
 	const (
-		storedKeysQuery = "SELECT o.idempotency_key, o.result::text"
-		keyedRowsQuery  = "o.idempotency_key = $3"
+		storedKeysQuery = "SELECT o.idempotency_key, o.capability"
+		keyedRowsQuery  = "o.idempotency_key = $2"
 	)
-	w := newHeldWorld(t, slotPair, true)
-	st := w.asked()
+	w := newHeldWorld(t, slotPair)
+	w.asked()
 	var payload string
 	if err := w.admin.QueryRowContext(w.ctx, `SELECT payload::text FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`).Scan(&payload); err != nil {
 		t.Fatal(err)
 	}
-	sup := slotPair.sup()
 	for _, tc := range []struct {
 		name, match, want string
 		call              func(q querier) error
 	}{
-		{"pinRows, stored keys", storedKeysQuery, "read the stored keys", func(q querier) error { _, err := pinRows(w.ctx, q, st, sup, "R1"); return err }},
-		{"pinRows, steps under the key", keyedRowsQuery, "read the steps under the stored key", func(q querier) error { _, err := pinRows(w.ctx, q, st, sup, "R1"); return err }},
+		{"pinRows, stored keys", storedKeysQuery, "read the stored keys", func(q querier) error { _, err := w.e.pinRows(w.ctx, q, "acct_1", slotPair.kept("R1")); return err }},
+		{"pinRows, steps under the key", keyedRowsQuery, "read the steps under the stored key", func(q querier) error { _, err := w.e.pinRows(w.ctx, q, "acct_1", slotPair.kept("R1")); return err }},
 		{"checkPinnedRows, stored keys", storedKeysQuery, "read the stored keys", func(q querier) error {
-			return checkPinnedRows(w.ctx, q, st, sup, "R1", json.RawMessage(payload))
+			return w.e.checkPinnedRows(w.ctx, q, "acct_1", slotPair.kept("R1"), json.RawMessage(payload))
 		}},
 		{"checkPinnedRows, steps under the key", keyedRowsQuery, "read the steps under the stored key", func(q querier) error {
-			return checkPinnedRows(w.ctx, q, st, sup, "R1", json.RawMessage(payload))
+			return w.e.checkPinnedRows(w.ctx, q, "acct_1", slotPair.kept("R1"), json.RawMessage(payload))
 		}},
-		{"checkUnpinned, stored keys", storedKeysQuery, "read the stored keys", func(q querier) error { return checkUnpinned(w.ctx, q, st, sup, "R1") }},
-		{"checkUnpinned, steps under the key", keyedRowsQuery, "read the steps under the stored key", func(q querier) error { return checkUnpinned(w.ctx, q, st, sup, "R1") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			boom := errors.New("the database went away")

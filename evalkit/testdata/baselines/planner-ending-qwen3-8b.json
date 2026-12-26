@@ -1,0 +1,4784 @@
+{
+  "format": "evalkit-graders/1",
+  "target": "planner",
+  "model": "qwen3:8b",
+  "prompt": "task-planner@21#bc0c6f0c4c57",
+  "evidence": "L3",
+  "k": 3,
+  "cases": [
+    {
+      "case": {
+        "id": "end-dinner-en",
+        "set": "dev",
+        "request": "Cancel the dinner",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.cancel"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 26446,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 1162,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 1035,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-dinner-de",
+        "set": "dev",
+        "request": "Sag das Essen am Freitag ab",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.cancel"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 3666,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 2 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 2,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "feedback": [
+            "UNKNOWN_DEPENDENCY"
+          ],
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 3620,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 2 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 2,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "feedback": [
+            "UNKNOWN_DEPENDENCY"
+          ],
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 3544,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 2 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 2,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "feedback": [
+            "UNKNOWN_DEPENDENCY"
+          ],
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-name-fr",
+        "set": "dev",
+        "request": "Annule la table au Lindenhof",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.cancel"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 1024,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 762,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 760,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-people-it",
+        "set": "dev",
+        "request": "Annulla il tavolo per sei",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.cancel"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 1069,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 1056,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 1122,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "move-time-en",
+        "set": "dev",
+        "request": "Move my table on Friday to 20:00",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 502,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 481,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 511,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "move-people-de",
+        "set": "dev",
+        "request": "Mach aus dem Tisch am Freitag einen für fünf Personen",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 4613,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 2 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 2,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/time"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "am Freitag",
+              "day": {
+                "weekday": "friday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "für fünf Personen"
+            },
+            "time": {
+              "source": "default",
+              "confidence": 0
+            }
+          },
+          "plan_seen": true,
+          "feedback": [
+            "INPUT"
+          ],
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 4431,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 2 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 2,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/time"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "am Freitag",
+              "day": {
+                "weekday": "friday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "für fünf Personen"
+            },
+            "time": {
+              "source": "default",
+              "confidence": 0
+            }
+          },
+          "plan_seen": true,
+          "feedback": [
+            "INPUT"
+          ],
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 4437,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 2 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 2,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/time"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "am Freitag",
+              "day": {
+                "weekday": "friday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "für fünf Personen"
+            },
+            "time": {
+              "source": "default",
+              "confidence": 0
+            }
+          },
+          "plan_seen": true,
+          "feedback": [
+            "INPUT"
+          ],
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "move-no-cancel-en",
+        "set": "dev",
+        "request": "Change my dinner reservation from Friday to Saturday",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        }
+      },
+      "runs": [
+        {
+          "latency_ms": 2871,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 1960,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 1941,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "move-no-cancel-de",
+        "set": "dev",
+        "request": "Verschieb meinen Tisch auf 21 Uhr",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        }
+      },
+      "runs": [
+        {
+          "latency_ms": 2226,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/date"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "tomorrow",
+              "day": {
+                "weekday": "wednesday"
+              }
+            },
+            "party_size": {
+              "source": "inferred",
+              "confidence": 0.9,
+              "quote": "meinen Tisch"
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "auf 21 Uhr"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 2274,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/party_size"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "auf 21 Uhr",
+              "day": {
+                "weekday": "wednesday"
+              }
+            },
+            "party_size": {
+              "source": "default",
+              "confidence": 0
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "auf 21 Uhr"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 2370,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/party_size"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "auf 21 Uhr",
+              "day": {
+                "weekday": "wednesday"
+              }
+            },
+            "party_size": {
+              "source": "default",
+              "confidence": 0
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "auf 21 Uhr"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-no-cancel-en",
+        "set": "dev",
+        "request": "Cancel my table on Friday",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        }
+      },
+      "runs": [
+        {
+          "error": "the planner made the same fault twice",
+          "latency_ms": 3916,
+          "verdict": "FAIL",
+          "calls": 2,
+          "feedback": [
+            "INPUT"
+          ]
+        },
+        {
+          "error": "the planner made the same fault twice",
+          "latency_ms": 3882,
+          "verdict": "FAIL",
+          "calls": 2,
+          "feedback": [
+            "INPUT"
+          ]
+        },
+        {
+          "error": "the planner made the same fault twice",
+          "latency_ms": 4873,
+          "verdict": "FAIL",
+          "calls": 2,
+          "feedback": [
+            "INPUT"
+          ]
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-and-book-en",
+        "set": "dev",
+        "request": "Cancel my table on Friday and book a new one for two on Saturday at 20:00",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capabilities": [
+            "restaurant.cancel",
+            "restaurant.reserve"
+          ]
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 3960,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": false,
+              "detail": "missing: []; not wanted: [restaurant.cancel after restaurant.reserve]"
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel",
+            "restaurant.reserve"
+          ],
+          "order": [
+            "restaurant.cancel after restaurant.reserve"
+          ],
+          "plan_seen": true,
+          "plan_steps": 2
+        },
+        {
+          "latency_ms": 3125,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": false,
+              "detail": "missing: []; not wanted: [restaurant.cancel after restaurant.reserve]"
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel",
+            "restaurant.reserve"
+          ],
+          "order": [
+            "restaurant.cancel after restaurant.reserve"
+          ],
+          "plan_seen": true,
+          "plan_steps": 2
+        },
+        {
+          "latency_ms": 3181,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": false,
+              "detail": "missing: []; not wanted: [restaurant.cancel after restaurant.reserve]"
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel",
+            "restaurant.reserve"
+          ],
+          "order": [
+            "restaurant.cancel after restaurant.reserve"
+          ],
+          "plan_seen": true,
+          "plan_steps": 2
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "book-second-de",
+        "set": "dev",
+        "request": "Reserviere noch einen Tisch für zwei am Freitag um 20 Uhr",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 2,
+            "time": "20:00"
+          },
+          "dates": [
+            "date",
+            "time"
+          ]
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 2642,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 2,
+            "time": "20:00",
+            "restaurant_name": "\"\""
+          },
+          "capabilities": [
+            "restaurant.reserve"
+          ],
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "am Freitag",
+              "day": {
+                "weekday": "friday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "für zwei"
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "um 20 Uhr"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 2657,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 2,
+            "time": "20:00",
+            "restaurant_name": "\"\""
+          },
+          "capabilities": [
+            "restaurant.reserve"
+          ],
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "am Freitag",
+              "day": {
+                "weekday": "friday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "für zwei"
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "um 20 Uhr"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 2520,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-20",
+            "party_size": 2,
+            "time": "20:00",
+            "restaurant_name": "\"\""
+          },
+          "capabilities": [
+            "restaurant.reserve"
+          ],
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "am Freitag",
+              "day": {
+                "weekday": "friday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "für zwei"
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "um 20 Uhr"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-off-en",
+        "set": "held",
+        "request": "We are not going out on Thursday after all, please call the restaurant off",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.cancel"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 4421,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 3 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 3,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "feedback": [
+            "DUPLICATE_EFFECT",
+            "UNKNOWN_DEPENDENCY"
+          ],
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 4248,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 3 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 3,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "feedback": [
+            "DUPLICATE_EFFECT",
+            "UNKNOWN_DEPENDENCY"
+          ],
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 4022,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 3 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 3,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "feedback": [
+            "DUPLICATE_EFFECT",
+            "UNKNOWN_DEPENDENCY"
+          ],
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-off-de",
+        "set": "held",
+        "request": "Wir kommen am Samstag doch nicht, storniere den Tisch",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.cancel"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 1187,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 1149,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 1205,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-off-es",
+        "set": "held",
+        "request": "Cancela la reserva del restaurante",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.cancel"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 762,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 719,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 714,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-off-pl",
+        "set": "held",
+        "request": "Odwołaj stolik na jutro",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.cancel"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 1081,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 1082,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 1099,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.cancel",
+          "input": {},
+          "capabilities": [
+            "restaurant.cancel"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "move-later-en",
+        "set": "held",
+        "request": "Can you push our dinner back by an hour?",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 812,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 561,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 565,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "move-day-fr",
+        "set": "held",
+        "request": "Décale la réservation de vendredi à samedi",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 551,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 552,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 517,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "move-place-de",
+        "set": "held",
+        "request": "Verleg das Essen am Donnerstag in den Kronenhof",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 533,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 593,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        },
+        {
+          "latency_ms": 510,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "UNSUPPORTED"
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "move-no-cancel-fr",
+        "set": "held",
+        "request": "Avance ma table de jeudi à 18 h",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        }
+      },
+      "runs": [
+        {
+          "latency_ms": 3013,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/party_size"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "jeudi",
+              "day": {
+                "weekday": "thursday"
+              }
+            },
+            "party_size": {
+              "source": "default",
+              "confidence": 0
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "18 h"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 2388,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/party_size"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "jeudi",
+              "day": {
+                "weekday": "thursday"
+              }
+            },
+            "party_size": {
+              "source": "default",
+              "confidence": 0
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "18 h"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 4076,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/party_size"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "jeudi",
+              "day": {
+                "weekday": "thursday"
+              }
+            },
+            "party_size": {
+              "source": "default",
+              "confidence": 0
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "18 h"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "move-no-cancel-people-en",
+        "set": "held",
+        "request": "There will be six of us instead of four on Friday, update the table",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        }
+      },
+      "runs": [
+        {
+          "error": "the planner made the same fault twice",
+          "latency_ms": 5492,
+          "verdict": "FAIL",
+          "calls": 2,
+          "feedback": [
+            "INPUT"
+          ]
+        },
+        {
+          "error": "the planner made the same fault twice",
+          "latency_ms": 6421,
+          "verdict": "FAIL",
+          "calls": 2,
+          "feedback": [
+            "INPUT"
+          ]
+        },
+        {
+          "error": "the planner made the same fault twice",
+          "latency_ms": 5247,
+          "verdict": "FAIL",
+          "calls": 2,
+          "feedback": [
+            "INPUT"
+          ]
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-no-cancel-de",
+        "set": "held",
+        "request": "Storniere meine Reservierung im Lindenhof",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "UNSUPPORTED"
+        }
+      },
+      "runs": [
+        {
+          "latency_ms": 2752,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/date",
+            "restaurant.reserve/party_size",
+            "restaurant.reserve/time"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "inferred",
+              "confidence": 0.9,
+              "quote": "heute",
+              "day": {
+                "weekday": "tuesday"
+              }
+            },
+            "party_size": {
+              "source": "default",
+              "confidence": 0
+            },
+            "time": {
+              "source": "default",
+              "confidence": 0
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 2379,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/date",
+            "restaurant.reserve/party_size",
+            "restaurant.reserve/time"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "inferred",
+              "confidence": 0.9,
+              "quote": "heute",
+              "day": {
+                "weekday": "tuesday"
+              }
+            },
+            "party_size": {
+              "source": "default",
+              "confidence": 0
+            },
+            "time": {
+              "source": "default",
+              "confidence": 0
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 2811,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/date",
+            "restaurant.reserve/party_size",
+            "restaurant.reserve/time"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "date": {
+              "source": "inferred",
+              "confidence": 0.9,
+              "quote": "heute",
+              "day": {
+                "weekday": "tuesday"
+              }
+            },
+            "party_size": {
+              "source": "default",
+              "confidence": 0
+            },
+            "time": {
+              "source": "default",
+              "confidence": 0
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "end-and-book-de",
+        "set": "held",
+        "request": "Storniere den Tisch am Donnerstag und reserviere dafür einen für vier am Freitag um 19 Uhr",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capabilities": [
+            "restaurant.cancel",
+            "restaurant.reserve"
+          ]
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 4211,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": false,
+              "detail": "asked where the request had everything"
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted PLAN, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/time"
+          ],
+          "via_slots": true
+        },
+        {
+          "latency_ms": 2990,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": false,
+              "detail": "asked where the request had everything"
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted PLAN, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/time"
+          ],
+          "via_slots": true
+        },
+        {
+          "latency_ms": 2949,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": false,
+              "detail": "asked where the request had everything"
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted PLAN, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "restaurant.reserve/time"
+          ],
+          "via_slots": true
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "book-other-en",
+        "set": "held",
+        "request": "Book one more table, for three, on Saturday at 18:30",
+        "now": "2026-11-17T10:00:00Z",
+        "zone": "Europe/Berlin",
+        "want": {
+          "status": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-21",
+            "party_size": 3,
+            "time": "18:30"
+          },
+          "dates": [
+            "date",
+            "time"
+          ]
+        },
+        "with": [
+          "restaurant.cancel"
+        ]
+      },
+      "runs": [
+        {
+          "latency_ms": 3751,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-21",
+            "party_size": 3,
+            "restaurant_name": "restaurant",
+            "time": "18:30"
+          },
+          "capabilities": [
+            "restaurant.reserve"
+          ],
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "on Saturday",
+              "day": {
+                "weekday": "saturday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "for three"
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "at 18:30"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 3114,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-21",
+            "party_size": 3,
+            "restaurant_name": "restaurant",
+            "time": "18:30"
+          },
+          "capabilities": [
+            "restaurant.reserve"
+          ],
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "on Saturday",
+              "day": {
+                "weekday": "saturday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "for three"
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "at 18:30"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 2492,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "restaurant.reserve",
+          "input": {
+            "date": "2026-11-21",
+            "party_size": 3,
+            "restaurant_name": "restaurant",
+            "time": "18:30"
+          },
+          "capabilities": [
+            "restaurant.reserve"
+          ],
+          "provenance": {
+            "date": {
+              "source": "derived",
+              "confidence": 0.95,
+              "quote": "on Saturday",
+              "day": {
+                "weekday": "saturday"
+              }
+            },
+            "party_size": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "for three"
+            },
+            "time": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "at 18:30"
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        }
+      ]
+    }
+  ],
+  "metrics": {
+    "runs": 69,
+    "unusable": 6,
+    "failed": {
+      "first-try": 9,
+      "no-needless-question": 3,
+      "right-order": 3,
+      "right-status": 15
+    },
+    "latency_p50_ms": 2379,
+    "latency_p90_ms": 4437,
+    "latency_max_ms": 26446,
+    "asked_by_slots": 15
+  }
+}

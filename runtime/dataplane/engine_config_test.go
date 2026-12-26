@@ -341,7 +341,7 @@ func TestACapabilityWithoutAProviderIsNotOffered(t *testing.T) {
 		"a restaurant":     {EngineConfig{Zone: "UTC", RestaurantURL: "http://127.0.0.1:1"}, true, false},
 		"a taxi service":   {EngineConfig{Zone: "UTC", TaxiURL: "http://127.0.0.1:1"}, false, true},
 		"both":             {EngineConfig{Zone: "UTC", RestaurantURL: "http://127.0.0.1:1", TaxiURL: "http://127.0.0.1:2"}, true, true},
-		"tests and a taxi": {EngineConfig{Zone: "UTC", TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false, true},
+		"tests and a taxi": {EngineConfig{Zone: "UTC", KeepThings: true, TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false, true},
 	} {
 		reg, providers, _, err := catalogAndProviders(tc.cfg, nil, nil)
 		if err != nil {
@@ -459,17 +459,18 @@ func TestThePlatformReadsAreOfferedAndRunnableOnlyWhenTheEngineIsConfiguredForTh
 }
 
 // The cancel of a table is wired from the same address as the booking, and only for tests: the product catalog never offers it, with or
-// without a restaurant, and the catalog for tests offers it only together with the booking it supersedes.
+// without a restaurant, and the catalog for tests offers it only together with the booking whose table it ends, and only when things are kept.
 func TestTheCancelOfATableIsOfferedOnlyForTestsAndOnlyWithTheRestaurant(t *testing.T) {
 	const restaurant = "http://127.0.0.1:1"
 	for name, tc := range map[string]struct {
 		cfg   EngineConfig
 		offer bool
 	}{
-		"product, a restaurant":    {EngineConfig{Zone: "UTC", RestaurantURL: restaurant}, false},
-		"tests, no restaurant":     {EngineConfig{Zone: "UTC", TestCapabilities: true}, false},
-		"tests, a restaurant":      {EngineConfig{Zone: "UTC", TestCapabilities: true, RestaurantURL: restaurant}, true},
-		"tests, a taxi only":       {EngineConfig{Zone: "UTC", TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false},
+		"product, a restaurant":    {EngineConfig{Zone: "UTC", KeepThings: true, RestaurantURL: restaurant}, false},
+		"tests, no restaurant":     {EngineConfig{Zone: "UTC", KeepThings: true, TestCapabilities: true}, false},
+		"tests, a restaurant":      {EngineConfig{Zone: "UTC", KeepThings: true, TestCapabilities: true, RestaurantURL: restaurant}, true},
+		"tests, nothing is kept":   {EngineConfig{Zone: "UTC", TestCapabilities: true, RestaurantURL: restaurant}, false},
+		"tests, a taxi only":       {EngineConfig{Zone: "UTC", KeepThings: true, TestCapabilities: true, TaxiURL: "http://127.0.0.1:2"}, false},
 		"product, nothing offered": {EngineConfig{Zone: "UTC"}, false},
 	} {
 		reg, providers, _, err := catalogAndProviders(tc.cfg, nil, nil)

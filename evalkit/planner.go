@@ -81,6 +81,8 @@ type PlannerCase struct {
 	Now     string      `json:"now"`  // RFC 3339
 	Zone    string      `json:"zone"` // IANA name
 	Want    PlannerWant `json:"want"`
+	// With are capabilities for tests (capabilities.RegistryWithTest) that the catalog of the case has as well.
+	With []string `json:"with,omitempty"`
 	// Done and Change make the case a revision of a plan that is running: the steps that took effect, and
 	// what the person said that changes what is wanted. Request is then what they first asked for.
 	Done []taskplanner.DoneStep `json:"done,omitempty"`
@@ -468,6 +470,23 @@ func PlannerCatalog() *taskplanner.Registry {
 	return reg
 }
 
+// catalogOf is the catalog that the case is planned with.
+func catalogOf(cat *taskplanner.Registry, c PlannerCase) *taskplanner.Registry {
+	if len(c.With) == 0 {
+		return cat
+	}
+	defs := slices.Clone(cat.List())
+	for _, id := range c.With {
+		d, _ := capabilities.RegistryWithTest().Lookup(id) // checkPlannerCase knows that it is there
+		defs = append(defs, d)
+	}
+	reg, err := taskplanner.NewRegistry(defs...)
+	if err != nil {
+		panic(err) // the entries are fixed and checked by a test
+	}
+	return reg
+}
+
 type allowAll struct{}
 
 func (allowAll) Authorize(context.Context, string, string) error { return nil }
@@ -487,7 +506,7 @@ func RunPlanner(ctx context.Context, model PlannerModel, cat *taskplanner.Regist
 			if ctx.Err() != nil {
 				break
 			}
-			run := planOnce(ctx, model, cat, c)
+			run := planOnce(ctx, model, catalogOf(cat, c), c)
 			if run.Error == "" {
 				run.Verdicts = map[string]Verdict{}
 				for _, g := range graders {
@@ -687,6 +706,14 @@ func checkPlannerCase(c PlannerCase) error {
 	}
 	if _, err := time.LoadLocation(c.Zone); err != nil || c.Zone == "" {
 		return bad("has the unknown zone %q", c.Zone)
+	}
+	for _, id := range c.With {
+		if _, ok := PlannerCatalog().Lookup(id); ok {
+			return bad("adds %q, which the catalog has", id)
+		}
+		if _, ok := capabilities.RegistryWithTest().Lookup(id); !ok {
+			return bad("adds the unknown capability %q", id)
+		}
 	}
 	switch c.Want.Status {
 	case taskplanner.StatusPlan:

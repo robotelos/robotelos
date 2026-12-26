@@ -21,7 +21,7 @@ type plannerModel struct{ m *Models }
 
 // Complete implements engine.Model. The kind "plan" asks for a plan; the kind "select" asks which capabilities of a large catalog the plan
 // needs, from an index of one line for each (progressive disclosure); the kind "rhythm" asks whether a schedule repeats in every week;
-// the kind "refer" asks which earlier thing a new one is for.
+// the kind "refer" asks which earlier thing a new one is for, or which one is to be ended.
 func (p plannerModel) Complete(ctx context.Context, req engine.ModelRequest) (json.RawMessage, error) {
 	switch req.Kind {
 	case "plan":

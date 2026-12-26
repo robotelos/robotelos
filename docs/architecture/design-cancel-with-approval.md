@@ -2,6 +2,8 @@
 
 > Status: AGREED by the owner (the four open questions, 2026-12-09); the rest is a proposal until the build slices are reviewed | 2026-12-09 | Steps 1 to 5 of section 7 are built (3.6, 3.3, 3.2, 3.8 and 3.7, for the test registry only); step 6 is not. Issue: robotelos/robotelos#300. Code read on `origin/main` at `4565ef54`; every file below was read, nothing was run. Builds on [design-superseding-capabilities.md](design-superseding-capabilities.md) (PR 259, PR 268).
 
+> **Since robotelos/robotelos#981 (2026-12-26):** a capability no longer names the capability it supersedes. It declares the type of thing it ends (`CapabilityDef.Ends`), and the engine finds the thing in `robotelos_things`. The model picks from a list of things instead of filling reference fields (replaces the matching of 3.3), a cancellation without a yes no longer exists (3.7, "Without a question"), and the lock and the reads are those of the account, because a thing outlives its conversation. The pin, the check at the yes and the refusals hold as written. See [section 3.60 of the scenarios](robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md) and [ADR 0059](../adr/0059-a-graph-of-the-things-capabilities-return.md), decision 12. Text below that names `Supersedes`, `Supersede.Reference` or `taskplanner/references.go` describes the state before.
+
 ## 1. Why
 
 `restaurant.cancel` exists only for tests: it is in the test registry (`runtime/dataplane/capabilities/hold.go:27`) and not in the product catalog (`registry.go:22-32`). A person cannot ask the agent to cancel a table. Cancelling is an outside write that cannot be taken back, so the owner decided (2026-12-07) that it needs a proper design with the person's approval before any agent may cancel in the product.

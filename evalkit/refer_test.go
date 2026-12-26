@@ -58,7 +58,7 @@ func TestTheBarForTrustingAReference(t *testing.T) {
 		{"too many questions", evalkit.ReferMetrics{Runs: 100, Exact: 84, Asked: 16}, false},
 		{"no runs", evalkit.ReferMetrics{}, false},
 	} {
-		if got := c.m.MeetsBar(); got != c.want {
+		if got := c.m.Meets(evalkit.TrustBar); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -105,6 +105,40 @@ func TestADatasetOfReferencesIsReadStrictly(t *testing.T) {
 		}
 		if n["a thing"] < 15 || n[taskplanner.ReferNone] < 8 || n[taskplanner.ReferUnclear] < 5 || answers < 3 {
 			t.Errorf("the set %s has %v and %d answers, which is too few to say anything", set, n, answers)
+		}
+	}
+}
+
+// The question what to cancel has its own dataset, prompt and bar. A kind of answer or of thing with too few cases would say nothing.
+func TestTheDatasetOfEndingsAsksWhatToCancel(t *testing.T) {
+	d, err := evalkit.DecodeRefer(readData(t, "ending.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.Ends || d.Bar() != evalkit.EndingBar || d.Prompt().ID != "ending" {
+		t.Errorf("ends %v, bar %+v, prompt %s", d.Ends, d.Bar(), d.Prompt().ID)
+	}
+	held := map[string]bool{}
+	for _, set := range []string{evalkit.SetDev, evalkit.SetHeld} {
+		n, kinds := map[string]int{}, map[string]bool{}
+		for _, c := range d.Select(set).Cases {
+			if set == evalkit.SetHeld {
+				held[strings.ToLower(c.Say)] = true
+			}
+			kinds[c.Capability] = true
+			if c.Want == taskplanner.ReferNone || c.Want == taskplanner.ReferUnclear {
+				n[c.Want]++
+			} else {
+				n["a thing"]++
+			}
+		}
+		if n["a thing"] < 12 || n[taskplanner.ReferNone] < 4 || n[taskplanner.ReferUnclear] < 5 || len(kinds) < 3 {
+			t.Errorf("the set %s has %v over %v, which is too few to say anything", set, n, kinds)
+		}
+	}
+	for say := range held {
+		if strings.Contains(strings.ToLower(d.Prompt().Text), say) {
+			t.Errorf("the prompt holds the held-out case %q", say)
 		}
 	}
 }

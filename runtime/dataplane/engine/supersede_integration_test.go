@@ -6,6 +6,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -22,22 +23,23 @@ import (
 // after a done step of a declared superseding capability named its resource gets a new key, and nothing else does.
 
 func supersedeCatalog(declare bool) staleCatalog {
-	schema := func(field string) map[string]any {
-		return map[string]any{"type": "object", "properties": map[string]any{field: map[string]any{"type": "string"}}}
-	}
 	book := taskplanner.CapabilityDef{
 		ID: "table.book", Version: "1", Kind: taskplanner.KindAction, RetrySafe: true,
-		InputSchema: schema("party_size"), Outputs: []string{"status", "reservation_id"},
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{"party_size": map[string]any{"type": "string"}}},
+		Outputs:     []string{"status", "reservation_id"}, Outcome: confirmedOutcome,
+		Makes: &taskplanner.Thing{Type: "reservation", ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"party_size", "restaurant_name"}},
 	}
 	cancel := taskplanner.CapabilityDef{
-		ID: "table.cancel", Version: "1", Kind: taskplanner.KindAction, RetrySafe: true,
-		InputSchema: schema("reservation_id"), Outputs: []string{"status", "reservation_id"},
+		ID: "table.cancel", Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, RequiresApproval: true,
+		InputSchema: map[string]any{"type": "object"}, Outputs: []string{"status", "reservation_id"},
 	}
 	if declare {
-		cancel.Supersedes = []taskplanner.Supersede{{Capability: "table.book", Field: "reservation_id"}}
+		cancel.Ends = &taskplanner.Ending{Type: "reservation", Input: "reservation_id"}
 	}
 	return staleCatalog{"table.book": book, "table.cancel": cancel}
 }
+
+var confirmedOutcome = &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)}
 
 type supersedeWorld struct {
 	t     *testing.T
@@ -50,12 +52,22 @@ type supersedeWorld struct {
 
 func newSupersedeWorld(t *testing.T, declare bool) *supersedeWorld {
 	t.Helper()
+	return worldOf(t, supersedeCatalog(declare), nil)
+}
+
+// worldOf is a world with the catalog. Every capability is one of the same source, except those that sources names another one for.
+func worldOf(t *testing.T, catalog staleCatalog, sources map[string]string) *supersedeWorld {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	providers := map[string]Provider{}
+	for id := range catalog {
+		providers[id] = sourced(cmp.Or(sources[id], "bistro.example"))
+	}
 	e, err := New(Config{
 		DB: pgtest.OpenDB(t, sch.Engine, 4), Owner: "engine-S", Model: staleModel{}, Policy: staleAllow{},
-		Catalog: supersedeCatalog(declare), Providers: map[string]Provider{}, Progress: ProgressPolicy{Off: true},
+		Catalog: catalog, Providers: providers, Progress: ProgressPolicy{Off: true}, KeepThings: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -63,11 +75,18 @@ func newSupersedeWorld(t *testing.T, declare bool) *supersedeWorld {
 	return &supersedeWorld{t: t, ctx: ctx, e: e, admin: pgtest.OpenDB(t, sch.Admin, 2), app: pgtest.OpenDB(t, sch.App, 2)}
 }
 
-// run submits a new run of the conversation and reads it.
+// run submits a new run of the conversation, started by alice, and reads it.
 func (w *supersedeWorld) run(account string) *runState {
 	w.t.Helper()
+	return w.runOf(account, supersedeConv, "alice")
+}
+
+func (w *supersedeWorld) runOf(account, conversation, person string) *runState {
+	w.t.Helper()
 	w.n++
-	id, _, err := Submit(w.ctx, w.app, Request{AccountID: account, ConversationID: supersedeConv, TriggerEventID: fmt.Sprintf("evt_%d", w.n), Text: "x"})
+	id, _, err := Submit(w.ctx, w.app, Request{
+		AccountID: account, ConversationID: conversation, TriggerEventID: fmt.Sprintf("evt_%d", w.n), Text: "x", Origin: Origin{Subject: person},
+	})
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -82,7 +101,8 @@ const supersedeConv = "conv_1"
 
 const bookKey = "c/aaaaaaaa/book"
 
-// step creates the Operation, then sets how it ended by hand (the provider is not part of what is tested here).
+// step creates the Operation, then sets how it ended by hand (the provider is not part of what is tested here). What a step made that
+// succeeded is kept as the engine keeps it.
 func (w *supersedeWorld) step(st *runState, key, capability, input, state, result string) error {
 	w.t.Helper()
 	if err := w.e.createOp(w.ctx, st, op{Key: key, Kind: "capability", Capability: capability, Input: json.RawMessage(input)}); err != nil {
@@ -104,7 +124,27 @@ func (w *supersedeWorld) step(st *runState, key, capability, input, state, resul
 		WHERE run_id = $1 AND op_key = $2`, st.ID, key, state, res, digest, attempt); err != nil {
 		w.t.Fatal(err)
 	}
+	if state == "SUCCEEDED" {
+		w.keep(st, op{Key: key, Kind: "capability", Capability: capability, Input: json.RawMessage(input)}, result)
+	}
 	return nil
+}
+
+func (w *supersedeWorld) keep(st *runState, o op, result string) {
+	w.t.Helper()
+	planned := *st
+	planned.Plan = &taskplanner.Plan{}
+	tx, err := w.e.cfg.DB.BeginTx(w.ctx, nil)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := w.e.keepThing(w.ctx, tx, &planned, o, json.RawMessage(result)); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 func (w *supersedeWorld) book(account, id string) (key string) {
@@ -161,6 +201,24 @@ func TestBookCancelBookGetsANewKeyAndARetryKeepsIt(t *testing.T) {
 	}
 	if got := w.book("acct_1", "R2"); got != second {
 		t.Errorf("the booking of a later run with no cancel in between has key %q, want the new key %q", got, second)
+	}
+}
+
+// The operator takes the cancellation out of service: what it cancelled before stays cancelled, for the key and for the list of things.
+func TestWhatWasEndedStaysEndedWithoutTheProviderThatEndedIt(t *testing.T) {
+	w := newSupersedeWorld(t, true)
+	first := w.book("acct_1", "R1")
+	w.cancel("acct_1", "R1", "SUCCEEDED")
+	offered := supersedeCatalog(true)
+	delete(offered, "table.cancel")
+	w.e.cfg.Known, w.e.cfg.Catalog = w.e.cfg.Catalog, offered
+	delete(w.e.cfg.Providers, "table.cancel")
+	left, err := w.e.currentThings(w.ctx, w.e.cfg.DB, ThingReader{Account: "acct_1", Owner: "alice"}, []string{"reservation"}, nil, nil, w.e.now(), 5)
+	if err != nil || len(left) != 0 {
+		t.Errorf("%d things are left, want none: %v", len(left), err)
+	}
+	if got := w.book("acct_1", "R2"); got != first+"/1" {
+		t.Errorf("the second booking has key %q, want %q", got, first+"/1")
 	}
 }
 
@@ -265,7 +323,7 @@ func TestACancelOfAnotherAccountDoesNotReleaseTheKey(t *testing.T) {
 
 // A rebooking that is decided while a cancel of the conversation is being decided waits for it: it sees the cancel once that committed, and
 // is held back. It is never keyed old after the cancel row committed. The test plays the cancel's transaction by hand: it takes the lock of
-// the conversation, and writes the cancel row, while the rebooking is decided from another run.
+// the account, and writes the cancel row, while the rebooking is decided from another run.
 func TestARebookingDecidedWhileACancelIsBeingDecidedWaitsForIt(t *testing.T) {
 	w := newSupersedeWorld(t, true)
 	w.book("acct_1", "R1")
@@ -277,7 +335,7 @@ func TestARebookingDecidedWhileACancelIsBeingDecidedWaitsForIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = hold.Rollback() }()
-	if _, err := hold.ExecContext(w.ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "supersede/acct_1/"+supersedeConv); err != nil {
+	if _, err := hold.ExecContext(w.ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "supersede/acct_1"); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -286,7 +344,7 @@ func TestARebookingDecidedWhileACancelIsBeingDecidedWaitsForIt(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		t.Fatalf("the rebooking was decided while the conversation was locked: %v", err)
+		t.Fatalf("the rebooking was decided while the endings of the account were locked: %v", err)
 	case <-time.After(700 * time.Millisecond):
 	}
 	if _, err := hold.ExecContext(w.ctx, `

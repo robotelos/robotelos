@@ -2,6 +2,8 @@
 
 > Status: AGREED (owner decision 2026-12-07: a release by a declared superseding capability) - 2026-12-07 - Built for issue 258. The file:line references below were read at `5081f57` on main. Follow-up of issue 56 (double booking, first slice built in PR 85).
 
+> **Since robotelos/robotelos#981 (2026-12-26):** a capability no longer names the capability it supersedes. It declares the type of thing it ends (`CapabilityDef.Ends`), and the engine finds the thing in `robotelos_things`. The rules for the key hold as written: "supersedes" reads as "ends the thing that the earlier step made". See [section 3.60 of the scenarios](robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md) and [ADR 0059](../adr/0059-a-graph-of-the-things-capabilities-return.md), decision 12. Text below that names `Supersedes`, `Supersede.Reference` or `taskplanner/references.go` describes the state before.
+
 ## 1. Why
 
 Since PR 85 the engine sends the provider one idempotency key for the same step with the same input in one conversation (`idemKeyFor`, `runtime/dataplane/engine/engine.go:761`): `conversation/op_key/<12 hex of the input digest>`. This stops a double booking when a person asks for the same thing twice.

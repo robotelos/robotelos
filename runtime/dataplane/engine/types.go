@@ -266,6 +266,9 @@ type Config struct {
 	// KeepThings keeps what a capability made as a thing with an identity (things.go, ADR 0059). It is off by default: how long a thing is
 	// kept and how it is erased is not decided, so only an engine that works on simulated data may set it (decision 11).
 	KeepThings bool
+	// Known are the capabilities that may have ended things before, offered now or not: what was cancelled stays cancelled when the
+	// operator takes the cancellation out of service. Nil is the Catalog.
+	Known taskplanner.Catalog
 	// TrustReferences stores the thing that the model picks for a new one without asking the person (refer.go). It is off by default: a wrong
 	// reference is worse than a question, so it waits until the model has met the bar of the measurement (robotelos/robotelos#981).
 	TrustReferences bool

@@ -368,3 +368,11 @@ func capabilityGap(err error) (string, bool) {
 func groundedByThePerson(l FieldSource) bool {
 	return l.Source == SourceUser && strings.TrimSpace(l.Quote) != ""
 }
+
+func mustInput(m map[string]json.RawMessage) json.RawMessage {
+	b, err := json.Marshal(m)
+	if err != nil {
+		return json.RawMessage(`{}`)
+	}
+	return b
+}
