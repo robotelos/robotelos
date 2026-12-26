@@ -1342,7 +1342,9 @@ which one is meant. The planner's prompt and schema do not change, and its measu
 **Measured** with `robotelos-eval refer` (`evalkit/testdata/refer.json`: 74 requests, 40 of them held out, mostly German and English, the
 others in six more; near misses and requests that mean nothing earlier included). The bar for trusting a model was set before the
 first run (`evalkit/refer.go`): with the held-out cases and k=3, at most 1 % wrong things, at most 5 % missed ones, and at least 85 % exact.
-No model has been measured yet, so every pick is confirmed.
+`qwen3:8b` (2026-12-26, prompt `refer@1`, a context of 16384 tokens) misses it by the first number: of 120 held-out runs 105 were exact
+(87.5 %), 3 wrong (2.5 %), 3 missed (2.5 %) and 9 an unneeded question. The 3 wrong ones are one request that fits two bookings at the same
+restaurant. So every pick is confirmed. Of the 102 other runs 99 were exact and none wrong. Reports: `evalkit/testdata/baselines/refer-qwen3-8b-{held,dev}.json`.
 
 **Limits.** A step that a change of a running goal adds is not asked about. A thing ordered in the same request is no earlier thing: the
 order of the steps joins them within the goal, and no relation is stored. A relation is not shown to the person yet; a change that is traced
