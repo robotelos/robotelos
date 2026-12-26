@@ -5,6 +5,7 @@ package arcspec
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,6 +53,18 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	}
 	if got, want := len(model.relations), 26; got != want {
 		t.Fatalf("loaded %d relation definitions, want %d", got, want)
+	}
+	if got, want := len(model.deliveryValues), 4; got != want {
+		t.Fatalf("loaded %d type-level delivery values, want %d", got, want)
+	}
+	if got := strings.Join(model.deliveryStates["use-case"], ","); got != "partial,implemented,outdated,removed" {
+		t.Fatalf("loaded use-case delivery states %q", got)
+	}
+	if got := strings.Join(model.implementableLevels["agile"], ","); got != "story" {
+		t.Fatalf("loaded agile implementable levels %q", got)
+	}
+	if got := strings.Join(model.requirementLevels["agile"], ","); got != "epic,feature,story" {
+		t.Fatalf("loaded agile declared levels %q", got)
 	}
 	var typedEdgeCount int
 	var strategyDriver, sourceIngestedPage bool
@@ -397,6 +410,288 @@ func TestLoadModelRejectsNonscalarDeliveryFields(t *testing.T) {
 			t.Fatalf("load error = %v", err)
 		}
 	})
+}
+
+func TestModelValidateEnforcesDeliveryRecordRules(t *testing.T) {
+	loaded, err := LoadModel(filepath.Join("..", "..", "architecture", "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := func(state string) *Entity {
+		return &Entity{
+			ID: "FR-TEST", Type: "functional-requirement", Stereotype: "agile", Level: "story",
+			DeliveryState: ScalarFieldValue, DeliveryTag: "!!str", DeliveryRawValue: state,
+			DeliveryCheckedState: ScalarFieldValue, DeliveryCheckedTag: "!!timestamp", DeliveryCheckedRawValue: "2026-10-28T10:00:00Z",
+		}
+	}
+	tests := []struct {
+		name   string
+		entity *Entity
+		want   string
+	}{
+		{name: "absent fields are no delivery record", entity: &Entity{ID: "FR-TEST", Type: "functional-requirement", Stereotype: "agile", Level: "story"}},
+		{name: "explicit null fields are no delivery record", entity: &Entity{ID: "FR-TEST", Type: "functional-requirement", Stereotype: "agile", Level: "story", DeliveryState: ScalarFieldNull, DeliveryTag: "!!null", DeliveryCheckedState: ScalarFieldNull, DeliveryCheckedTag: "!!null"}},
+		{name: "implemented agile story", entity: checked("implemented")},
+		{name: "partial use case", entity: func() *Entity {
+			entity := checked("partial")
+			entity.Stereotype = "use-case"
+			entity.Level = "sea"
+			entity.TypedEdges = []TypedEdge{{Relation: "primary-actor", TargetID: "STK-TEST"}, {Relation: "scope-building-block", TargetID: "BB-TEST"}}
+			return entity
+		}()},
+		{name: "unknown state", entity: checked("complete"), want: "invalid delivery state complete"},
+		{name: "state disallowed by stereotype", entity: func() *Entity { entity := checked("partial"); return entity }(), want: "delivery partial is not allowed in stereotype agile"},
+		{name: "non-implementable level", entity: func() *Entity { entity := checked("implemented"); entity.Level = "epic"; return entity }(), want: "delivery is not allowed at agile level epic"},
+		{name: "delivery requires timestamp", entity: func() *Entity {
+			entity := checked("implemented")
+			entity.DeliveryCheckedState = ScalarFieldAbsent
+			entity.DeliveryCheckedTag = ""
+			entity.DeliveryCheckedRawValue = ""
+			return entity
+		}(), want: "delivery requires delivery-checked"},
+		{name: "null timestamp does not satisfy delivery pair", entity: func() *Entity {
+			entity := checked("implemented")
+			entity.DeliveryCheckedState = ScalarFieldNull
+			entity.DeliveryCheckedTag = "!!null"
+			entity.DeliveryCheckedRawValue = ""
+			return entity
+		}(), want: "delivery requires delivery-checked"},
+		{name: "timestamp requires delivery", entity: func() *Entity {
+			entity := checked("implemented")
+			entity.DeliveryState = ScalarFieldAbsent
+			entity.DeliveryTag = ""
+			entity.DeliveryRawValue = ""
+			return entity
+		}(), want: "delivery-checked without delivery"},
+		{name: "missing stereotype", entity: func() *Entity { entity := checked("implemented"); entity.Stereotype = ""; return entity }(), want: "functional requirement needs a stereotype"},
+		{name: "unknown stereotype", entity: func() *Entity { entity := checked("implemented"); entity.Stereotype = "unknown"; return entity }(), want: "unknown functional-requirement stereotype unknown"},
+		{name: "missing level", entity: func() *Entity { entity := checked("implemented"); entity.Level = ""; return entity }(), want: "functional requirement requires a level for stereotype agile"},
+		{name: "delivery on other type", entity: func() *Entity { entity := checked("implemented"); entity.Type = "goal"; return entity }(), want: "delivery fields are only allowed on functional-requirement pages"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			model := *loaded
+			if test.entity.GoalState == "" {
+				test.entity.GoalState = RelationAbsent
+			}
+			if test.entity.ParentState == "" {
+				test.entity.ParentState = RelationAbsent
+			}
+			if test.entity.SourcesState == "" {
+				test.entity.SourcesState = RelationAbsent
+			}
+			model.Entities = map[string]*Entity{test.entity.ID: test.entity}
+			if test.entity.Stereotype == "use-case" {
+				model.Entities["STK-TEST"] = &Entity{ID: "STK-TEST", Type: "stakeholder", GoalState: RelationAbsent, ParentState: RelationAbsent, SourcesState: RelationAbsent}
+				model.Entities["BB-TEST"] = &Entity{ID: "BB-TEST", Type: "building-block", GoalState: RelationAbsent, ParentState: RelationAbsent, SourcesState: RelationAbsent}
+			}
+			err := model.Validate()
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("valid delivery record: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Validate error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestModelValidateRequiresDeliveryPolicyForPopulatedRecords(t *testing.T) {
+	for _, state := range []ScalarFieldState{ScalarFieldAbsent, ScalarFieldNull} {
+		model := &Model{Entities: map[string]*Entity{"FR-TEST": {
+			ID: "FR-TEST", Type: "functional-requirement", Stereotype: "agile", Level: "story",
+			DeliveryState: state, DeliveryCheckedState: state, GoalState: RelationAbsent, ParentState: RelationAbsent, SourcesState: RelationAbsent,
+		}}}
+		if err := model.Validate(); err != nil {
+			t.Errorf("state %s without delivery policy: %v", state, err)
+		}
+	}
+	model := &Model{Entities: map[string]*Entity{"FR-TEST": {
+		ID: "FR-TEST", Type: "functional-requirement", Stereotype: "agile", Level: "story",
+		DeliveryState: ScalarFieldValue, DeliveryRawValue: "bogus", DeliveryCheckedState: ScalarFieldValue,
+		GoalState: RelationAbsent, ParentState: RelationAbsent, SourcesState: RelationAbsent,
+	}}}
+	if err := model.Validate(); err == nil || !strings.Contains(err.Error(), "delivery metamodel is unavailable") {
+		t.Fatalf("populated record without policy error = %v", err)
+	}
+}
+
+func TestModelValidateChecksImplementedUseCaseRefinementDelivery(t *testing.T) {
+	newModel := func(pages ...*Entity) *Model {
+		entities := map[string]*Entity{
+			"STK-1": {ID: "STK-1", Type: "stakeholder", GoalState: RelationAbsent, ParentState: RelationAbsent, SourcesState: RelationAbsent},
+			"BB-1":  {ID: "BB-1", Type: "building-block", GoalState: RelationAbsent, ParentState: RelationAbsent, SourcesState: RelationAbsent},
+		}
+		for _, page := range pages {
+			entities[page.ID] = page
+		}
+		return &Model{
+			Entities: entities,
+			relations: map[string]relationDefinition{
+				"primary-actor":        {Name: "primary-actor", Edges: []relationRule{{From: "functional-requirement", To: "stakeholder"}}},
+				"scope-building-block": {Name: "scope-building-block", Edges: []relationRule{{From: "functional-requirement", To: "building-block"}}},
+			},
+			deliveryValues:      []string{"partial", "implemented", "outdated", "removed"},
+			deliveryStates:      map[string][]string{"use-case": {"partial", "implemented", "outdated", "removed"}, "agile": {"implemented", "outdated", "removed"}},
+			requirementLevels:   map[string][]string{"use-case": {"sea"}, "agile": {"feature", "story", "epic"}},
+			implementableLevels: map[string][]string{"use-case": {"sea"}, "agile": {"story"}},
+		}
+	}
+	useCase := func(id, state string, parents ...string) *Entity {
+		return &Entity{
+			ID: id, Type: "functional-requirement", Stereotype: "use-case", Level: "sea", Delivery: state, DeliveryRawValue: state,
+			DeliveryState: ScalarFieldValue, DeliveryChecked: "2026-10-28T10:00:00+01:00", DeliveryCheckedState: ScalarFieldValue,
+			TypedEdges: []TypedEdge{{Relation: "primary-actor", TargetID: "STK-1"}, {Relation: "scope-building-block", TargetID: "BB-1"}}, Parents: parents,
+			GoalState: RelationAbsent, ParentState: RelationLinked, SourcesState: RelationAbsent,
+		}
+	}
+	agile := func(id, level, state, status string, parents ...string) *Entity {
+		page := &Entity{
+			ID: id, Type: "functional-requirement", Stereotype: "agile", Level: level, Status: status, Parents: parents,
+			GoalState: RelationAbsent, ParentState: RelationLinked, SourcesState: RelationAbsent,
+		}
+		if state != "" {
+			page.Delivery = state
+			page.DeliveryRawValue = state
+			page.DeliveryState = ScalarFieldValue
+			page.DeliveryChecked = "2026-10-28T10:00:00+01:00"
+			page.DeliveryCheckedState = ScalarFieldValue
+		}
+		return page
+	}
+
+	cases := []struct {
+		name    string
+		pages   []*Entity
+		wantErr string
+	}{
+		{name: "implemented use-case without refinements", pages: []*Entity{useCase("UC-1", "implemented")}},
+		{name: "implemented direct story", pages: []*Entity{useCase("UC-1", "implemented"), agile("FR-1", "story", "implemented", "", "UC-1")}},
+		{name: "implemented story via feature", pages: []*Entity{useCase("UC-1", "implemented"), agile("FR-1", "feature", "", "", "UC-1"), agile("FR-2", "story", "implemented", "", "FR-1")}},
+		{name: "partial use-case may have open story", pages: []*Entity{useCase("UC-1", "partial"), agile("FR-1", "story", "", "", "UC-1")}},
+		{name: "deprecated story is ignored", pages: []*Entity{useCase("UC-1", "implemented"), agile("FR-1", "story", "removed", "deprecated", "UC-1")}},
+		{name: "all parent edges are checked", pages: []*Entity{useCase("UC-1", "implemented"), useCase("UC-2", "partial"), agile("FR-1", "story", "implemented", "", "UC-2", "UC-1"), agile("FR-2", "story", "", "", "UC-1")}, wantErr: "UC-1: delivery implemented, but refining story FR-2 is without delivery"},
+		{name: "removed active story is not withdrawn", pages: []*Entity{useCase("UC-1", "implemented"), agile("FR-1", "story", "removed", "accepted", "UC-1")}, wantErr: "UC-1: delivery implemented, but refining story FR-1 is removed"},
+		{name: "feature with no active stories", pages: []*Entity{useCase("UC-1", "implemented"), agile("FR-1", "feature", "", "", "UC-1"), agile("FR-2", "story", "implemented", "deprecated", "FR-1")}, wantErr: "UC-1: delivery implemented, but refining FR-1 has no stories"},
+		{name: "outdated story is not implemented", pages: []*Entity{useCase("UC-1", "implemented"), agile("FR-1", "story", "outdated", "", "UC-1")}, wantErr: "UC-1: delivery implemented, but refining story FR-1 is outdated"},
+	}
+	badStereotype := agile("FR-1", "story", "", "", "UC-1")
+	badStereotype.Stereotype = "aglie"
+	cases = append(cases, struct {
+		name    string
+		pages   []*Entity
+		wantErr string
+	}{name: "unknown stereotype is rejected without delivery", pages: []*Entity{useCase("UC-1", "implemented"), badStereotype}, wantErr: "FR-1: unknown functional-requirement stereotype aglie"})
+	badLevel := agile("FR-1", "fish", "", "", "UC-1")
+	cases = append(cases, struct {
+		name    string
+		pages   []*Entity
+		wantErr string
+	}{name: "unknown level is rejected without delivery", pages: []*Entity{useCase("UC-1", "implemented"), badLevel}, wantErr: "FR-1: level fish is not in stereotype agile"})
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			err := newModel(test.pages...).Validate()
+			if test.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Validate() error = %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Fatalf("Validate() error = %v, want substring %q", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestImplementedUseCaseDeliveryUsesEveryResolvedParentAlias(t *testing.T) {
+	root := modelCorpusDirs(t)
+	writeDeliveryMetamodelFixture(t, root)
+	writeModelFixture(t, root, "_system/metamodel/stereotypes/stereotype.functional-requirement.use-case.md", "---\ntype: metamodel\nconstruct: stereotype\nname: use-case\nextends: functional-requirement\nlevels: [sea]\nimplementable-levels: [sea]\ndelivery-states: [partial, implemented, outdated, removed]\n---\n")
+	writeModelFixture(t, root, "_system/metamodel/relations/relation.primary-actor.md", "---\ntype: metamodel\nconstruct: relation\nname: primary-actor\nfield: primary-actor\nedges:\n  - {from: functional-requirement, to: stakeholder, cardinality: \"1\"}\n---\n")
+	writeModelFixture(t, root, "_system/metamodel/relations/relation.scope-building-block.md", "---\ntype: metamodel\nconstruct: relation\nname: scope-building-block\nfield: scope-building-block\nedges:\n  - {from: functional-requirement, to: building-block, cardinality: \"0..1\"}\n---\n")
+	writeModelFixture(t, root, "wiki/stakeholders/STK-1.md", "---\nid: STK-1\ntype: stakeholder\ntitle: Actor\n---\n")
+	writeModelFixture(t, root, "wiki/building-blocks/BB-1.md", "---\nid: BB-1\ntype: building-block\ntitle: Scope\n---\n")
+	ucFields := "stereotype: use-case\nlevel: sea\nprimary-actor: '[[STK-1]]'\nscope-building-block: '[[BB-1]]'\n"
+	writeModelFixture(t, root, "wiki/functional-requirements/UC-1.md", "---\nid: UC-1\ntype: functional-requirement\ntitle: Use case\n"+ucFields+"delivery: implemented\ndelivery-checked: 2026-10-28T10:00:00Z\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/UC-2.md", "---\nid: UC-2\ntype: functional-requirement\ntitle: Other use case\n"+ucFields+"---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Story\nstereotype: agile\nlevel: story\nparent: ['[[UC-2]]', '[[wiki/functional-requirements/UC-1|second parent]]']\n---\n")
+	model, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(model.Entities["FR-1"].Parents, ","); got != "UC-2,UC-1" {
+		t.Fatalf("resolved parents = %q, want ordered IDs UC-2,UC-1", got)
+	}
+	if err := model.Validate(); err == nil || !strings.Contains(err.Error(), "UC-1: delivery implemented, but refining story FR-1 is without delivery") {
+		t.Fatalf("validation error = %v", err)
+	}
+}
+
+func TestLoadRequirementDeliveryRulesUsesFallbackAndValidatesLevels(t *testing.T) {
+	t.Run("empty custom states inherit type values", func(t *testing.T) {
+		root := modelCorpusDirs(t)
+		writeDeliveryMetamodelFixture(t, root)
+		writeModelFixture(t, root, "custom/stereotypes/stereotype.functional-requirement.custom.md", "---\ntype: metamodel\nconstruct: stereotype\nname: custom\nextends: functional-requirement\nlevels: [requirement]\nimplementable-levels: [requirement]\ndelivery-states: []\n---\n")
+		model, err := LoadModel(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entity := &Entity{
+			ID: "FR-CUSTOM", Type: "functional-requirement", Stereotype: "custom", Level: "requirement",
+			DeliveryState: ScalarFieldValue, DeliveryRawValue: "implemented", DeliveryCheckedState: ScalarFieldValue, DeliveryCheckedRawValue: "2026-10-28T10:00:00Z",
+			GoalState: RelationAbsent, ParentState: RelationAbsent, SourcesState: RelationAbsent,
+		}
+		model.Entities = map[string]*Entity{"FR-CUSTOM": entity}
+		if err := model.Validate(); err != nil {
+			t.Fatalf("custom type-level delivery fallback: %v", err)
+		}
+	})
+	t.Run("implementable level must be declared", func(t *testing.T) {
+		root := modelCorpusDirs(t)
+		writeDeliveryMetamodelFixture(t, root)
+		writeModelFixture(t, root, "_system/metamodel/stereotypes/stereotype.functional-requirement.agile.md", "---\ntype: metamodel\nconstruct: stereotype\nname: agile\nextends: functional-requirement\nlevels: [story]\nimplementable-levels: [epic]\ndelivery-states: [implemented]\n---\n")
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "implementable level epic is not declared") {
+			t.Fatalf("invalid stereotype level error = %v", err)
+		}
+	})
+}
+
+func TestLoadRequirementDeliveryRulesBoundsMetamodelReads(t *testing.T) {
+	t.Run("file bytes", func(t *testing.T) {
+		root := modelCorpusDirs(t)
+		writeDeliveryMetamodelFixture(t, root)
+		path := filepath.Join(root, "_system", "metamodel", "types", "type.functional-requirement.md")
+		if err := os.WriteFile(path, []byte(strings.Repeat("x", maxMetamodelFileBytes+1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "exceeds") {
+			t.Fatalf("oversized delivery metamodel was accepted: %v", err)
+		}
+	})
+	t.Run("directory entries", func(t *testing.T) {
+		root := modelCorpusDirs(t)
+		writeDeliveryMetamodelFixture(t, root)
+		directory := filepath.Join(root, "_system", "metamodel", "stereotypes")
+		for index := 0; index <= maxMetamodelFiles; index++ {
+			path := filepath.Join(directory, fmt.Sprintf("unused-%03d.md", index))
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "exceeds") {
+			t.Fatalf("oversized stereotype directory was accepted: %v", err)
+		}
+	})
+}
+
+func writeDeliveryMetamodelFixture(t *testing.T, root string) {
+	t.Helper()
+	writeModelFixture(t, root, "_system/metamodel/types/type.functional-requirement.md", "---\ntype: metamodel\nconstruct: type\nname: functional-requirement\nfields:\n  - {name: delivery, kind: enum, values: [partial, implemented, outdated, removed]}\n---\n")
+	writeModelFixture(t, root, "_system/metamodel/stereotypes/stereotype.functional-requirement.agile.md", "---\ntype: metamodel\nconstruct: stereotype\nname: agile\nextends: functional-requirement\nlevels: [epic, feature, story]\nimplementable-levels: [story]\ndelivery-states: [implemented, outdated, removed]\n---\n")
 }
 
 func TestValidateModelEnforcesRelationSourcesAndCardinality(t *testing.T) {

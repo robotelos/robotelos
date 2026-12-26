@@ -1194,8 +1194,9 @@ func TestRequirementsLandingDoesNotLinkToUnpublishedChildRoutes(t *testing.T) {
 
 func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	root := t.TempDir()
+	writeDeliveryMetamodelFixture(t, root)
 	writeModelFixture(t, root, "wiki/goals/GOAL-1.md", "---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n")
-	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\ngoal: ['[[GOAL-1]]']\ndelivery: implemented\ndelivery-checked: 2026-12-19T10:00:00Z\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", "---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\nstereotype: agile\nlevel: story\ngoal: ['[[GOAL-1]]']\ndelivery: implemented\ndelivery-checked: 2026-12-19T10:00:00Z\n---\n")
 	model, err := LoadModel(root)
 	if err != nil {
 		t.Fatal(err)

@@ -312,7 +312,10 @@ func validateDraftModel(model *Model, path string, content []byte) error {
 	if err != nil {
 		return fmt.Errorf("validate generated page: %w", err)
 	}
-	cloned := &Model{Entities: make(map[string]*Entity, len(model.Entities)+1), Backlinks: model.Backlinks, aliases: make(map[string]string, len(model.aliases)+1), aliasPaths: make(map[string]string, len(model.aliasPaths)+1), relations: model.relations}
+	cloned := *model
+	cloned.Entities = make(map[string]*Entity, len(model.Entities)+1)
+	cloned.aliases = make(map[string]string, len(model.aliases)+1)
+	cloned.aliasPaths = make(map[string]string, len(model.aliasPaths)+1)
 	maps.Copy(cloned.Entities, model.Entities)
 	for alias, id := range model.aliases {
 		cloned.aliases[alias] = id

@@ -73,6 +73,45 @@ func TestGenerateDraftRejectsMalformedAndUnresolvedInputWithoutWriting(t *testin
 	}
 }
 
+func TestGenerateDraftPreservesDeliveryPolicyWhenValidatingTemplate(t *testing.T) {
+	root, history := draftFixture(t)
+	writeDeliveryMetamodelFixture(t, root)
+	templatePath := filepath.Join(root, "_system", "templates", "en", "template.functional-requirement.md")
+	template, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(template), "delivery:\n", "delivery: partial\n", 1)
+	updated = strings.Replace(updated, "delivery-checked:\n", "delivery-checked: 2026-10-28T10:00:00Z\n", 1)
+	if updated == string(template) {
+		t.Fatal("fixture did not populate both delivery fields")
+	}
+	if err := os.WriteFile(templatePath, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GenerateDraft(root, history, DraftInput{Kind: "functional-requirement", Title: "Invalid delivery template", Date: "2026-12-19"}); err == nil || !strings.Contains(err.Error(), "delivery partial is not allowed in stereotype agile") {
+		t.Fatalf("GenerateDraft error = %v, want stereotype-specific delivery rejection", err)
+	}
+}
+
+func TestGenerateDraftRejectsOpenStoryUnderImplementedUseCase(t *testing.T) {
+	root, history := draftFixture(t)
+	writeDeliveryMetamodelFixture(t, root)
+	writeModelFixture(t, root, "_system/metamodel/stereotypes/stereotype.functional-requirement.use-case.md", "---\ntype: metamodel\nconstruct: stereotype\nname: use-case\nextends: functional-requirement\nlevels: [sea]\nimplementable-levels: [sea]\ndelivery-states: [partial, implemented, outdated, removed]\n---\n")
+	writeModelFixture(t, root, "_system/metamodel/relations/relation.primary-actor.md", "---\ntype: metamodel\nconstruct: relation\nname: primary-actor\nfield: primary-actor\nedges:\n  - {from: functional-requirement, to: stakeholder, cardinality: \"1\"}\n---\n")
+	writeModelFixture(t, root, "_system/metamodel/relations/relation.scope-building-block.md", "---\ntype: metamodel\nconstruct: relation\nname: scope-building-block\nfield: scope-building-block\nedges:\n  - {from: functional-requirement, to: building-block, cardinality: \"0..1\"}\n---\n")
+	writeModelFixture(t, root, "wiki/stakeholders/STK-001.md", "---\nid: STK-001\ntype: stakeholder\ntitle: Actor\n---\n")
+	writeModelFixture(t, root, "wiki/building-blocks/BB-001.md", "---\nid: BB-001\ntype: building-block\ntitle: Scope\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/UC-001.md", "---\nid: UC-001\ntype: functional-requirement\ntitle: Done use case\nstereotype: use-case\nlevel: sea\nprimary-actor: '[[STK-001]]'\nscope-building-block: '[[BB-001]]'\ndelivery: implemented\ndelivery-checked: 2026-10-28T10:00:00Z\n---\n")
+	_, err := GenerateDraft(root, history, DraftInput{
+		Kind: "functional-requirement", Title: "New open story", Date: "2026-12-19",
+		Links: map[string][]string{"parent": {"UC-001"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "UC-001: delivery implemented, but refining story FR-002 is without delivery") {
+		t.Fatalf("GenerateDraft error = %v, want implemented use-case refinement rejection", err)
+	}
+}
+
 func TestGenerateDraftSupportsAllVersionedArchitectureTypes(t *testing.T) {
 	root, history := draftFixture(t)
 	for kind, expectedType := range map[string]string{

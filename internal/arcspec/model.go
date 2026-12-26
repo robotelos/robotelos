@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -157,7 +158,10 @@ type Model struct {
 	aliasPaths          map[string]string
 	relations           map[string]relationDefinition
 	adrReferences       map[string]adrReference
+	requirementLevels   map[string][]string
 	implementableLevels map[string][]string
+	deliveryStates      map[string][]string
+	deliveryValues      []string
 	legacyPublicRoutes  map[string]bool
 	root                string
 }
@@ -191,12 +195,12 @@ func LoadModel(root string) (*Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	levels, err := loadImplementableRequirementLevels(absoluteRoot)
+	requirementLevels, levels, deliveryStates, deliveryValues, err := loadRequirementDeliveryRules(absoluteRoot)
 	if err != nil {
 		return nil, err
 	}
 	root = absoluteRoot
-	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string), relations: relations, implementableLevels: levels, root: root}
+	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string), relations: relations, requirementLevels: requirementLevels, implementableLevels: levels, deliveryStates: deliveryStates, deliveryValues: deliveryValues, root: root}
 	for _, folder := range []string{"wiki", "raw/sources"} {
 		base := filepath.Join(absoluteRoot, filepath.FromSlash(folder))
 		err = filepath.WalkDir(base, func(filePath string, entry fs.DirEntry, walkErr error) error {
@@ -352,6 +356,62 @@ func (model *Model) Validate() error {
 	sort.Strings(ids)
 	for _, id := range ids {
 		entity := model.Entities[id]
+		if entity.Type != "functional-requirement" && (entity.DeliveryState != ScalarFieldAbsent || entity.DeliveryCheckedState != ScalarFieldAbsent) {
+			return fmt.Errorf("%s: delivery fields are only allowed on functional-requirement pages", entity.Path)
+		}
+		if entity.Type == "functional-requirement" {
+			if len(model.requirementLevels) > 0 {
+				label := entityLocation(entity)
+				if entity.Stereotype == "" {
+					return fmt.Errorf("%s: functional requirement needs a stereotype", label)
+				}
+				levels, exists := model.requirementLevels[entity.Stereotype]
+				if !exists {
+					return fmt.Errorf("%s: unknown functional-requirement stereotype %s", label, entity.Stereotype)
+				}
+				if entity.Level == "" {
+					return fmt.Errorf("%s: functional requirement requires a level for stereotype %s", label, entity.Stereotype)
+				}
+				if !slices.Contains(levels, entity.Level) {
+					return fmt.Errorf("%s: level %s is not in stereotype %s", label, entity.Level, entity.Stereotype)
+				}
+			}
+			if entity.DeliveryState == ScalarFieldValue {
+				if len(model.deliveryValues) == 0 || len(model.deliveryStates) == 0 {
+					return fmt.Errorf("%s: delivery metamodel is unavailable for populated delivery records", entity.Path)
+				}
+				if !slices.Contains(model.deliveryValues, entity.DeliveryRawValue) {
+					return fmt.Errorf("%s: invalid delivery state %s", entity.Path, entity.DeliveryRawValue)
+				}
+				if entity.Stereotype == "" {
+					return fmt.Errorf("%s: delivery record requires a functional-requirement stereotype", entity.Path)
+				}
+				allowedStates, exists := model.deliveryStates[entity.Stereotype]
+				if !exists {
+					return fmt.Errorf("%s: delivery record uses unknown functional-requirement stereotype %s", entity.Path, entity.Stereotype)
+				}
+				if len(allowedStates) == 0 {
+					allowedStates = model.deliveryValues
+				}
+				if !slices.Contains(allowedStates, entity.DeliveryRawValue) {
+					return fmt.Errorf("%s: delivery %s is not allowed in stereotype %s", entity.Path, entity.DeliveryRawValue, entity.Stereotype)
+				}
+				if entity.Level == "" {
+					return fmt.Errorf("%s: delivery record requires a level for stereotype %s", entity.Path, entity.Stereotype)
+				}
+				if !slices.Contains(model.requirementLevels[entity.Stereotype], entity.Level) {
+					return fmt.Errorf("%s: level %s is not in stereotype %s", entity.Path, entity.Level, entity.Stereotype)
+				}
+				if !slices.Contains(model.implementableLevels[entity.Stereotype], entity.Level) {
+					return fmt.Errorf("%s: delivery is not allowed at %s level %s", entity.Path, entity.Stereotype, entity.Level)
+				}
+				if entity.DeliveryCheckedState != ScalarFieldValue {
+					return fmt.Errorf("%s: delivery requires delivery-checked", entity.Path)
+				}
+			} else if entity.DeliveryCheckedState == ScalarFieldValue {
+				return fmt.Errorf("%s: delivery-checked without delivery", entity.Path)
+			}
+		}
 		if entity.GoalState != RelationAbsent && entity.Type != "functional-requirement" {
 			return fmt.Errorf("%s: goal relation is only allowed on functional-requirement pages", entity.Path)
 		}
@@ -490,7 +550,102 @@ func (model *Model) Validate() error {
 			return err
 		}
 	}
+	return model.validateImplementedUseCaseDelivery(ids)
+}
+
+// validateImplementedUseCaseDelivery mirrors the source metamodel linter's
+// refinement rule: every active refining story must be implemented before a
+// use case can be marked implemented. It reads all parent edges directly so
+// multi-parent requirements do not depend on a display projection.
+func (model *Model) validateImplementedUseCaseDelivery(ids []string) error {
+	implementedUseCases := make(map[string]struct{})
+	for _, id := range ids {
+		entity := model.Entities[id]
+		if entity.Type == "functional-requirement" && entity.Stereotype == "use-case" && entity.DeliveryRawValue == "implemented" {
+			implementedUseCases[id] = struct{}{}
+		}
+	}
+	if len(implementedUseCases) == 0 {
+		return nil
+	}
+
+	directChildren := make(map[string][]string)
+	featureCandidates := make(map[string]struct{})
+	for _, id := range ids {
+		child := model.Entities[id]
+		if child.Type != "functional-requirement" || child.Stereotype != "agile" || child.Status == "deprecated" {
+			continue
+		}
+		for _, parentID := range child.Parents {
+			if _, ok := implementedUseCases[parentID]; !ok {
+				continue
+			}
+			directChildren[parentID] = append(directChildren[parentID], id)
+			if child.Level != "story" {
+				featureCandidates[id] = struct{}{}
+			}
+		}
+	}
+	type featureDelivery struct {
+		hasStories bool
+		firstOpen  *Entity
+	}
+	features := make(map[string]featureDelivery, len(featureCandidates))
+	for _, id := range ids {
+		story := model.Entities[id]
+		if story.Type != "functional-requirement" || story.Stereotype != "agile" || story.Status == "deprecated" || story.Level != "story" {
+			continue
+		}
+		for _, parentID := range story.Parents {
+			if _, ok := featureCandidates[parentID]; !ok {
+				continue
+			}
+			result := features[parentID]
+			result.hasStories = true
+			if result.firstOpen == nil && story.DeliveryRawValue != "implemented" {
+				result.firstOpen = story
+			}
+			features[parentID] = result
+		}
+	}
+
+	for _, id := range ids {
+		useCase := model.Entities[id]
+		if _, ok := implementedUseCases[id]; !ok {
+			continue
+		}
+		for _, childID := range directChildren[id] {
+			child := model.Entities[childID]
+			if child.Level == "story" {
+				if child.DeliveryRawValue != "implemented" {
+					return fmt.Errorf("%s: delivery implemented, but refining story %s is %s", useCase.ID, child.ID, deliveryStateLabel(child))
+				}
+				continue
+			}
+			feature := features[childID]
+			if !feature.hasStories {
+				return fmt.Errorf("%s: delivery implemented, but refining %s has no stories", useCase.ID, child.ID)
+			}
+			if feature.firstOpen != nil {
+				return fmt.Errorf("%s: delivery implemented, but refining story %s is %s", useCase.ID, feature.firstOpen.ID, deliveryStateLabel(feature.firstOpen))
+			}
+		}
+	}
 	return nil
+}
+
+func entityLocation(entity *Entity) string {
+	if entity.Path != "" {
+		return entity.Path
+	}
+	return entity.ID
+}
+
+func deliveryStateLabel(entity *Entity) string {
+	if entity.DeliveryState != ScalarFieldValue || entity.DeliveryRawValue == "" {
+		return "without delivery"
+	}
+	return entity.DeliveryRawValue
 }
 
 func parentRelationTargets(entityType string) (int, map[string]struct{}) {
@@ -587,20 +742,6 @@ func loadRelationDefinitions(root string) (map[string]relationDefinition, error)
 		definitions[definition.Field] = definition
 	}
 	return definitions, nil
-}
-
-func requireOptionalRealDirectory(directory string) (bool, error) {
-	info, err := os.Lstat(directory)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("stat %s: %w", directory, err)
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return false, fmt.Errorf("%s is not a real directory (symlink paths are not allowed)", directory)
-	}
-	return true, nil
 }
 
 func relationEdges(document *yaml.Node, definitions map[string]relationDefinition, aliases map[string]string) ([]TypedEdge, error) {

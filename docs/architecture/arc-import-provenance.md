@@ -116,7 +116,25 @@ requirements preserve the explicit YAML `null` values of both `delivery` and
 `delivery-checked` in generated page metadata. Non-null delivery values must be
 strings; check timestamps must be ISO 8601 with time and timezone, and their
 YAML scalar tags are preserved in generated metadata. The renderer does not
-infer a delivery state from issue or code status.
+infer a delivery state from issue or code status. For a populated delivery
+record, the Go validator loads the delivery enum and stereotype-specific states
+from the pinned metamodel and requires an implementable level and a paired
+timestamp. When functional-requirement stereotype policy is present, every FR's
+stereotype and level are checked even when it has no delivery record. Delivery
+fields on non-functional-requirement pages, unknown or stereotype-disallowed
+states, and partial state/timestamp pairs fail lint and generation. The
+validator fails closed when the metamodel policy is missing,
+uses the type enum when a custom stereotype leaves `delivery-states` empty,
+and rejects implementable levels missing from the stereotype's declared
+levels. Absent and explicit `null` values remain no delivery record. Table
+tests cover valid agile stories and use cases plus these invalid cases; draft
+generation retains and applies the same loaded policy. An `implemented` use
+case also requires every active refining story to be `implemented`, whether
+the story is a direct child or sits under one feature-level child. Active
+features without active stories fail; `status: deprecated` stories are
+withdrawn from this check, while `removed` and `outdated` stories remain active
+and do not satisfy it. Every resolved parent edge participates, independent of
+the first-parent display projection.
 
 The legacy req42 Supporting Models route is also inventory-gated. It lists
 reviewed public diagram pages and links to the entity diagram projection only
@@ -185,7 +203,13 @@ scans every emitted artifact path, rejects a symlinked output root and all
 emitted symlinks, and rejects `raw`,
 `_system`, `.agents`, `.claude`, `.obsidian`, `architecture/arc`, or `AGENTS.md` anywhere
 in the output. It also rejects paths containing source-record IDs matching
-`SRC-NNN` and requires generated goal and functional-requirement pages. Go
+`SRC-NNN` and requires the exact reviewed GOAL and FR detail routes and
+artifact files from `legacy-public-inventory.tsv` (25 and 150 in the pinned
+baseline). The generated FR section index is allowed separately. Standalone,
+nested, alternate-suffix and otherwise unlisted files in those namespaces fail
+the check. The offline search index must contain exactly the same reviewed
+detail routes per index. Root and `/robotelos/` mounts are tested; path
+separators and traversal are decoded and rejected before mount validation. Go
 projection tests restrict generated architecture files to goal, functional
 requirement, quality requirement, constraint, solution strategy, building
 block, crosscutting concept, deployment node, runtime scenario and decision
