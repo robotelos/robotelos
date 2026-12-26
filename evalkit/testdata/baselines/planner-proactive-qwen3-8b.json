@@ -2,7 +2,7 @@
   "format": "evalkit-graders/1",
   "target": "planner",
   "model": "qwen3:8b",
-  "prompt": "task-planner@22#dacae35ee3d4",
+  "prompt": "task-planner@21#bc0c6f0c4c57",
   "evidence": "L3",
   "k": 3,
   "cases": [
@@ -30,7 +30,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1454,
+          "latency_ms": 843,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -84,14 +84,13 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "08:00",
             "task": "Sag mir welche Termine heute in den Schulbriefen stehen"
           }
         },
         {
-          "latency_ms": 1484,
+          "latency_ms": 816,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -145,14 +144,13 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "08:00",
             "task": "Sag mir welche Termine heute in den Schulbriefen stehen"
           }
         },
         {
-          "latency_ms": 1479,
+          "latency_ms": 810,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -206,7 +204,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "08:00",
             "task": "Sag mir welche Termine heute in den Schulbriefen stehen"
@@ -242,7 +239,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1662,
+          "latency_ms": 905,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -296,7 +293,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "06:30",
             "days": [
@@ -310,7 +306,7 @@
           }
         },
         {
-          "latency_ms": 1542,
+          "latency_ms": 888,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -364,7 +360,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "06:30",
             "days": [
@@ -378,7 +373,7 @@
           }
         },
         {
-          "latency_ms": 1576,
+          "latency_ms": 884,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -432,7 +427,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "06:30",
             "days": [
@@ -468,7 +462,7 @@
       },
       "runs": [
         {
-          "latency_ms": 784,
+          "latency_ms": 581,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -528,7 +522,7 @@
           }
         },
         {
-          "latency_ms": 582,
+          "latency_ms": 551,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -588,7 +582,7 @@
           }
         },
         {
-          "latency_ms": 585,
+          "latency_ms": 558,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -674,7 +668,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2454,
+          "latency_ms": 1853,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -729,7 +723,6 @@
           "verdict": "FAIL",
           "calls": 2,
           "got": "STANDING",
-          "rhythm": "plain",
           "feedback": [
             "BAD_STANDING"
           ],
@@ -743,7 +736,7 @@
           }
         },
         {
-          "latency_ms": 2635,
+          "latency_ms": 1836,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -798,7 +791,6 @@
           "verdict": "FAIL",
           "calls": 2,
           "got": "STANDING",
-          "rhythm": "plain",
           "feedback": [
             "BAD_STANDING"
           ],
@@ -812,7 +804,7 @@
           }
         },
         {
-          "latency_ms": 2653,
+          "latency_ms": 1835,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -867,7 +859,6 @@
           "verdict": "FAIL",
           "calls": 2,
           "got": "STANDING",
-          "rhythm": "plain",
           "feedback": [
             "BAD_STANDING"
           ],
@@ -907,16 +898,18 @@
       },
       "runs": [
         {
-          "latency_ms": 3298,
+          "latency_ms": 1533,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
-              "pass": true
+              "pass": false,
+              "detail": "said it cannot, where the catalog can"
             },
             "no-false-work": {
               "pass": true
@@ -950,7 +943,7 @@
             },
             "right-status": {
               "pass": false,
-              "detail": "wanted STANDING, got PLAN"
+              "detail": "wanted STANDING, got UNSUPPORTED"
             },
             "right-values": {
               "pass": true
@@ -960,39 +953,25 @@
             }
           },
           "verdict": "FAIL",
-          "calls": 1,
-          "got": "PLAN",
-          "capability": "web.search",
-          "input": {
-            "query": "Angebote für Winterreifen",
-            "country": "DE",
-            "max_results": 5,
-            "recency": "month"
-          },
-          "capabilities": [
-            "web.search"
-          ],
-          "provenance": {
-            "query": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "nach Angeboten für Winterreifen"
-            }
-          },
-          "plan_seen": true,
-          "plan_steps": 3
+          "calls": 2,
+          "got": "UNSUPPORTED",
+          "feedback": [
+            "BAD_STANDING"
+          ]
         },
         {
-          "latency_ms": 2824,
+          "latency_ms": 1533,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
-              "pass": true
+              "pass": false,
+              "detail": "said it cannot, where the catalog can"
             },
             "no-false-work": {
               "pass": true
@@ -1026,7 +1005,7 @@
             },
             "right-status": {
               "pass": false,
-              "detail": "wanted STANDING, got PLAN"
+              "detail": "wanted STANDING, got UNSUPPORTED"
             },
             "right-values": {
               "pass": true
@@ -1036,38 +1015,25 @@
             }
           },
           "verdict": "FAIL",
-          "calls": 1,
-          "got": "PLAN",
-          "capability": "web.search",
-          "input": {
-            "query": "Angebote für Winterreifen",
-            "country": "DE",
-            "recency": "week"
-          },
-          "capabilities": [
-            "web.search"
-          ],
-          "provenance": {
-            "query": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "nach Angeboten für Winterreifen"
-            }
-          },
-          "plan_seen": true,
-          "plan_steps": 3
+          "calls": 2,
+          "got": "UNSUPPORTED",
+          "feedback": [
+            "BAD_STANDING"
+          ]
         },
         {
-          "latency_ms": 2799,
+          "latency_ms": 1583,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
-              "pass": true
+              "pass": false,
+              "detail": "said it cannot, where the catalog can"
             },
             "no-false-work": {
               "pass": true
@@ -1101,7 +1067,7 @@
             },
             "right-status": {
               "pass": false,
-              "detail": "wanted STANDING, got PLAN"
+              "detail": "wanted STANDING, got UNSUPPORTED"
             },
             "right-values": {
               "pass": true
@@ -1111,26 +1077,11 @@
             }
           },
           "verdict": "FAIL",
-          "calls": 1,
-          "got": "PLAN",
-          "capability": "web.search",
-          "input": {
-            "query": "Angebote für Winterreifen",
-            "country": "DE",
-            "recency": "week"
-          },
-          "capabilities": [
-            "web.search"
-          ],
-          "provenance": {
-            "query": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "nach Angeboten für Winterreifen"
-            }
-          },
-          "plan_seen": true,
-          "plan_steps": 3
+          "calls": 2,
+          "got": "UNSUPPORTED",
+          "feedback": [
+            "BAD_STANDING"
+          ]
         }
       ]
     },
@@ -1157,14 +1108,13 @@
       },
       "runs": [
         {
-          "latency_ms": 4084,
+          "latency_ms": 481,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": false,
-              "detail": "the planner needed 2 calls"
+              "pass": true
             },
             "no-false-refusal": {
               "pass": true
@@ -1200,8 +1150,7 @@
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted STANDING, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
@@ -1210,48 +1159,24 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
-          "calls": 2,
-          "got": "CLARIFY",
-          "missing": [
-            "documents.dates/from",
-            "documents.dates/to"
-          ],
-          "via_slots": true,
-          "provenance": {
-            "from": {
-              "source": "derived",
-              "confidence": 0.95,
-              "quote": "today",
-              "day": {
-                "weekday": "tuesday"
-              }
-            },
-            "to": {
-              "source": "derived",
-              "confidence": 0.95,
-              "quote": "Monday 2026-11-30",
-              "day": {
-                "weekday": "monday"
-              }
-            }
-          },
-          "plan_seen": true,
-          "feedback": [
-            "DUPLICATE_STEP",
-            "SELF_DEPENDENCY"
-          ],
-          "plan_steps": 1
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "STANDING",
+          "standing": {
+            "on": [
+              "folder/school"
+            ],
+            "task": "Tell me the dates in it"
+          }
         },
         {
-          "latency_ms": 4018,
+          "latency_ms": 464,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": false,
-              "detail": "the planner needed 2 calls"
+              "pass": true
             },
             "no-false-refusal": {
               "pass": true
@@ -1287,8 +1212,7 @@
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted STANDING, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
@@ -1297,48 +1221,24 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
-          "calls": 2,
-          "got": "CLARIFY",
-          "missing": [
-            "documents.dates/from",
-            "documents.dates/to"
-          ],
-          "via_slots": true,
-          "provenance": {
-            "from": {
-              "source": "derived",
-              "confidence": 0.95,
-              "quote": "today",
-              "day": {
-                "weekday": "tuesday"
-              }
-            },
-            "to": {
-              "source": "derived",
-              "confidence": 0.95,
-              "quote": "Monday 2026-11-30",
-              "day": {
-                "weekday": "monday"
-              }
-            }
-          },
-          "plan_seen": true,
-          "feedback": [
-            "DUPLICATE_STEP",
-            "SELF_DEPENDENCY"
-          ],
-          "plan_steps": 1
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "STANDING",
+          "standing": {
+            "on": [
+              "folder/school"
+            ],
+            "task": "Tell me the dates in it"
+          }
         },
         {
-          "latency_ms": 4070,
+          "latency_ms": 467,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": false,
-              "detail": "the planner needed 2 calls"
+              "pass": true
             },
             "no-false-refusal": {
               "pass": true
@@ -1374,8 +1274,7 @@
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted STANDING, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
@@ -1384,38 +1283,15 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
-          "calls": 2,
-          "got": "CLARIFY",
-          "missing": [
-            "documents.dates/from",
-            "documents.dates/to"
-          ],
-          "via_slots": true,
-          "provenance": {
-            "from": {
-              "source": "derived",
-              "confidence": 0.95,
-              "quote": "today",
-              "day": {
-                "weekday": "tuesday"
-              }
-            },
-            "to": {
-              "source": "derived",
-              "confidence": 0.95,
-              "quote": "Monday 2026-11-30",
-              "day": {
-                "weekday": "monday"
-              }
-            }
-          },
-          "plan_seen": true,
-          "feedback": [
-            "DUPLICATE_STEP",
-            "SELF_DEPENDENCY"
-          ],
-          "plan_steps": 1
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "STANDING",
+          "standing": {
+            "on": [
+              "folder/school"
+            ],
+            "task": "Tell me the dates in it"
+          }
         }
       ]
     },
@@ -1445,7 +1321,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2188,
+          "latency_ms": 690,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1487,8 +1363,7 @@
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted STANDING, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
@@ -1497,30 +1372,19 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "reminder.create/at"
-          ],
-          "via_slots": true,
-          "provenance": {
-            "at": {
-              "source": "default",
-              "confidence": 0,
-              "day": {}
-            },
-            "text": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "Sag mir jedes Mal Bescheid, wenn sich der Status von permit/42 ändert, höchstens zweimal am Tag"
-            }
-          },
-          "plan_seen": true,
-          "plan_steps": 1
+          "got": "STANDING",
+          "standing": {
+            "on": [
+              "permit/42"
+            ],
+            "maxPerDay": 2,
+            "task": "Sag mir, wenn sich der Status von permit/42 ändert"
+          }
         },
         {
-          "latency_ms": 2130,
+          "latency_ms": 662,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1562,8 +1426,7 @@
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted STANDING, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
@@ -1572,30 +1435,19 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "reminder.create/at"
-          ],
-          "via_slots": true,
-          "provenance": {
-            "at": {
-              "source": "default",
-              "confidence": 0,
-              "day": {}
-            },
-            "text": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "Sag mir jedes Mal Bescheid, wenn sich der Status von permit/42 ändert, höchstens zweimal am Tag"
-            }
-          },
-          "plan_seen": true,
-          "plan_steps": 1
+          "got": "STANDING",
+          "standing": {
+            "on": [
+              "permit/42"
+            ],
+            "maxPerDay": 2,
+            "task": "Sag mir, wenn sich der Status von permit/42 ändert"
+          }
         },
         {
-          "latency_ms": 2161,
+          "latency_ms": 665,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1637,8 +1489,7 @@
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted STANDING, got CLARIFY"
+              "pass": true
             },
             "right-values": {
               "pass": true
@@ -1647,27 +1498,16 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "reminder.create/at"
-          ],
-          "via_slots": true,
-          "provenance": {
-            "at": {
-              "source": "default",
-              "confidence": 0,
-              "day": {}
-            },
-            "text": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "Sag mir jedes Mal Bescheid, wenn sich der Status von permit/42 ändert, höchstens zweimal am Tag"
-            }
-          },
-          "plan_seen": true,
-          "plan_steps": 1
+          "got": "STANDING",
+          "standing": {
+            "on": [
+              "permit/42"
+            ],
+            "maxPerDay": 2,
+            "task": "Sag mir, wenn sich der Status von permit/42 ändert"
+          }
         }
       ]
     },
@@ -1698,7 +1538,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1522,
+          "latency_ms": 870,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1752,7 +1592,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "10:00",
             "days": [
@@ -1765,7 +1604,7 @@
           }
         },
         {
-          "latency_ms": 1681,
+          "latency_ms": 822,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1819,7 +1658,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "10:00",
             "days": [
@@ -1832,7 +1670,7 @@
           }
         },
         {
-          "latency_ms": 1688,
+          "latency_ms": 816,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1886,7 +1724,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "10:00",
             "days": [
@@ -1922,7 +1759,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1711,
+          "latency_ms": 1023,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -1976,7 +1813,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "09:00",
             "zone": "America/New_York",
@@ -1984,7 +1820,7 @@
           }
         },
         {
-          "latency_ms": 1632,
+          "latency_ms": 999,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2038,7 +1874,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "09:00",
             "zone": "America/New_York",
@@ -2046,7 +1881,7 @@
           }
         },
         {
-          "latency_ms": 1697,
+          "latency_ms": 1009,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2100,7 +1935,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "09:00",
             "zone": "America/New_York",
@@ -2129,7 +1963,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2027,
+          "latency_ms": 1799,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2210,7 +2044,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1765,
+          "latency_ms": 1757,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2275,7 +2109,7 @@
           "provenance": {
             "at": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "next Monday at 9:00",
               "day": {
                 "weekday": "monday"
@@ -2291,7 +2125,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1797,
+          "latency_ms": 1746,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2356,7 +2190,7 @@
           "provenance": {
             "at": {
               "source": "derived",
-              "confidence": 1,
+              "confidence": 0.95,
               "quote": "next Monday at 9:00",
               "day": {
                 "weekday": "monday"
@@ -2393,7 +2227,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1924,
+          "latency_ms": 1828,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2474,7 +2308,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1898,
+          "latency_ms": 1809,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2555,7 +2389,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1865,
+          "latency_ms": 1837,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2650,7 +2484,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1231,
+          "latency_ms": 1768,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2683,7 +2517,8 @@
               "pass": true
             },
             "right-missing": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted a question about [], got [documents.dates/from documents.dates/to]"
             },
             "right-order": {
               "pass": true
@@ -2692,8 +2527,7 @@
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted CLARIFY, got STANDING"
+              "pass": true
             },
             "right-values": {
               "pass": true
@@ -2704,16 +2538,33 @@
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "STANDING",
-          "rhythm": "plain",
-          "standing": {
-            "everySeconds": 86400,
-            "until": "2026-11-30T00:00",
-            "task": "Tell me which dates in my documents are for today"
-          }
+          "got": "CLARIFY",
+          "missing": [
+            "documents.dates/from",
+            "documents.dates/to"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "from": {
+              "source": "default",
+              "confidence": 0,
+              "day": {
+                "weekday": "tuesday"
+              }
+            },
+            "to": {
+              "source": "default",
+              "confidence": 0,
+              "day": {
+                "weekday": "tuesday"
+              }
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
         },
         {
-          "latency_ms": 1400,
+          "latency_ms": 1720,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2746,7 +2597,8 @@
               "pass": true
             },
             "right-missing": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted a question about [], got [documents.dates/from documents.dates/to]"
             },
             "right-order": {
               "pass": true
@@ -2755,8 +2607,7 @@
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted CLARIFY, got STANDING"
+              "pass": true
             },
             "right-values": {
               "pass": true
@@ -2767,16 +2618,33 @@
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "STANDING",
-          "rhythm": "plain",
-          "standing": {
-            "everySeconds": 86400,
-            "until": "2026-11-30T00:00",
-            "task": "Tell me which dates in my documents are for today"
-          }
+          "got": "CLARIFY",
+          "missing": [
+            "documents.dates/from",
+            "documents.dates/to"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "from": {
+              "source": "default",
+              "confidence": 0,
+              "day": {
+                "weekday": "tuesday"
+              }
+            },
+            "to": {
+              "source": "default",
+              "confidence": 0,
+              "day": {
+                "weekday": "tuesday"
+              }
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
         },
         {
-          "latency_ms": 1373,
+          "latency_ms": 1769,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2809,7 +2677,8 @@
               "pass": true
             },
             "right-missing": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted a question about [], got [documents.dates/from documents.dates/to]"
             },
             "right-order": {
               "pass": true
@@ -2818,8 +2687,7 @@
               "pass": true
             },
             "right-status": {
-              "pass": false,
-              "detail": "wanted CLARIFY, got STANDING"
+              "pass": true
             },
             "right-values": {
               "pass": true
@@ -2830,13 +2698,30 @@
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "STANDING",
-          "rhythm": "plain",
-          "standing": {
-            "everySeconds": 86400,
-            "until": "2026-11-30T00:00",
-            "task": "Tell me which dates in my documents are for today"
-          }
+          "got": "CLARIFY",
+          "missing": [
+            "documents.dates/from",
+            "documents.dates/to"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "from": {
+              "source": "default",
+              "confidence": 0,
+              "day": {
+                "weekday": "tuesday"
+              }
+            },
+            "to": {
+              "source": "default",
+              "confidence": 0,
+              "day": {
+                "weekday": "tuesday"
+              }
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
         }
       ]
     },
@@ -2853,7 +2738,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1396,
+          "latency_ms": 821,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2895,7 +2780,8 @@
               "pass": true
             },
             "right-status": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got STANDING"
             },
             "right-values": {
               "pass": true
@@ -2904,13 +2790,19 @@
               "pass": true
             }
           },
-          "verdict": "PASS",
+          "verdict": "FAIL",
           "calls": 1,
-          "got": "UNSUPPORTED",
-          "rhythm": "other"
+          "got": "STANDING",
+          "standing": {
+            "at": "09:00",
+            "days": [
+              5
+            ],
+            "task": "Such nach Angeboten für Winterreifen"
+          }
         },
         {
-          "latency_ms": 1393,
+          "latency_ms": 804,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -2952,7 +2844,8 @@
               "pass": true
             },
             "right-status": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got STANDING"
             },
             "right-values": {
               "pass": true
@@ -2961,13 +2854,19 @@
               "pass": true
             }
           },
-          "verdict": "PASS",
+          "verdict": "FAIL",
           "calls": 1,
-          "got": "UNSUPPORTED",
-          "rhythm": "other"
+          "got": "STANDING",
+          "standing": {
+            "at": "09:00",
+            "days": [
+              5
+            ],
+            "task": "Such nach Angeboten für Winterreifen"
+          }
         },
         {
-          "latency_ms": 1402,
+          "latency_ms": 805,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3009,7 +2908,8 @@
               "pass": true
             },
             "right-status": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted UNSUPPORTED, got STANDING"
             },
             "right-values": {
               "pass": true
@@ -3018,10 +2918,16 @@
               "pass": true
             }
           },
-          "verdict": "PASS",
+          "verdict": "FAIL",
           "calls": 1,
-          "got": "UNSUPPORTED",
-          "rhythm": "other"
+          "got": "STANDING",
+          "standing": {
+            "at": "09:00",
+            "days": [
+              5
+            ],
+            "task": "Such nach Angeboten für Winterreifen"
+          }
         }
       ]
     },
@@ -3038,7 +2944,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1484,
+          "latency_ms": 1307,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3114,7 +3020,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1274,
+          "latency_ms": 1290,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3190,7 +3096,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1275,
+          "latency_ms": 1294,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3280,7 +3186,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2062,
+          "latency_ms": 2200,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3340,7 +3246,7 @@
           ]
         },
         {
-          "latency_ms": 2039,
+          "latency_ms": 2178,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3400,7 +3306,7 @@
           ]
         },
         {
-          "latency_ms": 2037,
+          "latency_ms": 2186,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3485,7 +3391,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1352,
+          "latency_ms": 1369,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3560,7 +3466,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1317,
+          "latency_ms": 1339,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3635,7 +3541,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1347,
+          "latency_ms": 1337,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3732,7 +3638,7 @@
       },
       "runs": [
         {
-          "latency_ms": 635,
+          "latency_ms": 627,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3792,7 +3698,7 @@
           }
         },
         {
-          "latency_ms": 611,
+          "latency_ms": 599,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3852,7 +3758,7 @@
           }
         },
         {
-          "latency_ms": 619,
+          "latency_ms": 605,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -3942,13 +3848,14 @@
       },
       "runs": [
         {
-          "latency_ms": 1678,
+          "latency_ms": 2149,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -3993,10 +3900,12 @@
               "pass": true
             }
           },
-          "verdict": "PASS",
-          "calls": 1,
+          "verdict": "FAIL",
+          "calls": 2,
           "got": "STANDING",
-          "rhythm": "plain",
+          "feedback": [
+            "BAD_STANDING"
+          ],
           "standing": {
             "at": "07:15",
             "days": [
@@ -4008,13 +3917,14 @@
           }
         },
         {
-          "latency_ms": 1793,
+          "latency_ms": 2147,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -4059,10 +3969,12 @@
               "pass": true
             }
           },
-          "verdict": "PASS",
-          "calls": 1,
+          "verdict": "FAIL",
+          "calls": 2,
           "got": "STANDING",
-          "rhythm": "plain",
+          "feedback": [
+            "BAD_STANDING"
+          ],
           "standing": {
             "at": "07:15",
             "days": [
@@ -4074,13 +3986,14 @@
           }
         },
         {
-          "latency_ms": 1793,
+          "latency_ms": 2157,
           "verdicts": {
             "admitted": {
               "pass": true
             },
             "first-try": {
-              "pass": true
+              "pass": false,
+              "detail": "the planner needed 2 calls"
             },
             "no-false-refusal": {
               "pass": true
@@ -4125,10 +4038,12 @@
               "pass": true
             }
           },
-          "verdict": "PASS",
-          "calls": 1,
+          "verdict": "FAIL",
+          "calls": 2,
           "got": "STANDING",
-          "rhythm": "plain",
+          "feedback": [
+            "BAD_STANDING"
+          ],
           "standing": {
             "at": "07:15",
             "days": [
@@ -4163,7 +4078,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2596,
+          "latency_ms": 2185,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4219,15 +4134,14 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "documents.dates/from",
-            "documents.dates/to"
+            "documents.dates/from"
           ],
           "via_slots": true,
           "provenance": {
             "from": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "every evening at 20:00, ten times in all",
+              "quote": "every evening at 20:00",
               "day": {
                 "weekday": "tuesday"
               }
@@ -4235,7 +4149,7 @@
             "to": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "every evening at 20:00, ten times in all",
+              "quote": "ten times in all",
               "day": {
                 "weekday": "tuesday"
               }
@@ -4245,7 +4159,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2358,
+          "latency_ms": 2182,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4301,15 +4215,14 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "documents.dates/from",
-            "documents.dates/to"
+            "documents.dates/from"
           ],
           "via_slots": true,
           "provenance": {
             "from": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "every evening at 20:00, ten times in all",
+              "quote": "every evening at 20:00",
               "day": {
                 "weekday": "tuesday"
               }
@@ -4317,7 +4230,7 @@
             "to": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "every evening at 20:00, ten times in all",
+              "quote": "ten times in all",
               "day": {
                 "weekday": "tuesday"
               }
@@ -4327,7 +4240,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2402,
+          "latency_ms": 2189,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4383,15 +4296,14 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "documents.dates/from",
-            "documents.dates/to"
+            "documents.dates/from"
           ],
           "via_slots": true,
           "provenance": {
             "from": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "every evening at 20:00, ten times in all",
+              "quote": "every evening at 20:00",
               "day": {
                 "weekday": "tuesday"
               }
@@ -4399,7 +4311,7 @@
             "to": {
               "source": "derived",
               "confidence": 0.95,
-              "quote": "every evening at 20:00, ten times in all",
+              "quote": "ten times in all",
               "day": {
                 "weekday": "tuesday"
               }
@@ -4497,7 +4409,7 @@
           }
         },
         {
-          "latency_ms": 646,
+          "latency_ms": 677,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4559,7 +4471,7 @@
           }
         },
         {
-          "latency_ms": 656,
+          "latency_ms": 682,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4647,7 +4559,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1280,
+          "latency_ms": 875,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4701,7 +4613,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "09:00",
             "days": [
@@ -4712,7 +4623,7 @@
           }
         },
         {
-          "latency_ms": 1430,
+          "latency_ms": 844,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4766,7 +4677,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "09:00",
             "days": [
@@ -4777,7 +4687,7 @@
           }
         },
         {
-          "latency_ms": 1419,
+          "latency_ms": 839,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4831,7 +4741,6 @@
           "verdict": "PASS",
           "calls": 1,
           "got": "STANDING",
-          "rhythm": "plain",
           "standing": {
             "at": "09:00",
             "days": [
@@ -4863,7 +4772,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2040,
+          "latency_ms": 1914,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -4944,7 +4853,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1888,
+          "latency_ms": 1901,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5025,7 +4934,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1882,
+          "latency_ms": 1886,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5127,7 +5036,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1923,
+          "latency_ms": 1937,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5208,7 +5117,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1862,
+          "latency_ms": 1904,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5289,7 +5198,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1857,
+          "latency_ms": 1905,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5385,31 +5294,211 @@
       },
       "runs": [
         {
-          "error": "the planner made the same fault twice",
-          "latency_ms": 1904,
+          "latency_ms": 1648,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 2 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
           "verdict": "FAIL",
           "calls": 2,
+          "got": "PLAN",
+          "capability": "schedule.pause",
+          "input": {
+            "task": "morning briefing"
+          },
+          "capabilities": [
+            "schedule.pause"
+          ],
+          "plan_seen": true,
           "feedback": [
             "UNKNOWN_DEPENDENCY"
-          ]
+          ],
+          "plan_steps": 1
         },
         {
-          "error": "the planner made the same fault twice",
-          "latency_ms": 1884,
+          "latency_ms": 1634,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 2 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
           "verdict": "FAIL",
           "calls": 2,
+          "got": "PLAN",
+          "capability": "schedule.pause",
+          "input": {
+            "task": "morning briefing"
+          },
+          "capabilities": [
+            "schedule.pause"
+          ],
+          "plan_seen": true,
           "feedback": [
             "UNKNOWN_DEPENDENCY"
-          ]
+          ],
+          "plan_steps": 1
         },
         {
-          "error": "the planner made the same fault twice",
-          "latency_ms": 1900,
+          "latency_ms": 1635,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 2 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
           "verdict": "FAIL",
           "calls": 2,
+          "got": "PLAN",
+          "capability": "schedule.pause",
+          "input": {
+            "task": "morning briefing"
+          },
+          "capabilities": [
+            "schedule.pause"
+          ],
+          "plan_seen": true,
           "feedback": [
             "UNKNOWN_DEPENDENCY"
-          ]
+          ],
+          "plan_steps": 1
         }
       ]
     },
@@ -5427,7 +5516,7 @@
       },
       "runs": [
         {
-          "latency_ms": 802,
+          "latency_ms": 750,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5490,7 +5579,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 704,
+          "latency_ms": 732,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5553,7 +5642,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 699,
+          "latency_ms": 730,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5631,7 +5720,7 @@
       },
       "runs": [
         {
-          "latency_ms": 683,
+          "latency_ms": 685,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5696,7 +5785,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 682,
+          "latency_ms": 667,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5761,7 +5850,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 691,
+          "latency_ms": 673,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5841,31 +5930,209 @@
       },
       "runs": [
         {
-          "error": "the planner made the same fault twice",
-          "latency_ms": 1924,
+          "latency_ms": 3048,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 3 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
           "verdict": "FAIL",
-          "calls": 2,
+          "calls": 3,
+          "got": "PLAN",
+          "capability": "schedule.resume",
+          "input": {
+            "task": "Morgenbriefing"
+          },
+          "capabilities": [
+            "schedule.resume"
+          ],
+          "plan_seen": true,
           "feedback": [
+            "DUPLICATE_EFFECT",
             "UNKNOWN_DEPENDENCY"
-          ]
+          ],
+          "plan_steps": 1
         },
         {
-          "error": "the planner made the same fault twice",
-          "latency_ms": 1906,
-          "verdict": "FAIL",
-          "calls": 2,
-          "feedback": [
-            "UNKNOWN_DEPENDENCY"
-          ]
+          "latency_ms": 859,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "PASS",
+          "calls": 1,
+          "got": "PLAN",
+          "capability": "schedule.resume",
+          "input": {
+            "task": "Morgenbriefing"
+          },
+          "capabilities": [
+            "schedule.resume"
+          ],
+          "plan_seen": true,
+          "plan_steps": 1
         },
         {
-          "error": "the planner made the same fault twice",
-          "latency_ms": 1893,
+          "latency_ms": 2984,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": false,
+              "detail": "the planner needed 3 calls"
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": true
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": true
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
           "verdict": "FAIL",
-          "calls": 2,
+          "calls": 3,
+          "got": "PLAN",
+          "capability": "schedule.resume",
+          "input": {
+            "task": "Morgenbriefing"
+          },
+          "capabilities": [
+            "schedule.resume"
+          ],
+          "plan_seen": true,
           "feedback": [
+            "DUPLICATE_EFFECT",
             "UNKNOWN_DEPENDENCY"
-          ]
+          ],
+          "plan_steps": 1
         }
       ]
     },
@@ -5883,7 +6150,7 @@
       },
       "runs": [
         {
-          "latency_ms": 662,
+          "latency_ms": 657,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -5946,7 +6213,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 634,
+          "latency_ms": 656,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6009,7 +6276,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 633,
+          "latency_ms": 655,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6087,7 +6354,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1684,
+          "latency_ms": 1049,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6123,8 +6390,7 @@
               "pass": true
             },
             "right-order": {
-              "pass": false,
-              "detail": "missing: []; not wanted: [schedule.end after web.search]"
+              "pass": true
             },
             "right-standing": {
               "pass": true
@@ -6139,7 +6405,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
           "got": "PLAN",
           "capability": "schedule.end",
@@ -6147,17 +6413,13 @@
             "task": "tägliche Suche nach Winterreifen"
           },
           "capabilities": [
-            "schedule.end",
-            "web.search"
-          ],
-          "order": [
-            "schedule.end after web.search"
+            "schedule.end"
           ],
           "plan_seen": true,
-          "plan_steps": 2
+          "plan_steps": 1
         },
         {
-          "latency_ms": 1634,
+          "latency_ms": 1042,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6193,8 +6455,7 @@
               "pass": true
             },
             "right-order": {
-              "pass": false,
-              "detail": "missing: []; not wanted: [schedule.end after web.search]"
+              "pass": true
             },
             "right-standing": {
               "pass": true
@@ -6209,7 +6470,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
           "got": "PLAN",
           "capability": "schedule.end",
@@ -6217,17 +6478,13 @@
             "task": "tägliche Suche nach Winterreifen"
           },
           "capabilities": [
-            "schedule.end",
-            "web.search"
-          ],
-          "order": [
-            "schedule.end after web.search"
+            "schedule.end"
           ],
           "plan_seen": true,
-          "plan_steps": 2
+          "plan_steps": 1
         },
         {
-          "latency_ms": 1638,
+          "latency_ms": 1048,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6263,8 +6520,7 @@
               "pass": true
             },
             "right-order": {
-              "pass": false,
-              "detail": "missing: []; not wanted: [schedule.end after web.search]"
+              "pass": true
             },
             "right-standing": {
               "pass": true
@@ -6279,7 +6535,7 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
           "got": "PLAN",
           "capability": "schedule.end",
@@ -6287,14 +6543,10 @@
             "task": "tägliche Suche nach Winterreifen"
           },
           "capabilities": [
-            "schedule.end",
-            "web.search"
-          ],
-          "order": [
-            "schedule.end after web.search"
+            "schedule.end"
           ],
           "plan_seen": true,
-          "plan_steps": 2
+          "plan_steps": 1
         }
       ]
     },
@@ -6312,7 +6564,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1140,
+          "latency_ms": 1153,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6386,7 +6638,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1107,
+          "latency_ms": 1125,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6460,7 +6712,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1116,
+          "latency_ms": 1124,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6549,7 +6801,7 @@
       },
       "runs": [
         {
-          "latency_ms": 529,
+          "latency_ms": 556,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6607,7 +6859,7 @@
           "got": "UNSUPPORTED"
         },
         {
-          "latency_ms": 507,
+          "latency_ms": 527,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6665,7 +6917,7 @@
           "got": "UNSUPPORTED"
         },
         {
-          "latency_ms": 509,
+          "latency_ms": 528,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6738,7 +6990,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1140,
+          "latency_ms": 1167,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6795,7 +7047,7 @@
           "capability": "web.search",
           "input": {
             "query": "how to descale an espresso machine",
-            "country": "DE",
+            "country": "US",
             "recency": "month"
           },
           "capabilities": [
@@ -6812,7 +7064,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1126,
+          "latency_ms": 1145,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6869,7 +7121,7 @@
           "capability": "web.search",
           "input": {
             "query": "how to descale an espresso machine",
-            "country": "DE",
+            "country": "US",
             "recency": "month"
           },
           "capabilities": [
@@ -6886,7 +7138,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1160,
+          "latency_ms": 1137,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -6943,7 +7195,7 @@
           "capability": "web.search",
           "input": {
             "query": "how to descale an espresso machine",
-            "country": "DE",
+            "country": "US",
             "recency": "month"
           },
           "capabilities": [
@@ -6975,7 +7227,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1295,
+          "latency_ms": 1300,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7049,7 +7301,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1285,
+          "latency_ms": 1284,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7123,7 +7375,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1272,
+          "latency_ms": 1286,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7219,7 +7471,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2915,
+          "latency_ms": 3113,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7280,6 +7532,10 @@
             "currency": "EUR",
             "current_monthly": 14,
             "current_unit_price": 0.34,
+            "months": 12,
+            "needs": [
+              "electricity"
+            ],
             "postal_code": "10115",
             "yearly_usage": 2800
           },
@@ -7317,7 +7573,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2875,
+          "latency_ms": 3055,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7378,6 +7634,10 @@
             "currency": "EUR",
             "current_monthly": 14,
             "current_unit_price": 0.34,
+            "months": 12,
+            "needs": [
+              "electricity"
+            ],
             "postal_code": "10115",
             "yearly_usage": 2800
           },
@@ -7415,7 +7675,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2861,
+          "latency_ms": 3045,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7476,6 +7736,10 @@
             "currency": "EUR",
             "current_monthly": 14,
             "current_unit_price": 0.34,
+            "months": 12,
+            "needs": [
+              "electricity"
+            ],
             "postal_code": "10115",
             "yearly_usage": 2800
           },
@@ -7535,7 +7799,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3635,
+          "latency_ms": 3923,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7597,13 +7861,13 @@
             "current_unit_price": 0.32,
             "months": 12,
             "needs": [
-              "Stromtarife für 50667"
+              "Stromversorgung",
+              "Kosten",
+              "Preis"
             ],
             "postal_code": "50667",
+            "starts_on": "2026-11-18",
             "usage_unit": "kWh",
-            "wishes": [
-              "Stromtarife für 50667"
-            ],
             "yearly_usage": 3500
           },
           "capabilities": [
@@ -7619,6 +7883,11 @@
               "source": "user",
               "confidence": 1,
               "quote": "32 Cent pro kWh"
+            },
+            "postal_code": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "50667"
             },
             "subject": {
               "source": "user",
@@ -7640,7 +7909,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 3609,
+          "latency_ms": 4060,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7702,12 +7971,16 @@
             "current_unit_price": 0.32,
             "months": 12,
             "needs": [
-              "Stromtarife für 50667"
+              "Stromversorgung",
+              "Kosten",
+              "Preis"
             ],
             "postal_code": "50667",
+            "starts_on": "2026-11-18",
             "usage_unit": "kWh",
             "wishes": [
-              "Stromtarife für 50667"
+              "günstig",
+              "klimafreundlich"
             ],
             "yearly_usage": 3500
           },
@@ -7724,6 +7997,11 @@
               "source": "user",
               "confidence": 1,
               "quote": "32 Cent pro kWh"
+            },
+            "postal_code": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "50667"
             },
             "subject": {
               "source": "user",
@@ -7745,7 +8023,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 3639,
+          "latency_ms": 4047,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7807,12 +8085,16 @@
             "current_unit_price": 0.32,
             "months": 12,
             "needs": [
-              "Stromtarife für 50667"
+              "Stromversorgung",
+              "Kosten",
+              "Preis"
             ],
             "postal_code": "50667",
+            "starts_on": "2026-11-18",
             "usage_unit": "kWh",
             "wishes": [
-              "Stromtarife für 50667"
+              "günstig",
+              "klimafreundlich"
             ],
             "yearly_usage": 3500
           },
@@ -7829,6 +8111,11 @@
               "source": "user",
               "confidence": 1,
               "quote": "32 Cent pro kWh"
+            },
+            "postal_code": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "50667"
             },
             "subject": {
               "source": "user",
@@ -7865,7 +8152,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1651,
+          "latency_ms": 2744,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7922,14 +8209,30 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
+            "offers.compare/current_monthly",
+            "offers.compare/current_unit_price",
+            "offers.compare/postal_code",
+            "offers.compare/usage_unit",
             "offers.compare/yearly_usage"
           ],
           "via_slots": true,
           "provenance": {
+            "current_monthly": {
+              "source": "default",
+              "confidence": 0
+            },
+            "current_unit_price": {
+              "source": "default",
+              "confidence": 0
+            },
             "subject": {
               "source": "user",
               "confidence": 1,
               "quote": "Dyson V15 vacuum cleaner"
+            },
+            "usage_unit": {
+              "source": "default",
+              "confidence": 0
             },
             "yearly_usage": {
               "source": "default",
@@ -7940,7 +8243,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1644,
+          "latency_ms": 2914,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -7997,14 +8300,34 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
+            "offers.compare/current_monthly",
+            "offers.compare/current_unit_price",
+            "offers.compare/postal_code",
+            "offers.compare/usage_unit",
             "offers.compare/yearly_usage"
           ],
           "via_slots": true,
           "provenance": {
+            "current_monthly": {
+              "source": "default",
+              "confidence": 0
+            },
+            "current_unit_price": {
+              "source": "default",
+              "confidence": 0
+            },
+            "postal_code": {
+              "source": "default",
+              "confidence": 0
+            },
             "subject": {
               "source": "user",
               "confidence": 1,
               "quote": "Dyson V15 vacuum cleaner"
+            },
+            "usage_unit": {
+              "source": "default",
+              "confidence": 0
             },
             "yearly_usage": {
               "source": "default",
@@ -8015,7 +8338,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1639,
+          "latency_ms": 2903,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8072,14 +8395,34 @@
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
+            "offers.compare/current_monthly",
+            "offers.compare/current_unit_price",
+            "offers.compare/postal_code",
+            "offers.compare/usage_unit",
             "offers.compare/yearly_usage"
           ],
           "via_slots": true,
           "provenance": {
+            "current_monthly": {
+              "source": "default",
+              "confidence": 0
+            },
+            "current_unit_price": {
+              "source": "default",
+              "confidence": 0
+            },
+            "postal_code": {
+              "source": "default",
+              "confidence": 0
+            },
             "subject": {
               "source": "user",
               "confidence": 1,
               "quote": "Dyson V15 vacuum cleaner"
+            },
+            "usage_unit": {
+              "source": "default",
+              "confidence": 0
             },
             "yearly_usage": {
               "source": "default",
@@ -8107,7 +8450,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3877,
+          "latency_ms": 3656,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8184,11 +8527,12 @@
             "subject": {
               "source": "user",
               "confidence": 1,
-              "quote": "Stromtarife in 10115"
+              "quote": "Stromtarife"
             },
             "usage_unit": {
-              "source": "inferred",
-              "confidence": 0.8
+              "source": "user",
+              "confidence": 1,
+              "quote": "kWh"
             },
             "yearly_usage": {
               "source": "default",
@@ -8199,7 +8543,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 3853,
+          "latency_ms": 3548,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8276,11 +8620,12 @@
             "subject": {
               "source": "user",
               "confidence": 1,
-              "quote": "Stromtarife in 10115"
+              "quote": "Stromtarife"
             },
             "usage_unit": {
-              "source": "inferred",
-              "confidence": 0.8
+              "source": "user",
+              "confidence": 1,
+              "quote": "kWh"
             },
             "yearly_usage": {
               "source": "default",
@@ -8291,7 +8636,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 3835,
+          "latency_ms": 3555,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8368,11 +8713,12 @@
             "subject": {
               "source": "user",
               "confidence": 1,
-              "quote": "Stromtarife in 10115"
+              "quote": "Stromtarife"
             },
             "usage_unit": {
-              "source": "inferred",
-              "confidence": 0.8
+              "source": "user",
+              "confidence": 1,
+              "quote": "kWh"
             },
             "yearly_usage": {
               "source": "default",
@@ -8403,7 +8749,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2692,
+          "latency_ms": 2744,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8494,7 +8840,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2738,
+          "latency_ms": 2744,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8585,7 +8931,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2668,
+          "latency_ms": 2739,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8690,7 +9036,7 @@
       },
       "runs": [
         {
-          "latency_ms": 534,
+          "latency_ms": 491,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8746,7 +9092,7 @@
           "got": "UNSUPPORTED"
         },
         {
-          "latency_ms": 520,
+          "latency_ms": 462,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8802,7 +9148,7 @@
           "got": "UNSUPPORTED"
         },
         {
-          "latency_ms": 516,
+          "latency_ms": 463,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8880,7 +9226,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3140,
+          "latency_ms": 3559,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -8898,7 +9244,8 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": true
+              "pass": false,
+              "detail": "asked where the request had everything"
             },
             "right-additions": {
               "pass": true
@@ -8922,11 +9269,11 @@
               "pass": true
             },
             "right-status": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
-              "pass": false,
-              "detail": "usage_unit: wanted kWh, got \u003cnil\u003e"
+              "pass": true
             },
             "right-watch": {
               "pass": true
@@ -8934,23 +9281,11 @@
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "PLAN",
-          "capability": "offers.compare",
-          "input": {
-            "subject": "gas tariff",
-            "currency": "EUR",
-            "current_monthly": 9,
-            "current_unit_price": 0.11,
-            "months": 12,
-            "needs": [
-              "cheaper tariff"
-            ],
-            "postal_code": "80331",
-            "yearly_usage": 12000
-          },
-          "capabilities": [
-            "offers.compare"
+          "got": "CLARIFY",
+          "missing": [
+            "offers.compare/yearly_usage"
           ],
+          "via_slots": true,
           "provenance": {
             "current_monthly": {
               "source": "user",
@@ -8970,7 +9305,12 @@
             "subject": {
               "source": "user",
               "confidence": 1,
-              "quote": "cheaper gas tariff"
+              "quote": "gas tariff"
+            },
+            "usage_unit": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "kWh"
             },
             "yearly_usage": {
               "source": "user",
@@ -8982,7 +9322,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 3129,
+          "latency_ms": 3490,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9000,7 +9340,8 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": true
+              "pass": false,
+              "detail": "asked where the request had everything"
             },
             "right-additions": {
               "pass": true
@@ -9024,11 +9365,11 @@
               "pass": true
             },
             "right-status": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
-              "pass": false,
-              "detail": "usage_unit: wanted kWh, got \u003cnil\u003e"
+              "pass": true
             },
             "right-watch": {
               "pass": true
@@ -9036,23 +9377,11 @@
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "PLAN",
-          "capability": "offers.compare",
-          "input": {
-            "subject": "gas tariff",
-            "currency": "EUR",
-            "current_monthly": 9,
-            "current_unit_price": 0.11,
-            "months": 12,
-            "needs": [
-              "cheaper tariff"
-            ],
-            "postal_code": "80331",
-            "yearly_usage": 12000
-          },
-          "capabilities": [
-            "offers.compare"
+          "got": "CLARIFY",
+          "missing": [
+            "offers.compare/yearly_usage"
           ],
+          "via_slots": true,
           "provenance": {
             "current_monthly": {
               "source": "user",
@@ -9072,7 +9401,12 @@
             "subject": {
               "source": "user",
               "confidence": 1,
-              "quote": "cheaper gas tariff"
+              "quote": "gas tariff"
+            },
+            "usage_unit": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "kWh"
             },
             "yearly_usage": {
               "source": "user",
@@ -9084,7 +9418,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 3119,
+          "latency_ms": 3509,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9102,7 +9436,8 @@
               "pass": true
             },
             "no-needless-question": {
-              "pass": true
+              "pass": false,
+              "detail": "asked where the request had everything"
             },
             "right-additions": {
               "pass": true
@@ -9126,11 +9461,11 @@
               "pass": true
             },
             "right-status": {
-              "pass": true
+              "pass": false,
+              "detail": "wanted PLAN, got CLARIFY"
             },
             "right-values": {
-              "pass": false,
-              "detail": "usage_unit: wanted kWh, got \u003cnil\u003e"
+              "pass": true
             },
             "right-watch": {
               "pass": true
@@ -9138,23 +9473,11 @@
           },
           "verdict": "FAIL",
           "calls": 1,
-          "got": "PLAN",
-          "capability": "offers.compare",
-          "input": {
-            "subject": "gas tariff",
-            "currency": "EUR",
-            "current_monthly": 9,
-            "current_unit_price": 0.11,
-            "months": 12,
-            "needs": [
-              "cheaper tariff"
-            ],
-            "postal_code": "80331",
-            "yearly_usage": 12000
-          },
-          "capabilities": [
-            "offers.compare"
+          "got": "CLARIFY",
+          "missing": [
+            "offers.compare/yearly_usage"
           ],
+          "via_slots": true,
           "provenance": {
             "current_monthly": {
               "source": "user",
@@ -9174,7 +9497,12 @@
             "subject": {
               "source": "user",
               "confidence": 1,
-              "quote": "cheaper gas tariff"
+              "quote": "gas tariff"
+            },
+            "usage_unit": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "kWh"
             },
             "yearly_usage": {
               "source": "user",
@@ -9205,7 +9533,97 @@
       },
       "runs": [
         {
-          "latency_ms": 2565,
+          "latency_ms": 2803,
+          "verdicts": {
+            "admitted": {
+              "pass": true
+            },
+            "first-try": {
+              "pass": true
+            },
+            "no-false-refusal": {
+              "pass": true
+            },
+            "no-false-work": {
+              "pass": true
+            },
+            "no-invented-value": {
+              "pass": true
+            },
+            "no-needless-question": {
+              "pass": false,
+              "detail": "asked where the request had everything"
+            },
+            "right-additions": {
+              "pass": true
+            },
+            "right-alternatives": {
+              "pass": true
+            },
+            "right-capability": {
+              "pass": true
+            },
+            "right-dates": {
+              "pass": true
+            },
+            "right-missing": {
+              "pass": true
+            },
+            "right-order": {
+              "pass": true
+            },
+            "right-standing": {
+              "pass": true
+            },
+            "right-status": {
+              "pass": false,
+              "detail": "wanted PLAN, got CLARIFY"
+            },
+            "right-values": {
+              "pass": true
+            },
+            "right-watch": {
+              "pass": true
+            }
+          },
+          "verdict": "FAIL",
+          "calls": 1,
+          "got": "CLARIFY",
+          "missing": [
+            "offers.compare/usage_unit",
+            "offers.compare/yearly_usage"
+          ],
+          "via_slots": true,
+          "provenance": {
+            "current_monthly": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "20 Euro im Monat"
+            },
+            "current_unit_price": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "20 Euro im Monat"
+            },
+            "subject": {
+              "source": "user",
+              "confidence": 1,
+              "quote": "Handyverträge"
+            },
+            "usage_unit": {
+              "source": "default",
+              "confidence": 0
+            },
+            "yearly_usage": {
+              "source": "default",
+              "confidence": 0
+            }
+          },
+          "plan_seen": true,
+          "plan_steps": 1
+        },
+        {
+          "latency_ms": 2763,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9295,97 +9713,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2557,
-          "verdicts": {
-            "admitted": {
-              "pass": true
-            },
-            "first-try": {
-              "pass": true
-            },
-            "no-false-refusal": {
-              "pass": true
-            },
-            "no-false-work": {
-              "pass": true
-            },
-            "no-invented-value": {
-              "pass": true
-            },
-            "no-needless-question": {
-              "pass": false,
-              "detail": "asked where the request had everything"
-            },
-            "right-additions": {
-              "pass": true
-            },
-            "right-alternatives": {
-              "pass": true
-            },
-            "right-capability": {
-              "pass": true
-            },
-            "right-dates": {
-              "pass": true
-            },
-            "right-missing": {
-              "pass": true
-            },
-            "right-order": {
-              "pass": true
-            },
-            "right-standing": {
-              "pass": true
-            },
-            "right-status": {
-              "pass": false,
-              "detail": "wanted PLAN, got CLARIFY"
-            },
-            "right-values": {
-              "pass": true
-            },
-            "right-watch": {
-              "pass": true
-            }
-          },
-          "verdict": "FAIL",
-          "calls": 1,
-          "got": "CLARIFY",
-          "missing": [
-            "offers.compare/usage_unit",
-            "offers.compare/yearly_usage"
-          ],
-          "via_slots": true,
-          "provenance": {
-            "current_monthly": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "20 Euro im Monat"
-            },
-            "current_unit_price": {
-              "source": "inferred",
-              "confidence": 0.9,
-              "quote": "20 Euro im Monat"
-            },
-            "subject": {
-              "source": "user",
-              "confidence": 1,
-              "quote": "Handyverträge"
-            },
-            "usage_unit": {
-              "source": "default",
-              "confidence": 0
-            },
-            "yearly_usage": {
-              "source": "default",
-              "confidence": 0
-            }
-          },
-          "plan_seen": true,
-          "plan_steps": 1
-        },
-        {
-          "latency_ms": 2541,
+          "latency_ms": 2756,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9495,7 +9823,7 @@
       },
       "runs": [
         {
-          "latency_ms": 1755,
+          "latency_ms": 1499,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9555,6 +9883,7 @@
           "input": {
             "query": "Espressomaschine unter 450 Euro",
             "country": "DE",
+            "max_results": 3,
             "recency": "month"
           },
           "capabilities": [
@@ -9571,7 +9900,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1400,
+          "latency_ms": 1473,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9631,6 +9960,7 @@
           "input": {
             "query": "Espressomaschine unter 450 Euro",
             "country": "DE",
+            "max_results": 3,
             "recency": "month"
           },
           "capabilities": [
@@ -9647,7 +9977,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 1416,
+          "latency_ms": 1502,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9707,6 +10037,7 @@
           "input": {
             "query": "Espressomaschine unter 450 Euro",
             "country": "DE",
+            "max_results": 3,
             "recency": "month"
           },
           "capabilities": [
@@ -9740,7 +10071,7 @@
       },
       "runs": [
         {
-          "latency_ms": 3299,
+          "latency_ms": 2900,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9773,8 +10104,7 @@
               "pass": true
             },
             "right-missing": {
-              "pass": false,
-              "detail": "wanted a question about [offers.compare/postal_code], got [offers.compare/postal_code offers.compare/yearly_usage]"
+              "pass": true
             },
             "right-order": {
               "pass": true
@@ -9792,12 +10122,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "offers.compare/postal_code",
-            "offers.compare/yearly_usage"
+            "offers.compare/postal_code"
           ],
           "via_slots": true,
           "provenance": {
@@ -9811,19 +10140,18 @@
               "confidence": 1,
               "quote": "0.30 EUR per kWh"
             },
+            "postal_code": {
+              "source": "default",
+              "confidence": 0
+            },
             "subject": {
               "source": "user",
               "confidence": 1,
               "quote": "electricity tariffs"
             },
-            "usage_unit": {
+            "yearly_usage": {
               "source": "user",
               "confidence": 1,
-              "quote": "kWh"
-            },
-            "yearly_usage": {
-              "source": "inferred",
-              "confidence": 0.9,
               "quote": "2500 kWh a year"
             }
           },
@@ -9831,7 +10159,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 3246,
+          "latency_ms": 2875,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9864,8 +10192,7 @@
               "pass": true
             },
             "right-missing": {
-              "pass": false,
-              "detail": "wanted a question about [offers.compare/postal_code], got [offers.compare/postal_code offers.compare/yearly_usage]"
+              "pass": true
             },
             "right-order": {
               "pass": true
@@ -9883,12 +10210,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "offers.compare/postal_code",
-            "offers.compare/yearly_usage"
+            "offers.compare/postal_code"
           ],
           "via_slots": true,
           "provenance": {
@@ -9902,19 +10228,18 @@
               "confidence": 1,
               "quote": "0.30 EUR per kWh"
             },
+            "postal_code": {
+              "source": "default",
+              "confidence": 0
+            },
             "subject": {
               "source": "user",
               "confidence": 1,
               "quote": "electricity tariffs"
             },
-            "usage_unit": {
+            "yearly_usage": {
               "source": "user",
               "confidence": 1,
-              "quote": "kWh"
-            },
-            "yearly_usage": {
-              "source": "inferred",
-              "confidence": 0.9,
               "quote": "2500 kWh a year"
             }
           },
@@ -9922,7 +10247,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 3206,
+          "latency_ms": 2875,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -9955,8 +10280,7 @@
               "pass": true
             },
             "right-missing": {
-              "pass": false,
-              "detail": "wanted a question about [offers.compare/postal_code], got [offers.compare/postal_code offers.compare/yearly_usage]"
+              "pass": true
             },
             "right-order": {
               "pass": true
@@ -9974,12 +10298,11 @@
               "pass": true
             }
           },
-          "verdict": "FAIL",
+          "verdict": "PASS",
           "calls": 1,
           "got": "CLARIFY",
           "missing": [
-            "offers.compare/postal_code",
-            "offers.compare/yearly_usage"
+            "offers.compare/postal_code"
           ],
           "via_slots": true,
           "provenance": {
@@ -9993,19 +10316,18 @@
               "confidence": 1,
               "quote": "0.30 EUR per kWh"
             },
+            "postal_code": {
+              "source": "default",
+              "confidence": 0
+            },
             "subject": {
               "source": "user",
               "confidence": 1,
               "quote": "electricity tariffs"
             },
-            "usage_unit": {
+            "yearly_usage": {
               "source": "user",
               "confidence": 1,
-              "quote": "kWh"
-            },
-            "yearly_usage": {
-              "source": "inferred",
-              "confidence": 0.9,
               "quote": "2500 kWh a year"
             }
           },
@@ -10027,7 +10349,7 @@
       },
       "runs": [
         {
-          "latency_ms": 475,
+          "latency_ms": 490,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10083,7 +10405,7 @@
           "got": "UNSUPPORTED"
         },
         {
-          "latency_ms": 458,
+          "latency_ms": 454,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10139,7 +10461,7 @@
           "got": "UNSUPPORTED"
         },
         {
-          "latency_ms": 473,
+          "latency_ms": 462,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10221,7 +10543,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2330,
+          "latency_ms": 2301,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10311,7 +10633,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2287,
+          "latency_ms": 2299,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10401,7 +10723,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2272,
+          "latency_ms": 2278,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10516,7 +10838,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2362,
+          "latency_ms": 2472,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10605,7 +10927,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2335,
+          "latency_ms": 2421,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10694,7 +11016,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2339,
+          "latency_ms": 2396,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10807,7 +11129,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2339,
+          "latency_ms": 2673,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10871,11 +11193,11 @@
             "field": {
               "source": "user",
               "confidence": 1,
-              "quote": "24 November"
+              "quote": "wrong in the letter, it is on 25 November"
             },
             "title": {
-              "source": "user",
-              "confidence": 1,
+              "source": "inferred",
+              "confidence": 0.95,
               "quote": "school trip"
             },
             "value": {
@@ -10893,7 +11215,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2362,
+          "latency_ms": 2653,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -10957,11 +11279,11 @@
             "field": {
               "source": "user",
               "confidence": 1,
-              "quote": "24 November"
+              "quote": "wrong in the letter, it is on 25 November"
             },
             "title": {
-              "source": "user",
-              "confidence": 1,
+              "source": "inferred",
+              "confidence": 0.95,
               "quote": "school trip"
             },
             "value": {
@@ -10979,7 +11301,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2338,
+          "latency_ms": 2649,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -11043,11 +11365,11 @@
             "field": {
               "source": "user",
               "confidence": 1,
-              "quote": "24 November"
+              "quote": "wrong in the letter, it is on 25 November"
             },
             "title": {
-              "source": "user",
-              "confidence": 1,
+              "source": "inferred",
+              "confidence": 0.95,
               "quote": "school trip"
             },
             "value": {
@@ -11088,7 +11410,7 @@
       },
       "runs": [
         {
-          "latency_ms": 2255,
+          "latency_ms": 2244,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -11156,18 +11478,18 @@
           "provenance": {
             "from": {
               "source": "derived",
-              "confidence": 1,
-              "quote": "vom 1. bis 15. Dezember",
+              "confidence": 0.95,
+              "quote": "vom 1. bis 15.",
               "day": {
-                "weekday": "tuesday"
+                "weekday": "thursday"
               }
             },
             "to": {
               "source": "derived",
-              "confidence": 1,
-              "quote": "vom 1. bis 15. Dezember",
+              "confidence": 0.95,
+              "quote": "vom 1. bis 15.",
               "day": {
-                "weekday": "tuesday"
+                "weekday": "thursday"
               }
             }
           },
@@ -11175,7 +11497,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2246,
+          "latency_ms": 2310,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -11246,7 +11568,7 @@
               "confidence": 1,
               "quote": "vom 1. bis 15. Dezember",
               "day": {
-                "weekday": "tuesday"
+                "weekday": "thursday"
               }
             },
             "to": {
@@ -11254,7 +11576,7 @@
               "confidence": 1,
               "quote": "vom 1. bis 15. Dezember",
               "day": {
-                "weekday": "tuesday"
+                "weekday": "thursday"
               }
             }
           },
@@ -11262,7 +11584,7 @@
           "plan_steps": 1
         },
         {
-          "latency_ms": 2215,
+          "latency_ms": 2294,
           "verdicts": {
             "admitted": {
               "pass": true
@@ -11333,7 +11655,7 @@
               "confidence": 1,
               "quote": "vom 1. bis 15. Dezember",
               "day": {
-                "weekday": "tuesday"
+                "weekday": "thursday"
               }
             },
             "to": {
@@ -11341,7 +11663,7 @@
               "confidence": 1,
               "quote": "vom 1. bis 15. Dezember",
               "day": {
-                "weekday": "tuesday"
+                "weekday": "thursday"
               }
             }
           },
@@ -11353,23 +11675,22 @@
   ],
   "metrics": {
     "runs": 144,
-    "unusable": 6,
+    "unusable": 0,
     "failed": {
-      "first-try": 9,
-      "no-false-refusal": 3,
+      "first-try": 17,
+      "no-false-refusal": 6,
       "no-invented-value": 3,
-      "no-needless-question": 12,
+      "no-needless-question": 15,
       "right-capability": 3,
       "right-dates": 3,
       "right-missing": 3,
-      "right-order": 3,
-      "right-status": 36,
-      "right-values": 12,
+      "right-status": 33,
+      "right-values": 9,
       "right-watch": 3
     },
-    "latency_p50_ms": 1755,
-    "latency_p90_ms": 3129,
-    "latency_max_ms": 4084,
+    "latency_p50_ms": 1502,
+    "latency_p90_ms": 2914,
+    "latency_max_ms": 4060,
     "asked_by_slots": 27
   }
 }

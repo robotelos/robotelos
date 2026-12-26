@@ -61,19 +61,6 @@ func TestThePlannerPromptHasOneMarkedPlaceForTheCatalog(t *testing.T) {
 	}
 }
 
-// A move that no capability can do is told, and nothing is booked or cancelled in its place (ADR 0059, decision 12).
-func TestThePlannerPromptSaysThatAMoveIsNoCancelAndNoNewBooking(t *testing.T) {
-	p := Planner()
-	if v, err := strconv.Atoi(p.Version); err != nil || v < 22 {
-		t.Errorf("the planner prompt version is %q, want 22 or later", p.Version)
-	}
-	for _, words := range []string{"Moving or changing something that was arranged earlier", "Never arrange it a second time instead, and never cancel it instead"} {
-		if !strings.Contains(p.Text, words) {
-			t.Errorf("the planner prompt does not say %q", words)
-		}
-	}
-}
-
 // A cancel that names no booking, or several, is told in the narrator's words, with the facts of the bookings and never an id.
 func TestTheNarratorPromptTellsARefusedBookingReference(t *testing.T) {
 	p := Narrator()

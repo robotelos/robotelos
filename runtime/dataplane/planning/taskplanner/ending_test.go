@@ -160,7 +160,8 @@ func TestTheCatalogSaysWhatACapabilityEnds(t *testing.T) {
 	plain := CapabilityDef{ID: "table.cancel", Description: "Cancels a table."}
 	ends := plain
 	ends.Ends = &Ending{Type: "reservation", Input: "reservation_id"}
-	if got := renderCatalog([]CapabilityDef{ends}); !strings.Contains(got, "cancels one reservation that the user already has") || strings.Contains(got, "reservation_id") {
+	if got := renderCatalog([]CapabilityDef{ends}); !strings.Contains(got, "cancels one reservation that the user already has") ||
+		!strings.Contains(got, "This cannot change or move anything") || strings.Contains(got, "reservation_id") {
 		t.Errorf("the entry is %q", got)
 	}
 	if got := renderCatalog([]CapabilityDef{plain}); strings.Contains(got, "already has") {

@@ -1588,8 +1588,8 @@ capability, so whatever reserves a table and whatever cancels one at the same so
   done with the thing in between, nothing is sent (`BOOKING_CHANGED`, `HELD_BY_OTHER`).
 - **Only its source.** The identifier goes only to a provider with the same `Source()` as the one that returned it. An engine that serves an ending
   capability with a provider that names no source, or without keeping things (`ROBOTELOS_ENGINE_KEEP_THINGS`), does not start.
-- **Moving.** Nothing moves a thing that the catalog has no capability for. The planner's prompt (version 22) says that a move is then told as not
-  possible, never planned as a second booking or as a cancellation. If a model plans both anyway, the cancellation and the new booking each wait for a yes of
+- **Moving.** Nothing moves a thing that the catalog has no capability for. The catalog entry of a capability that cancels says that a move is then
+  told as not possible, never planned as a second booking or as a cancellation. Without such an entry the planner is told nothing about moving. If a model plans both anyway, the cancellation and the new booking each wait for a yes of
   its own, which no allowance replaces, and the new table is never offered as the one to cancel (`Step.Instead`).
 - **What was cancelled stays cancelled** when the operator takes the cancellation out of service (`engine.Config.Known`): the key of a new booking and the
   list of things still count it.
@@ -1598,7 +1598,11 @@ capability, so whatever reserves a table and whatever cancels one at the same so
 **Datasets**, with the bar set before the first run (`evalkit.EndingBar`: held-out cases, k=3, at most 2 % wrong things, 5 % missed ones, at least 85 % exact):
 `evalkit/testdata/ending.json` (64 requests, 40 held out, seven languages; `robotelos-eval refer --data evalkit/testdata/ending.json`) and
 `evalkit/testdata/planner-ending.json` (23 requests to cancel, to move and to do both, with and without a capability that cancels;
-`robotelos-eval planner --data evalkit/testdata/planner-ending.json`). Not measured yet. The bar gates the capability in the product's catalog;
+`robotelos-eval planner --data evalkit/testdata/planner-ending.json`). On 2026-12-26 `qwen3:8b` missed the bar: of 120
+held-out runs 96 were exact (80 %), 12 named a wrong thing (10 %), 3 missed one and 9 asked. The person sees the thing before anything is cancelled,
+so a wrong pick costs a no and not a table. A first run of the 23 planner requests passed 36 of 69; it had the rule about moving in the planner's prompt
+(version 22). With it the two older sets of the planner got worse (96 to 91 of 158 and 82 to 75 of 144), so the prompt is back at version 21, which
+measured better, and the rule is in the catalog entry. The planner requests have not been measured again since. The bar gates the capability in the product's catalog;
 today `restaurant.cancel` is offered to tests only.
 
 **Limits.** "Cancel both" is told as ambiguous: one thing for each request. Of more than ten things only the newest are offered; the person is

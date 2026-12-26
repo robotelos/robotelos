@@ -167,10 +167,12 @@ func renderCatalog(defs []CapabilityDef) string {
 }
 
 // endsNote is what the model is told of a capability with an Ending. It is in the entry and not in the prompt, so that a catalog without
-// one costs nothing.
+// one costs nothing and is planned as before.
 const endsNote = " (cancels one %s that the user already has: when the user wants it gone, plan this step with the input {}, also when they " +
 	"do not say which one or say nothing that identifies it; the system finds it and asks the user before anything is cancelled. Never ask " +
-	"which one, and never use this to change or to move something)"
+	"which one. This cannot change or move anything: when the user wants something that was arranged earlier to be different (another time, more " +
+	"people) and no capability says that it changes such a thing, answer UNSUPPORTED and say that it cannot be changed; never cancel it " +
+	"instead and never arrange it a second time)"
 
 // handoffNote is what the model is told of a capability with a Handoff. It is in the entry and not in the prompt, so that a catalog
 // without one costs nothing.
