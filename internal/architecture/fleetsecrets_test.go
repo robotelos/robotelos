@@ -23,7 +23,7 @@ const fleetSecretsTree = "runtime/dataplane/fleetsecrets/"
 func TestFleetSecretsIsNeutral(t *testing.T) {
 	dir := filepath.Join(repoRoot(t), filepath.FromSlash(fleetSecretsTree))
 	banned := []string{
-		modulePath + "runtime/internal/controlplane",
+		modulePath + "runtime/internal/testsupport/platformtest",
 		modulePath + "runtime/controlplane",
 		modulePath + "runtime/dataplane",
 		"k8s.io/",

@@ -66,7 +66,7 @@ linters:
         control-plane:
           files:
             - '**/runtime/controlplane/**.go'
-            - '**/runtime/internal/controlplane/**.go'
+            - '**/runtime/internal/testsupport/platformtest/**.go'
             - '**/cmd/robotelos-control-plane/**.go'
             - '!$test'
           deny:
@@ -81,7 +81,7 @@ linters:
           deny:
             - pkg: github.com/robotelos/robotelos/runtime/controlplane/
               desc: the data plane consumes versioned Control API contracts
-            - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
+            - pkg: github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest
               desc: the data plane consumes versioned Control API contracts
         domain:
           files:
@@ -90,7 +90,7 @@ linters:
           deny:
             - pkg: github.com/robotelos/robotelos/runtime/controlplane/
               desc: shared domain packages cannot depend on a plane
-            - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
+            - pkg: github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest
               desc: shared domain packages cannot depend on a plane
             - pkg: github.com/robotelos/robotelos/runtime/dataplane
               desc: shared domain packages cannot depend on a plane
@@ -124,7 +124,7 @@ linters:
               desc: management clients use the Control API
             - pkg: github.com/robotelos/robotelos/runtime/controlplane/
               desc: management clients use versioned Control API contracts
-            - pkg: github.com/robotelos/robotelos/runtime/internal/controlplane/
+            - pkg: github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest
               desc: management clients use versioned Control API contracts
             - pkg: github.com/robotelos/robotelos/runtime/internal/domain/
               desc: management clients use versioned Control API contracts

@@ -18,7 +18,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // changeAddress writes a new version of the binding with the address url and makes it the current one.

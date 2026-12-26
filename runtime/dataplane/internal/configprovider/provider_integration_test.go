@@ -24,7 +24,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/configprovider"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }

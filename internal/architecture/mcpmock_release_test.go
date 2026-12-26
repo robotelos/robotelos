@@ -22,7 +22,7 @@ func TestTheReleasedMCPMockLinksNoDatabaseOrPlaneCode(t *testing.T) {
 		modulePath + "runtime/internal/mcpmock/pgfixtures",
 		modulePath + "runtime/internal/persistence",
 		modulePath + "runtime/controlplane",
-		modulePath + "runtime/internal/controlplane",
+		modulePath + "runtime/internal/testsupport/platformtest",
 		modulePath + "runtime/dataplane",
 	}
 	deps := goList(t, repoRoot(t), "", "-mod=readonly", "-deps", modulePath+"cmd/robotelos-mcpmock")

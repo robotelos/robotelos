@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // A key to a partitioned table also exists as a clone on every partition (conparentid <> 0). CP-T1 must read the key

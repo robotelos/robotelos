@@ -21,7 +21,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/fleets"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformtest/k8s"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // These tests run the control plane (real Postgres, real gRPC coordinator, reconciler) and the

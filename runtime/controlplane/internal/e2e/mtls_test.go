@@ -23,7 +23,7 @@ import (
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/internal/testpki"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // mtlsRig is a coordinator listening with mutual TLS, a CA that issues the certificates, and a

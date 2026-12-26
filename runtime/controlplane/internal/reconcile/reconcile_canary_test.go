@@ -11,7 +11,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 func age(s *stack.Stack, agentID string, env string) {

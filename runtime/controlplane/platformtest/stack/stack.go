@@ -43,9 +43,9 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // Stack is every service of the control plane over one env.
