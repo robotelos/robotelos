@@ -55,6 +55,7 @@ func TestTheBusyTimesOfTheDayAreReadInThePersonsZone(t *testing.T) {
 		{Start: "2027-01-12T11:00:00+01:00", End: "2027-01-12T11:15:00+01:00"}, // touches it: one busy time
 		{Start: "2027-01-11T22:00:00+01:00", End: "2027-01-12T01:00:00+01:00"}, // over midnight: touches the day
 		{Start: "2027-01-13T09:00:00+01:00", End: "2027-01-13T10:00:00+01:00"}, // another day
+		{Start: "2027-01-11T08:00:00+01:00", End: "2027-01-11T09:00:00+01:00"}, // the day before
 		{Start: "2027-01-12T12:00:00+01:00", End: "2027-01-12T12:00:00+01:00"}, // ends as it starts
 		{Start: "noon", End: "2027-01-12T13:00:00+01:00"},
 	}}
@@ -111,6 +112,9 @@ func TestAnAppointmentIsEnteredOnceAtTheTimeGiven(t *testing.T) {
 	if err != nil || !found || string(again) != string(out) {
 		t.Errorf("lookup = %s, %v, %v; want %s", again, found, err, out)
 	}
+	if _, found, err := p.Lookup(context.Background(), engine.Call{Capability: call.Capability, Input: call.Input, IdempotencyKey: "k1"}); found || err != nil {
+		t.Errorf("a lookup for nobody's calendar: %v, %v", found, err)
+	}
 	var got map[string]any
 	_ = json.Unmarshal(out, &got)
 	if want := map[string]any{"status": "kept", "appointment_id": "apt-k1", "with": "Kaltwasser", "at": "2027-07-13T10:00:00+02:00"}; !reflect.DeepEqual(got, want) {
@@ -120,7 +124,7 @@ func TestAnAppointmentIsEnteredOnceAtTheTimeGiven(t *testing.T) {
 		t.Errorf("entered %+v", a)
 	}
 	for name, c := range map[string]engine.Call{
-		"a time the clocks skip": {Capability: capabilities.AppointmentRecord, Input: json.RawMessage(`{"quote_id":"quo_1","with":"K","at":"2027-03-28T02:30:00"}`), Subject: "p_1"},
+		"a time the clocks skip": {Capability: capabilities.AppointmentRecord, Input: json.RawMessage(`{"quote_id":"quo_1","with":"Kaltwasser","at":"2027-03-28T02:30:00"}`), Subject: "p_1"},
 		"nobody's calendar":      {Capability: capabilities.AppointmentRecord, Input: call.Input},
 		"another capability":     {Capability: capabilities.CalendarBusy, Input: call.Input, Subject: "p_1"},
 		"nobody comes":           {Capability: capabilities.AppointmentRecord, Input: json.RawMessage(`{"quote_id":"quo_1","with":"  ","at":"2027-07-13T10:00:00"}`), Subject: "p_1"},
