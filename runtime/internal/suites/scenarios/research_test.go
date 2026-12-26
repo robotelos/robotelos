@@ -174,15 +174,8 @@ func TestResearchSpecs(t *testing.T) {
 		}
 		t.Run(spec.ID, func(t *testing.T) {
 			t.Parallel()
-			res := runProactive(t, spec, p)
-			for _, f := range evals.Evaluate(spec, res) {
-				if !f.Pass {
-					t.Errorf("%s %s %s: %s", f.Criterion.Kind, f.Criterion.Value, f.Criterion.Key, f.Detail)
-				}
-			}
-			if t.Failed() {
-				t.Logf("state: %v", res.State)
-			}
+			res, w := runProactive(t, spec, p)
+			grade(t, w, spec, res)
 		})
 	}
 }

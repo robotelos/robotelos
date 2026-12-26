@@ -62,6 +62,7 @@ type world struct {
 	zone string
 	// live holds real models when the scenario runs against one; nil means the scripted ones.
 	live   *compose.Models
+	graded bool // the live lane graded the run (live_eval_test.go)
 	srv    *server.Server
 	agents engine.AgentAdmitter
 	agent  *goalagent.Agent
@@ -100,7 +101,10 @@ func (w *world) modelSet() compose.Models {
 func newWorldWith(t *testing.T, principal server.Principal, live *compose.Models, modelAnswers ...string) *world {
 	t.Helper()
 	limit := 60 * time.Second
-	if live != nil {
+	switch {
+	case liveEval():
+		limit = time.Hour // the specs against a real model, with their stretched limits
+	case live != nil:
 		limit = 5 * time.Minute // a real model takes seconds for each of its calls
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)

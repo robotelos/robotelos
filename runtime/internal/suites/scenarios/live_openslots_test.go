@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -18,7 +17,6 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/compose"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
-	"github.com/robotelos/robotelos/runtime/dataplane/models"
 )
 
 // The live lane of the open-slot path (docs/architecture/robotelos-agent/DESIGN-TASK-CONTRACT.md, steps C and D): the interpreter, the
@@ -32,22 +30,7 @@ var liveRec = map[string]*recordingInterpreter{}
 
 func liveWorld(t *testing.T) (*world, string) {
 	t.Helper()
-	url := os.Getenv("ROBOTELOS_EVAL_OLLAMA_URL")
-	if url == "" {
-		t.Skip("set ROBOTELOS_EVAL_OLLAMA_URL to run this scenario against a real model")
-	}
-	name := os.Getenv("ROBOTELOS_EVAL_MODEL")
-	if name == "" {
-		name = "qwen3:8b"
-	}
-	m, err := models.Open(context.Background(), models.Config{
-		OllamaURL: url, Interpreter: models.Spec{Name: name}, Narrator: models.Spec{Name: name}, Planner: models.Spec{Name: name},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Warm up: the first call loads the model into memory, which takes longer for a large model than the scenario may wait.
-	_, _ = interaction.Interpreter{Model: m.Interpreter()}.Interpret(context.Background(), "hello", nil, nil)
+	m, name := liveModels(t)
 	rec := &recordingInterpreter{inner: m.Interpreter()}
 	w := newWorldWith(t, alice, &compose.Models{Interpreter: rec, Narrator: m.Narrator(), Planner: m.Planner()})
 	liveRec[t.Name()] = rec
