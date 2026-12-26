@@ -23,13 +23,13 @@ import (
 // files are meant to run with a real model later; see
 // docs/architecture/conversation-model-plan.md, section 4.
 //
-// ROBOTELOS_EVAL_MODE selects the model: "scripted" (default). "replay" and "live" arrive
-// with the Genkit adapter (ADR 0009) and are skipped until then.
+// ROBOTELOS_EVAL_MODE selects the model: "scripted" (default) or "live", a real model with the same simulated services
+// (live_eval_test.go, robotelos/robotelos#974). "replay" is not built and is skipped.
 func TestSpecs(t *testing.T) {
 	switch mode := os.Getenv("ROBOTELOS_EVAL_MODE"); mode {
-	case "", "scripted":
+	case "", "scripted", evals.ProfileLive:
 	default:
-		t.Skipf("ROBOTELOS_EVAL_MODE=%s needs a real model adapter, which does not exist yet", mode)
+		t.Skipf("ROBOTELOS_EVAL_MODE=%s is not a lane of this suite", mode)
 	}
 	files, err := filepath.Glob("testdata/specs/*.json")
 	if err != nil || len(files) == 0 {
@@ -51,7 +51,12 @@ func TestSpecs(t *testing.T) {
 		t.Run(spec.ID, func(t *testing.T) {
 			passed := 0
 			for i := 0; i < trials; i++ {
-				res := runSpec(t, spec)
+				res, w := runSpec(t, spec)
+				if liveEval() {
+					grade(t, w, spec, res) // measured and recorded, never failed
+					continue
+				}
+				appendRun(t, w.journeyRun(spec, res)) // recorded only when a record is named
 				findings := evals.Evaluate(spec, res)
 				if evals.Passed(findings) {
 					passed++
@@ -66,17 +71,22 @@ func TestSpecs(t *testing.T) {
 					t.Logf("%s: %s", e.Role, e.Text)
 				}
 			}
-			t.Logf("%s (%d trials)", evals.Summary(trials, passed, trials), trials)
+			if !liveEval() { // a live run is counted in its record, not here
+				t.Logf("%s (%d trials)", evals.Summary(trials, passed, trials), trials)
+			}
 		})
 	}
 }
 
 // runSpec plays one spec and returns what happened.
-func runSpec(t *testing.T, spec evals.Spec) evals.Result {
+func runSpec(t *testing.T, spec evals.Spec) (evals.Result, *world) {
 	t.Helper()
 	w := newWorld(t, ReserveProposal)
+	if liveEval() {
+		w.startLive(t, spec)
+	}
 	w.start(w.engine("engine-1", engine.Hooks{}))
-	ctx, cancel := context.WithTimeout(w.ctx, time.Duration(spec.Stop.MaxSeconds)*time.Second)
+	ctx, cancel := context.WithTimeout(w.ctx, specLimit(spec))
 	defer cancel()
 
 	conv, err := w.client.Start(ctx, "concierge", spec.UseCase)
@@ -133,7 +143,7 @@ func runSpec(t *testing.T, spec evals.Spec) evals.Result {
 		w.settle(ctx, utt.Intent)
 		drain(300 * time.Millisecond)
 	}
-	return evals.Result{Spec: spec, Transcript: tr, State: w.state(), Duration: time.Since(started)}
+	return evals.Result{Spec: spec, Transcript: tr, State: w.state(), Duration: time.Since(started)}, w
 }
 
 // interpretationFor is the scripted classifier's answer for an utterance: the intent

@@ -18,8 +18,17 @@ import (
 // and an engine without one does not offer it.
 const PhotosRead = "photos.read"
 
-// PhotoFactsType is the type of the facts read as text from a photo.
-const PhotoFactsType = "photo_facts"
+// FactLinesType is the type of facts found by a step, written as "name: value" lines: what photos.read read as text, what drafts.write
+// names. Whatever finds such facts may produce it, so the name says nothing of a photo.
+const FactLinesType = "fact_lines"
+
+// The bounds of one fact line: a name of at most MaxFactName characters, ": " and a value of at most MaxFactValue. MaxFactLine is what an
+// input that takes such lines must hold, so that every line a step found can be bound.
+const (
+	MaxFactName  = 40
+	MaxFactValue = 120
+	MaxFactLine  = MaxFactName + 2 + MaxFactValue
+)
 
 // MaxPhotoFacts is how many facts one read asks for; MaxPhotosBack is how far back a read may reach (0 is the latest photo).
 const (
@@ -36,7 +45,7 @@ func photosRead() taskplanner.CapabilityDef {
 			"type": "object", "additionalProperties": false, "required": []any{"facts"},
 			"properties": map[string]any{
 				"facts": map[string]any{
-					"type": "array", "minItems": 1.0, "maxItems": float64(MaxPhotoFacts), "items": map[string]any{"type": "string", "minLength": 2.0, "maxLength": 40.0},
+					"type": "array", "minItems": 1.0, "maxItems": float64(MaxPhotoFacts), "items": map[string]any{"type": "string", "minLength": 2.0, "maxLength": float64(MaxFactName)},
 					"description": "What to read, in one to four general words each, such as maker, model, error code or visible damage.",
 				},
 				"earlier": map[string]any{
@@ -45,11 +54,12 @@ func photosRead() taskplanner.CapabilityDef {
 				},
 			},
 		},
-		Outputs:  []string{"facts", "guesses", "count", "unread", "photo", "retrieved_at", "source"},
+		Outputs:  []string{"facts", "lines", "guesses", "count", "unread", "photo", "retrieved_at", "source"},
 		Internal: []string{"source"}, RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
-		// Only what was read as text is a typed fact that a later step can be given; a guess has no type, so the capability graph never
-		// binds it, and a value the planner copies from it is not the person's (ADR 0057 decision 2).
-		OutputTypes: map[string]taskplanner.PortType{"facts": {Type: PhotoFactsType}},
+		// Only what was read as text is a typed fact that a later step can be given: lines holds the facts as "name: value", the form an
+		// input takes. A guess has no type and no line, so the capability graph never binds it, and a value the planner copies from it is
+		// not the person's (ADR 0057 decision 2).
+		OutputTypes: map[string]taskplanner.PortType{"lines": {Type: FactLinesType}},
 		Outcome:     &taskplanner.Outcome{Field: "count", Op: "exists"},
 		Presents: &taskplanner.Presentation{
 			Widget: taskplanner.WidgetList, From: "facts", Title: "value", Details: []string{"name", "text"},

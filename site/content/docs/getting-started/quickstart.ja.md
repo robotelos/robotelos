@@ -6,7 +6,7 @@ aliases:
   - /docs/get-started/quickstart/
 ---
 
-このガイドでは、完全な Robotelos インスタンスを手元のマシンで動かし、それと会話する方法を説明します。必要なのは Go 1.27 と Docker です。組み込みのエージェントと会話できたら、[自分のエージェントを作ります](/docs/getting-started/create-your-first-agent/)。コンソール、`robotelos apply -f`、または Claude への依頼で作れます。
+このガイドでは、完全な Robotelos インスタンスを手元のマシンで動かし、それと会話する方法を説明します。必要なのは Docker と、ソースからビルドする場合の Go 1.27 です。ビルドしない方法は [Install from published artifacts](/docs/getting-started/install/)(英語)を参照してください。組み込みのエージェントと会話できたら、[自分のエージェントを作ります](/docs/getting-started/create-your-first-agent/)。コンソール、`robotelos apply -f`、または Claude への依頼で作れます。
 
 ## ステップ 1: ツールを入手する
 

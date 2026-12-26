@@ -115,6 +115,7 @@ func TestOnlyAPhotoThePersonSharedInTheConversationIsRead(t *testing.T) {
 	}
 	var out struct {
 		Facts   []PhotoFact     `json:"facts"`
+		Lines   []string        `json:"lines"`
 		Guesses []PhotoFact     `json:"guesses"`
 		Count   int             `json:"count"`
 		Unread  []string        `json:"unread"`
@@ -125,7 +126,8 @@ func TestOnlyAPhotoThePersonSharedInTheConversationIsRead(t *testing.T) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Count != 2 || len(out.Facts) != 1 || out.Facts[0].How != HowLabel || len(out.Guesses) != 1 || out.Guesses[0].How != HowSeen || !reflect.DeepEqual(out.Unread, []string{"serial number"}) || out.Photo["shared_at"] != "2026-12-26T09:00:00Z" || out.Source != "fake" || out.Extra != nil {
+	if out.Count != 2 || len(out.Facts) != 1 || out.Facts[0].How != HowLabel || len(out.Guesses) != 1 || out.Guesses[0].How != HowSeen || !reflect.DeepEqual(out.Unread, []string{"serial number"}) || out.Photo["shared_at"] != "2026-12-26T09:00:00Z" || out.Source != "fake" || out.Extra != nil ||
+		!reflect.DeepEqual(out.Lines, []string{"model: VC 206"}) {
 		t.Errorf("out %s", raw)
 	}
 	if len(b.settled) != 1 {

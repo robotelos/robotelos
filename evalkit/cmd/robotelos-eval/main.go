@@ -78,6 +78,7 @@ Exit codes: 0 no regression, 1 regression against the baseline, 2 wrong usage or
 		newChooserCommand(getenv),
 		newRhythmCommand(getenv),
 		newReferCommand(getenv),
+		newJourneysCommand(),
 	)
 	return cmd
 }

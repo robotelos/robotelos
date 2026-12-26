@@ -20,7 +20,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
-// What a new thing is for (ADR 0059 slice 2, robotelos/robotelos#981, plan 3.54). The model picks from a numbered list that code made, never
+// What a new thing is for (ADR 0059 slice 2, robotelos/robotelos#981, plan 3.59). The model picks from a numbered list that code made, never
 // by an identifier. What it leaves open is asked, once, and nothing is stored that nobody picked.
 
 const (
