@@ -306,3 +306,34 @@ func TestALoadFailureReleasesTheClaimAndSetsAWake(t *testing.T) {
 	}
 	r.requirePause(1)
 }
+
+// errAdmitter fails every admission with err.
+type errAdmitter struct{ err error }
+
+func (a errAdmitter) Admit(context.Context, string, string, string, Origin) (Agent, error) {
+	return Agent{}, a.err
+}
+
+func TestAReactRunStopsOnARefusalOfTheAdmissionAndRetriesAnyOtherError(t *testing.T) {
+	ops := func(r *pauseRig) string {
+		return r.str(`SELECT count(*) FILTER (WHERE capability = 'conversation.post')::text || '/' || count(*) FILTER (WHERE kind = 'model')::text FROM robotelos_engine_operations WHERE run_id = $1`)
+	}
+	refused := newPauseRig(t, steps.StrategyReact, nil)
+	refused.e.cfg.Agents = errAdmitter{fmt.Errorf("the agent cannot run: %w", ErrRefused)}
+	refused.runOnce(refused.e)
+	if got := ops(refused); got != "1/0" {
+		t.Errorf("after a refusal the run has %s report/model operations, want 1/0: it stops once without asking the model", got)
+	}
+	transient := newPauseRig(t, steps.StrategyReact, nil)
+	transient.e.cfg.Agents = errAdmitter{errors.New("the data database is down")}
+	// The pass reports the error and gives the claim back, so that the next pass tries again.
+	if _, err := transient.e.RunOnce(transient.ctx); err == nil || errors.Is(err, ErrRefused) {
+		t.Fatalf("RunOnce = %v, want the transient error, which is not a refusal", err)
+	}
+	if got := ops(transient); got != "0/0" {
+		t.Errorf("after a transient error the run has %s report/model operations, want 0/0: nothing is decided", got)
+	}
+	if n := refused.asked.Load() + transient.asked.Load(); n != 0 {
+		t.Errorf("the model was asked %d times, want never", n)
+	}
+}

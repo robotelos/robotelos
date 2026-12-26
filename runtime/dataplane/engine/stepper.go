@@ -47,7 +47,7 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 	if e.cfg.Agents == nil || e.cfg.StepModel == nil {
 		return e.stopReact(ctx, st, "strategy_not_allowed", "strategy_not_allowed", stopNotAllowed)
 	}
-	agent, err := e.cfg.Agents.Admit(ctx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
+	agent, err := e.admitForRun(ctx, st)
 	switch {
 	case errors.Is(err, ErrRefused):
 		// The agent is not available to this conversation: an answer, so the run stops once. Any
@@ -98,6 +98,22 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 	default:
 		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
 	}
+}
+
+// DefaultAdmitTimeout bounds the admission of the agent of a ReAct step. Admission reads only the data database, and
+// only for a conversation or a release this node has not seen; a slower answer is an outage, not a wait that holds
+// the claim. The goal path is not bounded here.
+const DefaultAdmitTimeout = 5 * time.Second
+
+// admitTimeout is the bound in use; a test shortens it.
+var admitTimeout = DefaultAdmitTimeout
+
+// admitForRun asks for the agent of a ReAct run within admitTimeout. A timeout is the context's error: it is retried,
+// it is never ErrRefused, and nothing downstream stores it.
+func (e *Engine) admitForRun(ctx context.Context, st *runState) (Agent, error) {
+	ctx, cancel := context.WithTimeout(ctx, admitTimeout)
+	defer cancel()
+	return e.cfg.Agents.Admit(ctx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
 }
 
 // sendTool is the only place a ReAct tool call is sent. Right before the mark it checks the stored Operation
@@ -192,7 +208,8 @@ func reactView(st *runState) steps.Ledger {
 }
 
 // The tries of the release checker within one step. Together they take at most releaseCheckTries*releaseCheckTry plus
-// the waits, 7.5s: with the 60s limit of a tool call and its 1s close they stay inside the 75s lease floor.
+// the waits, 7.5s: with the 5s admission (DefaultAdmitTimeout), the 60s limit of a tool call and its 1s close they come
+// to 5 + 7.5 + 60 + 1 = 73.5s, inside the 75s lease floor (a test pins the sum).
 const releaseCheckTries = 3
 
 var (
