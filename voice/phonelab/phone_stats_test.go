@@ -251,8 +251,9 @@ func TestACallEndedByTheMediaTimeoutStillLogsTheFigures(t *testing.T) {
 }
 
 func TestHangupGivenUpByTheContextLogsAnIncompleteLine(t *testing.T) {
-	r := newStatsRig(t, func(_ *PhoneConfig, f *farEnd) { f.holdBye = make(chan struct{}) })
-	t.Cleanup(func() { close(r.f.holdBye) })
+	hold := make(chan struct{})
+	r := newStatsRig(t, func(_ *PhoneConfig, f *farEnd) { f.holdBye.Store(&hold) })
+	t.Cleanup(func() { close(hold) })
 	r.dropSome(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 	defer cancel()
