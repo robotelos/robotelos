@@ -37,6 +37,15 @@ func (e *Engine) sourceOf(capability string) string {
 	return "capability/" + capability
 }
 
+// endedAt is the source whose things a step of the capability ended: "" for any, when the capability has no provider now. What it ended while
+// it had one stays ended.
+func (e *Engine) endedAt(capability string) string {
+	if _, served := e.cfg.Providers[capability]; !served {
+		return ""
+	}
+	return e.sourceOf(capability)
+}
+
 // checkSources refuses a provider that makes or ends things and names no usable source, and one that ends things when none are kept: found
 // at start, and not at the first booking.
 func (e *Engine) checkSources() error {
@@ -172,7 +181,7 @@ func (e *Engine) currentThings(ctx context.Context, q querier, by ThingReader, t
 	for _, t := range types {
 		for _, d := range taskplanner.Enders(e.cfg.Catalog, t) {
 			capabilities, inputs = append(capabilities, d.ID), append(inputs, d.Ends.Input)
-			ends, from = append(ends, t), append(from, e.sourceOf(d.ID))
+			ends, from = append(ends, t), append(from, e.endedAt(d.ID))
 		}
 	}
 	return readThings(ctx, q, by, limit, `t.type = ANY($5::text[]) AND ($6::text[] IS NULL OR t.source = ANY($6::text[]))
@@ -182,7 +191,7 @@ func (e *Engine) currentThings(ctx context.Context, q querier, by ThingReader, t
 		       SELECT 1 FROM robotelos_engine_operations o
 		         JOIN unnest($9::text[], $10::text[], $11::text[], $12::text[]) AS d (capability, input, type, source) ON d.capability = o.capability
 		        WHERE o.account_id = t.account_id AND o.kind = 'capability' AND o.state = 'SUCCEEDED'
-		          AND d.type = t.type AND d.source = t.source AND o.input ->> d.input = t.external_id)`,
+		          AND d.type = t.type AND d.source IN ('', t.source) AND o.input ->> d.input = t.external_id)`,
 		types, sources, ids, now, capabilities, inputs, ends, from)
 }
 

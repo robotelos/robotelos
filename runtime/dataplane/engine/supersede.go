@@ -126,11 +126,12 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 	return "/" + strconv.Itoa(len(released)), nil
 }
 
-// enders are the capabilities of the source that end things of the type, with the input that each takes the identifier in.
+// enders are the capabilities of the source that end things of the type, with the input that each takes the identifier in. One that has no
+// provider any more counts too (endedAt): the old key would bring a cancelled booking back.
 func (e *Engine) enders(thing, source string) map[string]string {
 	out := map[string]string{}
 	for _, d := range taskplanner.Enders(e.cfg.Catalog, thing) {
-		if e.sourceOf(d.ID) == source {
+		if at := e.endedAt(d.ID); at == "" || at == source {
 			out[d.ID] = d.Ends.Input
 		}
 	}

@@ -204,6 +204,21 @@ func TestBookCancelBookGetsANewKeyAndARetryKeepsIt(t *testing.T) {
 	}
 }
 
+// The operator takes the cancellation out of service: what it cancelled before stays cancelled, for the key and for the list of things.
+func TestWhatWasEndedStaysEndedWithoutTheProviderThatEndedIt(t *testing.T) {
+	w := newSupersedeWorld(t, true)
+	first := w.book("acct_1", "R1")
+	w.cancel("acct_1", "R1", "SUCCEEDED")
+	delete(w.e.cfg.Providers, "table.cancel")
+	left, err := w.e.currentThings(w.ctx, w.e.cfg.DB, ThingReader{Account: "acct_1", Owner: "alice"}, []string{"reservation"}, nil, nil, w.e.now(), 5)
+	if err != nil || len(left) != 0 {
+		t.Errorf("%d things are left, want none: %v", len(left), err)
+	}
+	if got := w.book("acct_1", "R2"); got != first+"/1" {
+		t.Errorf("the second booking has key %q, want %q", got, first+"/1")
+	}
+}
+
 func TestBookBookWithoutACancelKeepsOneKey(t *testing.T) {
 	w := newSupersedeWorld(t, true)
 	first := w.book("acct_1", "R1")
