@@ -98,6 +98,13 @@ test("search index checker matches the reviewed route set under a repository sub
     writeFileSync(index, JSON.stringify(refs.map((ref) => ({ ref: `/robotelos/%2e%2e%2F${ref.slice(1)}` }))));
     const encodedDocumentTraversal = spawnSync(process.execPath, [checker, root, inventory], { encoding: "utf8" });
     assert.notEqual(encodedDocumentTraversal.status, 0, "encoded traversal in a search document URL must fail");
+    writeFileSync(join(root, "index.html"), '<link rel=canonical href="https://docs.example.test/robotelos/"><input data-offline-search-index-json-src="/robotelos%2Foffline-search-index.test.json">');
+    const encodedIndexMountSeparator = spawnSync(process.execPath, [checker, root, inventory], { encoding: "utf8" });
+    assert.notEqual(encodedIndexMountSeparator.status, 0, "encoded mount separator in the search index URL must fail");
+    writeFileSync(join(root, "index.html"), '<link rel=canonical href="https://docs.example.test/robotelos/"><input data-offline-search-index-json-src="/robotelos/offline-search-index.test.json">');
+    writeFileSync(index, JSON.stringify(refs.map((ref) => ({ ref: `/robotelos%2F${ref.slice(1)}` }))));
+    const encodedDocumentMountSeparator = spawnSync(process.execPath, [checker, root, inventory], { encoding: "utf8" });
+    assert.notEqual(encodedDocumentMountSeparator.status, 0, "encoded mount separator in a search document URL must fail");
     writeFileSync(index, JSON.stringify([...refs.slice(1), "/page/goals/GOAL-999/"].map((ref) => ({ ref: `/robotelos${ref}` }))));
     const unreviewed = spawnSync(process.execPath, [checker, root, inventory], { encoding: "utf8" });
     assert.notEqual(unreviewed.status, 0, "an unreviewed subpath route must fail");

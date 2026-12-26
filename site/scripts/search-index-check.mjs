@@ -30,6 +30,7 @@ const normalizePublicPath = (pathname) => {
   return normalized === "/" ? "/" : normalized.replace(/\/+$/, "");
 };
 const decodePublicPath = (pathname) => {
+  if (/%2f|%5c/i.test(pathname)) throw new Error(`route contains an encoded path separator: ${pathname}`);
   let decoded;
   try {
     decoded = decodeURIComponent(pathname);
