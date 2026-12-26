@@ -17,7 +17,7 @@ Use the development-only `robotelos-arc` CLI for architecture and issue work. Fi
 
 Before editing, identify one vertical slice and its acceptance checks. Reproduce correctness findings with deterministic tests, run the checks required by the issue and repository, and ask an independent reviewer to inspect concurrency, correctness, security and resource use. Do not claim checks that were not run.
 
-Persist online plan changes with `robotelos-arc plan apply` using the expected revision and digest from `plan show`. Treat a stale revision as a conflict and reread the plan. Offline work must be explicitly snapshotted and queued; it remains unpublished until `plan reconcile --apply` succeeds and reads back the canonical state.
+Persist online plan changes with `robotelos-arc plan apply` using the expected revision and digest from `plan show`. For schema v5 and later, also include the current `receiptEpoch` shown by `plan show` or `plan next`; preserve the original epoch for retries. Treat a stale revision or expired epoch as a conflict and reread the plan. Receipt rotation is an explicit online-only `operations.rotate` mutation with a bounded `keepReceipts` value. Offline work must be explicitly snapshotted and queued; queued receipt epochs are immutable and it remains unpublished until `plan reconcile --apply` succeeds and reads back the canonical state.
 
 Use `robotelos-arc plan next --repo <owner/name> --issue <number> --require-ready --json` to verify readiness. Record passing evidence for each declared check against the current code checkpoint before setting its acceptance criterion to passed.
 

@@ -43,6 +43,7 @@ type NextView struct {
 	Repository          string           `json:"repository"`
 	IssueNumber         int              `json:"issueNumber"`
 	Revision            int              `json:"revision"`
+	ReceiptEpoch        int              `json:"receiptEpoch"`
 	PayloadDigest       string           `json:"payloadDigest"`
 	CommentURL          string           `json:"commentUrl,omitempty"`
 	Checkpoint          Checkpoint       `json:"checkpoint"`
@@ -67,7 +68,7 @@ func BuildNextView(payload Payload) (NextView, error) {
 		return NextView{}, err
 	}
 	view := NextView{
-		Repository: payload.Repository, IssueNumber: payload.IssueNumber, Revision: payload.Revision, PayloadDigest: digest, Checkpoint: payload.Checkpoint,
+		Repository: payload.Repository, IssueNumber: payload.IssueNumber, Revision: payload.Revision, ReceiptEpoch: payload.ReceiptEpoch, PayloadDigest: digest, Checkpoint: payload.Checkpoint,
 		ReadyTasks: make([]NextTask, 0), RemainingAcceptance: make([]string, 0),
 		WaitingTasks: make([]WaitingTask, 0), OpenAcceptance: make([]AcceptanceWork, 0), UncoveredAcceptance: make([]string, 0), Blockers: append([]string{}, payload.Blockers...),
 		OpenDecisions: make([]Decision, 0),

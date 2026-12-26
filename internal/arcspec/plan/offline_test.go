@@ -32,6 +32,268 @@ func TestOfflineQueueAndReconcileReplaysOnUnchangedTarget(t *testing.T) {
 	}
 }
 
+func TestOfflineExpiredReceiptEpochStopsBeforePatchOrCachePersist(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
+	cache, err := NewOfflineCache(base, now, store.comment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutation := Mutation{OperationID: "offline-expired-epoch", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(0)}
+	cache, err = QueueOfflineOperation(cache, mutation, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := base
+	current.SchemaVersion = receiptEpochVersion
+	current.ReceiptEpoch = 1
+	current.Revision++
+	current.UpdatedAt = "2026-12-19T16:22:00Z"
+	body, err := Render(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	statuses, _, err := PreviewOfflineReconcile(cache, current)
+	if err != nil || len(statuses) != 1 || statuses[0].Status != "conflict" || !strings.Contains(statuses[0].Reason, "receipt epoch") {
+		t.Fatalf("expired offline receipt was not rejected by preflight: statuses=%+v err=%v", statuses, err)
+	}
+	persisted := 0
+	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, now, func(OfflineCache) error {
+		persisted++
+		return nil
+	})
+	if err != nil || result.Complete || len(result.Statuses) != 1 || store.edits != 0 || persisted != 0 {
+		t.Fatalf("expired offline receipt caused a write or cache change: result=%+v edits=%d persisted=%d err=%v", result, store.edits, persisted, err)
+	}
+}
+
+func TestOfflineReconcileRecognizesRetainedReceiptAcrossEpochRotation(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
+	cache, err := NewOfflineCache(base, now, store.comment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutation := Mutation{OperationID: "offline-retained-epoch", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(0)}
+	cache, err = QueueOfflineOperation(cache, mutation, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := base
+	current.SchemaVersion = receiptEpochVersion
+	current.ReceiptEpoch = 1
+	current.Revision++
+	current.UpdatedAt = "2026-12-19T16:22:00Z"
+	current.Tasks = append([]Task(nil), base.Tasks...)
+	current.Tasks[0].State = TaskInProgress
+	current.Operations = []Operation{{ID: mutation.OperationID, Digest: cache.Operations[0].Digest, ReceiptEpoch: 0, MetadataCompacted: true}}
+	body, err := Render(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	statuses, _, err := PreviewOfflineReconcile(cache, current)
+	if err != nil || len(statuses) != 1 || statuses[0].Status != "already_applied" {
+		t.Fatalf("retained receipt did not recover as already applied: statuses=%+v err=%v", statuses, err)
+	}
+	persisted := 0
+	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, now, func(OfflineCache) error {
+		persisted++
+		return nil
+	})
+	if err != nil || !result.Complete || store.edits != 0 || persisted != 1 || len(result.Cache.Operations) != 0 {
+		t.Fatalf("retained receipt reconciliation: result=%+v edits=%d persisted=%d err=%v", result, store.edits, persisted, err)
+	}
+}
+
+func TestOfflineReconcilePersistsRetainedReceiptPrefixAtomically(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
+	cache, err := NewOfflineCache(base, now, store.comment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutations := []Mutation{
+		{OperationID: "offline-retained-prefix-a", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(0)},
+		{OperationID: "offline-retained-prefix-b", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(0)},
+	}
+	for _, mutation := range mutations {
+		cache, err = QueueOfflineOperation(cache, mutation, now.Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := base
+	current.SchemaVersion = receiptEpochVersion
+	current.ReceiptEpoch = 1
+	current.Revision += len(mutations)
+	current.UpdatedAt = "2026-12-19T16:22:00Z"
+	current.Tasks = append([]Task(nil), base.Tasks...)
+	current.Tasks[0].State = TaskInProgress
+	current.Operations = make([]Operation, 0, len(mutations))
+	for _, mutation := range mutations {
+		digest, digestErr := MutationDigest(mutation)
+		if digestErr != nil {
+			t.Fatal(digestErr)
+		}
+		current.Operations = append(current.Operations, Operation{ID: mutation.OperationID, Digest: digest, ReceiptEpoch: 0, MetadataCompacted: true})
+	}
+	body, err := Render(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	root := t.TempDir()
+	cachePath, err := DefaultOfflineCachePath(root, base.Repository, base.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteOfflineCache(root, cachePath, cache); err != nil {
+		t.Fatal(err)
+	}
+	persistCalls := 0
+	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, now, func(updated OfflineCache) error {
+		persistCalls++
+		return WriteOfflineCache(root, cachePath, updated)
+	})
+	if err != nil || !result.Complete || len(result.Statuses) != 2 || result.Statuses[0].Status != "already_applied" || result.Statuses[1].Status != "already_applied" || len(result.Cache.Operations) != 0 || store.edits != 0 || persistCalls != 1 {
+		t.Fatalf("retained prefix was not removed in one valid cache write: result=%+v edits=%d persists=%d err=%v", result, store.edits, persistCalls, err)
+	}
+	reloaded, err := ReadOfflineCache(root, cachePath)
+	if err != nil || len(reloaded.Operations) != 0 || reloaded.BasePayload.ReceiptEpoch != 1 {
+		t.Fatalf("durable cache did not retain the rotated canonical state: cache=%+v err=%v", reloaded, err)
+	}
+}
+
+func TestOfflineReconcileRemovesInterspersedAcknowledgementsBeforePatch(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	base.Tasks = append(base.Tasks, Task{ID: "T-002", Title: "Independent queued task", State: TaskPending, AcceptanceIDs: []string{"AC-01"}})
+	base.Acceptance[0].TaskIDs = append(base.Acceptance[0].TaskIDs, "T-002")
+	base.SchemaVersion = receiptEpochVersion
+	base.ReceiptEpoch = 1
+	if err := Validate(base); err != nil {
+		t.Fatal(err)
+	}
+	baseBody, err := Render(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = baseBody
+	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
+	cache, err := NewOfflineCache(base, now, store.comment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := Mutation{OperationID: "offline-interspersed-a", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(1)}
+	second := Mutation{OperationID: "offline-interspersed-b", Kind: "task.state", TargetID: "T-002", State: TaskInProgress, ReceiptEpoch: intPointer(1)}
+	cache, err = QueueOfflineOperation(cache, first, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, second, now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := base
+	current.Revision++
+	current.UpdatedAt = "2026-12-19T16:22:00Z"
+	current.Tasks = append([]Task(nil), base.Tasks...)
+	current.Tasks[1].State = TaskInProgress
+	digest, err := MutationDigest(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Operations = []Operation{{ID: second.OperationID, Digest: digest, ReceiptEpoch: 1, MetadataCompacted: true}}
+	body, err := Render(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	root := t.TempDir()
+	cachePath, err := DefaultOfflineCachePath(root, base.Repository, base.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteOfflineCache(root, cachePath, cache); err != nil {
+		t.Fatal(err)
+	}
+	persistCalls := 0
+	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, now, func(updated OfflineCache) error {
+		persistCalls++
+		return WriteOfflineCache(root, cachePath, updated)
+	})
+	if err != nil || !result.Complete || len(result.Statuses) != 2 || result.Statuses[0].Status != "applied" || result.Statuses[1].Status != "already_applied" || len(result.Cache.Operations) != 0 || store.edits != 1 || persistCalls != 2 {
+		t.Fatalf("interspersed receipt was not safely reconciled: result=%+v edits=%d persists=%d err=%v", result, store.edits, persistCalls, err)
+	}
+	reloaded, err := ReadOfflineCache(root, cachePath)
+	if err != nil || len(reloaded.Operations) != 0 || reloaded.BasePayload.Tasks[0].State != TaskInProgress || reloaded.BasePayload.Tasks[1].State != TaskInProgress {
+		t.Fatalf("durable cache did not retain both applied task states: cache=%+v err=%v", reloaded, err)
+	}
+}
+
+func TestOfflineReconcileReportsIncompleteWhenRecoveredReceiptConflictsWithSuffix(t *testing.T) {
+	store, base, _ := mutationFixture(t)
+	base.Tasks = append(base.Tasks, Task{ID: "T-002", Title: "Independent queued task", State: TaskPending, AcceptanceIDs: []string{"AC-01"}})
+	base.Acceptance[0].TaskIDs = append(base.Acceptance[0].TaskIDs, "T-002")
+	base.SchemaVersion = receiptEpochVersion
+	base.ReceiptEpoch = 1
+	baseBody, err := Render(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = baseBody
+	now := time.Date(2026, 12, 19, 16, 20, 0, 0, time.UTC)
+	cache, err := NewOfflineCache(base, now, store.comment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := Mutation{OperationID: "offline-recovered-a", Kind: "task.state", TargetID: "T-001", State: TaskInProgress, ReceiptEpoch: intPointer(1)}
+	second := Mutation{OperationID: "offline-conflicted-b", Kind: "task.state", TargetID: "T-002", State: TaskInProgress, ReceiptEpoch: intPointer(1)}
+	cache, err = QueueOfflineOperation(cache, first, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err = QueueOfflineOperation(cache, second, now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := base
+	current.Revision += 2
+	current.UpdatedAt = "2026-12-19T16:22:00Z"
+	current.Tasks = append([]Task(nil), base.Tasks...)
+	current.Tasks[0].State = TaskInProgress
+	firstDigest, err := MutationDigest(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Operations = []Operation{
+		{ID: first.OperationID, Digest: firstDigest, ReceiptEpoch: 1, MetadataCompacted: true},
+		{ID: second.OperationID, Digest: strings.Repeat("a", 64), ReceiptEpoch: 1, MetadataCompacted: true},
+	}
+	store.replacementBody, err = Render(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.replaceBodyOnList = 2 // Reconcile sees the old base; the mutation retry sees the newer receipts.
+	root := t.TempDir()
+	cachePath, err := DefaultOfflineCachePath(root, base.Repository, base.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteOfflineCache(root, cachePath, cache); err != nil {
+		t.Fatal(err)
+	}
+	persistCalls := 0
+	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, now, func(updated OfflineCache) error {
+		persistCalls++
+		return WriteOfflineCache(root, cachePath, updated)
+	})
+	if err == nil || result.Complete || len(result.Statuses) != 2 || result.Statuses[0].Status != "already_applied" || result.Statuses[1].Status != "conflict" || len(result.Cache.Operations) != 2 || persistCalls != 0 {
+		t.Fatalf("conflicting recovered suffix was reported complete or persisted: result=%+v persists=%d err=%v", result, persistCalls, err)
+	}
+}
+
 func TestOfflineQueueSurvivesOnlineFormatMigration(t *testing.T) {
 	store, base, _ := mutationFixture(t)
 	base.SchemaVersion = auditCompactionVersion

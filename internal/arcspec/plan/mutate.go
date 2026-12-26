@@ -18,6 +18,8 @@ import (
 const (
 	MaxRecordedOperations = 256
 	legacyOperationLimit  = 128
+	MinRetainedReceipts   = 16
+	MaxRetainedReceipts   = 64
 )
 
 func operationLimit(version int) int {
@@ -30,15 +32,17 @@ func operationLimit(version int) int {
 // Mutation is one explicit, replayable user operation. OperationID must be
 // stable across retries of the same requested transition.
 type Mutation struct {
-	OperationID string      `json:"operationId"`
-	Kind        string      `json:"kind"`
-	TargetID    string      `json:"targetId,omitempty"`
-	State       string      `json:"state,omitempty"`
-	Value       string      `json:"value,omitempty"`
-	Evidence    *Evidence   `json:"evidence,omitempty"`
-	Checkpoint  *Checkpoint `json:"checkpoint,omitempty"`
-	DependsOn   []string    `json:"dependsOn,omitempty"`
-	Checks      []string    `json:"checks,omitempty"`
+	OperationID  string      `json:"operationId"`
+	Kind         string      `json:"kind"`
+	TargetID     string      `json:"targetId,omitempty"`
+	State        string      `json:"state,omitempty"`
+	Value        string      `json:"value,omitempty"`
+	Evidence     *Evidence   `json:"evidence,omitempty"`
+	Checkpoint   *Checkpoint `json:"checkpoint,omitempty"`
+	DependsOn    []string    `json:"dependsOn,omitempty"`
+	Checks       []string    `json:"checks,omitempty"`
+	ReceiptEpoch *int        `json:"receiptEpoch,omitempty"`
+	KeepReceipts int         `json:"keepReceipts,omitempty"`
 }
 
 type MutationResult struct {
@@ -98,7 +102,7 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 		return MutationResult{}, errors.New("managed plan is not bound to the current issue scope")
 	}
 	for _, operation := range payload.Operations {
-		if operation.ID != mutation.OperationID {
+		if operation.ID != mutation.OperationID || operation.ReceiptEpoch != mutationReceiptEpoch(mutation) {
 			continue
 		}
 		if operation.Digest != operationDigest {
@@ -124,7 +128,10 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 	}
 	payload.Revision++
 	payload.UpdatedAt = now.UTC().Format(time.RFC3339)
-	payload.Operations = append(payload.Operations, Operation{ID: mutation.OperationID, Digest: operationDigest, Revision: payload.Revision, AppliedAt: payload.UpdatedAt})
+	payload.Operations = append(payload.Operations, Operation{
+		ID: mutation.OperationID, Digest: operationDigest, ReceiptEpoch: mutationReceiptEpoch(mutation),
+		Revision: payload.Revision, AppliedAt: payload.UpdatedAt,
+	})
 	newBody, err := Render(payload)
 	if err != nil {
 		return MutationResult{}, err
@@ -186,7 +193,7 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 		return MutationResult{}, errors.New("issue body changed during plan update; the new revision is stale")
 	}
 	for _, operation := range actual.Operations {
-		if operation.ID == mutation.OperationID && operation.Digest == operationDigest {
+		if operation.ID == mutation.OperationID && operation.ReceiptEpoch == mutationReceiptEpoch(mutation) && operation.Digest == operationDigest {
 			if verified.Body != newBody {
 				return MutationResult{}, errors.New("plan changed again after this operation; refresh before retrying")
 			}
@@ -209,7 +216,17 @@ func MutationDigest(mutation Mutation) (string, error) {
 	return hex.EncodeToString(operationSum[:]), nil
 }
 
+func mutationReceiptEpoch(mutation Mutation) int {
+	if mutation.ReceiptEpoch == nil {
+		return 0
+	}
+	return *mutation.ReceiptEpoch
+}
+
 func applyMutation(payload *Payload, mutation Mutation) error {
+	if err := validateMutationReceiptEpoch(*payload, mutation); err != nil {
+		return err
+	}
 	switch mutation.Kind {
 	case "task.state":
 		for i := range payload.Tasks {
@@ -339,7 +356,7 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 		payload.SchemaVersion = compactFormatVersion
 		return Validate(*payload)
 	case "format.compress":
-		if payload.SchemaVersion == compressedFormatVersion {
+		if payload.SchemaVersion >= compressedFormatVersion {
 			return errors.New("plan already uses compressed JSON")
 		}
 		payload.SchemaVersion = compressedFormatVersion
@@ -365,9 +382,43 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 			payload.Operations[i].MetadataCompacted = true
 		}
 		return Validate(*payload)
+	case "operations.rotate":
+		if mutation.ReceiptEpoch == nil || *mutation.ReceiptEpoch != payload.ReceiptEpoch {
+			return errors.New("operations.rotate requires the current explicit receipt epoch")
+		}
+		if mutation.KeepReceipts < MinRetainedReceipts || mutation.KeepReceipts > MaxRetainedReceipts {
+			return fmt.Errorf("operations.rotate must retain between %d and %d receipts", MinRetainedReceipts, MaxRetainedReceipts)
+		}
+		if payload.ReceiptEpoch == int(^uint(0)>>1) {
+			return errors.New("receipt epoch cannot advance further")
+		}
+		if len(payload.Operations)+1 <= mutation.KeepReceipts {
+			return errors.New("operation receipt history is too small to rotate")
+		}
+		keepPrior := mutation.KeepReceipts - 1
+		payload.Operations = append([]Operation(nil), payload.Operations[len(payload.Operations)-keepPrior:]...)
+		payload.ReceiptEpoch++
+		payload.SchemaVersion = receiptEpochVersion
+		return Validate(*payload)
 	default:
 		return fmt.Errorf("unsupported plan mutation kind %q", mutation.Kind)
 	}
+}
+
+func validateMutationReceiptEpoch(payload Payload, mutation Mutation) error {
+	if mutation.ReceiptEpoch == nil {
+		if payload.SchemaVersion >= receiptEpochVersion {
+			return errors.New("schema v5 mutations require an explicit receipt epoch")
+		}
+		return nil
+	}
+	if *mutation.ReceiptEpoch < 0 {
+		return errors.New("mutation receipt epoch cannot be negative")
+	}
+	if *mutation.ReceiptEpoch != payload.ReceiptEpoch {
+		return fmt.Errorf("mutation receipt epoch %d does not match current epoch %d", *mutation.ReceiptEpoch, payload.ReceiptEpoch)
+	}
+	return nil
 }
 
 func validTaskTransition(current, next string) bool {

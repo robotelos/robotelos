@@ -85,24 +85,28 @@ func QueueOfflineOperation(cache OfflineCache, mutation Mutation, now time.Time)
 	if err := ValidateOfflineCache(cache); err != nil {
 		return OfflineCache{}, err
 	}
+	if mutation.Kind == "operations.rotate" {
+		return OfflineCache{}, errors.New("receipt rotation is an online-only plan operation")
+	}
 	working, err := clonePayload(cache.BasePayload)
 	if err != nil {
 		return OfflineCache{}, err
 	}
 	seen := make(map[string]bool, len(cache.Operations)+len(cache.BasePayload.Operations))
 	for _, operation := range cache.BasePayload.Operations {
-		seen[operation.ID] = true
+		seen[receiptKey(operation.ReceiptEpoch, operation.ID)] = true
 	}
 	for _, queued := range cache.Operations {
-		if seen[queued.Mutation.OperationID] {
+		key := receiptKey(mutationReceiptEpoch(queued.Mutation), queued.Mutation.OperationID)
+		if seen[key] {
 			return OfflineCache{}, fmt.Errorf("offline cache repeats operation ID %q", queued.Mutation.OperationID)
 		}
-		seen[queued.Mutation.OperationID] = true
+		seen[key] = true
 		if err := applyMutation(&working, queued.Mutation); err != nil {
 			return OfflineCache{}, fmt.Errorf("replay queued operation %s: %w", queued.Mutation.OperationID, err)
 		}
 	}
-	if seen[mutation.OperationID] {
+	if seen[receiptKey(mutationReceiptEpoch(mutation), mutation.OperationID)] {
 		return OfflineCache{}, fmt.Errorf("operation ID %q already exists in the offline cache", mutation.OperationID)
 	}
 	mutation, err = cloneMutation(mutation)
@@ -162,7 +166,7 @@ func PreviewOfflineReconcile(cache OfflineCache, current Payload) ([]ReconcileSt
 		if digest != queued.Digest {
 			return nil, Payload{}, fmt.Errorf("offline operation %s digest does not match its content", queued.Mutation.OperationID)
 		}
-		if found, err := findOperation(shadow, queued.Mutation.OperationID, queued.Digest); err != nil {
+		if found, err := findOperation(shadow, queued.Mutation, queued.Digest); err != nil {
 			statuses = append(statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: err.Error()})
 			break
 		} else if found {
@@ -193,7 +197,7 @@ func PreviewOfflineReconcile(cache OfflineCache, current Payload) ([]ReconcileSt
 		}
 		shadow.UpdatedAt = appliedAt
 		shadow.Operations = append(shadow.Operations, Operation{
-			ID: queued.Mutation.OperationID, Digest: queued.Digest,
+			ID: queued.Mutation.OperationID, Digest: queued.Digest, ReceiptEpoch: mutationReceiptEpoch(queued.Mutation),
 			Revision: shadow.Revision, AppliedAt: appliedAt,
 		})
 		if err := Validate(shadow); err != nil {
@@ -257,7 +261,7 @@ func ReconcileOffline(ctx context.Context, store Store, repository string, numbe
 	// Legacy caches may not contain the comment ID. Bind this reconciliation to
 	// the canonical comment observed above before issuing any mutation.
 	cache.CanonicalCommentID = comment.ID
-	result := OfflineReconcileResult{Payload: payload, Cache: cache, Complete: true}
+	result := OfflineReconcileResult{Payload: payload, Cache: cache}
 	preflight, _, err := PreviewOfflineReconcile(cache, payload)
 	if err != nil {
 		return OfflineReconcileResult{}, err
@@ -270,24 +274,67 @@ func ReconcileOffline(ctx context.Context, store Store, repository string, numbe
 		result.Complete = false
 		return result, nil
 	}
+	queueOrder := make([]string, len(cache.Operations))
+	statusesByOperation := make(map[string]ReconcileStatus, len(cache.Operations))
+	for index, queued := range cache.Operations {
+		key := receiptKey(mutationReceiptEpoch(queued.Mutation), queued.Mutation.OperationID)
+		queueOrder[index] = key
+		if preflight[index].Status == "already_applied" {
+			statusesByOperation[key] = preflight[index]
+		}
+	}
+	syncStatuses := func() {
+		result.Statuses = result.Statuses[:0]
+		for _, key := range queueOrder {
+			if status, ok := statusesByOperation[key]; ok {
+				result.Statuses = append(result.Statuses, status)
+			}
+		}
+	}
+	// Canonical receipts can acknowledge entries anywhere in the offline
+	// queue. Remove all of them before writing the new base snapshot so no
+	// intermediate cache contains a receipt in both its base and queue.
+	var acknowledged []Mutation
+	rebasedCache, acknowledged, err := rebaseAcknowledgedOfflineOperations(result.Cache, result.Payload, now)
+	if err != nil {
+		return result, err
+	}
+	result.Cache = rebasedCache
+	if len(acknowledged) > 0 {
+		for _, mutation := range acknowledged {
+			key := receiptKey(mutationReceiptEpoch(mutation), mutation.OperationID)
+			statusesByOperation[key] = ReconcileStatus{OperationID: mutation.OperationID, Status: "already_applied"}
+		}
+		if err := persist(result.Cache); err != nil {
+			result.Cache = cache
+			result.Complete = false
+			syncStatuses()
+			return result, fmt.Errorf("persist reconciled offline cache: %w", err)
+		}
+	}
 	for len(result.Cache.Operations) > 0 {
 		queued := result.Cache.Operations[0]
-		operationExists, err := findOperation(result.Payload, queued.Mutation.OperationID, queued.Digest)
+		operationExists, err := findOperation(result.Payload, queued.Mutation, queued.Digest)
 		if err != nil {
-			result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: err.Error()})
+			statusesByOperation[receiptKey(mutationReceiptEpoch(queued.Mutation), queued.Mutation.OperationID)] = ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: err.Error()}
 			result.Complete = false
 			break
 		}
 		if operationExists {
-			result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "already_applied"})
 			previousCache := result.Cache
-			result.Cache, err = rebaseOfflineCache(result.Cache, result.Payload, now)
+			rebasedCache, acknowledged, err := rebaseAcknowledgedOfflineOperations(result.Cache, result.Payload, now)
 			if err != nil {
+				syncStatuses()
 				return result, err
+			}
+			result.Cache = rebasedCache
+			for _, mutation := range acknowledged {
+				statusesByOperation[receiptKey(mutationReceiptEpoch(mutation), mutation.OperationID)] = ReconcileStatus{OperationID: mutation.OperationID, Status: "already_applied"}
 			}
 			if err := persist(result.Cache); err != nil {
 				result.Cache = previousCache
 				result.Complete = false
+				syncStatuses()
 				return result, fmt.Errorf("persist reconciled offline cache: %w", err)
 			}
 			continue
@@ -298,19 +345,21 @@ func ReconcileOffline(ctx context.Context, store Store, repository string, numbe
 			if err != nil {
 				reason = err.Error()
 			}
-			result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: reason})
+			statusesByOperation[receiptKey(mutationReceiptEpoch(queued.Mutation), queued.Mutation.OperationID)] = ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "conflict", Reason: reason}
 			result.Complete = false
 			break
 		}
 		baseDigest, err := PayloadDigest(result.Payload)
 		if err != nil {
+			syncStatuses()
 			return result, err
 		}
 		var updated MutationResult
 		updated, err = UpdateCanonicalForComment(ctx, store, repository, number, result.Payload.Revision, baseDigest, queued.Mutation, result.Cache.CanonicalCommentID, now)
 		if err != nil {
-			result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "unknown", Reason: err.Error()})
+			statusesByOperation[receiptKey(mutationReceiptEpoch(queued.Mutation), queued.Mutation.OperationID)] = ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: "unknown", Reason: err.Error()}
 			result.Complete = false
+			syncStatuses()
 			return result, err
 		}
 		result.Payload = updated.Payload
@@ -318,34 +367,69 @@ func ReconcileOffline(ctx context.Context, store Store, repository string, numbe
 		if updated.Recovered {
 			status = "already_applied"
 		}
-		result.Statuses = append(result.Statuses, ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: status})
-		result.Cache, err = rebaseOfflineCache(result.Cache, result.Payload, now)
+		statusesByOperation[receiptKey(mutationReceiptEpoch(queued.Mutation), queued.Mutation.OperationID)] = ReconcileStatus{OperationID: queued.Mutation.OperationID, Status: status}
+		previousCache := result.Cache
+		rebasedCache, acknowledged, err := rebaseAcknowledgedOfflineOperations(result.Cache, result.Payload, now)
 		if err != nil {
+			result.Cache = previousCache
+			for _, pending := range previousCache.Operations {
+				if _, receiptErr := findOperation(result.Payload, pending.Mutation, pending.Digest); receiptErr != nil {
+					statusesByOperation[receiptKey(mutationReceiptEpoch(pending.Mutation), pending.Mutation.OperationID)] = ReconcileStatus{OperationID: pending.Mutation.OperationID, Status: "conflict", Reason: receiptErr.Error()}
+				}
+			}
+			syncStatuses()
 			return result, err
 		}
+		result.Cache = rebasedCache
+		for _, mutation := range acknowledged {
+			key := receiptKey(mutationReceiptEpoch(mutation), mutation.OperationID)
+			if key != receiptKey(mutationReceiptEpoch(queued.Mutation), queued.Mutation.OperationID) {
+				statusesByOperation[key] = ReconcileStatus{OperationID: mutation.OperationID, Status: "already_applied"}
+			}
+		}
 		if err := persist(result.Cache); err != nil {
+			result.Cache = previousCache
 			result.Complete = false
+			syncStatuses()
 			return result, fmt.Errorf("plan persisted online but local offline cache update failed: %w", err)
 		}
 	}
+	result.Complete = len(result.Cache.Operations) == 0
+	syncStatuses()
 	return result, nil
 }
 
-func rebaseOfflineCache(cache OfflineCache, payload Payload, now time.Time) (OfflineCache, error) {
-	cache.Operations = append([]QueuedOperation(nil), cache.Operations[1:]...)
+func rebaseAcknowledgedOfflineOperations(cache OfflineCache, payload Payload, now time.Time) (OfflineCache, []Mutation, error) {
+	remaining := make([]QueuedOperation, 0, len(cache.Operations))
+	acknowledged := make([]Mutation, 0)
+	for _, queued := range cache.Operations {
+		found, err := findOperation(payload, queued.Mutation, queued.Digest)
+		if err != nil {
+			return OfflineCache{}, nil, fmt.Errorf("reconcile offline operation %s: %w", queued.Mutation.OperationID, err)
+		}
+		if found {
+			acknowledged = append(acknowledged, queued.Mutation)
+		} else {
+			remaining = append(remaining, queued)
+		}
+	}
+	if len(acknowledged) == 0 {
+		return cache, nil, nil
+	}
+	cache.Operations = remaining
 	copyPayload, err := clonePayload(payload)
 	if err != nil {
-		return OfflineCache{}, err
+		return OfflineCache{}, nil, err
 	}
 	cache.BasePayload = copyPayload
 	cache.BaseRevision = copyPayload.Revision
 	cache.IssueDigest = copyPayload.IssueDigest
 	cache.BaseDigest, err = PayloadDigest(copyPayload)
 	if err != nil {
-		return OfflineCache{}, err
+		return OfflineCache{}, nil, err
 	}
 	cache.UpdatedAt = now.UTC().Format(time.RFC3339)
-	return cache, nil
+	return cache, acknowledged, nil
 }
 
 func ValidateOfflineCache(cache OfflineCache) error {
@@ -383,13 +467,14 @@ func ValidateOfflineCache(cache OfflineCache) error {
 	}
 	seenOperations := make(map[string]bool, MaxRecordedOperations)
 	for _, operation := range cache.BasePayload.Operations {
-		seenOperations[operation.ID] = true
+		seenOperations[receiptKey(operation.ReceiptEpoch, operation.ID)] = true
 	}
 	for _, operation := range cache.Operations {
-		if seenOperations[operation.Mutation.OperationID] {
+		key := receiptKey(mutationReceiptEpoch(operation.Mutation), operation.Mutation.OperationID)
+		if seenOperations[key] {
 			return fmt.Errorf("offline cache repeats operation ID %q", operation.Mutation.OperationID)
 		}
-		seenOperations[operation.Mutation.OperationID] = true
+		seenOperations[key] = true
 		if _, err := time.Parse(time.RFC3339, operation.QueuedAt); err != nil {
 			return fmt.Errorf("offline operation %s has invalid queuedAt timestamp", operation.Mutation.OperationID)
 		}
@@ -516,13 +601,13 @@ func cloneMutation(mutation Mutation) (Mutation, error) {
 	return cloned, nil
 }
 
-func findOperation(payload Payload, id, digest string) (bool, error) {
+func findOperation(payload Payload, mutation Mutation, digest string) (bool, error) {
 	for _, operation := range payload.Operations {
-		if operation.ID != id {
+		if operation.ID != mutation.OperationID || operation.ReceiptEpoch != mutationReceiptEpoch(mutation) {
 			continue
 		}
 		if operation.Digest != digest {
-			return false, fmt.Errorf("operation ID %q already exists with different content", id)
+			return false, fmt.Errorf("operation ID %q already exists with different content", mutation.OperationID)
 		}
 		return true, nil
 	}

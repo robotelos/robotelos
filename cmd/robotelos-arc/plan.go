@@ -159,7 +159,7 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Canonical comment: %s\nRevision digest: %s\n%s\n", comment.URL, digest, encoded)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Canonical comment: %s\nRevision digest: %s\nCurrent receipt epoch: %d\n%s\n", comment.URL, digest, payload.ReceiptEpoch, encoded)
 			return err
 		},
 	}
@@ -178,7 +178,7 @@ func newPlanApplyCommandWithStore(newStore func() plan.Store, clock func() time.
 	command := &cobra.Command{
 		Use:   "apply",
 		Short: "Apply one revision-checked structured issue-plan operation",
-		Long:  "Apply one revision-checked operation. Use kind=format.compress to compress the structured payload while retaining the Markdown checklist and all prior records.",
+		Long:  "Apply one revision-checked operation. For schema v5 and later, include the current receiptEpoch from plan show or plan next in the mutation JSON; retries must reuse the original epoch. Use kind=operations.rotate for an explicit online-only bounded receipt rotation.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 || expectedRevision < 1 || strings.TrimSpace(expectedDigest) == "" {

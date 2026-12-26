@@ -25,6 +25,7 @@ const (
 	auditCompactionVersion  = 2
 	compactFormatVersion    = 3
 	compressedFormatVersion = 4
+	receiptEpochVersion     = 5
 	// MaxCommentBytes keeps a 1 KiB margin below the 64 KiB GitHub comment cap.
 	MaxCommentBytes = 63 * 1024
 
@@ -84,6 +85,7 @@ type Payload struct {
 	Blockers       []string    `json:"blockers,omitempty" yaml:"blockers,omitempty"`
 	OpenDecisions  []Decision  `json:"openDecisions,omitempty" yaml:"openDecisions,omitempty"`
 	Checkpoint     Checkpoint  `json:"checkpoint" yaml:"checkpoint,omitempty"`
+	ReceiptEpoch   int         `json:"receiptEpoch,omitempty" yaml:"receiptEpoch,omitempty"`
 }
 
 type Criterion struct {
@@ -123,6 +125,7 @@ type Evidence struct {
 type Operation struct {
 	ID                string `json:"id" yaml:"id"`
 	Digest            string `json:"digest" yaml:"digest"`
+	ReceiptEpoch      int    `json:"receiptEpoch,omitempty" yaml:"receiptEpoch,omitempty"`
 	Revision          int    `json:"revision,omitempty" yaml:"revision,omitempty"`
 	AppliedAt         string `json:"appliedAt,omitempty" yaml:"appliedAt,omitempty"`
 	MetadataCompacted bool   `json:"metadataCompacted,omitempty" yaml:"metadataCompacted,omitempty"`
@@ -163,8 +166,11 @@ func PayloadDigest(payload Payload) (string, error) {
 }
 
 func Validate(payload Payload) error {
-	if payload.Marker != Marker || payload.SchemaVersion < legacyVersion || payload.SchemaVersion > compressedFormatVersion {
+	if payload.Marker != Marker || payload.SchemaVersion < legacyVersion || payload.SchemaVersion > receiptEpochVersion {
 		return errors.New("unsupported plan marker or schema version")
+	}
+	if payload.SchemaVersion >= receiptEpochVersion && payload.ReceiptEpoch == 0 || payload.ReceiptEpoch < 0 || payload.SchemaVersion < receiptEpochVersion && payload.ReceiptEpoch != 0 {
+		return errors.New("plan receipt epoch is invalid for its schema version")
 	}
 	if !sha256Pattern.MatchString(payload.PlanID) || !sha256Pattern.MatchString(payload.IssueDigest) || !sha256Pattern.MatchString(payload.DraftDigest) {
 		return errors.New("plan ID, draft digest, and issue digest must be lowercase SHA-256 values")
@@ -273,8 +279,12 @@ func Validate(payload Payload) error {
 	}
 	seenOperations := make(map[string]bool, len(payload.Operations))
 	for _, operation := range payload.Operations {
-		if !identifierPattern.MatchString(operation.ID) || seenOperations[operation.ID] {
+		operationKey := receiptKey(operation.ReceiptEpoch, operation.ID)
+		if !identifierPattern.MatchString(operation.ID) || seenOperations[operationKey] {
 			return fmt.Errorf("invalid or duplicate operation ID %q", operation.ID)
+		}
+		if operation.ReceiptEpoch < 0 || operation.ReceiptEpoch > payload.ReceiptEpoch || payload.SchemaVersion < receiptEpochVersion && operation.ReceiptEpoch != 0 {
+			return fmt.Errorf("operation %s has an invalid receipt epoch", operation.ID)
 		}
 		if !sha256Pattern.MatchString(operation.Digest) {
 			return fmt.Errorf("operation %s has invalid digest or revision", operation.ID)
@@ -293,7 +303,7 @@ func Validate(payload Payload) error {
 				return fmt.Errorf("operation %s has invalid appliedAt timestamp", operation.ID)
 			}
 		}
-		seenOperations[operation.ID] = true
+		seenOperations[operationKey] = true
 	}
 	for _, decision := range payload.OpenDecisions {
 		if !identifierPattern.MatchString(decision.ID) || strings.TrimSpace(decision.Text) == "" {
@@ -422,6 +432,10 @@ func isCommitID(value string) bool {
 	return true
 }
 
+func receiptKey(epoch int, id string) string {
+	return fmt.Sprintf("%d\x00%s", epoch, id)
+}
+
 func validTaskState(state string) bool {
 	switch state {
 	case TaskPending, TaskInProgress, TaskBlocked, TaskDone, TaskCancelled:
@@ -494,7 +508,7 @@ func Render(payload Payload) (string, error) {
 		return "", fmt.Errorf("encode plan payload: %w", err)
 	}
 	fence := jsonPayloadFence
-	if payload.SchemaVersion == compressedFormatVersion {
+	if payload.SchemaVersion >= compressedFormatVersion {
 		fence = compressedPayloadFence
 		encoded, err = compressPlanJSON(encoded)
 		if err != nil {
@@ -563,7 +577,7 @@ func ParseComment(body string) (Payload, error) {
 	if err := Validate(payload); err != nil {
 		return Payload{}, fmt.Errorf("invalid managed plan payload: %w", err)
 	}
-	if (payload.SchemaVersion == compressedFormatVersion) == jsonFormat {
+	if (payload.SchemaVersion >= compressedFormatVersion) == jsonFormat {
 		return Payload{}, errors.New("managed plan payload format does not match its schema")
 	}
 	expected, err := canonicalCommentForComparison(payload, jsonFormat, value, data)

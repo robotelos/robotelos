@@ -69,7 +69,7 @@ func writeNextView(cmd *cobra.Command, view plan.NextView, asJSON bool) error {
 }
 
 func writeNextSummary(cmd *cobra.Command, view plan.NextView) error {
-	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Next work for %s#%d (plan revision %d, digest %s)\nCanonical plan: %s\nReady: %t\n", view.Repository, view.IssueNumber, view.Revision, view.PayloadDigest, view.CommentURL, view.Ready); err != nil {
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Next work for %s#%d (plan revision %d, receipt epoch %d, digest %s)\nCanonical plan: %s\nReady: %t\n", view.Repository, view.IssueNumber, view.Revision, view.ReceiptEpoch, view.PayloadDigest, view.CommentURL, view.Ready); err != nil {
 		return err
 	}
 	if len(view.ReadyTasks) == 0 {

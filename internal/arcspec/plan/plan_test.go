@@ -279,3 +279,15 @@ func TestValidateRejectsDotSegmentsInRepositoryIdentity(t *testing.T) {
 		t.Fatalf("dot-segment repository error = %v", err)
 	}
 }
+
+func TestValidateRequiresRotatedReceiptEpochForSchemaV5(t *testing.T) {
+	payload := validPayload()
+	payload.SchemaVersion = receiptEpochVersion
+	if err := Validate(payload); err == nil || !strings.Contains(err.Error(), "receipt epoch") {
+		t.Fatalf("schema v5 payload with epoch zero error = %v", err)
+	}
+	payload.ReceiptEpoch = 1
+	if err := Validate(payload); err != nil {
+		t.Fatalf("schema v5 payload with positive epoch rejected: %v", err)
+	}
+}
