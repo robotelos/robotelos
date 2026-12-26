@@ -1,0 +1,11 @@
+# Project identity for this requirements wiki.
+#
+# The dashboard reads this file live; edit it and refresh the browser.
+system_name: "Robotelos"  # the system whose requirements this vault holds
+tagline: "Engineering purposeful autonomy"  # one line, shown under the name in the dashboard hero
+# about: docs/<folder>/README.md  # optional: a page under docs/ shown at /about (hero mark + link)
+# about_label: ""                  # optional: link text and page title; empty → "About <system_name>"
+# default_stereotypes: {functional-requirement: agile}  # optional: the stereotype new pages get, per type (FR-004)
+language: "en"  # the project language (ISO 639-1): pages are captured in it; templates come from _system/templates/<language>/, else en
+brand: brand/  # the Robotelos marks (copied from robotelos site/static/design/brand)
+dashboard_version: "0.24.0"  # the dashboard release this wiki runs; `./dashboard.sh update` names the newest

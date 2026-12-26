@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: Apache-2.0
+# Reports drift between this wiki and robotelos/robotelos (custom/mirror_drift.py).
+#
+# Weekly and on demand: checks the registry custom/mirror-sources.json against
+# the full history of robotelos main and writes the report to the job summary.
+# The job fails on drift or when robotelos cannot be read. It changes nothing.
+# On a pull request that touches the check or its registry: runs its unit tests
+# and the offline registry check (no robotelos checkout, never "No drift"),
+# because drift already exists and would fail every such pull request.
+#
+# robotelos/robotelos is public: no token or secret is used. GitHub disables
+# scheduled workflows after 60 days without activity in this repository; see
+# custom/conventions.md.
+name: mirror-drift
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - custom/mirror_drift.py
+      - custom/test_mirror_drift.py
+      - custom/mirror-sources.json
+      - .github/workflows/mirror-drift.yml
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout wiki
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Unit tests of the drift check
+        run: python -m unittest discover -s custom -p 'test_mirror_drift.py' -v
+
+      - name: Offline registry check
+        run: python custom/mirror_drift.py --offline
+
+  drift:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout wiki
+        uses: actions/checkout@v5
+        with:
+          path: wiki-repo
+          persist-credentials: false
+
+      - name: Checkout robotelos (full history)
+        uses: actions/checkout@v5
+        with:
+          repository: robotelos/robotelos
+          ref: main
+          path: robotelos
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Report drift
+        run: python wiki-repo/custom/mirror_drift.py robotelos --wiki wiki-repo --ref origin/main

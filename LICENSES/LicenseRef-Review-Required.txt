@@ -1,0 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+
+This marker records that the applicable license and copyright scope for the
+associated retained source files is not yet resolved. It does not grant
+permission to distribute, adapt, or publish those files. Keep them out of
+generated public output until the source scope is reviewed and documented.

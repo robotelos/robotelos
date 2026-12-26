@@ -88,9 +88,14 @@ main:
     weight: 5
   - name: "架构与需求"
     parent: developers
-    url: "https://arc.robotelos.dev/"
-    pre: "目标、需求与决策，彼此关联"
+    url: "/goals/"
+    pre: "目标与需求可直接追踪"
     weight: 6
+  - name: "功能需求"
+    parent: developers
+    url: "/req42/functional-requirements/"
+    pre: "目标覆盖、层级与需求详情"
+    weight: 7
   - name: "API 与协议参考"
     parent: developers
     url: "/docs/specification/"

@@ -82,7 +82,7 @@ weight: 3
 - Link to other pages with site-absolute paths, for example `[Quickstart](/docs/getting-started/quickstart/)`. A render hook (`layouts/_markup/render-link.html`) adds the base URL path, so the links work under the GitHub Pages sub-path.
 - Create a page from an archetype, from `site/`: `bash build.sh new content docs/operate/my-guide.md --kind guide` (`tutorial`, `guide`, `concept` or `reference`). The page types and the front matter are explained in [Write documentation](content/docs/project/docs-style-guide.md).
 - `node scripts/docs-lint.mjs` checks the sources (titles, descriptions, weights, orphans, a final "Next steps" section, maturity keys, aliases). `make docs` and CI run it.
-- A moved or renamed page keeps its old URL as an `aliases:` entry, and the old URL goes into `scripts/data/docs-legacy-urls.json`. `node scripts/docs-redirect-check.mjs DIR` and `node scripts/link-check.mjs DIR` check a build in DIR.
+- A moved or renamed page keeps its old URL as an `aliases:` entry, and the old URL goes into `scripts/data/docs-legacy-urls.json`. `node scripts/docs-redirect-check.mjs DIR` and `node scripts/link-check.mjs DIR` check a build in DIR. Both read Hugo's canonical URL from the root page to handle root hosting and a mounted path such as GitHub Pages `/robotelos/`; `node scripts/lib/base-path.test.mjs` covers both modes.
 - Keep the facts accurate: a page describes what is built, marks what is designed, and names the file or flag it refers to.
 
 ## Layout

@@ -54,8 +54,8 @@
       <p class="band__lead band__lead--center">{{ $d.maturity.lead | safeHTML }}</p>
       {{ partial "marketing/maturity-table.html" }}
       <p class="band__more band__more--center">
-        <a class="btn btn--primary" href="{{ partial "lang-url.html" $d.maturity.primary.url }}">{{ $d.maturity.primary.label }}</a>
-        <a class="btn" href="{{ partial "lang-url.html" $d.maturity.secondary.url }}">{{ $d.maturity.secondary.label }}</a>
+        {{ with $d.maturity.primary }}<a class="btn btn--primary" href="{{ partial "lang-url.html" .url }}">{{ .label }}</a>{{ end }}
+        {{ with $d.maturity.secondary }}<a class="btn" href="{{ partial "lang-url.html" .url }}">{{ .label }}</a>{{ end }}
       </p>
     </div>
   </section>

@@ -1,0 +1,863 @@
+{
+  "about": [
+    "The robotelos commit each mirror page and source record derives from. custom/mirror_drift.py reads it; see custom/conventions.md.",
+    "Every capture or resync from robotelos adds or updates the entries here: the full commit SHA of the origin file, that commit's committer date, and how the content was verified.",
+    "Baseline of 2026-12-15: the captures of 2026-12-08 were taken from robotelos main at ce95e43919caa93835a81c9d7356c1dbff092751 (the head of main until 11:51Z that day; the captures were committed 07:38Z to 11:06Z). For each file the commit is the last commit touching it at or before ce95e43 (derived from history and date).",
+    "Each derived commit was then byte-verified: the file content at that commit equals the copy in raw/ingested/ (CRLF read as LF; blank lines before and after the content and whitespace at its very end ignored), or, where the source holds an excerpt (verification starts with 'excerpt'), the excerpt occurs verbatim in that file. Every entry below passed; an entry that does not pass is recorded with verified: false and named in the report.",
+    "pages: mapped only by the page's 'Mirrors robotelos [ADR ...](...)' line, by file name, not by number. sources: records whose origin is a copy of robotelos files. untracked_sources: derived from robotelos files but with no verifiable commit; always printed, never checked. no_origin_file: sources with no robotelos file at all, such as GitHub issues (SRC-003, SRC-008, SRC-009); always printed. Every raw/sources/*.md is in exactly one of sources, untracked_sources and no_origin_file, and every wiki/decisions/*.md has a Mirrors line and a pages entry. known_gaps: decision files with no mirror page yet; always printed as known gaps."
+  ],
+  "repository": "https://github.com/robotelos/robotelos",
+  "branch": "main",
+  "pages": [
+    {
+      "page": "wiki/decisions/DR-001-runtime-harness-execution-hosts-and-durability.md",
+      "file": "docs/adr/0001-runtime-harness-host-and-durability.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-002-engine-owned-progression-and-a-single-operation-ledger.md",
+      "file": "docs/adr/0002-engine-owned-progression-and-operation-ledger.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-003-scale-out-with-table-partitioning-read-replicas-and-citus.md",
+      "file": "docs/adr/0003-scale-out-with-partitioning-replicas-and-citus.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-004-retention-erasure-and-gdpr.md",
+      "file": "docs/adr/0004-retention-erasure-and-gdpr.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-005-secrets-and-credential-encryption-on-aws.md",
+      "file": "docs/adr/0005-aws-secrets-and-credential-encryption.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-006-the-opentelemetry-api-is-allowed-in-the-core-packages.md",
+      "file": "docs/adr/0006-opentelemetry-api-in-core-packages.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-007-web-architecture-and-identity.md",
+      "file": "docs/adr/0007-web-architecture-and-identity.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-008-license-strategy.md",
+      "file": "docs/adr/0008-license-strategy.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-009-genkit-go-provides-model-access-tool-calling-mcp-and-skills.md",
+      "file": "docs/adr/0009-genkit-for-model-access-tools-and-skills.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-010-delivery-layer-for-the-robotelos-conversation-protocol.md",
+      "file": "docs/adr/0010-delivery-layer-for-the-protocol.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-011-two-servers-the-control-plane-and-the-data-plane.md",
+      "file": "docs/adr/0011-two-servers-control-and-data-plane.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-012-next-js-web-application-with-go-control-api.md",
+      "file": "docs/adr/0012-react-web-and-go-backend.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-013-separate-control-plane-and-data-plane-databases-with-a-compi.md",
+      "file": "docs/adr/0013-separate-control-plane-and-data-plane-databases.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-014-shared-runtime-pools-no-workload-per-agent.md",
+      "file": "docs/adr/0014-shared-runtime-pools-no-workload-per-agent.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-015-fleet-sync-by-watch-manifest-and-observation-and-a-synced-or.md",
+      "file": "docs/adr/0015-fleet-sync-watch-manifest-and-observation-streams.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-016-openbao-as-a-portable-secrets-and-key-backend.md",
+      "file": "docs/adr/0016-openbao-as-portable-secrets-backend.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-017-control-plane-background-work-stays-on-postgresql-rows-no-ri.md",
+      "file": "docs/adr/0017-control-plane-background-work-on-postgres-rows.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-018-agent-rollouts-and-promotions-as-desired-state-resources.md",
+      "file": "docs/adr/0018-agent-rollouts-and-promotions-as-desired-state-resources.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-019-capabilities-as-control-plane-resources-and-the-release-capa.md",
+      "file": "docs/adr/0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-020-personal-profile-avatars.md",
+      "file": "docs/adr/0019-personal-profile-avatars.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-021-self-service-delete-personal-account.md",
+      "file": "docs/adr/0020-delete-personal-account.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-022-two-execution-strategies-goal-task-and-react-separate-and-co.md",
+      "file": "docs/adr/0020-two-execution-strategies-goal-task-and-react.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-023-the-in-process-step-executor-and-the-harness-message-set-mod.md",
+      "file": "docs/adr/0021-in-process-step-executor-and-the-harness-message-set.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-024-execution-providers-sandboxes-and-webassembly.md",
+      "file": "docs/adr/0022-execution-providers-sandboxes-and-webassembly.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-025-agent-visibility-addressing-and-tenant-isolation-on-the-data.md",
+      "file": "docs/adr/0023-agent-visibility-addressing-and-tenant-isolation.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-026-react-on-the-operation-ledger-mapping-serving-connections-se.md",
+      "file": "docs/adr/0024-react-on-the-operation-ledger.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-027-delegated-credentials-for-mcp-servers-broker.md",
+      "file": "docs/adr/0025-delegated-credentials-for-mcp-servers.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-028-persistence-of-task-and-effect-derived-from-the-plan-and-the.md",
+      "file": "docs/adr/0026-persistence-of-task-and-effect.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-029-typed-ports-derivation-and-progressive-disclosure.md",
+      "file": "docs/adr/0027-typed-ports-derivation-and-progressive-disclosure.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-030-measurement-and-the-small-model-benchmark-protocol.md",
+      "file": "docs/adr/0028-measurement-and-the-small-model-benchmark-protocol.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-031-delegated-identity-for-engine-calls-to-the-control-api-and-c.md",
+      "file": "docs/adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-032-the-built-in-agent-is-a-platform-customer-the-engine-is-the.md",
+      "file": "docs/adr/0030-built-in-agent-as-platform-customer-and-one-goal-authority.md",
+      "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+      "commit_date": "2026-12-07T08:57:38+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-033-version-retention-unused-old-versions-are-purged-by-a-housek.md",
+      "file": "docs/adr/0031-version-retention-and-purge.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-034-mcp-connection-changes-roll-out-on-the-connection-with-versi.md",
+      "file": "docs/adr/0032-connection-rollout-and-versioned-credentials.md",
+      "commit": "ebd7a692f8dcb93b09dcfea53432c78f80dca467",
+      "commit_date": "2026-12-07T12:46:48+00:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-035-monorepo-application-and-module-boundaries.md",
+      "file": "docs/adr/0033-monorepo-application-boundaries.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-036-the-robotelos-assistant-starts-as-a-react-agent.md",
+      "file": "docs/adr/0033-robotelos-assistant-starts-as-a-react-agent.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-037-fleet-agent-and-kubernetes-operator-ownership.md",
+      "file": "docs/adr/0034-fleet-agent-and-operator-ownership.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-038-provided-agents-one-account-s-agent-offered-to-every-account.md",
+      "file": "docs/adr/0034-provided-agents.md",
+      "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+      "commit_date": "2026-12-02T16:48:57+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-039-fine-grained-authorization-extend-the-native-model-no-relati.md",
+      "file": "docs/adr/0035-fine-grained-authorization.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-040-party-access-to-agents.md",
+      "file": "docs/adr/0036-party-access-to-agents.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-041-release-versioning-and-publishing.md",
+      "file": "docs/adr/0037-release-versioning-and-publishing.md",
+      "commit": "79e80e33216717786b67bac7981891531f5c8279",
+      "commit_date": "2026-12-07T16:35:22+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-042-voice-barge-in-heard-state-v3b-and-turn-detection-v3c.md",
+      "file": "docs/adr/0038-voice-heard-state-and-turn-detection.md",
+      "commit": "2e614a1b6628e8d30885a628365feff26f9d2bc8",
+      "commit_date": "2026-12-07T13:01:49+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-043-web-console-distribution-next-js-server-static-export-or-go.md",
+      "file": "docs/adr/0039-web-console-distribution.md",
+      "commit": "ad64ec5e6dfc3d27c8ba0a3216ba60cfc79ccdfb",
+      "commit_date": "2026-12-07T07:30:19+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-044-test-call-audio-is-recorded-only-at-the-simulated-caller-and.md",
+      "file": "docs/adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md",
+      "commit": "e829f087fb84105cb11460c007b6314c57439c48",
+      "commit_date": "2026-12-07T10:00:27+01:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    }
+  ],
+  "sources": [
+    {
+      "source": "raw/sources/SRC-001-robotelos-prd-2026-12-02.md",
+      "files": [
+        {
+          "file": "docs/PRD.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to raw/ingested/robotelos-PRD-2026-12-02.md"
+        }
+      ]
+    },
+    {
+      "source": "raw/sources/SRC-002-robotelos-adrs-and-adr-index-2026-12-08.md",
+      "files": [
+        {
+          "file": "docs/adr/0001-runtime-harness-host-and-durability.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0002-engine-owned-progression-and-operation-ledger.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0003-scale-out-with-partitioning-replicas-and-citus.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0004-retention-erasure-and-gdpr.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0005-aws-secrets-and-credential-encryption.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0006-opentelemetry-api-in-core-packages.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0007-web-architecture-and-identity.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0008-license-strategy.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0009-genkit-for-model-access-tools-and-skills.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0010-delivery-layer-for-the-protocol.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0011-two-servers-control-and-data-plane.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0012-react-web-and-go-backend.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0013-separate-control-plane-and-data-plane-databases.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0014-shared-runtime-pools-no-workload-per-agent.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0015-fleet-sync-watch-manifest-and-observation-streams.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0016-openbao-as-portable-secrets-backend.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0017-control-plane-background-work-on-postgres-rows.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0018-agent-rollouts-and-promotions-as-desired-state-resources.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0019-personal-profile-avatars.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0020-delete-personal-account.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0020-two-execution-strategies-goal-task-and-react.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0021-in-process-step-executor-and-the-harness-message-set.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0022-execution-providers-sandboxes-and-webassembly.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0023-agent-visibility-addressing-and-tenant-isolation.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0024-react-on-the-operation-ledger.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0025-delegated-credentials-for-mcp-servers.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0026-persistence-of-task-and-effect.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0027-typed-ports-derivation-and-progressive-disclosure.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0028-measurement-and-the-small-model-benchmark-protocol.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0029-delegated-identity-for-engine-calls-to-the-control-api.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0030-built-in-agent-as-platform-customer-and-one-goal-authority.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0031-version-retention-and-purge.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0032-connection-rollout-and-versioned-credentials.md",
+          "commit": "ebd7a692f8dcb93b09dcfea53432c78f80dca467",
+          "commit_date": "2026-12-07T12:46:48+00:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0033-monorepo-application-boundaries.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0033-robotelos-assistant-starts-as-a-react-agent.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0034-fleet-agent-and-operator-ownership.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0034-provided-agents.md",
+          "commit": "0b804e1d694b99e27d374de0a42eb62d2488cf16",
+          "commit_date": "2026-12-02T16:48:57+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0035-fine-grained-authorization.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0036-party-access-to-agents.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0037-release-versioning-and-publishing.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0038-voice-heard-state-and-turn-detection.md",
+          "commit": "2e614a1b6628e8d30885a628365feff26f9d2bc8",
+          "commit_date": "2026-12-07T13:01:49+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0039-web-console-distribution.md",
+          "commit": "ad64ec5e6dfc3d27c8ba0a3216ba60cfc79ccdfb",
+          "commit_date": "2026-12-07T07:30:19+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/adr/0040-test-call-audio-recorded-only-at-the-simulated-caller.md",
+          "commit": "e829f087fb84105cb11460c007b6314c57439c48",
+          "commit_date": "2026-12-07T10:00:27+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+        },
+        {
+          "file": "docs/README.md",
+          "commit": "4144327dad2721175e87be05389d137f0958d673",
+          "commit_date": "2026-12-07T16:07:02+00:00",
+          "verified": true,
+          "verification": "excerpt: the ADR table of raw/ingested/robotelos-adrs-2026-12-08.md occurs verbatim in this commit's file"
+        }
+      ]
+    },
+    {
+      "source": "raw/sources/SRC-004-robotelos-glossary-docs-architecture-readme-md-2026-12-08.md",
+      "files": [
+        {
+          "file": "docs/architecture/README.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to raw/ingested/robotelos-architecture-readme-2026-12-08.md"
+        }
+      ]
+    },
+    {
+      "source": "raw/sources/SRC-005-robotelos-target-architecture-deployment-charts-and-binaries.md",
+      "files": [
+        {
+          "file": "docs/architecture/robotelos-agent/ROBOTELOS-AGENT-ARCHITECTURE.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its section of raw/ingested/robotelos-architecture-and-deployment-2026-12-08.md"
+        },
+        {
+          "file": "docs/architecture/observability.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "excerpt: the first 80 lines in raw/ingested/robotelos-architecture-and-deployment-2026-12-08.md occur verbatim in this commit's file"
+        }
+      ]
+    },
+    {
+      "source": "raw/sources/SRC-006-robotelos-quality-documents-2026-12-08.md",
+      "files": [
+        {
+          "file": "docs/architecture/interaction-reliability.md",
+          "commit": "e829f087fb84105cb11460c007b6314c57439c48",
+          "commit_date": "2026-12-07T10:00:27+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-quality-docs-2026-12-08.md"
+        },
+        {
+          "file": "docs/architecture/stress-test-plan.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-quality-docs-2026-12-08.md"
+        },
+        {
+          "file": "docs/architecture/voice-quality-test-plan.md",
+          "commit": "e829f087fb84105cb11460c007b6314c57439c48",
+          "commit_date": "2026-12-07T10:00:27+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-quality-docs-2026-12-08.md"
+        },
+        {
+          "file": "docs/architecture/benchmarks.md",
+          "commit": "415dfb415945b48080aaacfd9660a6c6774374c6",
+          "commit_date": "2026-12-07T12:45:25+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-quality-docs-2026-12-08.md"
+        },
+        {
+          "file": "docs/architecture/fault-injection-strategy.md",
+          "commit": "0de20ba6e910dfb20ffa8c21b8d2180a9e5d3bd9",
+          "commit_date": "2026-12-07T08:57:38+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-quality-docs-2026-12-08.md"
+        },
+        {
+          "file": "docs/architecture/observability.md",
+          "commit": "79e80e33216717786b67bac7981891531f5c8279",
+          "commit_date": "2026-12-07T16:35:22+01:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-quality-docs-2026-12-08.md"
+        }
+      ]
+    }
+  ],
+  "untracked_sources": [
+    {
+      "source": "raw/sources/SRC-007-robotelos-external-integrations-2026-12-08.md",
+      "reason": "an extract written from many robotelos files at commit 5fc2486, which is not on robotelos main and cannot be fetched from the public repository; it copies no file, so no commit can be verified"
+    }
+  ],
+  "no_origin_file": [
+    {
+      "source": "raw/sources/SRC-003-robotelos-open-github-issues-2026-12-08.md",
+      "reason": "the 75 open robotelos GitHub issues on 2026-12-08; issue bodies are not files in the repository, so there is no commit to record"
+    },
+    {
+      "source": "raw/sources/SRC-008-robotelos-goal-reliability-review-issues-291-to-295.md",
+      "reason": "the bodies of robotelos issues 291 to 295 as fetched on 2026-12-09; GitHub issues, not repository files"
+    },
+    {
+      "source": "raw/sources/SRC-009-workload-isolation-and-capability-security.md",
+      "reason": "the design proposal and implementation comments of robotelos issue 389; a GitHub issue thread, not a repository file"
+    },
+    {
+      "source": "raw/sources/SRC-010-vendor-neutral-ims-assistant-issue-449.md",
+      "reason": "the body of robotelos issue 449 as captured on 2026-12-12; a GitHub issue, not a repository file"
+    },
+    {
+      "source": "raw/sources/SRC-011-purposeful-autonomy-platform-vision.md",
+      "reason": "Owner direction captured in conversation and companion product PR; not a copy of a robotelos repository file."
+    },
+    {
+      "source": "raw/sources/SRC-012-goal-readability-and-architecture-review.md",
+      "reason": "Owner-authorized goal readability review and follow-up direction in conversation; not a robotelos repository file."
+    },
+    {
+      "source": "raw/sources/SRC-013-dependency-aware-agent-delivery.md",
+      "reason": "Owner direction and robotelos issue 450; GitHub discussion rather than a copy of a repository file. Proposed ADR and implementation plan remain under review in robotelos PR 452."
+    },
+    {
+      "source": "raw/sources/SRC-014-persistent-personal-assistant-experience.md",
+      "reason": "Owner direction, public product research and issue #592; not a copy of a robotelos repository file."
+    },
+    {
+      "source": "raw/sources/SRC-015-principal-aware-shared-agent-definitions.md",
+      "reason": "Owner direction and GitHub issue #640; source inspection pinned in provenance record, not a copied repository file."
+    },
+    {
+      "source": "raw/sources/SRC-016-carrier-multimedia-communications.md",
+      "reason": "Owner direction in conversation and proposed product PR #697; not copied from a robotelos repository file."
+    },
+    {
+      "source": "raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys.md",
+      "reason": "Owner direction and GitHub product epic/acceptance issues, not a copied repository file."
+    }
+  ],
+  "known_gaps": [
+    {
+      "file": "docs/adr/0043-a2a-go-as-the-a2a-protocol-library.md",
+      "reason": "no mirror page yet; writing it is a separate capture"
+    },
+    {
+      "file": "docs/adr/0044-a2a-task-calls-use-a-direct-conversation.md",
+      "reason": "no mirror page yet; writing it is a separate capture"
+    },
+    {
+      "file": "docs/adr/0045-cobra-for-command-lines-no-viper-for-now.md",
+      "reason": "no mirror page yet; writing it is a separate capture"
+    },
+    {
+      "file": "docs/adr/0046-workload-specific-isolation-profiles.md",
+      "reason": "no mirror page yet; writing it is a separate capture"
+    },
+    {
+      "file": "docs/adr/0047-booleans-and-prefixes-from-the-environment.md",
+      "reason": "no mirror page yet; writing it is a separate capture"
+    },
+    {
+      "file": "docs/adr/0048-ims-assistant-participation-and-call-control.md",
+      "reason": "no mirror page yet; writing it is a separate capture"
+    },
+    {
+      "file": "docs/adr/0049-effective-revision-of-a-release-and-its-connections.md",
+      "reason": "no mirror page yet; writing it is a separate capture"
+    },
+    {
+      "file": "docs/adr/0051-sipgo-as-the-sip-library.md",
+      "reason": "no mirror page yet; writing it is a separate capture"
+    }
+  ]
+}

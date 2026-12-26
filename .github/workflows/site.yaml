@@ -8,13 +8,33 @@ on:
   pull_request:
     paths:
       - 'site/**'
+      - 'architecture/arc/wiki/**'
+      - 'architecture/arc/_system/metamodel/**'
+      - 'architecture/arc/_system/anchors/**'
+      - 'architecture/arc-history-index.tsv'
+      - 'architecture/legacy-public-inventory.tsv'
+      - 'architecture/backlog/**'
+      - 'docs/adr/**'
+      - 'cmd/robotelos-arc/**'
+      - 'internal/arcspec/**'
       - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/site.yaml'
   push:
     branches: [main]
     paths:
       - 'site/**'
+      - 'architecture/arc/wiki/**'
+      - 'architecture/arc/_system/metamodel/**'
+      - 'architecture/arc/_system/anchors/**'
+      - 'architecture/arc-history-index.tsv'
+      - 'architecture/legacy-public-inventory.tsv'
+      - 'architecture/backlog/**'
+      - 'docs/adr/**'
+      - 'cmd/robotelos-arc/**'
+      - 'internal/arcspec/**'
       - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/site.yaml'
   workflow_dispatch:
 permissions:
@@ -64,6 +84,29 @@ jobs:
     - name: Lint documentation structure
       working-directory: site
       run: node scripts/docs-lint.mjs
+    - name: Verify architecture navigation under a Pages path
+      working-directory: site
+      run: |
+        bash build.sh build --environment production --minify --gc --baseURL https://example.github.io/robotelos/
+        bash scripts/assert-architecture-navigation.sh /robotelos/
+        node scripts/docs-redirect-check.mjs public
+        node scripts/link-check.mjs public
+        node scripts/search-index-check.test.mjs
+        node scripts/search-index-check.mjs public
+    - name: Verify the offline Hugo backlog fixture
+      working-directory: site
+      env:
+        ROBOTELOS_ARC_BACKLOG_SNAPSHOT: architecture/backlog/v1/fixtures/issue-trace-592-779-791.json
+        ROBOTELOS_ARC_BACKLOG_AS_OF: "2026-12-31T12:00:00Z"
+      run: |
+        fixture_output="$(mktemp -d "$RUNNER_TEMP/arc-backlog.XXXXXX")"
+        bash build.sh build --environment production --minify --destination "$fixture_output" --baseURL https://example.github.io/robotelos/
+        bash scripts/assert-architecture-publication.sh "$fixture_output"
+        page="$fixture_output/product/backlog/index.html"
+        grep -Fq 'https://github.com/robotelos/robotelos/issues/791' "$page"
+        grep -Fq 'Synthetic fixture' "$page"
+        grep -Fq 'Verification unavailable' "$page"
+        grep -Fq 'Stale snapshot' "$page"
     - name: Configure Pages
       id: pages
       if: github.event_name != 'pull_request'
@@ -73,6 +116,19 @@ jobs:
       env:
         BASE_URL: ${{ steps.pages.outputs.base_url }}
       run: bash build.sh build --environment production --minify --gc ${BASE_URL:+--baseURL "${BASE_URL}/"}
+    - name: Verify architecture publication allowlist
+      working-directory: site
+      run: |
+        bash scripts/test-architecture-publication.sh
+        bash scripts/assert-architecture-publication.sh public
+    - name: Verify legacy routes and internal links
+      working-directory: site
+      run: |
+        node scripts/lib/base-path.test.mjs
+        node scripts/search-index-check.test.mjs
+        node scripts/docs-redirect-check.mjs public
+        node scripts/link-check.mjs public
+        node scripts/search-index-check.mjs public
     - name: Verify published OpenAPI document
       working-directory: site
       run: test -s public/openapi/controlplane.v1.json

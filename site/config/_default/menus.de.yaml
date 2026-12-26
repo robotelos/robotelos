@@ -87,9 +87,14 @@ main:
     weight: 5
   - name: "Architektur und Anforderungen"
     parent: developers
-    url: "https://arc.robotelos.dev/"
-    pre: "Ziele, Anforderungen und Entscheidungen, verknüpft"
+    url: "/goals/"
+    pre: "Ziele und Anforderungen mit direkter Rückverfolgbarkeit"
     weight: 6
+  - name: "Funktionale Anforderungen"
+    parent: developers
+    url: "/req42/functional-requirements/"
+    pre: "Zielabdeckung, Hierarchie und Anforderungsdetails"
+    weight: 7
   - name: "API- und Protokollreferenz"
     parent: developers
     url: "/docs/specification/"

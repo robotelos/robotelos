@@ -91,6 +91,10 @@ components:
   - name: scripts
     paths: [scripts]
     mayImport: [clikit]
+  # Standalone architecture and agent onboarding tools. Production components
+  # have no dependency on this component.
+  - name: arc-tooling
+    paths: [cmd/robotelos-arc, internal/arcspec, internal/agentinit]
   - name: internal
     paths: [internal]
   # The shared base of the Cobra command-line tools (issue 337). It imports no component, so any component can use it.
