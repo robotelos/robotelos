@@ -176,7 +176,8 @@ func storyMapParent(requirement *Entity, model *Model) *Entity {
 }
 
 func isPublicStoryMapRequirement(entity *Entity) bool {
-	return entity != nil && entity.Type == "functional-requirement" && !entity.LocalAuthoring && entity.Status != "deprecated"
+	return entity != nil && entity.Type == "functional-requirement" && !entity.LocalAuthoring &&
+		entity.Status != "deprecated" && (!entity.publicRouteReviewed || entity.legacyPublicRoute != "")
 }
 
 func storyMapPriority(entity *Entity) int {

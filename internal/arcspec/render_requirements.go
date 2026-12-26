@@ -63,11 +63,18 @@ func renderRequirementsIndex(files map[string][]byte, model *Model) {
 func publicEntitiesOfType(model *Model, entityType string) []*Entity {
 	var entities []*Entity
 	for _, entity := range sortedEntities(model, entityType) {
+		if entity.LocalAuthoring {
+			continue
+		}
+		if !entity.publicRouteReviewed && model.legacyPublicRoutes == nil {
+			entities = append(entities, entity)
+			continue
+		}
 		route := entity.legacyPublicRoute
 		if route == "" {
 			route = entityURL(entity)
 		}
-		if !entity.LocalAuthoring && model.legacyPublicRoutes[route] {
+		if route != "" && model.legacyPublicRoutes[route] {
 			entities = append(entities, entity)
 		}
 	}

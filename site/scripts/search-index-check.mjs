@@ -12,11 +12,15 @@ import { inferBasePath, stripBasePath } from "./lib/base-path.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(process.argv[2] || join(here, "..", "public"));
+const inventoryPath = resolve(process.argv[3] || join(here, "..", "..", "architecture", "legacy-public-inventory.tsv"));
 if (!existsSync(join(root, "index.html"))) {
   console.error(`Hugo output root is missing index.html: ${root}`);
   process.exit(1);
 }
-
+if (!existsSync(inventoryPath)) {
+  console.error(`legacy public route inventory is missing: ${inventoryPath}`);
+  process.exit(1);
+}
 const basePath = inferBasePath(readFileSync(join(root, "index.html"), "utf8"));
 const normalizePublicPath = (pathname) => {
   let decoded;
@@ -29,6 +33,30 @@ const normalizePublicPath = (pathname) => {
   const normalized = posix.normalize(decoded);
   return normalized === "/" ? "/" : normalized.replace(/\/+$/, "");
 };
+const requireBasePath = (pathname, basePath) => {
+  if (basePath && pathname !== basePath && pathname !== `${basePath}/` && !pathname.startsWith(`${basePath}/`)) {
+    throw new Error(`route is outside the configured site mount ${basePath}: ${pathname}`);
+  }
+  return stripBasePath(pathname, basePath);
+};
+const [inventoryHeader, ...inventoryRows] = readFileSync(inventoryPath, "utf8").trimEnd().split(/\r?\n/);
+const inventoryColumns = inventoryHeader.split("\t");
+const routeColumn = inventoryColumns.indexOf("public_route_custom_domain");
+if (routeColumn < 0) {
+  console.error(`legacy public route inventory has no public_route_custom_domain column: ${inventoryPath}`);
+  process.exit(1);
+}
+const expectedGoalRoutes = new Set();
+const expectedRequirementRoutes = new Set();
+for (const row of inventoryRows) {
+  const route = row.split("\t")[routeColumn];
+  if (route.startsWith("/page/goals/")) expectedGoalRoutes.add(normalizePublicPath(route));
+  if (route.startsWith("/functional-requirements/")) expectedRequirementRoutes.add(normalizePublicPath(route));
+}
+if (expectedGoalRoutes.size === 0 || expectedRequirementRoutes.size === 0) {
+  console.error(`legacy public route inventory is missing goal or functional-requirement routes: ${inventoryPath}`);
+  process.exit(1);
+}
 const localFileFor = (pathname) => {
   const normalized = normalizePublicPath(pathname);
   const file = resolve(root, `.${normalized}`);
@@ -78,7 +106,7 @@ for (const indexURL of indexURLs) {
   let indexPathname;
   let indexFile;
   try {
-    indexPathname = normalizePublicPath(stripBasePath(pathname, basePath));
+    indexPathname = normalizePublicPath(requireBasePath(pathname, basePath));
     indexFile = localFileFor(indexPathname);
   } catch (error) {
     console.error(`invalid offline search index URL ${indexURL}: ${error.message}`);
@@ -119,17 +147,17 @@ for (const indexURL of indexURLs) {
     try {
       const url = new URL(entry.ref, "https://robotelos.invalid");
       if (url.origin !== "https://robotelos.invalid") throw new Error("external route");
-      route = normalizePublicPath(stripBasePath(url.pathname, basePath));
+      route = normalizePublicPath(requireBasePath(url.pathname, basePath));
     } catch {
       console.error(`invalid search route: ${entry.ref}`);
       process.exitCode = 1;
       continue;
     }
-    if (route.startsWith("/page/goals/")) {
+    if (route.startsWith("/page/goals/") && route !== "/page/goals") {
       goalRoutes.add(route);
       indexGoals.add(route);
     }
-    if (route.startsWith("/functional-requirements/")) {
+    if (route.startsWith("/functional-requirements/") && route !== "/functional-requirements") {
       requirementRoutes.add(route);
       indexRequirements.add(route);
     }
@@ -155,8 +183,12 @@ for (const indexURL of indexURLs) {
     }
     indexedPages++;
   }
-  if (indexGoals.size < 25 || indexRequirements.size < 150) {
-    console.error(`offline search index ${indexURL} is missing architecture routes: ${indexGoals.size} unique goals, ${indexRequirements.size} unique functional requirements`);
+  const missingGoals = [...expectedGoalRoutes].filter((route) => !indexGoals.has(route));
+  const extraGoals = [...indexGoals].filter((route) => !expectedGoalRoutes.has(route));
+  const missingRequirements = [...expectedRequirementRoutes].filter((route) => !indexRequirements.has(route));
+  const extraRequirements = [...indexRequirements].filter((route) => !expectedRequirementRoutes.has(route));
+  if (missingGoals.length || extraGoals.length || missingRequirements.length || extraRequirements.length) {
+    console.error(`offline search index ${indexURL} differs from reviewed architecture routes: ${missingGoals.length} goals missing, ${extraGoals.length} goals unreviewed, ${missingRequirements.length} functional requirements missing, ${extraRequirements.length} functional requirements unreviewed`);
     process.exitCode = 1;
   }
 }

@@ -8,6 +8,12 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 check_script="$script_dir/assert-architecture-publication.sh"
 fixture_root=$(mktemp -d)
 trap 'rm -rf "$fixture_root"' EXIT
+inventory="$fixture_root/legacy-public-inventory.tsv"
+cat > "$inventory" <<'TSV'
+public_route_custom_domain	artifact_path
+/page/goals/goal-example/	page/goals/goal-example/index.html
+/functional-requirements/fr-example/	functional-requirements/fr-example/index.html
+TSV
 
 add_metamodel_fixture() {
 	local page="$1/metamodel/index.html"
@@ -30,7 +36,41 @@ printf 'goals' > "$allowed/page/goals/goal-example/index.html"
 printf 'requirements' > "$allowed/functional-requirements/fr-example/index.html"
 printf 'req42' > "$allowed/req42/index.html"
 add_metamodel_fixture "$allowed"
-bash "$check_script" "$allowed"
+bash "$check_script" "$allowed" "$inventory"
+
+unreviewed_route="$fixture_root/unreviewed-route"
+cp -a "$allowed" "$unreviewed_route"
+mkdir -p "$unreviewed_route/page/goals/unreviewed-goal"
+printf 'unreviewed' > "$unreviewed_route/page/goals/unreviewed-goal/index.html"
+if bash "$check_script" "$unreviewed_route" "$inventory" >/dev/null 2>&1; then
+	printf 'publication check accepted an unreviewed goal route\n' >&2
+	exit 1
+fi
+
+standalone_html="$fixture_root/standalone-unreviewed-html"
+cp -a "$allowed" "$standalone_html"
+printf 'unreviewed page' > "$standalone_html/page/goals/GOAL-999-unreviewed.html"
+if bash "$check_script" "$standalone_html" "$inventory" >/dev/null 2>&1; then
+	printf 'publication check accepted a standalone unreviewed HTML file\n' >&2
+	exit 1
+fi
+
+nested_html="$fixture_root/nested-unreviewed-html"
+cp -a "$allowed" "$nested_html"
+mkdir -p "$nested_html/functional-requirements/private-detail/nested"
+printf 'unreviewed page' > "$nested_html/functional-requirements/private-detail/nested/index.html"
+if bash "$check_script" "$nested_html" "$inventory" >/dev/null 2>&1; then
+	printf 'publication check accepted a nested unreviewed HTML file\n' >&2
+	exit 1
+fi
+
+missing_reviewed_route="$fixture_root/missing-reviewed-route"
+cp -a "$allowed" "$missing_reviewed_route"
+rm -rf "$missing_reviewed_route/functional-requirements/fr-example"
+if bash "$check_script" "$missing_reviewed_route" "$inventory" >/dev/null 2>&1; then
+	printf 'publication check accepted a missing reviewed requirement route\n' >&2
+	exit 1
+fi
 
 for private_path in raw _system .agents .claude architecture/arc .obsidian docs/.obsidian/plugins/terminal/main.js; do
 	fixture="$fixture_root/fixture-${private_path//\//-}"
@@ -41,7 +81,7 @@ for private_path in raw _system .agents .claude architecture/arc .obsidian docs/
 	printf 'req42' > "$fixture/req42/index.html"
 	add_metamodel_fixture "$fixture"
 	touch "$fixture/$private_path"
-	if bash "$check_script" "$fixture" >/dev/null 2>&1; then
+	if bash "$check_script" "$fixture" "$inventory" >/dev/null 2>&1; then
 		printf 'publication check accepted forbidden path: %s\n' "$private_path" >&2
 		exit 1
 	fi
@@ -54,7 +94,7 @@ printf 'requirements' > "$nested_leak/functional-requirements/fr-example/index.h
 printf 'req42' > "$nested_leak/req42/index.html"
 add_metamodel_fixture "$nested_leak"
 touch "$nested_leak/docs/architecture/arc/raw/sources/SRC-001-secret.md" "$nested_leak/docs/AGENTS.md"
-if bash "$check_script" "$nested_leak" >/dev/null 2>&1; then
+if bash "$check_script" "$nested_leak" "$inventory" >/dev/null 2>&1; then
 	printf 'publication check accepted nested private sources or AGENTS.md\n' >&2
 	exit 1
 fi
@@ -66,7 +106,7 @@ printf 'requirements' > "$symlink_leak/functional-requirements/fr-example/index.
 printf 'req42' > "$symlink_leak/req42/index.html"
 add_metamodel_fixture "$symlink_leak"
 ln -s "$nested_leak/docs/architecture/arc/raw/sources/SRC-001-secret.md" "$symlink_leak/source-link"
-if bash "$check_script" "$symlink_leak" >/dev/null 2>&1; then
+if bash "$check_script" "$symlink_leak" "$inventory" >/dev/null 2>&1; then
 	printf 'publication check accepted an output symlink\n' >&2
 	exit 1
 fi
@@ -78,21 +118,21 @@ printf 'requirements' > "$renamed_source/functional-requirements/fr-example/inde
 printf 'req42' > "$renamed_source/req42/index.html"
 add_metamodel_fixture "$renamed_source"
 printf 'private source' > "$renamed_source/source/SRC-001-private-origin/index.html"
-if bash "$check_script" "$renamed_source" >/dev/null 2>&1; then
+if bash "$check_script" "$renamed_source" "$inventory" >/dev/null 2>&1; then
 	printf 'publication check accepted a renamed raw-source route\n' >&2
 	exit 1
 fi
 
 root_symlink="$fixture_root/root-symlink"
 ln -s "$nested_leak" "$root_symlink"
-if bash "$check_script" "$root_symlink" >/dev/null 2>&1; then
+if bash "$check_script" "$root_symlink" "$inventory" >/dev/null 2>&1; then
 	printf 'publication check accepted a symlinked public root\n' >&2
 	exit 1
 fi
 
 missing_routes="$fixture_root/missing-routes"
 mkdir -p "$missing_routes/page/goals"
-if bash "$check_script" "$missing_routes" >/dev/null 2>&1; then
+if bash "$check_script" "$missing_routes" "$inventory" >/dev/null 2>&1; then
 	printf 'publication check accepted missing functional-requirement routes\n' >&2
 	exit 1
 fi

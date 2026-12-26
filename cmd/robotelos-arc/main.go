@@ -156,7 +156,7 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 func useLegacyPublicRoutes(root string, model *arcspec.Model) error {
 	inventory, err := os.Open(filepath.Join(root, "architecture", "legacy-public-inventory.tsv"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return errors.New("legacy public route inventory is required for public generation")
 	}
 	if err != nil {
 		return fmt.Errorf("open legacy public route inventory: %w", err)

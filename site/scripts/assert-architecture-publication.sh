@@ -5,8 +5,13 @@
 set -euo pipefail
 
 public_dir=${1:-public}
+inventory=${2:-"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)/architecture/legacy-public-inventory.tsv"}
 if [[ -L "$public_dir" || ! -d "$public_dir" ]]; then
 	printf 'Hugo output directory not found: %s\n' "$public_dir" >&2
+	exit 1
+fi
+if [[ ! -f "$inventory" || -L "$inventory" ]]; then
+	printf 'legacy public route inventory not found: %s\n' "$inventory" >&2
 	exit 1
 fi
 
@@ -18,10 +23,72 @@ while IFS= read -r -d '' emitted_path; do
 	fi
 done < <(find "$public_dir" -mindepth 1 -print0)
 
-if [[ ! -d "$public_dir/page/goals" || -z "$(find "$public_dir/page/goals" -type f -name index.html -print -quit)" || ! -d "$public_dir/functional-requirements" || -z "$(find "$public_dir/functional-requirements" -type f -name index.html -print -quit)" ]]; then
-	printf 'public goal and functional-requirement pages are missing from %s\n' "$public_dir" >&2
-	exit 1
-fi
+node - "$public_dir" "$inventory" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const [root, inventoryPath] = process.argv.slice(2);
+const [header, ...rows] = fs.readFileSync(inventoryPath, 'utf8').trimEnd().split(/\r?\n/);
+const columns = header.split('\t');
+const routeColumn = columns.indexOf('public_route_custom_domain');
+const artifactColumn = columns.indexOf('artifact_path');
+if (routeColumn < 0 || artifactColumn < 0) throw new Error('legacy inventory is missing route/artifact columns');
+const expected = new Map([['goal', new Map()], ['functional-requirement', new Map()]]);
+for (const row of rows) {
+  const cells = row.split('\t');
+  const route = cells[routeColumn];
+  const artifact = cells[artifactColumn];
+  const type = route.startsWith('/page/goals/') ? 'goal' : route.startsWith('/functional-requirements/') ? 'functional-requirement' : '';
+  if (type) expected.get(type).set(route, artifact);
+}
+function routesOnDisk(type) {
+  const prefix = type === 'goal' ? 'page/goals' : 'functional-requirements';
+  const result = new Set();
+  const walk = (directory) => {
+    if (!fs.existsSync(directory)) return;
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (entry.name === 'index.html') {
+        const relative = path.relative(root, path.dirname(file)).split(path.sep).join('/');
+        if (relative.startsWith(`${prefix}/`)) result.add(`/${relative}/`);
+      }
+    }
+  };
+  walk(path.join(root, prefix));
+  return result;
+}
+function htmlArtifactsOnDisk(type) {
+  const prefix = type === 'goal' ? 'page/goals' : 'functional-requirements';
+  const result = new Set();
+  const walk = (directory) => {
+    if (!fs.existsSync(directory)) return;
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (entry.isFile() && entry.name.endsWith('.html')) result.add(path.relative(root, file).split(path.sep).join('/'));
+    }
+  };
+  walk(path.join(root, prefix));
+  return result;
+}
+for (const type of expected.keys()) {
+  const routes = expected.get(type);
+  const actual = routesOnDisk(type);
+  const missing = [...routes.keys()].filter((route) => !fs.existsSync(path.join(root, routes.get(route))));
+  const extra = [...actual].filter((route) => !routes.has(route));
+  if (missing.length || extra.length || actual.size !== routes.size) {
+    throw new Error(`${type} route set differs from reviewed inventory: ${missing.length} missing, ${extra.length} unreviewed, ${actual.size}/${routes.size} present`);
+  }
+  const expectedHTML = new Set([...routes.values()]);
+  if (type === 'functional-requirement' && fs.existsSync(path.join(root, 'functional-requirements/index.html'))) expectedHTML.add('functional-requirements/index.html');
+  const actualHTML = htmlArtifactsOnDisk(type);
+  const unreviewedHTML = [...actualHTML].filter((artifact) => !expectedHTML.has(artifact));
+  const missingHTML = [...expectedHTML].filter((artifact) => !actualHTML.has(artifact));
+  if (unreviewedHTML.length || missingHTML.length) {
+    throw new Error(`${type} HTML artifacts differ from reviewed inventory: ${missingHTML.length} missing, ${unreviewedHTML.length} unreviewed`);
+  }
+}
+NODE
 if [[ ! -s "$public_dir/req42/index.html" ]]; then
 	printf 'Requirements landing page is missing from %s\n' "$public_dir" >&2
 	exit 1

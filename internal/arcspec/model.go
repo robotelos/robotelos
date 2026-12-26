@@ -69,6 +69,7 @@ type Entity struct {
 	RuntimeSteps            []RuntimeStep
 	Deployment              *DeploymentFields
 	legacyPublicRoute       string
+	publicRouteReviewed     bool
 	Category                string
 	DesignState             string
 	CodeLocation            string

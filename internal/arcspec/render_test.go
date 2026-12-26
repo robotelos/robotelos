@@ -54,6 +54,152 @@ func TestRenderViewsCreatesLegacyGoalAndRequirementRoutes(t *testing.T) {
 	}
 }
 
+func TestGoalAndRequirementPublicationRequiresReviewedRoutes(t *testing.T) {
+	root := t.TempDir()
+	writeModelFixture(t, root, "wiki/goals/GOAL-001-public.md", "---\nid: GOAL-001\ntype: goal\ntitle: Public goal\nstatus: draft\nparent: []\n---\nReferences [[FR-002-hidden|a hidden requirement]].\n")
+	writeModelFixture(t, root, "wiki/goals/GOAL-002-hidden.md", "---\nid: GOAL-002\ntype: goal\ntitle: Hidden parent secret title\nstatus: accepted\nparent: []\n---\n")
+	writeModelFixture(t, root, "wiki/goals/GOAL-003-local.md", "---\nid: GOAL-003\ntype: goal\ntitle: Local goal secret title\nstatus: draft\nlocal-authoring: true\nparent: []\n---\n")
+	writeModelFixture(t, root, "wiki/goals/GOAL-004-child.md", "---\nid: GOAL-004\ntype: goal\ntitle: Public child\nstatus: draft\nparent: ['[[GOAL-002-hidden]]']\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-001-public.md", "---\nid: FR-001\ntype: functional-requirement\ntitle: Public requirement\nstatus: draft\nstereotype: agile\nlevel: story\ngoal: ['[[GOAL-001-public]]']\nparent: []\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-002-hidden.md", "---\nid: FR-002\ntype: functional-requirement\ntitle: Hidden requirement secret title\nstatus: accepted\ngoal: []\nparent: []\n---\n")
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-003-local.md", "---\nid: FR-003\ntype: functional-requirement\ntitle: Local requirement secret title\nstatus: draft\nlocal-authoring: true\ngoal: []\nparent: []\n---\n")
+	model, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := "public_route_custom_domain\tartifact_path\n/goals/\tgoals/index.html\n/req42/\treq42/index.html\n/req42/functional-requirements/\treq42/functional-requirements/index.html\n/page/goals/GOAL-001-public/\tpage/goals/GOAL-001-public/index.html\n/page/goals/GOAL-003-local/\tpage/goals/GOAL-003-local/index.html\n/page/goals/GOAL-004-child/\tpage/goals/GOAL-004-child/index.html\n/functional-requirements/FR-001-public/\tfunctional-requirements/FR-001-public/index.html\n/functional-requirements/FR-003-local/\tfunctional-requirements/FR-003-local/index.html\n"
+	if err := model.UseLegacyPublicRoutes(strings.NewReader(inventory)); err != nil {
+		t.Fatal(err)
+	}
+	views, err := RenderViews(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range []string{"page/goals/GOAL-001-public.md", "page/goals/GOAL-004-child.md", "functional-requirements/FR-001-public.md"} {
+		if _, ok := views[route]; !ok {
+			t.Errorf("reviewed public route was not rendered: %s", route)
+		}
+	}
+	for _, route := range []string{"page/goals/GOAL-002-hidden.md", "page/goals/GOAL-003-local.md", "functional-requirements/FR-002-hidden.md", "functional-requirements/FR-003-local.md"} {
+		if _, ok := views[route]; ok {
+			t.Errorf("unreviewed or local route was rendered: %s", route)
+		}
+	}
+	for name, view := range views {
+		text := string(view)
+		for _, forbidden := range []string{"GOAL-002", "GOAL-003", "FR-002", "FR-003", "Hidden parent secret title", "Local goal secret title", "Hidden requirement secret title", "Local requirement secret title"} {
+			if strings.Contains(text, forbidden) {
+				t.Errorf("%s exposed unpublished record marker %q: %s", name, forbidden, text)
+			}
+		}
+	}
+	goalIndex := string(views["goals/_index.md"])
+	if !strings.Contains(goalIndex, "GOAL-004") || !strings.Contains(goalIndex, "Public child") {
+		t.Fatalf("public child with unpublished parent was dropped: %s", goalIndex)
+	}
+	if !strings.Contains(goalIndex, "parent relationship omitted because the parent is not published") {
+		t.Fatalf("public child did not identify its omitted parent relationship: %s", goalIndex)
+	}
+}
+
+func TestStoryMapAndBacklogRankingRequireReviewedRequirementRoutes(t *testing.T) {
+	model := &Model{Entities: map[string]*Entity{}, aliases: map[string]string{}, implementableLevels: map[string][]string{"agile": {"epic", "feature", "story"}}}
+	for _, entity := range []*Entity{
+		{ID: "FR-EPIC", Type: "functional-requirement", Title: "Public epic", Stereotype: "agile", Level: "epic", legacyPublicRoute: "/functional-requirements/FR-EPIC/", publicRouteReviewed: true},
+		{ID: "FR-HIDDEN", Type: "functional-requirement", Title: "Secret feature title", Stereotype: "agile", Level: "feature", publicRouteReviewed: true},
+		{ID: "FR-PUBLIC", Type: "functional-requirement", Title: "Public story", Stereotype: "agile", Level: "story", PlanningPriority: "Must", Parents: []string{"FR-HIDDEN"}, legacyPublicRoute: "/functional-requirements/FR-PUBLIC/", publicRouteReviewed: true},
+		{ID: "FR-LOCAL", Type: "functional-requirement", Title: "Local story secret", Stereotype: "agile", Level: "story", LocalAuthoring: true, PlanningPriority: "Must"},
+	} {
+		model.Entities[entity.ID] = entity
+		model.aliases[entity.ID] = entity.ID
+	}
+	entries := []*Entity{{ID: "RDM-1", Title: "Release", Roadmap: &RoadmapFields{Kind: "release", Targets: []RoadmapTarget{{To: "[[FR-HIDDEN]]"}, {To: "[[FR-PUBLIC]]"}}}}}
+	for name, rendered := range map[string]string{
+		"story map":       string(renderStoryMap(entries, model)),
+		"backlog ranking": string(renderBacklogRanking(entries, model)),
+	} {
+		if !strings.Contains(rendered, "FR-PUBLIC") {
+			t.Errorf("%s omitted public story: %s", name, rendered)
+		}
+		for _, forbidden := range []string{"FR-HIDDEN", "FR-LOCAL", "Secret feature title", "Local story secret"} {
+			if strings.Contains(rendered, forbidden) {
+				t.Errorf("%s exposed unpublished requirement %q: %s", name, forbidden, rendered)
+			}
+		}
+	}
+}
+
+func TestBacklogTraceRedactsUnpublishedTargets(t *testing.T) {
+	model := &Model{Entities: map[string]*Entity{
+		"FR-HIDDEN": {ID: "FR-HIDDEN", Type: "functional-requirement", Title: "Secret trace target", publicRouteReviewed: true},
+		"FR-PUBLIC": {ID: "FR-PUBLIC", Type: "functional-requirement", Title: "Public trace target", publicRouteReviewed: true, legacyPublicRoute: "/functional-requirements/FR-PUBLIC/"},
+	}}
+	snapshot := IssueSnapshot{Repository: "robotelos/robotelos", RetrievedAt: "2026-01-01T00:00:00Z", Issues: []SnapshotIssue{{
+		Number: 794, Title: "Migration", State: "OPEN", URL: "https://github.com/robotelos/robotelos/issues/794", TraceSource: "managed_block",
+		Trace: &IssueTracePayload{Kind: "epic", Trace: IssueTraceFields{FunctionalRequirements: []string{"FR-HIDDEN", "FR-PUBLIC"}}},
+	}}}
+	page := string(RenderBacklogView(model, snapshot, false))
+	if strings.Contains(page, "FR-HIDDEN") || strings.Contains(page, "Secret trace target") || !strings.Contains(page, "functionalRequirements: unpublished target") || !strings.Contains(page, "[FR-PUBLIC](/functional-requirements/FR-PUBLIC/)") {
+		t.Fatalf("backlog trace did not redact only unpublished targets: %s", page)
+	}
+}
+
+func TestPublicRelationMetadataDoesNotTurnRedactionIntoExplicitEmpty(t *testing.T) {
+	model := &Model{Entities: map[string]*Entity{
+		"FR-HIDDEN": {ID: "FR-HIDDEN", LocalAuthoring: true},
+		"FR-PUBLIC": {ID: "FR-PUBLIC", publicRouteReviewed: true, legacyPublicRoute: "/functional-requirements/FR-PUBLIC/"},
+	}}
+	metadata := map[string]any{}
+	if !setPublicRelationMetadata(metadata, "goal", RelationLinked, []string{"FR-HIDDEN"}, model) {
+		t.Fatal("hidden-only relation was not marked as redacted")
+	}
+	if _, exists := metadata["goal"]; exists {
+		t.Fatalf("hidden-only relation was serialized as a value: %#v", metadata)
+	}
+	if !setPublicRelationMetadata(metadata, "goal", RelationLinked, []string{"FR-HIDDEN", "FR-PUBLIC"}, model) {
+		t.Fatal("mixed relation was not marked as redacted")
+	}
+	if got := metadata["goal"]; fmt.Sprint(got) != "[FR-PUBLIC]" {
+		t.Fatalf("visible targets = %v, want [FR-PUBLIC]", got)
+	}
+	emptyMetadata := map[string]any{}
+	if setPublicRelationMetadata(emptyMetadata, "goal", RelationEmpty, nil, model) {
+		t.Fatal("explicit empty relation was marked redacted")
+	}
+	if got := emptyMetadata["goal"]; fmt.Sprint(got) != "[]" {
+		t.Fatalf("explicit empty relation = %v, want []", got)
+	}
+	entity := &Entity{ID: "FR-VISIBLE", Type: "functional-requirement", Title: "Visible", GoalState: RelationLinked, Goals: []string{"FR-HIDDEN"}, publicRouteReviewed: true, legacyPublicRoute: "/functional-requirements/FR-VISIBLE/"}
+	page := string(renderEntity(entity, model))
+	if strings.Contains(page, "goal: []") || !strings.Contains(page, "publication-redactions:") || !strings.Contains(page, "- goal") {
+		t.Fatalf("rendered page represented redaction as an explicit empty relation: %s", page)
+	}
+}
+
+func TestEntityProjectionPreservesRawProvenanceAndHidesPrivateSourcesAndADRMirrors(t *testing.T) {
+	adr := adrReference{number: "0007", file: "0007-example.md", status: "accepted"}
+	model := &Model{
+		Entities: map[string]*Entity{
+			"FR-VISIBLE":    {ID: "FR-VISIBLE", Type: "functional-requirement", Title: "Visible", Body: "See [[DR-PRIVATE]] and [[SRC-LOCAL-RAW|private raw evidence]].", Links: ParseWikiLinks([]byte("See [[DR-PRIVATE]] and [[SRC-LOCAL-RAW|private raw evidence]].")), SourcesState: RelationLinked, Sources: []string{"SRC-PRIVATE", "SRC-RAW", "SRC-LOCAL-RAW"}, publicRouteReviewed: true, legacyPublicRoute: "/functional-requirements/FR-VISIBLE/"},
+			"DR-PRIVATE":    {ID: "DR-PRIVATE", Type: "decision-record", Title: "Private decision", LocalAuthoring: true},
+			"SRC-PRIVATE":   {ID: "SRC-PRIVATE", Type: "source", Title: "Private source", LocalAuthoring: true, Path: "wiki/sources/SRC-PRIVATE.md"},
+			"SRC-RAW":       {ID: "SRC-RAW", Type: "source", Title: "Raw provenance", Path: "raw/sources/SRC-RAW-origin.md"},
+			"SRC-LOCAL-RAW": {ID: "SRC-LOCAL-RAW", Type: "source", Title: "Local raw evidence", LocalAuthoring: true, Path: "raw/sources/SRC-LOCAL-RAW-private.md"},
+		},
+		aliases:       map[string]string{"DR-PRIVATE": "DR-PRIVATE", "SRC-LOCAL-RAW": "SRC-LOCAL-RAW"},
+		adrReferences: map[string]adrReference{"DR-PRIVATE": adr},
+	}
+	page := string(renderEntity(model.Entities["FR-VISIBLE"], model))
+	for _, forbidden := range []string{"SRC-PRIVATE", "Private source", "DR-PRIVATE", "Private decision", "SRC-LOCAL-RAW", "SRC-LOCAL-RAW-private", "private raw evidence"} {
+		if strings.Contains(page, forbidden) {
+			t.Fatalf("entity projection exposed private source or ADR mirror: %s", page)
+		}
+	}
+	if !strings.Contains(page, "raw/sources/SRC-RAW-origin") || !strings.Contains(page, "ADR 0007") || !strings.Contains(page, "publication-redactions:") {
+		t.Fatalf("entity projection lost approved provenance or safe redaction: %s", page)
+	}
+}
+
 func TestMetamodelReferencePreservesPinnedConstructsAndPublicAnchors(t *testing.T) {
 	root := filepath.Join("..", "..", "architecture")
 	model, err := LoadModel(filepath.Join(root, "arc"))

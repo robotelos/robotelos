@@ -46,9 +46,12 @@ func RenderBacklogView(model *Model, snapshot IssueSnapshot, stale bool) []byte 
 		}
 		for _, edge := range edgesByIssue[issue.Number] {
 			entity := model.Entities[edge.SpecID]
-			if entity != nil && entityURL(entity) != "" {
+			switch {
+			case entity != nil && entityURL(entity) != "":
 				fmt.Fprintf(&body, "- %s: [%s](%s)\n", edge.Field, backlogText(edge.SpecID), entityURL(entity))
-			} else {
+			case entity != nil && (entity.LocalAuthoring || entity.publicRouteReviewed):
+				fmt.Fprintf(&body, "- %s: unpublished target\n", edge.Field)
+			default:
 				fmt.Fprintf(&body, "- %s: %s\n", edge.Field, backlogText(edge.SpecID))
 			}
 		}

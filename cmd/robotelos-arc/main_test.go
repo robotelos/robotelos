@@ -116,6 +116,7 @@ func TestLintCommandValidatesAndCountsModelPages(t *testing.T) {
 
 func TestGenerateCommandWritesHugoViewsToNewDirectory(t *testing.T) {
 	root := t.TempDir()
+	writeCommandFixture(t, root, "architecture/legacy-public-inventory.tsv", []byte("public_route_custom_domain\tartifact_path\n/goals/\tgoals/index.html\n/req42/functional-requirements/\treq42/functional-requirements/index.html\n/page/goals/GOAL-1/\tpage/goals/GOAL-1/index.html\n/functional-requirements/FR-1/\tfunctional-requirements/FR-1/index.html\n"))
 	writeCommandFixture(t, root, "architecture/arc/raw/sources/.gitkeep", nil)
 	writeCommandFixture(t, root, "architecture/arc/wiki/goals/GOAL-1.md", []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\nstatus: draft\nparent: []\n---\n# Goal\n"))
 	writeCommandFixture(t, root, "architecture/arc/wiki/functional-requirements/FR-1.md", []byte("---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\nstatus: draft\ngoal: ['[[GOAL-1]]']\nparent: []\n---\n# Requirement\n"))
@@ -138,6 +139,21 @@ func TestGenerateCommandWritesHugoViewsToNewDirectory(t *testing.T) {
 	cmd.SetArgs([]string{"--root", root, "generate", "--output", outputDir})
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("second generation error = %v, want output collision", err)
+	}
+}
+
+func TestGenerateCommandRequiresRouteInventoryBeforeWriting(t *testing.T) {
+	root := t.TempDir()
+	writeCommandFixture(t, root, "architecture/arc/raw/sources/.gitkeep", nil)
+	writeCommandFixture(t, root, "architecture/arc/wiki/goals/GOAL-1.md", []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\nstatus: draft\nparent: []\n---\n"))
+	outputDir := filepath.Join(root, "generated")
+	cmd := newRootCommand()
+	cmd.SetArgs([]string{"--root", root, "generate", "--output", outputDir})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "legacy public route inventory is required") {
+		t.Fatalf("generate without inventory error = %v", err)
+	}
+	if _, err := os.Stat(outputDir); !os.IsNotExist(err) {
+		t.Fatalf("generate without inventory left output behind: %v", err)
 	}
 }
 

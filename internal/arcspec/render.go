@@ -68,9 +68,25 @@ func (model *Model) UseLegacyPublicRoutes(input io.Reader) error {
 		return fmt.Errorf("read legacy public route inventory: %w", err)
 	}
 	model.legacyPublicRoutes = legacyRoutes
+	for _, entity := range model.Entities {
+		entity.publicRouteReviewed = true
+		entity.legacyPublicRoute = ""
+		if entity.LocalAuthoring {
+			continue
+		}
+		var route string
+		switch entity.Type {
+		case "goal":
+			route = "/page/goals/" + urlPath(slug(entity)) + "/"
+		case "functional-requirement":
+			route = "/functional-requirements/" + urlPath(slug(entity)) + "/"
+		}
+		if legacyRoutes[route] {
+			entity.legacyPublicRoute = route
+		}
+	}
 	for _, projection := range &legacyProjections {
 		for _, entity := range sortedEntities(model, projection.entityType) {
-			entity.legacyPublicRoute = ""
 			if entity.LocalAuthoring || !strings.HasPrefix(entity.Path, "wiki/"+projection.folder+"/") {
 				continue
 			}
@@ -92,7 +108,7 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	if err := model.Validate(); err != nil {
 		return nil, err
 	}
-	goals, requirements := sortedEntities(model, "goal"), sortedEntities(model, "functional-requirement")
+	goals, requirements := publicEntitiesOfType(model, "goal"), publicEntitiesOfType(model, "functional-requirement")
 	files := make(map[string][]byte, len(goals)+len(requirements)+2)
 	files["goals/_index.md"] = renderGoalIndex(goals)
 	files["req42/functional-requirements/_index.md"] = renderTraceability(requirements, model)
@@ -391,8 +407,12 @@ func renderGoalIndex(goals []*Entity) []byte {
 	body.WriteString("# Robotelos goals\n\n")
 	children := make(map[string][]*Entity)
 	var roots []*Entity
+	public := make(map[string]bool, len(goals))
 	for _, goal := range goals {
-		if len(goal.Parents) == 0 {
+		public[goal.ID] = true
+	}
+	for _, goal := range goals {
+		if len(goal.Parents) == 0 || !public[goal.Parents[0]] {
 			roots = append(roots, goal)
 		} else {
 			children[goal.Parents[0]] = append(children[goal.Parents[0]], goal)
@@ -407,6 +427,9 @@ func renderGoalIndex(goals []*Entity) []byte {
 		body.WriteString(entityURL(entity))
 		body.WriteString(") — ")
 		body.WriteString(entity.Title)
+		if len(entity.Parents) > 0 && !public[entity.Parents[0]] {
+			body.WriteString(" (parent relationship omitted because the parent is not published)")
+		}
 		body.WriteByte('\n')
 		for _, child := range children[entity.ID] {
 			writeTree(child, depth+1)
@@ -489,12 +512,22 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	case ScalarFieldValue:
 		metadata["delivery-checked"] = scalarYAMLNode(entity.DeliveryCheckedTag, entity.DeliveryCheckedRawValue)
 	}
-	setRelationMetadata(metadata, "parent", entity.ParentState, entity.Parents)
+	redactions := make([]string, 0, 3)
+	if setPublicRelationMetadata(metadata, "parent", entity.ParentState, entity.Parents, model) {
+		redactions = append(redactions, "parent")
+	}
 	if entity.Type == "functional-requirement" {
-		setRelationMetadata(metadata, "goal", entity.GoalState, entity.Goals)
+		if setPublicRelationMetadata(metadata, "goal", entity.GoalState, entity.Goals, model) {
+			redactions = append(redactions, "goal")
+		}
 	}
 	if entity.SourcesState != RelationAbsent {
-		setRelationMetadata(metadata, "sources", entity.SourcesState, entity.Sources)
+		if setPublicRelationMetadata(metadata, "sources", entity.SourcesState, entity.Sources, model) {
+			redactions = append(redactions, "sources")
+		}
+	}
+	if len(redactions) > 0 {
+		metadata["publication-redactions"] = redactions
 	}
 	var content strings.Builder
 	if entity.legacyPublicRoute != "" {
@@ -580,17 +613,30 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		writeLegacyRelations(&content, entity, model)
 	}
 	if entity.SourcesState != RelationAbsent {
-		content.WriteString("**Sources:** ")
+		sourcesVisible := make([]string, 0, len(entity.Sources))
 		sources := make([]string, 0, len(entity.Sources))
 		for _, source := range entity.Sources {
 			label := source
-			if target, ok := model.Entities[source]; ok && strings.HasPrefix(target.Path, "raw/sources/") {
-				label = strings.TrimSuffix(target.Path, filepath.Ext(target.Path))
+			if target, ok := model.Entities[source]; ok {
+				if target.LocalAuthoring {
+					continue
+				}
+				if strings.HasPrefix(target.Path, "raw/sources/") {
+					label = strings.TrimSuffix(target.Path, filepath.Ext(target.Path))
+				} else if target.publicRouteReviewed && target.legacyPublicRoute == "" {
+					continue
+				}
 			}
+			sourcesVisible = append(sourcesVisible, source)
 			sources = append(sources, inlineCode(label))
 		}
-		content.WriteString(strings.Join(sources, ", "))
-		content.WriteString("\n\n")
+		if len(sources) > 0 {
+			content.WriteString("**Sources:** ")
+			content.WriteString(strings.Join(sources, ", "))
+			content.WriteString("\n\n")
+		} else if len(entity.Sources) > 0 && len(sourcesVisible) == 0 {
+			content.WriteString("**Sources:** unpublished source\n\n")
+		}
 	}
 	if entity.legacyPublicRoute != "" {
 		writeArchitectureInteractions(&content, entity, model)
@@ -742,7 +788,13 @@ func renderArchitectureEndpoint(value string, model *Model) string {
 		label = backlogText(link.Label)
 	}
 	target := model.Entities[id]
-	if target == nil || entityURL(target) == "" {
+	if target == nil {
+		return label
+	}
+	if entityURL(target) == "" {
+		if target.LocalAuthoring || target.publicRouteReviewed {
+			return "unpublished target"
+		}
 		return label
 	}
 	destination := entityURL(target)
@@ -778,21 +830,29 @@ func rewriteWikiLinks(entity *Entity, model *Model) string {
 			label = link.Target
 		}
 		switch {
-		case ok && target != nil && strings.HasPrefix(target.Path, "raw/sources/"):
+		case ok && target != nil && !target.LocalAuthoring && strings.HasPrefix(target.Path, "raw/sources/"):
 			// Raw evidence is deliberately not published as a Hugo page. Keep its
 			// canonical repository path visible without creating a public route.
 			output.WriteString(escapeMarkdown(label))
 			output.WriteString(" (source: ")
 			output.WriteString(inlineCode(link.Target))
 			output.WriteByte(')')
+		case ok && target != nil && (target.LocalAuthoring || target.publicRouteReviewed && target.legacyPublicRoute == "") && model.adrReferences[targetID].file != "":
+			output.WriteString(canonicalADRLabel(model.adrReferences[targetID]))
+		case ok && target != nil && (target.LocalAuthoring || target.publicRouteReviewed && target.legacyPublicRoute == ""):
+			output.WriteString("unpublished target")
 		case ok && model.adrReferences[targetID].file != "":
 			reference := model.adrReferences[targetID]
 			fmt.Fprintf(&output, "[%s](%s%s)", escapeMarkdown(label), canonicalADRURL, reference.file)
 		case ok && target != nil && entityURL(target) == "":
-			output.WriteString(escapeMarkdown(label))
-			output.WriteString(" (unpublished target: ")
-			output.WriteString(inlineCode(link.Target))
-			output.WriteByte(')')
+			if target.LocalAuthoring || target.publicRouteReviewed {
+				output.WriteString("unpublished target")
+			} else {
+				output.WriteString(escapeMarkdown(label))
+				output.WriteString(" (unpublished target: ")
+				output.WriteString(inlineCode(link.Target))
+				output.WriteByte(')')
+			}
 		case !ok || target == nil:
 			output.WriteString(escapeMarkdown(label))
 			output.WriteString(" (unresolved target: ")
@@ -843,14 +903,28 @@ func renderTargets(ids []string, model *Model) string {
 	}
 	var rendered []string
 	for _, id := range ids {
+		if entity, ok := model.Entities[id]; ok && (entity.LocalAuthoring || entity.publicRouteReviewed && entity.legacyPublicRoute == "") {
+			if reference := model.adrReferences[id]; reference.file != "" {
+				rendered = append(rendered, canonicalADRLabel(reference))
+			} else {
+				rendered = append(rendered, "unpublished record")
+			}
+			continue
+		}
 		if reference := model.adrReferences[id]; reference.file != "" {
 			link := "[" + id + "](" + canonicalADRURL + reference.file + ")"
 			if reference.status != "" {
 				link += " (" + backlogText(reference.status) + ")"
 			}
 			rendered = append(rendered, link)
-		} else if entity, ok := model.Entities[id]; ok && entityURL(entity) != "" {
-			rendered = append(rendered, "["+id+"]("+entityURL(entity)+")")
+		} else if entity, ok := model.Entities[id]; ok {
+			if route := entityURL(entity); route != "" {
+				rendered = append(rendered, "["+id+"]("+route+")")
+			} else if entity.LocalAuthoring || entity.publicRouteReviewed {
+				rendered = append(rendered, "unpublished record")
+			} else {
+				rendered = append(rendered, escapeMarkdown(id))
+			}
 		} else {
 			rendered = append(rendered, escapeMarkdown(id))
 		}
@@ -884,6 +958,34 @@ func setRelationMetadata(metadata map[string]any, key string, state RelationStat
 	}
 }
 
+func setPublicRelationMetadata(metadata map[string]any, key string, state RelationState, ids []string, model *Model) bool {
+	if state != RelationLinked {
+		setRelationMetadata(metadata, key, state, ids)
+		return false
+	}
+	visible := publicRelationTargets(ids, model)
+	if len(visible) == len(ids) {
+		metadata[key] = visible
+		return false
+	}
+	if len(visible) > 0 {
+		metadata[key] = visible
+	}
+	return true
+}
+
+func publicRelationTargets(ids []string, model *Model) []string {
+	public := make([]string, 0, len(ids))
+	for _, id := range ids {
+		entity, exists := model.Entities[id]
+		if exists && (entity.LocalAuthoring || !strings.HasPrefix(entity.Path, "raw/sources/") && entity.publicRouteReviewed && entityURL(entity) == "") {
+			continue
+		}
+		public = append(public, id)
+	}
+	return public
+}
+
 func frontmatter(metadata map[string]any, body string) []byte {
 	encoded, _ := yaml.Marshal(metadata)
 	var output bytes.Buffer
@@ -899,13 +1001,22 @@ func scalarYAMLNode(tag, value string) *yaml.Node {
 }
 
 func entityURL(entity *Entity) string {
+	if entity.LocalAuthoring {
+		return ""
+	}
+	if entity.publicRouteReviewed {
+		return entity.legacyPublicRoute
+	}
+	if entity.legacyPublicRoute != "" {
+		return entity.legacyPublicRoute
+	}
 	switch entity.Type {
 	case "goal":
 		return "/page/goals/" + urlPath(slug(entity)) + "/"
 	case "functional-requirement":
 		return "/functional-requirements/" + urlPath(slug(entity)) + "/"
 	default:
-		return entity.legacyPublicRoute
+		return ""
 	}
 }
 
