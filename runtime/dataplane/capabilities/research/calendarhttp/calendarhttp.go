@@ -10,7 +10,9 @@
 //     the same id when asked again with that key;
 //   - POST /v1/calendar/appointments/lookup with {"owner": "...", "key": "..."}, answered with {"id": "...", "found": true|false}.
 //
-// An operator wires it to the owner's calendar. No such service ships with Robotelos.
+// An appointment the owner or the calendar removes before its time is reported to the engine through the signed observation ingress
+// (ADR 0052) under the key appointment/{id} with {"status": "cancelled"}. An operator wires it to the owner's calendar. No such service
+// ships with Robotelos.
 package calendarhttp
 
 import (

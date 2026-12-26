@@ -171,7 +171,7 @@ func TestPAJ08_TheAppointmentIsEnteredAtTheOfferedTimeOnlyAfterTheYes(t *testing
 			cal := &playedCalendar{busy: ac.busy}
 			w := appointmentWorld(t, ac, cal)
 			crashed := make(chan struct{})
-			first := w.start(w.engine("engine-1", engine.Hooks{AfterDispatch: func(op string) error {
+			first := w.start(w.engine("engine-1", engine.Hooks{AfterDispatch: func(string) error {
 				cal.mu.Lock()
 				entered := cal.calls
 				cal.mu.Unlock()
@@ -199,6 +199,9 @@ func TestPAJ08_TheAppointmentIsEnteredAtTheOfferedTimeOnlyAfterTheYes(t *testing
 			_ = json.Unmarshal([]byte(w.str(`SELECT payload::jsonb->>'details' FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`)), &details)
 			if details["at"] != "2026-12-01T10:00:00" || details["with"] != ac.provider {
 				t.Errorf("the person is asked about %v: the time and who of the quote", details)
+			}
+			if _, shown := details["quote_id"]; shown {
+				t.Errorf("the person is shown the quote's id: %v", details)
 			}
 			if n := len(cal.entered()); n != 0 {
 				t.Fatalf("%d appointments before the answer", n)

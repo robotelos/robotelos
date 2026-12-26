@@ -51,6 +51,8 @@ func TestTheBusyTimesOfTheDayAreReadInThePersonsZone(t *testing.T) {
 	cal := &playedCalendar{busy: []BusyTime{
 		{Start: "2027-01-12T14:00:00Z", End: "2027-01-12T15:00:00Z"},
 		{Start: "2027-01-12T09:30:00+01:00", End: "2027-01-12T11:00:00+01:00"},
+		{Start: "2027-01-12T10:00:00+01:00", End: "2027-01-12T10:30:00+01:00"}, // within the one before: one busy time
+		{Start: "2027-01-12T11:00:00+01:00", End: "2027-01-12T11:15:00+01:00"}, // touches it: one busy time
 		{Start: "2027-01-11T22:00:00+01:00", End: "2027-01-12T01:00:00+01:00"}, // over midnight: touches the day
 		{Start: "2027-01-13T09:00:00+01:00", End: "2027-01-13T10:00:00+01:00"}, // another day
 		{Start: "2027-01-12T12:00:00+01:00", End: "2027-01-12T12:00:00+01:00"}, // ends as it starts
@@ -71,7 +73,7 @@ func TestTheBusyTimesOfTheDayAreReadInThePersonsZone(t *testing.T) {
 	_ = json.Unmarshal(out, &got)
 	want := []BusyTime{
 		{Start: "2027-01-11T22:00:00+01:00", End: "2027-01-12T01:00:00+01:00"},
-		{Start: "2027-01-12T09:30:00+01:00", End: "2027-01-12T11:00:00+01:00"},
+		{Start: "2027-01-12T09:30:00+01:00", End: "2027-01-12T11:15:00+01:00"},
 		{Start: "2027-01-12T15:00:00+01:00", End: "2027-01-12T16:00:00+01:00"},
 	}
 	if got.Day != "2027-01-12" || !reflect.DeepEqual(got.Busy, want) {

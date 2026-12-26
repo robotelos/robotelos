@@ -811,8 +811,19 @@ func (m *ScriptedModel) Requests() []engine.ModelRequest {
 	return append([]engine.ModelRequest(nil), m.requests...)
 }
 
-// RestaurantRegistry is the catalog of the planner scenarios: the product's own, so that a scenario plans with exactly what the agent has.
-func RestaurantRegistry() *taskplanner.Registry { return capabilities.Registry() }
+// RestaurantRegistry is the catalog of the planner scenarios: the product's own, less the calendar, so that a scenario plans with what the agent has.
+func RestaurantRegistry() *taskplanner.Registry {
+	// The calendar's capabilities play no part in the suites built on this catalog; without them their catalogs stay under
+	// taskplanner.SelectionThreshold, so that the scripted planner answers in one call (the appointment scenarios use familyCatalog).
+	defs := slices.DeleteFunc(capabilities.Registry().List(), func(d taskplanner.CapabilityDef) bool {
+		return d.ID == capabilities.CalendarBusy || d.ID == capabilities.AppointmentRecord
+	})
+	reg, err := taskplanner.NewRegistry(defs...)
+	if err != nil {
+		panic(err) // the product's catalog less two is well formed
+	}
+	return reg
+}
 
 // Answers of the scripted planner in the semantic-v2 form: what a model writes, without
 // criteria, produced facts or dependencies.

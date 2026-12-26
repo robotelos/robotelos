@@ -111,6 +111,19 @@ func expandStep(step *AnswerStep, index int, all []AnswerStep, cat Catalog, take
 		*added = append(*added, derived)
 		bind(step, field, key, prod.output)
 	}
+	// The inputs filled only by a producer are one producer's values together, such as the time and the provider of one quote: values of
+	// two steps would pair what no step made.
+	from := ""
+	for _, field := range sortedKeys(def.InputTypes) {
+		b, bound := step.Bindings[field]
+		if !def.InputTypes[field].Bound || !bound {
+			continue
+		}
+		if from != "" && b.Step != from {
+			return []Issue{{Code: CodeAmbiguousProducer, Path: fmt.Sprintf("steps[%d].input/%s", index, field), Detail: "bound to " + from + " and " + b.Step}}, errPrecondition
+		}
+		from = b.Step
+	}
 	if changed {
 		if raw, err := json.Marshal(input); err == nil {
 			step.Input = raw
@@ -277,7 +290,8 @@ func bindingFault(field string, b Binding, consumer CapabilityDef, steps []Answe
 }
 
 // ModelInputSchema is the input schema as the model sees it: an input that has a semantic type is not required of the model, because code
-// derives it (ExpandAnswer). The model may still give it, and then it is the model's value and is not derived. What the person comes back
+// derives it (ExpandAnswer). The model may still give it, and then it is the model's value and is not derived, unless code alone fills the
+// input (InPlan, Bound), which drops what the model wrote. What the person comes back
 // with after a handoff is not required either: nobody can know it yet.
 func ModelInputSchema(def CapabilityDef) map[string]any {
 	def.InputSchema = withoutInternalInputs(def)

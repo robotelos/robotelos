@@ -1386,8 +1386,12 @@ no quote to bind to is refused. The calendar enters it under the call's key; aft
 again.
 
 **The yes is asked with the bound values and the overlaps.** The approval question now shows the values a step will run with, bindings
-resolved (`openApproval`), and, when a step of the plan has spans, every overlap of the times the goal found so far (`overlaps`,
-`overlaps_more`); narrator rule 13 (prompt v50) says them before the question. A calendar the operator wires (contract `calendarhttp`:
+resolved (`openApproval`), without values bound from outputs the producer keeps internal (an id), and marked as not the person's words;
+a binding that cannot be read stops the run instead of asking about nothing. The yes is for those values: the approval's fingerprint
+holds the bound values (`engine.approvalFingerprint`), so when a revision makes the quote record another time, the question is asked
+again. When a step of the plan has spans, the question also holds every overlap of the times the goal found so far (`overlaps`,
+`overlaps_more`); narrator rule 13 (prompt v50) says them before the question. `calendar.busy` joins busy times that overlap or touch.
+All the `Bound` inputs of a step come from one producer; a plan that pairs two is refused. A calendar the operator wires (contract `calendarhttp`:
 `POST /v1/calendar/busy`, `/v1/calendar/appointments`, `/v1/calendar/appointments/lookup`; settings `ROBOTELOS_ENGINE_CALENDAR_URL`
 and `ROBOTELOS_ENGINE_CALENDAR_KEY_FILE`) offers both capabilities; without one neither is offered.
 
@@ -1405,4 +1409,7 @@ whose time is free and a heating service whose time collides) and unit tests (`c
 
 **Limits.** An appointment is entered from a quote of the same goal: the person brings the answer back in the request that asks for the
 appointment. Entering one for a quote an earlier goal kept needs a reference to that thing (robotelos/robotelos#981). A photo of the
-answer is not read into a quote; the person says it. Nothing is booked with the service.
+answer is not read into a quote; the person says it. Nothing is booked with the service. The offered time is a point: a busy time that
+starts after it is no overlap, since how long the work takes is not known. Code does not order the calendar read before the yes: a plan
+that leaves it out asks without overlaps. Once an appointment was entered, a revision of the quote in the same goal does not enter a
+second one.

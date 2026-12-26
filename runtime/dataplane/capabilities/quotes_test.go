@@ -36,7 +36,8 @@ func TestAQuoteKeepsWhatThePersonBroughtBack(t *testing.T) {
 	}
 	id, _ := got["quote_id"].(string)
 	delete(got, "quote_id")
-	if want := map[string]any{"status": "recorded", "provider": "Kaltwasser Service", "offered_at": "2027-01-12T10:00:00+01:00", "price": 89.5, "currency": "EUR",
+	if want := map[string]any{
+		"status": "recorded", "provider": "Kaltwasser Service", "offered_at": "2027-01-12T10:00:00+01:00", "price": 89.5, "currency": "EUR",
 		"offered_local": "2027-01-12T10:00:00", "slot": map[string]any{"start": "2027-01-12T10:00:00+01:00", "label": "Kaltwasser Service"},
 	}; !reflect.DeepEqual(got, want) || len(id) != 20 {
 		t.Errorf("quote %v (id %q)", got, id)

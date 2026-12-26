@@ -152,7 +152,7 @@ func (e *Engine) coverByAllowance(ctx context.Context, st *runState, step *taskp
 	if err := rows.Close(); err != nil {
 		return false, err
 	}
-	fingerprint := taskplanner.ApprovalFingerprint(*st.Plan, *step)
+	fingerprint := approvalFingerprint(st, *step) // the bound values the allowance was checked against are part of it
 	n := st.Approvals[aw.NodeKey].Asked
 	for _, id := range candidates {
 		err := e.decide(ctx, st, func(tx *sql.Tx) error {

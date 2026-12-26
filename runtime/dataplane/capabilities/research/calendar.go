@@ -66,7 +66,8 @@ func NewBusy(c Calendar, zone *time.Location) (*Busy, error) {
 }
 
 // Invoke implements engine.Provider. It reads the whole day of the time it is given, keeps of the answer only times that can be read, end
-// after they start and touch that day, at most capabilities.MaxBusy of them in the order they start, and gives them in the person's zone.
+// after they start and touch that day, joins those that overlap or touch, and gives at most capabilities.MaxBusy of them in the order they
+// start, in the person's zone.
 func (p *Busy) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, error) {
 	var in struct {
 		On string `json:"on"`
@@ -101,6 +102,18 @@ func (p *Busy) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, erro
 		spans = append(spans, span{start, end})
 	}
 	sort.SliceStable(spans, func(i, j int) bool { return spans[i].start.Before(spans[j].start) })
+	// Busy times that overlap or touch are one: the person is busy then, and how many things fill that time is not told.
+	merged := spans[:0]
+	for _, sp := range spans {
+		if n := len(merged); n > 0 && !sp.start.After(merged[n-1].end) {
+			if sp.end.After(merged[n-1].end) {
+				merged[n-1].end = sp.end
+			}
+			continue
+		}
+		merged = append(merged, sp)
+	}
+	spans = merged
 	busy := make([]map[string]string, 0, min(len(spans), capabilities.MaxBusy))
 	for _, s := range spans[:min(len(spans), capabilities.MaxBusy)] {
 		busy = append(busy, map[string]string{"start": s.start.In(p.zone).Format(time.RFC3339), "end": s.end.In(p.zone).Format(time.RFC3339)})
@@ -174,6 +187,9 @@ func (p *Appointments) Lookup(ctx context.Context, c engine.Call) (json.RawMessa
 	at, err := time.ParseInLocation(localDateTime, in.At, p.zone)
 	if err != nil {
 		return nil, false, nil //nolint:nilerr // as above
+	}
+	if c.Subject == "" {
+		return nil, false, nil // nobody's calendar: the call refuses it
 	}
 	id, found, err := p.calendar.Kept(ctx, c.Subject, c.IdempotencyKey)
 	if err != nil || !found {
