@@ -46,12 +46,12 @@ type JourneyMeasures struct {
 	// Questions is how often the person was asked for a value, Approvals how often for a yes; both are effort of the person.
 	Questions int `json:"questions"`
 	Approvals int `json:"approvals"`
-	// Notified is the notifications sent, Suppressed the ones held back because the person was reading along, Duplicates the messages
-	// the person saw a second time with the same words.
+	// Notified is the notifications sent or possibly sent, Suppressed the ones held back as not needed (the person reads along, read it
+	// elsewhere, or it went into a digest), Duplicates the messages the person saw a second time with the same words.
 	Notified   int `json:"notified"`
 	Suppressed int `json:"suppressed"`
 	Duplicates int `json:"duplicates"`
-	// Reads is the calls of capabilities that read an outside source; a run with reads counts for research accuracy.
+	// Reads is the successful calls of QUERY capabilities (they read a source); a run with reads counts for research accuracy.
 	Reads int `json:"reads"`
 	// Rejoined: the person left the conversation and came back during the run (continuity across clients).
 	Rejoined bool `json:"rejoined"`
@@ -174,8 +174,8 @@ func (r JourneyRun) lane() string { return cmp.Or(r.Lane, "live") }
 //
 //   - verified outcome: share of runs whose goal criteria held;
 //   - effort: mean messages of the person, questions for a value and questions for a yes per run;
-//   - proactive updates: notifications sent, held back, and messages seen twice, in total;
-//   - research accuracy: share of runs with a read of an outside source whose criteria all held;
+//   - proactive updates: notifications sent, held back as not needed, and messages seen twice, in total;
+//   - research accuracy: share of runs with a read of a source (a QUERY capability) whose criteria all held;
 //   - continuity: share of runs where the person left and came back whose criteria all held;
 //   - cost: mean model calls and mean seconds per run.
 //
@@ -255,9 +255,9 @@ func SummarizeBaselines(w io.Writer, runs []JourneyRun) error {
 	row("questions for a value per run", func(a *acc) string { return mean(float64(a.questions), a.runs) })
 	row("questions for a yes per run", func(a *acc) string { return mean(float64(a.approvals), a.runs) })
 	row("notifications sent", func(a *acc) string { return strconv.Itoa(a.notified) })
-	row("notifications held back while reading", func(a *acc) string { return strconv.Itoa(a.suppressed) })
+	row("notifications held back as not needed", func(a *acc) string { return strconv.Itoa(a.suppressed) })
 	row("messages seen twice", func(a *acc) string { return strconv.Itoa(a.duplicates) })
-	row("research accuracy", func(a *acc) string { return share(a.researchHeld, a.research) })
+	row("research accuracy (runs that read a source)", func(a *acc) string { return share(a.researchHeld, a.research) })
 	row("continuity after leaving", func(a *acc) string { return share(a.rejoinHeld, a.rejoin) })
 	row("model calls per run", func(a *acc) string { return mean(float64(a.calls), a.runs) })
 	row("seconds per run", func(a *acc) string { return mean(a.secs, a.runs) })

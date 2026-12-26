@@ -56,6 +56,7 @@ func TestSpecs(t *testing.T) {
 					grade(t, w, spec, res) // measured and recorded, never failed
 					continue
 				}
+				appendRun(t, w.journeyRun(spec, res)) // recorded only when a record is named
 				findings := evals.Evaluate(spec, res)
 				if evals.Passed(findings) {
 					passed++

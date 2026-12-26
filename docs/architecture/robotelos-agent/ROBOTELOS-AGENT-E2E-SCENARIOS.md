@@ -1490,9 +1490,9 @@ transcript by `measures` in `live_eval_test.go`):
 | Measure | How it is read |
 |---------|----------------|
 | Verified outcome | every required `state_equals` criterion of the spec held at the end |
-| Effort of the person | their messages; `plan.needs_input` facts (questions for a value); `approval.requested` facts (questions for a yes) |
-| Proactive updates | notifications `SENT`, `SUPPRESSED` (held back while the person reads along), agent messages seen twice with the same words |
-| Research accuracy | share of runs with a successful call of a `QUERY` capability whose criteria all held |
+| Effort of the person | their messages; `plan.needs_input` facts (questions for a value) and `approval.requested` facts (questions for a yes), each fact once |
+| Proactive updates | notifications `SENT` or `UNKNOWN` (possibly sent); `SUPPRESSED` (held back as not needed: read along, read elsewhere, digested); agent messages seen twice with the same words |
+| Research accuracy | share of runs with a successful call of a `QUERY` capability whose criteria all held; this covers watches and briefings that read a source, not only the research specs |
 | Continuity | share of runs with a rejoin branch (the person left and came back) whose criteria all held |
 | Cost | model calls by role and seconds per run; tokens only in the live lane's telemetry, not here |
 
@@ -1503,22 +1503,22 @@ ROBOTELOS_EVAL_REPORT=scripted.jsonl go test -tags=integration ./runtime/interna
 go run ./evalkit/cmd/robotelos-eval journeys --in scripted.jsonl --baselines
 ```
 
-**First baseline, scripted lane** (main after PR 997, 2026-12-26, 80 specs):
+**First baseline, scripted lane** (main after PR 997, 2026-12-26, all 86 journey specs of `TestSpecs`, `TestProactiveSpecs`, `TestResearchSpecs`):
 
 | Measure | Scripted |
 |---------|----------|
-| Verified outcome | 80/80 (100%) |
+| Verified outcome | 86/86 (100%) |
 | Messages of the person per run | 1.31 |
-| Questions for a value / for a yes per run | 0.12 / 0.12 |
-| Notifications sent / held back while reading | 3 / 2 |
-| Messages seen twice | 13 (in 7 specs) |
-| Research accuracy | 67/67 (100%) |
+| Questions for a value / for a yes per run | 0.01 / 0.02 |
+| Notifications sent / held back as not needed | 3 / 2 |
+| Messages seen twice | 13 |
+| Research accuracy (runs that read a source) | 67/67 (100%) |
 | Continuity after leaving | 5/5 (100%) |
-| Model calls per run / seconds per run | 5.66 / 2.54 |
+| Model calls per run / seconds per run | 5.55 / 2.41 |
 
 **Reading it.** The scripted lane is exact by construction, so its outcome, accuracy and continuity are 100%: it is the reference
 the live lane is compared with, not a measure of usefulness. Its effort and cost numbers are what the specs ask of the person and of
-the engine. The 13 messages seen twice come from the scripted narrator, which writes the same default words for facts of the same kind
+the engine. The 13 messages seen twice (in 7 specs) come from the scripted narrator, which writes the same default words for facts of the same kind
 (corrections, goal status, budget rounds); a repeated delivery itself is ruled out by the told-once and notification tests. In the live
 lane the same count measures repeats of a real narrator.
 
